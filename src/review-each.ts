@@ -15,6 +15,7 @@ import { git, snapshotTree, treeDiff, type TaskDiff } from "./git.ts";
 import { liveRunners, messageTask, type RunnerEnv } from "./launch.ts";
 import { reviewerSession, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "./review.ts";
 import type { Exec } from "./run.ts";
+import { AGENT_HELD_ENV, agentPool, takeSlot } from "./test-slots.ts";
 import { lastFactoryState, sessionEntries, sessionFilePath } from "./runner.ts";
 import { approvedFrom, followUpMessages, rejectingLines, type Finding, type ReviewData, type ReviewStatus } from "./state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
@@ -76,11 +77,14 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   const dir = waveReviewsDir(fold.id);
   // The wave's base: the same role prompt at every resume of the session.
   const { prompts } = await loadTaskFiles(deps.exec, fold.repo, fold.base);
-  const env: Record<string, string> = { PI_CACHE_RETENTION: "long", FACTORY_REVIEW_WAVE: fold.id };
+  const env: Record<string, string> = { PI_CACHE_RETENTION: "long", FACTORY_REVIEW_WAVE: fold.id, [AGENT_HELD_ENV]: "1" };
   if (taskId !== null) env.FACTORY_REVIEW_TASK = taskId;
   if (fold.plan !== null) env.FACTORY_REVIEW_PLAN = fold.plan;
   const model = fold.overrides.models?.reviewer ?? null;
-  const run = await runReviewer(deps.exec, { cwd: dir, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, model, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, log: deps.log });
+  // The wait ends with a cancel or a stopping runner, so the wave runner never waits past them.
+  const release = await takeSlot(agentPool(), deps.cancelled);
+  if (release === null) return null;
+  const run = await runReviewer(deps.exec, { cwd: dir, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, model, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, log: deps.log }).finally(release);
   if (run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
 }

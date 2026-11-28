@@ -7,7 +7,7 @@ import type { TaskView, TimelineEntry } from "./core-tasks.ts";
 import { caseDir, expectError, failure, fakeRecord, git, ID_1, ID_2, makeRepo, noted, prompts, recordOf, restingTask, runnerEnded, runnerHolding, startTask, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { stopRunners, taskInboxPath } from "./launch.ts";
 import { lastFactoryState, takeInboxLine } from "./runner.ts";
-import { listTasks, lockTask, taskLockPath, taskLogPath, writeTask } from "./tasks.ts";
+import { listTasks, lockTask, taskLockPath, taskLogPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { factoryHome } from "./settings.ts";
 import { SNAPSHOT_VERSION } from "./state.ts";
@@ -171,6 +171,23 @@ describe("task actions", () => {
     await until(async () => (await stateOf(record)) === "cancelled");
     await until(() => runnerEnded(record));
     await expectError(callAction("tasks.cancel", { id: record.id }), "refused");
+  }, 30_000);
+
+  test("with one agent slot a start waits its turn, shown on the task; a cancelled waiting one frees nothing", async () => {
+    process.env.FACTORY_AGENTS = "1";
+    process.env.FAKE_PI_HOLD = "1";
+    const repo = makeRepo();
+    const first = await startTask(repo, "Add b");
+    await until(async () => (await stateOf(first)) === "running");
+    const second = await startTask(repo, "Add c");
+    const third = await startTask(repo, "Add d");
+    const waits = async (record: TaskRecord) => ((await callAction("tasks.get", { id: record.id })) as TaskView).waitingForSlot;
+    expect([await waits(first), await waits(second), await waits(third)]).toEqual([undefined, "agent", "agent"]);
+    await callAction("tasks.cancel", { id: second.id });
+    expect([await stateOf(first), await waits(third), await stateOf(third)]).toEqual(["running", "agent", undefined]);
+    await callAction("tasks.cancel", { id: first.id });
+    await until(async () => (await stateOf(third)) === "running");
+    expect(await waits(third)).toBeUndefined();
   }, 30_000);
 
   test("remove refuses unmerged commits and uncommitted changes unless force, and says it dropped them", async () => {

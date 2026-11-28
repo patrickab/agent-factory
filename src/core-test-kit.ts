@@ -259,7 +259,8 @@ process.exit(0);
   beforeEach(() => {
     caseDir = join(scratch, `case-${++caseCount}`);
     mkdirSync(caseDir);
-    Object.assign(process.env, { PATH: testPath, HOME: scratch, PI_CODING_AGENT_DIR: join(caseDir, "agent"), FAKE_PI_LOG: join(caseDir, "fake-pi.log"), ...GIT_ENV });
+    // Agent slots as many as a test starts agents: a test runs the same on every machine.
+    Object.assign(process.env, { PATH: testPath, HOME: scratch, PI_CODING_AGENT_DIR: join(caseDir, "agent"), FAKE_PI_LOG: join(caseDir, "fake-pi.log"), FACTORY_AGENTS: "64", ...GIT_ENV });
     // Starting a task needs a factory models list; a test that wants none removes it.
     mkdirSync(join(caseDir, "agent", "factory"), { recursive: true });
     // Without the models of defaults.yaml: a task without models of its own runs with Pi's session model.

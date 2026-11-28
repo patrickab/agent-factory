@@ -14,6 +14,7 @@ import { contractCheck } from "./contracts.ts";
 import { agentDir } from "./settings.ts";
 import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
 import { unlockFile } from "./lock.ts";
+import { AGENT_HELD_ENV, agentPool, takeSlot } from "./test-slots.ts";
 import { errorText, ifMissing, isRecord, jsonLines, writeAtomic } from "./util.ts";
 import { pokeWave, TASK_WAVE_ENV } from "./wave-poke.ts";
 import { readWave, waveFinal } from "./waves.ts";
@@ -65,6 +66,8 @@ export async function lastFactoryState(sessionDir: string, sessionId: string): P
 
 /** The commands that start from a resting state and must leave it before the runner may end. */
 const LEAVES_REST = /^\/factory\s+(approve|retry|reviewed)(\s|$)/;
+/** The commands that start a coder turn: like a plain message, they wait for an agent slot. */
+const STARTS_CODER = /^\/factory\s+(start|retry|reviewed)(\s|$)/;
 
 /** The sidecar of an inbox that holds how many of its bytes have been sent to Pi (`<inbox>.read`). */
 export function inboxReadPath(inboxPath: string): string {
@@ -152,6 +155,8 @@ export async function runTaskCommand(worktree: string, sessionDir: string, sessi
   const startCount = (await readFactoryStates(sessionDir, sessionId)).count;
   /** Not a command: a message for the coder, which the factory plugin opens a run for (a `factory-state` entry). */
   const plain = !command.trimStart().startsWith("/");
+  // Held until this runner exits (a holder that ends frees its slot); a cancel or an approve runs at once.
+  if (plain || STARTS_CODER.test(command.trim())) await takeSlot(agentPool());
   // Before a coder turn this runner starts: a changed contract goes with its message (an answer included).
   const startNotes = plain ? await contractNotes(sessionId) : null;
   const message = startNotes === null ? command : `${command}\n\n${startNotes}`;
@@ -159,7 +164,7 @@ export async function runTaskCommand(worktree: string, sessionDir: string, sessi
   let inboxOffset = await readInboxOffset(inboxPath);
   const pi = Bun.spawn(["pi", ...piArgs(sessionDir, sessionId, message)], {
     cwd: worktree,
-    env: { ...process.env, [TASK_SESSION_ENV]: "1", [TASK_WAVE_ENV]: undefined, [CODER_EXTENSIONS_ENV]: undefined },
+    env: { ...process.env, [TASK_SESSION_ENV]: "1", [AGENT_HELD_ENV]: "1", [TASK_WAVE_ENV]: undefined, [CODER_EXTENSIONS_ENV]: undefined },
     stdin: "pipe",
     stdout: "pipe",
     stderr: "inherit",

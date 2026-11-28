@@ -38,7 +38,7 @@ import { addUsage, cents, FactoryError, isRecord, jsonLines, piUsage, short, wri
 import { listWaves, readWave, waveFinal, type WaveStage } from "./waves.ts";
 import { pokeWave } from "./wave-poke.ts";
 import { cancelScouts, scoutUsage } from "./scouts.ts";
-import { slotWaiting } from "./test-slots.ts";
+import { slotWaitingFor } from "./test-slots.ts";
 
 /** A task as every client sees it. `running`: a live runner holds the task. */
 export interface TaskView {
@@ -66,8 +66,8 @@ export interface TaskView {
   running: boolean;
   /** No runner lives and the state does not rest: `running` or `merging` (it crashed, the host rebooted), or none yet (its runner died before its first state). */
   interrupted: boolean;
-  /** Its runner waits for a test slot (`test-slots.ts`) to run a gate; absent otherwise. */
-  waitingForSlot?: true;
+  /** The slot its runner waits for (`test-slots.ts`): a test slot for a gate, an agent slot for its coder; absent otherwise. */
+  waitingForSlot?: "test" | "agent";
   /** The settings of the session's `factory-task` entry, null before it. */
   settings: Settings | null;
   /** Coder messages, reviews and the task's scouts together; `input` is uncached input tokens. Null before any. */
@@ -218,7 +218,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   // its last one; read the other way round, a runner that wrote `done` and exited in between looks interrupted.
   const runners = await liveRunners(record);
   const running = runners.length > 0;
-  const waitingForSlot = await slotWaiting(runners);
+  const waitingForSlot = await slotWaitingFor(runners);
   const sessionPath = (await sessionFilePath(record.sessionDir, record.sessionId)) ?? null;
   const { snapshot, usage: sessionUsage, lastMessage } = await sessionSummary(sessionPath);
   const usage = addUsage(sessionUsage, await scoutUsage({ kind: "task", id: record.id }));

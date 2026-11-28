@@ -112,7 +112,9 @@ The supervisor's loop:
   `squash`, `extensions` (a coder's Pi loads only the factory's plugin and the listed sources, no skills, prompt templates or themes; MCP, codemode and tool search only as `builtin:<name>`; an `npm:` source installed for the user, under `<agent dir>/npm/node_modules`, loads from there instead of being installed at every start). Tasks and waves take some as `overrides`. A model must be on the factory models list
   (`models.get`/`models.set`); `defaults.yaml` names the default `small` and `big`
 - **Environment**: `PI_CODING_AGENT_DIR` (the agent dir, default `~/.pi/agent`), `MEMORY_STORE_ROOT` (default
-  `~/.pi/memory_store`), `FACTORY_SLOTS` (test slots, default cores / 4), `FACTORY_TEST_JOBS`
+  `~/.pi/memory_store`), `FACTORY_SLOTS` (test slots, default cores / 4), `FACTORY_AGENTS` (agent slots: how many
+  coders, wave reviewers and scouts run at once machine-wide, default max(2, cores / 2); a launch over it waits its
+  turn, its task showing `waits for an agent slot`), `FACTORY_TEST_JOBS`
 
 ## `factory.yaml`
 
@@ -164,7 +166,7 @@ Under `<agent dir>/factory/`:
   which holds `wave.jsonl` (declaration, then one event per line), `reviews/` and `sessions/`; `waves.remove` leaves
   it. Next to the link: `.lock`, `.log.lock`, `.poke`, `.log`
 - `repos/<URI-encoded path>.yaml`: a repository's settings, its registration; `models.yaml`: the factory models
-- `scouts/`, `proofs/`, `decisions/<origin>.jsonl`, `notified.jsonl`, `slots/`, `cache/sessions/` (only a cache)
+- `scouts/`, `proofs/`, `decisions/<origin>.jsonl`, `notified.jsonl`, `slots/`, `agent-slots/`, `cache/sessions/` (only a cache)
 - The reviews of tasks outside a wave: `<agent dir>/factory-reviews/`. The merge lock: in the repository's git dir
 
 ## Development

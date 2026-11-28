@@ -18,7 +18,7 @@
  *   title gives way to the width. Tag and title go through the agent view's `scrub` (no paths, no long ids)
  */
 import { scrub } from "./agent-view.ts";
-import { unreachableTasks } from "./cards.ts";
+import { slotWait, unreachableTasks } from "./cards.ts";
 import { dollars } from "./util.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
@@ -262,7 +262,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
         ...fact(`${view.counts.done}/${view.counts.total} tasks`),
         ...fact(state(view), stateTone(mark)),
         ...fact(view.stage === "queued" && view.after.length > 0 ? `after ${view.after.map((id) => scrub(waves.find((other) => other.id === id)?.tag ?? id.slice(0, 8))).join(", ")}` : ""),
-        ...fact(view.waitingForSlot ? "waits for a test slot" : ""),
+        ...fact(slotWait(view.waitingForSlot)),
         ...fact(busyHere > 0 ? count(busyHere, "worker") : "", "accent"),
         ...fact(rejections > 0 ? count(rejections, "rejection") : ""),
         ...fact(elapsed(view, now)),

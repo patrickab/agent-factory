@@ -232,8 +232,8 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   stuck: boolean;
   /** It waits for the supervisor: interrupted, stuck, or in one of `waveAttention`, whatever `running` says. */
   attention: boolean;
-  /** Its runner waits for a test slot (`test-slots.ts`) to run a merge gate; absent otherwise. */
-  waitingForSlot?: true;
+  /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, an agent slot for its reviewer; absent otherwise. */
+  waitingForSlot?: "test" | "agent";
   /** `id`: the task's id, a pending one's too (declared with it). */
   tasks: { key: string; title: string; after: string[]; model: ModelSize; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; id: string }[];
   counts: { total: number; done: number };

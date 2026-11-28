@@ -55,7 +55,7 @@ import { liveWaveRunners, lockWave, pokeWave, stopWaveRunners, waveDir, waveLock
 import { lockHeld, unlockFile } from "./lock.ts";
 import { cancelScouts, scoutUsage } from "./scouts.ts";
 import { waveFeedback } from "./feedback.ts";
-import { slotWaiting } from "./test-slots.ts";
+import { slotWaitingFor } from "./test-slots.ts";
 
 export type WaveActionName = "waves.add" | "waves.retry" | "waves.approve" | "waves.cancel" | "waves.remove";
 
@@ -266,7 +266,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const { overrides: _overrides, base: _base, contracts: _contracts, conflicts: _conflicts, taskReviews: _taskReviews, fixes: _fixes, reviewBegan: _began, gatedCommit: _gated, started: _started, spent: _spent, ...fold } = full;
   const { states, views, usages, spents } = await waveTaskViews(full, read);
   const running = runners.length > 0;
-  const waitingForSlot = await slotWaiting(runners);
+  const waitingForSlot = await slotWaitingFor(runners);
   const waves = all ?? (await listWaves());
   const queue = fold.stage === "queued" ? await queueLook(full, waves) : null;
   const stuck = (fold.stage === "building" && stuckKeys(full, states).length > 0) || (queue !== null && queue.never !== null);

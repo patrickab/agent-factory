@@ -68,6 +68,8 @@ export function fenced(text: string | null | undefined, lang = ""): string | und
 }
 
 const row = (label: string, text: string | null | undefined | false): CardRow[] => (typeof text === "string" && text !== "" ? [{ label, text }] : []);
+/** What a runner waits for (`waitingForSlot`), empty when nothing. */
+export const slotWait = (kind: "test" | "agent" | undefined): string => (kind === undefined ? "" : `waits for ${kind === "test" ? "a test" : "an agent"} slot`);
 
 /** A landing whose fast-forward left the target's checkout with its uncommitted changes conflicting (`MergeData.stashConflicts`). */
 const stashRow = (files: string[] | undefined): CardRow[] =>
@@ -122,7 +124,7 @@ export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet"
       ...row("review", review !== null && `${review.round}: ${review.status === "ok" ? "rejected" : `failed (${review.status})`}`),
       ...row("merged", task.merged !== null && short(task.merged)),
       ...stashRow(task.stashConflicts),
-      ...row("slot", task.waitingForSlot && "waits for a test slot"),
+      ...row("slot", slotWait(task.waitingForSlot)),
       ...row("flaky", task.flaky.join(", ")),
       next(task.actions.map((action) => (action === "tasks.message" && asked ? "tasks.message (answers it)" : action))),
     ],
@@ -191,7 +193,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
       ...row("merged", view.merge !== null && `${short(view.merge.from)}..${short(view.merge.to)} into ${view.target}`),
       ...stashRow(view.merge?.stashConflicts),
       ...row("history", view.merge?.ref !== undefined && `${view.merge.ref} (${plural(view.merge.commits ?? 0, "commit")})`),
-      ...row("slot", view.waitingForSlot && "waits for a test slot"),
+      ...row("slot", slotWait(view.waitingForSlot)),
       ...row("flaky", [...new Set(view.gates.flatMap((gate) => gate.flaky ?? []))].join(", ")),
       ...row("updated", updated(view.updates)),
       ...(view.feedback ?? []).map((entry) => ({

@@ -20,6 +20,7 @@ import { isFinal, type Settings, type StartPayload, type State } from "./state.t
 import { lockRunner, startRunner, unlockFile, withLock } from "./lock.ts";
 import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
 import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type TaskRecord } from "./tasks.ts";
+import { agentPool, slotWaiting } from "./test-slots.ts";
 import { TASK_WAVE_ENV, waveDir } from "./wave-poke.ts";
 import { FactoryError, isBusy, outputTail, short } from "./util.ts";
 
@@ -236,13 +237,13 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
 /**
  * After a command that starts the task's runner: waits until the session has more than `statesBefore` `factory-state`
  * entries (the runner runs) or the runner ended without one (`failed`, naming the last line of its log). A runner still
- * alive after `RUNNER_START_WAIT_MS` counts as started; `signal` ends the wait.
+ * alive after `RUNNER_START_WAIT_MS` or waiting for an agent slot counts as started; `signal` ends the wait.
  */
 export async function requireRunnerStarted(record: TaskRecord, statesBefore: number, signal?: AbortSignal): Promise<void> {
   const deadline = Date.now() + RUNNER_START_WAIT_MS;
   const wroteState = async () => (await readFactoryStates(record.sessionDir, record.sessionId)).count > statesBefore;
   while (Date.now() < deadline && signal?.aborted !== true) {
-    if (await wroteState()) return;
+    if ((await wroteState()) || (await waitsForAgent(record))) return;
     if ((await liveRunners(record)).length === 0) {
       if (await wroteState()) return;
       const log = await readFile(taskLogPath(record.id), "utf8").catch(() => "");
@@ -340,6 +341,8 @@ export async function messageTask(record: TaskRecord, text: string, env?: Runner
       while (
         (await readInboxOffset(inbox)) < end &&
         (await liveRunners(record)).length > 0 &&
+        // A runner waiting for an agent slot sends the line once its Pi runs.
+        !(await waitsForAgent(record)) &&
         (await lastFactoryState(record.sessionDir, record.sessionId))?.state !== "merging"
       ) {
         await Bun.sleep(INBOX_POLL_MS);
@@ -385,6 +388,11 @@ export async function messageTask(record: TaskRecord, text: string, env?: Runner
     }
     await Bun.sleep(INBOX_POLL_MS);
   }
+}
+
+/** Whether the task's runner waits for an agent slot (`test-slots.ts`). */
+async function waitsForAgent(record: TaskRecord): Promise<boolean> {
+  return slotWaiting(await liveRunners(record), agentPool().dir);
 }
 
 /** The task's live runner: the holder of its lock (`lockRunner`), named by the task's session id; as a list. */

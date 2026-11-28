@@ -1,6 +1,7 @@
 /**
  * `bun scout-runner.ts <scout dir>`: one scout's detached runner (`scouts.ts` spawns it).
- * - Queues while `SCOUT_LIMIT` scouts of its caller run, then runs `pi -p` with read-only tools and `map_write`, no
+ * - Queues for an agent slot (`test-slots.ts`; an agent's own scout runs on the agent's) and while `SCOUT_LIMIT`
+ *   scouts of its caller run, then runs `pi -p` with read-only tools and `map_write`, no
  *   other extension, skill or template
  * - Every assistant message appends the running usage totals: a killed scout's cost stays in its record
  * - Imports only Bun, `node:` and plain plugin modules
@@ -22,6 +23,7 @@ import {
   type ScoutDeclaration,
 } from "./scouts.ts";
 import { unlockFile, withLock } from "./lock.ts";
+import { AGENT_HELD_ENV, agentPool, takeSlot as takeAgentSlot } from "./test-slots.ts";
 import { errorText } from "./util.ts";
 import { ls, memoryStoreRoot } from "./store.ts";
 
@@ -97,6 +99,8 @@ async function main(dir: string): Promise<void> {
     child?.kill("SIGTERM");
     if (child === undefined) process.exit(0);
   });
+  // Held until this runner exits (a holder that ends frees its slot).
+  if (!process.env[AGENT_HELD_ENV]) await takeAgentSlot(agentPool());
   if (!(await takeSlot(dir, declaration))) return;
 
   const listing = await ls(declaration.store, "map", declaration.cwd);
