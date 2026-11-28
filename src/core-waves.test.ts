@@ -500,6 +500,20 @@ describe("waiting on waves and the wave actions", () => {
     expect((await wait({ wave: WAVE() })).attention).toEqual([taskId(2), WAVE()]);
   });
 
+  test("by wave: a launched task's question counts once the wave names it (until then its view shows it pending)", async () => {
+    await createWave({ id: WAVE(), repo: "/r", tag: "factory/w1", plan: null, title: "w", request: "r", branch: "main-factory-w1", target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ ...spec("a"), id: taskId(1) }] });
+    const asking = { ...fakeRecord(taskId(1), "/r"), tag: "factory/w1", wave: WAVE() };
+    await writeTask(asking);
+    writeSession(asking, [TASK_ENTRY, stateEntry("waiting_answer")]);
+    const stop = await fakeRunner();
+    const unnamed = await wait({ wave: WAVE(), timeoutMs: 1_000 });
+    expect([unnamed.timedOut, unnamed.attention, (await getWave()).tasks[0].state]).toEqual([true, [], "pending"]);
+    await appendWaveEvent(WAVE(), { kind: "task", key: "a", taskId: asking.id, sessionId: asking.sessionId });
+    expect((await wait({ wave: WAVE(), timeoutMs: 10_000 })).attention).toEqual([taskId(1)]);
+    await stop();
+  });
+
   test("a task of a wave past building is not continued (invariant 2): retry, a message and approve refused, actions say so; its question is answered", async () => {
     const [cancelled, done, asking] = await writtenWave("/r", ["cancelled", "done", "waiting_answer"]);
     const actionsOf = async (record: TaskRecord) => ((await callAction("tasks.get", { id: record.id })) as TaskView).actions;

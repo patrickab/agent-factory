@@ -4,7 +4,7 @@
  */
 import { afterAll, describe, expect } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "./config.ts";
@@ -86,6 +86,22 @@ describe("taskGit and the task's diff", () => {
     expect(diff.patch).toContain("+readme changed");
     expect(diff.patch).toContain("+brand new");
     expect(gitIn(worktree, "status", "--porcelain")).toBe("M README.md\n?? new.txt");
+  });
+
+  test("the snapshot holds a same-size edit made within the index's timestamp (racily clean)", async () => {
+    const worktree = addWorktree("task-r");
+    gitIn(worktree, "config", "core.trustctime", "false");
+    const file = join(worktree, "README.md");
+    const index = gitIn(worktree, "rev-parse", "--path-format=absolute", "--git-path", "index");
+    // The index and its entry stamped the same past second, as when an edit follows the checkout within that second.
+    const past = new Date("2020-01-01T00:00:00Z");
+    utimesSync(file, past, past);
+    gitIn(worktree, "update-index", "--refresh");
+    writeFileSync(file, "README\n");
+    utimesSync(file, past, past);
+    utimesSync(index, past, past);
+    const tree = await snapshotTree(runner.run, worktree);
+    expect(gitIn(worktree, "show", `${tree}:README.md`)).toBe("README");
   });
 
   test("abortLeftoverRebase puts a worktree a killed process left mid-rebase back on its branch", async () => {

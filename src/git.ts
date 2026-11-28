@@ -4,7 +4,7 @@
  *   index. `removeUntracked` leaves ignored files alone
  */
 import { existsSync, realpathSync } from "node:fs";
-import { copyFile, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Exec } from "./run.ts";
@@ -67,7 +67,13 @@ export async function snapshotTree(exec: Exec, root: string): Promise<string> {
   try {
     const index = await git(exec, root, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
     const env = { GIT_INDEX_FILE: join(dir, "index") };
-    if (existsSync(index)) await copyFile(index, env.GIT_INDEX_FILE);
+    // The copy keeps the index's mtime: git re-reads a file whose stat time is not older than the index ("racily
+    // clean"); with a fresh mtime a same-size edit within that time slips through as unchanged.
+    if (existsSync(index)) {
+      await copyFile(index, env.GIT_INDEX_FILE);
+      const { atime, mtime } = await stat(index);
+      await utimes(env.GIT_INDEX_FILE, atime, mtime);
+    }
     await git(exec, root, await addAllArgs(exec, root, env), env);
     return await git(exec, root, ["write-tree"], env);
   } finally {

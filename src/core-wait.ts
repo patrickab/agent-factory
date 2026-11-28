@@ -49,10 +49,14 @@ async function waitForTasks(watched: Watched, timeoutMs: number, signal: AbortSi
     const timedOut = Date.now() >= deadline;
     const { records, waves: files, proofs: proofIds = [] } = await watched();
     const waveIds = new Set(files.map((file) => file.declaration.id));
+    // A watched wave's task counts once its wave names it: its record exists before, and a fast coder may rest there
+    // while the wave's view still shows the task pending, without its id.
+    const named = new Set(files.flatMap((file) => file.fold.tasks.map((task) => task.taskId)));
+    const recorded = records.filter((record) => record.wave === null || !waveIds.has(record.wave) || named.has(record.id));
     // One read of the task records and the waves for every watched wave, as `waves.list` does.
     const all = files.length === 0 ? [] : await listWaves();
     const read = { records: files.length === 0 ? new Map() : await tasksById() };
-    const [tasks, looks, proofs] = await Promise.all([Promise.all(records.map((record) => taskView(record))), Promise.all(files.map((file) => lookWave(file.declaration.id, all, read))), Promise.all(proofIds.map(proofView))]);
+    const [tasks, looks, proofs] = await Promise.all([Promise.all(recorded.map((record) => taskView(record))), Promise.all(files.map((file) => lookWave(file.declaration.id, all, read))), Promise.all(proofIds.map(proofView))]);
     const attention = [
       ...tasks.filter((view) => needsAttention(view) && !(view.state === "cancelled" && view.wave !== null && waveIds.has(view.wave))).map((view) => view.id),
       ...looks.filter(waveNeedsAttention).map((look) => look.view.id),
