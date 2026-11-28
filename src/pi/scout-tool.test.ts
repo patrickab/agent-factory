@@ -47,7 +47,7 @@ describe("a supervisor's scouts", () => {
     const { result } = await tracker.call({ concern: "how a works", store: STORE }, undefined, ctx);
     expect(await tracker.held(() => false)).toEqual([]);
     await until(async () => (await scoutNow(result.scout.id)).state === "done");
-    const notices = pendingNotices([], [], await readDelivered(), { scouts: [await scoutNow(result.scout.id)] });
+    const notices = pendingNotices([], [], { scouts: [await scoutNow(result.scout.id)] });
     expect(notices.map((notice) => [notice.key, notice.origin])).toEqual([[scoutNoticeKey(result.scout.id), "supervisor-session"]]);
   });
 
@@ -55,8 +55,6 @@ describe("a supervisor's scouts", () => {
     const tracker = createScoutTracker({ isCoder: () => false });
     const { result } = await tracker.call({ concern: "how a works", store: STORE, wait: true }, undefined, ctx);
     expect(result).toMatchObject({ timedOut: false, scout: { state: "done" } });
-    const delivered = await readDelivered();
-    expect(delivered.has(scoutNoticeKey(result.scout.id))).toBe(true);
-    expect(pendingNotices([], [], delivered, { scouts: [await scoutNow(result.scout.id)] })).toEqual([]);
+    expect((await readDelivered()).has(scoutNoticeKey(result.scout.id))).toBe(true);
   });
 });

@@ -56,7 +56,7 @@ describe("gates.prove", () => {
       ["sh", true],
     ]);
     expectWorktreeGone(repo, proof);
-    expect(pendingNotices([], [], new Set(), { gates: [proof] }).map((notice) => [notice.key, notice.origin])).toEqual([[`proof:${proof.id}:passed`, ORIGIN]]);
+    expect(pendingNotices([], [], { gates: [proof] }).map((notice) => [notice.key, notice.origin])).toEqual([[`proof:${proof.id}:passed`, ORIGIN]]);
   });
 
   test("failing: a step that fails twice stops the proof, needs attention, keeps its output in a log", async () => {
@@ -67,7 +67,7 @@ describe("gates.prove", () => {
     expect(proof.steps).toHaveLength(1);
     expect(readFileSync(proof.failing?.log ?? "", "utf8")).toContain("the suite is broken");
     expectWorktreeGone(repo, proof);
-    const [notice] = pendingNotices([], [], new Set(), { gates: [proof] });
+    const [notice] = pendingNotices([], [], { gates: [proof] });
     expect(notice.key).toBe(`proof:${proof.id}:failing`);
     expect(notice.text).not.toContain(caseDir);
   });

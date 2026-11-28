@@ -24,7 +24,7 @@ describe("claimNotices", () => {
   test("claims a notice once and remembers it in notified.jsonl", async () => {
     expect(await claimNotices([notice("a"), notice("b")])).toEqual([notice("a"), notice("b")]);
     expect(await claimNotices([notice("a"), notice("c")])).toEqual([notice("c")]);
-    expect([...(await readDelivered())].sort()).toEqual(["a", "b", "c"]);
+    expect([...(await readDelivered()).keys()].sort()).toEqual(["a", "b", "c"]);
     expect(readFileSync(notifiedPath(), "utf8").trim().split("\n")).toHaveLength(3);
   });
 
@@ -43,6 +43,6 @@ console.log(JSON.stringify((await claimNotices(keys)).map((n) => n.key)));`;
     const { appendFileSync } = await import("node:fs");
     appendFileSync(notifiedPath(), '{"key":"b');
     expect(await claimNotices([notice("b")])).toEqual([notice("b")]);
-    expect([...(await readDelivered())].sort()).toEqual(["a", "b"]);
+    expect([...(await readDelivered()).keys()].sort()).toEqual(["a", "b"]);
   });
 });

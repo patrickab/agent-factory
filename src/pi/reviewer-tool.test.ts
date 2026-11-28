@@ -102,10 +102,8 @@ describe("reviewer tools", () => {
       expect([result.isError, result.terminate]).toEqual([undefined, undefined]);
       const { tasks, waves } = await noticeInputs(ORIGIN);
       // Only the note: the wave's other notice (interrupted: no runner drives it in this test) is not the reviewer's.
-      const notices = pendingNotices(tasks, waves, new Set()).filter((notice) => notice.key.includes(":note:"));
+      const notices = pendingNotices(tasks, waves).filter((notice) => notice.key.includes(":note:"));
       expect(notices.map((notice) => [notice.origin, notice.card.tone])).toEqual([[ORIGIN, "quiet"]]);
-      // Delivered once, it is not pending again.
-      expect(pendingNotices(tasks, waves, new Set([notices[0].key])).filter((notice) => notice.key.includes(":note:"))).toEqual([]);
       expect((await call(notify, { text: " " })).isError).toBe(true);
     } finally {
       await release();
@@ -127,7 +125,7 @@ describe("reviewer tools", () => {
       expect(fold.tasks.map((task) => task.key)).toEqual(["fix-1", "fix-2", "fix-3"]);
       // Each started fix reaches the supervisor as information.
       const { tasks, waves } = await noticeInputs(ORIGIN);
-      const notices = pendingNotices(tasks, waves, new Set());
+      const notices = pendingNotices(tasks, waves);
       expect(notices.filter((notice) => notice.key.includes(":fix:")).map((notice) => notice.card.tone)).toEqual(["quiet", "quiet", "quiet"]);
     } finally {
       await release();

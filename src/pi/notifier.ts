@@ -3,12 +3,15 @@
  * - Looks whenever the watched files change; a slow look (`FALLBACK_MS`) catches a runner that died, which changes no file
  * - A look claims its notices (`claimNotices`) before it sends them: each reaches one session once, also after a
  *   restart and when two sessions race. Looks never overlap
+ * - An open notice that needs an answer is sent again as a one-line reminder (`REMINDER_MINUTES`), and at a
+ *   notifier's first look whatever the time: a session that restarted or lost it in a compaction gets it back
+ * - A look's notices start one turn at most: only its last message starts one, when any of them needs an answer
  */
 import { mkdirSync, statSync, watch, type FSWatcher } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { noticeInputs } from "../core.ts";
 import { isFinal } from "../state.ts";
-import { claimNotices, readDelivered } from "../notified.ts";
+import { claimNotices, readDelivered, type Sending } from "../notified.ts";
 import { pendingNotices, scoutNoticeKey, type Notice } from "../notify.ts";
 import { callerKey, scoutDirs, scoutsDir, scoutView, type ScoutView } from "../scouts.ts";
 import { proofsDir, proofsOf } from "../gates-prove.ts";
@@ -20,7 +23,7 @@ export interface NotifierOptions {
   /** This Pi session's id: notices of this origin only. */
   origin: string;
   /** `text` is the agent's; `notice` holds its key and card (`details` of the message). */
-  send: (text: string, notice: Notice) => void;
+  send: (text: string, notice: Notice, startsTurn: boolean) => void;
   /** Checked on every look: a session that became a task's own delivers nothing. */
   isTaskSession: () => boolean;
   onError?: (error: unknown) => void;
@@ -38,6 +41,20 @@ export interface Notifier {
 
 const DEBOUNCE_MS = 500;
 const FALLBACK_MS = 60_000;
+/** Minutes from a notice's last sending to its reminder, by its sendings so far: 10, 30, then every 60. */
+const REMINDER_MINUTES = [10, 30, 60];
+
+function isReminderDue(sending: Sending, now: number): boolean {
+  return now - sending.last > REMINDER_MINUTES[Math.min(sending.count, REMINDER_MINUTES.length) - 1] * 60_000;
+}
+
+/** One line: what is open, since when, the actions valid now. */
+function reminderText(notice: Notice, sending: Sending, now: number): string {
+  const minutes = Math.round((now - sending.first) / 60_000);
+  const open = minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
+  const next = notice.card.rows?.find((row) => row.label === "next")?.text;
+  return `factory: still open after ${open}: ${notice.card.title} (${notice.card.id})${next === undefined ? "" : `; next: ${next}`}`;
+}
 
 /** `.log` files are runners' output, written all the time: no record changes there. */
 function relevant(name: string | Buffer | null): boolean {
@@ -68,6 +85,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
   /** This origin's scouts whose report is delivered: never read again. */
   const reportedScouts = new Set<string>();
   const scoutCaller = { kind: "session" as const, id: origin };
+  let firstLook = true;
 
   const reported = (id: string) => {
     reportedScouts.add(id);
@@ -77,7 +95,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
   };
 
   /** The origin's scouts not reported yet; each one's directory watched. */
-  const openScouts = async (delivered: ReadonlySet<string>): Promise<ScoutView[]> => {
+  const openScouts = async (delivered: ReadonlyMap<string, Sending>): Promise<ScoutView[]> => {
     const scouts: ScoutView[] = [];
     for (const dir of await scoutDirs(scoutCaller)) {
       const id = basename(dir);
@@ -133,11 +151,21 @@ export function startNotifier(options: NotifierOptions): Notifier {
     const proofs = await proofsOf(origin);
     const delivered = await readDelivered();
     const scouts = await openScouts(delivered);
-    const pending = pendingNotices(tasks, waves, delivered, { scouts, gates: proofs }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)));
+    const notices = pendingNotices(tasks, waves, { scouts, gates: proofs }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)));
+    const now = Date.now();
+    const due = notices.flatMap((notice) => {
+      const sending = delivered.get(notice.key);
+      if (sending === undefined) return [notice];
+      const isReminded = notice.needsAnswer && (firstLook || isReminderDue(sending, now));
+      return isReminded ? [{ ...notice, text: reminderText(notice, sending, now), sent: sending.count }] : [];
+    });
     if (stopped) return;
-    if (pending.length > 0) for (const notice of await claimNotices(pending)) send(notice.text, notice);
+    const claimed = await claimNotices(due);
+    const startsTurn = claimed.some((notice) => notice.needsAnswer);
+    claimed.forEach((notice, index) => send(notice.text, notice, startsTurn && index === claimed.length - 1));
+    firstLook = false;
     // Claimed here or by a racing session: delivered either way.
-    for (const scout of scouts) if (pending.some((notice) => notice.key === scoutNoticeKey(scout.id))) reported(scout.id);
+    for (const scout of scouts) if (notices.some((notice) => notice.key === scoutNoticeKey(scout.id))) reported(scout.id);
     // Every notice of this look is delivered now (by this session or a racing one): the final ones need no look again.
     for (const task of tasks) {
       const seen = before.get(task.id);

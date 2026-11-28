@@ -61,9 +61,9 @@ test("a card that cannot be built is a quiet one, never a failure", () => {
 test("every notice has a valid card: a ruling is attention, information is quiet", () => {
   const origin = SESSION;
   const tasks = [waveTask("record", "done"), waveTask("docs", "pending", ["gone"])];
-  const ofTask = (over: Partial<TaskView>) => pendingNotices([task({ origin, running: false, ...over })], [], new Set());
+  const ofTask = (over: Partial<TaskView>) => pendingNotices([task({ origin, running: false, ...over })], []);
   const ofWave = (over: Partial<WaveView>, events: { kind: string; [key: string]: unknown }[] = [{ kind: "tasks" }, { kind: "stage" }]) =>
-    pendingNotices([], [{ view: wave({ running: false, ...over }), events }], new Set());
+    pendingNotices([], [{ view: wave({ running: false, ...over }), events }]);
   const scout = { ...SCOUT, caller: { kind: "session", id: origin } } as ScoutView;
   const cases: [Notice[], string, "attention" | "quiet"][] = [
     [ofTask({ state: "waiting_answer", question: "q" }), "task", "attention"],
@@ -78,9 +78,9 @@ test("every notice has a valid card: a ruling is attention, information is quiet
     [ofWave({ stage: "building", tasks, stuck: true }), "wave", "attention"],
     [ofWave({ stage: "queued", after: ["77b0c2e1-0000-4000-8000-000000000000"], tasks: [], stuck: true }), "wave", "attention"],
     [ofWave({ stage: "building" }, [{ kind: "tasks" }, { kind: "contract", name: "api", paths: ["run/contract/api/answer"], done: ["docs"] }]), "contract", "quiet"],
-    [pendingNotices([], [], new Set(), { scouts: [scout] }), "scout", "quiet"],
-    [pendingNotices([], [], new Set(), { gates: [proof()] }), "proof", "attention"],
-    [pendingNotices([], [], new Set(), { gates: [proof({ state: "passed", failing: null }) as ProofView] }), "proof", "quiet"],
+    [pendingNotices([], [], { scouts: [scout] }), "scout", "quiet"],
+    [pendingNotices([], [], { gates: [proof()] }), "proof", "attention"],
+    [pendingNotices([], [], { gates: [proof({ state: "passed", failing: null }) as ProofView] }), "proof", "quiet"],
   ];
   for (const [notices, kind, tone] of cases) {
     expect(notices.length).toBe(1);

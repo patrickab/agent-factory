@@ -277,7 +277,7 @@ export default function (pi: ExtensionAPI) {
       if (ctx.mode === "tui") widget.ctx = ctx;
       notifier = startNotifier({
         origin: ctx.sessionManager.getSessionId(),
-        send: (text, notice) => pi.sendMessage({ customType: "factory-notice", content: text, display: true, details: { key: notice.key, card: notice.card } }, { triggerTurn: true }),
+        send: (text, notice, startsTurn) => pi.sendMessage({ customType: "factory-notice", content: text, display: true, details: { key: notice.key, card: notice.card } }, { triggerTurn: startsTurn }),
         skipScout: (id) => scouts.waiting.has(id),
         isTaskSession: () => {
           const task = taskSession();

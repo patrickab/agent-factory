@@ -20,7 +20,7 @@ const WAIT_POLL_MS = 500;
  * stuck (`stuckKeys`: tasks that can never start and nothing else running, where its runner rests too; or queued after
  * a cancelled wave). A queued wave that can still start does not rest: a merge of the waves it waits for starts it.
  */
-function lookRests({ view }: WaveLook): boolean {
+function lookRests({ view }: { view: WaveView }): boolean {
   return view.interrupted || (!view.running && (view.stuck || (view.stage !== "queued" && waveRests(view.stage))));
 }
 
@@ -28,7 +28,7 @@ function lookRests({ view }: WaveLook): boolean {
  * It waits for the supervisor (invariant 8): resting `rejected`, `blocked`, `waiting_approve` or interrupted, or stuck
  * (building, whether or not its runner has rested yet, or queued after a cancelled wave).
  */
-function waveNeedsAttention(look: WaveLook): boolean {
+export function waveNeedsAttention(look: { view: WaveView }): boolean {
   return look.view.stuck || (lookRests(look) && look.view.attention);
 }
 

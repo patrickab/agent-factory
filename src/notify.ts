@@ -7,12 +7,17 @@
  */
 import { card, contractCard, present, taskCard, unreachableTasks, waveCard, type FactoryCard } from "./cards.ts";
 import type { TaskView } from "./core.ts";
+import { needsAttention } from "./core-tasks.ts";
+import { waveNeedsAttention } from "./core-wait.ts";
 import { FEATURES } from "./features.ts";
 import { short } from "./util.ts";
 import type { WaveView } from "./waves.ts";
 
-/** `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's `details.card`). */
-export type Notice = { key: string; origin: string; text: string; card: FactoryCard };
+/**
+ * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
+ * `details.card`). `needsAnswer`: its task or wave needs attention as `tasks.wait` judges it.
+ */
+export type Notice = { key: string; origin: string; text: string; card: FactoryCard; needsAnswer: boolean };
 
 /** A wave as notifications judge it: its view and the kinds of its log's events. */
 export type NoticeWave = { view: WaveView; events: readonly { kind: string }[] };
@@ -20,7 +25,7 @@ export type NoticeWave = { view: WaveView; events: readonly { kind: string }[] }
 /** The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`. */
 export function notice(key: string, origin: string, title: string, build: () => FactoryCard): Notice {
   const { card, text } = present(build, title);
-  return { key, origin, text: `factory: ${text}`, card };
+  return { key, origin, text: `factory: ${text}`, card, needsAnswer: false };
 }
 
 const TASK_EVENTS: Record<string, string> = {
@@ -111,17 +116,17 @@ export function scoutNoticeKey(id: string): string {
 
 /**
  * The notices of the events in `tasks`, `waves` and the items of the features (`looked`, by feature name: `scouts`,
- * `gates` the gate proofs) whose key is not in `delivered`: waves first, then tasks, then each feature's in the
- * features' order (`features.ts`).
+ * `gates` the gate proofs), delivered or not: waves first, then tasks, then each feature's in the features' order
+ * (`features.ts`).
  */
-export function pendingNotices(tasks: readonly TaskView[], waves: readonly NoticeWave[], delivered: ReadonlySet<string>, looked: Readonly<Record<string, readonly unknown[]>> = {}): Notice[] {
+export function pendingNotices(tasks: readonly TaskView[], waves: readonly NoticeWave[], looked: Readonly<Record<string, readonly unknown[]>> = {}): Notice[] {
   const notices: Notice[] = [];
   const stages = new Map(waves.map((wave) => [wave.view.id, wave.view.stage]));
   const interruptedWaves = new Set(waves.filter((wave) => wave.view.interrupted).map((wave) => wave.view.id));
   for (const wave of waves) {
     const interruptedTasks = wave.view.interrupted ? tasks.filter((task) => task.wave === wave.view.id && task.interrupted && !task.running) : [];
     const notice = wave.view.origin === null ? null : waveNotice(wave, wave.view.origin, interruptedTasks);
-    if (notice !== null) notices.push(notice);
+    if (notice !== null) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave) });
     if (wave.view.origin !== null) notices.push(...contractNotices(wave, wave.view.origin), ...reviewerNotices(wave, wave.view.origin));
   }
   for (const task of tasks) {
@@ -131,8 +136,8 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     // An interrupted wave's one notice names its interrupted tasks: none of their own.
     if (task.wave !== null && task.interrupted && interruptedWaves.has(task.wave)) continue;
     const notice = taskNotice(task, task.origin);
-    if (notice !== null) notices.push(notice);
+    if (notice !== null) notices.push({ ...notice, needsAnswer: needsAttention(task) });
   }
   for (const feature of FEATURES) if (feature.notices !== undefined) notices.push(...feature.notices(looked[feature.name] ?? []));
-  return notices.filter((notice) => !delivered.has(notice.key));
+  return notices;
 }

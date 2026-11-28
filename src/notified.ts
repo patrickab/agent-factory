@@ -1,8 +1,8 @@
 /**
- * The notices delivered so far (invariant 12: once per event, across restarts of the session or of Pi):
- * `notified.jsonl`, one `{key, at}` line per notice, append-only.
- * - `claimNotices` appends under the lock before the send, so a crash loses at most one notice, never doubles one;
- *   two sessions racing for a notice deliver it once
+ * The sendings of notices so far (invariant 12: once per event, across restarts of the session or of Pi):
+ * `notified.jsonl`, one `{key, at}` line per sending, append-only. A key's first line is its delivery, more are reminders.
+ * - `claimNotices` appends under the lock before the send, so a crash loses at most one sending, never doubles one;
+ *   two sessions racing for a sending make it once
  */
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -22,16 +22,29 @@ function notifiedLockPath(): string {
   return join(factoryHome(), "notified.lock");
 }
 
-export async function readDelivered(): Promise<Set<string>> {
-  return new Set((await readJsonl(notifiedPath())).flatMap((entry) => (typeof entry.key === "string" ? [entry.key] : [])));
+/** How often a notice was sent and when, first and last (epoch ms). */
+export type Sending = { count: number; first: number; last: number };
+
+export async function readDelivered(): Promise<Map<string, Sending>> {
+  const sendings = new Map<string, Sending>();
+  for (const entry of await readJsonl(notifiedPath())) {
+    if (typeof entry.key !== "string") continue;
+    const at = Date.parse(String(entry.at));
+    const seen = sendings.get(entry.key);
+    sendings.set(entry.key, seen === undefined ? { count: 1, first: at, last: at } : { count: seen.count + 1, first: seen.first, last: at });
+  }
+  return sendings;
 }
 
-/** Marks the notices of `notices` that nobody delivered yet as delivered and answers them, in order. */
-export async function claimNotices<N extends Pick<Notice, "key">>(notices: readonly N[]): Promise<N[]> {
+/**
+ * Records a sending of each of `notices` whose key was sent `sent` times so far (0 when unset: a first delivery) and
+ * answers them, in order; one sent meanwhile by another session is left out.
+ */
+export async function claimNotices<N extends Pick<Notice, "key"> & { sent?: number }>(notices: readonly N[]): Promise<N[]> {
   if (notices.length === 0) return [];
   return withLock(notifiedLockPath(), "the notified list is busy", LOCK_WAIT_MS, async () => {
     const delivered = await readDelivered();
-    const claimed = notices.filter((notice) => !delivered.has(notice.key));
+    const claimed = notices.filter((notice) => (delivered.get(notice.key)?.count ?? 0) === (notice.sent ?? 0));
     if (claimed.length === 0) return [];
     await mkdir(factoryHome(), { recursive: true });
     // A line a crash cut short must not swallow the next one.

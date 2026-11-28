@@ -2,7 +2,7 @@
  * Notifications delivered by the extension, against a temp factory home: task records with an origin and session files
  * holding their state, a fake `pi` that notes `sendMessage`. No runner, no model.
  */
-import { afterAll, afterEach, describe, expect } from "bun:test";
+import { afterAll, afterEach, describe, expect, setSystemTime } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -28,6 +28,7 @@ const test = caseTests(() => {
 });
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
+  setSystemTime();
   delete process.env[TASK_SESSION_ENV];
 });
 
@@ -109,6 +110,16 @@ async function scoutDone(dir: string, report: string): Promise<void> {
   await appendScoutEvent(dir, { kind: "state", state: "done" });
 }
 
+/** A proof of `origin` whose runner holds no lock, `lines` after its declaration. */
+function proofOf(n: number, origin: string, lines: object[] = []): string {
+  const dir = join(process.env.PI_CODING_AGENT_DIR!, "factory", "proofs");
+  mkdirSync(dir, { recursive: true });
+  const declaration = { id: ID(n), repo: join(scratch, "repo"), branch: "main", commit: "0".repeat(40), origin, createdAt: "2026-01-01T00:00:00.000Z" };
+  const file = join(dir, `${ID(n)}.jsonl`);
+  writeFileSync(file, [declaration, ...lines].map((line) => `${JSON.stringify(line)}\n`).join(""));
+  return file;
+}
+
 describe("scout reports to the session that started them", () => {
   test("a report arrives once as a factory report with its text; another session's scout is left alone", async () => {
     const dir = await scoutOf(1, "sess-A");
@@ -170,16 +181,6 @@ describe("the extension delivers notices", () => {
 });
 
 describe("gate proofs", () => {
-  /** A proof of `origin` whose runner holds no lock, `lines` after its declaration. */
-  function proofOf(n: number, origin: string, lines: object[] = []): string {
-    const dir = join(process.env.PI_CODING_AGENT_DIR!, "factory", "proofs");
-    mkdirSync(dir, { recursive: true });
-    const declaration = { id: ID(n), repo: join(scratch, "repo"), branch: "main", commit: "0".repeat(40), origin, createdAt: "2026-01-01T00:00:00.000Z" };
-    const file = join(dir, `${ID(n)}.jsonl`);
-    writeFileSync(file, [declaration, ...lines].map((line) => `${JSON.stringify(line)}\n`).join(""));
-    return file;
-  }
-
   test("an interrupted proof that later ends is reported again with its result; another origin's proof is not reported", async () => {
     const own = proofOf(1, "sess-A");
     proofOf(2, "sess-B");
@@ -193,5 +194,48 @@ describe("gate proofs", () => {
     // Delivered once.
     await look();
     expect(sent).toHaveLength(2);
+  });
+});
+
+describe("reminders of an open notice that needs an answer", () => {
+  const MINUTE = 60_000;
+
+  test("one per interval after its last sending (10, 30, then 60 minutes), none once the state that raised it ends", async () => {
+    let now = Date.parse("2026-02-01T00:00:00.000Z");
+    const pass = async (minutes: number) => {
+      now += minutes * MINUTE;
+      setSystemTime(now);
+      await a.look();
+      return a.sent.length;
+    };
+    setSystemTime(now);
+    const { file } = await taskOf(1, "sess-A", "waiting_answer");
+    const a = notifierOf("sess-A");
+    await a.look();
+    expect([await pass(9), await pass(2), await pass(29), await pass(2), await pass(59), await pass(2), await pass(61)]).toEqual([1, 2, 2, 3, 3, 4, 5]);
+    appendFileSync(file, `${JSON.stringify({ type: "custom", customType: "factory-state", data: { state: "done", round: 1, reason: "approved" }, timestamp: "2026-01-01T00:02:00.000Z" })}\n`);
+    expect([await pass(0), await pass(120)]).toEqual([5, 5]);
+  });
+
+  test("a new notifier sends an open one at its first look, whatever the time", async () => {
+    await taskOf(1, "sess-A", "blocked");
+    const first = notifierOf("sess-A");
+    await first.look();
+    const restarted = notifierOf("sess-A");
+    await restarted.look();
+    await restarted.look();
+    expect([first.sent.length, restarted.sent.length]).toEqual([1, 1]);
+  });
+
+  test("the notices of one look start one turn, with its last message, only when one needs an answer", async () => {
+    for (const [origin, needsAnswer, n] of [["sess-A", true, 1], ["sess-B", false, 4]] as const) {
+      await scoutOf(n, origin, "a report");
+      proofOf(n + 1, origin, [{ state: "passed", at: "2026-01-01T00:01:00.000Z", steps: [] }]);
+      if (needsAnswer) await taskOf(n + 2, origin, "blocked");
+      const session = piSession(origin);
+      await session.emit("session_start");
+      await until(() => session.sent.length === (needsAnswer ? 3 : 2));
+      expect(session.sent.map((sent) => (sent.options as { triggerTurn: boolean }).triggerTurn)).toEqual(needsAnswer ? [false, false, true] : [false, false]);
+    }
   });
 });

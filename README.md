@@ -33,7 +33,10 @@ Invariants every step keeps:
   shell to read the code before the change (`$FACTORY_BASE`) and run a test; `bash` refuses git commands that write,
   and a worktree it changed is put back and its verdict void
 - A wave never waits silently: whatever needs the supervisor is a resting stage with a `detail` that says why
-- Every notice reaches its origin once, also across restarts (`notified.jsonl`)
+- Every notice reaches its origin once, also across restarts (`notified.jsonl`). One that needs an answer (what
+  `tasks.wait` calls needing attention) is sent again as a one-line reminder while its state holds: 10, 30, then every
+  60 minutes after its last sending, and at once when the origin's session starts. A look's notices start one turn at
+  most, with the last of them, and only when one needs an answer
 
 ## How a task runs
 
