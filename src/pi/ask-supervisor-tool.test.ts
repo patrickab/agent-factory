@@ -139,3 +139,32 @@ describe("factory_ask_supervisor", () => {
     expect(pi.entries.at(-1)).toEqual({ customType: "factory-state", data: { state: "waiting_answer", round: 2, reason: "question" } });
   });
 });
+
+describe("factory_ask_supervisor options", () => {
+  const asking = async (params: object) => {
+    const pi = session(repoWithTask(), [taskEntry(), custom("factory-round", { round: 1, trigger: "start" }), custom("factory-state", { state: "blocked", round: 1, reason: "max_rounds: gates" })]);
+    await pi.emit("session_start");
+    await pi.message();
+    await pi.ask(params);
+    return pi;
+  };
+  const answer = (pi: Awaited<ReturnType<typeof asking>>, text: string) => pi.emit("input", { text, source: "rpc" });
+
+  test("options are lettered under the question; a one-letter answer reaches the coder with the option's text, free text unchanged", async () => {
+    const pi = await asking({ question: "Which table?", options: ["users", "accounts"] });
+    expect(pi.entries.find((entry) => entry.customType === "factory-question")?.data.text).toBe("Which table?\na) users\nb) accounts");
+    // the session replays its own entries: the question is now open
+    const fresh = session(repoWithTask(), [taskEntry(), custom("factory-round", { round: 1, trigger: "start" }), custom("factory-state", { state: "waiting_answer", round: 1, reason: "question" }), custom("factory-question", { text: "Which table?\na) users\nb) accounts" })]);
+    await fresh.emit("session_start");
+    expect(await answer(fresh, "B")).toEqual({ action: "transform", text: "B: accounts" });
+    expect(await answer(fresh, "take accounts")).toBeUndefined();
+    expect(await answer(fresh, "d")).toBeUndefined();
+  });
+
+  test("a question without options is recorded as asked and a letter answer is passed unchanged", async () => {
+    const question = "Which table?";
+    const pi = session(repoWithTask(), [taskEntry(), custom("factory-round", { round: 1, trigger: "start" }), custom("factory-state", { state: "waiting_answer", round: 1, reason: "question" }), custom("factory-question", { text: question })]);
+    await pi.emit("session_start");
+    expect(await answer(pi, "b")).toBeUndefined();
+  });
+});

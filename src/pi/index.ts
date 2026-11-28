@@ -75,6 +75,8 @@ function lastAssistantToolCalls(entries: Iterable<{ type: string }>): number {
   return calls;
 }
 
+const OPTION_LETTERS = "abcd";
+
 export default function (pi: ExtensionAPI) {
   const session = newTaskSession();
   // A turn end with the commit message ask open waits for no scout (`agent_before_settle`): a scout then is not owed.
@@ -113,18 +115,22 @@ export default function (pi: ExtensionAPI) {
       name: "factory_ask_supervisor",
       label: "Ask the supervisor",
       description:
-        "Ask whoever runs this factory task a question you cannot answer from the request or the code (a decision, missing information). Call it alone, with no other tool call in the same message. Your turn ends with the call; the answer arrives as the next message and you continue the same round. Ask only when guessing would risk wrong work.",
+        "Ask whoever runs this factory task a question you cannot answer from the request or the code (a decision, missing information). Call it alone, with no other tool call in the same message. Your turn ends with the call; the answer arrives as the next message and you continue the same round. Ask only when guessing would risk wrong work. Whenever the question is a choice, give `options` and say in the question which one you would take and why.",
       promptSnippet: "Ask the task's supervisor a blocking question; the turn ends and the answer comes as the next message",
       parameters: {
         type: "object",
         required: ["question"],
-        properties: { question: { type: "string", description: "The question, self-contained: the supervisor has not seen your work" } },
+        properties: {
+          question: { type: "string", description: "The question, self-contained: the supervisor has not seen your work" },
+          options: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 4, description: "The ways to choose between, short: shown as a, b, c; a one-letter answer reaches you as its text" },
+        },
       } as never,
       async execute(_toolCallId, params: unknown, _signal, _onUpdate, ctx) {
         const fail = (text: string) => toolError(`factory_ask_supervisor: ${text}`);
         if (session.snapshot?.state !== "running") return fail("only the coder of a running task may ask");
-        const { question } = isRecord(params) ? params : {};
-        if (typeof question !== "string" || question.trim() === "") return fail("question must not be empty");
+        const { question: asked, options } = isRecord(params) ? params : {};
+        if (typeof asked !== "string" || asked.trim() === "") return fail("question must not be empty");
+        const question = Array.isArray(options) && options.length > 0 ? [asked, ...options.slice(0, 4).map((option, index) => `${OPTION_LETTERS[index]}) ${option}`)].join("\n") : asked;
         if (lastAssistantToolCalls(ctx.sessionManager.getBranch()) > 1) return fail("call it alone, with no other tool call in the same message: the turn could not end with it");
         if (ctx.hasPendingMessages()) return fail("a message is queued for you: read it first, then ask if the question still stands");
         askSupervisor(deps(ctx), session.snapshot, question);
@@ -309,7 +315,7 @@ export default function (pi: ExtensionAPI) {
     session.runner.cancel();
   });
 
-  pi.on("input", async (_event, ctx) => {
+  pi.on("input", async (event, ctx) => {
     const atRest = session.snapshot;
     if (!atRest) return;
     if (atRest.state === "merging") {
@@ -317,7 +323,11 @@ export default function (pi: ExtensionAPI) {
       return { action: "handled" };
     }
     // The answer to the coder's question continues its round: no rebase, so the worktree stays as the coder left it.
-    if (atRest.state === "waiting_answer") return;
+    if (atRest.state === "waiting_answer") {
+      const letter = event.text.trim().toLowerCase();
+      const option = /^[a-d]$/.test(letter) ? atRest.question?.match(new RegExp(`^${letter}\\) (.*)$`, "m"))?.[1] : undefined;
+      return option === undefined ? undefined : { action: "transform", text: `${event.text.trim()}: ${option}` };
+    }
     if (!isResting(atRest.state)) return;
     if (refusesDone(atRest.state, (await sessionRecord(ctx))?.wave ?? null)) {
       ctx.ui.notify(`factory: this task ${DONE_REFUSAL}`, "error");
