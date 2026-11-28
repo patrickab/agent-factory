@@ -20,7 +20,7 @@ import { isFinal, type Settings, type StartPayload, type State } from "./state.t
 import { lockRunner, startRunner, unlockFile, withLock } from "./lock.ts";
 import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
 import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type TaskRecord } from "./tasks.ts";
-import { agentPool, slotWaiting } from "./test-slots.ts";
+import { slotPool, slotWaiting } from "./test-slots.ts";
 import { TASK_WAVE_ENV, waveDir } from "./wave-poke.ts";
 import { FactoryError, isBusy, outputTail, short } from "./util.ts";
 
@@ -392,7 +392,7 @@ export async function messageTask(record: TaskRecord, text: string, env?: Runner
 
 /** Whether the task's runner waits for an agent slot (`test-slots.ts`). */
 async function waitsForAgent(record: TaskRecord): Promise<boolean> {
-  return slotWaiting(await liveRunners(record), agentPool().dir);
+  return slotWaiting(await liveRunners(record), slotPool("agent").dir);
 }
 
 /** The task's live runner: the holder of its lock (`lockRunner`), named by the task's session id; as a list. */

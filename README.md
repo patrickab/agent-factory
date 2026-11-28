@@ -118,9 +118,13 @@ The supervisor's loop:
   `squash`, `extensions` (a coder's Pi loads only the factory's plugin and the listed sources, no skills, prompt templates or themes; MCP, codemode and tool search only as `builtin:<name>`; an `npm:` source installed for the user, under `<agent dir>/npm/node_modules`, loads from there instead of being installed at every start). Tasks and waves take some as `overrides`. A model must be on the factory models list
   (`models.get`/`models.set`); `defaults.yaml` names the default `small` and `big`
 - **Environment**: `PI_CODING_AGENT_DIR` (the agent dir, default `~/.pi/agent`), `MEMORY_STORE_ROOT` (default
-  `~/.pi/memory_store`), `FACTORY_SLOTS` (test slots, default cores / 4), `FACTORY_AGENTS` (agent slots: how many
-  coders, wave reviewers and scouts run at once machine-wide, default max(2, cores / 2); a launch over it waits its
-  turn, its task showing `waits for an agent slot`), `FACTORY_TEST_JOBS`
+  `~/.pi/memory_store`), `FACTORY_TEST_JOBS`, and the sizes of the three
+  machine-wide queues (`src/test-slots.ts`); a taker over the size waits its turn, its task showing `waits for a <queue> slot`:
+  - `FACTORY_AGENTS`: coders, wave reviewers and scouts running at once, default 0.8 per core, at least 2 (8 cores: 6)
+  - `FACTORY_GATE_SLOTS`: the `gates` step after a coder's turn (one `tsc` takes about 1 GB), default 3 per 16 GB
+    of memory rounded, at least 1 (16 GB: 3, 32 GB: 6, 64 GB: 12)
+  - `FACTORY_SLOTS`: test runs (the other gate commands and `factory slot -- <cmd>`), default 1; a run gets
+    `FACTORY_TEST_JOBS` = cores / size, so one run uses every core
 
 ## `factory.yaml`
 
@@ -139,7 +143,7 @@ Read from a commit of the target branch, never from the coder's tree. Example: `
 A gate step that exits 0 passes, 75 means a broken environment (the task blocks), anything else fails. A failed step
 runs once more; passing then it is recorded `flaky`. A step that reruns its own failures ends its output with
 `gate-reruns: {"flaky": [...], "reran": [...]}` and is not run again. `scripts/changed-tests.ts` is such a step: it
-runs the test files a change reaches (`--all`: every one). Every gate runs holding one of the machine's test slots
+runs the test files a change reaches (`--all`: every one). Every gate runs holding a slot of the machine's gates or test queue
 (`src/test-slots.ts`). Role prompts: `.factory/agents/coder.md`, `.factory/agents/reviewer.md`.
 
 ## Install
@@ -172,7 +176,7 @@ Under `<agent dir>/factory/`:
   which holds `wave.jsonl` (declaration, then one event per line), `reviews/` and `sessions/`; `waves.remove` leaves
   it. Next to the link: `.lock`, `.log.lock`, `.poke`, `.log`
 - `repos/<URI-encoded path>.yaml`: a repository's settings, its registration; `models.yaml`: the factory models
-- `scouts/`, `proofs/`, `decisions/<origin>.jsonl`, `notified.jsonl`, `slots/`, `agent-slots/`, `cache/sessions/` (only a cache)
+- `scouts/`, `proofs/`, `decisions/<origin>.jsonl`, `notified.jsonl`, `test-slots/`, `gates-slots/`, `agent-slots/`, `cache/sessions/` (only a cache)
 - The reviews of tasks outside a wave: `<agent dir>/factory-reviews/`. The merge lock: in the repository's git dir
 
 ## Development

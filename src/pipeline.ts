@@ -8,6 +8,7 @@
 import { COMMIT_MESSAGE_PROMPT, commitMessageFallback, parseCommitMessage } from "./commitmsg.ts";
 import { protectedPaths, type FactoryConfig } from "./config.ts";
 import { runGateStep } from "./flaky-rerun.ts";
+import { slotPool } from "./test-slots.ts";
 import type { TaskDiff } from "./git.ts";
 import type { MergeOutcome } from "./merge.ts";
 import type { CommandResult } from "./run.ts";
@@ -159,8 +160,8 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     if (conflicts) return problem("conflict", conflictFeedback(round, task.mainBranch, conflicts, true));
     for (const argv of config.gates) {
       steps.status(`round ${round}: gates ${argv.join(" ")}`);
-      // A failed gate runs once more before it counts (`runGateStep`).
-      const { result, flaky } = await runGateStep(argv, (env) => steps.runCommand(argv, env), steps.cancelled);
+      // A failed gate runs once more before it counts (`runGateStep`). Each run waits for a slot of the gates queue.
+      const { result, flaky } = await runGateStep(argv, (env) => steps.runCommand(argv, env), steps.cancelled, slotPool("gates"));
       drafts.push(customDraft("factory-gate", gateData(round, "gates", argv, result, flaky)));
       if (steps.cancelled()) return end("cancelled", "cancelled");
       if (result.exitCode === INFRA_EXIT && !result.killed) return end("blocked", `infra: ${lastLine(result.output)}`);

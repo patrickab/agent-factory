@@ -11,6 +11,7 @@ import type { TaskView } from "./core-tasks.ts";
 import type { ProofView } from "./gates-prove.ts";
 import type { ScoutView } from "./scouts.ts";
 import { isFinal, type Finding, type MinorFinding } from "./state.ts";
+import type { SlotName } from "./test-slots.ts";
 import { dollars, short } from "./util.ts";
 import type { WaveUpdate, WaveView } from "./waves.ts";
 
@@ -69,7 +70,7 @@ export function fenced(text: string | null | undefined, lang = ""): string | und
 
 const row = (label: string, text: string | null | undefined | false): CardRow[] => (typeof text === "string" && text !== "" ? [{ label, text }] : []);
 /** What a runner waits for (`waitingForSlot`), empty when nothing. */
-export const slotWait = (kind: "test" | "agent" | undefined): string => (kind === undefined ? "" : `waits for ${kind === "test" ? "a test" : "an agent"} slot`);
+export const slotWait = (kind: SlotName | undefined): string => (kind === undefined ? "" : `waits for ${kind === "agent" ? "an agent" : `a ${kind}`} slot`);
 
 /** A landing whose fast-forward left the target's checkout with its uncommitted changes conflicting (`MergeData.stashConflicts`). */
 const stashRow = (files: string[] | undefined): CardRow[] =>

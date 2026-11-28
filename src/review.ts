@@ -18,7 +18,8 @@ export const STUB_PREFIX = "[reviewed]";
 const REVIEWER_TOOL_EXTENSION = join(import.meta.dirname, "pi", "reviewer-tool.ts");
 /** The factory's part of every reviewer's system prompt; a repository's `.factory/agents/reviewer.md` follows it. */
 const REVIEWER_RULES =
-  "Your shell is for answering questions efficiently, run in the worktree the review names: the code before the change (`git show $FACTORY_BASE:<path>`, $FACTORY_BASE being the commit the reviewed change starts at), what changed (`git log $FACTORY_BASE..HEAD`, `git diff $FACTORY_BASE -- <path>`), a search, or one test file (the way the repository's factory.yaml or AGENTS.md names to run one, if it names one). " +
+  "Your shell is for answering questions efficiently, run in the worktree the review names: the code before the change (`git show $FACTORY_BASE:<path>`, $FACTORY_BASE being the commit the reviewed change starts at), what changed (`git log $FACTORY_BASE..HEAD`, `git diff $FACTORY_BASE -- <path>`), a search, or one test file. " +
+  "Run a test file once and through the machine's test queue (`factory slot -- <command>`, or the way the repository's factory.yaml or AGENTS.md names, if that queues); a run that times out is reported as not run, never started again. " +
   "You never write, edit, format or generate files, never commit, and never fix what you find: you review, and your findings (and start_fix where you have it) are the instructions for a coder. " +
   "A worktree you changed is put back and your verdict is void.";
 const SEVERITIES: readonly Severity[] = ["blocker", "major", "minor"];

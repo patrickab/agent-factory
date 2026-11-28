@@ -14,7 +14,7 @@ import { contractCheck } from "./contracts.ts";
 import { agentDir } from "./settings.ts";
 import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
 import { unlockFile } from "./lock.ts";
-import { AGENT_HELD_ENV, agentPool, takeSlot } from "./test-slots.ts";
+import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
 import { errorText, ifMissing, isRecord, jsonLines, writeAtomic } from "./util.ts";
 import { pokeWave, TASK_WAVE_ENV } from "./wave-poke.ts";
 import { readWave, waveFinal } from "./waves.ts";
@@ -156,7 +156,7 @@ export async function runTaskCommand(worktree: string, sessionDir: string, sessi
   /** Not a command: a message for the coder, which the factory plugin opens a run for (a `factory-state` entry). */
   const plain = !command.trimStart().startsWith("/");
   // Held until this runner exits (a holder that ends frees its slot); a cancel or an approve runs at once.
-  if (plain || STARTS_CODER.test(command.trim())) await takeSlot(agentPool());
+  if (plain || STARTS_CODER.test(command.trim())) await takeSlot(slotPool("agent"));
   // Before a coder turn this runner starts: a changed contract goes with its message (an answer included).
   const startNotes = plain ? await contractNotes(sessionId) : null;
   const message = startNotes === null ? command : `${command}\n\n${startNotes}`;

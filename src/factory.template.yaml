@@ -13,8 +13,9 @@ hooks:
   # after_create:
   #   - [bun, install, --frozen-lockfile]   # or [npm, ci], [uv, sync, --frozen]
   after_merge: []
-# Every gate command takes one of the machine's test slots (FACTORY_SLOTS, default cores / 4) and gets
-# FACTORY_TEST_JOBS = cores / slots as its parallelism; hooks take none. Run tests by hand with `factory slot -- <cmd>`.
+# A `gates` command waits for a slot of the machine's gates queue (FACTORY_GATE_SLOTS, default 3 per 16 GB of memory).
+# Every other gate command takes one of its test slots (FACTORY_SLOTS, default 1) and gets FACTORY_TEST_JOBS =
+# cores / slots as its parallelism; hooks take none. Run tests by hand with `factory slot -- <cmd>`.
 # Fast checks (lint, types, format) after every coder turn.
 gates: []
 # Everything, tests included: run in the merge queue on the rebased branch,

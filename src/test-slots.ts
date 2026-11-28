@@ -1,37 +1,39 @@
 /**
- * Slots shared machine-wide by every repository this factory serves, so runs share the machine instead of each taking all of it.
- * - Test slots: every gate command holds one of K = `FACTORY_SLOTS` (default max(1, cores / 4)); the command gets
- *   `FACTORY_TEST_JOBS` = cores / K and `FACTORY_SLOT_HELD=1`. A process with `FACTORY_SLOT_HELD` set takes none
- * - Agent slots (`agentPool`): every coder, wave reviewer and scout holds one of `FACTORY_AGENTS` (default max(2, cores / 2))
+ * Queues shared machine-wide by every repository this factory serves, so runs share the machine instead of each taking all of it.
+ * Each queue (`SlotName`) has its slots under `<factory home>/<name>-slots` and a size (`slotCounts`):
+ * - test: every merge gate command and `factory slot -- <cmd>` holds one; the command gets `FACTORY_TEST_JOBS` =
+ *   cores / size and `FACTORY_SLOT_HELD=1`. A process with `FACTORY_SLOT_HELD` set takes none
+ * - gates: the `gates` step after a coder's turn (one `tsc` is about 1 GB), sized by the machine's memory
+ * - agent: every coder, wave reviewer and scout
  * - A slot is a lock file held by a `flock` child while its stdin is open: a holder that dies frees its slot
  * - A taker leaves a marker in `waiting/` until it holds a slot; the oldest live marker takes the next free slot, so
  *   takers run in the order they asked. A marker whose process died (`procAlive`) is removed
  */
-import { constants } from "node:os";
+import { constants, totalmem } from "node:os";
 import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CommandResult } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { procAlive, procStart } from "./lock.ts";
 
-export const SLOTS_ENV = "FACTORY_SLOTS";
+export const SLOT_NAMES = ["test", "gates", "agent"] as const;
+export type SlotName = (typeof SLOT_NAMES)[number];
 export const TEST_JOBS_ENV = "FACTORY_TEST_JOBS";
 export const SLOT_HELD_ENV = "FACTORY_SLOT_HELD";
-export const AGENTS_ENV = "FACTORY_AGENTS";
 /** Set in the environment of a running agent: a scout it starts runs on its slot and takes none. */
 export const AGENT_HELD_ENV = "FACTORY_AGENT_HELD";
 /** How often a waiting process tries the slots again. */
 const POLL_MS = 1000;
+const MEMORY_BYTES = totalmem();
 
 export interface SlotPool {
   dir: string;
-  /** K: how many slotted commands run at once. */
+  /** How many holders run at once. */
   count: number;
-  cores: number;
-  /** This process holds a slot already (`FACTORY_SLOT_HELD`): it takes none. */
+  /** Added to a slotted command's environment. */
+  env: Record<string, string>;
+  /** This process holds a test slot already (`FACTORY_SLOT_HELD`): it takes none. */
   held: boolean;
-  /** `FACTORY_TEST_JOBS` as the environment sets it, null when it does not. */
-  jobs: string | null;
   pollMs: number;
 }
 
@@ -41,29 +43,23 @@ function positive(text: string | undefined): number | null {
   return text !== undefined && /^\d+$/.test(text.trim()) && Number(text) > 0 ? Number(text) : null;
 }
 
-export function slotsDir(): string {
-  return join(factoryHome(), "slots");
+/** Each queue's size: its environment override when a positive integer, else its default. */
+export function slotCounts(env: Env, cores: number, memoryBytes: number): Record<SlotName, number> {
+  return {
+    test: positive(env.FACTORY_SLOTS) ?? 1,
+    gates: positive(env.FACTORY_GATE_SLOTS) ?? Math.max(1, Math.round((3 * memoryBytes) / (16 * 2 ** 30))),
+    agent: positive(env.FACTORY_AGENTS) ?? Math.max(2, Math.floor(0.8 * cores)),
+  };
 }
 
-/** K: `FACTORY_SLOTS` when a positive integer, else max(1, cores / 4 rounded down). */
-export function slotCount(env: Env, cores: number): number {
-  return positive(env[SLOTS_ENV]) ?? Math.max(1, Math.floor(cores / 4));
-}
-
-/** The pool this process's gates share, from `env`. */
-export function slotPool(env: Env = process.env, cores: number = navigator.hardwareConcurrency): SlotPool {
-  const jobs = env[TEST_JOBS_ENV];
-  return { dir: slotsDir(), count: slotCount(env, cores), cores, held: (env[SLOT_HELD_ENV] ?? "") !== "", jobs: jobs === undefined || jobs === "" ? null : jobs, pollMs: POLL_MS };
-}
-
-/** The agent slots: K = `FACTORY_AGENTS` when a positive integer, else max(2, cores / 2 rounded down). */
-export function agentPool(env: Env = process.env, cores: number = navigator.hardwareConcurrency): SlotPool {
-  return { dir: join(factoryHome(), "agent-slots"), count: positive(env[AGENTS_ENV]) ?? Math.max(2, Math.floor(cores / 2)), cores, held: false, jobs: null, pollMs: POLL_MS };
-}
-
-/** What a slotted command gets added to its environment. */
-export function slotEnv(pool: SlotPool): Record<string, string> {
-  return { ...(pool.jobs === null ? { [TEST_JOBS_ENV]: String(Math.max(1, Math.floor(pool.cores / pool.count))) } : {}), [SLOT_HELD_ENV]: "1" };
+/** The queue `name` as this process's environment configures it. */
+export function slotPool(name: SlotName = "test", env: Env = process.env): SlotPool {
+  const cores = navigator.hardwareConcurrency;
+  const count = slotCounts(env, cores, MEMORY_BYTES)[name];
+  const isTest = name === "test";
+  const testEnv: Record<string, string> = { [SLOT_HELD_ENV]: "1" };
+  if (!env[TEST_JOBS_ENV]) testEnv[TEST_JOBS_ENV] = String(Math.max(1, Math.floor(cores / count)));
+  return { dir: join(factoryHome(), `${name}-slots`), count, env: isTest ? testEnv : {}, held: isTest && (env[SLOT_HELD_ENV] ?? "") !== "", pollMs: POLL_MS };
 }
 
 /** Takes the lock `path` if it is free: its release, else null. */
@@ -100,7 +96,7 @@ export async function takeSlot(pool: SlotPool, stop: () => boolean = () => false
       }
       if (stop()) return null;
       if (marker === null) {
-        marker = `${process.pid}-${(await procStart(process.pid)) ?? "0"}-${crypto.randomUUID()}`;
+        marker = `${process.pid}-${(await procStart(process.pid)) ?? "0"}-${process.ppid}-${crypto.randomUUID()}`;
         await writeFile(join(waiting, marker), "", "utf8");
       } else await Bun.sleep(pool.pollMs);
     }
@@ -124,28 +120,32 @@ async function liveMarkers(waiting: string): Promise<string[]> {
 
 const KILLED: CommandResult = { exitCode: null, killed: true, timedOut: false, durationMs: 0, stdout: "", stdoutTruncated: false, output: "" };
 
-/** Runs `run` holding a slot, with `slotEnv` for its command; a wait that `stop()` ends answers as a killed command. */
+/** Runs `run` holding a slot, with the pool's `env` for its command; a wait that `stop()` ends answers as a killed command. */
 export async function withSlot(pool: SlotPool, stop: () => boolean, run: (env: Record<string, string>) => Promise<CommandResult>): Promise<CommandResult> {
   if (pool.held) return run({});
   const release = await takeSlot(pool, stop);
   if (release === null) return { ...KILLED };
   try {
-    return await run(slotEnv(pool));
+    return await run(pool.env);
   } finally {
     await release();
   }
 }
 
-/** Whether one of `pids` waits for a slot of the pool in `dir` now. */
-export async function slotWaiting(pids: readonly number[], dir: string = slotsDir()): Promise<boolean> {
+/** Whether one of `pids`, or a child of one (a runner's Pi runs the per-turn gates), waits for a slot of the pool in `dir` now. */
+export async function slotWaiting(pids: readonly number[], dir: string): Promise<boolean> {
   if (pids.length === 0) return false;
-  return (await liveMarkers(join(dir, "waiting"))).some((name) => pids.includes(Number(name.split("-")[0])));
+  const isOfPids = (name: string) => {
+    const [pid, , parent] = name.split("-").map(Number);
+    return pids.includes(pid) || pids.includes(parent);
+  };
+  return (await liveMarkers(join(dir, "waiting"))).some(isOfPids);
 }
 
-/** Which slot one of `pids` waits for now, null when none. */
-export async function slotWaitingFor(pids: readonly number[]): Promise<"test" | "agent" | null> {
-  if (await slotWaiting(pids)) return "test";
-  return (await slotWaiting(pids, agentPool().dir)) ? "agent" : null;
+/** Which queue one of `pids` waits for now, null when none. */
+export async function slotWaitingFor(pids: readonly number[]): Promise<SlotName | null> {
+  for (const name of SLOT_NAMES) if (await slotWaiting(pids, slotPool(name).dir)) return name;
+  return null;
 }
 
 /** `factory slot -- <command...>`: runs `argv` holding a slot (directly with `FACTORY_SLOT_HELD` set); its exit code. */
@@ -162,7 +162,7 @@ export async function runInSlot(argv: string[], pool: SlotPool = slotPool()): Pr
     const release = pool.held ? async () => {} : await takeSlot(pool, () => signal !== null);
     if (release === null) return 128 + (constants.signals[signal ?? "SIGTERM"] ?? 15);
     try {
-      child = Bun.spawn(argv, { stdio: ["inherit", "inherit", "inherit"], env: { ...process.env, ...(pool.held ? {} : slotEnv(pool)) } });
+      child = Bun.spawn(argv, { stdio: ["inherit", "inherit", "inherit"], env: { ...process.env, ...(pool.held ? {} : pool.env) } });
       await child.exited;
       if (child.exitCode !== null) return child.exitCode;
       const code = child.signalCode === null ? undefined : constants.signals[child.signalCode as NodeJS.Signals];

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runGateStep } from "./flaky-rerun.ts";
 import { type CommandResult, runCommand } from "./run.ts";
-import { type SlotPool, slotWaiting, takeSlot } from "./test-slots.ts";
+import { type SlotPool, slotCounts, slotPool, slotWaiting, takeSlot } from "./test-slots.ts";
 import { procStart } from "./lock.ts";
 import { until } from "./core-test-kit.ts";
 
@@ -16,7 +16,7 @@ afterEach(() => {
 function pool(count: number, extra: Partial<SlotPool> = {}): SlotPool {
   const dir = mkdtempSync(join(tmpdir(), "factory-slots-"));
   dirs.push(dir);
-  return { dir: join(dir, "slots"), count, cores: 8, held: false, jobs: null, pollMs: 20, ...extra };
+  return { dir: join(dir, "slots"), count, env: {}, held: false, pollMs: 20, ...extra };
 }
 
 const OK: CommandResult = { exitCode: 0, killed: false, timedOut: false, durationMs: 1, stdout: "", stdoutTruncated: false, output: "" };
@@ -103,11 +103,35 @@ await takeSlot(${JSON.stringify(slots)}); console.log("held"); await Bun.sleep(6
     expect(existsSync(live)).toBe(true);
   });
 
+  test("a waiter that died does not block the queue", async () => {
+    const slots = pool(1);
+    const dead = Bun.spawn(["true"]);
+    await dead.exited;
+    mkdirSync(join(slots.dir, "waiting"), { recursive: true });
+    writeFileSync(join(slots.dir, "waiting", `${dead.pid}-1-${crypto.randomUUID()}`), "");
+    const release = await takeSlot(slots);
+    expect(release).not.toBeNull();
+    await release!();
+  });
+
+  test("queue sizes: tests 1, gates 3 per 16 GB, agents 0.8 per core; each overridable", () => {
+    const GB = 2 ** 30;
+    const cases: [Record<string, string>, number, number, { test: number; gates: number; agent: number }][] = [
+      [{}, 8, 16 * GB, { test: 1, gates: 3, agent: 6 }],
+      [{}, 8, 32 * GB, { test: 1, gates: 6, agent: 6 }],
+      [{}, 8, 64 * GB, { test: 1, gates: 12, agent: 6 }],
+      [{}, 1, 2 * GB, { test: 1, gates: 1, agent: 2 }],
+      [{ FACTORY_SLOTS: "2", FACTORY_GATE_SLOTS: "5", FACTORY_AGENTS: "4" }, 8, 16 * GB, { test: 2, gates: 5, agent: 4 }],
+    ];
+    for (const [env, cores, memory, sizes] of cases) expect(slotCounts(env, cores, memory)).toEqual(sizes);
+  });
+
   test("FACTORY_TEST_JOBS and FACTORY_SLOT_HELD reach the command", async () => {
     const cwd = tmpdir();
     const echo = ["sh", "-c", "echo $FACTORY_TEST_JOBS $FACTORY_SLOT_HELD"];
-    const step = await runGateStep(echo, (env) => runCommand(echo, { cwd, env: { ...env, FACTORY_TEST_JOBS: env.FACTORY_TEST_JOBS ?? "unset" } }), () => false, pool(2));
-    expect(step.result.output.trim()).toBe("4 1");
+    const tests = { ...slotPool("test", { FACTORY_SLOTS: "2" }), dir: pool(2).dir };
+    const step = await runGateStep(echo, (env) => runCommand(echo, { cwd, env: { ...env, FACTORY_TEST_JOBS: env.FACTORY_TEST_JOBS ?? "unset" } }), () => false, tests);
+    expect(step.result.output.trim()).toBe(`${Math.floor(navigator.hardwareConcurrency / 2)} 1`);
   });
 });
 
@@ -132,7 +156,7 @@ describe("factory slot", () => {
   test("with FACTORY_SLOT_HELD set it takes no second slot", async () => {
     const agent = mkdtempSync(join(tmpdir(), "factory-slot-cli-"));
     dirs.push(agent);
-    const release = await takeSlot({ dir: join(agent, "factory", "slots"), count: 1, cores: 8, held: false, jobs: null, pollMs: 20 });
+    const release = await takeSlot({ dir: join(agent, "factory", "test-slots"), count: 1, env: {}, held: false, pollMs: 20 });
     const child = Bun.spawn(["bun", cli, "slot", "--", "sh", "-c", "exit 3"], { env: env(agent, { FACTORY_SLOT_HELD: "1" }), stdout: "ignore", stderr: "inherit" });
     expect(await child.exited).toBe(3);
     await release!();

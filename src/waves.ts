@@ -11,6 +11,7 @@ import { mkdir, open, readdir, readFile, rm, symlink, writeFile } from "node:fs/
 import { join } from "node:path";
 import { MODEL_SIZES, type ModelSize, type StoredSettings } from "./settings.ts";
 import { closeSpan, isFactoryTurn, isFinal, isResting, type Finding, type MergeData, type MinorFinding, type Spent, type State } from "./state.ts";
+import type { SlotName } from "./test-slots.ts";
 import { withLock } from "./lock.ts";
 import { errorText, FactoryError, ifMissing, isRecord, jsonLines, type Usage } from "./util.ts";
 import { isWaveId, waveDir, waveHome, waveLockPath, waveLogLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
@@ -236,7 +237,7 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   /** It waits for the supervisor: interrupted, stuck, or in one of `waveAttention`, whatever `running` says. */
   attention: boolean;
   /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, an agent slot for its reviewer; absent otherwise. */
-  waitingForSlot?: "test" | "agent";
+  waitingForSlot?: SlotName;
   /** `id`: the task's id, a pending one's too (declared with it). */
   tasks: { key: string; title: string; after: string[]; model: ModelSize; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; id: string }[];
   counts: { total: number; done: number };

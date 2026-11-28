@@ -38,7 +38,7 @@ import { addUsage, cents, FactoryError, isRecord, jsonLines, piUsage, short, wri
 import { listWaves, readWave, waveFinal, type WaveStage } from "./waves.ts";
 import { pokeWave } from "./wave-poke.ts";
 import { cancelScouts, scoutUsage } from "./scouts.ts";
-import { slotWaitingFor } from "./test-slots.ts";
+import { type SlotName, slotWaitingFor } from "./test-slots.ts";
 
 /** A task as every client sees it. `running`: a live runner holds the task. */
 export interface TaskView {
@@ -66,8 +66,8 @@ export interface TaskView {
   running: boolean;
   /** No runner lives and the state does not rest: `running` or `merging` (it crashed, the host rebooted), or none yet (its runner died before its first state). */
   interrupted: boolean;
-  /** The slot its runner waits for (`test-slots.ts`): a test slot for a gate, an agent slot for its coder; absent otherwise. */
-  waitingForSlot?: "test" | "agent";
+  /** The queue its runner waits for (`test-slots.ts`): a merge gate, the per-turn gates, its coder; absent otherwise. */
+  waitingForSlot?: SlotName;
   /** The settings of the session's `factory-task` entry, null before it. */
   settings: Settings | null;
   /** Coder messages, reviews and the task's scouts together; `input` is uncached input tokens. Null before any. */

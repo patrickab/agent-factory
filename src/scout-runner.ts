@@ -23,7 +23,7 @@ import {
   type ScoutDeclaration,
 } from "./scouts.ts";
 import { unlockFile, withLock } from "./lock.ts";
-import { AGENT_HELD_ENV, agentPool, takeSlot as takeAgentSlot } from "./test-slots.ts";
+import { AGENT_HELD_ENV, slotPool, takeSlot as takeAgentSlot } from "./test-slots.ts";
 import { errorText } from "./util.ts";
 import { ls, memoryStoreRoot } from "./store.ts";
 
@@ -100,7 +100,7 @@ async function main(dir: string): Promise<void> {
     if (child === undefined) process.exit(0);
   });
   // Held until this runner exits (a holder that ends frees its slot).
-  if (!process.env[AGENT_HELD_ENV]) await takeAgentSlot(agentPool());
+  if (!process.env[AGENT_HELD_ENV]) await takeAgentSlot(slotPool("agent"));
   if (!(await takeSlot(dir, declaration))) return;
 
   const listing = await ls(declaration.store, "map", declaration.cwd);

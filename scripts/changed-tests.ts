@@ -87,10 +87,10 @@ export function allTests(root: string): string[] {
   return [...git(root, ["ls-files", "-z"]), ...git(root, ["ls-files", "-z", "--others", "--exclude-standard"])].filter((path) => TEST.test(path) && existsSync(join(root, path))).sort();
 }
 
-/** How many test files run at once: `FACTORY_TEST_JOBS`, else the cores but two (the machine stays usable), at least one. */
+/** How many test files run at once: `FACTORY_TEST_JOBS`, else every core (one test slot machine-wide, the files run under `nice`). */
 export function jobCount(env: Record<string, string | undefined>, cores: number): number {
   const asked = Number(env.FACTORY_TEST_JOBS);
-  return Number.isInteger(asked) && asked > 0 ? asked : Math.max(1, cores - 2);
+  return Number.isInteger(asked) && asked > 0 ? asked : cores;
 }
 
 export interface FileResult { file: string; passed: boolean; output: string; seconds: number }
