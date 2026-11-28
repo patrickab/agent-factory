@@ -28,7 +28,8 @@ import {
   targetOf,
 } from "./launch.ts";
 import { readFactoryStates, sessionEntries, sessionFilePath, taskMainBranch } from "./runner.ts";
-import { runCommand } from "./run.ts";
+import { runCommand, type Timeout } from "./run.ts";
+import { lastReviewerWrite, taskReviewsDir } from "./review.ts";
 import { requireModels } from "./models.ts";
 import { checkSettings, factoryHome, loadSettings, resolveSettings } from "./settings.ts";
 import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type ReviewData, type Settings, type Snapshot, type Spent, type State } from "./state.ts";
@@ -68,6 +69,15 @@ export interface TaskView {
   interrupted: boolean;
   /** The queue its runner waits for (`test-slots.ts`): a merge gate, the per-turn gates, its coder; absent otherwise. */
   waitingForSlot?: SlotName;
+  /**
+   * While a live runner holds it `running`: the last write of the agent at work, null while none is. The coder works
+   * while its turn is open (its session's last entry is no finished assistant message); after the turn the factory's
+   * steps run (gates, hooks, merge), and only a reviewer of the task writing after the turn ended is at work. A wait
+   * for a slot is no silence.
+   */
+  silentSince: string | null;
+  /** The limits its steps ran into, oldest first; absent before the first. */
+  timeouts?: Timeout[];
   /** The settings of the session's `factory-task` entry, null before it. */
   settings: Settings | null;
   /** Coder messages, reviews and the task's scouts together; `input` is uncached input tokens. Null before any. */
@@ -152,6 +162,8 @@ interface SessionSummary {
   /** Coder messages and reviews. */
   usage: Usage | null;
   lastMessage: string | null;
+  /** When the coder's turn ended (its last entry is a finished assistant message), null while it is open. */
+  turnEnded: string | null;
 }
 
 /** The plugin's reducer (`rebuild`), and what no custom entry holds: usage and the coder's last message (not its answer to the commit message ask). */
@@ -171,7 +183,9 @@ function summarize(entries: Record<string, unknown>[]): SessionSummary {
     if (text !== "" && !answeringCommitAsk) lastMessage = text;
     usage = addUsage(usage, piUsage(message.usage));
   }
-  return { snapshot: rebuild(entries), usage, lastMessage };
+  const last = entries.at(-1);
+  const turnEnded = last?.type === "message" && isRecord(last.message) && last.message.role === "assistant" && last.message.stopReason !== "toolUse";
+  return { snapshot: rebuild(entries), usage, lastMessage, turnEnded: turnEnded ? String(last.timestamp) : null };
 }
 
 /** Where the summary of the session file `sessionPath` is kept once its task finished: `cache/sessions/<file name>.json`. */
@@ -223,7 +237,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   const running = runners.length > 0;
   const waitingForSlot = await slotWaitingFor(runners);
   const sessionPath = (await sessionFilePath(record.sessionDir, record.sessionId)) ?? null;
-  const { snapshot, usage: sessionUsage, lastMessage } = await sessionSummary(sessionPath);
+  const { snapshot, usage: sessionUsage, lastMessage, turnEnded } = await sessionSummary(sessionPath);
   const usage = addUsage(sessionUsage, await scoutUsage({ kind: "task", id: record.id }));
   // The task has a state once it wrote a `factory-state` entry.
   const last = snapshot?.at ? snapshot : null;
@@ -250,10 +264,19 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
     mergedConfig: snapshot?.mergedConfig,
     flaky: snapshot?.flaky ?? [],
     ...(waitingForSlot ? { waitingForSlot } : {}),
+    silentSince: running && last?.state === "running" && !waitingForSlot && sessionPath !== null ? await silentSince(sessionPath, turnEnded, record.sessionId) : null,
+    ...(snapshot?.timeouts ? { timeouts: snapshot.timeouts } : {}),
   };
   const waveStage = await taskWaveStage(record, knownWaveStage);
   const spent = snapshot ? spentUntil(snapshot, view.interrupted, new Date().toISOString()) : {};
   return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, waveStage) === null) }, usage, spent };
+}
+
+/** `TaskView.silentSince` of a task running in `sessionPath`. */
+async function silentSince(sessionPath: string, turnEnded: string | null, sessionId: string): Promise<string | null> {
+  if (turnEnded === null) return new Date((await stat(sessionPath)).mtimeMs).toISOString();
+  const reviewer = await lastReviewerWrite(taskReviewsDir(sessionId));
+  return reviewer !== null && reviewer > Date.parse(turnEnded) ? new Date(reviewer).toISOString() : null;
 }
 
 export async function taskView(record: TaskRecord): Promise<TaskView> {

@@ -13,6 +13,7 @@ import { MODEL_SIZES, type ModelSize, type StoredSettings } from "./settings.ts"
 import { closeSpan, isFactoryTurn, isFinal, isResting, type Finding, type MergeData, type MinorFinding, type Spent, type State } from "./state.ts";
 import type { SlotName } from "./test-slots.ts";
 import { withLock } from "./lock.ts";
+import type { Timeout } from "./run.ts";
 import { errorText, FactoryError, ifMissing, isRecord, jsonLines, type Usage } from "./util.ts";
 import { isWaveId, waveDir, waveHome, waveLockPath, waveLogLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
 import type { FeedbackEntry } from "./feedback.ts";
@@ -146,7 +147,9 @@ export type WaveEvent =
   | { at: string; kind: "launch"; key: string }
   | ({ kind: "conflict" } & WaveConflict)
   /** The wave's reviewer told the supervisor `text` (`notify_supervisor`), while reviewing the task `taskId` (null: none). */
-  | { at: string; kind: "note"; text: string; taskId: string | null };
+  | { at: string; kind: "note"; text: string; taskId: string | null }
+  /** A step of its runner ran into a limit (`timedOut`). */
+  | ({ at: string; kind: "timeout" } & Timeout);
 
 /** One `update` event as `waves.get` shows it: the task's `key` (null: the wave's own) and the fields it changed. */
 export type WaveUpdate = { at: string; key: string | null; fields: string[] };
@@ -217,6 +220,8 @@ export interface WaveFold extends WaveDeclaration {
   gatedCommit: string | null;
   /** The wall time by stage (`Spent`), from its declaration on. */
   spent: Spent<WaveStage>;
+  /** The `timeout` events, oldest first. */
+  timeouts: ({ at: string } & Timeout)[];
 }
 
 /** A wave as every client sees it (the contract's shape); the core builds it from the fold and the tasks. */
@@ -254,6 +259,13 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   usage: Usage | null;
   /** Where its wall time went (`waveTime`), computed when read. */
   time: WaveTime;
+  timeouts: ({ at: string } & Timeout)[];
+  /**
+   * While a live runner holds it and its reviewer is at work: the reviewer's last write, null otherwise. At work: it
+   * wrote since its step began (the stage `reviewing`, or the first of its tasks resting `reviewing` while it builds);
+   * the merge gates before it write nothing there.
+   */
+  silentSince: string | null;
   actions: string[];
   /** What the agents reported (`feedback.ts`), oldest first; only `waves.get` reads the store. */
   feedback?: FeedbackEntry[];
@@ -354,7 +366,7 @@ export async function removeWave(id: string): Promise<void> {
 function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): WaveFold {
   const after = declaration.after ?? [];
   const stage: WaveStage = after.length > 0 ? "queued" : "building";
-  const fold: WaveFold = { ...declaration, after: [...after], started: after.length === 0, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} } };
+  const fold: WaveFold = { ...declaration, after: [...after], started: after.length === 0, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
   for (const event of events) {
     switch (event.kind) {
       case "tasks":
@@ -426,6 +438,11 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
       case "conflict": {
         const { kind: _kind, ...conflict } = event;
         fold.conflicts.push({ ...conflict, files: [...conflict.files] });
+        break;
+      }
+      case "timeout": {
+        const { kind: _kind, ...timeout } = event;
+        fold.timeouts.push(timeout);
         break;
       }
       case "task_review": {

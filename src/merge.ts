@@ -8,7 +8,7 @@
  */
 import { basename, join } from "node:path";
 import { commitMessageFallback, commitText, type CommitMessage } from "./commitmsg.ts";
-import type { FactoryConfig } from "./config.ts";
+import { hookTimeoutMs, type FactoryConfig } from "./config.ts";
 import { runGateStep } from "./flaky-rerun.ts";
 import {
   addAllArgs,
@@ -24,7 +24,7 @@ import {
   worktreeChanges,
 } from "./git.ts";
 import { joinQueue, leaveQueue, queueAhead } from "./queue.ts";
-import type { CommandResult, Exec } from "./run.ts";
+import { timedOut, type CommandResult, type Exec } from "./run.ts";
 import { gateData, passed, type GateData, type MergeData, type MergeIntentData, type Task } from "./state.ts";
 import { ERROR_TAIL_CHARS, errorText, outputTail } from "./util.ts";
 
@@ -32,7 +32,6 @@ import { ERROR_TAIL_CHARS, errorText, outputTail } from "./util.ts";
 const LOCK_WAIT_MS = 60_000;
 /** `flock -n -E` exit code of a lock someone else holds. */
 const LOCK_BUSY_EXIT = 75;
-const AFTER_MERGE_TIMEOUT_MS = 10 * 60_000;
 /** How often a queued merge looks whether it is its turn, or the target moved. */
 const QUEUE_POLL_MS = 2_000;
 /** Exit code of `MOVE_TARGET_SCRIPT` when the main branch moved past the task's base: rebase again and retry. */
@@ -257,7 +256,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     for (const deadline = Date.now() + LOCK_WAIT_MS; ; ) {
       const result = await cleanup(argv, { cwd: root, maxStdoutChars: 100_000 });
       if (result.exitCode !== LOCK_BUSY_EXIT) return result;
-      if (Date.now() > deadline) throw new Error(`the merge lock ${lock} stayed taken for ${LOCK_WAIT_MS / 1000} s`);
+      if (Date.now() > deadline) throw new Error(timedOut(`the wait for the merge lock ${lock}`, LOCK_WAIT_MS));
       status("wait for the merge lock");
       if ((await exec(["sleep", "1"], { cwd: root })).killed) throw new Error("cancelled while waiting for the merge lock");
     }
@@ -327,10 +326,12 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     if (!changed.some((path) => LOCKFILES.includes(basename(path)))) return merged(commit, null, false);
     for (const argv of config.hooks.after_merge) {
       status(`after_merge ${argv.join(" ")}`);
-      // Under the merge lock, so two tasks never install into the primary checkout at once. `-o`: a process the hook
-      // leaves behind does not hold the lock.
-      const hook = await exec(["flock", "-w", String(LOCK_WAIT_MS / 1000), "-o", lock, ...argv], { cwd: primary, timeoutMs: AFTER_MERGE_TIMEOUT_MS });
+      // Under the merge lock, so two tasks never install into the primary checkout at once; its wait counts in the
+      // hook's limit. `-o`: a process the hook leaves behind does not hold the lock.
+      const limit = hookTimeoutMs();
+      const hook = await exec(["flock", "-o", lock, ...argv], { cwd: primary, timeoutMs: limit });
       gates.push(gateData(round, "after_merge", argv, hook));
+      if (hook.timedOut) return merged(commit, `after_merge failed: ${timedOut(`hooks.after_merge ${argv.join(" ")}`, limit)}: ${tail(hook.output)}`, false);
       if (!passed(hook)) return merged(commit, `after_merge failed: ${argv.join(" ")}: ${tail(hook.output)}`, false);
     }
     return merged(commit, null, true);

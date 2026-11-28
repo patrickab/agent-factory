@@ -49,6 +49,26 @@ export interface CommandResult {
 
 export type Exec = (argv: string[], options: CommandOptions) => Promise<CommandResult>;
 
+/** A limit a step ran into: what timed out, after how long. */
+export type Timeout = { what: string; ms: number };
+
+let recordTimeout: (timeout: Timeout) => void = () => undefined;
+
+/** Where this process records the timeouts that end a step: a task's session (its Pi), a wave's log (its runner). */
+export function recordTimeoutsIn(record: (timeout: Timeout) => void): void {
+  recordTimeout = record;
+}
+
+export function timeoutText({ what, ms }: Timeout): string {
+  return `${what} timed out after ${ms >= 60_000 ? `${Math.round(ms / 60_000)} min` : `${ms / 1000} s`}`;
+}
+
+/** Records that `what` ran into its limit `ms`; answers it as text for the step's error. */
+export function timedOut(what: string, ms: number): string {
+  recordTimeout({ what, ms });
+  return timeoutText({ what, ms });
+}
+
 /** Starts `argv` in its own process group. `kills`, when given, holds the kill of the command while it runs. */
 function spawnCommand(argv: string[], options: CommandOptions, kills?: Set<() => void>): Promise<CommandResult> {
   return new Promise((resolve) => {

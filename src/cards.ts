@@ -9,6 +9,7 @@
 import { plural, scrub } from "./agent-view.ts";
 import type { TaskView } from "./core-tasks.ts";
 import type { ProofView } from "./gates-prove.ts";
+import { timeoutText, type Timeout } from "./run.ts";
 import type { ScoutView } from "./scouts.ts";
 import { isFinal, type Finding, type MinorFinding } from "./state.ts";
 import type { SlotName } from "./test-slots.ts";
@@ -108,6 +109,11 @@ export function taskState(task: TaskView): string {
 }
 
 /** A task: its id, tag, state, cost and every fact of its state; the question, the failure or the coder's last message as text. */
+/** The limits a task's or wave's steps ran into, for the retrospective. */
+function timeoutsRow(timeouts: Timeout[] = []): CardRow[] {
+  return row("timeouts", timeouts.map(timeoutText).join(" · "));
+}
+
 export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet", kind: CardKind = "task"): FactoryCard {
   const asked = task.state === "waiting_answer" && !task.interrupted;
   const review = task.review !== null && !task.review.approved ? task.review : null;
@@ -127,6 +133,7 @@ export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet"
       ...stashRow(task.stashConflicts),
       ...row("slot", slotWait(task.waitingForSlot)),
       ...row("flaky", task.flaky.join(", ")),
+      ...timeoutsRow(task.timeouts),
       next(task.actions.map((action) => (action === "tasks.message" && asked ? "tasks.message (answers it)" : action))),
     ],
     findings: findingsOf(review?.findings ?? [], task.minors),
@@ -189,6 +196,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
       ...row("tasks", view.tasks.map((task) => `${task.key} ${task.interrupted ? "interrupted" : task.state} (${short(task.id)})`).join(", ")),
       // Parts under half a minute left out; no row before the wave built for one.
       ...row("time", view.time.total >= 30_000 && Object.entries(view.time).filter(([key, ms]) => key === "total" || ms >= 30_000).map(([key, ms]) => `${key} ${duration(ms)}`).join(" · ")),
+      ...timeoutsRow(view.timeouts),
       ...row("review", view.stage === "reviewing" ? `${view.reviews.length + 1} runs` : last && `${last.round}: ${last.verdict}${last.verdict === "failed" ? ` (${last.status})` : ""}`),
       ...row("gates failed", failedGate?.phase),
       ...row("merged", view.merge !== null && `${short(view.merge.from)}..${short(view.merge.to)} into ${view.target}`),

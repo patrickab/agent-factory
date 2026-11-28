@@ -3,7 +3,7 @@
  * holding their state, a fake `pi` that notes `sendMessage`. No runner, no model.
  */
 import { afterAll, afterEach, describe, expect, setSystemTime } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -11,7 +11,7 @@ import { caseDigits, caseSerial, caseTests, git, GIT_ENV, restoreEnv, TASK_ENTRY
 import factory from "./index.ts";
 import { startNotifier } from "./notifier.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
-import { writeTask, type TaskRecord } from "../tasks.ts";
+import { taskLockPath, writeTask, type TaskRecord } from "../tasks.ts";
 import { lockFile } from "../lock.ts";
 import { appendScoutEvent, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
 import { saveSettings } from "../settings.ts";
@@ -315,4 +315,46 @@ test("a notifier's first look sends an open notice that needs an answer whole, a
   const restarted = notifierOf("sess-A");
   await restarted.look();
   expect(restarted.sent).toEqual(first.sent);
+});
+
+describe("an agent at work that writes nothing", () => {
+  const MINUTE = 60_000;
+
+  /** A running task of sess-A held by a live runner (a process naming its session id), its session ending in `last`, written 21 minutes ago. */
+  async function silentTask(last: object): Promise<string> {
+    const { record, file } = await taskOf(1, "sess-A", "running");
+    const runner = Bun.spawn(["sh", "-c", "sleep 600; :", record.sessionId]);
+    stops.push(() => runner.kill());
+    writeFileSync(taskLockPath(record.id), `${runner.pid} 0\n`);
+    appendFileSync(file, `${JSON.stringify({ type: "message", timestamp: "2026-01-01T00:02:00.000Z", message: { role: "assistant", content: [], ...last } })}\n`);
+    const written = new Date(Date.now() - 21 * MINUTE);
+    utimesSync(file, written, written);
+    return file;
+  }
+
+  test("a silent tool call or model request is a notice that needs an answer, reminded until the agent writes again", async () => {
+    const file = await silentTask({ stopReason: "toolUse" });
+    const a = notifierOf("sess-A");
+    const now = Date.now();
+    await a.look();
+    await a.look();
+    expect(a.sent).toHaveLength(1);
+    setSystemTime(now + 11 * MINUTE);
+    await a.look();
+    expect(a.sent).toHaveLength(2);
+    appendFileSync(file, `${JSON.stringify({ type: "message", timestamp: "2026-01-01T00:03:00.000Z", message: { role: "toolResult", content: [] } })}\n`);
+    // Written again at minute 40: past the reminder's due time (30 min after its last sending), not silent.
+    const written = new Date(now + 40 * MINUTE);
+    utimesSync(file, written, written);
+    setSystemTime(now + 45 * MINUTE);
+    await a.look();
+    expect(a.sent).toHaveLength(2);
+  });
+
+  test("a long gate after the coder's turn ended is no silence", async () => {
+    await silentTask({ stopReason: "stop" });
+    const a = notifierOf("sess-A");
+    await a.look();
+    expect(a.sent).toEqual([]);
+  });
 });

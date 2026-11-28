@@ -17,7 +17,7 @@ import { runAfterCreate } from "./launch.ts";
 import { mergeTask, rebaseWorktree, type SquashLanding } from "./merge.ts";
 import { CONFLICT_TASKS, conflictTask, pokeQueuedAfter, REVIEWER_FIX_CAP, reviewerFixEvents, startQueuedWave, startWaveTasks, undoConflictBranch, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
 import { fitFix, reviewFit, reviewNext, type ReviewEachDeps } from "./review-each.ts";
-import { CommandRunner, type CommandResult } from "./run.ts";
+import { CommandRunner, recordTimeoutsIn, type CommandResult } from "./run.ts";
 import { INFRA_EXIT, passed, type GateData, type Task } from "./state.ts";
 import { errorText, FactoryError, isBusy, outputTail } from "./util.ts";
 import { clearPoke, lockWave, waveLockPath, wavePokePath } from "./wave-poke.ts";
@@ -608,6 +608,8 @@ export async function runWave(id: string): Promise<number> {
     log(id, "another runner holds the wave");
     return 0;
   }
+  // Not awaited: the step goes on, and its own event says what became of it.
+  recordTimeoutsIn((timeout) => void appendWaveEvents(id, [{ kind: "timeout", ...timeout }]).catch((error: unknown) => log(id, `recording a timeout: ${errorText(error)}`)));
   const stop = (signal: NodeJS.Signals) => {
     log(id, `${signal}, stopping`);
     stopping = true;
@@ -631,6 +633,7 @@ export async function runWave(id: string): Promise<number> {
     }
   } finally {
     await unlockFile(waveLockPath(id)).catch(() => undefined);
+    recordTimeoutsIn(() => undefined);
     process.off("SIGTERM", stop);
     process.off("SIGINT", stop);
   }

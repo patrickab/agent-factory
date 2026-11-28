@@ -43,6 +43,7 @@ import {
   type RunOpening,
 } from "../ops.ts";
 import { applyEntry, followUpMessages, messageText, rebuild, isResting, stateDraft, type Draft, type State } from "../state.ts";
+import { recordTimeoutsIn } from "../run.ts";
 import { startNotifier, type Notifier } from "./notifier.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
 import { isTaskSession, registerFactoryTool, toolError, toolText } from "./tool.ts";
@@ -80,6 +81,14 @@ const OPTION_LETTERS = "abcd";
 
 export default function (pi: ExtensionAPI) {
   const session = newTaskSession();
+  // A task's Pi records the limits its steps ran into (`timedOut`) in the task's session.
+  if (process.env[TASK_SESSION_ENV] === "1") {
+    recordTimeoutsIn((timeout) => {
+      if (!session.snapshot) return;
+      pi.appendEntry("factory-timeout", timeout);
+      session.snapshot = applyEntry(session.snapshot, "factory-timeout", timeout);
+    });
+  }
   // A turn end with the commit message ask open waits for no scout (`agent_before_settle`): a scout then is not owed.
   const scouts = createScoutTracker({ isCoder: () => session.snapshot !== undefined, holds: () => session.snapshot?.state === "running" && commitAsk === undefined });
   const cards = registerCardRenderers(pi);

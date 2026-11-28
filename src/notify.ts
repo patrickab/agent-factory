@@ -86,6 +86,21 @@ export function waveNotice({ view, events }: NoticeWave, origin: string, interru
   });
 }
 
+/** Minutes without a write before the silence of an agent at work (`silentSince`) is a notice. */
+const SILENT_MINUTES = 20;
+
+/**
+ * The notice of an agent at work that wrote nothing for `SILENT_MINUTES`, one per silence (keyed by its last write).
+ * Nothing is stopped: the supervisor decides.
+ */
+function silenceNotice(id: string, silentSince: string | null, origin: string, what: (minutes: number) => string, build: (title: string) => FactoryCard): Notice | null {
+  if (silentSince === null) return null;
+  const minutes = Math.floor((Date.now() - Date.parse(silentSince)) / 60_000);
+  if (minutes < SILENT_MINUTES) return null;
+  const title = what(minutes);
+  return { ...notice(`${id}:silent:${silentSince}`, origin, title, () => build(title)), needsAnswer: true };
+}
+
 /** One notice per `contract` event of the wave (`contracts.apply` changed a contract its done tasks worked by). */
 function contractNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   return events.flatMap((entry, index) => {
@@ -126,10 +141,14 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
   const stages = new Map(waves.map((wave) => [wave.view.id, wave.view.stage]));
   const interruptedWaves = new Set(waves.filter((wave) => wave.view.interrupted).map((wave) => wave.view.id));
   for (const wave of waves) {
-    const interruptedTasks = wave.view.interrupted ? tasks.filter((task) => task.wave === wave.view.id && task.interrupted && !task.running) : [];
-    const notice = wave.view.origin === null ? null : waveNotice(wave, wave.view.origin, interruptedTasks);
+    const { view } = wave;
+    if (view.origin === null) continue;
+    const interruptedTasks = view.interrupted ? tasks.filter((task) => task.wave === view.id && task.interrupted && !task.running) : [];
+    const notice = waveNotice(wave, view.origin, interruptedTasks);
     if (notice !== null) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave) });
-    if (wave.view.origin !== null) notices.push(...contractNotices(wave, wave.view.origin), ...reviewerNotices(wave, wave.view.origin));
+    notices.push(...contractNotices(wave, view.origin), ...reviewerNotices(wave, view.origin));
+    const silent = silenceNotice(`wave:${view.id}`, view.silentSince, view.origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));
+    if (silent !== null) notices.push(silent);
   }
   for (const task of tasks) {
     if (task.origin === null) continue;
@@ -139,6 +158,8 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     if (task.wave !== null && task.interrupted && interruptedWaves.has(task.wave)) continue;
     const notice = taskNotice(task, task.origin);
     if (notice !== null) notices.push({ ...notice, needsAnswer: needsAttention(task) });
+    const silent = silenceNotice(`task:${task.id}`, task.silentSince, task.origin, (minutes) => `task ${short(task.id)} silent for ${minutes} min: tasks.message to nudge it, tasks.cancel, tasks.retry`, (title) => taskCard(task, title, "attention"));
+    if (silent !== null) notices.push(silent);
   }
   for (const feature of FEATURES) if (feature.notices !== undefined) notices.push(...feature.notices(looked[feature.name] ?? []));
   return notices;

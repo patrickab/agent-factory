@@ -4,10 +4,11 @@
  * - The reviewer has no time limit: it runs until it answers or is cancelled
  * - It has a shell but never edits: a worktree it changed is put back and its verdict is void (`failed`)
  */
-import { mkdir, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, nulList, snapshotTree, type TaskDiff } from "./git.ts";
 import { runCommand, type Exec } from "./run.ts";
+import { agentDir } from "./settings.ts";
 import { approvedFrom, type Finding, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
 import { addUsage, jsonLines, NO_USAGE, piUsage, type Usage } from "./util.ts";
 
@@ -124,6 +125,18 @@ export function readReviewerOutput(stdout: string): ReviewerOutput {
 export async function reviewerSession(dir: string, id: string): Promise<string | null> {
   const name = (await readdir(dir).catch(() => [] as string[])).find((entry) => entry.endsWith(`_${id}.jsonl`));
   return name === undefined ? null : join(dir, name);
+}
+
+/** Where a task outside a wave keeps its reviewer sessions, request and diff files. */
+export function taskReviewsDir(sessionId: string): string {
+  return join(agentDir(), "factory-reviews", sessionId);
+}
+
+/** When a reviewer last wrote a session file in `dir` (epoch ms), null before any. */
+export async function lastReviewerWrite(dir: string): Promise<number | null> {
+  const names = (await readdir(dir).catch(() => [] as string[])).filter((name) => name.endsWith(".jsonl"));
+  const times = await Promise.all(names.map((name) => stat(join(dir, name)).then((file) => file.mtimeMs, () => 0)));
+  return times.length === 0 ? null : Math.max(...times);
 }
 
 export interface ReviewerRun {

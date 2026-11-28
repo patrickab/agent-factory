@@ -43,6 +43,13 @@ Invariants every step keeps:
   and whether `factory.yaml` changed), a change of the repository's settings (the keys), a `contracts.apply` of
   another session on a contract its waves list, and another session's wave blocked by `infra`. Every session also
   hears once per new commit when the factory checkout its plugin loaded from moved on: reload the session
+- An agent at work that writes nothing for 20 minutes is a notice that needs an answer (`silentSince` of `tasks.get`
+  and `waves.get`): a running coder while its turn is open (a tool call or model request hangs), a task's or wave's
+  reviewer once it wrote in its step. Gates, hooks and merges run after the coder's turn ended and before the reviewer
+  writes: they are no silence. Nothing is stopped, the supervisor decides
+- A step that runs into a limit (`hooks.*` 10 min, the merge lock 60 s, `memory-store` 60 s) records it in the task's
+  session (`factory-timeout`) or the wave's log (`timeout`); `tasks.get` and `waves.get` list them as `timeouts`, the
+  card's row next to `flaky` and `time`. Gates and reviewers have no limit
 
 ## How a task runs
 

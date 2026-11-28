@@ -144,6 +144,15 @@ describe("the wave runner", () => {
     expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
   }, 30_000);
 
+  test("a hook that runs into its limit is on the wave's record: waves.get lists the timeout", async () => {
+    process.env.FACTORY_HOOK_TIMEOUT_MS = "200";
+    await waveRepo('hooks:\n  after_create:\n    - ["sleep", "5"]\ngates: []\n');
+    await runWave(WAVE());
+    await until(async () => (await getWave()).timeouts.length > 0);
+    const wave = await getWave();
+    expect([wave.stage, wave.reason, wave.timeouts.map((timeout) => timeout.ms)]).toEqual(["blocked", "infra", [200]]);
+  });
+
   test("a dirty review worktree blocks it with reason dirty; the file and the worktree stay", async () => {
     const repo = await waveRepo('hooks:\n  after_create:\n    - ["sh", "-c", "echo x > stray.txt"]\ngates: []\n');
     await runWave(WAVE());

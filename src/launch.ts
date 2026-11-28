@@ -10,11 +10,11 @@
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { parseFactoryYaml } from "./config.ts";
+import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
 import { git, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
-import { CommandRunner, runCommand, type Exec } from "./run.ts";
+import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
 import { factoryHome, loadSettings, resolveSettings, taskModels, type ModelSize, type StoredSettings } from "./settings.ts";
 import { isFinal, type Settings, type StartPayload, type State } from "./state.ts";
 import { lockRunner, startRunner, unlockFile, withLock } from "./lock.ts";
@@ -27,7 +27,6 @@ import { FactoryError, isBusy, outputTail, short } from "./util.ts";
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory, and a runner would not start.
 const RUNNER_PATH = join(import.meta.dirname, "runner.ts");
 const SLUG_MAX_CHARS = 40;
-const HOOK_TIMEOUT_MS = 10 * 60_000;
 const INBOX_POLL_MS = 100;
 /** How long a start, or a cancel or retry of an interrupted task, waits for its runner to write a state or end. */
 const RUNNER_START_WAIT_MS = 15_000;
@@ -127,11 +126,11 @@ async function createWorktree(exec: Exec, repo: string, name: string, base: stri
 /** Runs `hooks` (default: `hooks.after_create` of the worktree's `factory.yaml`) in `worktree`; throws on the first that fails. */
 export async function runAfterCreate(exec: Exec, worktree: string, hooks?: string[][]): Promise<void> {
   for (const argv of hooks ?? (await afterCreateHooks(worktree))) {
-    const result = await exec(argv, { cwd: worktree, timeoutMs: HOOK_TIMEOUT_MS });
-    if (result.exitCode !== 0 || result.killed) {
-      const why = result.timedOut ? "timed out" : `exit ${result.exitCode}`;
-      throw new Error(`hooks.after_create ${argv.join(" ")} (${why}): ${outputTail(result.output)}`);
-    }
+    const limit = hookTimeoutMs();
+    const result = await exec(argv, { cwd: worktree, timeoutMs: limit });
+    const hook = `hooks.after_create ${argv.join(" ")}`;
+    if (result.timedOut) throw new Error(`${timedOut(hook, limit)}: ${outputTail(result.output)}`);
+    if (result.exitCode !== 0 || result.killed) throw new Error(`${hook} (exit ${result.exitCode}): ${outputTail(result.output)}`);
   }
 }
 

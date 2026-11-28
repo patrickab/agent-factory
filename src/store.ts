@@ -5,7 +5,7 @@
  */
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { runCommand } from "./run.ts";
+import { runCommand, timedOut } from "./run.ts";
 import { onPath } from "./spawn.ts";
 import { FactoryError, outputTail } from "./util.ts";
 
@@ -18,9 +18,11 @@ export function memoryStoreOnPath(): boolean {
   return onPath("memory-store") !== null;
 }
 
+const STORE_TIMEOUT_MS = 60_000;
+
 async function run(args: string[], cwd: string): Promise<{ ok: boolean; stdout: string; output: string }> {
-  const result = await runCommand(["memory-store", ...args], { cwd, maxStdoutChars: 5_000_000, timeoutMs: 60_000 });
-  return { ok: result.exitCode === 0, stdout: result.stdout, output: result.output };
+  const result = await runCommand(["memory-store", ...args], { cwd, maxStdoutChars: 5_000_000, timeoutMs: STORE_TIMEOUT_MS });
+  return { ok: result.exitCode === 0, stdout: result.stdout, output: result.timedOut ? timedOut(`memory-store ${args[0]}`, STORE_TIMEOUT_MS) : result.output };
 }
 
 async function must(args: string[], cwd: string): Promise<string> {

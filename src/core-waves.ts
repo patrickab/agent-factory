@@ -51,7 +51,8 @@ import {
   type WaveTaskEntry,
   type WaveView,
 } from "./waves.ts";
-import { liveWaveRunners, lockWave, pokeWave, stopWaveRunners, waveDir, waveLockPath } from "./wave-poke.ts";
+import { liveWaveRunners, lockWave, pokeWave, stopWaveRunners, waveDir, waveLockPath, waveReviewsDir } from "./wave-poke.ts";
+import { lastReviewerWrite } from "./review.ts";
 import { lockHeld, unlockFile } from "./lock.ts";
 import { cancelScouts, scoutUsage } from "./scouts.ts";
 import { waveFeedback } from "./feedback.ts";
@@ -299,7 +300,17 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const total = usage === null ? null : { ...usage, cost: cents(usage.cost) };
   const attention = interrupted || stuck || waveAttention(fold.stage);
   const time = waveTime(full, spents, interrupted, new Date().toISOString());
-  return { view: { ...fold, reviews, minors, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, actions, ...(waitingForSlot ? { waitingForSlot } : {}) }, events: file.events };
+  const silentSince = running ? await reviewerSilentSince(full, [...views.values()]) : null;
+  return { view: { ...fold, reviews, minors, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) }, events: file.events };
+}
+
+/** `WaveView.silentSince` of a wave whose runner lives; `tasks`: its tasks' views. */
+async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<string | null> {
+  const reviewing = tasks.flatMap((task) => (task.state === "reviewing" && task.at !== null ? [Date.parse(task.at)] : []));
+  const began = fold.stage === "reviewing" ? Date.parse(fold.spent.since) : fold.stage === "building" && reviewing.length > 0 ? Math.min(...reviewing) : null;
+  if (began === null) return null;
+  const written = await lastReviewerWrite(waveReviewsDir(fold.id));
+  return written !== null && written > began ? new Date(written).toISOString() : null;
 }
 
 /**

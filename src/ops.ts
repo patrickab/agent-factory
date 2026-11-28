@@ -22,9 +22,8 @@ import {
 } from "./git.ts";
 import { mergeTask, prepareTaskBranch, rebaseWorktree } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
-import { runReview } from "./review.ts";
+import { runReview, taskReviewsDir } from "./review.ts";
 import { CommandRunner } from "./run.ts";
-import { agentDir } from "./settings.ts";
 import {
   applyEntry,
   conflictFeedback,
@@ -210,7 +209,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
         diff,
         model: task.settings.models.reviewer ?? deps.sessionModel(),
         rolePrompt: taskFilesNow.prompts.reviewer,
-        reviewsDir: join(agentDir(), "factory-reviews", deps.sessionId()),
+        reviewsDir: taskReviewsDir(deps.sessionId()),
         cancelled: () => runner.cancelled,
       }),
     merge: async (config) => {

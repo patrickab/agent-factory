@@ -28,6 +28,11 @@ export interface FactoryConfig {
 
 export const DEFAULT_PROTECTED = ["factory.yaml", ".factory/**"];
 
+/** The limit of one hook run (`after_create`, `after_merge`): 10 min, `FACTORY_HOOK_TIMEOUT_MS` in tests. */
+export function hookTimeoutMs(): number {
+  return Number(process.env.FACTORY_HOOK_TIMEOUT_MS) || 10 * 60_000;
+}
+
 /** The top-level keys of `factory.yaml`; any other is an error (a misspelt `task_gates` must not pass unnoticed). `preview` belongs to the backend. */
 const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "preview"];
 

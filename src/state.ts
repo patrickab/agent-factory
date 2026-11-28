@@ -7,7 +7,7 @@
  * - Provides the round budget, the `/factory start` payload check and the feedback texts the coder reads
  */
 import type { CommitMessage } from "./commitmsg.ts";
-import type { CommandResult } from "./run.ts";
+import type { CommandResult, Timeout } from "./run.ts";
 import type { Usage } from "./util.ts";
 
 /**
@@ -199,6 +199,8 @@ export interface Snapshot {
   question?: string;
   /** The wall time spent so far (`Spent`). */
   spent: Spent<State | "gates">;
+  /** The limits its steps ran into (`factory-timeout`), oldest first; absent before the first. */
+  timeouts?: Timeout[];
 }
 
 export const FEEDBACK_TYPE = "factory-feedback";
@@ -220,6 +222,7 @@ export interface EntryData {
   "factory-state": StateData;
   "factory-commit-message": CommitMessage;
   "factory-question": QuestionData;
+  "factory-timeout": Timeout;
 }
 
 export type EntryType = keyof EntryData;
@@ -291,6 +294,7 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
     snapshot && { ...snapshot, state, round, reason, at, mergeIntent: null, question: state === "waiting_answer" ? snapshot.question : undefined, spent: closeSpan(snapshot.spent, snapshot.state, at) },
   "factory-commit-message": (snapshot, commitMessage) => snapshot && { ...snapshot, commitMessage },
   "factory-question": (snapshot, { text }) => snapshot && { ...snapshot, question: text },
+  "factory-timeout": (snapshot, timeout) => snapshot && { ...snapshot, timeouts: [...(snapshot.timeouts ?? []), timeout] },
 };
 
 export function isEntryType(value: string): value is EntryType {

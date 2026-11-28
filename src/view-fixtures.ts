@@ -36,6 +36,7 @@ export function task(over: Partial<TaskView> = {}): TaskView {
     merged: null,
     minors: [],
     flaky: [],
+    silentSince: null,
     actions: ["tasks.cancel", "tasks.message"],
     ...over,
   };
@@ -84,6 +85,8 @@ export function wave(over: Partial<WaveView> = {}): WaveView {
     updates: [],
     usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, cost: 18.4 },
     time: { coding: 2_460_000, gates: 360_000, review: 0, merge: 0, waiting: 0, total: 2_700_000 },
+    timeouts: [],
+    silentSince: null,
     actions: ["waves.add", "waves.cancel"],
     ...over,
   };
