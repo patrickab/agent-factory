@@ -133,12 +133,12 @@ async function pokeWaveRunner(id: string, env?: RunnerEnv): Promise<void> {
 export async function waveTaskViews(
   fold: WaveFold,
   read: ListingReads = {},
-): Promise<{ states: TaskStates; views: Map<string, TaskView>; usages: Map<string, Usage | null>; spents: Spent<State | "gates">["ms"][] }> {
+): Promise<{ states: TaskStates; views: Map<string, TaskView>; usages: Map<string, Usage | null>; spents: Map<string, Spent<State | "gates">["ms"]> }> {
   const records = read.records ?? await tasksById();
   const states = new Map<string, State | null>();
   const views = new Map<string, TaskView>();
   const usages = new Map<string, Usage | null>();
-  const spents: Spent<State | "gates">["ms"][] = [];
+  const spents = new Map<string, Spent<State | "gates">["ms"]>();
   await Promise.all(
     fold.tasks.map(async (task) => {
       if (task.taskId === null) return;
@@ -150,7 +150,7 @@ export async function waveTaskViews(
       const { view, usage, spent } = await taskLook(record, fold.stage);
       views.set(task.key, view);
       usages.set(task.key, usage);
-      spents.push(spent);
+      spents.set(task.key, spent);
       states.set(task.key, view.state);
     }),
   );
@@ -276,7 +276,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const tasks = fold.tasks.map((task) => {
     usage = addUsage(usage, usages.get(task.key) ?? null);
     const state = waveTaskState(task, states);
-    return { key: task.key, title: task.title, after: task.after, model: task.model, taskId: task.taskId, sessionId: task.sessionId, state, interrupted: views.get(task.key)?.interrupted ?? false, usage: views.get(task.key)?.usage ?? null, id: task.taskId ?? task.id };
+    return { key: task.key, title: task.title, after: task.after, model: task.model, taskId: task.taskId, sessionId: task.sessionId, state, interrupted: views.get(task.key)?.interrupted ?? false, usage: views.get(task.key)?.usage ?? null, time: Object.values(spents.get(task.key) ?? {}).reduce((total, ms) => total + ms, 0), id: task.taskId ?? task.id };
   });
   for (const review of fold.reviews) usage = addUsage(usage, review.usage);
   const minors: MinorFinding[] = [
@@ -299,7 +299,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const reviews = fold.reviews.map((review) => ({ ...review, usage: { ...review.usage, cost: cents(review.usage.cost) } }));
   const total = usage === null ? null : { ...usage, cost: cents(usage.cost) };
   const attention = interrupted || stuck || waveAttention(fold.stage);
-  const time = waveTime(full, spents, interrupted, new Date().toISOString());
+  const time = waveTime(full, [...spents.values()], interrupted, new Date().toISOString());
   const silentSince = running ? await reviewerSilentSince(full, [...views.values()]) : null;
   return { view: { ...fold, reviews, minors, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) }, events: file.events };
 }

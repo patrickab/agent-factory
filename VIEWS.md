@@ -78,6 +78,9 @@ counts), text. Readable is the default; **Alt+V** toggles every factory card of 
 a session that declared waves, a widget above the editor (`src/session-widget.ts`) shows them as a tree: the header
 (the cost of all of them, the workers running, the active ones, the cards to rule on: the latest attention notice per
 task, wave, scout or proof that no decision answered), then the tags nested (`plugin/m1/w1`: track, milestone, wave)
-down to each wave's tasks, every row with its mark and facts. What is finished stands under one closed row per group.
+down to each wave's tasks, every row with its mark, cost, time and facts (its state only when it needs the supervisor).
+What is finished stands under one closed row per group. A click on a started task's row, or `/factory show <task id>`,
+shows the task (`src/task-detail.ts`): its brief, its final message once it is finished, then what was said to and by its
+coder in order (messages, questions, the message that ended each turn, failed gates, rejecting reviews); Esc closes it.
 A click opens or closes a row (fullscreen mode); one on the header, or `/factory waves`, opens all, closes all, then
 returns to the default.

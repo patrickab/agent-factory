@@ -53,6 +53,7 @@ export const waveTask = (key: string, state: WaveTask["state"], after: string[] 
   state,
   interrupted: false,
   usage: state === "pending" ? null : { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 1 },
+  time: state === "pending" ? 0 : 480_000,
   id: taskId ?? `${key.padEnd(8, "0").slice(0, 8)}-1111-4222-8333-944445555666`,
 });
 

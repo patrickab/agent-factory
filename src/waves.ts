@@ -243,8 +243,8 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   attention: boolean;
   /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, an agent slot for its reviewer; absent otherwise. */
   waitingForSlot?: SlotName;
-  /** `id`: the task's id, a pending one's too (declared with it). */
-  tasks: { key: string; title: string; after: string[]; model: ModelSize; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; id: string }[];
+  /** `id`: the task's id, a pending one's too (declared with it). `time`: its wall time so far in ms (`spentUntil`), 0 before it started. */
+  tasks: { key: string; title: string; after: string[]; model: ModelSize; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; time: number; id: string }[];
   counts: { total: number; done: number };
   reviews: WaveReview[];
   /**

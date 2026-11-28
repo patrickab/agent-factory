@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { cardsToRule, HEADER_ROW, rowLine, SPINNER_FRAME_MS, widgetRows, type WidgetDepth, type WidgetRow, type WidgetTone } from "../session-widget.ts";
+import { showTask } from "./task-detail-tui.ts";
 import { registerCardRenderers } from "./cards-tui.ts";
 import type { WaveView } from "../waves.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
@@ -194,11 +195,15 @@ export default function (pi: ExtensionAPI) {
   };
 
   pi.registerCommand("factory", {
-    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | task: start <json> | approve | retry | cancel",
+    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) | task: start <json> | approve | retry | cancel",
     handler: async (args, ctx) => {
       const [verb = ""] = args.trim().split(/\s+/, 1);
       if (verb === "models") {
         await modelsCommand(args.trim().slice(verb.length).trim(), ctx).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
+        return;
+      }
+      if (verb === "show") {
+        await showTask(ctx, args.trim().slice(verb.length).trim()).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
         return;
       }
       if (verb === "waves") {
@@ -232,12 +237,12 @@ export default function (pi: ExtensionAPI) {
     const { ctx } = widget;
     if (ctx === undefined) return;
     const rulings = cardsToRule(ctx.sessionManager.getBranch());
-    const rows = () => widgetRows(widget.waves, { rulings, depth: widget.depth, toggled: widget.toggled, now: Date.now() });
+    const rows = () => widgetRows(widget.waves, { rulings, depth: widget.depth, toggled: widget.toggled });
     if (rows().length === 0) return hideWidget();
     clearInterval(widget.spin);
     widget.spin = undefined;
     ctx.ui.setWidget(WAVES_WIDGET, (tui, theme) => {
-      const paint = (tone: WidgetTone, text: string) => (tone === "title" ? theme.fg("accent", theme.bold(text)) : theme.fg(tone, text));
+      const paint = (tone: WidgetTone, text: string) => (tone === "title" ? theme.fg("accent", theme.bold(text)) : theme.fg(tone === "cost" ? "warning" : tone, text));
       let shown: WidgetRow[] = [];
       // One timer, of the newest component: it redraws only while a row shows the mark of something working.
       clearInterval(widget.spin);
@@ -252,10 +257,12 @@ export default function (pi: ExtensionAPI) {
           // rowLine counts code points; a wide character takes two columns, so pi-tui cuts every line to the width.
           return shown.map((row) => truncateToWidth(rowLine(row, width, paint, frame), width));
         },
-        // A click opens or closes its row; one on the header goes through the depths (fullscreen mode only).
+        // A click opens or closes its row, shows a started task's; one on the header goes through the depths (fullscreen mode only).
         handleMouse(event: { type: string; button: string; y: number }) {
-          const id = event.type === "click" && event.button === "left" ? shown[event.y]?.id : undefined;
-          if (id === undefined || id === null) return undefined;
+          const row = event.type === "click" && event.button === "left" ? shown[event.y] : undefined;
+          const id = row?.id;
+          if (row?.task) void showTask(ctx, row.task).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
+          if (id === undefined || id === null) return row?.task ? { handled: true } : undefined;
           if (id === HEADER_ROW) nextDepth();
           else if (!widget.toggled.delete(id)) widget.toggled.add(id);
           return { handled: true, render: true };

@@ -1,6 +1,6 @@
 /**
  * The waves a Pi session declared, as the tree of the widget above its editor (`pi/index.ts`). Pure: no I/O, no
- * colours (`rowLine` takes the surface's `paint`), no clock (`now` and `frame` are passed in).
+ * colours (`rowLine` takes the surface's `paint`), no clock (`frame` is passed in).
  *
  * - Header: `Factory · <cost of all waves> · <n> workers · <n> active[ · <m> needs you][ · <k> cards to rule on]`; with
  *   no active wave `<n> finished` instead of the active count. No waves and no card to rule on: no rows (the widget goes)
@@ -14,15 +14,16 @@
  *   `cancelled`, a group of only those) stands under one `<n> finished` row, newest first
  * - Open by default: groups, and waves that are neither queued nor finished. `toggled` flips single rows (a click),
  *   `depth` opens (`all`) or closes (`none`) every row instead
- * - A row: tree lines, `▸`/`▾` when it has rows below, mark, label, title, then its facts joined by ` · `. Only the
- *   title gives way to the width. Tag and title go through the agent view's `scrub` (no paths, no long ids)
+ * - A row: tree lines, `▸`/`▾` when it has rows below, mark, cost, time, label, title, then its facts joined by ` · `.
+ *   The mark says the state: a row names it only when it needs the supervisor. Only the title gives way to the width.
+ * - A started task's row carries its id (`task`): a click on it shows the task (`pi/task-detail.ts`). Tag and title go through the agent view's `scrub` (no paths, no long ids)
  */
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
 import { dollars } from "./util.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
-export type WidgetTone = "title" | "text" | "muted" | "dim" | "accent" | "success" | "warning" | "error";
+export type WidgetTone = "title" | "text" | "muted" | "dim" | "accent" | "success" | "warning" | "error" | "cost";
 export type WidgetMark = "working" | "done" | "cancelled" | "attention" | "waiting";
 export type WidgetSpan = { text: string; tone: WidgetTone };
 export type WidgetDepth = "default" | "all" | "none";
@@ -34,6 +35,11 @@ export interface WidgetRow {
   lead: string;
   open: boolean | null;
   mark: WidgetMark | null;
+  /** Right after the mark: what it cost and how long it took, "" when unknown. */
+  cost: string;
+  time: string;
+  /** The task a click shows, null for every other row and a task not started. */
+  task: string | null;
   label: WidgetSpan;
   title: string;
   facts: WidgetSpan[];
@@ -45,8 +51,6 @@ export interface SessionWidgetOptions {
   depth?: WidgetDepth;
   /** The ids of the rows whose open state is the opposite of what `depth` gives them. */
   toggled?: ReadonlySet<string>;
-  /** The time the running waves' durations are counted to; without it no duration of a running wave. */
-  now?: number;
 }
 
 export const HEADER_ROW = "#factory";
@@ -118,7 +122,9 @@ function waveMark(view: WaveView): WidgetMark {
   return view.stage === "queued" ? "waiting" : "working";
 }
 
-function taskMark(taskState: string): WidgetMark {
+function taskMark(task: WaveView["tasks"][number]): WidgetMark {
+  const taskState = task.state;
+  if (task.interrupted) return "attention";
   if (taskState === "done") return "done";
   if (taskState === "cancelled") return "cancelled";
   if (taskState === "pending") return "waiting";
@@ -145,18 +151,12 @@ function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
-/** `42s`, `8m`, `1h05m`. */
+/** `42s`, `8m`, `1h05m`; nothing for no time at all. */
 function duration(ms: number): string {
+  if (ms <= 0) return "";
   const minutes = Math.floor(ms / 60_000);
   if (minutes < 1) return `${Math.max(0, Math.floor(ms / 1000))}s`;
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}m`;
-}
-
-/** How long the wave took until it merged, or has taken until `now` once it started; nothing for a cancelled one. */
-function elapsed(view: WaveView, now: number | undefined): string {
-  const end = view.merge !== null ? Date.parse(view.merge.at) : finished(view) || view.stage === "queued" ? undefined : now;
-  const ms = end === undefined ? Number.NaN : end - Date.parse(view.createdAt);
-  return Number.isFinite(ms) && ms >= 0 ? duration(ms) : "";
 }
 
 /** Columns, counted per code point: every character the widget draws itself is one column wide. */
@@ -219,14 +219,10 @@ function fact(text: string, tone: WidgetTone = "dim"): WidgetSpan[] {
   return text === "" ? [] : [{ text, tone }];
 }
 
-function stateTone(mark: WidgetMark): WidgetTone {
-  return mark === "working" ? "muted" : MARK_TONE[mark];
-}
-
 /** The rows of the widget, top to bottom; none when there is nothing to show. */
-export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "default", toggled, now }: SessionWidgetOptions = {}): WidgetRow[] {
+export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "default", toggled }: SessionWidgetOptions = {}): WidgetRow[] {
   const toRule = fact(rulings > 0 ? `${count(rulings, "card")} to rule on` : "", "warning");
-  const header = (facts: WidgetSpan[]): WidgetRow => ({ id: waves.length === 0 ? null : HEADER_ROW, lead: "", open: null, mark: null, label: { text: "Factory", tone: "title" }, title: "", facts });
+  const header = (facts: WidgetSpan[]): WidgetRow => ({ id: waves.length === 0 ? null : HEADER_ROW, lead: "", open: null, mark: null, cost: "", time: "", task: null, label: { text: "Factory", tone: "title" }, title: "", facts });
   if (waves.length === 0) return toRule.length === 0 ? [] : [header(toRule)];
 
   const rows: WidgetRow[] = [];
@@ -236,7 +232,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
   const busy = waves.reduce((sum, view) => sum + workers(view), 0);
   rows.push(
     header([
-      ...fact(money(totalCost(waves)), "text"),
+      ...fact(money(totalCost(waves)), "cost"),
       ...fact(busy > 0 ? count(busy, "worker") : "", "accent"),
       ...fact(active.length > 0 ? `${active.length} active` : `${waves.length} finished`),
       ...fact(waiting > 0 ? `${waiting} ${waiting === 1 ? "needs" : "need"} you` : "", "warning"),
@@ -256,35 +252,38 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
       lead,
       open,
       mark,
+      cost: money(view.usage?.cost ?? null),
+      time: duration(view.time.total),
+      task: null,
       label: { text: scrub(item.label), tone: "text" },
       title: oneLine(view.title),
       facts: [
         ...fact(`${view.counts.done}/${view.counts.total} tasks`),
-        ...fact(state(view), stateTone(mark)),
+        ...fact(mark === "attention" ? state(view) : "", "warning"),
         ...fact(view.stage === "queued" && view.after.length > 0 ? `after ${view.after.map((id) => scrub(waves.find((other) => other.id === id)?.tag ?? id.slice(0, 8))).join(", ")}` : ""),
         ...fact(slotWait(view.waitingForSlot)),
         ...fact(busyHere > 0 ? count(busyHere, "worker") : "", "accent"),
         ...fact(rejections > 0 ? count(rejections, "rejection") : ""),
-        ...fact(elapsed(view, now)),
-        ...fact(money(view.usage?.cost ?? null)),
       ],
     });
     if (open !== true) return;
     const lines: Omit<WidgetRow, "lead" | "id" | "open">[] = view.tasks.map((task) => {
-      const taskState = taskMark(task.state);
+      const taskState = taskMark(task);
       return {
         mark: taskState,
+        cost: money(task.usage?.cost ?? null),
+        time: duration(task.time),
+        task: task.taskId,
         label: { text: scrub(task.key), tone: taskState === "done" || taskState === "waiting" ? "muted" : "text" },
         title: oneLine(task.title),
         facts: [
-          ...fact(task.state, stateTone(taskState)),
+          ...fact(taskState === "attention" ? (task.interrupted ? "interrupted" : task.state.replace(/_/g, " ")) : "", "warning"),
           ...fact(task.state === "pending" && task.after.length > 0 ? `after ${task.after.join(", ")}` : ""),
           ...fact(task.model === "small" ? "small" : ""),
-          ...fact(money(task.usage?.cost ?? null)),
         ],
       };
     });
-    if (why !== "") lines.unshift({ mark: null, label: { text: why, tone: "warning" }, title: "", facts: [] });
+    if (why !== "") lines.unshift({ mark: null, cost: "", time: "", task: null, label: { text: why, tone: "warning" }, title: "", facts: [] });
     lines.forEach((line, index) => rows.push({ ...line, id: null, open: null, lead: `${below}${index === lines.length - 1 ? "└─ " : "├─ "}` }));
   };
 
@@ -308,9 +307,12 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
         lead,
         open,
         mark,
+        cost: money(totalCost(inside)),
+        time: "",
+        task: null,
         label: { text: scrub(item.label), tone: "title" },
         title: "",
-        facts: [...fact(`${inside.filter(finished).length}/${inside.length} waves`), ...fact(busyHere > 0 ? count(busyHere, "worker") : "", "accent"), ...fact(money(totalCost(inside)))],
+        facts: [...fact(`${inside.filter(finished).length}/${inside.length} waves`), ...fact(busyHere > 0 ? count(busyHere, "worker") : "", "accent")],
       });
       if (open) level(item.items, below, fold, `${item.id}/`);
     });
@@ -318,7 +320,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
     const inside = rest.flatMap(wavesOf);
     const id = `finished:${path}`;
     const open = isOpen(id, false);
-    rows.push({ id, lead: `${indent}└─ `, open, mark: null, label: { text: `${inside.length} finished`, tone: "muted" }, title: "", facts: fact(money(totalCost(inside))) });
+    rows.push({ id, lead: `${indent}└─ `, open, mark: null, cost: money(totalCost(inside)), time: "", task: null, label: { text: `${inside.length} finished`, tone: "muted" }, title: "", facts: [] });
     if (open) level(rest, `${indent}   `, false, `${id}/`);
   };
   level(tree(waves), "", true, "");
@@ -345,7 +347,9 @@ export function rowLine(row: WidgetRow, width: number, paint: (tone: WidgetTone,
   const twisty = row.open === null ? "" : row.open ? "▾ " : "▸ ";
   const mark = row.mark === null ? "" : `${row.mark === "working" ? SPINNER[frame % SPINNER.length] : MARKS[row.mark]} `;
   const facts = row.facts.map((span) => ` · ${span.text}`).join("");
-  const fixed = columns(row.lead) + columns(twisty) + columns(mark);
+  // `$2.76 · 13m · ` between the mark and the label
+  const spent = [row.cost, row.time].filter((part) => part !== "");
+  const fixed = columns(row.lead) + columns(twisty) + columns(mark) + spent.reduce((sum, part) => sum + columns(part) + 3, 0);
   if (fixed >= width) return paint("dim", truncate(row.lead + twisty + mark, width));
   // Label and facts stay whole while they fit; then the facts go from the right, then the label.
   const label = truncate(row.label.text, width - fixed);
@@ -362,6 +366,7 @@ export function rowLine(row: WidgetRow, width: number, paint: (tone: WidgetTone,
   return [
     paint("dim", row.lead + twisty),
     row.mark === null ? "" : paint(MARK_TONE[row.mark], mark),
+    ...spent.map((part) => paint(part === row.cost ? "cost" : "dim", part) + paint("dim", " · ")),
     paint(row.label.tone, label),
     title === "" ? "" : `  ${paint(row.mark === "done" || row.mark === "cancelled" || row.mark === "waiting" ? "dim" : "muted", title)}`,
     ...shown,

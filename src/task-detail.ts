@@ -1,0 +1,66 @@
+/**
+ * A task for its reader, as markdown: its brief, its final message once it is finished, then what was said to and by
+ * its coder in order. Consumes a `TaskView` and its timeline (`tasks.timeline`), provides `taskDetail`. Pure: no I/O.
+ *
+ * - Brief: the request of the `factory-task` entry
+ * - Messages, oldest first: every message sent to the coder but the request (`→`), its questions to the supervisor and
+ *   the message that ended each of its turns (`←`), each failed gate and each rejecting review (`→`)
+ */
+import type { TaskView, TimelineEntry } from "./core-tasks.ts";
+import { isFinal, type Finding } from "./state.ts";
+import { dollars } from "./util.ts";
+
+/** Lines of a failed gate's output shown. */
+const GATE_TAIL_LINES = 15;
+
+function clock(at: string): string {
+  const time = new Date(at);
+  return Number.isNaN(time.getTime()) ? "" : ` · ${String(time.getHours()).padStart(2, "0")}:${String(time.getMinutes()).padStart(2, "0")}`;
+}
+
+function field<T>(data: object, key: string): T | undefined {
+  return (data as Record<string, T | undefined>)[key];
+}
+
+/** The messages section's blocks: heading line, then text. */
+function messages(entries: readonly TimelineEntry[]): string[] {
+  const blocks: string[] = [];
+  const block = (entry: TimelineEntry, who: string, text: string) => blocks.push(`**${who}**${clock(entry.at)}\n\n${text.trim()}`);
+  let users = 0;
+  entries.forEach((entry, index) => {
+    const text = field<string>(entry.data, "text") ?? "";
+    if (entry.kind === "user") {
+      // the first one is the request: the brief
+      if (users++ > 0) block(entry, "→ to the coder", text);
+    } else if (entry.kind === "question") {
+      block(entry, "← the coder asks", text);
+    } else if (entry.kind === "coder") {
+      // what ended a turn: the last of the coder's messages in a row
+      if (entries[index + 1]?.kind !== "coder") block(entry, "← from the coder", text);
+    } else if (entry.kind === "gate" && field<number | null>(entry.data, "exitCode") !== 0) {
+      const tail = (field<string>(entry.data, "outputTail") ?? "").trimEnd().split("\n").slice(-GATE_TAIL_LINES).join("\n");
+      block(entry, `→ gate failed: \`${(field<string[]>(entry.data, "argv") ?? []).join(" ")}\``, `\`\`\`\n${tail}\n\`\`\``);
+    } else if (entry.kind === "review" && field<boolean>(entry.data, "approved") === false) {
+      const findings = field<Finding[]>(entry.data, "findings") ?? [];
+      block(entry, "→ review rejected", findings.map((finding) => `- ${finding.severity} \`${finding.file}${finding.line === null ? "" : `:${finding.line}`}\` ${finding.text}`).join("\n"));
+    }
+  });
+  return blocks;
+}
+
+export function taskDetail(view: TaskView, entries: readonly TimelineEntry[]): string {
+  const task = entries.find((entry) => entry.kind === "task");
+  const state = view.interrupted ? "interrupted" : (view.state ?? "starting").replace(/_/g, " ");
+  const facts = [state, ...(view.round ? [`round ${view.round}`] : []), ...(view.usage ? [dollars(view.usage.cost)] : []), view.tag];
+  const said = messages(entries);
+  return [
+    `# ${view.title}`,
+    facts.join(" · "),
+    "## Brief",
+    (task && field<string>(task.data, "request")) || "_not recorded yet_",
+    ...(view.state !== null && isFinal(view.state) && view.lastMessage ? ["## Final message", view.lastMessage] : []),
+    ...(view.question ? ["## Open question", view.question] : []),
+    "## Messages",
+    said.length > 0 ? said.join("\n\n---\n\n") : "_none_",
+  ].join("\n\n");
+}
