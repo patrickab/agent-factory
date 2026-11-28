@@ -10,8 +10,9 @@ import type { TaskView } from "./core.ts";
 import { needsAttention } from "./core-tasks.ts";
 import { waveNeedsAttention } from "./core-wait.ts";
 import { FEATURES } from "./features.ts";
+import { isFinal } from "./state.ts";
 import { short } from "./util.ts";
-import type { WaveView } from "./waves.ts";
+import { waveFinal, type WaveFile, type WaveView } from "./waves.ts";
 
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
@@ -90,6 +91,7 @@ function contractNotices({ view, events }: NoticeWave, origin: string): Notice[]
   return events.flatMap((entry, index) => {
     if (entry.kind !== "contract") return [];
     const { name, paths, done } = entry as { kind: "contract"; name: string; paths: string[]; done: string[] };
+    if (done.length === 0) return [];
     return [notice(`wave:${view.id}:contract:${index}`, origin, `contract ${name} changed`, () => contractCard(view, name, paths, done))];
   });
 }
@@ -140,4 +142,51 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
   }
   for (const feature of FEATURES) if (feature.notices !== undefined) notices.push(...feature.notices(looked[feature.name] ?? []));
   return notices;
+}
+
+/** One quiet line to `origin` about work it did not cause: it never starts a turn; the key holds the receiving session. */
+export function peerNote(origin: string, event: string, line: string): Notice {
+  return notice(`peer:${origin}:${event}`, origin, line, () => card("action", "quiet", line));
+}
+
+/** A session's open work: each unfinished task's and wave's repository, target branch and start. */
+export type OpenWork = { repo: string; branch: string | undefined; since: string }[];
+
+export function openWork(tasks: readonly TaskView[], waves: readonly NoticeWave[]): OpenWork {
+  return [
+    ...waves.filter(({ view }) => !waveFinal(view.stage)).map(({ view }) => ({ repo: view.repo, branch: view.target, since: view.createdAt })),
+    ...tasks.filter((task) => task.state === null || !isFinal(task.state)).map((task) => ({ repo: task.repo, branch: task.settings?.branch, since: task.createdAt })),
+  ];
+}
+
+/**
+ * What other sessions' work (`peers`: their tasks and wave files) did that `origin`'s `open` work on the same
+ * repository should know: a merge into a branch its work targets (after that work began), another session's wave
+ * blocked by `infra`, a contract of its `waves` changed by another session's `contracts.apply`.
+ */
+export function peerNotices(origin: string, open: OpenWork, waves: readonly NoticeWave[], peers: { tasks: readonly TaskView[]; waves: readonly WaveFile[] }): Notice[] {
+  const movesTarget = (repo: string, branch: string, at: string) => open.some((work) => work.repo === repo && work.branch === branch && work.since < at);
+  const moved = (branch: string, title: string, files: number | undefined, config: boolean | undefined) =>
+    `${branch} moved: ${title}${files === undefined ? "" : ` (${files} files${config ? ", factory.yaml changed" : ""})`}`;
+  const notes: Notice[] = [];
+  for (const { fold, events } of peers.waves) {
+    const { merge } = fold;
+    if (merge !== null && movesTarget(fold.repo, fold.target, merge.at)) notes.push(peerNote(origin, `merge:${fold.id}`, moved(fold.target, fold.title, merge.files, merge.config)));
+    if (fold.stage === "blocked" && fold.reason === "infra" && open.some((work) => work.repo === fold.repo)) {
+      notes.push(peerNote(origin, `infra:${fold.id}:${events.findLastIndex((entry) => entry.kind === "stage")}`, `wave ${fold.tag} of another session is blocked (infra): ${fold.detail ?? ""}`));
+    }
+  }
+  for (const task of peers.tasks) {
+    if (task.merged !== null && task.settings !== null && movesTarget(task.repo, task.settings.branch, task.at ?? "")) {
+      notes.push(peerNote(origin, `merge:${task.id}:${task.merged}`, moved(task.settings.branch, task.title, task.mergedFiles, task.mergedConfig)));
+    }
+  }
+  for (const { view, events } of waves) {
+    events.forEach((entry, index) => {
+      if (entry.kind !== "contract") return;
+      const { name, paths, by } = entry as { kind: "contract"; name: string; paths: string[]; by?: string };
+      if (by !== undefined && by !== origin) notes.push(peerNote(origin, `contract:${view.id}:${index}`, `contract ${name} was changed by another session: ${paths.join(", ")}`));
+    });
+  }
+  return notes;
 }

@@ -151,7 +151,7 @@ function reposDir(): string {
 }
 
 /** `repo` is the primary checkout's absolute path. Encoded, so no two paths share a file. */
-function settingsPath(repo: string): string {
+export function settingsPath(repo: string): string {
   return join(reposDir(), `${encodeURIComponent(repo)}.yaml`);
 }
 
@@ -174,8 +174,11 @@ export async function loadSettings(repo: string): Promise<StoredSettings> {
   }
 }
 
-/** Checks `settings` like `loadSettings`, drops unknown keys, writes atomically (temp file in the same dir + rename). */
-export async function saveSettings(repo: string, settings: StoredSettings): Promise<void> {
+/**
+ * Checks `settings` like `loadSettings`, drops unknown keys, writes atomically (temp file in the same dir + rename).
+ * `by`: the Pi session that set them, stored for the other sessions' notifiers (`loadSettings` drops it).
+ */
+export async function saveSettings(repo: string, settings: StoredSettings, by?: string): Promise<void> {
   const path = settingsPath(repo);
   let checked: StoredSettings;
   try {
@@ -183,7 +186,7 @@ export async function saveSettings(repo: string, settings: StoredSettings): Prom
   } catch (error) {
     throw new Error(`${path}: ${errorText(error)}`);
   }
-  await writeAtomic(path, `${Bun.YAML.stringify(checked, null, 2).trimEnd()}\n`);
+  await writeAtomic(path, `${Bun.YAML.stringify(by === undefined ? checked : { ...checked, by }, null, 2).trimEnd()}\n`);
 }
 
 /** Each key: the last layer that sets it, else the table's default; `branch` when none sets one. Models merged per name. */

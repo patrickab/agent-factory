@@ -305,18 +305,23 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
 /**
  * What notifications (`notify.ts`) judge for the Pi session `origin`: the views of the tasks it started and of the
  * waves it declared, a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
- * not even those (the notifier's finished, delivered ones).
+ * not even those (the notifier's finished, delivered ones). `peers`: the other sessions' work on the repositories of
+ * its own, the tasks in `skip.peers` (final when read before) left out.
  */
 export async function noticeInputs(
   origin: string,
-  skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string> } = {},
-): Promise<{ tasks: TaskView[]; waves: NoticeWave[] }> {
-  const records = (await listTasks()).filter((record) => record.origin === origin && !skip.tasks?.has(record.id));
+  skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string>; peers?: ReadonlySet<string> } = {},
+): Promise<{ tasks: TaskView[]; waves: NoticeWave[]; peers: { tasks: TaskView[]; waves: WaveFile[] } }> {
+  const allRecords = await listTasks();
   const all = await listWaves();
+  const repos = new Set([...allRecords.filter((record) => record.origin === origin).map((record) => record.repo), ...all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration.repo)]);
+  const records = allRecords.filter((record) => record.origin === origin && !skip.tasks?.has(record.id));
   const files = all.filter((file) => file.declaration.origin === origin && !skip.waves?.has(file.declaration.id));
+  const peerRecords = allRecords.filter((record) => record.origin !== origin && repos.has(record.repo) && !skip.peers?.has(record.id));
   const tasks = await Promise.all(records.map((record) => taskView(record)));
   const waves = await Promise.all(files.map((file) => lookWave(file.declaration.id, all)));
-  return { tasks, waves };
+  const peers = { tasks: await Promise.all(peerRecords.map((record) => taskView(record))), waves: all.filter((file) => file.declaration.origin !== origin && repos.has(file.declaration.repo)) };
+  return { tasks, waves, peers };
 }
 
 /**

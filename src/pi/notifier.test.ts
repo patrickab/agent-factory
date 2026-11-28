@@ -7,13 +7,15 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { caseDigits, caseSerial, caseTests, restoreEnv, TASK_ENTRY, until } from "../core-test-kit.ts";
+import { caseDigits, caseSerial, caseTests, git, GIT_ENV, restoreEnv, TASK_ENTRY, until } from "../core-test-kit.ts";
 import factory from "./index.ts";
 import { startNotifier } from "./notifier.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
 import { writeTask, type TaskRecord } from "../tasks.ts";
 import { lockFile } from "../lock.ts";
 import { appendScoutEvent, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
+import { saveSettings } from "../settings.ts";
+import { appendWaveEvent, createWave, type NewWaveEvent } from "../waves.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "factory-notifier-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -85,12 +87,20 @@ function piSession(sessionId: string, branch: { type: string; customType?: strin
   return { sent, emit };
 }
 
-/** A notifier of `origin` started directly; `sent` holds what it delivered. */
-function notifierOf(origin: string) {
+/** A notifier of `origin` started directly; `sent` holds what it delivered, `peers` the keys of its peer notes. */
+function notifierOf(origin: string, factoryCheckout = scratch) {
   const sent: string[] = [];
-  const notifier = startNotifier({ origin, send: (text) => sent.push(text), isTaskSession: () => false });
+  const peers: string[] = [];
+  const notifier = startNotifier({ origin, send: (text, notice) => (notice.key.startsWith("peer:") ? peers : sent).push(text), isTaskSession: () => false, factoryCheckout });
   stops.push(() => notifier.stop());
-  return { sent, look: () => notifier.look() };
+  return { sent, peers, look: () => notifier.look() };
+}
+
+/** A wave of `origin` on the test repository, targeting `main`, with `events` in its log. */
+async function waveOf(n: number, origin: string, events: NewWaveEvent[] = []): Promise<void> {
+  const declaration = { id: ID(n), repo: join(scratch, "repo"), tag: `team/w${n}`, plan: null, title: `wave ${n}`, request: "", branch: `wave-${n}`, target: "main", base: "0".repeat(40), contracts: ["api"], origin, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} };
+  await createWave(declaration);
+  for (const event of events) await appendWaveEvent(ID(n), event);
 }
 
 /** A scout session `origin` started; `report` makes it done with that report. Answers its directory. */
@@ -238,4 +248,71 @@ describe("reminders of an open notice that needs an answer", () => {
       expect(session.sent.map((sent) => (sent.options as { triggerTurn: boolean }).triggerTurn)).toEqual(needsAnswer ? [false, false, true] : [false, false]);
     }
   });
+});
+
+describe("peer notes: what other sessions' work did on the repository", () => {
+  const LATER = "2026-01-02T00:00:00.000Z";
+  // sess-A causes each event; sess-B has open work on the same repository and target.
+  const causes: [string, () => Promise<unknown>][] = [
+    ["a wave merged into the target", () => waveOf(5, "sess-A", [{ kind: "merge", at: LATER, from: "a", to: "b", files: 2, config: true }])],
+    [
+      "a task merged into the target",
+      async () => {
+        const { file } = await taskOf(5, "sess-A", "done");
+        appendFileSync(file, `${JSON.stringify({ type: "custom", customType: "factory-merge", data: { ok: true, commit: "c".repeat(40), error: null, depsSynced: false, files: 1, config: false } })}\n`);
+      },
+    ],
+    ["the repository's settings changed", () => saveSettings(join(scratch, "repo"), { maxRounds: 3 }, "sess-A")],
+    [
+      "a contract the waves list changed",
+      async () => {
+        for (const [n, origin] of [[5, "sess-A"], [6, "sess-B"]] as const) await waveOf(n, origin, [{ kind: "contract", name: "api", paths: ["run/contract/api.md"], done: [], by: "sess-A" }]);
+      },
+    ],
+    ["another session's wave blocked by infra", () => waveOf(5, "sess-A", [{ kind: "stage", stage: "blocked", reason: "infra", detail: "the merge worktree: gone" }])],
+  ];
+  for (const [name, cause] of causes) {
+    test(`${name}: the causing session gets none, the other one once`, async () => {
+      await taskOf(1, "sess-A", "running");
+      await taskOf(2, "sess-B", "running");
+      const [a, b] = [notifierOf("sess-A"), notifierOf("sess-B")];
+      const lookBoth = async () => {
+        await a.look();
+        await b.look();
+        return [a.peers.length, b.peers.length];
+      };
+      await lookBoth();
+      await cause();
+      expect([await lookBoth(), await lookBoth()]).toEqual([
+        [0, 1],
+        [0, 1],
+      ]);
+    });
+  }
+
+  test("a new commit of the factory checkout is told to each session once", async () => {
+    Object.assign(process.env, GIT_ENV);
+    const main = join(scratch, `factory-${caseSerial()}`);
+    mkdirSync(main);
+    git(main, "init", "--quiet", "-b", "main");
+    git(main, "commit", "--quiet", "--allow-empty", "-m", "one");
+    // The plugin loads from a worktree: its `.git` is a file.
+    const checkout = `${main}-wt`;
+    git(main, "worktree", "add", "--quiet", "-b", "dev", checkout);
+    const sessions = [notifierOf("sess-A", checkout), notifierOf("sess-B", checkout)];
+    for (const session of sessions) await session.look();
+    git(checkout, "commit", "--quiet", "--allow-empty", "-m", "two");
+    for (const session of sessions) await session.look();
+    for (const session of sessions) await session.look();
+    expect(sessions.map((session) => session.peers.length)).toEqual([1, 1]);
+  });
+});
+
+test("a notifier's first look sends an open notice that needs an answer whole, as first sent", async () => {
+  await taskOf(1, "sess-A", "waiting_answer");
+  const first = notifierOf("sess-A");
+  await first.look();
+  const restarted = notifierOf("sess-A");
+  await restarted.look();
+  expect(restarted.sent).toEqual(first.sent);
 });

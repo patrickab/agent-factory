@@ -481,8 +481,8 @@ async function merge(fold: WaveFold): Promise<Chooser> {
       const range = { from: before ?? result.merge.commit ?? "", to: result.merge.commit ?? "" };
       // The ref and the count from git: the commits the target's new tip stands for.
       const squashed = squash ? await landedSquash(fold).catch(() => null) : null;
-      const { stashConflicts } = result.merge;
-      return landed({ ...(squashed ?? range), ...(stashConflicts ? { stashConflicts } : {}) }, gate);
+      const { stashConflicts, files, config } = result.merge;
+      return landed({ ...(squashed ?? range), files, config, ...(stashConflicts ? { stashConflicts } : {}) }, gate);
     }
     case "conflict":
       return conflicted(fold, "merge", result.files, gate);

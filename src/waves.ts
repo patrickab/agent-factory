@@ -111,7 +111,7 @@ export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean;
  * The commit range that reached the target. A `squash` wave's (one commit, `to`) also names `ref`, the ref that keeps
  * its task commits, and `commits`, how many; absent otherwise.
  */
-export type WaveMerge = { at: string; from: string; to: string; ref?: string; commits?: number } & Pick<MergeData, "stashConflicts">;
+export type WaveMerge = { at: string; from: string; to: string; ref?: string; commits?: number } & Pick<MergeData, "stashConflicts" | "files" | "config">;
 /**
  * A rebase onto the target that conflicted (`wave-runner.ts`): the wave builds again with the task `key`,
  * whose worktree holds the wave's branch `head` merged onto the target's tip `onto` with the markers left
@@ -131,8 +131,11 @@ export type WaveEvent =
   | ({ kind: "review" } & WaveReview)
   | ({ kind: "task_review" } & WaveTaskReview)
   | ({ kind: "merge" } & WaveMerge)
-  /** `contracts.apply` changed the contract `name` (its facts `paths`); `done`: the wave's done tasks, reported to the supervisor. */
-  | { at: string; kind: "contract"; name: string; paths: string[]; done: string[] }
+  /**
+   * `contracts.apply` changed the contract `name` (its facts `paths`); `done`: the wave's done tasks, reported to the
+   * supervisor. `by`: the Pi session that applied it (absent: none did).
+   */
+  | { at: string; kind: "contract"; name: string; paths: string[]; done: string[]; by?: string }
   /**
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
    * the wave's title and request.

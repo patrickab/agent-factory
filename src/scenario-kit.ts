@@ -176,7 +176,7 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
       git(repo, "add", "-A");
       git(repo, "commit", "--quiet", "-m", "init");
       const origin = crypto.randomUUID();
-      const notifier = startNotifier({ origin, send: (_text, notice) => notices.push(notice), isTaskSession: () => false });
+      const notifier = startNotifier({ origin, send: (_text, notice) => notices.push(notice), isTaskSession: () => false, factoryCheckout: dir });
       try {
         await body({
           dir,

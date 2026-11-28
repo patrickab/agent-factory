@@ -87,6 +87,9 @@ export interface TaskView {
   merged: string | null;
   /** The last merge's `MergeData.stashConflicts`. */
   stashConflicts?: string[];
+  /** The last merge's `MergeData.files` and `MergeData.config`. */
+  mergedFiles?: number;
+  mergedConfig?: boolean;
   /** The `flaky` names of the task's gate records (steps that failed and then passed on their rerun), in order. */
   flaky: string[];
   /** The task actions the core would accept now (`remove` maybe only with `force`). */
@@ -243,6 +246,8 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
     minors: snapshot?.minors ?? [],
     merged: snapshot?.mergedCommit ?? null,
     ...(snapshot?.stashConflicts ? { stashConflicts: snapshot.stashConflicts } : {}),
+    mergedFiles: snapshot?.mergedFiles,
+    mergedConfig: snapshot?.mergedConfig,
     flaky: snapshot?.flaky ?? [],
     ...(waitingForSlot ? { waitingForSlot } : {}),
   };

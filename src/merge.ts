@@ -314,16 +314,16 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     const [before, moved] = line.trim().split(" ");
     // Uncommitted changes in the target's checkout that conflict with the landing: it counts, the user resolves them.
     const stashConflicts = nulList(unmerged);
-    const merged = (commit: string, error: string | null, depsSynced: boolean): MergeResult => ({
-      kind: "merged",
-      merge: { ok: true, commit, error, depsSynced, ...(stashConflicts.length > 0 ? { stashConflicts } : {}) },
-    });
     const commit = await git(cleanup, primary, ["rev-parse", `refs/heads/${task.mainBranch}`]);
     if (commit !== landing) return fail(`${task.mainBranch} is at ${commit} after the update, not at the task's commit ${landing}`);
+    const changed = (await git(cleanup, primary, ["diff", "--name-only", before, commit])).split("\n").filter((path) => path !== "");
+    const merged = (commit: string, error: string | null, depsSynced: boolean): MergeResult => ({
+      kind: "merged",
+      merge: { ok: true, commit, error, depsSynced, files: changed.length, config: changed.includes("factory.yaml"), ...(stashConflicts.length > 0 ? { stashConflicts } : {}) },
+    });
 
     // Hooks install into the primary only: another worktree, or a target checked out nowhere, gets none.
     if (moved !== "primary") return merged(commit, null, false);
-    const changed = (await git(cleanup, primary, ["diff", "--name-only", before, commit])).split("\n");
     if (!changed.some((path) => LOCKFILES.includes(basename(path)))) return merged(commit, null, false);
     for (const argv of config.hooks.after_merge) {
       status(`after_merge ${argv.join(" ")}`);

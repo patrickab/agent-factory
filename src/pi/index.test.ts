@@ -294,7 +294,7 @@ describe("a task that waits for approve", () => {
     expect(await pi.emit("input", { text: "one more thing" })).toEqual({ action: "handled" });
     await pi.until("done/merged");
 
-    expect(pi.of("factory-merge")).toEqual([{ ok: true, commit: gitIn(repo, "rev-parse", "main"), error: null, depsSynced: false }]);
+    expect(pi.of("factory-merge")).toEqual([{ ok: true, commit: gitIn(repo, "rev-parse", "main"), error: null, depsSynced: false, files: 1, config: false }]);
     expect(gitIn(repo, "log", "--format=%s", "main")).toBe("feat: add task file\nbase");
   });
 });

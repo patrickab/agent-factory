@@ -6,6 +6,7 @@
  *   `/factory cancel` included, until those handlers return
  * - `factory.yaml` and the role prompts come from the task's base commit, never from the tree the coder edits
  */
+import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { cardsToRule, HEADER_ROW, rowLine, SPINNER_FRAME_MS, widgetRows, type WidgetDepth, type WidgetRow, type WidgetTone } from "../session-widget.ts";
@@ -278,6 +279,7 @@ export default function (pi: ExtensionAPI) {
       notifier = startNotifier({
         origin: ctx.sessionManager.getSessionId(),
         send: (text, notice, startsTurn) => pi.sendMessage({ customType: "factory-notice", content: text, display: true, details: { key: notice.key, card: notice.card } }, { triggerTurn: startsTurn }),
+        factoryCheckout: join(import.meta.dirname, "..", ".."),
         skipScout: (id) => scouts.waiting.has(id),
         isTaskSession: () => {
           const task = taskSession();

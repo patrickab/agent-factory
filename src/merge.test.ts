@@ -115,7 +115,7 @@ describe("mergeTask", () => {
 
     const outcome = await mergeTask(input(worktree, task, config, 2));
 
-    expect(mergeData(outcome)).toEqual({ ok: true, commit: gitIn(repo(), "rev-parse", "HEAD"), error: null, depsSynced: false });
+    expect(mergeData(outcome)).toEqual({ ok: true, commit: gitIn(repo(), "rev-parse", "HEAD"), error: null, depsSynced: false, files: 1, config: false });
     expect(outcome.gates.map((gate) => [gate.round, gate.phase, gate.argv.join(" "), gate.exitCode])).toEqual([
       [2, "merge_gates", "test -f other.txt", 0],
       [2, "merge_gates", "test -f feature.txt", 0],

@@ -35,8 +35,14 @@ Invariants every step keeps:
 - A wave never waits silently: whatever needs the supervisor is a resting stage with a `detail` that says why
 - Every notice reaches its origin once, also across restarts (`notified.jsonl`). One that needs an answer (what
   `tasks.wait` calls needing attention) is sent again as a one-line reminder while its state holds: 10, 30, then every
-  60 minutes after its last sending, and at once when the origin's session starts. A look's notices start one turn at
+  60 minutes after its last sending, and whole when the origin's session starts. A look's notices start one turn at
   most, with the last of them, and only when one needs an answer
+- Sessions on one repository hear of each other through peer notes: one line each, read with the next message, never
+  a turn, once per event and session, never to the session that caused it. A session with an open wave or task on the
+  repository hears of another session's merge into a branch its work targets (`<branch> moved: <title> (<n> files)`,
+  and whether `factory.yaml` changed), a change of the repository's settings (the keys), a `contracts.apply` of
+  another session on a contract its waves list, and another session's wave blocked by `infra`. Every session also
+  hears once per new commit when the factory checkout its plugin loaded from moved on: reload the session
 
 ## How a task runs
 

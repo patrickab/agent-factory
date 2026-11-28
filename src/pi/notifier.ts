@@ -6,16 +6,22 @@
  * - An open notice that needs an answer is sent again as a one-line reminder (`REMINDER_MINUTES`), and at a
  *   notifier's first look whatever the time: a session that restarted or lost it in a compaction gets it back
  * - A look's notices start one turn at most: only its last message starts one, when any of them needs an answer
+ * - Peer notes (`peerNotices`), one line each, never start a turn: what other sessions' work did on the repositories
+ *   of this session's open work, the repository settings another session set (keys changed since the last look), and
+ *   a new commit of the factory checkout this plugin was loaded from
  */
-import { mkdirSync, statSync, watch, type FSWatcher } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import { noticeInputs } from "../core.ts";
 import { isFinal } from "../state.ts";
 import { claimNotices, readDelivered, type Sending } from "../notified.ts";
-import { pendingNotices, scoutNoticeKey, type Notice } from "../notify.ts";
+import { openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice } from "../notify.ts";
 import { callerKey, scoutDirs, scoutsDir, scoutView, type ScoutView } from "../scouts.ts";
 import { proofsDir, proofsOf } from "../gates-prove.ts";
+import { settingsPath } from "../settings.ts";
 import { tasksDir } from "../tasks.ts";
+import { ifMissing, isRecord } from "../util.ts";
 import { waveFinal, type WaveView } from "../waves.ts";
 import { wavePath, wavesDir } from "../wave-poke.ts";
 
@@ -29,6 +35,8 @@ export interface NotifierOptions {
   onError?: (error: unknown) => void;
   /** After every look: the views of all of this origin's waves, the finished ones not read again included. */
   onWaves?: (waves: WaveView[]) => void;
+  /** The factory checkout this plugin was loaded from: a new commit there is told once. */
+  factoryCheckout: string;
   /** A scout whose report a tool call is waiting for: the call delivers it. */
   skipScout?: (id: string) => boolean;
 }
@@ -67,6 +75,23 @@ function fileStamp(path: string): string | null {
   return stat === undefined ? null : `${stat.size}:${stat.mtimeMs}`;
 }
 
+/** The commit checked out in `root`, from its files alone (no git process per look); null without a `.git`. */
+function checkoutHead(root: string): string | null {
+  let gitDir = join(root, ".git");
+  const stat = statSync(gitDir, { throwIfNoEntry: false });
+  if (stat === undefined) return null;
+  // A worktree's `.git` is a file naming its git dir; its branches live in the common dir.
+  if (stat.isFile()) gitDir = resolve(root, readFileSync(gitDir, "utf8").trim().slice("gitdir: ".length));
+  const head = readFileSync(join(gitDir, "HEAD"), "utf8").trim();
+  if (!head.startsWith("ref: ")) return head;
+  const ref = head.slice("ref: ".length);
+  const commondir = join(gitDir, "commondir");
+  const common = existsSync(commondir) ? resolve(gitDir, readFileSync(commondir, "utf8").trim()) : gitDir;
+  if (existsSync(join(common, ref))) return readFileSync(join(common, ref), "utf8").trim();
+  const packed = readFileSync(join(common, "packed-refs"), "utf8").split("\n").find((line) => line.endsWith(` ${ref}`));
+  return packed?.split(" ")[0] ?? null;
+}
+
 export function startNotifier(options: NotifierOptions): Notifier {
   const { origin, send } = options;
   let stopped = false;
@@ -86,6 +111,34 @@ export function startNotifier(options: NotifierOptions): Notifier {
   const reportedScouts = new Set<string>();
   const scoutCaller = { kind: "session" as const, id: origin };
   let firstLook = true;
+  /** Other sessions' tasks that were final when read: their merge is judged, never read again. */
+  const settledPeers = new Set<string>();
+  /** Each repository's stored settings as last read, JSON by key: a later read names the keys that changed. */
+  const settingsSeen = new Map<string, Record<string, string>>();
+  const loadedHead = checkoutHead(options.factoryCheckout);
+
+  /** The keys another session (`by` in the file) changed in the settings of `repos` since the last look. */
+  const settingsNotes = async (repos: ReadonlySet<string>): Promise<Notice[]> => {
+    const notes: Notice[] = [];
+    for (const repo of repos) {
+      const path = settingsPath(repo);
+      const raw: unknown = Bun.YAML.parse(await ifMissing(readFile(path, "utf8"), ""));
+      const { by, ...settings } = isRecord(raw) ? raw : {};
+      const now = Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, JSON.stringify(value)]));
+      const seen = settingsSeen.get(repo);
+      settingsSeen.set(repo, now);
+      if (seen === undefined || by === origin) continue;
+      const changed = [...new Set([...Object.keys(seen), ...Object.keys(now)])].filter((key) => seen[key] !== now[key]);
+      if (changed.length > 0) notes.push(peerNote(origin, `settings:${repo}:${fileStamp(path)}`, `the settings of ${basename(repo)} changed: ${changed.join(", ")}`));
+    }
+    return notes;
+  };
+
+  /** This session's own note when the factory checkout moved past the commit this plugin was loaded from. */
+  const factoryNote = (): Notice[] => {
+    const head = checkoutHead(options.factoryCheckout);
+    return head === null || head === loadedHead ? [] : [peerNote(origin, `factory:${head}`, "the factory was updated: reload this session")];
+  };
 
   const reported = (id: string) => {
     reportedScouts.add(id);
@@ -140,7 +193,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     for (const id of finishedWaves.keys()) if (fileStamp(wavePath(id)) === null) finishedWaves.delete(id);
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
     const before = new Map([...sessionPaths].filter(([id]) => !skip.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
-    const { tasks, waves } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()) });
+    const { tasks, waves, peers } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
     sessionIds = new Set([...tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
     for (const task of tasks) {
       if (task.sessionPath === null) continue;
@@ -151,19 +204,24 @@ export function startNotifier(options: NotifierOptions): Notifier {
     const proofs = await proofsOf(origin);
     const delivered = await readDelivered();
     const scouts = await openScouts(delivered);
-    const notices = pendingNotices(tasks, waves, { scouts, gates: proofs }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)));
+    const open = openWork(tasks, waves);
+    const peerNotes = [...peerNotices(origin, open, waves, peers), ...(await settingsNotes(new Set(open.map((work) => work.repo)))), ...factoryNote()];
+    // First: a look's last message starts its turn, a peer note never does.
+    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
     const now = Date.now();
     const due = notices.flatMap((notice) => {
       const sending = delivered.get(notice.key);
       if (sending === undefined) return [notice];
       const isReminded = notice.needsAnswer && (firstLook || isReminderDue(sending, now));
-      return isReminded ? [{ ...notice, text: reminderText(notice, sending, now), sent: sending.count }] : [];
+      // A first look sends it whole: a session that restarted or compacted has lost the original.
+      return isReminded ? [{ ...notice, text: firstLook ? notice.text : reminderText(notice, sending, now), sent: sending.count }] : [];
     });
     if (stopped) return;
     const claimed = await claimNotices(due);
     const startsTurn = claimed.some((notice) => notice.needsAnswer);
     claimed.forEach((notice, index) => send(notice.text, notice, startsTurn && index === claimed.length - 1));
     firstLook = false;
+    for (const task of peers.tasks) if (task.state !== null && isFinal(task.state)) settledPeers.add(task.id);
     // Claimed here or by a racing session: delivered either way.
     for (const scout of scouts) if (notices.some((notice) => notice.key === scoutNoticeKey(scout.id))) reported(scout.id);
     // Every notice of this look is delivered now (by this session or a racing one): the final ones need no look again.

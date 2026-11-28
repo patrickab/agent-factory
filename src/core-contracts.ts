@@ -61,7 +61,7 @@ async function storeOp(store: string, name: string, raw: unknown): Promise<Param
 
 type Listed = { wave: string; tag: string; key: string; task: string };
 
-async function applyContract(params: Params): Promise<unknown> {
+async function applyContract(params: Params, by: string | undefined): Promise<unknown> {
   const store = nonEmpty(params.store);
   const name = nonEmpty(params.name);
   if (store === undefined) throw new FactoryError("invalid", "contracts.apply needs store, the memory-store of the contract");
@@ -95,7 +95,7 @@ async function applyContract(params: Params): Promise<unknown> {
           answer[(await notifyTask(record, name, stamp, note, state === "running")) ? "notified" : "kept"].push(listed);
         }
       }
-      if (done.length > 0) await appendWaveEvent(fold.id, { kind: "contract", name, paths: answer.changed, done });
+      await appendWaveEvent(fold.id, { kind: "contract", name, paths: answer.changed, done, ...(by === undefined ? {} : { by }) });
     }
     return answer;
   });
@@ -122,5 +122,5 @@ async function notifyTask(found: TaskRecord, name: string, stamp: ReturnType<typ
 }
 
 export const CONTRACT_HANDLERS = {
-  "contracts.apply": (params) => applyContract(params),
+  "contracts.apply": (params, { origin }) => applyContract(params, origin),
 } satisfies Record<string, Handler>;

@@ -119,6 +119,9 @@ export interface MergeData {
   depsSynced: boolean;
   /** A landing in a checkout whose uncommitted changes did not apply back after it: the conflicting paths (the changes stay in `git stash list`); absent otherwise. */
   stashConflicts?: string[];
+  /** A landing: how many files it changed, and whether `factory.yaml` was one of them; absent otherwise. */
+  files?: number;
+  config?: boolean;
 }
 
 /**
@@ -158,7 +161,7 @@ export function spentUntil(snapshot: Snapshot, interrupted: boolean, now: string
 }
 
 /** The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise it with every change of Snapshot. */
-export const SNAPSHOT_VERSION = 2;
+export const SNAPSHOT_VERSION = 3;
 
 /** What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. */
 export interface Snapshot {
@@ -187,6 +190,9 @@ export interface Snapshot {
   mergedCommit: string | null;
   /** The last successful merge's `MergeData.stashConflicts`. */
   stashConflicts?: string[];
+  /** The last successful merge's `MergeData.files` and `MergeData.config`. */
+  mergedFiles?: number;
+  mergedConfig?: boolean;
   /** The coder's commit message for the next merge (`factory-commit-message`), null when the task title is used; a successful merge clears it. */
   commitMessage: CommitMessage | null;
   /** The coder's open question while the task is `waiting_answer`, else absent. */
@@ -271,7 +277,7 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
   "factory-review": (snapshot, { round, status, approved, findings }) =>
     snapshot && { ...snapshot, review: { round, status, approved, findings }, minors: [...snapshot.minors, ...minorFindings(round, findings)] },
   "factory-merge-intent": (snapshot, mergeIntent) => snapshot && { ...snapshot, mergeIntent },
-  "factory-merge": (snapshot, { ok, error, commit, stashConflicts }) =>
+  "factory-merge": (snapshot, { ok, error, commit, stashConflicts, files, config }) =>
     snapshot && {
       ...snapshot,
       mergeIntent: null,
@@ -279,7 +285,7 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
       mergedCommit: ok && commit ? commit : snapshot.mergedCommit,
       // A message is the merge's own: a follow-up run on the done task gets asked for a new one.
       commitMessage: ok ? null : snapshot.commitMessage,
-      ...(ok ? { stashConflicts } : {}),
+      ...(ok ? { stashConflicts, mergedFiles: files, mergedConfig: config } : {}),
     },
   "factory-state": (snapshot, { state, round, reason }, at) =>
     snapshot && { ...snapshot, state, round, reason, at, mergeIntent: null, question: state === "waiting_answer" ? snapshot.question : undefined, spent: closeSpan(snapshot.spent, snapshot.state, at) },

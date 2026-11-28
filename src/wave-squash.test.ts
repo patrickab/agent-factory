@@ -37,7 +37,7 @@ function forgetLanding(): void {
 }
 
 /** What a landed squash wave of `subjects` on `from` must look like: one commit, the ref, no branch, one merge event. */
-async function expectLanded(repo: string, from: string, subjects: string[]): Promise<void> {
+async function expectLanded(repo: string, from: string, subjects: string[], landing: { files?: number; config?: boolean } = {}): Promise<void> {
   const wave = await getWave();
   expect(wave.stage).toBe("merged");
   const main = git(repo, "rev-parse", "main");
@@ -46,7 +46,7 @@ async function expectLanded(repo: string, from: string, subjects: string[]): Pro
   expect(git(repo, "rev-parse", "main^{tree}")).toBe(git(repo, "rev-parse", `${REF()}^{tree}`));
   expect(branchExists(repo)).toBe(false);
   expect(existsSync(reviewWorktree(repo))).toBe(false);
-  expect(wave.merge).toEqual({ at: expect.any(String), from, to: main, ref: REF(), commits: subjects.length });
+  expect(wave.merge).toEqual({ at: expect.any(String), from, to: main, ref: REF(), commits: subjects.length, ...landing });
   expect((await kinds()).filter((kind) => kind === "merge")).toHaveLength(1);
 }
 
@@ -90,7 +90,7 @@ describe("a squash wave", () => {
     // The review's run, then the merge's three: two found the target moved after them.
     expect(runs).toBe(4);
     expect(git(repo, "log", "--format=%s", "main")).toBe("Wave one\nmain: m3\nmain: m2\nmain: add d\ninit");
-    await expectLanded(repo, git(repo, "rev-parse", "main^"), ["feat: add b", "feat: add c"]);
+    await expectLanded(repo, git(repo, "rev-parse", "main^"), ["feat: add b", "feat: add c"], { files: 2, config: false });
   }, 30_000);
 
   test("squash off: the task commits land as they are, the branch stays, no ref, the merge event as before", async () => {
@@ -101,6 +101,6 @@ describe("a squash wave", () => {
     expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
     expect(git(repo, "rev-parse", BRANCH)).toBe(git(repo, "rev-parse", "main"));
     expect(git(repo, "for-each-ref", "refs/factory/waves")).toBe("");
-    expect(wave.merge).toEqual({ at: expect.any(String), from: init, to: git(repo, "rev-parse", "main") });
+    expect(wave.merge).toEqual({ at: expect.any(String), from: init, to: git(repo, "rev-parse", "main"), files: 2, config: false });
   });
 });

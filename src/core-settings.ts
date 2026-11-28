@@ -63,11 +63,11 @@ export const SETTINGS_HANDLERS = {
 
   "settings.get": async (params, { cwd }) => settingsOf(await primaryOf(params.repo as string, cwd)),
 
-  "settings.set": async (params, { cwd }) => {
+  "settings.set": async (params, { cwd, origin }) => {
     const repo = await primaryOf(params.repo as string, cwd);
     const settings = checkSettings(params.settings, "repo", "settings.");
     await requireModels(settings.models ?? {});
-    await saveSettings(repo, settings);
+    await saveSettings(repo, settings, origin);
     return settingsOf(repo);
   },
 
