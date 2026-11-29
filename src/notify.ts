@@ -156,7 +156,7 @@ function reviewerNotices({ view, events }: NoticeWave, origin: string): Notice[]
       }
       if (by === "advisor" && taskId === null) {
         const title = `the advisor of wave ${view.tag} asks: answer it with waves.message`;
-        const needsAnswer = !isAnsweredAt(events, index);
+        const needsAnswer = !isAnsweredAt(events, index) && !waveFinal(view.stage);
         return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text, rows: [{ label: "next", text: "waves.message" }] })), needsAnswer }];
       }
       if (by === "advisor") {

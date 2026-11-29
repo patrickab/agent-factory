@@ -160,7 +160,7 @@ export interface RoleLaunch {
   /** `provider/model` for the child, null for its own default. */
   model: string | null;
   /** Pi's thinking level; absent: its default. */
-  thinking?: "high";
+  thinking?: "high" | "medium";
   /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
   prompt: string;

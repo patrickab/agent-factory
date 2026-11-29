@@ -192,3 +192,9 @@ test("waveCard says which waves the advice waits for", () => {
   expect(held?.text).toContain("22222222");
   expect(waveCard(fixtureWave({ heldBy: [] }), "t").rows?.some((row) => row.label === "advice waits")).toBe(false);
 });
+
+test("an unanswered advisor question of a merged wave needs no answer", () => {
+  const ask = { kind: "note", by: "advisor", taskId: null, text: "Q" };
+  const notices = pendingNotices([], [wave({ stage: "merged" }, [{ kind: "tasks" }, { kind: "stage" }, ask])]);
+  expect(notices.some((notice) => notice.needsAnswer === true)).toBe(false);
+});

@@ -143,6 +143,10 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
   ].join("\n");
 }
 
+/** The thinking level of each kind of advisor turn: advising a wave is worth more thought than an answer or a block. */
+const TURN_THINKING = { advise: "high", answer: "medium", rule_on_block: "medium", rule_on_rejection: "high" } as const;
+type TurnKind = keyof typeof TURN_THINKING;
+
 type TurnDeps = { cancelled: () => boolean; signal: AbortSignal; log: (text: string) => void };
 
 /**
@@ -150,7 +154,7 @@ type TurnDeps = { cancelled: () => boolean; signal: AbortSignal; log: (text: str
  * (a pid lock `questions/<mark>`), a wave's turn yields the lock while a live one does. `questionTask`: the task whose
  * coder's question it answers. Null when cut short.
  */
-async function advisorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, turn: { prompt: string; mark: string | null; questionTask: string | null }, deps: TurnDeps): Promise<{ stdout: string; edited: string[] } | null> {
+async function advisorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, turn: { kind: TurnKind; prompt: string; mark: string | null; questionTask: string | null }, deps: TurnDeps): Promise<{ stdout: string; edited: string[] } | null> {
   const dir = advisorDir(fold.plan);
   const questions = join(dir, ADVISOR_QUESTIONS_DIR);
   await mkdir(questions, { recursive: true });
@@ -166,7 +170,7 @@ async function advisorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktr
       const prompt = messages.length === 0 ? turn.prompt : [turn.prompt, "", `## The supervisor's messages on wave ${fold.tag} (not told before)`, "", ...messageLines].join("\n");
       const env = { PI_CACHE_RETENTION: "long", [ADVISOR_PLAN_ENV]: fold.plan, [ADVISOR_WAVE_ENV]: fold.id, [ADVISOR_WORKTREE_ENV]: worktree, [ADVISOR_TARGET_ENV]: fold.target, [AGENT_HELD_ENV]: "1", ...(turn.questionTask === null ? {} : { [ADVISOR_QUESTION_TASK_ENV]: turn.questionTask }) };
       const model = roleModel(resolveSettings([fold.overrides], ""), "advisor");
-      const launch = { cwd: dir, worktree, dir, sessionId: ADVISOR_SESSION_ID, tools: ADVISOR_TOOLS, model, thinking: "high" as const, rolePrompt: undefined, prompt, env, log: deps.log };
+      const launch = { cwd: dir, worktree, dir, sessionId: ADVISOR_SESSION_ID, tools: ADVISOR_TOOLS, model, thinking: TURN_THINKING[turn.kind], rolePrompt: undefined, prompt, env, log: deps.log };
       const { child, edited } = await runRoleChild(exec, "advisor", launch);
       if (child.killed || deps.cancelled()) return null;
       if (child.exitCode === 0 && messages.length > 0) await appendWaveEvent(fold.id, { kind: "told", count: messages.length });
@@ -195,7 +199,7 @@ export async function runAdvisor(exec: Exec, fold: WaveFold & { plan: string }, 
   const isGoalChanged = change !== undefined && change.before !== fold.goal;
   const opening = !isGoalChanged ? "A wave needs your advice" : `The goal of wave ${fold.tag} changed`;
   const prompt = `${opening}: its brief is in ${briefFile}, read it with the read tool.`;
-  const run = await advisorTurn(exec, fold, worktree, { prompt, mark: null, questionTask: null }, deps);
+  const run = await advisorTurn(exec, fold, worktree, { kind: "advise", prompt, mark: null, questionTask: null }, deps);
   return run === null ? null : { summary: adviceSummary(run.stdout), edited: run.edited };
 }
 
@@ -232,7 +236,7 @@ export async function answerQuestion(exec: Exec, fold: WaveFold & { plan: string
     "",
     `Answer from the code and the contracts; your last message reaches the coder as the answer. A question only the owner can answer: pass it on with ask_supervisor, then the coder waits for the supervisor.`,
   ].join("\n");
-  const run = await advisorTurn(exec, fold, worktree, { prompt, mark: task.id, questionTask: task.id }, deps);
+  const run = await advisorTurn(exec, fold, worktree, { kind: "answer", prompt, mark: task.id, questionTask: task.id }, deps);
   if (run === null) return null;
   const passedOn = jsonLines<AdvisorEvent>(run.stdout).some((event) => event.type === "tool_execution_end" && event.toolName === "ask_supervisor" && !event.isError);
   return { answer: passedOn ? "" : lastAnswer(run.stdout), passedOn, edited: run.edited };
@@ -251,5 +255,5 @@ export async function ruleOn(exec: Exec, fold: WaveFold & { plan: string }, work
     "",
     "Rule with retry_task (another round, with your message), add_task with replaces (a new task in place of the blocked one) or add_task for a fix. What you leave unruled goes to the supervisor.",
   ].join("\n");
-  return (await advisorTurn(exec, fold, worktree, { prompt, mark: task?.id ?? fold.id, questionTask: null }, deps)) !== null;
+  return (await advisorTurn(exec, fold, worktree, { kind: task === null ? "rule_on_rejection" : "rule_on_block", prompt, mark: task?.id ?? fold.id, questionTask: null }, deps)) !== null;
 }
