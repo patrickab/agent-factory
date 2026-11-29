@@ -107,7 +107,7 @@ export function worktreePath(repo: string, name: string): string {
 }
 
 /** The new worktree's path. A failure removes what the attempt left (a worktree on `name`, the branch `name`). */
-async function createWorktree(exec: Exec, repo: string, name: string, base: string): Promise<string> {
+export async function createWorktree(exec: Exec, repo: string, name: string, base: string): Promise<string> {
   try {
     const agentWorktree = onPath("agent-worktree");
     if (agentWorktree !== null) {

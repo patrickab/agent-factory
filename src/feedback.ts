@@ -35,7 +35,7 @@ export async function storeFeedback(storeName: string | null, entry: FeedbackEnt
     if (!(error as Error).message.includes("undeclared_directory")) return false;
   }
   try {
-    await create(storeName, "run");
+    await create(storeName, ["run"]);
     await apply(storeName, ops);
     return true;
   } catch {

@@ -36,9 +36,9 @@ export async function apply(store: string, ops: unknown[], cwd = "/"): Promise<v
   await must(["apply", store, "--ops", JSON.stringify(ops)], cwd);
 }
 
-/** Declares the directory `dir` in `store`; idempotent. */
-export async function create(store: string, dir: string, cwd = "/"): Promise<void> {
-  await must(["create", store, dir], cwd);
+/** Creates `store` when missing and declares `dirs` in it; idempotent. */
+export async function create(store: string, dirs: readonly string[], cwd = "/"): Promise<void> {
+  await must(["create", store, ...dirs], cwd);
 }
 
 /**

@@ -48,7 +48,7 @@ export async function mapWrite(write: MapWrite): Promise<{ op: "add" | "update";
   if (write.text.trim() === "") throw new Error("map_write: text must not be empty");
   const text = stampedText(write.text, write.commit);
   // Idempotent: declares `map` in a store that lacks it, keeps the store's other directories.
-  await create(write.store, "map");
+  await create(write.store, ["map"]);
   const newest = (await facts(write.store, path))[0]?.id;
   const op = newest === undefined ? "add" : "update";
   const ops = newest === undefined ? [{ op: "add", path, description, text }] : [{ op: "update", path, id: newest, text }, { op: "describe", path, description }];

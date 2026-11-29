@@ -7,7 +7,7 @@
  * - Output as the real CLI prints it: `directories: a, b`, `- <path> ...` lines; `## <path>` then the text; a missing
  *   path `## <path> — not_found: ...` with exit 0; an unknown directory exit 1
  * - A store with `dirs` is strict as the real one: `apply` to a path outside them fails `undeclared_directory`, an `add`
- *   that creates a memory needs a description; `create <store> <dir>...` declares them (on a store that exists)
+ *   that creates a memory needs a description; `create <store> <dir>...` creates the store when missing and declares them
  * - `$FAKE_STORE_LOG`, when set, gets one line per call: its arguments
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -27,11 +27,11 @@ if (process.env.FAKE_STORE_LOG) appendFileSync(process.env.FAKE_STORE_LOG, args.
 const noIds = args.includes("--no-ids");
 const [command, store, ...rest] = args.filter((arg) => arg !== "--no-ids");
 const file = join(process.env.FAKE_STORE_ROOT, encodeURIComponent(store) + ".json");
-if (!existsSync(file)) {
+if (!existsSync(file) && command !== "create") {
   console.error("error: not_found: no memory_store " + store);
   process.exit(1);
 }
-const data = JSON.parse(readFileSync(file, "utf8"));
+const data = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : { memories: {}, docs: {} };
 const out = [];
 if (command === "create") {
   data.dirs = [...new Set([...(data.dirs ?? []), ...rest])];

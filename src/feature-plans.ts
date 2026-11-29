@@ -1,0 +1,193 @@
+/**
+ * Plans: a plan's memory store with its central branch and worktree. Its one record is `run/plan.md` in the store
+ * (repository, branch, worktree lines); nothing lives in the factory home. `waves.start` reads `planBranch`.
+ */
+import { existsSync } from "node:fs";
+import { basename } from "node:path";
+import { card } from "./cards.ts";
+import { loadTaskFiles } from "./config.ts";
+import { nonEmpty, primaryOf, type Handler } from "./core-shared.ts";
+import { findTask, TASK_HANDLERS, taskLook, type TimelineEntry } from "./core-tasks.ts";
+import { lookWave, waveReviewWorktree } from "./core-waves.ts";
+import { waveFeedback } from "./feedback.ts";
+import { feature, REPO, spec, type Handlers } from "./feature.ts";
+import { baseProof, failingProof, proofView } from "./gates-prove.ts";
+import { git } from "./git.ts";
+import { createWorktree, localBranchExists, targetOf } from "./launch.ts";
+import { mergeTask, type MergeResult } from "./merge.ts";
+import { runCommand } from "./run.ts";
+import { apply, create, ls, memoryStoreOnPath, read } from "./store.ts";
+import { FactoryError } from "./util.ts";
+import { listWaves, readWave, waveFinal } from "./waves.ts";
+
+const PLAN_DOC = "run/plan.md";
+
+interface Plan {
+  store: string;
+  repo: string;
+  branch: string;
+  worktree: string;
+}
+
+/** The plan `run/plan.md` of `store` records; undefined when there is no such store or document. */
+async function readPlan(store: string): Promise<Plan | undefined> {
+  if (!memoryStoreOnPath() || (await ls(store)) === null) return undefined;
+  const [text] = await read(store, [PLAN_DOC]);
+  const field = (name: string) => text?.match(new RegExp(`^${name}: (.+)$`, "m"))?.[1];
+  const [repo, branch, worktree] = [field("repository"), field("branch"), field("worktree")];
+  if (repo === undefined || branch === undefined || worktree === undefined) return undefined;
+  return { store, repo, branch, worktree };
+}
+
+/** The central branch `run/plan.md` of `store` names; undefined when there is no such store or document. */
+export async function planBranch(store: string): Promise<string | undefined> {
+  return (await readPlan(store))?.branch;
+}
+
+const startPlan: Handler = async (params, { cwd }) => {
+  const name = nonEmpty(params.name);
+  if (name === undefined) throw new FactoryError("invalid", "plans.start needs a name");
+  const repo = await primaryOf(params.repo as string, cwd);
+  const store = `${basename(repo)}/${name}`;
+  const branch = nonEmpty(params.branch) ?? name;
+  if ((await ls(store)) !== null) throw new FactoryError("refused", `plans.start: the store ${store} exists already; choose another name`);
+  if (await localBranchExists(repo, branch)) throw new FactoryError("refused", `plans.start: ${repo} has a branch ${branch} already; give another branch`);
+  const base = await targetOf(repo);
+  const worktree = await createWorktree(runCommand, repo, branch, base);
+  try {
+    await create(store, ["map", "plan", "run"]);
+    await apply(store, [{ op: "write_doc", path: PLAN_DOC, text: `repository: ${repo}\nbranch: ${branch}\nworktree: ${worktree}\n` }]);
+  } catch (error) {
+    // Leave no branch behind: a retry would be refused because it exists.
+    await runCommand(["git", "worktree", "remove", "--force", worktree], { cwd: repo });
+    await runCommand(["git", "branch", "-D", branch], { cwd: repo });
+    throw error;
+  }
+  return { store, repo, branch, worktree } satisfies Plan;
+};
+
+/**
+ * Lands the central branch into the repository's branch with the waves' landing (`mergeTask`): its tip proven green
+ * first (`baseProof`), so the merge gates run only when the rebase moved it. Then removes the waves' review worktrees.
+ */
+const finishPlan: Handler = async (params, { env, origin }) => {
+  const store = nonEmpty(params.plan);
+  const plan = store === undefined ? undefined : await readPlan(store);
+  if (plan === undefined) throw new FactoryError("not_found", `plans.finish: ${store ?? "(none)"} is no plan store with ${PLAN_DOC}; give the store plans.start answered`);
+  const waves = (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === plan.store);
+  const open = waves.filter((wave) => !waveFinal(wave.fold.stage)).map((wave) => wave.declaration.tag);
+  if (open.length > 0) throw new FactoryError("refused", `plans.finish: the waves ${open.join(", ")} are not merged or cancelled; wait for them or cancel them`);
+
+  const target = await targetOf(plan.repo);
+  const tip = await git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
+  const failed = await failingProof(plan.repo, tip);
+  if (failed?.failing) throw new FactoryError("failed", `plans.finish: the proof of ${plan.branch} failed at ${failed.failing.step}: ${failed.failing.tail} (full output ${failed.failing.log})`);
+  const proofId = await baseProof(plan.repo, plan.branch, tip, origin ?? null, env ?? process.env);
+  // A failing proof of the tip was refused above: baseProof answers a running one (maybe just started), or one that passed.
+  if (proofId !== null && (await proofView(proofId)).state === "running") {
+    throw new FactoryError("refused", `plans.finish: proof ${proofId.slice(0, 8)} of ${plan.branch} runs; call plans.finish again once it passed`);
+  }
+
+  const { config } = await loadTaskFiles(runCommand, plan.worktree, tip);
+  const settings = { branch: target, merge: "auto" as const, maxRounds: 1, review: true, models: {} };
+  const task = { title: `merge plan ${plan.store}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha: tip };
+  const { result } = await mergeTask({ exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
+  if (result.kind !== "merged") throw new FactoryError("failed", `plans.finish: ${plan.branch} did not land on ${target}: ${landingFailure(result)}`);
+
+  const keptWorktrees: string[] = [];
+  for (const { declaration } of waves) {
+    const path = waveReviewWorktree(declaration);
+    if (!existsSync(path)) continue;
+    const removal = await runCommand(["git", "worktree", "remove", path], { cwd: plan.repo });
+    if (removal.exitCode !== 0) keptWorktrees.push(path);
+  }
+  return { store: plan.store, branch: plan.branch, target, commit: result.merge.commit, stashConflicts: result.merge.stashConflicts ?? [], keptWorktrees };
+};
+
+/** Read-only numbers of every wave and task of the plan, from what `waves.get` and `tasks.get` compute. */
+const reportPlan: Handler = async (params) => {
+  const store = nonEmpty(params.plan);
+  const plan = store === undefined ? undefined : await readPlan(store);
+  if (plan === undefined) throw new FactoryError("not_found", `plans.report: ${store ?? "(none)"} is no plan store with ${PLAN_DOC}; give the store plans.start answered`);
+  const waves = (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === plan.store);
+  const reports = await Promise.all(
+    waves.map(async ({ declaration }) => {
+      const { view } = await lookWave(declaration.id);
+      const { fold } = await readWave(declaration.id);
+      type Review = { round: number; verdict: string; findings: { file: string }[] };
+      const cited = (review: Review, task: string | null) => ({ task, round: review.round, files: [...new Set(review.findings.map((finding) => finding.file))] });
+      const rejectedTaskReviews = fold.taskReviews.filter((review) => review.verdict === "rejected").map((review) => cited(review, review.key));
+      const rejectedWaveReviews = fold.reviews.filter((review) => review.verdict === "rejected").map((review) => cited(review, null));
+      const rejections = [...rejectedTaskReviews, ...rejectedWaveReviews];
+      const startedTasks = fold.tasks.flatMap((task) => (task.taskId === null ? [] : [task]));
+      const tasks = await Promise.all(
+        startedTasks.map(async ({ key, taskId }) => {
+          const { view: task, usage, spent } = await taskLook(await findTask(taskId));
+          const { entries } = (await TASK_HANDLERS["tasks.timeline"]({ id: taskId })) as { entries: TimelineEntry[] };
+          const questions = entries.filter((entry) => entry.kind === "question").length;
+          return { key, cost: usage?.cost ?? 0, rounds: task.round, timeMs: spent, questions, timeouts: task.timeouts?.length ?? 0, flaky: task.flaky };
+        }),
+      );
+      const flaky = [...new Set([...view.gates.flatMap((gate) => gate.flaky ?? []), ...tasks.flatMap((task) => task.flaky)])];
+      const feedback = (await waveFeedback(declaration.plan, declaration.id)).length;
+      return { tag: declaration.tag, stage: view.stage, cost: view.usage?.cost ?? 0, timeMs: view.time, rejections, timeouts: view.timeouts.length, flaky, feedback, tasks };
+    }),
+  );
+  return { store: plan.store, waves: reports };
+};
+
+function landingFailure(result: Exclude<MergeResult, { kind: "merged" }>): string {
+  switch (result.kind) {
+    case "conflict":
+      return `the rebase conflicts on ${result.files.join(", ")}; resolve it in the central worktree`;
+    case "gate_failed":
+      return `the merge gate ${result.gate.argv.join(" ")} failed`;
+    case "dirty":
+      return "the central worktree holds uncommitted changes; commit or remove them";
+    case "failed":
+      return `${result.merge.error}`;
+  }
+}
+
+export const PLANS = feature({
+  name: "plans",
+  actions: {
+    "plans.start": spec(
+      "Start a plan: the memory store <repository's dir name>/<name> (map, plan, run), the central branch off the repository's branch and its worktree, recorded in the store's run/plan.md. waves.start with this plan targets the central branch. Refused when the store or the branch exists. Answers {store, repo, branch, worktree}",
+      { repo: REPO, name: { type: "string", description: "The plan's name: the store's last segment and the default branch" }, branch: { type: "string", description: "The central branch. Default: name" } },
+      ["repo", "name"],
+      true,
+      (_params, plan: Plan) =>
+        card("action", "quiet", `started plan ${plan.store}`, {
+          rows: [
+            { label: "branch", text: plan.branch },
+            { label: "worktree", text: plan.worktree },
+          ],
+        }),
+    ),
+    "plans.finish": spec(
+      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Proves the central tip green (refused while the proof runs or fails), lands the central branch on the repository's branch (rebase onto a moved target, autostash of a dirty checkout) and removes the review worktrees of the plan's waves; the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, keptWorktrees}",
+      { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
+      ["plan"],
+      true,
+      (_params, finished: { store: string; branch: string; target: string; commit: string }) =>
+        card("action", "quiet", `finished plan ${finished.store}`, {
+          rows: [
+            { label: "landed", text: `${finished.branch} on ${finished.target}` },
+            { label: "commit", text: finished.commit },
+          ],
+        }),
+    ),
+    "plans.report": spec(
+      "Read-only numbers of a plan for the retro, per wave and task: cost, rounds, time per stage, questions asked, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries. Answers {store, waves}",
+      { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
+      ["plan"],
+      false,
+      (_params, report: { store: string; waves: { tag: string; cost: number; tasks: unknown[] }[] }) =>
+        card("action", "quiet", `report of plan ${report.store}`, { rows: report.waves.map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` })) }),
+    ),
+  },
+  get handlers(): Handlers {
+    return { "plans.start": startPlan, "plans.finish": finishPlan, "plans.report": reportPlan };
+  },
+});

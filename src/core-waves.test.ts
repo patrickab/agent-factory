@@ -3,6 +3,7 @@ import { describe, expect, spyOn } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { waveCard } from "./cards.ts";
+import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDigits, caseDir, caseSerial, caseTests, expectError, failure, fakeRecord, git, makeRepo, prompts, RUN, runnerEnded, runnerHolding, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
@@ -53,6 +54,47 @@ describe("waves", () => {
     const { wave } = (await callAction("waves.start", params, { cwd: repo })) as { wave: WaveView };
     expect(wave.origin).toBeNull();
     expect(waveCard(wave, "started").rows?.map((row) => row.text)?.join("\n")).toContain("reports to nobody");
+  });
+
+  test("plans.start makes the store, the central branch and its worktree; a wave of the plan targets that branch", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    const name = `plan-${crypto.randomUUID()}`;
+    const plan = (await callAction("plans.start", { name }, { cwd: repo })) as { store: string; branch: string; worktree: string };
+    expect(git(plan.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(name);
+    await expectError(callAction("plans.start", { name }, { cwd: repo }), "refused");
+    const wave = await startWave(repo, [spec("a")], { plan: plan.store });
+    expect(wave.target).toBe(name);
+  });
+
+  test("plans.report lists the waves of the plan with their tasks", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const wave = await startWave(repo, [spec("a")], { plan: plan.store });
+    const report = (await callAction("plans.report", { plan: plan.store }, { cwd: repo })) as { waves: { tag: string; tasks: unknown[]; feedback: number; cost: number; rejections: unknown[]; timeouts: number }[] };
+    expect(report.waves.map((reported) => reported.tag)).toEqual([wave.tag]);
+    expect(report.waves[0]).toMatchObject({ feedback: 0, cost: 0, rejections: [], timeouts: 0 });
+  });
+
+  test("plans.finish lands the central branch on the repository's branch, rebased onto a moved target", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; worktree: string };
+    writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
+    git(plan.worktree, "add", "planned.txt");
+    git(plan.worktree, "commit", "-qm", "feat: planned");
+    writeFileSync(join(repo, "moved.txt"), "moved\n");
+    git(repo, "add", "moved.txt");
+    git(repo, "commit", "-qm", "feat: moved");
+    await callAction("plans.finish", { plan: plan.store }, { cwd: repo });
+    expect(git(repo, "ls-tree", "--name-only", "HEAD", "planned.txt", "moved.txt")).toBe("moved.txt\nplanned.txt");
   });
 
   test("a task with after starts once its predecessor is done (its runner pokes the wave); a wave without changes ends merged", async () => {

@@ -9,6 +9,7 @@ import { existsSync } from "node:fs";
 import { realpath, rm } from "node:fs/promises";
 import { baseProof, proofNeedsAttention, proofRests, proofView } from "./gates-prove.ts";
 import { waveContracts } from "./core-contracts.ts";
+import { planBranch } from "./feature-plans.ts";
 import { launchSpec } from "./core-plan.ts";
 import { byId, nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { defaultSmallModel, wantedModels } from "./core-settings.ts";
@@ -564,7 +565,8 @@ export const WAVE_HANDLERS = {
     // `squash` stored only when on: a wave that does not squash keeps the declaration it had, byte for byte.
     const overrides: WaveOverrides = { merge, maxRounds, review, models, ...(squash ? { squash } : {}) };
     await requireModels(wantedModels(models, specs));
-    const target = await targetOf(repo, given.branch ?? stored.branch);
+    const centralBranch = params.plan === undefined || given.branch !== undefined ? undefined : await planBranch(params.plan as string);
+    const target = await targetOf(repo, given.branch ?? centralBranch ?? stored.branch);
     const branch = waveBranchName(target, tag);
     if ((await runCommand(["git", "check-ref-format", "--branch", branch], { cwd: repo })).exitCode !== 0) {
       throw new FactoryError("invalid", `waves.start: ${branch} (target and tag) is no valid branch name`);
