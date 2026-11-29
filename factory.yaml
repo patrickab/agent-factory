@@ -12,11 +12,9 @@ gates:
 # When a wave's task merges into the wave's branch: the tests its change reaches.
 task_gates:
   - [bun, scripts/changed-tests.ts]
-# Once per wave before its review, and at the merge of a task outside a wave: types and the tests the change since the
-# default branch reaches, the cores but two at once. The whole suite: `bun scripts/changed-tests.ts --all`.
+# Once per wave before it merges, and at the merge of a task outside a wave: types and the whole suite.
 merge_gates:
   - [bun, run, types]
-  # The whole suite: only here, before a wave merges.
   - [bun, scripts/changed-tests.ts, --all]
   # The TUI's own tests, once it exists.
   - [bash, -c, "test ! -d tui || (cd tui && uv run --quiet pytest -q)"]
