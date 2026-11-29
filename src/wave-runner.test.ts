@@ -4,7 +4,7 @@
  * call). `runWave` runs in this process; the poke tests start real detached runners.
  */
 import { describe, expect, spyOn } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { expectError, git, noted, until } from "./core-test-kit.ts";
@@ -14,6 +14,7 @@ import { runWave } from "./wave-runner.ts";
 import { BRANCH, caseDir, commit, getWave, holding, reviewWorktree, setState, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { appendWaveEvent, readWave, type WaveView } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
+import { memoryStoreRoot } from "./store.ts";
 
 const test = useWaveFixture();
 
@@ -165,6 +166,16 @@ describe("the wave runner", () => {
     await waveRepo(undefined, "cancelled");
     await runWave(WAVE());
     expect([(await getWave()).stage, (await getWave()).reviews]).toEqual(["cancelled", []]);
+  });
+
+  test("a runner of a plan's wave leaves the plan's report holding the wave at its stage", async () => {
+    const store = `report-${crypto.randomUUID()}`;
+    mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
+    await waveRepo(undefined, "cancelled", {}, store);
+    await runWave(WAVE());
+    const report = readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8");
+    expect(report).toContain((await getWave()).tag);
+    expect(report).toContain(`: cancelled`);
   });
 
   test("a poke during a run does not start a second runner; the running one is the wave's view", async () => {

@@ -15,6 +15,7 @@ import { PLAN } from "./feature-plan.ts";
 import { PLANNER } from "./feature-planner.ts";
 import { PLANS } from "./feature-plans.ts";
 import { POINTS } from "./feature-points.ts";
+import { REPORT } from "./feature-report.ts";
 import { SCOUTS } from "./feature-scouts.ts";
 
 export const FEATURES = [
@@ -31,5 +32,6 @@ export const FEATURES = [
   PLANNER,
   PLANS,
   POINTS,
+  REPORT,
   SCOUTS,
 ] as const;

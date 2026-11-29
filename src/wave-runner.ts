@@ -15,6 +15,7 @@ import { oneLine } from "./core-shared.ts";
 import { abortLeftoverRebase, dropPackageSnapshots, git, removeUntracked, taskBase, treeDiff, worktreeChanges } from "./git.ts";
 import { runGateStep } from "./flaky-rerun.ts";
 import { planBranch } from "./feature-plans.ts";
+import { writePlanReport } from "./feature-report.ts";
 import { advancePlan, planSettled } from "./feature-planner.ts";
 import { runAfterCreate } from "./launch.ts";
 import { mergeTask, rebaseWorktree, type SquashLanding } from "./merge.ts";
@@ -668,6 +669,7 @@ async function launchWhileOrchestrating(id: string, isOrchestrating: () => boole
     } catch (error) {
       log(id, `starting an orchestrated task: ${errorText(error)}`);
     }
+    await rewritePlanReport(id);
     while (isOrchestrating() && !stopping && !existsSync(wavePokePath(id))) await Bun.sleep(MARKER_POLL_MS);
   }
 }
@@ -872,6 +874,16 @@ async function takeLock(id: string): Promise<boolean> {
   }
 }
 
+/** Rewrites the report of the wave's plan, if it has one; a failure is only logged, the next step writes it again. */
+async function rewritePlanReport(id: string): Promise<void> {
+  try {
+    const { fold } = await readWave(id);
+    if (fold.plan !== null) await writePlanReport(fold.plan);
+  } catch (error) {
+    log(id, `rewriting the plan's report: ${errorText(error)}`);
+  }
+}
+
 /** Runs the wave until it rests (or the runner stops); the caller holds the lock. */
 async function drive(id: string): Promise<void> {
   while (!stopping) {
@@ -885,6 +897,7 @@ async function drive(id: string): Promise<void> {
       if (error instanceof FactoryError && error.code === "not_found") return;
       next = "wait";
     }
+    await rewritePlanReport(id);
     if (next === "rest") return;
     if (next === "wait") await waitForPoke(id);
   }
