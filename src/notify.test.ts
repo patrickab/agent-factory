@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { TaskView } from "./core.ts";
-import { pendingNotices, type NoticeWave } from "./notify.ts";
+import { waveCard } from "./cards.ts";
+import { advisorQuestionKey, pendingNotices, type NoticeWave } from "./notify.ts";
 import type { WaveView } from "./waves.ts";
 import { SESSION, TASK_ID, WAVE_ID, task as fixtureTask, wave as fixtureWave, waveTask } from "./view-fixtures.ts";
 
@@ -154,4 +155,40 @@ test("a merged wave with points shows its minors and open points instead of find
   const labels = label(ending!);
   expect(labels.lastIndexOf("open points")).toBeGreaterThan(labels.indexOf("p/m1/w2"));
   expect(ending!.card.rows?.findLast((row) => row.label === "open points")?.text).toContain("5");
+});
+
+test("the advisor's own question names waves.message and stops needing an answer once a message follows; a coder's question does not", () => {
+  const base = [{ kind: "tasks" }, { kind: "stage" }];
+  const ask = { kind: "note", by: "advisor", taskId: null, text: "Q" };
+  const message = { kind: "message", text: "A" };
+  const passedOn = { kind: "note", by: "advisor", taskId: TASK_ID, text: "Q" };
+  const cases: { events: { kind: string }[]; needsAnswer: boolean[]; question: number | undefined }[] = [
+    { events: [...base, ask], needsAnswer: [true], question: 2 },
+    { events: [...base, ask, message], needsAnswer: [false], question: undefined },
+    { events: [...base, ask, message, ask], needsAnswer: [false, true], question: 4 },
+    { events: [...base, passedOn, message], needsAnswer: [true], question: undefined },
+  ];
+  for (const { events, needsAnswer, question } of cases) {
+    const notices = pendingNotices([], [wave({}, events)]);
+    expect(notices.map((notice) => notice.needsAnswer)).toEqual(needsAnswer);
+    expect(advisorQuestionKey(WAVE_ID, events)).toBe(question === undefined ? undefined : `wave:${WAVE_ID}:note:${question}`);
+  }
+  const [first] = pendingNotices([], [wave({}, [...base, ask])]);
+  expect(first.key).toBe(`wave:${WAVE_ID}:note:2`);
+  expect(first.card.rows).toContainEqual({ label: "next", text: "waves.message" });
+});
+
+test("an advisor's ordering of a wave is one quiet note with its reason; one without a reason gives none", () => {
+  const after = ["11111111-aaaa-bbbb-cccc-dddddddddddd"];
+  const [ordered] = pendingNotices([], [wave({}, [{ kind: "update", after, why: "WHY-1" } as { kind: string }])]);
+  expect(ordered.key.split(":")[2]).toBe("note");
+  expect(ordered.card.tone).toBe("quiet");
+  expect(ordered.text).toContain("WHY-1");
+  expect(pendingNotices([], [wave({}, [{ kind: "update", after } as { kind: string }])])).toEqual([]);
+});
+
+test("waveCard says which waves the advice waits for", () => {
+  const held = waveCard(fixtureWave({ heldBy: ["22222222-aaaa-bbbb-cccc-dddddddddddd"] }), "t").rows?.find((row) => row.label === "advice waits");
+  expect(held?.text).toContain("22222222");
+  expect(waveCard(fixtureWave({ heldBy: [] }), "t").rows?.some((row) => row.label === "advice waits")).toBe(false);
 });

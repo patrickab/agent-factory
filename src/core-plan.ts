@@ -2,11 +2,12 @@
  * An adjustable plan: `tasks.update` and `waves.update`, and the wave runner's side of a task's launch (`launchSpec`).
  * - Every change is an `update` event in the wave's log, checked and appended under its log lock
  * - A changed goal returns a started advised wave to `advising`: its advisor takes a turn before it reviews
+ * - A changed `after` queues a wave none of whose tasks started after other waves (`orderWave`: the advisor's, with why)
  * - Only a pending task changes; a started one (or one being launched) gets its change with `tasks.message`
  */
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { findTask, pendingWaveTask, TASK_HANDLERS, taskView } from "./core-tasks.ts";
-import { findWave, lookWave, writeWaveDescription } from "./core-waves.ts";
+import { findWave, lookWave, resolveAfter, unorderedOpenWaves, writeWaveDescription } from "./core-waves.ts";
 import type { RunnerEnv } from "./launch.ts";
 import { requireModels } from "./models.ts";
 import { resolveSettings, roleModel, type Tier } from "./settings.ts";
@@ -14,7 +15,7 @@ import { readTask } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { FactoryError, short } from "./util.ts";
 import { liveWaveRunners, pokeWave } from "./wave-poke.ts";
-import { appendWaveEvents, checkTaskGraph, readWave, startsTasks, waveClosed, waveFinal, type FoldedTask, type NewWaveEvent } from "./waves.ts";
+import { appendWaveEvents, checkFileOverlaps, checkTaskGraph, listWaves, readWave, startsTasks, waveClosed, waveFinal, type FoldedTask, type NewWaveEvent, type WaveView } from "./waves.ts";
 
 /**
  * The runner is about to launch the pending task `key`: records a `launch` event and resolves with its spec as folded
@@ -78,8 +79,7 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
     // Read under the log lock, so no launch slips in between. A record under its declared id: `launchTask` wrote it
     // (a runner that died before its `task` event; the next one adopts it). A `launch` event without a live runner and
     // without a record is a launch that died with it: the task is pending.
-    const recorded = await readTask(task.id).then(() => true, () => false);
-    if (task.taskId !== null || recorded || (task.launching === true && (await liveWaveRunners(waveId)).length > 0)) throw started(key, waveId);
+    if (await isTaskStarted(waveId, task)) throw started(key, waveId);
     // The changed task first: a cycle through it is named from it.
     if (after !== undefined) checkTaskGraph([{ key, after }, ...fold.tasks.filter((other) => other.key !== key)]);
     const event: NewWaveEvent = { kind: "update", key };
@@ -95,32 +95,65 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
   return { wave: (await lookWave(waveId)).view, key, changed: appended !== null };
 }
 
-async function updateWave(params: Params, env?: RunnerEnv): Promise<unknown> {
+/** `waves.update`: title, request, goal and `after` checked and appended under the log lock as one `update` event. */
+async function updateWave(params: Params, env?: RunnerEnv, why?: string): Promise<{ wave: WaveView; changed: boolean }> {
   const title = textParam("waves.update", params, "title");
   const request = textParam("waves.update", params, "request");
   const goal = textParam("waves.update", params, "goal");
-  if (title === undefined && request === undefined && goal === undefined) throw new FactoryError("invalid", "waves.update needs title, request or goal");
-  const { id } = (await findWave(params.id)).declaration;
-  let goalChanged = false;
-  const appended = await appendWaveEvents(id, (fold) => {
+  const names = params.after;
+  if (names !== undefined && !(Array.isArray(names) && names.every((name) => typeof name === "string"))) throw new FactoryError("invalid", "waves.update: after must be an array of wave names");
+  if (title === undefined && request === undefined && goal === undefined && names === undefined) throw new FactoryError("invalid", "waves.update needs title, request, goal or after");
+  const file = await findWave(params.id);
+  const { id, tag, target, repo } = file.declaration;
+  const waves = names === undefined ? [] : await listWaves(repo);
+  const after = names === undefined ? undefined : resolveAfter(names, waves, { id, tag, target }, "waves.update");
+  let poke = false;
+  const appended = await appendWaveEvents(id, async (fold) => {
     if (waveFinal(fold.stage)) throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage}, it cannot change`);
     if (goal !== undefined && fold.goal === undefined) throw new FactoryError("refused", `wave ${short(id)} was declared with tasks and has no advisor: add tasks with waves.add`);
     if (goal !== undefined && (waveClosed(fold.stage) || fold.stage === "reviewing")) {
       throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage}, its goal cannot change: declare a new wave for the requirement (waves.start with a goal)`);
     }
+    if (after !== undefined) {
+      const startedKeys = await startedTaskKeys(id, fold.tasks);
+      if (startedKeys.length > 0) throw new FactoryError("refused", `wave ${short(id)} has started tasks (${startedKeys.join(", ")}): its order cannot change any more`);
+      checkFileOverlaps(fold.tasks.filter((task) => !task.dropped), unorderedOpenWaves(waves, { id, repo, target, after }));
+    }
     const event: NewWaveEvent = { kind: "update" };
     if (title !== undefined && title !== fold.title) event.title = title;
     if (request !== undefined && request !== fold.request) event.request = request;
     if (goal !== undefined && goal !== fold.goal) event.goal = goal;
+    const isOrderChanged = after !== undefined && (after.length !== fold.after.length || after.some((other) => !fold.after.includes(other)));
+    if (isOrderChanged) event.after = after;
     if (Object.keys(event).length === 1) return null;
-    goalChanged = event.goal !== undefined;
-    const returnsToAdvisor = goalChanged && fold.started && fold.stage !== "advising";
+    if (isOrderChanged && why !== undefined) event.why = why;
+    poke = event.goal !== undefined || isOrderChanged;
+    // A reordered wave is queued: its first turn after its start gets the goal.
+    const returnsToAdvisor = event.goal !== undefined && !isOrderChanged && fold.started && fold.stage !== "advising";
     return returnsToAdvisor ? [event, { kind: "stage", stage: "advising", reason: null }] : [event];
   });
   if (appended !== null) await writeWaveDescription(id);
-  // A wave that rested has no runner: the poke starts the advisor's turn; a failed poke is left to the next one.
-  if (goalChanged) await pokeWave(id, env).catch(() => undefined);
+  // A wave that rested has no runner: the poke starts the advisor's turn or the queued wave; a failed poke is left to the next one.
+  if (poke) await pokeWave(id, env).catch(() => undefined);
   return { wave: (await lookWave(id)).view, changed: appended !== null };
+}
+
+/** Whether the task started, has a record, or is being launched by a live runner; read under the wave's log lock. */
+async function isTaskStarted(waveId: string, task: FoldedTask): Promise<boolean> {
+  const recorded = await readTask(task.id).then(() => true, () => false);
+  return task.taskId !== null || recorded || (task.launching === true && (await liveWaveRunners(waveId)).length > 0);
+}
+
+/** The keys of the wave's tasks that started, are being launched or have a record; read under its log lock. */
+async function startedTaskKeys(waveId: string, tasks: readonly FoldedTask[]): Promise<string[]> {
+  const keys: string[] = [];
+  for (const task of tasks) if (await isTaskStarted(waveId, task)) keys.push(task.key);
+  return keys;
+}
+
+/** The advisor puts its wave after the waves `names` (tags or ids), for the reason `why`: true when the order changed. */
+export async function orderWave(id: string, names: string[], why: string, env?: RunnerEnv): Promise<boolean> {
+  return (await updateWave({ id, after: names }, env, why)).changed;
 }
 
 /**

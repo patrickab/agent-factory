@@ -23,7 +23,7 @@ import { fitFix, reviewFit, reviewNext, type ReviewEachDeps } from "./review-eac
 import { CommandRunner, recordTimeoutsIn, type CommandResult } from "./run.ts";
 import { CONFLICT_TASKS, INFRA_EXIT, gateData, passed, type Finding, type GateData, type Task } from "./state.ts";
 import { callFactoryTool } from "./factory-tool.ts";
-import { errorText, FactoryError, isBusy, outputTail } from "./util.ts";
+import { errorText, FactoryError, isBusy, outputTail, short } from "./util.ts";
 import { clearPoke, lockWave, waveLockPath, wavePokePath } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
 import { approveRestingTask, type TaskView } from "./core-tasks.ts";
@@ -569,7 +569,8 @@ async function step(id: string): Promise<Next> {
 /**
  * `advising`: one turn of the plan's advisor on the wave's goal, after its coders' open questions. A goal changed after
  * a finished turn is told the goal before and the tasks. It builds once the advisor called `advice_done` with the wave
- * holding a task, stays advising when the goal changed during the turn; else it is blocked (`waves.retry` runs it again).
+ * holding a task or held ones (`held`), stays advising when the goal changed during the turn; else it is blocked
+ * (`waves.retry` runs it again).
  */
 async function advise(fold: WaveFold): Promise<Next> {
   const { id } = fold;
@@ -601,7 +602,8 @@ async function advise(fold: WaveFold): Promise<Next> {
     const advised: NewWaveEvent[] = [{ kind: "advised", summary: run.summary, goal: fold.goal }];
     choose = (now) => {
       if (now.goal !== fold.goal) return choice("advising", null, null, advised)(now);
-      return now.tasks.length === 0 ? blocked("added no task")(now) : choice("building", null, null, advised)(now);
+      const isEmpty = now.tasks.length === 0 && now.heldBy.length === 0;
+      return isEmpty ? blocked("added no task")(now) : choice("building", null, null, advised)(now);
     };
   }
   await moveStage(fold, "advising", choose);
@@ -631,9 +633,26 @@ async function launchWhileAdvising(id: string, isAdvising: () => boolean): Promi
   }
 }
 
+/** Each holder as `<tag> (<stage>)` once all are merged, cancelled or removed; null while one is open. */
+async function endedHolders(holderIds: string[]): Promise<string[] | null> {
+  const ended: string[] = [];
+  for (const holderId of holderIds) {
+    try {
+      const { fold } = await readWave(holderId);
+      if (!waveFinal(fold.stage)) return null;
+      ended.push(`${fold.tag} (${fold.stage})`);
+    } catch (error) {
+      if (!(error instanceof FactoryError && error.code === "not_found")) throw error;
+      ended.push(`${short(holderId)} (removed)`);
+    }
+  }
+  return ended;
+}
+
 /**
  * `building`: the next stage once every task finished, else start what can start. A launch that fails blocks the
  * wave; tasks that can never start while nothing else runs make the runner rest (the stage's detail names them, once).
+ * Held tasks return the wave to its advisor once every wave holding their files ended.
  */
 async function build(fold: WaveFold): Promise<Next> {
   const { id } = fold;
@@ -643,6 +662,13 @@ async function build(fold: WaveFold): Promise<Next> {
   const move = async (to: WaveStage, reason: WaveReason | null, detail: string | null = null) => ((await moveStage(fold, "building", choice(to, reason, detail))) === null ? "again" : "rest");
   if (undone !== null) return move("blocked", "conflict", undone);
   if (allCancelled(fold, states)) return move("cancelled", null);
+  if (fold.heldBy.length > 0) {
+    const ended = await endedHolders(fold.heldBy);
+    if (ended !== null) {
+      await move("advising", null, `the waves ${ended.join(", ")} ended: they held files of tasks the advisor could not add`);
+      return "again";
+    }
+  }
   if (readyForReview(fold, states)) {
     if (await addMinorsFix(fold, views)) return "again";
     await move("reviewing", null);

@@ -47,6 +47,7 @@ import {
   unreachableKeys,
   validateTaskSpecs,
   checkFileOverlaps,
+  fileHolders,
   waveCounts,
   waveTaskState,
   waveTime,
@@ -180,6 +181,29 @@ type ListingReads = { records?: ReadonlyMap<string, TaskRecord> };
 
 /** A wave's view and the log it was folded from (a notice keys on it). */
 export type WaveLook = { view: WaveView; events: WaveEvent[]; advisorUsage: Usage | null };
+
+/** Free an existing wave branch that only cancelled waves name, so `waves.start` may declare its tag again.
+ *  An empty branch is deleted; one with commits the target lacks is renamed after the newest of those waves. */
+async function freeCancelledWavesBranch(repo: string, branch: string, target: string, tag: string): Promise<void> {
+  const holders = (await listWaves(repo)).filter(({ fold }) => fold.branch === branch);
+  if (holders.length === 0 || holders.some(({ fold }) => fold.stage !== "cancelled")) {
+    throw new FactoryError("refused", `${repo}: the wave branch ${branch} exists already (another wave of tag ${tag} on ${target}?)`);
+  }
+  for (const { declaration } of holders) {
+    const review = waveReviewWorktree(declaration);
+    if (!existsSync(review)) continue;
+    await dropPackageSnapshots(runCommand, review);
+    const removed = await runCommand(["git", "worktree", "remove", review], { cwd: repo });
+    if (removed.exitCode !== 0) {
+      throw new FactoryError("refused", `${repo}: the cancelled wave ${short(declaration.id)} keeps its review worktree ${review} (${oneLine(removed.output)}), give waves.remove of it force: true first`);
+    }
+  }
+  const isEmpty = (await runCommand(["git", "merge-base", "--is-ancestor", branch, target], { cwd: repo })).exitCode === 0;
+  const newest = holders.reduce((latest, wave) => (wave.fold.createdAt > latest.fold.createdAt ? wave : latest)).declaration.id;
+  const command = isEmpty ? ["git", "branch", "-D", branch] : ["git", "branch", "-m", branch, `${branch}-${newest.slice(0, 8)}`];
+  const freed = await runCommand(command, { cwd: repo });
+  if (freed.exitCode !== 0) throw new FactoryError("failed", `${repo}: freeing the wave branch ${branch} failed: ${oneLine(freed.output)}`);
+}
 
 /**
  * The waves among `files` that wait for the wave `id` and have not started (queued, or blocked at their start), not
@@ -742,9 +766,10 @@ export const WAVE_HANDLERS = {
     if ((await runCommand(["git", "check-ref-format", "--branch", branch], { cwd: repo })).exitCode !== 0) {
       throw new FactoryError("invalid", `waves.start: ${branch} (target and tag) is no valid branch name`);
     }
-    if (await localBranchExists(repo, branch)) throw new FactoryError("refused", `${repo}: the wave branch ${branch} exists already (another wave of tag ${tag} on ${target}?)`);
-    const after = resolveAfter(params.after as string[] | undefined, await listWaves(repo), target, tag);
+    const after = resolveAfter(params.after as string[] | undefined, await listWaves(repo), { id: "", tag, target }, "waves.start");
     checkFileOverlaps(specs, unorderedOpenWaves(await listWaves(repo), { id: "", repo, target, after }));
+    // Last of the checks: freeing changes git state, so a refused start leaves it as it was.
+    if (await localBranchExists(repo, branch)) await freeCancelledWavesBranch(repo, branch, target, tag);
     // A queued wave's branch moves to the target's tip when it starts (`startQueuedWave`).
     const base = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${target}^{commit}`]);
     // A wave after others starts on a tip their merge produced: known green.
@@ -869,7 +894,7 @@ export const WAVE_HANDLERS = {
     if (view.stage === "blocked") {
       // Blocked at its start: queued again, it starts once its branch can.
       const unfinished = view.tasks.some((task) => task.state !== "done" && task.state !== "cancelled");
-      let to: WaveStage = unfinished ? "building" : "reviewing";
+      let to: WaveStage = unfinished || file.fold.heldBy.length > 0 ? "building" : "reviewing";
       // An advisor that ended without advice or without a task: its turn runs again.
       if (file.fold.goal !== undefined && file.fold.advice === null) to = "advising";
       if (!file.fold.started) to = "queued";
@@ -999,7 +1024,8 @@ export const WAVE_HANDLERS = {
       // stay under their ref, which the factory never deletes), or an empty one of a wave that never started. Any other
       // branch may hold work nobody merged.
       const empty = async () => (await runCommand(["git", "merge-base", "--is-ancestor", branch, target], { cwd: repo })).exitCode === 0;
-      if ((await localBranchExists(repo, branch)) && (stage === "merged" || (!started && (await empty())))) {
+      const isHeldByOpenWave = (await listWaves(repo)).some(({ fold }) => fold.id !== id && fold.branch === branch && fold.stage !== "merged" && fold.stage !== "cancelled");
+      if (!isHeldByOpenWave && (await localBranchExists(repo, branch)) && (stage === "merged" || (!started && (await empty())))) {
         const deleted = await runCommand(["git", "branch", "-D", branch], { cwd: repo });
         if (deleted.exitCode !== 0) throw new FactoryError("failed", `wave ${shown}: deleting its branch ${branch} failed: ${oneLine(deleted.output)}`);
       }
@@ -1082,36 +1108,54 @@ async function undoWaveStart(declaration: WaveDeclaration): Promise<void> {
   await runCommand(["git", "branch", "-D", declaration.branch], { cwd: declaration.repo });
 }
 
-/**
- * The ids of the waves `waves.start`'s `after` names among `waves` (the repository's) on `target`: an id or a unique
- * prefix of one, or a tag (the newest wave carrying it that is not cancelled). The new wave's own tag, a name no wave
- * of `target` carries, a cancelled wave: `invalid`.
- */
 /** The open waves of the wave's repository and target that neither wait for it nor it for them, transitively. */
-function unorderedOpenWaves(waves: readonly WaveFile[], wave: { id: string; repo: string; target: string; after: readonly string[] }): WaveFold[] {
+export function unorderedOpenWaves(waves: readonly WaveFile[], wave: { id: string; repo: string; target: string; after: readonly string[] }): WaveFold[] {
   const open = waves.map((file) => file.fold).filter((fold) => fold.repo === wave.repo && fold.target === wave.target && !waveFinal(fold.stage));
   const afterOf = (id: string) => (id === wave.id ? wave.after : (open.find((fold) => fold.id === id)?.after ?? []));
   const waitsFor = (id: string, other: string): boolean => afterOf(id).some((name) => name === other || waitsFor(name, other));
   return open.filter((fold) => fold.id !== wave.id && !waitsFor(wave.id, fold.id) && !waitsFor(fold.id, wave.id));
 }
 
-function resolveAfter(raw: string[] | undefined, waves: readonly WaveFile[], target: string, tag: string): string[] {
+/** The open waves not ordered with the wave `id` whose tasks hold a path of `files`. */
+export async function wavesHolding(id: string, files: readonly string[]): Promise<{ id: string; tag: string }[]> {
+  const { fold } = await readWave(id);
+  const others = unorderedOpenWaves(await listWaves(fold.repo), fold);
+  const holders = new Set(fileHolders(files, others));
+  return others.filter((other) => holders.has(other.id)).map((other) => ({ id: other.id, tag: other.tag }));
+}
+
+/**
+ * The ids of the waves `after` names among `waves` (the repository's) on `wave.target`: an id or a unique prefix of
+ * one, or a tag (the newest wave carrying it that is not cancelled). `wave`: the wave that waits (`id: ""` for one
+ * being declared). The wave itself, a wave waiting for it (a cycle), a name no wave of the target carries, a
+ * cancelled wave: `invalid`, the text starting with `action`.
+ */
+export function resolveAfter(raw: string[] | undefined, waves: readonly WaveFile[], wave: { id: string; tag: string; target: string }, action: string): string[] {
   if (raw === undefined) return [];
-  const folds = waves.map((file) => file.fold).filter((fold) => fold.target === target);
+  const folds = waves.map((file) => file.fold).filter((fold) => fold.target === wave.target);
+  const afterOf = (id: string) => folds.find((fold) => fold.id === id)?.after ?? [];
+  const waitsForWave = (id: string, seen: Set<string>): boolean => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return afterOf(id).some((name) => name === wave.id || waitsForWave(name, seen));
+  };
   const ids: string[] = [];
   for (const item of raw) {
     const name = item.trim();
-    if (name === "") throw new FactoryError("invalid", "waves.start: after must name waves by tag or id, not by an empty string");
-    if (name === tag) throw new FactoryError("invalid", `waves.start: after names ${name}, the wave itself`);
+    if (name === "") throw new FactoryError("invalid", `${action}: after must name waves by tag or id, not by an empty string`);
+    if (name === wave.tag) throw new FactoryError("invalid", `${action}: after names ${name}, the wave itself`);
     let found = folds.find((fold) => fold.id === name);
     if (found === undefined) found = folds.filter((fold) => fold.tag === name && fold.stage !== "cancelled").at(-1);
     if (found === undefined) {
       const matches = folds.filter((fold) => fold.id.startsWith(name));
-      if (matches.length > 1) throw new FactoryError("invalid", `waves.start: after names "${name}", which matches ${matches.length} waves, give more of the id`);
+      if (matches.length > 1) throw new FactoryError("invalid", `${action}: after names "${name}", which matches ${matches.length} waves, give more of the id`);
       found = matches[0];
     }
-    if (found === undefined) throw new FactoryError("invalid", `waves.start: after names "${name}", no wave of this repository on ${target}`);
-    if (found.stage === "cancelled") throw new FactoryError("invalid", `waves.start: after names wave ${found.tag} (${short(found.id)}), which is cancelled: the wave could never start`);
+    if (found === undefined) throw new FactoryError("invalid", `${action}: after names "${name}", no wave of this repository on ${wave.target}`);
+    if (found.id === wave.id) throw new FactoryError("invalid", `${action}: after names ${name}, the wave itself`);
+    if (found.stage === "cancelled") throw new FactoryError("invalid", `${action}: after names wave ${found.tag} (${short(found.id)}), which is cancelled: the wave could never start`);
+    const isCycle = wave.id !== "" && waitsForWave(found.id, new Set());
+    if (isCycle) throw new FactoryError("invalid", `${action}: after names wave ${found.tag} (${short(found.id)}), which waits for this wave: they would wait for each other`);
     if (!ids.includes(found.id)) ids.push(found.id);
   }
   return ids;

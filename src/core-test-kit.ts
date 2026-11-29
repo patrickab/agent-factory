@@ -35,7 +35,7 @@ import { listWaves } from "./waves.ts";
  *   start), `fix` (a file changed in the worktree), else `<state>[:reason]`, after the file `$FAKE_PI_GATE` exists when set.
  *   `FAKE_PI_HOLD=1`: a start runs forever;
  *   `FAKE_PI_START_END`: the state a start rests in (default `waiting_approve`)
- * - `json` with `map_write` (a scout's child): loads its extension, writes `$FAKE_SCOUT.writes`, then holds (`hold`)
+ * - `json` with `map_write` and without `advice_done` (a scout's child): loads its extension, writes `$FAKE_SCOUT.writes`, then holds (`hold`)
  *   or ends with `report`; each assistant message costs `$FAKE_SCOUT.cost`
  * - `json` else (a reviewer): notes `reviewing <key>`, sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the
  *   verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`; the last one repeats) and notes the call (`reviewed`) with
@@ -66,7 +66,7 @@ mkdirSync(dir, { recursive: true });
 const file = join(dir, readdirSync(dir).find((name) => name.endsWith("_" + id + ".jsonl")) ?? "2026-01-01T00-00-00-000Z_" + id + ".jsonl");
 if (!existsSync(file)) writeFileSync(file, JSON.stringify({ type: "session", version: 3, id, cwd: process.cwd() }) + "\\n");
 
-if (option("--mode") === "json" && option("--tools").includes("map_write")) {
+if (option("--mode") === "json" && option("--tools").includes("map_write") && !option("--tools").includes("advice_done")) {
   const tools = {};
   (await import(option("-e"))).default({ registerTool: (tool) => (tools[tool.name] = tool) });
   const plan = JSON.parse(env.FAKE_SCOUT ?? "{}");

@@ -44,6 +44,8 @@ wave factory/w1  id 3f2a91c0  rejected  1/3 done  $18.40
 
 A merged wave with a plan shows no findings but two rows: `minors` (fixed, left) and `open points` (of the wave, in the plan).
 
+A goal wave whose advisor could not add tasks because open waves hold their files shows the row `advice waits` (the holders' short ids). The advisor's question is a notice naming `waves.message`; the advisor queuing a wave after others (`order_wave`) is a quiet notice with its reason.
+
 ## The card
 
 ```ts

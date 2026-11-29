@@ -5,6 +5,7 @@ import { PLAN_HANDLERS } from "./core-plan.ts";
 import { taskCause, waveCause } from "./decisions.ts";
 import { feature, ID, spec, WAVE_ID } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
+import { short } from "./util.ts";
 import type { WaveView } from "./waves.ts";
 
 export const PLAN = feature({
@@ -35,12 +36,13 @@ export const PLAN = feature({
       (params) => (params.id === undefined ? waveCause(params.wave) : taskCause(params.id)),
     ),
     "waves.update": spec(
-      "Change a wave's title or its reviewer's instructions (request) before it is merged or cancelled; a review that runs keeps the text it started with. With goal an advised wave returns to its advisor, who writes or changes the tasks before the wave reviews; refused once it is reviewing, merging, merged or cancelled (declare a new wave) and for a wave declared with tasks. Answers {wave, changed}",
+      "Change a wave's title or its reviewer's instructions (request) before it is merged or cancelled; a review that runs keeps the text it started with. With goal an advised wave returns to its advisor, who writes or changes the tasks before the wave reviews; refused once it is reviewing, merging, merged or cancelled (declare a new wave) and for a wave declared with tasks. With after (while none of its tasks started) it is queued after those waves instead and starts on the target's tip once they are merged. Answers {wave, changed}",
       {
         id: WAVE_ID,
         title: { type: "string" },
         request: { type: "string", description: "The reviewer's instructions for the wave's whole diff" },
         goal: { type: "string", description: "An advised wave's requirements and constraints, whole; the plan's advisor takes a turn on what changed" },
+        after: { type: "array", items: { type: "string" }, description: "Tags or ids of the waves it waits for instead of those it had ([]: none); only while none of its tasks has started" },
       },
       ["id"],
       true,
@@ -52,6 +54,7 @@ export const PLAN = feature({
           [
             ...(typeof params.title === "string" ? [{ label: "title", text: params.title }] : []),
             ...(typeof params.goal === "string" ? [{ label: "goal", text: "changed: the advisor takes a turn" }] : []),
+            ...(Array.isArray(params.after) ? [{ label: "after", text: result.wave.after.map(short).join(", ") || "none" }] : []),
           ],
         ),
       (params) => waveCause(params.id),

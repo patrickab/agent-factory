@@ -8,11 +8,23 @@ import { callAction, type TaskView } from "./core.ts";
 import { expectError, makeRepo, RUN, runnerEnded, startTask, stateOf, until, useCoreFixture } from "./core-test-kit.ts";
 import { appendDecision, decisionsPath, readDecisions } from "./decisions.ts";
 import { callFactoryTool } from "./factory-tool.ts";
-import { taskNotice } from "./notify.ts";
+import { lookWave } from "./core-waves.ts";
+import { pendingNotices, taskNotice } from "./notify.ts";
+import { appendWaveEvent, createWave, readWave } from "./waves.ts";
 
 useCoreFixture();
 
 const tool = (params: Record<string, unknown>, origin: string) => callFactoryTool(params, false, { origin });
+
+let waveCount = 0;
+/** A wave written directly (no runner); `goal` makes it advised. */
+async function writeWave(origin: string | null, goal?: string): Promise<string> {
+  waveCount += 1;
+  const id = `52000000-${RUN}-4000-8000-${String(waveCount).padStart(12, "0")}`;
+  const repo = makeRepo(true, `repo-advise-${waveCount}`);
+  await createWave({ id, repo, tag: `advise/w${waveCount}`, plan: null, title: "feat: Wave", request: "review it", branch: `main-advise-${waveCount}`, target: "main", base: "abc", origin, createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, goal });
+  return id;
+}
 
 describe("decisions", () => {
   test("an answer to a question names that question's notice key; the log holds it under the session", async () => {
@@ -32,6 +44,40 @@ describe("decisions", () => {
     await until(() => runnerEnded(record));
     expect(await readDecisions(origin)).toEqual([{ at: expect.any(String), card: answer.card }]);
   }, 30_000);
+
+  test("waves.message answers the advisor's open question and settles its notice", async () => {
+    const origin = `decide-advisor-${RUN}`;
+    const id = await writeWave(origin, "build it");
+    await appendWaveEvent(id, { kind: "note", by: "advisor", taskId: null, text: "QUESTION-1" });
+    const questionNotice = async () => pendingNotices([], [await lookWave(id)]).find((notice) => notice.key.startsWith(`wave:${id}:note:`));
+    const asked = await questionNotice();
+    expect(asked?.needsAnswer).toBe(true);
+    const answer = await tool({ action: "waves.message", id, text: "ANSWER-1" }, origin);
+    expect((await readWave(id)).events.at(-1)).toMatchObject({ kind: "message", text: "ANSWER-1" });
+    expect(answer.result).toMatchObject({ question: "QUESTION-1" });
+    expect(answer.card).toMatchObject({ kind: "decision", answers: asked?.key });
+    expect((await questionNotice())?.needsAnswer).toBe(false);
+    expect(await readDecisions(origin)).toEqual([{ at: expect.any(String), card: answer.card }]);
+    const again = await tool({ action: "waves.message", id, text: "ANSWER-2" }, origin);
+    expect(again.card).not.toHaveProperty("answers");
+    expect(again.result).toMatchObject({ question: null });
+  });
+
+  test("waves.message refuses a wave without an advisor or one that is over, and an empty text", async () => {
+    const cases = [
+      { goal: undefined, stage: undefined, text: "hi", code: "refused" },
+      { goal: "build it", stage: "merged", text: "hi", code: "refused" },
+      { goal: "build it", stage: "cancelled", text: "hi", code: "refused" },
+      { goal: "build it", stage: undefined, text: "", code: "invalid" },
+    ] as const;
+    for (const { goal, stage, text, code } of cases) {
+      const id = await writeWave(null, goal);
+      if (stage !== undefined) await appendWaveEvent(id, { kind: "stage", stage, reason: null });
+      const before = (await readWave(id)).events;
+      await expectError(callAction("waves.message", { id, text }), code);
+      expect((await readWave(id)).events).toEqual(before);
+    }
+  });
 
   test("the list is in order and skips a torn line", async () => {
     const origin = `decide-r-${RUN}`;

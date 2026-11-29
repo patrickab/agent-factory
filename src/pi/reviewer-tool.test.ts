@@ -12,7 +12,8 @@ import { readStore, writeFakeMemoryStore, writeStore } from "../fake-memory-stor
 import { pendingNotices } from "../notify.ts";
 import { lockFile, unlockFile } from "../lock.ts";
 import { waveLockPath } from "../wave-poke.ts";
-import { createWave, readWave, type WaveView } from "../waves.ts";
+import { appendWaveEvent, createWave, readWave, type WaveView } from "../waves.ts";
+import { ADVISOR_TOOLS } from "../advisor.ts";
 import defaultExtension, { FIX_TOOL, NOTIFY_TOOL, registerReviewerTools, type ReviewerIds } from "./reviewer-tool.ts";
 
 useCoreFixture();
@@ -140,6 +141,97 @@ describe("reviewer tools", () => {
       }
       await release();
     }
+  });
+
+  /** Waves of one repo and target, declared with `plans`, their runner locks held; the advisor's tools registered for the first. */
+  async function advisorWorld(plans: (string | null)[]): Promise<{ ids: string[]; tools: Map<string, { execute: Execute }>; done: () => Promise<void> }> {
+    const repo = makeRepo();
+    const ids = plans.map(() => crypto.randomUUID());
+    for (const [index, id] of ids.entries()) {
+      const tag = `rt/a${index}`;
+      await createWave({ id, repo, tag, plan: plans[index], title: "wave", request: "r", branch: `main-rt-a${index}`, target: "main", base: "abc", origin: ORIGIN, createdAt: new Date().toISOString(), overrides: {} });
+      await lockFile(waveLockPath(id), "held by the test");
+    }
+    const env = { FACTORY_ADVISOR_PLAN: "plan-adv", FACTORY_ADVISOR_WAVE: ids[0], FACTORY_ADVISOR_WORKTREE: caseDir, FACTORY_ADVISOR_TARGET: "main" };
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    const registered = new Map<string, { execute: Execute }>();
+    defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
+    const done = async () => {
+      for (const key of Object.keys(env)) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      for (const id of ids) await unlockFile(waveLockPath(id));
+    };
+    return { ids, tools: registered, done };
+  }
+
+  test("the advisor's add_task records a task whose files an unordered open wave holds, and adds the others", async () => {
+    const { ids: [wave, holder], tools: registered, done } = await advisorWorld(["plan-adv", "plan-adv"]);
+    try {
+      await appendWaveEvent(holder, { kind: "tasks", tasks: [{ key: "h", title: "feat: h", request: "r", after: [], files: ["src/x.ts"], id: crypto.randomUUID() }] });
+      const addTask = registered.get("add_task");
+      const held = await call(addTask, { key: "x", title: "feat: x", request: "r", files: ["src/x.ts"] });
+      expect(held.isError).toBeUndefined();
+      const afterHeld = await readWave(wave);
+      expect(afterHeld.fold.tasks.map((task) => task.key)).toEqual([]);
+      expect(afterHeld.events.at(-1)).toMatchObject({ kind: "held", key: "x", by: [holder] });
+      expect(afterHeld.fold.heldBy).toEqual([holder]);
+      expect((await call(addTask, { key: "y", title: "feat: y", request: "r", files: ["src/y.ts"] })).isError).toBeUndefined();
+      const afterAdded = await readWave(wave);
+      expect(afterAdded.fold.tasks.map((task) => task.key)).toEqual(["y"]);
+      expect(afterAdded.events.filter((event) => event.kind === "held")).toHaveLength(1);
+    } finally {
+      await done();
+    }
+  });
+
+  test("the advisor's order_wave queues a wave of its plan after other waves and refuses one of another plan or with a started task", async () => {
+    const { ids: [wave, holder, sibling, foreign, started], tools: registered, done } = await advisorWorld(["plan-adv", "plan-adv", "plan-adv", "plan-other", "plan-adv"]);
+    try {
+      await appendWaveEvent(started, { kind: "tasks", tasks: [{ key: "s", title: "feat: s", request: "r", after: [], files: ["src/s.ts"], id: crypto.randomUUID() }] });
+      const taskId = crypto.randomUUID();
+      await appendWaveEvent(started, { kind: "task", key: "s", taskId, sessionId: `session-${taskId}` });
+      const orderWave = registered.get("order_wave");
+      const table: [Record<string, unknown>, string, boolean][] = [
+        [{ after: ["rt/a1"], why: "REASON-1" }, wave, true],
+        [{ wave: sibling.slice(0, 8), after: ["rt/a1"], why: "REASON-2" }, sibling, true],
+        [{ wave: foreign, after: ["rt/a1"], why: "REASON-3" }, foreign, false],
+        [{ wave: started, after: ["rt/a1"], why: "REASON-4" }, started, false],
+      ];
+      for (const [params, id, isQueued] of table) {
+        const before = (await readWave(id)).events.length;
+        const result = await call(orderWave, params);
+        const { fold, events } = await readWave(id);
+        expect([id, result.isError === true]).toEqual([id, !isQueued]);
+        if (!isQueued) {
+          expect(events).toHaveLength(before);
+          continue;
+        }
+        expect([fold.stage, fold.after]).toEqual(["queued", [holder]]);
+        expect(events.at(-1)).toMatchObject({ kind: "update", why: params.why });
+      }
+    } finally {
+      await done();
+    }
+  });
+
+  test("the advisor's child is offered every tool its extension registers", () => {
+    const env = { FACTORY_ADVISOR_PLAN: "plan-adv", FACTORY_ADVISOR_WAVE: crypto.randomUUID(), FACTORY_ADVISOR_WORKTREE: caseDir, FACTORY_ADVISOR_TARGET: "main" };
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    const registered: string[] = [];
+    try {
+      defaultExtension({ registerTool: (tool: { name: string }) => registered.push(tool.name), on: () => {} } as unknown as ExtensionAPI);
+    } finally {
+      for (const key of Object.keys(env)) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+    const offered = ADVISOR_TOOLS.split(",");
+    expect(registered.filter((name) => name !== "submit_verdict" && !offered.includes(name))).toEqual([]);
   });
 
   test("notify_supervisor sends one quiet notice to the wave's origin and the review goes on", async () => {

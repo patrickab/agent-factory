@@ -167,6 +167,55 @@ describe("waves", () => {
     }
   }, 60_000);
 
+  /** An open wave `hold/h1` of the wave's repository, written directly. */
+  async function holdingWave(wave: WaveView): Promise<string> {
+    const id = waveId(7, 1);
+    await createWave({ id, repo: wave.repo, tag: "hold/h1", plan: null, title: "feat: h", request: "r", branch: "main-hold-h1", target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    return id;
+  }
+
+  test("a wave with a held task returns to its advisor once the wave holding its files merged", async () => {
+    const wave = await buildingAdvisedWave();
+    try {
+      const holder = await holdingWave(wave);
+      await appendWaveEvent(wave.id, { kind: "held", key: "x", by: [holder] });
+      await appendWaveEvent(holder, { kind: "stage", stage: "merged", reason: null });
+      await until(() => advisorCalls().length === 2, 20_000);
+      const brief = briefOf(advisorCalls()[1]?.prompt as string);
+      for (const text of ["hold/h1", "- a "]) expect(brief).toContain(text);
+      const returned = (await readWave(wave.id)).events.find((event) => event.kind === "stage" && event.stage === "advising" && event.detail?.includes("hold/h1"));
+      expect(returned).toBeDefined();
+      await until(async () => (await advisingEvents(wave.id)).slice(-2).join() === "advised GOAL-ONE,stage building", 20_000);
+      expect((await getWave(wave.id)).heldBy).toEqual([]);
+    } finally {
+      await endAdvisedWave(wave.id);
+    }
+  }, 60_000);
+
+  test("a turn that added no task but held one builds, and advises again once its holder is cancelled", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "3000", FAKE_ADVICE: "advised" });
+    const repo = await registeredRepo();
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
+    try {
+      const holder = await holdingWave(wave);
+      await until(() => advisorCalls().length === 1, 20_000);
+      await appendWaveEvent(wave.id, { kind: "held", key: "x", by: [holder] });
+      await until(() => advisedOn(wave.id, "GOAL-ONE"), 20_000);
+      expect(await getWave(wave.id)).toMatchObject({ stage: "building", heldBy: [holder], tasks: [] });
+      await appendWaveEvent(holder, { kind: "stage", stage: "cancelled", reason: null });
+      const advisedAgain = async () => {
+        const events = await advisingEvents(wave.id);
+        return events.slice(events.indexOf("advised GOAL-ONE")).includes("stage advising");
+      };
+      await until(advisedAgain, 20_000);
+    } finally {
+      await endAdvisedWave(wave.id);
+    }
+  }, 60_000);
+
   test("turnSubject answers the wave of a first and a goal-change turn, and the task of a coder's question", () => {
     const cases: [string, ReturnType<typeof turnSubject>][] = [
       ["A wave needs your advice: its brief is in /advisor/wave-1234abcd.md, read it with the read tool.", { waveIdPrefix: "1234abcd" }],
@@ -690,6 +739,45 @@ describe("waves", () => {
       expect(git(repo, "rev-parse", "main-factory-w3")).toBe(tip);
     }, 30_000);
 
+    const listedWaves = async (repo: string) => ((await callAction("waves.list", {}, { cwd: repo })) as { waves: WaveView[] }).waves;
+
+    test("waves.start under a cancelled wave's tag frees its empty branch; waves.remove of the cancelled wave keeps the new wave's branch", async () => {
+      const repo = await registeredRepo();
+      await predecessor(repo, "factory/p1", 1);
+      const cancelled = await startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] });
+      await callAction("waves.cancel", { id: cancelled.id });
+      const again = await startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] });
+      expect(again.id).not.toBe(cancelled.id);
+      expect(git(repo, "rev-parse", "main-factory-w3")).toBe(git(repo, "rev-parse", "main"));
+      expect((await listedWaves(repo)).map((wave) => wave.id)).toEqual(expect.arrayContaining([cancelled.id, again.id]));
+      await callAction("waves.remove", { id: cancelled.id });
+      expect(git(repo, "rev-parse", "main-factory-w3")).toBe(git(repo, "rev-parse", "main"));
+    }, 30_000);
+
+    test("waves.start under a cancelled wave's tag keeps the commits of its branch under a renamed branch", async () => {
+      const repo = await registeredRepo();
+      await predecessor(repo, "factory/p1", 1);
+      const cancelled = await startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] });
+      git(repo, "worktree", "add", "--quiet", join(caseDir, "w3"), "main-factory-w3");
+      writeFileSync(join(caseDir, "w3", "mine.txt"), "mine\n");
+      git(join(caseDir, "w3"), "add", "-A");
+      git(join(caseDir, "w3"), "commit", "--quiet", "-m", "mine");
+      git(repo, "worktree", "remove", join(caseDir, "w3"));
+      const work = git(repo, "rev-parse", "main-factory-w3");
+      await callAction("waves.cancel", { id: cancelled.id });
+      await startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] });
+      expect(git(repo, "rev-parse", "main-factory-w3")).toBe(git(repo, "rev-parse", "main"));
+      expect(git(repo, "rev-parse", `main-factory-w3-${cancelled.id.slice(0, 8)}`)).toBe(work);
+    }, 30_000);
+
+    test("waves.start under the tag of an open wave is refused", async () => {
+      const repo = await registeredRepo();
+      await predecessor(repo, "factory/p1", 1);
+      await startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] });
+      await expectError(startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] }), "refused");
+      expect((await listedWaves(repo)).filter((wave) => wave.tag === "factory/w3")).toHaveLength(1);
+    }, 30_000);
+
     test("queued with every named wave merged and no runner (one died before it poked): interrupted, attention in tasks.wait, waves.retry starts it", async () => {
       const repo = await registeredRepo();
       const p1 = await predecessor(repo, "factory/p1", 1);
@@ -734,6 +822,23 @@ describe("waiting on waves and the wave actions", () => {
     if (stage) await appendWaveEvent(WAVE(), { kind: "stage", stage, reason: stage === "blocked" ? "conflict" : null });
     return records;
   }
+
+  test("waves.retry of a blocked wave with held tasks builds, it does not review", async () => {
+    const repo = makeRepo();
+    await writtenWave(repo, ["done"]);
+    const holder = waveId(5, 2);
+    await createWave({ id: holder, repo, tag: "hold/h1", plan: null, title: "feat: h", request: "r", branch: "main-hold-h1", target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await appendWaveEvent(WAVE(), { kind: "advised", summary: "s" });
+    await appendWaveEvent(WAVE(), { kind: "held", key: "x", by: [holder] });
+    await appendWaveEvent(WAVE(), { kind: "stage", stage: "blocked", reason: "infra" });
+    try {
+      const { wave } = (await callAction("waves.retry", { id: WAVE() })) as { wave: WaveView };
+      expect(wave.stage).toBe("building");
+      expect((await readWave(WAVE())).events.some((event) => event.kind === "stage" && event.stage === "reviewing")).toBe(false);
+    } finally {
+      await stopWaveRunners(WAVE());
+    }
+  });
 
   /** A live stand-in of the wave's runner; resolves with the function that ends it. */
   async function fakeRunner(): Promise<() => Promise<void>> {

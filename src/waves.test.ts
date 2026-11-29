@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
-import { activeStages, advisedGoal, allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
+import { activeStages, advisedGoal, allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, fileHolders, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, untoldMessages, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
 import type { State } from "./state.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -49,9 +49,9 @@ const states = (entries: Record<string, State | null>) => new Map(Object.entries
 
 let waves = 100;
 /** The fold `readWave` answers for a new wave with `events` (its own home: the id's first 8 characters name it). */
-async function read(events: WaveEvent[]): Promise<WaveFold> {
+async function read(events: WaveEvent[], overrides: Partial<WaveDeclaration> = {}): Promise<WaveFold> {
   const id = `${String(waves++).padStart(8, "0")}-0000-4000-8000-000000000000`;
-  await createWave(declaration(id));
+  await createWave(declaration(id, overrides));
   await appendWaveEvents(id, events);
   return (await readWave(id)).fold;
 }
@@ -300,4 +300,69 @@ test("the active stages of a wave come from its stored stage, its tasks, its sco
     [{ stage: "merged", tasks: ["done"], scouting: false, advising: false }, []],
   ];
   for (const [facts, stages] of cases) expect(activeStages(facts)).toEqual(stages);
+});
+
+describe("held tasks, messages and a changed order", () => {
+
+  const held = (key: string, by: string[]): WaveEvent => ({ at: "t1", kind: "held", key, by });
+  const stage = (to: "building" | "advising"): WaveEvent => ({ at: "t2", kind: "stage", stage: to, reason: null });
+
+  test("heldBy collects the holders until the wave advises or queues again", async () => {
+    const twoHeld = [held("a", ["w1"]), held("b", ["w1", "w2"])];
+    const cases: [WaveEvent[], Partial<WaveDeclaration>, string[]][] = [
+      [twoHeld, {}, ["w1", "w2"]],
+      [[...twoHeld, stage("building")], {}, ["w1", "w2"]],
+      [[...twoHeld, stage("building"), stage("advising")], {}, []],
+      [[held("a", ["w1"]), { at: "t2", kind: "update", after: ["w3"] }], {}, []],
+      [[held("a", ["w1"]), { at: "t2", kind: "start", base: "b1" }], { after: ["w0"] }, []],
+    ];
+    for (const [events, overrides, heldBy] of cases) expect((await read(events, overrides)).heldBy).toEqual(heldBy);
+  });
+
+  test("an update with the wave's after queues it again until its start", async () => {
+    for (const goal of [undefined, "G"]) {
+      const events: WaveEvent[] = [{ at: "t1", kind: "tasks", tasks: [spec("a")] }, { at: "t2", kind: "update", after: ["w9"] }];
+      const queued = await read(events, { goal });
+      expect([queued.stage, queued.started, queued.after]).toEqual(["queued", false, ["w9"]]);
+      expect(queued.updates.map((update) => update.fields)).toEqual([["after"]]);
+      const started = await read([...events, { at: "t3", kind: "start", base: "b1" }], { goal });
+      expect([started.started, started.stage]).toEqual([true, goal === undefined ? "building" : "advising"]);
+    }
+  });
+
+  test("readyForReview: not while tasks are held", async () => {
+    const done = states({ a: "done" });
+    const base: WaveEvent[] = [{ at: "t1", kind: "tasks", tasks: [spec("a")] }, { at: "t1", kind: "task", key: "a", taskId: "id-a", sessionId: "s-a" }];
+    expect(readyForReview(await read(base), done)).toBe(true);
+    expect(readyForReview(await read([...base, held("b", ["w1"])]), done)).toBe(false);
+    expect(readyForReview(await read([...base, held("b", ["w1"]), stage("advising"), stage("building")]), done)).toBe(true);
+  });
+
+  test("untoldMessages: the messages after those told, each with the question it answers", () => {
+    const question = (text: string, taskId: string | null = null): WaveEvent => ({ at: "t", kind: "note", by: "advisor", taskId, text });
+    const message = (text: string): WaveEvent => ({ at: "t", kind: "message", text });
+    const told = (count: number): WaveEvent => ({ at: "t", kind: "told", count });
+    const cases: [WaveEvent[], { text: string; question: string | null }[]][] = [
+      [[], []],
+      [[question("Q1"), message("M1")], [{ text: "M1", question: "Q1" }]],
+      [[question("Q1"), message("M1"), told(1)], []],
+      [[question("Q1"), message("M1"), told(1), message("M2")], [{ text: "M2", question: null }]],
+      [[message("M1"), message("M2"), told(1)], [{ text: "M2", question: null }]],
+      [[question("coder's", "task-1"), message("M1")], [{ text: "M1", question: null }]],
+    ];
+    for (const [events, untold] of cases) expect(untoldMessages(events)).toEqual(untold);
+  });
+
+  test("fileHolders: the waves sharing a path, each once", () => {
+    const wave = (id: string, ...files: (string[] | undefined)[]) => ({ id, tasks: files.map((paths) => (paths === undefined ? {} : { files: paths })) });
+    const cases: [string[], ReturnType<typeof wave>[], string[]][] = [
+      [["src/a.ts"], [wave("w1", ["src/a.ts"], ["src/a.ts"])], ["w1"]],
+      [["src/"], [wave("w1", ["src/a.ts"])], ["w1"]],
+      [["src/a.ts"], [wave("w1", ["src/"])], ["w1"]],
+      [["src/a.ts"], [wave("w1", ["src/b.ts"]), wave("w2", undefined)], []],
+      [["src/a.ts", "lib/"], [wave("w1", ["lib/x.ts"]), wave("w2", ["docs/"]), wave("w3", undefined, ["src/a.ts"])], ["w1", "w3"]],
+    ];
+    for (const [files, others, holders] of cases) expect(fileHolders(files, others)).toEqual(holders);
+  });
+
 });

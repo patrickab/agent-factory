@@ -4,7 +4,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { callFactoryTool } from "./factory-tool.ts";
-import { handOver, launchSpec } from "./core-plan.ts";
+import { handOver, launchSpec, orderWave } from "./core-plan.ts";
 import { caseDir, expectError, fakeRecord, makeRepo, RUN, runnerHolding, until, useCoreFixture } from "./core-test-kit.ts";
 import { writeTask } from "./tasks.ts";
 import type { FactoryErrorCode } from "./util.ts";
@@ -201,5 +201,105 @@ describe("waves.update with a goal", () => {
     expect(await events(same)).toEqual(sameBefore);
 
     await expectError(updateWave({ id: same, goal: "" }), "invalid");
+  });
+});
+
+describe("waves.update with after", () => {
+  type WaveUpdated = { wave: WaveView; changed: boolean };
+  const updateWave = async (params: Record<string, unknown>) => (await callAction("waves.update", params)) as WaveUpdated;
+  const events = async (id: string) => (await readWave(id)).events;
+  let count = 0;
+
+  /** Waves written directly into one repository and target `main`. */
+  function sharedRepo() {
+    const repo = makeRepo(true, `repo-order-${count}`);
+    /** A wave tagged `plan/order<n>`: advised with `goal`, else declared with `tasks` (the keys `started` have records). */
+    return async (options: { goal?: string; after?: string[]; tasks?: (ReturnType<typeof spec> & { files?: string[] })[]; started?: string[] }): Promise<{ id: string; tag: string }> => {
+      count += 1;
+      const id = `${String(count).padStart(8, "5")}-${RUN}-4000-8000-000000000052`;
+      const tag = `plan/order${count}`;
+      await createWave({ id, repo, tag, plan: null, title: "feat: Wave", request: "review it", branch: `main-order-${count}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, goal: options.goal, after: options.after });
+      const tasks = (options.tasks ?? []).map((task, index) => ({ ...task, id: `7${String(count).padStart(3, "0")}${index}000-${RUN}-4000-8000-000000000000` }));
+      if (tasks.length > 0) await appendWaveEvent(id, { kind: "tasks", tasks });
+      for (const key of options.started ?? []) {
+        const task = tasks.find((candidate) => candidate.key === key)!;
+        await writeTask({ ...fakeRecord(task.id, repo), title: task.title, wave: id });
+        await appendWaveEvent(id, { kind: "task", key, taskId: task.id, sessionId: task.id });
+      }
+      return { id, tag };
+    };
+  }
+
+  /** Runs `call` while a stand-in runner holds the wave, so the poke starts nothing. */
+  async function held<T>(id: string, call: () => Promise<T>): Promise<T> {
+    const end = await fakeRunner(id);
+    try {
+      return await call();
+    } finally {
+      await end();
+      rmSync(join(caseDir, "runner-end"), { force: true });
+    }
+  }
+
+  test("a wave without a started task is queued after other waves; invalid names and started or ended waves refuse", async () => {
+    const wave = sharedRepo();
+    const other = await wave({ tasks: [spec("x")] });
+    const advised = await wave({ goal: "G0" });
+    const building = await wave({ tasks: [spec("a"), spec("b")] });
+    const orderings = [
+      { id: advised.id, after: [other.tag] },
+      { id: building.id, after: [other.id.slice(0, 8)] },
+    ];
+    for (const { id, after } of orderings) {
+      const result = await held(id, () => updateWave({ id, after }));
+      expect(result.changed).toBe(true);
+      expect(result.wave).toMatchObject({ stage: "queued", after: [other.id] });
+      expect((await events(id)).at(-1)).toMatchObject({ kind: "update", after: [other.id] });
+    }
+    const before = await events(building.id);
+    expect((await held(building.id, () => updateWave({ id: building.id, after: [other.id] }))).changed).toBe(false);
+    expect(await events(building.id)).toEqual(before);
+    const cleared = await held(building.id, () => updateWave({ id: building.id, after: [] }));
+    expect(cleared.changed).toBe(true);
+    expect(cleared.wave.after).toEqual([]);
+
+    const started = await wave({ tasks: [spec("s")], started: ["s"] });
+    const merged = await wave({ tasks: [spec("m")] });
+    await appendWaveEvent(merged.id, { kind: "stage", stage: "merged", reason: null });
+    for (const { id } of [started, merged]) {
+      const unchanged = await events(id);
+      await expectError(updateWave({ id, after: [other.tag] }), "refused");
+      expect(await events(id)).toEqual(unchanged);
+    }
+
+    const cancelled = await wave({ tasks: [spec("c")] });
+    await appendWaveEvent(cancelled.id, { kind: "stage", stage: "cancelled", reason: null });
+    const target = await wave({ tasks: [spec("t")] });
+    for (const after of [["nope"], [target.tag], [cancelled.tag]]) await expectError(updateWave({ id: target.id, after }), "invalid");
+    const waiting = await wave({ tasks: [spec("y")], after: [target.id] });
+    await expectError(updateWave({ id: target.id, after: [waiting.tag] }), "invalid");
+  });
+
+  test("an order that lets its tasks overlap an open wave's files is refused", async () => {
+    const wave = sharedRepo();
+    const other = await wave({ tasks: [{ ...spec("x"), files: ["src/a.ts"] }] });
+    const queued = await wave({ tasks: [{ ...spec("w"), files: ["src/a.ts"] }], after: [other.id] });
+    const before = await events(queued.id);
+    await expectError(updateWave({ id: queued.id, after: [] }), "refused");
+    expect(await events(queued.id)).toEqual(before);
+  });
+
+  test("orderWave records its reason; a goal with after leaves the wave queued", async () => {
+    const wave = sharedRepo();
+    const other = await wave({ tasks: [spec("x")] });
+    const advised = await wave({ goal: "G0" });
+    expect(await held(advised.id, () => orderWave(advised.id, [other.tag], "REASON-1"))).toBe(true);
+    expect((await events(advised.id)).at(-1)).toMatchObject({ kind: "update", after: [other.id], why: "REASON-1" });
+
+    const started = await wave({ goal: "G0" });
+    await appendWaveEvent(started.id, { kind: "stage", stage: "building", reason: null });
+    const result = await held(started.id, () => updateWave({ id: started.id, goal: "G1", after: [other.tag] }));
+    expect(result.wave).toMatchObject({ goal: "G1", stage: "queued" });
+    expect((await events(started.id)).at(-1)).toMatchObject({ kind: "update", goal: "G1", after: [other.id] });
   });
 });

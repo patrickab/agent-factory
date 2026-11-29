@@ -8,14 +8,16 @@
  *   (`registerReviewerTools`): the factory plugin is not loaded here
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
  * - The plan's advisor (`ADVISOR_PLAN_ENV`, `advisor.ts`) gets the same guard, `scout`, `feedback`, `contract_write`, `map_write`,
- *   `add_task`, `ask_supervisor` and `advice_done` instead; its earlier tool results stay in its context, except
+ *   `add_task`, `retry_task`, `order_wave`, `ask_supervisor` and `advice_done` instead; its earlier tool results stay in its context, except
  *   stale reads (`advisor.ts`): stubs fixed at the turn's first request, so they stay identical through the turn
  */
 import { TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
 import { relative, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { findWave, noteToSupervisor, REVIEWER_FIX_CAP, startReviewerFix, WAVE_HANDLERS, waveReviewWorktree } from "../core-waves.ts";
+import { findWave, noteToSupervisor, REVIEWER_FIX_CAP, startReviewerFix, WAVE_HANDLERS, waveReviewWorktree, wavesHolding } from "../core-waves.ts";
+import { orderWave } from "../core-plan.ts";
+import { appendWaveEvents, readWave, validateTaskSpecs } from "../waves.ts";
 import { writeWaveContract } from "../core-contracts.ts";
 import { mapWrite } from "../scout-map.ts";
 import { MAP_WRITE_PARAMETERS } from "./scout-map-write.ts";
@@ -127,7 +129,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
   pi.registerTool({
     name: ADVICE_TOOL,
     label: "Advice done",
-    description: "End your advising turn once the wave's contracts and tasks are written: the wave then builds. Call it exactly once, as your last action.",
+    description: "End your advising turn once the wave's contracts and tasks are written: the wave then builds. Call it exactly once, as your last action; also when add_task held tasks or order_wave queued the wave.",
     promptSnippet: "End the advising turn with a summary",
     parameters: { type: "object", required: ["summary"], properties: { summary: { type: "string", description: "What the wave builds and why, short" } } } as never,
     async execute(_toolCallId, params: unknown) {
@@ -181,7 +183,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
     name: "add_task",
     label: "Add task",
     description:
-      "Add a task to the wave; it starts at once when the tasks of after are done, while you write the next. Write the longest-running tasks first. Refused like waves.add: a title that is no conventional commit, files that overlap a task it does not wait for. With replaces, a ruling on a blocked task: that task is cancelled and the new one takes its place in every after.",
+      "Add a task to the wave; it starts at once when the tasks of after are done, while you write the next. Write the longest-running tasks first. Refused like waves.add: a title that is no conventional commit, files that overlap a task of the wave it does not wait for. Files an open wave not ordered with this one holds: the task is not added but recorded as held; the wave does not review, and you get a turn on it once those waves are merged or cancelled, to write the task then. With replaces, a ruling on a blocked task: that task is cancelled and the new one takes its place in every after.",
     promptSnippet: "Add a task to the wave; it starts at once",
     parameters: {
       type: "object",
@@ -198,8 +200,49 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
       try {
+        const files = isRecord(params) && Array.isArray(params.files) && params.files.every((file) => typeof file === "string") ? (params.files as string[]) : undefined;
+        const holders = files === undefined ? [] : await wavesHolding(ids.wave, files);
+        if (holders.length > 0) {
+          validateTaskSpecs([params], (await readWave(ids.wave)).fold.tasks);
+          const key = String((params as Record<string, unknown>).key);
+          await appendWaveEvents(ids.wave, [{ kind: "held", key, by: holders.map((holder) => holder.id) }]);
+          const tags = holders.map((holder) => holder.tag).join(", ");
+          return toolText(
+            `Task ${key} not added: the open waves ${tags} hold its files. The wave does not review; you get a turn on it once they are merged or cancelled, and write the task then from the code as it is then. Go on with the tasks that can be added and end the turn with ${ADVICE_TOOL}; do not wait.`,
+            { held: key, by: holders },
+          );
+        }
         await rulingCall(ids.wave, { action: "waves.add", id: ids.wave, tasks: [params] });
         return toolText("Task added; it starts once what it waits for is done. Go on with the next.");
+      } catch (error) {
+        return failed(error);
+      }
+    }),
+  });
+  pi.registerTool({
+    name: "order_wave",
+    label: "Order wave",
+    description: "Queue a wave of the plan none of whose tasks has started after other waves: it starts on the target's tip once they are merged and gets its advising turn then. The supervisor is told your reason. Refused for a wave with a started task.",
+    promptSnippet: "Queue a wave of the plan after other waves",
+    parameters: {
+      type: "object",
+      required: ["after", "why"],
+      properties: {
+        wave: { type: "string", description: "Id or unique id prefix of a wave of the plan, default the wave of this turn" },
+        after: { type: "array", items: { type: "string" }, description: "Tags or ids of the waves it waits for" },
+        why: { type: "string", description: "Why it waits, for the supervisor" },
+      },
+    } as never,
+    execute: (_toolCallId, params: unknown) => serialized(async () => {
+      const record = isRecord(params) ? params : {};
+      const why = nonEmptyString(record.why);
+      const after = Array.isArray(record.after) && record.after.every((name) => typeof name === "string") ? (record.after as string[]) : undefined;
+      if (why === undefined || after === undefined) return toolError("order_wave: why must not be empty and after must be a list of tags or ids");
+      try {
+        const wave = await findWave(nonEmptyString(record.wave) ?? ids.wave);
+        if (wave.declaration.plan !== ids.plan) return toolError(`order_wave: wave ${wave.fold.tag} is not of this plan`);
+        await orderWave(wave.fold.id, after, why, process.env);
+        return toolText(`Wave ${wave.fold.tag} queued: it starts on the target's tip once those waves are merged and gets its advising turn then. The supervisor is told.`);
       } catch (error) {
         return failed(error);
       }
@@ -228,7 +271,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
   pi.registerTool({
     name: "ask_supervisor",
     label: "Ask supervisor",
-    description: "Ask the supervisor what the owner wants (a requirement, a priority), never about code: decide that yourself from the code. It returns at once; the answer reaches you in a later turn. In a turn on a coder's question it passes that question on: the supervisor answers the coder.",
+    description: "Ask the supervisor what the owner wants (a requirement, a priority), never about code: decide that yourself from the code. It returns at once; the supervisor answers with waves.message, given to you at the start of your next turn on the wave: never wait for it. In a turn on a coder's question it passes that question on: the supervisor answers the coder.",
     promptSnippet: "Ask the supervisor what the owner wants",
     parameters: { type: "object", required: ["question"], properties: { question: { type: "string", description: "The question, self-contained" } } } as never,
     async execute(_toolCallId, params: unknown) {

@@ -175,9 +175,17 @@ export type WaveEvent =
   | { at: string; kind: "contract"; name: string; paths: string[]; changes?: ContractChange[]; done: string[]; by?: string }
   /**
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
-   * the wave's title and request; `goal` (without `key`): the new goal of an advised wave, whole.
+   * the wave's title and request; `goal` (without `key`): the new goal of an advised wave, whole. `after` without `key`:
+   * the ids of the waves it waits for from now on (it is queued again); `why`: the advisor's reason when it ordered
+   * the wave (`order_wave`).
    */
-  | { at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; after?: string[]; model?: Tier }
+  | { at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; after?: string[]; model?: Tier; why?: string }
+  /** The supervisor's word to the wave's advisor (`waves.message`): an answer to its question, or unasked. */
+  | { at: string; kind: "message"; text: string }
+  /** A turn of the advisor on the wave was given `count` messages it had not been told. */
+  | { at: string; kind: "told"; count: number }
+  /** The advisor's `add_task` did not add the task `key`: the open waves `by` (ids) hold its files. */
+  | { at: string; kind: "held"; key: string; by: string[] }
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
   | { at: string; kind: "launch"; key: string }
   | ({ kind: "conflict" } & WaveConflict)
@@ -288,6 +296,8 @@ export interface WaveFold extends WaveDeclaration {
   spent: Spent<WaveStage>;
   /** The `timeout` events, oldest first. */
   timeouts: ({ at: string } & Timeout)[];
+  /** The ids of the waves holding files of tasks the advisor could not add (`held`); emptied once it advises or queues again. */
+  heldBy: string[];
 }
 
 /** A scout as a view row: `usage.cost` in cents, `context` the tokens its session holds now. */
@@ -303,6 +313,8 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   reason: WaveReason | null;
   /** Why the wave is at its stage, when its last `stage` event says (`WaveFold.detail`); null otherwise. Added in factory/w2. */
   detail: string | null;
+  /** `WaveFold.heldBy`: it does not review while not empty. */
+  heldBy: string[];
   running: boolean;
   interrupted: boolean;
   /**
@@ -444,7 +456,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
   const queued = after.length > 0 || declaration.proof !== undefined;
   const firstStage: WaveStage = declaration.goal === undefined ? "building" : "advising";
   const stage: WaveStage = queued ? "queued" : firstStage;
-  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, points: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, advice: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
+  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, points: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, advice: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [], heldBy: [] };
   for (const event of events) {
     switch (event.kind) {
       case "tasks":
@@ -485,6 +497,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         else if (!WAVE_STAGES[event.stage].keepsReview) fold.reviewBegan = true;
         // A launch the runner did not record ended with it (failed, stopped): the task is plainly pending again.
         for (const task of fold.tasks) delete task.launching;
+        if (event.stage === "advising" || event.stage === "queued") fold.heldBy = [];
         break;
       case "start":
         fold.spent = closeSpan(fold.spent, fold.stage, event.at);
@@ -493,6 +506,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         fold.stage = firstStage;
         fold.reason = null;
         fold.detail = null;
+        fold.heldBy = [];
         break;
       case "advised":
         if (event.goal === undefined || event.goal === fold.goal) fold.advice = event.summary;
@@ -522,8 +536,13 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         // A contract the advisor wrote: the wave's tasks work by it from then on.
         if (!(fold.contracts ?? []).includes(event.name)) fold.contracts = [...(fold.contracts ?? []), event.name];
         break;
+      case "held":
+        fold.heldBy = [...new Set([...fold.heldBy, ...event.by])];
+        break;
       case "note":
       case "ruling":
+      case "message":
+      case "told":
         break;
       case "conflict": {
         const { kind: _kind, ...conflict } = event;
@@ -554,6 +573,21 @@ export function advisedGoal(file: Pick<WaveFile, "declaration" | "events">): str
   return lastAdvised.goal ?? file.declaration.goal ?? null;
 }
 
+/** The supervisor's messages no turn of the advisor was told yet, each with the advisor's question it answers (null: none). */
+export function untoldMessages(events: readonly WaveEvent[]): { text: string; question: string | null }[] {
+  const messages: { text: string; question: string | null }[] = [];
+  let told = 0;
+  let question: string | null = null;
+  for (const event of events) {
+    if (event.kind === "note" && event.by === "advisor" && event.taskId === null) question = event.text;
+    if (event.kind === "told") told += event.count;
+    if (event.kind !== "message") continue;
+    messages.push({ text: event.text, question });
+    question = null;
+  }
+  return messages.slice(told);
+}
+
 /** Applies an `update` event: to the task `key`, else to the wave. */
 function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }>): void {
   const fields: string[] = [];
@@ -564,6 +598,16 @@ function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }
       fields.push("goal");
       fold.goal = event.goal;
       fold.advice = null;
+    }
+    if (event.after !== undefined) {
+      fields.push("after");
+      fold.spent = closeSpan(fold.spent, fold.stage, event.at);
+      fold.after = [...event.after];
+      fold.started = false;
+      fold.stage = "queued";
+      fold.reason = null;
+      fold.detail = null;
+      fold.heldBy = [];
     }
     fold.title = event.title ?? fold.title;
     fold.request = event.request ?? fold.request;
@@ -653,7 +697,7 @@ export function stuckKeys(fold: WaveFold, states: TaskStates): string[] {
 /** Every task, started or pending, is `done` or `cancelled`, and at least one is `done`. */
 export function readyForReview(fold: WaveFold, states: TaskStates): boolean {
   const all = fold.tasks.map((task) => waveTaskState(task, states));
-  return all.every((state) => state !== "pending" && isFinal(state)) && all.includes("done");
+  return fold.heldBy.length === 0 && all.every((state) => state !== "pending" && isFinal(state)) && all.includes("done");
 }
 
 /** The wave has tasks and every one of them is `cancelled`. */
@@ -734,6 +778,12 @@ function sharedPath(a: readonly string[], b: readonly string[]): string | undefi
     if (overlapping !== undefined) return overlapping.length > x.length ? overlapping : x;
   }
   return undefined;
+}
+
+/** The ids of the `others` with a task whose `files` share a path with `files`, each once. */
+export function fileHolders(files: readonly string[], others: readonly { id: string; tasks: readonly { files?: readonly string[] }[] }[]): string[] {
+  const holds = (wave: (typeof others)[number]) => wave.tasks.some((task) => task.files !== undefined && sharedPath(files, task.files) !== undefined);
+  return [...new Set(others.filter(holds).map((wave) => wave.id))];
 }
 
 /**

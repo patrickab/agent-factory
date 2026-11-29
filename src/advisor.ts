@@ -4,7 +4,10 @@
  * - Launched like the reviewer (`runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
  *   switched by `ADVISOR_PLAN_ENV`; a worktree it changed is put back and its turn is void
  * - Its turn ends with `advice_done {summary}`; the wave runner (`wave-runner.ts`) moves the stage
- * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks
+ * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
+ *   so does a wave whose holders ended (the stage's `detail` says why), told its tasks to add what it still lacks
+ * - Every turn on a wave is given the supervisor's messages not told yet (`untoldMessages`), after the prompt's text;
+ *   a turn that ran to its end records them told, one cut short or failed gives them again
  * - A coder's question in an advised wave is a turn too (`answerQuestion`): it goes before the waves waiting for one;
  *   its last message is the answer, unless it passed the question on with `ask_supervisor`
  * - So is a ruling (`ruleOn`) on a task blocked after its rounds or on the wave's rejection: it rules with its tools
@@ -22,7 +25,7 @@ import type { Exec } from "./run.ts";
 import { messageText } from "./state.ts";
 import { jsonLines } from "./util.ts";
 import { resolveSettings, roleModel } from "./settings.ts";
-import type { WaveFold } from "./waves.ts";
+import { appendWaveEvent, readWave, untoldMessages, type WaveFold } from "./waves.ts";
 
 export const ADVICE_TOOL = "advice_done";
 export const ADVISOR_PLAN_ENV = "FACTORY_ADVISOR_PLAN";
@@ -36,7 +39,7 @@ const READS_FILE = "reads.jsonl";
 export const ADVISOR_TURN_LOCK = "turn.lock";
 export const ADVISOR_QUESTIONS_DIR = "questions";
 const QUESTION_WAIT_MS = 1000;
-const ADVISOR_TOOLS = `read,grep,find,ls,bash,scout,feedback,contract_write,add_task,retry_task,ask_supervisor,${ADVICE_TOOL}`;
+export const ADVISOR_TOOLS = `read,grep,find,ls,bash,scout,feedback,contract_write,map_write,add_task,retry_task,order_wave,ask_supervisor,${ADVICE_TOOL}`;
 /** The one session of a plan's advisor, in its directory. */
 export const ADVISOR_SESSION_ID = "advisor";
 
@@ -94,14 +97,14 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
   const listing = map === null ? "" : await markStaleFacts(map.text, fold.plan, worktree, fold.base);
   const changed = await changedReads(await advisorReads(advisorDir(fold.plan)), worktree, fold.target);
   const changedFiles = [...new Set(changed.map((read) => read.path))].map((path) => `- ${path}`).join("\n");
+  const isGoalChanged = change !== undefined && change.before !== fold.goal;
+  const detailSection = fold.detail === null ? [] : ["## Why you get this turn", "", fold.detail, ""];
+  const goalBeforeSection = isGoalChanged ? ["## The goal before (your last finished turn was given it)", "", change.before, ""] : [];
   const changeSections =
     change === undefined
       ? []
       : [
-          "## The goal before (your last finished turn was given it)",
-          "",
-          change.before,
-          "",
+          ...goalBeforeSection,
           "## The wave's tasks",
           "",
           change.tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`).join("\n") || "(none)",
@@ -110,7 +113,9 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
   const instruction =
     change === undefined
       ? `Write the wave's contracts and tasks, then end the turn with ${ADVICE_TOOL}.`
-      : `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ADVICE_TOOL}.`;
+      : isGoalChanged
+        ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ADVICE_TOOL}.`
+        : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ADVICE_TOOL}.`;
   return [
     `# Wave ${fold.tag}: ${fold.title}`,
     "",
@@ -120,6 +125,7 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
     "",
     fold.goal,
     "",
+    ...detailSection,
     ...changeSections,
     "## The plan's waves",
     "",
@@ -155,11 +161,15 @@ async function advisorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktr
     const release = await takeSlot(slotPool("agent"), deps.cancelled);
     if (release === null) return null;
     try {
+      const messages = untoldMessages((await readWave(fold.id)).events);
+      const messageLines = messages.map(({ text, question }) => (question === null ? `- ${text}` : `- To your question "${question}": ${text}`));
+      const prompt = messages.length === 0 ? turn.prompt : [turn.prompt, "", `## The supervisor's messages on wave ${fold.tag} (not told before)`, "", ...messageLines].join("\n");
       const env = { PI_CACHE_RETENTION: "long", [ADVISOR_PLAN_ENV]: fold.plan, [ADVISOR_WAVE_ENV]: fold.id, [ADVISOR_WORKTREE_ENV]: worktree, [ADVISOR_TARGET_ENV]: fold.target, [AGENT_HELD_ENV]: "1", ...(turn.questionTask === null ? {} : { [ADVISOR_QUESTION_TASK_ENV]: turn.questionTask }) };
       const model = roleModel(resolveSettings([fold.overrides], ""), "advisor");
-      const launch = { cwd: dir, worktree, dir, sessionId: ADVISOR_SESSION_ID, tools: ADVISOR_TOOLS, model, thinking: "high" as const, rolePrompt: undefined, prompt: turn.prompt, env, log: deps.log };
+      const launch = { cwd: dir, worktree, dir, sessionId: ADVISOR_SESSION_ID, tools: ADVISOR_TOOLS, model, thinking: "high" as const, rolePrompt: undefined, prompt, env, log: deps.log };
       const { child, edited } = await runRoleChild(exec, "advisor", launch);
       if (child.killed || deps.cancelled()) return null;
+      if (child.exitCode === 0 && messages.length > 0) await appendWaveEvent(fold.id, { kind: "told", count: messages.length });
       return { stdout: child.exitCode === 0 ? child.stdout : "", edited };
     } finally {
       await release();
@@ -182,7 +192,8 @@ export async function runAdvisor(exec: Exec, fold: WaveFold & { plan: string }, 
   await mkdir(dir, { recursive: true });
   const briefFile = join(dir, `wave-${fold.id.slice(0, WAVE_BRIEF_ID_LENGTH)}.md`);
   await writeFile(briefFile, await advisingBrief(fold, worktree, change));
-  const opening = change === undefined ? "A wave needs your advice" : `The goal of wave ${fold.tag} changed`;
+  const isGoalChanged = change !== undefined && change.before !== fold.goal;
+  const opening = !isGoalChanged ? "A wave needs your advice" : `The goal of wave ${fold.tag} changed`;
   const prompt = `${opening}: its brief is in ${briefFile}, read it with the read tool.`;
   const run = await advisorTurn(exec, fold, worktree, { prompt, mark: null, questionTask: null }, deps);
   return run === null ? null : { summary: adviceSummary(run.stdout), edited: run.edited };
