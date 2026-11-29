@@ -16,6 +16,7 @@ task_gates:
 # default branch reaches, the cores but two at once. The whole suite: `bun scripts/changed-tests.ts --all`.
 merge_gates:
   - [bun, run, types]
-  - [bun, scripts/changed-tests.ts]
+  # The whole suite: only here, before a wave merges.
+  - [bun, scripts/changed-tests.ts, --all]
   # The TUI's own tests, once it exists.
   - [bash, -c, "test ! -d tui || (cd tui && uv run --quiet pytest -q)"]
