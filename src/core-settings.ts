@@ -13,7 +13,7 @@ import { git } from "./git.ts";
 import { defaultBranch, targetOf } from "./launch.ts";
 import { loadModels, requireModels, saveModels } from "./models.ts";
 import { runCommand } from "./run.ts";
-import { checkSettings, defaultModels, loadSettings, registeredRepos, resolveSettings, saveSettings, type ResolvedSettings, type SizeModels, type StoredSettings } from "./settings.ts";
+import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleModel, saveSettings, type ModelSettings, type ResolvedSettings, type StoredSettings } from "./settings.ts";
 import { errorText, FactoryError, ifMissing } from "./util.ts";
 import type { WaveTaskEntry } from "./waves.ts";
 
@@ -24,19 +24,9 @@ async function settingsOf(repo: string): Promise<{ stored: StoredSettings; resol
   return { stored, resolved: resolveSettings([stored], branch), defaults: resolveSettings([], fallback ?? branch) };
 }
 
-/** The models a wave's `specs` run with that a setting names: `big` for coders and the reviewer, `small` only when a task asks for it. */
-export function wantedModels(models: SizeModels, specs: readonly WaveTaskEntry[]): Record<string, string | undefined> {
-  const { big, reviewer, small } = models;
-  return specs.some((spec) => spec.model === "small") ? { big, reviewer, small } : { big, reviewer };
-}
-
-/**
- * The `small` model a wave's task runs with where no setting names one: `defaults.yaml`'s, when it is on the factory
- * models list; else none (Pi's session model). Never a refusal.
- */
-export async function defaultSmallModel(): Promise<string | undefined> {
-  const { small } = defaultModels();
-  return (await loadModels()).includes(small) ? small : undefined;
+/** The coder models of a wave's `specs`, by task; a task's tier the coder has not is refused. */
+export function coderModels(settings: ModelSettings, specs: readonly WaveTaskEntry[]): Record<string, string> {
+  return Object.fromEntries(specs.map((spec) => [`task ${spec.key} coder`, roleModel(settings, "coder", spec.model)]));
 }
 
 export const SETTINGS_HANDLERS = {

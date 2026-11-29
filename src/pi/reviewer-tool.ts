@@ -7,14 +7,23 @@
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also gets `scout`, `feedback`, `notify_supervisor` and `start_fix`
  *   (`registerReviewerTools`): the factory plugin is not loaded here
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
+ * - The plan's advisor (`ADVISOR_PLAN_ENV`, `advisor.ts`) gets the same guard, `scout`, `feedback`, `contract_write`,
+ *   `add_task`, `ask_supervisor` and `advice_done` instead; its earlier tool results stay in its context, except
+ *   stale reads (`advisor.ts`): stubs fixed at the turn's first request, so they stay identical through the turn
  */
+import { TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
+import { relative, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { findWave, noteToSupervisor, REVIEWER_FIX_CAP, startReviewerFix, waveReviewWorktree } from "../core-waves.ts";
-import { factoryToolError } from "../factory-tool.ts";
+import { findWave, noteToSupervisor, REVIEWER_FIX_CAP, startReviewerFix, WAVE_HANDLERS, waveReviewWorktree } from "../core-waves.ts";
+import { writeWaveContract } from "../core-contracts.ts";
+import { ADVICE_TOOL, ADVISOR_PLAN_ENV, ADVISOR_QUESTION_TASK_ENV, ADVISOR_TARGET_ENV, ADVISOR_WAVE_ENV, ADVISOR_WORKTREE_ENV, advisorReads, changedReads, recordRead } from "../advisor.ts";
+import { git } from "../git.ts";
+import { runCommand } from "../run.ts";
+import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { listTasks } from "../tasks.ts";
-import { isRecord } from "../util.ts";
+import { FactoryError, isRecord } from "../util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
 import { toolError, toolText } from "./tool.ts";
@@ -43,6 +52,170 @@ const changesGit = (command: string): boolean => GIT_WRITE.test(command);
 
 const failed = (error: unknown) => toolError(factoryToolError(error));
 const nonEmptyString = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
+
+/** Replaces each tool result `stubOf` names a text for by that text after `STUB_PREFIX`, through Pi's `context` hook. */
+function stubToolResults(pi: ExtensionAPI, stubOf: (message: { toolCallId: string; toolName: string; timestamp: number }) => string | undefined | Promise<string | undefined>): void {
+  pi.on("context", async (event) => {
+    let changed = false;
+    const messages = await Promise.all(
+      event.messages.map(async (message) => {
+        const stub = message.role === "toolResult" ? await stubOf(message) : undefined;
+        if (stub === undefined) return message;
+        changed = true;
+        return { ...message, content: [{ type: "text" as const, text: `${STUB_PREFIX} ${stub}` }] };
+      }),
+    );
+    return changed ? { messages } : undefined;
+  });
+}
+
+/** Records the advisor's reads and stubs the stale ones: superseded by a later read, or changed on the target since. */
+function stubStaleReads(pi: ExtensionAPI, worktree: string, target: string): void {
+  const dir = process.cwd();
+  pi.on("tool_result", async (event) => {
+    if (event.toolName !== "read" || event.isError) return undefined;
+    const path = relative(worktree, resolve(dir, String((event.input as { path?: unknown }).path)));
+    await recordRead(dir, { toolCallId: event.toolCallId, path, commit: await git(runCommand, worktree, ["rev-parse", "HEAD"]) });
+    return undefined;
+  });
+  let stubs: Promise<Map<string, string>> | undefined;
+  const turnStubs = async () => {
+    const reads = await advisorReads(dir);
+    const changed = new Set((await changedReads(reads, worktree, target)).map((read) => read.toolCallId));
+    const lastReadOf = new Map(reads.map((read) => [read.path, read.toolCallId]));
+    const stubByCall = new Map<string, string>();
+    for (const read of reads) {
+      if (changed.has(read.toolCallId)) stubByCall.set(read.toolCallId, `read of ${read.path}: the file changed on the target since, read it again`);
+      else if (lastReadOf.get(read.path) !== read.toolCallId) stubByCall.set(read.toolCallId, `read of ${read.path}: superseded by a later read`);
+    }
+    return stubByCall;
+  };
+  stubToolResults(pi, async (message) => (await (stubs ??= turnStubs())).get(message.toolCallId));
+}
+
+/** An action of the advisor as the wave's session would take it: a ruling it settles is recorded as its decision. */
+async function rulingCall(wave: string, params: Record<string, unknown>): Promise<void> {
+  const { origin } = (await findWave(wave)).declaration;
+  await callFactoryTool(params, false, { origin: origin ?? undefined });
+}
+
+/** The id of the wave's task `key`: its task's, or its pending spec's before it started. */
+async function waveTaskId(wave: string, key: string): Promise<string> {
+  const task = (await findWave(wave)).fold.tasks.find((candidate) => candidate.key === key);
+  if (task === undefined) throw new FactoryError("refused", `no task ${key} in the wave`);
+  return task.taskId ?? task.id;
+}
+
+/** The plan's advisor's tools; `advice_done` ends its turn. */
+function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: string }): void {
+  registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), { repo: async () => waveReviewWorktree((await findWave(ids.wave)).declaration) });
+  stubStaleReads(pi, String(process.env[ADVISOR_WORKTREE_ENV]), String(process.env[ADVISOR_TARGET_ENV]));
+  registerFeedbackTool(pi, { role: "advisor", context: async () => ({ task: null, wave: ids.wave, plan: ids.plan }) });
+  pi.registerTool({
+    name: ADVICE_TOOL,
+    label: "Advice done",
+    description: "End your advising turn once the wave's contracts and tasks are written: the wave then builds. Call it exactly once, as your last action.",
+    promptSnippet: "End the advising turn with a summary",
+    parameters: { type: "object", required: ["summary"], properties: { summary: { type: "string", description: "What the wave builds and why, short" } } } as never,
+    async execute(_toolCallId, params: unknown) {
+      const summary = nonEmptyString(isRecord(params) ? params.summary : undefined);
+      if (summary === undefined) return toolError(`${ADVICE_TOOL}: summary must not be empty`);
+      return { ...toolText("Advice recorded.", { summary }), terminate: true };
+    },
+  });
+  pi.registerTool({
+    name: "contract_write",
+    label: "Contract write",
+    description: "One memory-store op on a contract of the plan (created when new): add, update or retire a fact of a contract directory, or write_doc for a one-document contract. The wave's tasks work by the contract from then on; running tasks that list it get the change.",
+    promptSnippet: "Write a contract of the plan",
+    parameters: {
+      type: "object",
+      required: ["name", "op"],
+      properties: {
+        name: { type: "string", description: "The contract's name (A-Z a-z 0-9 . _ -)" },
+        op: { type: "object", description: "{op: add | update | retire | write_doc, path?, description?, text?}: path is the fact inside the contract; a one-document contract takes write_doc only" },
+      },
+    } as never,
+    async execute(_toolCallId, params: unknown) {
+      const name = nonEmptyString(isRecord(params) ? params.name : undefined);
+      if (name === undefined) return toolError("contract_write: name must not be empty");
+      try {
+        const result = await writeWaveContract(ids.wave, ids.plan, name, isRecord(params) ? params.op : undefined);
+        return toolText(`Contract ${name} written; the wave works by it.`, result);
+      } catch (error) {
+        return failed(error);
+      }
+    },
+  });
+  pi.registerTool({
+    name: "add_task",
+    label: "Add task",
+    description:
+      "Add a task to the wave; it starts at once when the tasks of after are done, while you write the next. Write the longest-running tasks first. Refused like waves.add: a title that is no conventional commit, files that overlap a task it does not wait for. With replaces, a ruling on a blocked task: that task is cancelled and the new one takes its place in every after.",
+    promptSnippet: "Add a task to the wave; it starts at once",
+    parameters: {
+      type: "object",
+      required: ["key", "title", "request", "files"],
+      properties: {
+        key: { type: "string", description: "Unique in the wave (A-Z a-z 0-9 . _ -)" },
+        title: { type: "string", description: "A conventional commit title" },
+        request: { type: "string", description: "The complete request for the task's coder, who sees nothing else" },
+        files: { type: "array", items: { type: "string" }, description: "The repository paths it changes (a directory ends in /)" },
+        after: { type: "array", items: { type: "string" }, description: "Keys of the wave's tasks it waits for" },
+        model: { type: "string", enum: [...TIERS], description: "The coder's tier, one of the wave's roles.coder, default its last" },
+        replaces: { type: "string", description: "The key of the blocked task it takes the place of" },
+      },
+    } as never,
+    async execute(_toolCallId, params: unknown) {
+      try {
+        await rulingCall(ids.wave, { action: "waves.add", id: ids.wave, tasks: [params] });
+        const replaced = isRecord(params) ? nonEmptyString(params.replaces) : undefined;
+        if (replaced !== undefined) await rulingCall(ids.wave, { action: "tasks.cancel", id: await waveTaskId(ids.wave, replaced) });
+        return toolText("Task added; it starts once what it waits for is done. Go on with the next.");
+      } catch (error) {
+        return failed(error);
+      }
+    },
+  });
+  pi.registerTool({
+    name: "retry_task",
+    label: "Retry task",
+    description: "A ruling on a blocked task: another round of its coder, who gets your message.",
+    promptSnippet: "Give a blocked task another round",
+    parameters: { type: "object", required: ["key", "message"], properties: { key: { type: "string", description: "The blocked task's key" }, message: { type: "string", description: "What its coder does differently, self-contained" } } } as never,
+    async execute(_toolCallId, params: unknown) {
+      const key = nonEmptyString(isRecord(params) ? params.key : undefined);
+      const message = nonEmptyString(isRecord(params) ? params.message : undefined);
+      if (key === undefined || message === undefined) return toolError("retry_task: key and message must not be empty");
+      try {
+        const id = await waveTaskId(ids.wave, key);
+        await rulingCall(ids.wave, { action: "tasks.retry", id });
+        await rulingCall(ids.wave, { action: "tasks.message", id, text: message });
+        return toolText(`Task ${key} retried with your message.`);
+      } catch (error) {
+        return failed(error);
+      }
+    },
+  });
+  pi.registerTool({
+    name: "ask_supervisor",
+    label: "Ask supervisor",
+    description: "Ask the supervisor what the owner wants (a requirement, a priority), never about code: decide that yourself from the code. It returns at once; the answer reaches you in a later turn. In a turn on a coder's question it passes that question on: the supervisor answers the coder.",
+    promptSnippet: "Ask the supervisor what the owner wants",
+    parameters: { type: "object", required: ["question"], properties: { question: { type: "string", description: "The question, self-contained" } } } as never,
+    async execute(_toolCallId, params: unknown) {
+      const question = nonEmptyString(isRecord(params) ? params.question : undefined);
+      if (question === undefined) return toolError("ask_supervisor: question must not be empty");
+      try {
+        // In a turn on a coder's question, that coder waits for the supervisor's answer.
+        await noteToSupervisor(ids.wave, question, process.env[ADVISOR_QUESTION_TASK_ENV] ?? null, "advisor");
+        return toolText("The supervisor gets the question. Go on with what does not depend on it.");
+      } catch (error) {
+        return failed(error);
+      }
+    },
+  });
+}
 
 /** `scout`, `feedback`, `notify_supervisor` and `start_fix` of a wave's reviewer; none ends the review. */
 export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void {
@@ -83,7 +256,7 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
       properties: {
         title: { type: "string", description: "A conventional commit title, e.g. `fix(api): handle empty input`" },
         request: { type: "string", description: "The complete request for the task's coder, who sees nothing else" },
-        model: { type: "string", enum: ["small", "big"], description: "Default small; big only for a fix that needs design" },
+        model: { type: "string", enum: [...TIERS], description: "Default: the last tier of roles.coder; a lighter tier for a small fix" },
       },
     } as never,
     async execute(_toolCallId, params: unknown) {
@@ -91,7 +264,7 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
       const request = nonEmptyString(isRecord(params) ? params.request : undefined);
       if (title === undefined || request === undefined) return toolError(`${FIX_TOOL}: title and request must not be empty`);
       try {
-        const model = isRecord(params) && (params.model === "small" || params.model === "big") ? params.model : undefined;
+        const model = isRecord(params) && TIERS.includes(params.model as Tier) ? (params.model as Tier) : undefined;
         const key = await startReviewerFix(ids.wave, { title, request, ...(model ? { model } : {}) });
         return toolText(`Task ${key} added to the wave; it starts at once. Go on with the review.`, { key });
       } catch (error) {
@@ -130,22 +303,17 @@ const parameters = {
 };
 
 export default function (pi: ExtensionAPI) {
-  const started = Date.now();
-  pi.on("context", (event) => {
-    let changed = false;
-    const messages = event.messages.map((message) => {
-      if (message.role !== "toolResult" || message.timestamp >= started) return message;
-      changed = true;
-      return { ...message, content: [{ type: "text" as const, text: `${STUB_PREFIX} ${message.toolName} result of an earlier review` }] };
-    });
-    return changed ? { messages } : undefined;
-  });
   pi.on("tool_call", (event) => {
     if (event.toolName === "bash" && changesGit(String((event.input as { command?: unknown }).command))) {
-      return { block: true, reason: "Refused: a reviewer never changes the worktree, the index, a branch or a remote; it reviews and gives instructions (findings, start_fix)." };
+      return { block: true, reason: "Refused: you never change the worktree, the index, a branch or a remote; you read and give instructions." };
     }
     return undefined;
   });
+  const advisedPlan = process.env[ADVISOR_PLAN_ENV];
+  const advisedWave = process.env[ADVISOR_WAVE_ENV];
+  if (advisedPlan && advisedWave) return registerAdvisorTools(pi, { wave: advisedWave, plan: advisedPlan });
+  const started = Date.now();
+  stubToolResults(pi, (message) => (message.timestamp < started ? `${message.toolName} result of an earlier review` : undefined));
   const diffFile = process.env[REVIEW_DIFF_ENV];
   if (diffFile) {
     pi.registerTool({

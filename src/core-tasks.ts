@@ -31,7 +31,7 @@ import { readFactoryStates, sessionEntries, sessionFilePath, taskMainBranch } fr
 import { runCommand, type Timeout } from "./run.ts";
 import { lastReviewerWrite, taskReviewsDir } from "./review.ts";
 import { requireModels } from "./models.ts";
-import { checkSettings, factoryHome, loadSettings, resolveSettings } from "./settings.ts";
+import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type NoteData, type ReviewData, type Settings, type Snapshot, type Spent, type State } from "./state.ts";
 import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
@@ -85,6 +85,8 @@ export interface TaskView {
   usage: Usage | null;
   /** The coder's last message (its text), null before one. The answer to the commit message ask does not count. */
   lastMessage: string | null;
+  /** The tokens its coder's session holds now (`SessionSummary.context`), null before a model request. */
+  context: number | null;
   /**
    * Why the task is blocked, from the round it stopped in: the failed gate (`<argv> (exit N)` and its output tail) or
    * the failed merge's error; null unless the state is `blocked` and one of them says why.
@@ -165,6 +167,8 @@ interface SessionSummary {
   /** Coder messages and reviews. */
   usage: Usage | null;
   lastMessage: string | null;
+  /** The tokens the session holds now: the input side of its last model request (input + cache read + cache write). */
+  context: number | null;
   /** When the coder's turn ended (its last message is a finished assistant message; compaction and custom entries after it do not reopen the turn), null while it is open. */
   turnEnded: string | null;
 }
@@ -173,6 +177,7 @@ interface SessionSummary {
 export function summarize(entries: Record<string, unknown>[]): SessionSummary {
   let usage: Usage | null = null;
   let lastMessage: string | null = null;
+  let context: number | null = null;
   let answeringCommitAsk = false;
   for (const entry of entries) {
     if (entry.type === "custom_message" && entry.customType === COMMIT_ASK_TYPE) answeringCommitAsk = true;
@@ -184,12 +189,14 @@ export function summarize(entries: Record<string, unknown>[]): SessionSummary {
     if (message.role === "user" && !isFactoryPrompt(text)) answeringCommitAsk = false;
     if (message.role !== "assistant") continue;
     if (text !== "" && !answeringCommitAsk) lastMessage = text;
-    usage = addUsage(usage, piUsage(message.usage));
+    const requestUsage = piUsage(message.usage);
+    usage = addUsage(usage, requestUsage);
+    if (requestUsage !== null) context = requestUsage.input + requestUsage.cacheRead + requestUsage.cacheWrite;
   }
   const lastMessageEntry = entries.findLast((entry) => entry.type === "message");
   const lastMessageRecord = lastMessageEntry?.message as Record<string, unknown> | undefined;
   const isTurnEnded = lastMessageRecord?.role === "assistant" && lastMessageRecord.stopReason !== "toolUse";
-  return { snapshot: rebuild(entries), usage, lastMessage, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
+  return { snapshot: rebuild(entries), usage, lastMessage, context, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
 }
 
 /** Where the summary of the session file `sessionPath` is kept once its task finished: `cache/sessions/<file name>.json`. */
@@ -209,7 +216,7 @@ const MAX_SUMMARIES = 500;
  * finished task's (`done`, `cancelled`) is kept on disk too: a listing does not read and parse the sessions of every
  * task ever run again.
  */
-async function sessionSummary(sessionPath: string | null): Promise<SessionSummary> {
+export async function sessionSummary(sessionPath: string | null): Promise<SessionSummary> {
   if (sessionPath === null) return summarize([]);
   const file = await stat(sessionPath).catch(() => null);
   const cachePath = summaryCachePath(sessionPath);
@@ -241,7 +248,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   const running = runners.length > 0;
   const waitingForSlot = await slotWaitingFor(runners);
   const sessionPath = (await sessionFilePath(record.sessionDir, record.sessionId)) ?? null;
-  const { snapshot, usage: sessionUsage, lastMessage, turnEnded } = await sessionSummary(sessionPath);
+  const { snapshot, usage: sessionUsage, lastMessage, context, turnEnded } = await sessionSummary(sessionPath);
   const usage = addUsage(sessionUsage, await scoutUsage({ kind: "task", id: record.id }));
   // The task has a state once it wrote a `factory-state` entry.
   const last = snapshot?.at ? snapshot : null;
@@ -259,6 +266,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
     settings: snapshot?.task.settings ?? null,
     usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
     lastMessage,
+    context,
     failure: last?.state === "blocked" ? last.failure : null,
     review: snapshot?.review ?? null,
     minors: snapshot?.minors ?? [],
@@ -563,8 +571,8 @@ export const TASK_HANDLERS = {
     const overrides = checkSettings(params.overrides, "task", "overrides.");
     const repo = await primaryOf(params.repo as string, cwd);
     const stored = await loadSettings(repo);
-    const { big, reviewer } = resolveSettings([stored, overrides], "").models;
-    await requireModels({ big, reviewer });
+    const resolved = resolveSettings([stored, overrides], "");
+    await requireModels({ coder: roleModel(resolved, "coder"), reviewer: roleModel(resolved, "reviewer") });
     // The target as `launchTask` resolves it; it refuses a missing or unconfigured one.
     await requireNoOpenWaveBranch(repo, await targetOf(repo, overrides.branch ?? stored.branch, { config: false }));
     // Again once the worktree exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.

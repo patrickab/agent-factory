@@ -6,14 +6,17 @@
  * - `waves.start` declares a wave in full or not at all: a step that fails leaves no branch, no record, no task
  */
 import { existsSync } from "node:fs";
-import { realpath, rm } from "node:fs/promises";
+import { readdir, realpath, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { ADVISOR_QUESTIONS_DIR, ADVISOR_SESSION_ID, ADVISOR_TURN_LOCK, advisorDir, turnSubject } from "./advisor.ts";
+import { sessionEntries } from "./runner.ts";
 import { baseProof, proofNeedsAttention, proofRests, proofView } from "./gates-prove.ts";
 import { waveContracts } from "./core-contracts.ts";
 import { planBranch } from "./feature-plans.ts";
 import { launchSpec } from "./core-plan.ts";
 import { byId, nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
-import { defaultSmallModel, wantedModels } from "./core-settings.ts";
-import { approveRestingTask, cancelTask, droppedWork, refusal, retryRestingTask, taskLook, taskView, withTaskLock, type TaskView } from "./core-tasks.ts";
+import { coderModels } from "./core-settings.ts";
+import { approveRestingTask, cancelTask, droppedWork, refusal, retryRestingTask, sessionSummary, taskLook, taskView, withTaskLock, type TaskView } from "./core-tasks.ts";
 import { dropPackageSnapshots, git, mergeTrees, worktreeChanges } from "./git.ts";
 import { deleteTask, launchTask, localBranchExists, type RunnerEnv, targetOf, worktreePath } from "./launch.ts";
 import type { NoticeWave } from "./notify.ts";
@@ -21,11 +24,11 @@ import { runCommand } from "./run.ts";
 import { requireModels } from "./models.ts";
 import { apply, memoryStoreOnPath } from "./store.ts";
 import { BASE_RED } from "./pipeline.ts";
-import { checkSettings, loadSettings, registeredRepos, resolveSettings, type ModelSize, type StoredSettings } from "./settings.ts";
-import { CONFLICT_TASKS, isFinal, minorFindings, type MinorFinding, type Spent, type State } from "./state.ts";
+import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleModel, type Tier, type StoredSettings } from "./settings.ts";
+import { CONFLICT_TASKS, isFinal, messageText, minorFindings, type MinorFinding, type Spent, type State } from "./state.ts";
 import { listTasks, sessionTask, tagInGroup, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
-import { addUsage, cents, errorText, FactoryError, isBusy, short, type Usage } from "./util.ts";
+import { addUsage, cents, errorText, FactoryError, isBusy, isRecord, short, type Usage } from "./util.ts";
 import {
   appendWaveEvent,
   appendWaveEvents,
@@ -38,6 +41,7 @@ import {
   waveFinal,
   waveClosed,
   startableKeys,
+  startsTasks,
   stuckKeys,
   unreachableKeys,
   validateTaskSpecs,
@@ -45,7 +49,9 @@ import {
   waveCounts,
   waveTaskState,
   waveTime,
+  activeStages,
   type NewWaveEvent,
+  type ScoutRow,
   type WaveEvent,
   type WaveConflict,
   type WaveDeclaration,
@@ -59,9 +65,9 @@ import {
   type WaveView,
 } from "./waves.ts";
 import { liveWaveRunners, lockWave, pokeWave, stopWaveRunners, waveDir, waveLockPath, waveReviewsDir } from "./wave-poke.ts";
-import { lastReviewerWrite } from "./review.ts";
+import { lastReviewerWrite, reviewerSession } from "./review.ts";
 import { lockHeld, unlockFile } from "./lock.ts";
-import { cancelScouts, scoutUsage } from "./scouts.ts";
+import { cancelScouts, scoutDirs, scoutUsage, scoutView } from "./scouts.ts";
 import { waveFeedback } from "./feedback.ts";
 import { slotWaitingFor } from "./test-slots.ts";
 
@@ -291,7 +297,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const tasks = fold.tasks.map((task) => {
     usage = addUsage(usage, usages.get(task.key) ?? null);
     const state = waveTaskState(task, states);
-    return { key: task.key, title: task.title, after: task.after, model: task.model, taskId: task.taskId, sessionId: task.sessionId, state, interrupted: views.get(task.key)?.interrupted ?? false, usage: views.get(task.key)?.usage ?? null, time: Object.values(spents.get(task.key) ?? {}).reduce((total, ms) => total + ms, 0), id: task.taskId ?? task.id };
+    return { key: task.key, title: task.title, after: task.after, model: task.model, taskId: task.taskId, sessionId: task.sessionId, state, interrupted: views.get(task.key)?.interrupted ?? false, usage: views.get(task.key)?.usage ?? null, context: views.get(task.key)?.context ?? null, time: Object.values(spents.get(task.key) ?? {}).reduce((total, ms) => total + ms, 0), id: task.taskId ?? task.id };
   });
   for (const review of fold.reviews) usage = addUsage(usage, review.usage);
   const minors: MinorFinding[] = [
@@ -301,6 +307,11 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const notes = fold.tasks.flatMap((task) => (views.get(task.key)?.notes ?? []).map((note) => ({ ...note, task: task.key })));
   // The wave's own scouts (its reviewer's), then its tasks' (in their usage already).
   usage = addUsage(usage, await scoutUsage({ kind: "wave", id: fold.id }));
+  const scouts = await waveScouts(fold.id);
+  const scouting = scouts.some((scout) => scout.state === "running");
+  const advisorSubject = fold.stage === "advising" && fold.plan !== null ? await advisorTurnSubject(fold.plan) : null;
+  const advising = advisorSubject !== null && "waveIdPrefix" in advisorSubject && fold.id.startsWith(advisorSubject.waveIdPrefix);
+  const stages = activeStages({ stage: fold.stage, tasks: tasks.map((task) => task.state), scouting, advising });
   // The predicates of the wave actions' own checks, as one list for clients.
   const allowed: Record<WaveActionName, boolean> = {
     "waves.add": !waveClosed(fold.stage),
@@ -317,7 +328,111 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const attention = interrupted || stuck || waveAttention(fold.stage);
   const time = waveTime(full, [...spents.values()], interrupted, new Date().toISOString());
   const silentSince = running ? await reviewerSilentSince(full, [...views.values()]) : null;
-  return { view: { ...fold, reviews, minors, notes, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) }, events: file.events };
+  return { view: { ...fold, stages, scouts: scouting || fold.stage === "advising" ? scouts : [], reviews, minors, notes, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) }, events: file.events };
+}
+
+/** The session file of the scout in `dir`, null before it started one. */
+async function scoutSessionPath(dir: string): Promise<string | null> {
+  const sessionDir = join(dir, "session");
+  const name = (await readdir(sessionDir).catch(() => [] as string[])).find((entry) => entry.endsWith(".jsonl"));
+  return name === undefined ? null : join(sessionDir, name);
+}
+
+/** The rows of the scouts started for the wave `id` (its reviewer's, its advisor's), oldest first. */
+async function waveScouts(id: string): Promise<ScoutRow[]> {
+  const rows = (await scoutDirs({ kind: "wave", id })).map(async (dir) => {
+    const scout = await scoutView(dir);
+    const { context } = await sessionSummary(await scoutSessionPath(dir));
+    return { id: scout.id, concern: scout.concern, state: scout.interrupted ? ("interrupted" as const) : scout.state, usage: scout.usage, context, createdAt: scout.createdAt };
+  });
+  const sorted = (await Promise.all(rows)).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return sorted.map(({ createdAt: _createdAt, ...row }) => row);
+}
+
+/** One turn of the advisor's session: the prompt that began it, its tool calls, its last answer, when it began and last wrote. */
+type AdvisorTurn = { prompt: string; calls: { name: string; arguments: Record<string, unknown> }[]; answer: string; began: string; last: string };
+
+function advisorTurns(entries: Record<string, unknown>[]): AdvisorTurn[] {
+  const turns: AdvisorTurn[] = [];
+  for (const entry of entries) {
+    if (entry.type !== "message" || !isRecord(entry.message)) continue;
+    const message = entry.message;
+    const at = String(entry.timestamp);
+    if (message.role === "user") turns.push({ prompt: messageText(message), calls: [], answer: "", began: at, last: at });
+    const turn = turns.at(-1);
+    if (turn === undefined || message.role !== "assistant") continue;
+    turn.last = at;
+    const text = messageText(message).trim();
+    if (text !== "") turn.answer = text;
+    const parts = Array.isArray(message.content) ? message.content : [];
+    for (const part of parts) if (isRecord(part) && part.type === "toolCall") turn.calls.push({ name: String(part.name), arguments: isRecord(part.arguments) ? part.arguments : {} });
+  }
+  return turns;
+}
+
+/** What the running turn of `plan`'s advisor works on (`turnSubject`), null while none runs. */
+async function advisorTurnSubject(plan: string): Promise<ReturnType<typeof turnSubject>> {
+  const dir = advisorDir(plan);
+  if (!(await lockHeld(join(dir, ADVISOR_TURN_LOCK)))) return null;
+  const turn = advisorTurns(await sessionEntries((await reviewerSession(dir, ADVISOR_SESSION_ID)) ?? undefined)).at(-1);
+  return turn === undefined ? null : turnSubject(turn.prompt);
+}
+
+/**
+ * A plan's advisor as clients see it: a row above the plan's waves, and as its detail what it wrote, in order of
+ * writing. `usage.cost` in cents; `context`: the tokens its session holds now; `time`: its turns' wall time in ms.
+ */
+export interface AdvisorView {
+  plan: string;
+  tier: Tier;
+  usage: Usage | null;
+  context: number | null;
+  time: number;
+  /** What its running turn works on: a wave's tag or a task's key; null while idle. */
+  doing: { wave: string } | { task: string } | null;
+  waiting: { waves: number; questions: number };
+  contracts: { name: string; op: unknown }[];
+  tasks: { key: string; title: string }[];
+  questions: { task: string; question: string; answer: string }[];
+}
+
+/** The advisors of the plans of `views`, those before their first turn left out. */
+async function advisorViews(views: readonly { plan: string | null }[], all: readonly WaveFile[]): Promise<AdvisorView[]> {
+  const plans = [...new Set(views.flatMap((view) => (view.plan === null ? [] : [view.plan])))];
+  return (await Promise.all(plans.map((plan) => advisorView(plan, all)))).filter((advisor) => advisor !== null);
+}
+
+/** The advisor of `plan`, null before its first turn; `waves`: every wave, read already. */
+async function advisorView(plan: string, waves: readonly WaveFile[]): Promise<AdvisorView | null> {
+  const dir = advisorDir(plan);
+  const sessionPath = await reviewerSession(dir, ADVISOR_SESSION_ID);
+  if (sessionPath === null) return null;
+  const turns = advisorTurns(await sessionEntries(sessionPath));
+  const { usage, context } = await sessionSummary(sessionPath);
+  const planWaves = waves.filter((file) => file.declaration.plan === plan);
+  const subject = (await lockHeld(join(dir, ADVISOR_TURN_LOCK))) ? turnSubject(turns.at(-1)?.prompt ?? "") : null;
+  const advisedWave = subject !== null && "waveIdPrefix" in subject ? planWaves.find((file) => file.declaration.id.startsWith(subject.waveIdPrefix)) : undefined;
+  const doing = subject === null ? null : "task" in subject ? { task: subject.task } : advisedWave ? { wave: advisedWave.declaration.tag } : null;
+  const questionMarks = await readdir(join(dir, ADVISOR_QUESTIONS_DIR)).catch(() => [] as string[]);
+  const heldMarks = (await Promise.all(questionMarks.map((name) => lockHeld(join(dir, ADVISOR_QUESTIONS_DIR, name))))).filter(Boolean).length;
+  const advisingWaves = planWaves.filter((file) => file.fold.stage === "advising" && file !== advisedWave).length;
+  const calls = turns.flatMap((turn) => turn.calls);
+  const questions = turns.flatMap((turn) => {
+    const asked = turnSubject(turn.prompt);
+    return asked !== null && "task" in asked ? [{ task: asked.task, question: asked.question, answer: turn.answer }] : [];
+  });
+  return {
+    plan,
+    tier: resolveSettings([planWaves[0]?.declaration.overrides ?? {}], "").roles.advisor,
+    usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
+    context,
+    time: turns.reduce((total, turn) => total + Date.parse(turn.last) - Date.parse(turn.began), 0),
+    doing,
+    waiting: { waves: advisingWaves, questions: heldMarks - (doing !== null && "task" in doing ? 1 : 0) },
+    contracts: calls.filter((call) => call.name === "contract_write").map((call) => ({ name: String(call.arguments.name), op: call.arguments.op })),
+    tasks: calls.filter((call) => call.name === "add_task").map((call) => ({ key: String(call.arguments.key), title: String(call.arguments.title) })),
+    questions,
+  };
 }
 
 /** `WaveView.silentSince` of a wave whose runner lives; `tasks`: its tasks' views. */
@@ -333,12 +448,12 @@ async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<s
  * What notifications (`notify.ts`) judge for the Pi session `origin`: the views of the tasks it started and of the
  * waves it declared, a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
  * not even those (the notifier's finished, delivered ones). `peers`: the other sessions' work on the repositories of
- * its own, the tasks in `skip.peers` (final when read before) left out.
+ * its own, the tasks in `skip.peers` (final when read before) left out. `advisors`: those of its read waves' plans.
  */
 export async function noticeInputs(
   origin: string,
   skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string>; peers?: ReadonlySet<string> } = {},
-): Promise<{ tasks: TaskView[]; waves: NoticeWave[]; peers: { tasks: TaskView[]; waves: WaveFile[] } }> {
+): Promise<{ tasks: TaskView[]; waves: NoticeWave[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; advisors: AdvisorView[] }> {
   const allRecords = await listTasks();
   const all = await listWaves();
   const repos = new Set([...allRecords.filter((record) => record.origin === origin).map((record) => record.repo), ...all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration.repo)]);
@@ -348,7 +463,7 @@ export async function noticeInputs(
   const tasks = await Promise.all(records.map((record) => taskView(record)));
   const waves = await Promise.all(files.map((file) => lookWave(file.declaration.id, all)));
   const peers = { tasks: await Promise.all(peerRecords.map((record) => taskView(record))), waves: all.filter((file) => file.declaration.origin !== origin && repos.has(file.declaration.repo)) };
-  return { tasks, waves, peers };
+  return { tasks, waves, peers, advisors: await advisorViews(waves.map((wave) => wave.view), all) };
 }
 
 /**
@@ -364,18 +479,12 @@ export async function noticeInputs(
  */
 export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: AbortSignal): Promise<string[]> {
   const { declaration, fold } = await readWave(id);
-  if (fold.stage !== "building") return [];
+  if (!startsTasks(fold.stage)) return [];
   const { states } = await waveTaskViews(fold);
-  const { maxRounds, review } = declaration.overrides;
-  // The wave's models only (`launchTask` reads no stored models for a wave's task); a name the wave sets none for runs
-  // with Pi's session model, except `small`, which a task asking for it takes from `defaults.yaml` when listed.
-  const models = { ...declaration.overrides.models };
-  if (models.small === undefined && fold.tasks.some((task) => task.model === "small")) {
-    const small = await defaultSmallModel();
-    if (small !== undefined) models.small = small;
-  }
+  // The wave's resolved models and roles: stored settings changed since never reach its tasks.
+  const { models, roles, maxRounds, review } = declaration.overrides;
   // A wave's task always merges into the wave branch by itself; `merge` of the overrides is the wave's.
-  const overrides: StoredSettings = { models, maxRounds, review, merge: "auto", branch: fold.branch };
+  const overrides: StoredSettings = { models, roles, maxRounds, review, merge: "auto", branch: fold.branch };
   const named = new Set(fold.tasks.map((task) => task.taskId));
   const orphans = (await listTasks()).filter((record) => record.wave === id && !named.has(record.id));
   // Prepared one after another (a conflict task's branch move must not race a worktree branching off it), then launched together.
@@ -395,10 +504,6 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
     // Launched with its spec as the log holds it now (`tasks.update` may have changed it since the fold above).
     const spec = await launchSpec(id, key, found.after);
     if (spec === null) continue;
-    if (spec.model === "small" && models.small === undefined) {
-      const small = await defaultSmallModel();
-      if (small !== undefined) models.small = small;
-    }
     // A conflict task: the wave's branch on the target's tip, its worktree the wave's change merged onto it.
     const conflict = fold.conflicts.find((candidate) => candidate.key === key);
     try {
@@ -408,8 +513,7 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
       continue;
     }
     const prepare = conflict === undefined ? {} : { beforeRecord: (_branch: string, worktree: string) => leaveMarkers(worktree, conflict) };
-    // The task's size picks its coder's model of the wave's (`taskModels`); the reviewer's stays the wave's.
-    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: spec.request, overrides, size: spec.model, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...(declaration.contracts === undefined ? {} : { contracts: declaration.contracts }) }) });
+    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: spec.request, overrides, tier: spec.model, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
   }
   const settled = await Promise.allSettled(
     launches.map(async ({ key, launch }) => {
@@ -538,10 +642,31 @@ async function leaveMarkers(worktree: string, conflict: WaveConflict): Promise<v
 
 /** Writes `plan/<tag>.md` into the wave's plan store: its title, then one line per task; skipped without a plan or memory-store. */
 export async function writeWaveDescription(id: string): Promise<void> {
-  const { plan, tag, title, tasks } = (await readWave(id)).fold;
+  const { plan, tag, title, goal, tasks } = (await readWave(id)).fold;
   if (plan === null || !memoryStoreOnPath()) return;
-  const lines = [title, ...tasks.filter((task) => !task.dropped).map((task) => `- ${task.key}: ${task.title}`)];
+  const lines = [title, ...(goal === undefined ? [] : [goal]), ...tasks.filter((task) => !task.dropped).map((task) => `- ${task.key}: ${task.title}`)];
   await apply(plan, [{ op: "write_doc", path: `plan/${tag}.md`, text: lines.join("\n") }]);
+}
+
+/**
+ * The tasks the new `specs` replace (the advisor's `add_task` with `replaces`), by the old key the new one: each old
+ * one a task of the wave not done, which the caller cancels next. Throws a `FactoryError` `refused`.
+ */
+function replacements(specs: unknown, fold: WaveFold, states: TaskStates): Map<string, string> {
+  const replacing = new Map<string, string>();
+  for (const spec of Array.isArray(specs) ? specs : []) {
+    if (!isRecord(spec) || spec.replaces === undefined) continue;
+    const old = String(spec.replaces);
+    if (!fold.tasks.some((task) => task.key === old) || states.get(old) === "done") throw new FactoryError("refused", `task ${String(spec.key)} replaces ${old}, which is no task of the wave that is not done`);
+    replacing.set(old, String(spec.key));
+  }
+  return replacing;
+}
+
+/** The new task takes each replaced one's place in every `after`. */
+function retargetEvents(fold: WaveFold, replacing: ReadonlyMap<string, string>): NewWaveEvent[] {
+  const waiting = fold.tasks.filter((task) => (task.after ?? []).some((key) => replacing.has(key)));
+  return waiting.map((task) => ({ kind: "update", key: task.key, after: (task.after ?? []).map((key) => replacing.get(key) ?? key) }));
 }
 
 export const WAVE_HANDLERS = {
@@ -554,17 +679,21 @@ export const WAVE_HANDLERS = {
     requireConventionalTitle("waves.start: title", title);
     if (request === undefined) throw new FactoryError("invalid", "waves.start needs a request (the reviewer's instructions) that is not empty");
     if (params.plan !== undefined && nonEmpty(params.plan) === undefined) throw new FactoryError("invalid", "waves.start: plan must not be empty");
-    const specs = validateTaskSpecs(params.tasks);
+    const goal = nonEmpty(params.goal);
+    if ((goal === undefined) === (params.tasks === undefined)) throw new FactoryError("invalid", "waves.start needs either tasks or a goal (its advisor writes the tasks), not both");
+    if (goal !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: a wave with a goal needs a plan");
+    const specs = goal === undefined ? validateTaskSpecs(params.tasks) : [];
     const contracts = await waveContracts(params.plan as string | undefined, params.contracts as string[] | undefined);
     const given = checkSettings(params.overrides, "wave", "waves.start: overrides.");
     const repo = await primaryOf(params.repo as string, cwd);
     if (!(await registeredRepos()).includes(repo)) throw new FactoryError("not_found", `${repo} is not registered, add it with repos.add first`);
     const stored = await loadSettings(repo);
     // Resolved once, here: the wave's tasks, review and merge read only the declaration.
-    const { merge, maxRounds, review, models, squash } = resolveSettings([stored, given], "");
+    const { merge, maxRounds, review, models, roles, squash } = resolveSettings([stored, given], "");
     // `squash` stored only when on: a wave that does not squash keeps the declaration it had, byte for byte.
-    const overrides: WaveOverrides = { merge, maxRounds, review, models, ...(squash ? { squash } : {}) };
-    await requireModels(wantedModels(models, specs));
+    const overrides: WaveOverrides = { merge, maxRounds, review, models, roles, ...(squash ? { squash } : {}) };
+    const tiers = { models, roles };
+    await requireModels({ reviewer: roleModel(tiers, "reviewer"), ...coderModels(tiers, specs), ...(goal === undefined ? {} : { advisor: roleModel(tiers, "advisor") }) });
     const centralBranch = params.plan === undefined || given.branch !== undefined ? undefined : await planBranch(params.plan as string);
     const target = await targetOf(repo, given.branch ?? centralBranch ?? stored.branch);
     const branch = waveBranchName(target, tag);
@@ -586,6 +715,7 @@ export const WAVE_HANDLERS = {
       plan: (params.plan as string | undefined) ?? null,
       title,
       request,
+      ...(goal === undefined ? {} : { goal }),
       branch,
       target,
       base,
@@ -599,7 +729,7 @@ export const WAVE_HANDLERS = {
     // Declared in full or not at all: a step that fails leaves no branch, no record (and no task a runner started).
     try {
       await createWave(declaration);
-      await appendWaveEvent(declaration.id, { kind: "tasks", tasks: specs });
+      if (specs.length > 0) await appendWaveEvent(declaration.id, { kind: "tasks", tasks: specs });
       await writeWaveDescription(declaration.id);
       await pokeWaveRunner(declaration.id, env);
     } catch (error) {
@@ -615,23 +745,24 @@ export const WAVE_HANDLERS = {
     // Task states only move on: pending tasks that can never start now never will (a cancel is final).
     const current = file.fold;
     const { states } = await waveTaskViews(current);
-    // The models list is read before the log lock; the specs are checked again under it. `waves.start` checked the big
-    // model; the small one the wave names only when an added task is the first to ask for it.
-    if (validateTaskSpecs(params.tasks, current.tasks).some((spec) => spec.model === "small")) {
-      await requireModels({ small: file.declaration.overrides.models?.small });
-    }
+    // The models list is read before the log lock; the specs are checked again under it. `waves.start` checked the
+    // default coder tier; only a task naming its tier can bring a model the wave has not checked.
+    const tieredSpecs = validateTaskSpecs(params.tasks, current.tasks).filter((spec) => spec.model !== undefined);
+    if (tieredSpecs.length > 0) await requireModels(coderModels(resolveSettings([file.declaration.overrides], ""), tieredSpecs));
     const others = unorderedOpenWaves(await listWaves(file.declaration.repo), current);
     // Checked and appended under the log lock: a runner's stage change after it loses, never the added tasks.
     await appendWaveEvents(id, (fold) => {
       if (waveClosed(fold.stage)) throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage}, it takes no more tasks`);
       const tasks = validateTaskSpecs(params.tasks, fold.tasks);
-      checkFileOverlaps([...fold.tasks, ...tasks], others);
+      const replacing = replacements(params.tasks, fold, states);
+      checkFileOverlaps([...fold.tasks.filter((task) => !replacing.has(task.key)), ...tasks], others);
       // The supervisor acts on a wave whose pending tasks can never start: they leave it (count as cancelled).
       const dropped = unreachableKeys(fold, states);
-      const events: NewWaveEvent[] = [{ kind: "tasks", tasks, ...(dropped.length > 0 ? { dropped } : {}) }];
+      const events: NewWaveEvent[] = [{ kind: "tasks", tasks, ...(dropped.length > 0 ? { dropped } : {}) }, ...retargetEvents(fold, replacing)];
       // A wave that never started (queued, or blocked at its start) waits for its waves again.
       const builds: WaveStage = fold.started ? "building" : "queued";
-      if (fold.stage !== builds) events.push({ kind: "stage", stage: builds, reason: null });
+      // The advisor's `add_task` leaves the wave advising: it builds once the advisor is done.
+      if (fold.stage !== builds && fold.stage !== "advising") events.push({ kind: "stage", stage: builds, reason: null });
       return events;
     });
     await writeWaveDescription(id);
@@ -658,12 +789,13 @@ export const WAVE_HANDLERS = {
         (origin === undefined || file.declaration.origin === origin) &&
         (params.open !== true || !waveFinal(file.fold.stage)),
     );
-    if (files.length === 0) return { waves: [] };
+    if (files.length === 0) return { waves: [], advisors: [] };
     // One read of the task records for every wave, not one per wave and task.
     const read: ListingReads = { records: await tasksById() };
     // A wave removed since the listing is left out.
     const looks = await Promise.all(files.map((file) => lookWave(file.declaration.id, all, read).catch((error: unknown) => (error instanceof FactoryError && error.code === "not_found" ? null : Promise.reject(error)))));
-    return { waves: looks.flatMap((look) => (look === null ? [] : [look.view])) };
+    const listed = looks.flatMap((look) => (look === null ? [] : [look.view]));
+    return { waves: listed, advisors: await advisorViews(listed, all) };
   },
 
   "waves.retry": async (params, { env }) => {
@@ -677,6 +809,8 @@ export const WAVE_HANDLERS = {
       // Blocked at its start: queued again, it starts once its branch can.
       const unfinished = view.tasks.some((task) => task.state !== "done" && task.state !== "cancelled");
       let to: WaveStage = unfinished ? "building" : "reviewing";
+      // An advisor that ended without advice or without a task: its turn runs again.
+      if (file.fold.goal !== undefined && file.fold.advice === null) to = "advising";
       if (!file.fold.started) to = "queued";
       await moveWave(id, "blocked", to, "retry needs blocked or interrupted");
     }
@@ -823,7 +957,7 @@ export const REVIEWER_FIX_CAP = 3;
  * The events of a reviewer's `fix:` task: a pending task `fix-<n>` titled `fix: ...` (a `tasks` event
  * `by: "reviewer"`); null once the wave has its `REVIEWER_FIX_CAP` of them. `fold` is the wave under its log lock.
  */
-export function reviewerFixEvents(fold: WaveFold, fix: { title: string; request: string; model?: ModelSize }): { key: string; events: NewWaveEvent[] } | null {
+export function reviewerFixEvents(fold: WaveFold, fix: { title: string; request: string; model?: Tier }): { key: string; events: NewWaveEvent[] } | null {
   const bare = fix.title.trim().replace(/^fix:\s*/i, "");
   const started = fold.fixes;
   if (started >= REVIEWER_FIX_CAP) return null;
@@ -839,7 +973,7 @@ export function reviewerFixEvents(fold: WaveFold, fix: { title: string; request:
  * The reviewer's `start_fix`: adds the task of `reviewerFixEvents` to the wave and pokes its runner. Refused past
  * `REVIEWER_FIX_CAP` (checked under the log lock) and in the stages `waves.add` refuses. Resolves with the task's key.
  */
-export async function startReviewerFix(waveId: string, fix: { title: string; request: string; model?: ModelSize }, env?: RunnerEnv): Promise<string> {
+export async function startReviewerFix(waveId: string, fix: { title: string; request: string; model?: Tier }, env?: RunnerEnv): Promise<string> {
   const bare = fix.title.trim().replace(/^fix:\s*/i, "");
   if (bare === "") throw new FactoryError("invalid", "start_fix needs a title");
   let key = "";
@@ -856,8 +990,8 @@ export async function startReviewerFix(waveId: string, fix: { title: string; req
 }
 
 /** The reviewer's `notify_supervisor`: one `note` event, which `notify.ts` turns into one notice to the wave's origin. */
-export async function noteToSupervisor(waveId: string, text: string, taskId: string | null): Promise<void> {
-  await appendWaveEvents(waveId, [{ kind: "note", text, taskId }]);
+export async function noteToSupervisor(waveId: string, text: string, taskId: string | null, by?: "advisor" | "plan" | "plan_failed"): Promise<void> {
+  await appendWaveEvents(waveId, [{ kind: "note", text, taskId, ...(by === undefined ? {} : { by }) }]);
 }
 
 /** The wave's stage, `interrupted (<stage> ...)` when no runner drives it. */

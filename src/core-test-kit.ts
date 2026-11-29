@@ -9,6 +9,7 @@
  * - `caseTests`: a `test` whose body runs in a scope of its own, so an id built from `caseSerial()` stays the test's
  *   even when the body outlives its timeout and the next test has started
  */
+import { loadDefaults } from "./settings.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, test as bunTest } from "bun:test";
@@ -263,8 +264,8 @@ process.exit(0);
     Object.assign(process.env, { PATH: testPath, HOME: scratch, PI_CODING_AGENT_DIR: join(caseDir, "agent"), FAKE_PI_LOG: join(caseDir, "fake-pi.log"), FACTORY_AGENTS: "64", ...GIT_ENV });
     // Starting a task needs a factory models list; a test that wants none removes it.
     mkdirSync(join(caseDir, "agent", "factory"), { recursive: true });
-    // Without the models of defaults.yaml: a task without models of its own runs with Pi's session model.
-    writeFileSync(join(caseDir, "agent", "factory", "models.yaml"), "- a/b\n- c/d\n");
+    // With the models of defaults.yaml: a task without models of its own runs on them.
+    writeFileSync(join(caseDir, "agent", "factory", "models.yaml"), Bun.YAML.stringify(["a/b", "c/d", ...Object.values(loadDefaults().models)]));
   });
 
   afterEach(async () => {

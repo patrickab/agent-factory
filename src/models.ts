@@ -7,11 +7,7 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { factoryHome } from "./settings.ts";
-import type { ModelSize } from "./settings.ts";
-import type { ROLES } from "./state.ts";
 import { errorText, FactoryError, ifMissing, writeAtomic } from "./util.ts";
-
-type Role = (typeof ROLES)[number];
 
 export const MODEL_ID = /^[^/\s]+\/\S+$/;
 
@@ -50,9 +46,9 @@ export async function saveModels(models: string[]): Promise<void> {
 
 /**
  * Refuses (`refused`, one sentence) when the list is empty or a given model is not on it, naming it by its key (a
- * role or a size). A key without a model passes.
+ * role or a tier). A key without a model passes.
  */
-export async function requireModels(models: Partial<Record<Role | ModelSize, string>> | Record<string, string | undefined>): Promise<void> {
+export async function requireModels(models: Record<string, string | undefined>): Promise<void> {
   const allowed = await loadModels();
   if (allowed.length === 0) throw new FactoryError("refused", NO_MODELS_MESSAGE);
   for (const [role, model] of Object.entries(models)) {

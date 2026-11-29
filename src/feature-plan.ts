@@ -1,4 +1,5 @@
 /** `tasks.update`, `waves.update`: a declared plan adjusted (`core-plan.ts`). */
+import { TIERS } from "./settings.ts";
 import { decision, waveCard } from "./cards.ts";
 import { PLAN_HANDLERS } from "./core-plan.ts";
 import { taskCause, waveCause } from "./decisions.ts";
@@ -16,7 +17,7 @@ export const PLAN = feature({
         title: { type: "string" },
         request: { type: "string", description: "The full, self-contained task for the coder" },
         after: { type: "array", items: { type: "string" }, description: "Keys of the wave this task waits for" },
-        model: { type: "string", enum: ["small", "big"], description: "Which of the wave's models its coder runs with" },
+        model: { type: "string", enum: [...TIERS], description: "The tier its coder runs on, one of the wave's roles.coder" },
       },
       ["id"],
       true,

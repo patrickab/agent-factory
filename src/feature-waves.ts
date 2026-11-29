@@ -26,7 +26,8 @@ export const WAVES = feature({
             "The wave's tasks: key unique in the wave (A-Z a-z 0-9 . _ -), title, request (full and self-contained for the coder), after: keys this task waits for, model: \"small\" or \"big\", which of the wave's models this task's coder runs with (default big; the reviewer's stays the wave's)",
           items: WAVE_TASK_ITEM,
         },
-        plan: { type: "string", description: "The memory_store path of the plan the wave works from (only stored)" },
+        goal: { type: "string", description: "Instead of tasks: the requirements and constraints, no steps, order or split. The advisor alone decides the tasks and their order; a requirement that needs another wave first it tells the supervisor with ask_supervisor. The wave starts advising: the plan's advisor reads the code and writes its contracts and tasks. Needs plan" },
+        plan: { type: "string", description: "The memory_store path of the plan the wave works from" },
         after: {
           type: "array",
           items: { type: "string" },
@@ -41,7 +42,7 @@ export const WAVES = feature({
         },
         overrides: { type: "object", description: "Settings over the repository's stored ones: branch = the target, merge = the wave's (review: wait for approve)", properties: schemaOf("wave") },
       },
-      ["repo", "tag", "title", "request", "tasks"],
+      ["repo", "tag", "title", "request"],
       true,
       (_params, result: { wave: WaveView }) => waveCard(result.wave, `${result.wave.stage === "queued" ? "declared" : "started"} wave ${result.wave.tag}`),
     ),
@@ -65,7 +66,7 @@ export const WAVES = feature({
       waveCard(result.wave, `wave ${result.wave.tag}`),
     ),
     "waves.list": spec(
-      "Every wave, or the repository's, or those under a tag, or a session's, or the open ones (filters combine). Answers {waves}",
+      "Every wave, or the repository's, or those under a tag, or a session's, or the open ones (filters combine), and the advisors of their plans. Answers {waves, advisors}",
       {
         repo: { type: "string", description: "Only the waves of this repository" },
         tag: { type: "string", description: "Only the waves whose tag is this one or lies under it" },

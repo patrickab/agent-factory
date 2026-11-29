@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { changedReads } from "./advisor.ts";
 import { callAction, type TaskView } from "./core.ts";
 import { caseDir, expectError, fakeRecord, git, ID_1, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { factSources, isFactStale, markStaleFacts } from "./scout-map.ts";
@@ -83,6 +84,19 @@ describe("scouts.start", () => {
     const listing = (await ls(STORE, "map"))?.text ?? "";
     const marked = (await markStaleFacts(listing, STORE, repo, tip)).split("\n");
     expect(marked.filter((line) => line.endsWith("[stale]")).map((line) => line.split(" ")[1])).toEqual(["map/old"]);
+  });
+
+  test("an advisor's read is stale when its file changed on the target since, or its commit is unknown", async () => {
+    const repo = makeRepo();
+    const first = git(repo, "rev-parse", "HEAD");
+    writeFileSync(join(repo, "a.txt"), "changed\n");
+    git(repo, "commit", "--quiet", "-am", "second");
+    const reads = [
+      { toolCallId: "changed", path: "a.txt", commit: first },
+      { toolCallId: "unchanged", path: "factory.yaml", commit: first },
+      { toolCallId: "unknown", path: "factory.yaml", commit: "0".repeat(40) },
+    ];
+    expect((await changedReads(reads, repo, "main")).map((read) => read.toolCallId)).toEqual(["changed", "unknown"]);
   });
 
   test("a scout without a store, or with one memory-store does not know, is refused", async () => {

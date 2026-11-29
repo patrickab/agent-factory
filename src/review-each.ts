@@ -21,6 +21,7 @@ import { lastFactoryState, sessionEntries, sessionFilePath } from "./runner.ts";
 import { approvedFrom, followUpMessages, type GateData, rejectingLines, type Finding, type ReviewData, type ReviewStatus } from "./state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
 import { errorText, isBusy, NO_USAGE } from "./util.ts";
+import { resolveSettings, roleModel } from "./settings.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveFold, type TaskStates, type WaveTaskReview } from "./waves.ts";
 
@@ -88,7 +89,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   const env: Record<string, string> = { PI_CACHE_RETENTION: "long", FACTORY_REVIEW_WAVE: fold.id, [AGENT_HELD_ENV]: "1" };
   if (taskId !== null) env.FACTORY_REVIEW_TASK = taskId;
   if (fold.plan !== null) env.FACTORY_REVIEW_PLAN = fold.plan;
-  const model = fold.overrides.models?.reviewer ?? null;
+  const model = roleModel(resolveSettings([fold.overrides], ""), "reviewer");
   // The wait ends with a cancel or a stopping runner, so the wave runner never waits past them.
   const release = await takeSlot(slotPool("agent"), deps.cancelled);
   if (release === null) return null;

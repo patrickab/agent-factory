@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { loadSettings, resolveSettings, saveSettings, taskModels, type StoredSettings } from "./settings.ts";
+import { loadDefaults, loadSettings, resolveSettings, roleModel, saveSettings, type ModelRole, type StoredSettings, type Tier } from "./settings.ts";
+import { FactoryError } from "./util.ts";
 import { restoreEnv } from "./core-test-kit.ts";
 
 const REPO = "/home/someone/git/project";
@@ -43,18 +44,21 @@ test("an invalid settings file throws naming the file and the key", async () => 
   }
 });
 
-test("defaults < stored < overrides, models merged per name; a task's coder runs its size's model, big where no small is named", () => {
-  const stored: StoredSettings = { branch: "develop", merge: "review", maxRounds: 4, squash: true, models: { small: "s/small", big: "s/big", reviewer: "s/reviewer" } };
-  const overrides: StoredSettings = { maxRounds: 9, review: true, squash: false, models: { reviewer: "o/reviewer" } };
-  const models = { small: "s/small", big: "s/big", reviewer: "o/reviewer" };
-  expect(resolveSettings([stored, overrides], "main")).toEqual({ branch: "develop", merge: "review", maxRounds: 9, review: true, preview: false, squash: false, fixMinors: true, models });
-  expect(resolveSettings([{ preview: true }], "main")).toEqual({ branch: "main", merge: "auto", maxRounds: 2, review: false, preview: true, squash: false, fixMinors: true, models: {} });
-  expect([taskModels(models, "small"), taskModels(models), taskModels({ big: "s/big" }, "small"), taskModels({})]).toEqual([
-    { coder: "s/small", reviewer: "o/reviewer" },
-    { coder: "s/big", reviewer: "o/reviewer" },
-    { coder: "s/big" },
-    {},
-  ]);
+test("roleModel: defaults < stored < overrides per name; a coder's tier must be one of its tiers, absent the last", () => {
+  const stored: StoredSettings = { models: { small: "s/small", big: "s/big" }, roles: { coder: ["small", "big", "huge"], scout: "big" } };
+  const overrides: StoredSettings = { models: { big: "o/big" }, roles: { reviewer: "huge" } };
+  const resolved = resolveSettings([stored, overrides], "main");
+  const { huge } = loadDefaults().models;
+  const cases: [ModelRole, Tier | undefined, string][] = [
+    ["coder", undefined, huge],
+    ["coder", "small", "s/small"],
+    ["coder", "big", "o/big"],
+    ["reviewer", undefined, huge],
+    ["scout", undefined, "o/big"],
+    ["advisor", undefined, huge],
+  ];
+  for (const [role, tier, model] of cases) expect(roleModel(resolved, role, tier)).toBe(model);
+  expect(() => roleModel(resolveSettings([{ roles: { coder: ["big"] } }], "main"), "coder", "small")).toThrow(FactoryError);
 });
 
 test("two concurrent saves leave one valid file; repos differing only in / and - have their own", async () => {

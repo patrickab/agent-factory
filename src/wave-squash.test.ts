@@ -46,7 +46,7 @@ async function expectLanded(repo: string, from: string, subjects: string[], land
   expect(git(repo, "rev-parse", "main^{tree}")).toBe(git(repo, "rev-parse", `${REF()}^{tree}`));
   expect(branchExists(repo)).toBe(false);
   expect(existsSync(reviewWorktree(repo))).toBe(false);
-  expect(wave.merge).toEqual({ at: expect.any(String), from, to: main, ref: REF(), commits: subjects.length, ...landing });
+  expect(wave.merge).toEqual({ at: expect.any(String), from, to: main, ref: REF(), commits: subjects.length, subjects, ...landing });
   expect((await kinds()).filter((kind) => kind === "merge")).toHaveLength(1);
 }
 
@@ -101,6 +101,6 @@ describe("a squash wave", () => {
     expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
     expect(git(repo, "rev-parse", BRANCH)).toBe(git(repo, "rev-parse", "main"));
     expect(git(repo, "for-each-ref", "refs/factory/waves")).toBe("");
-    expect(wave.merge).toEqual({ at: expect.any(String), from: init, to: git(repo, "rev-parse", "main"), files: 2, config: false });
+    expect(wave.merge).toEqual({ at: expect.any(String), from: init, to: git(repo, "rev-parse", "main"), subjects: ["feat: add b", "feat: add c"], files: 2, config: false });
   });
 });

@@ -8,7 +8,7 @@ import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, nulList, snapshotTree, type TaskDiff } from "./git.ts";
 import { agentPrompt } from "./prompts.ts";
-import { runCommand, type Exec } from "./run.ts";
+import { runCommand, type CommandResult, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
 import { addUsage, jsonLines, NO_USAGE, piUsage, type Usage } from "./util.ts";
@@ -147,28 +147,63 @@ export interface ReviewerRun {
   edited: string[];
 }
 
-export interface ReviewerLaunch {
+/** A read-only role child (`pi/reviewer-tool.ts`) in a worktree it may read, not change. */
+export interface RoleLaunch {
   cwd: string;
-  /** The worktree under review, compared before and after the run. */
+  /** The worktree it reads, compared before and after the run. */
   worktree: string;
-  /** The commit the reviewed change starts at: `FACTORY_BASE` in the reviewer's environment. */
-  base: string;
-  /** The session directory; the diff file goes there too. */
+  /** The session directory. */
   dir: string;
   /** Resume (or create) this session; absent: a new one. */
   sessionId?: string;
   tools: string;
   /** `provider/model` for the child, null for its own default. */
   model: string | null;
+  /** Pi's thinking level; absent: its default. */
+  thinking?: "high";
+  /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
   prompt: string;
+  env?: Record<string, string>;
+  /** The wave's or the task's log. */
+  log: (text: string) => void;
+}
+
+export interface ReviewerLaunch extends RoleLaunch {
+  /** The commit the reviewed change starts at: `FACTORY_BASE` in the reviewer's environment. */
+  base: string;
   diff: Pick<TaskDiff, "paths" | "patch">;
   /** The diff file's name in `dir`, without `.diff.json`. */
   diffName: string;
-  env?: Record<string, string>;
   cancelled: () => boolean;
-  /** The wave's or the task's log. */
-  log: (text: string) => void;
+}
+
+/**
+ * One run of a read-only role child: its JSONL stdout and what it changed in its worktree (put back: paths, or that
+ * HEAD moved; empty: nothing). No `timeoutMs`: it takes as long as its work needs; only a cancel ends it early.
+ */
+export async function runRoleChild(exec: Exec, role: "reviewer" | "advisor", input: RoleLaunch): Promise<{ child: CommandResult; edited: string[] }> {
+  await mkdir(input.dir, { recursive: true });
+  const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
+  if (input.sessionId) argv.push("--session-id", input.sessionId);
+  if (input.model) argv.push("--model", input.model);
+  if (input.thinking) argv.push("--thinking", input.thinking);
+  const factoryPrompt = agentPrompt(role, input.worktree);
+  argv.push("--append-system-prompt", input.rolePrompt ? `${factoryPrompt}\n\n${input.rolePrompt}` : factoryPrompt);
+  argv.push(input.prompt);
+  // The worktree as it starts, its own uncommitted work included (a task's change is not committed before its merge).
+  // `runCommand`: what a cancel does not stop, so a changed worktree is always put back.
+  const head = () => git(runCommand, input.worktree, ["rev-parse", "HEAD"]);
+  const start = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
+  const child = await exec(argv, { cwd: input.cwd, env: input.env, maxStdoutChars: REVIEWER_STDOUT_MAX_CHARS });
+  const end = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
+  const edited = nulList(await git(runCommand, input.worktree, ["diff", "--name-only", "-z", start.tree, end.tree]));
+  if (end.head !== start.head) edited.push(`HEAD moved to ${end.head.slice(0, 12)}`);
+  if (edited.length > 0) {
+    for (const args of [["reset", "--quiet", "--hard", start.head], ["clean", "-fdq"], ["read-tree", "--reset", "-u", "HEAD", start.tree], ["reset", "--quiet"]]) await git(runCommand, input.worktree, args);
+    input.log(`the ${role} changed its worktree (${edited.join(", ")}): put back, its run is void`);
+  }
+  return { child, edited };
 }
 
 /** One run of a reviewer child: the diff behind `read_diff`, the verdict read from its stdout. */
@@ -176,26 +211,8 @@ export async function runReviewer(exec: Exec, input: ReviewerLaunch): Promise<Re
   await mkdir(input.dir, { recursive: true });
   const diffFile = join(input.dir, `${input.diffName}.diff.json`);
   await writeFile(diffFile, JSON.stringify({ paths: input.diff.paths, patch: input.diff.patch }));
-  const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
-  if (input.sessionId) argv.push("--session-id", input.sessionId);
-  if (input.model) argv.push("--model", input.model);
-  const factoryPrompt = agentPrompt("reviewer", input.worktree);
-  argv.push("--append-system-prompt", input.rolePrompt ? `${factoryPrompt}\n\n${input.rolePrompt}` : factoryPrompt);
-  argv.push(input.prompt);
-  // The worktree as it starts, its own uncommitted work included (a task's change is not committed before its merge).
-  // `runCommand`: what a cancel does not stop, so a changed worktree is always put back.
-  const head = () => git(runCommand, input.worktree, ["rev-parse", "HEAD"]);
-  const start = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
-  // No `timeoutMs`: a review takes as long as the change needs; only a cancel ends it early.
   const env = { ...input.env, [REVIEW_DIFF_ENV]: diffFile, FACTORY_BASE: input.base };
-  const child = await exec(argv, { cwd: input.cwd, env, maxStdoutChars: REVIEWER_STDOUT_MAX_CHARS });
-  const end = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
-  const edited = nulList(await git(runCommand, input.worktree, ["diff", "--name-only", "-z", start.tree, end.tree]));
-  if (end.head !== start.head) edited.push(`HEAD moved to ${end.head.slice(0, 12)}`);
-  if (edited.length > 0) {
-    for (const args of [["reset", "--quiet", "--hard", start.head], ["clean", "-fdq"], ["read-tree", "--reset", "-u", "HEAD", start.tree], ["reset", "--quiet"]]) await git(runCommand, input.worktree, args);
-    input.log(`the reviewer changed its worktree (${edited.join(", ")}): put back, its verdict is void`);
-  }
+  const { child, edited } = await runRoleChild(exec, "reviewer", { ...input, env });
   const output = readReviewerOutput(child.stdout);
   // A killed or failed run never yields a verdict, even when a verdict call is already in the stream.
   let status: ReviewStatus = "ok";

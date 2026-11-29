@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
-import { allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
+import { activeStages, allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
 import type { State } from "./state.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -92,9 +92,9 @@ describe("foldWave", () => {
       { at: "t4", kind: "tasks", tasks: [spec("c", ["a", "b"]), { ...spec("a"), title: "dup" }] },
     ]);
     expect(fold.tasks).toEqual([
-      { ...spec("a"), model: "big", taskId: "id-a", sessionId: "s-a" },
-      { ...spec("b", ["a"]), model: "big", taskId: null, sessionId: null },
-      { ...spec("c", ["a", "b"]), model: "big", taskId: null, sessionId: null },
+      { ...spec("a"), taskId: "id-a", sessionId: "s-a" },
+      { ...spec("b", ["a"]), taskId: null, sessionId: null },
+      { ...spec("c", ["a", "b"]), taskId: null, sessionId: null },
     ]);
   });
 
@@ -256,4 +256,18 @@ test("checkFileOverlaps refuses overlapping files of unordered tasks, in the wav
     }
   };
   expect(rows.map(refused)).toEqual(rows.map(([, , expected]) => expected));
+});
+
+test("the active stages of a wave come from its stored stage, its tasks, its scouts and its advisor, several at once", () => {
+  const cases: [Parameters<typeof activeStages>[0], string[]][] = [
+    [{ stage: "queued", tasks: ["pending"], scouting: false, advising: false }, ["queued"]],
+    [{ stage: "advising", tasks: [], scouting: true, advising: true }, ["scouting", "advising"]],
+    [{ stage: "advising", tasks: ["running", "pending"], scouting: false, advising: true }, ["advising", "building"]],
+    [{ stage: "advising", tasks: ["done"], scouting: false, advising: false }, []],
+    [{ stage: "building", tasks: ["waiting_answer"], scouting: true, advising: false }, ["scouting", "building"]],
+    [{ stage: "reviewing", tasks: ["done"], scouting: false, advising: false }, ["reviewing"]],
+    [{ stage: "merging", tasks: ["done"], scouting: false, advising: false }, ["merging"]],
+    [{ stage: "merged", tasks: ["done"], scouting: false, advising: false }, []],
+  ];
+  for (const [facts, stages] of cases) expect(activeStages(facts)).toEqual(stages);
 });

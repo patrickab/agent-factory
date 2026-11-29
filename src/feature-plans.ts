@@ -1,6 +1,6 @@
 /**
  * Plans: a plan's memory store with its central branch and worktree. Its one record is `run/plan.md` in the store
- * (repository, branch, worktree lines); nothing lives in the factory home. `waves.start` reads `planBranch`.
+ * (repository, branch, worktree, target lines); nothing lives in the factory home. `waves.start` reads `planBranch`.
  */
 import { existsSync } from "node:fs";
 import { basename } from "node:path";
@@ -27,6 +27,8 @@ interface Plan {
   repo: string;
   branch: string;
   worktree: string;
+  /** The repository's branch `plans.finish` lands on. */
+  target: string;
 }
 
 /** The plan `run/plan.md` of `store` records; undefined when there is no such store or document. */
@@ -34,9 +36,9 @@ async function readPlan(store: string): Promise<Plan | undefined> {
   if (!memoryStoreOnPath() || (await ls(store)) === null) return undefined;
   const [text] = await read(store, [PLAN_DOC]);
   const field = (name: string) => text?.match(new RegExp(`^${name}: (.+)$`, "m"))?.[1];
-  const [repo, branch, worktree] = [field("repository"), field("branch"), field("worktree")];
-  if (repo === undefined || branch === undefined || worktree === undefined) return undefined;
-  return { store, repo, branch, worktree };
+  const [repo, branch, worktree, target] = [field("repository"), field("branch"), field("worktree"), field("target")];
+  if (repo === undefined || branch === undefined || worktree === undefined || target === undefined) return undefined;
+  return { store, repo, branch, worktree, target };
 }
 
 /** The central branch `run/plan.md` of `store` names; undefined when there is no such store or document. */
@@ -52,22 +54,22 @@ const startPlan: Handler = async (params, { cwd }) => {
   const branch = nonEmpty(params.branch) ?? name;
   if ((await ls(store)) !== null) throw new FactoryError("refused", `plans.start: the store ${store} exists already; choose another name`);
   if (await localBranchExists(repo, branch)) throw new FactoryError("refused", `plans.start: ${repo} has a branch ${branch} already; give another branch`);
-  const base = await targetOf(repo);
-  const worktree = await createWorktree(runCommand, repo, branch, base);
+  const target = await targetOf(repo, nonEmpty(params.target));
+  const worktree = await createWorktree(runCommand, repo, branch, target);
   try {
     await create(store, ["map", "plan", "run"]);
-    await apply(store, [{ op: "write_doc", path: PLAN_DOC, text: `repository: ${repo}\nbranch: ${branch}\nworktree: ${worktree}\n` }]);
+    await apply(store, [{ op: "write_doc", path: PLAN_DOC, text: `repository: ${repo}\nbranch: ${branch}\nworktree: ${worktree}\ntarget: ${target}\n` }]);
   } catch (error) {
     // Leave no branch behind: a retry would be refused because it exists.
     await runCommand(["git", "worktree", "remove", "--force", worktree], { cwd: repo });
     await runCommand(["git", "branch", "-D", branch], { cwd: repo });
     throw error;
   }
-  return { store, repo, branch, worktree } satisfies Plan;
+  return { store, repo, branch, worktree, target } satisfies Plan;
 };
 
 /**
- * Lands the central branch into the repository's branch with the waves' landing (`mergeTask`): its tip proven green
+ * Lands the central branch into the plan's target branch with the waves' landing (`mergeTask`): its tip proven green
  * first (`baseProof`), so the merge gates run only when the rebase moved it. Then removes the waves' review worktrees.
  */
 const finishPlan: Handler = async (params, { env, origin }) => {
@@ -78,7 +80,7 @@ const finishPlan: Handler = async (params, { env, origin }) => {
   const open = waves.filter((wave) => !waveFinal(wave.fold.stage)).map((wave) => wave.declaration.tag);
   if (open.length > 0) throw new FactoryError("refused", `plans.finish: the waves ${open.join(", ")} are not merged or cancelled; wait for them or cancel them`);
 
-  const target = await targetOf(plan.repo);
+  const target = await targetOf(plan.repo, plan.target);
   const tip = await git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
   const failed = await failingProof(plan.repo, tip);
   if (failed?.failing) throw new FactoryError("failed", `plans.finish: the proof of ${plan.branch} failed at ${failed.failing.step}: ${failed.failing.tail} (full output ${failed.failing.log})`);
@@ -153,8 +155,8 @@ export const PLANS = feature({
   name: "plans",
   actions: {
     "plans.start": spec(
-      "Start a plan: the memory store <repository's dir name>/<name> (map, plan, run), the central branch off the repository's branch and its worktree, recorded in the store's run/plan.md. waves.start with this plan targets the central branch. Refused when the store or the branch exists. Answers {store, repo, branch, worktree}",
-      { repo: REPO, name: { type: "string", description: "The plan's name: the store's last segment and the default branch" }, branch: { type: "string", description: "The central branch. Default: name" } },
+      "Start a plan: the memory store <repository's dir name>/<name> (map, plan, run), the central branch off the target branch and its worktree, recorded in the store's run/plan.md. waves.start with this plan targets the central branch. Refused when the store or the branch exists. Answers {store, repo, branch, worktree}",
+      { repo: REPO, name: { type: "string", description: "The plan's name: the store's last segment and the default branch" }, branch: { type: "string", description: "The central branch. Default: name" }, target: { type: "string", description: "The repository's branch the plan branches off and lands on. Default: the branch of the repository's settings" } },
       ["repo", "name"],
       true,
       (_params, plan: Plan) =>
@@ -166,7 +168,7 @@ export const PLANS = feature({
         }),
     ),
     "plans.finish": spec(
-      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Proves the central tip green (refused while the proof runs or fails), lands the central branch on the repository's branch (rebase onto a moved target, autostash of a dirty checkout) and removes the review worktrees of the plan's waves; the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, keptWorktrees}",
+      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Proves the central tip green (refused while the proof runs or fails), lands the central branch on the plan's target branch (rebase onto a moved target, autostash of a dirty checkout) and removes the review worktrees of the plan's waves; the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, keptWorktrees}",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       true,

@@ -7,9 +7,10 @@
  * - Every append holds `<id>.log.lock` from the read to the write: appends never interleave, and `appendWaveEvents` is a
  *   compare-and-append. A line cut short by a crash is skipped when read; the next append starts a line of its own
  */
+import type { ScoutState } from "./scouts.ts";
 import { mkdir, open, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { MODEL_SIZES, type ModelSize, type StoredSettings } from "./settings.ts";
+import { TIERS, type Tier, type StoredSettings } from "./settings.ts";
 import { closeSpan, isFactoryTurn, isFinal, isResting, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
 import type { SlotName } from "./test-slots.ts";
 import { withLock } from "./lock.ts";
@@ -22,20 +23,20 @@ import type { FeedbackEntry } from "./feedback.ts";
 /** How long an append waits for the log lock before the wave counts as busy. */
 const LOG_LOCK_WAIT_MS = 10_000;
 
-export type WaveStage = "queued" | "building" | "reviewing" | "rejected" | "merging" | "waiting_approve" | "merged" | "blocked" | "cancelled";
+export type WaveStage = "queued" | "advising" | "building" | "reviewing" | "rejected" | "merging" | "waiting_approve" | "merged" | "blocked" | "cancelled";
 export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed";
 
 /**
  * `key` unique in the wave, `[A-Za-z0-9._-]+`; `after` = keys of the same wave; `model`: which of the wave's two models
- * this task's coder runs with, absent: `big`. Resolved against the wave's stored settings when the task starts.
+ * this task's coder runs with, absent: the last of the wave's `roles.coder`. Resolved against the wave's stored settings when the task starts.
  */
-export type WaveTaskSpec = { key: string; title: string; request: string; after?: string[]; model?: ModelSize; files?: string[] };
+export type WaveTaskSpec = { key: string; title: string; request: string; after?: string[]; model?: Tier; files?: string[] };
 
 /**
- * A task spec as the `tasks` event stores it; without `model` the task runs with the `big` model. `id`: the task's id,
+ * A task spec as the `tasks` event stores it; without `model` the task runs on the last tier of `roles.coder`. `id`: the task's id,
  * given when it is declared and taken by its launch.
  */
-export type WaveTaskEntry = { key: string; title: string; request: string; after: string[]; model?: ModelSize; files?: string[]; id: string };
+export type WaveTaskEntry = { key: string; title: string; request: string; after: string[]; model?: Tier; files?: string[]; id: string };
 
 /**
  * One row per stage: `rests`: no runner drives it (`queued` too: a merge of a wave it waits for pokes it,
@@ -45,6 +46,7 @@ export type WaveTaskEntry = { key: string; title: string; request: string; after
  */
 const WAVE_STAGES: Record<WaveStage, { rests: boolean; final?: true; attention?: true; closed?: true; keepsReview?: true }> = {
   queued: { rests: true, keepsReview: true },
+  advising: { rests: false, keepsReview: true },
   building: { rests: false, keepsReview: true },
   reviewing: { rests: false },
   rejected: { rests: true, attention: true },
@@ -55,6 +57,26 @@ const WAVE_STAGES: Record<WaveStage, { rests: boolean; final?: true; attention?:
   cancelled: { rests: true, final: true, closed: true, keepsReview: true },
 };
 export const waveRests = (stage: WaveStage): boolean => WAVE_STAGES[stage].rests;
+
+/** What the active stages are judged on: the stored stage, its tasks' states, whether its scouts and its advisor work for it. */
+export type StageFacts = { stage: WaveStage; tasks: (State | "pending")[]; scouting: boolean; advising: boolean };
+
+/**
+ * Every stage that can be active at once, in the order a view shows them (`WaveView.stages`): a new one is one entry
+ * here. `building` holds beside `advising` while tasks the advisor wrote run or wait to start.
+ */
+const ACTIVE_STAGES: [name: string, isActive: (facts: StageFacts) => boolean][] = [
+  ["queued", (facts) => facts.stage === "queued"],
+  ["scouting", (facts) => facts.scouting],
+  ["advising", (facts) => facts.advising],
+  ["building", (facts) => facts.stage === "building" || (facts.stage === "advising" && facts.tasks.some((state) => state === "pending" || !isFinal(state)))],
+  ["reviewing", (facts) => facts.stage === "reviewing"],
+  ["merging", (facts) => facts.stage === "merging"],
+];
+
+export function activeStages(facts: StageFacts): string[] {
+  return ACTIVE_STAGES.filter(([, isActive]) => isActive(facts)).map(([name]) => name);
+}
 export const waveFinal = (stage: WaveStage): boolean => WAVE_STAGES[stage].final === true;
 export const waveAttention = (stage: WaveStage): boolean => WAVE_STAGES[stage].attention === true;
 export const waveClosed = (stage: WaveStage): boolean => WAVE_STAGES[stage].closed === true;
@@ -64,7 +86,7 @@ export const waveClosed = (stage: WaveStage): boolean => WAVE_STAGES[stage].clos
  * them, `branch` = the wave's branch and `merge: "auto"`; `merge` is the wave's own (`review`: wait for approve), so is
  * `squash` (the wave lands as one commit, `merge.ts`; absent = off, stored only when on).
  */
-export type WaveOverrides = Pick<StoredSettings, "models" | "maxRounds" | "merge" | "review" | "squash">;
+export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds" | "merge" | "review" | "squash">;
 
 /**
  * Line 1 of a wave's file. `base`: the commit the wave branched from; `origin`: the declaring Pi session's id. `after`:
@@ -79,6 +101,8 @@ export interface WaveDeclaration {
   title: string;
   /** The reviewer's instructions. */
   request: string;
+  /** The requirements and constraints, no steps: the wave starts `advising`; its advisor alone decides the tasks and their order (a requirement needing another wave first goes to the supervisor with `ask_supervisor`). */
+  goal?: string;
   branch: string;
   target: string;
   base: string;
@@ -117,7 +141,7 @@ export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean;
  * The commit range that reached the target. A `squash` wave's (one commit, `to`) also names `ref`, the ref that keeps
  * its task commits, and `commits`, how many; absent otherwise.
  */
-export type WaveMerge = { at: string; from: string; to: string; ref?: string; commits?: number } & Pick<MergeData, "stashConflicts" | "files" | "config">;
+export type WaveMerge = { at: string; from: string; to: string; ref?: string; commits?: number; subjects?: string[] } & Pick<MergeData, "stashConflicts" | "files" | "config">;
 /**
  * A rebase onto the target that conflicted (`wave-runner.ts`): the wave builds again with the task `key`,
  * whose worktree holds the wave's branch `head` merged onto the target's tip `onto` with the markers left
@@ -133,6 +157,8 @@ export type WaveEvent =
   | { at: string; kind: "stage"; stage: WaveStage; reason: WaveReason | null; detail?: string }
   /** A queued wave starts: its branch is on the target's tip `base`, it builds. */
   | { at: string; kind: "start"; base: string }
+  /** The advisor ended its turn with `advice_done`. */
+  | { at: string; kind: "advised"; summary: string }
   | ({ kind: "gate"; commit?: string } & WaveGate)
   | ({ kind: "review" } & WaveReview)
   | ({ kind: "task_review" } & WaveTaskReview)
@@ -146,17 +172,34 @@ export type WaveEvent =
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
    * the wave's title and request.
    */
-  | { at: string; kind: "update"; key?: string; title?: string; request?: string; after?: string[]; model?: ModelSize }
+  | { at: string; kind: "update"; key?: string; title?: string; request?: string; after?: string[]; model?: Tier }
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
   | { at: string; kind: "launch"; key: string }
   | ({ kind: "conflict" } & WaveConflict)
   /**
    * The wave's reviewer told the supervisor `text` (`notify_supervisor`), while reviewing the task `taskId` (null: none);
-   * with `to`: the coder of `taskId` handed `text` over to the done or cancelled task `to` (`factory_note`).
+   * with `to`: the coder of `taskId` handed `text` over to the done or cancelled task `to` (`factory_note`); `by` the
+   * advisor: its `ask_supervisor`, passing on the question of `taskId`'s coder when not null.
    */
-  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string }
+  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string; by?: "advisor" | "plan" | "plan_failed" }
+  /** The advisor's ruling turn on the block of task `key` (null: on the wave's rejection) ended. */
+  | { at: string; kind: "ruling"; key: string | null }
   /** A step of its runner ran into a limit (`timedOut`). */
   | ({ at: string; kind: "timeout" } & Timeout);
+
+/** The advisor's ruling turns at most on one task's blocks, and on one wave's rejections; then the supervisor rules. */
+const ADVISOR_RULINGS = 2;
+
+/** Whether the advisor of an advised wave rules on the block of task `key` (null: the rejection) since `since`. */
+export function awaitsRuling(events: readonly WaveEvent[], key: string | null, since: string): boolean {
+  const rulings = events.filter((event) => event.kind === "ruling" && event.key === key);
+  return rulings.length < ADVISOR_RULINGS && !rulings.some((ruling) => ruling.at >= since);
+}
+
+/** A wave task's block its advisor rules on: its rounds used up (`max_rounds: <gates or review>`), its runner gone. */
+export function isRoundsBlock(task: { state: State | null; reason: string | null; running: boolean; interrupted: boolean }): boolean {
+  return task.state === "blocked" && task.reason?.startsWith("max_rounds") === true && !task.running && !task.interrupted;
+}
 
 /** One `update` event as `waves.get` shows it: the task's `key` (null: the wave's own) and the fields it changed. */
 export type WaveUpdate = { at: string; key: string | null; fields: string[] };
@@ -180,8 +223,8 @@ export type FoldedTask = {
   title: string;
   request: string;
   after: string[];
-  /** Which of the wave's models this task's coder runs with (absent in the log: `big`). */
-  model: ModelSize;
+  /** The tier this task's coder runs on; absent: the last of the wave's `roles.coder`. */
+  model?: Tier;
   /** Paths it declared it changes; a directory ends in `/`. */
   files?: string[];
   taskId: string | null;
@@ -216,6 +259,8 @@ export interface WaveFold extends WaveDeclaration {
   taskReviews: WaveTaskReview[];
   /** How many tasks the wave's reviewer added (`start_fix`). */
   fixes: number;
+  /** The advisor's `advice_done` summary, null before it. */
+  advice: string | null;
   /**
    * Whether the wave's review began since it last built (invariant 2): from then on nothing may reach its branch until
    * `waves.add` makes it build again. A wave blocked or cancelled while it built (a launch failed) has not begun one,
@@ -233,11 +278,16 @@ export interface WaveFold extends WaveDeclaration {
   timeouts: ({ at: string } & Timeout)[];
 }
 
+/** A scout as a view row: `usage.cost` in cents, `context` the tokens its session holds now. */
+export type ScoutRow = { id: string; concern: string; state: ScoutState | "interrupted"; usage: Usage | null; context: number | null };
+
 /** A wave as every client sees it (the contract's shape); the core builds it from the fold and the tasks. */
 export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | "base" | "contracts"> {
   /** The ids of the waves it waits for (`queued` until every one is `merged`), `[]` when none. */
   after: string[];
   stage: WaveStage;
+  /** Every stage active now (`activeStages`), several at once possible; `stage` is the stored one. */
+  stages: string[];
   reason: WaveReason | null;
   /** Why the wave is at its stage, when its last `stage` event says (`WaveFold.detail`); null otherwise. Added in factory/w2. */
   detail: string | null;
@@ -253,7 +303,9 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, an agent slot for its reviewer; absent otherwise. */
   waitingForSlot?: SlotName;
   /** `id`: the task's id, a pending one's too (declared with it). `time`: its wall time so far in ms (`spentUntil`), 0 before it started. */
-  tasks: { key: string; title: string; after: string[]; model: ModelSize; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; time: number; id: string }[];
+  tasks: { key: string; title: string; after: string[]; model?: Tier; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string }[];
+  /** Its scouts (the reviewer's and the advisor's for it) while one runs or the wave is `advising`, else `[]`: then only in `usage`. */
+  scouts: ScoutRow[];
   counts: { total: number; done: number };
   reviews: WaveReview[];
   /**
@@ -373,12 +425,13 @@ export async function removeWave(id: string): Promise<void> {
 
 // ---- the fold ----
 
-/** The wave's state from its declaration and events: a declared wave is `building`, `queued` with `after`. */
+/** The wave's state from its declaration and events: a declared wave is `building` (`advising` with a goal), `queued` with `after`. */
 function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): WaveFold {
   const after = declaration.after ?? [];
   const queued = after.length > 0 || declaration.proof !== undefined;
-  const stage: WaveStage = queued ? "queued" : "building";
-  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
+  const firstStage: WaveStage = declaration.goal === undefined ? "building" : "advising";
+  const stage: WaveStage = queued ? "queued" : firstStage;
+  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, advice: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
   for (const event of events) {
     switch (event.kind) {
       case "tasks":
@@ -389,7 +442,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         for (const spec of event.tasks) {
           // Validation keeps keys unique; a repeated key in a hand-edited log keeps its first declaration.
           if (fold.tasks.some((task) => task.key === spec.key)) continue;
-          fold.tasks.push({ key: spec.key, title: spec.title, request: spec.request, after: [...spec.after], model: spec.model ?? "big", ...(spec.files === undefined ? {} : { files: spec.files }), taskId: null, sessionId: null, id: spec.id });
+          fold.tasks.push({ key: spec.key, title: spec.title, request: spec.request, after: [...spec.after], ...(spec.model === undefined ? {} : { model: spec.model }), ...(spec.files === undefined ? {} : { files: spec.files }), taskId: null, sessionId: null, id: spec.id });
         }
         if (event.by === "reviewer") fold.fixes += event.tasks.length;
         break;
@@ -424,9 +477,12 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         fold.spent = closeSpan(fold.spent, fold.stage, event.at);
         fold.started = true;
         fold.base = event.base;
-        fold.stage = "building";
+        fold.stage = firstStage;
         fold.reason = null;
         fold.detail = null;
+        break;
+      case "advised":
+        fold.advice = event.summary;
         break;
       case "gate": {
         const { kind: _kind, commit, ...gate } = event;
@@ -445,7 +501,11 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         break;
       }
       case "contract":
+        // A contract the advisor wrote: the wave's tasks work by it from then on.
+        if (!(fold.contracts ?? []).includes(event.name)) fold.contracts = [...(fold.contracts ?? []), event.name];
+        break;
       case "note":
+      case "ruling":
         break;
       case "conflict": {
         const { kind: _kind, ...conflict } = event;
@@ -510,6 +570,9 @@ export function waveTaskState(task: FoldedTask, states: TaskStates): State | "pe
   if (task.taskId === null) return task.dropped ? "cancelled" : "pending";
   return states.get(task.key) ?? "running";
 }
+
+/** Whether the wave starts its tasks now: building, or advising (the advisor's tasks start while it writes the next). */
+export const startsTasks = (stage: WaveStage): boolean => stage === "building" || stage === "advising";
 
 /** The keys of tasks not yet started (nor dropped) whose `after` tasks are all `done`, in declaration order. */
 export function startableKeys(fold: WaveFold, states: TaskStates): string[] {
@@ -601,7 +664,7 @@ export function waveTime(fold: WaveFold, tasks: readonly Spent<State | "gates">[
 
 /**
  * Checks task specs a wave adds against the keys it has: an object each, unique key of `[A-Za-z0-9._-]+`, non-empty
- * title and request, `after` naming keys of the wave (existing or added), no cycle, `model` `"small"` or `"big"` when
+ * title and request, `after` naming keys of the wave (existing or added), no cycle, `model` one of `TIERS` when
  * given (never a concrete model: the wave's settings name those). Gives each a new task id. Throws a `FactoryError` `invalid`.
  */
 export function validateTaskSpecs(raw: unknown, existing: readonly { key: string; after?: readonly string[] }[] = []): WaveTaskEntry[] {
@@ -618,14 +681,14 @@ export function validateTaskSpecs(raw: unknown, existing: readonly { key: string
     requireConventionalTitle(`tasks[${index}].title`, title);
     if (typeof request !== "string" || request.trim() === "") throw invalid(`tasks[${index}].request must be a non-empty string`);
     if (!Array.isArray(after) || !after.every((name) => typeof name === "string")) throw invalid(`tasks[${index}].after must be an array of keys`);
-    if (model !== null && !MODEL_SIZES.includes(model as ModelSize)) {
-      throw invalid(`tasks[${index}].model must be "small" or "big" (the wave's settings name the models), not ${JSON.stringify(model)}`);
+    if (model !== null && !TIERS.includes(model as Tier)) {
+      throw invalid(`tasks[${index}].model must be a tier (${TIERS.join(", ")}), not ${JSON.stringify(model)}`);
     }
     if (files !== undefined && !(Array.isArray(files) && files.every((path) => typeof path === "string" && path.trim() !== ""))) {
       throw invalid(`tasks[${index}].files must be an array of repository paths (a directory ends in /)`);
     }
     keys.add(key);
-    specs.push({ key, title, request, after: [...new Set(after as string[])], ...(model === null ? {} : { model: model as ModelSize }), ...(files === undefined ? {} : { files: files as string[] }), id: crypto.randomUUID() });
+    specs.push({ key, title, request, after: [...new Set(after as string[])], ...(model === null ? {} : { model: model as Tier }), ...(files === undefined ? {} : { files: files as string[] }), id: crypto.randomUUID() });
   }
   checkTaskGraph([...specs, ...existing]);
   return specs;

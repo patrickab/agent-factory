@@ -1,13 +1,13 @@
 /**
  * A task shown over the terminal UI: `taskDetail`'s markdown in a framed window that scrolls. Opened by a click on a
- * task's row of the waves widget and by `/factory show <id>`.
+ * task's row of the waves widget and by `/factory show <id>`; `advisor [plan]` shows a plan's advisor (`advisorDetail`).
  *
  * - Keys: j or ↑ up, k or ↓ down, PgUp PgDn, Home End; h and l the previous and next task of `ids`; Esc or q closes
  */
 import { getMarkdownTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { callAction, type TaskView, type TimelineEntry } from "../core.ts";
-import { taskDetail } from "../task-detail.ts";
+import { callAction, type AdvisorView, type TaskView, type TimelineEntry } from "../core.ts";
+import { advisorDetail, taskDetail } from "../task-detail.ts";
 
 /** The part of the terminal's height the window takes. */
 const HEIGHT = 0.85;
@@ -18,7 +18,18 @@ const CHROME_ROWS = 4;
 
 type Shown = { id: string; title: string; text: string };
 
+/** `advisor [plan]`: the advisor of `plan`, or the only one of the open waves' plans. */
+async function loadAdvisor(id: string): Promise<Shown> {
+  const plan = id.slice("advisor".length).trim();
+  const { advisors } = (await callAction("waves.list", { open: true })) as { advisors: AdvisorView[] };
+  const matching = advisors.filter((advisor) => plan === "" || advisor.plan === plan);
+  const [advisor] = matching;
+  if (advisor === undefined || matching.length > 1) throw new Error(`no single advisor${plan === "" ? "" : ` of plan ${plan}`} among the open waves' plans (${advisors.map((each) => each.plan).join(", ") || "none"})`);
+  return { id, title: `Advisor of ${advisor.plan}`, text: advisorDetail(advisor) };
+}
+
 async function load(id: string): Promise<Shown> {
+  if (id === "advisor" || id.startsWith("advisor ")) return loadAdvisor(id);
   const view = (await callAction("tasks.get", { id })) as TaskView;
   const { entries } = (await callAction("tasks.timeline", { id: view.id })) as { entries: TimelineEntry[] };
   return { id: view.id, title: view.title, text: taskDetail(view, entries) };

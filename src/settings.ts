@@ -3,8 +3,7 @@
  * - `SETTINGS` is the one table of the settings: schema, default and the scopes it may be given in (`repo` stored,
  *   `task` and `wave` overrides). `preview` is stored for clients and never acted on
  * - One YAML file per repository, named after its URI-encoded path, is also its registration (`registeredRepos`)
- * - `defaults.yaml` is read only for a wave task's `small` model where nothing names one; no setting resolves over it,
- *   so nothing stored still means Pi's session model
+ * - `models` and `roles` resolve over `defaults.yaml`, merged per name; `roleModel` alone picks a role's model
  */
 import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
@@ -15,12 +14,15 @@ import type { Settings } from "./state.ts";
 import { errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
 
 export const MAX_ROUNDS_LIMIT = 20;
-/** The two models a project names: `big` for coders, `small` for a wave's easy tasks. */
-export const MODEL_SIZES = ["small", "big"] as const;
-export type ModelSize = (typeof MODEL_SIZES)[number];
+/** The model tiers a project names; `roles` say which role runs on which. */
+export const TIERS = ["small", "big", "huge"] as const;
+export type Tier = (typeof TIERS)[number];
+export const MODEL_ROLES = ["coder", "reviewer", "advisor", "scout"] as const;
+export type ModelRole = (typeof MODEL_ROLES)[number];
 
 export type Scope = "repo" | "task" | "wave";
 const MODEL: Schema = { type: "string", pattern: "^[^/\\s]+/\\S+$", description: "provider/model; absent: Pi's session model" };
+const TIER: Schema = { type: "string", enum: [...TIERS] };
 const ALL: Scope[] = ["repo", "task", "wave"];
 
 /** Every setting, once: its schema, its default (none: resolved elsewhere), the scopes that take it. */
@@ -29,9 +31,13 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
   merge: { schema: { type: "string", enum: ["auto", "review"], description: "auto: merge a passed round. review: wait for approve" }, default: "auto", scopes: ALL },
   maxRounds: { schema: { type: "integer", minimum: 1, maximum: MAX_ROUNDS_LIMIT }, default: 2, scopes: ALL },
   review: { schema: { type: "boolean", description: "Run the reviewer on every round" }, default: false, scopes: ALL },
-  models: {
-    schema: { type: "object", properties: { big: MODEL, small: { ...MODEL, description: "provider/model for a wave's easy tasks (model small)" }, reviewer: MODEL } },
-    default: {},
+  models: { schema: { type: "object", properties: Object.fromEntries(TIERS.map((tier) => [tier, MODEL])) }, scopes: ALL },
+  roles: {
+    schema: {
+      type: "object",
+      description: "The tier each role runs on; coder: the tiers a task's model may name, the last one its default",
+      properties: { coder: { type: "array", items: TIER }, reviewer: TIER, advisor: TIER, scout: TIER },
+    },
     scopes: ALL,
   },
   preview: { schema: { type: "boolean" }, default: false, scopes: ["repo"] },
@@ -56,10 +62,12 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
   },
 };
 
-export type SizeModels = Partial<Record<ModelSize | "reviewer", string>>;
+export type TierModels = Record<Tier, string>;
+export type Roles = { coder: Tier[] } & Record<Exclude<ModelRole, "coder">, Tier>;
 /** Settings as stored or given: every key optional, `branch` absent = the repository's default branch. */
-export type StoredSettings = Partial<Omit<Settings, "models">> & { models?: SizeModels; preview?: boolean; squash?: boolean; fixMinors?: boolean; extensions?: string[] };
-export type ResolvedSettings = Required<Omit<StoredSettings, "extensions">> & Pick<StoredSettings, "extensions">;
+export type StoredSettings = Partial<Omit<Settings, "models">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean; extensions?: string[] };
+export type ModelSettings = { models: TierModels; roles: Roles };
+export type ResolvedSettings = Required<Omit<StoredSettings, "extensions" | keyof ModelSettings>> & Pick<StoredSettings, "extensions"> & ModelSettings;
 
 /** The table's schemas of `scope`, for an action's parameters. */
 export function schemaOf(scope: Scope): Record<string, Schema> {
@@ -113,31 +121,19 @@ export function checkSettings(raw: unknown, scope: Scope, prefix = ""): StoredSe
 
 export const DEFAULTS_PATH = join(import.meta.dirname, "..", "defaults.yaml");
 
-/** The project models every repository's settings resolve over. */
-export type DefaultModels = { small: string; big: string };
-
-/** Reads `models: {small, big}` from `path`; a missing or broken file throws an `Error` naming it. No cache. */
-export function loadDefaults(path = DEFAULTS_PATH): DefaultModels {
+/** The factory's default tiers and roles: every tier and role named. */
+export function loadDefaults(path = DEFAULTS_PATH): ModelSettings {
   try {
-    const raw: unknown = Bun.YAML.parse(readFileSync(path, "utf8"));
-    if (!isRecord(raw) || !isRecord(raw.models)) throw new Error("models must be a mapping of small and big");
-    const models: Partial<DefaultModels> = {};
-    for (const size of MODEL_SIZES) {
-      models[size] = checkValue(MODEL, raw.models[size], `models.${size}`) as string;
-    }
-    return models as DefaultModels;
+    const { models, roles } = checkSettings(Bun.YAML.parse(readFileSync(path, "utf8")), "repo");
+    const missing = [...TIERS.filter((tier) => models?.[tier] === undefined).map((tier) => `models.${tier}`), ...MODEL_ROLES.filter((role) => roles?.[role] === undefined).map((role) => `roles.${role}`)];
+    if (missing.length > 0) throw new Error(`${missing.join(", ")} missing`);
+    return { models, roles } as ModelSettings;
   } catch (error) {
     throw new Error(`the factory's defaults ${path}: ${errorText(error)}`);
   }
 }
 
-let cachedDefaults: DefaultModels | undefined;
-
-/** `loadDefaults()`, read once per process. */
-export function defaultModels(): DefaultModels {
-  cachedDefaults ??= loadDefaults();
-  return cachedDefaults;
-}
+let cachedDefaults: ModelSettings | undefined;
 
 /** Pi's agent dir: `PI_CODING_AGENT_DIR` (a leading `~` expanded), else `~/.pi/agent`. Read on every call. */
 export function agentDir(): string {
@@ -194,20 +190,28 @@ export async function saveSettings(repo: string, settings: StoredSettings, by?: 
   await writeAtomic(path, `${Bun.YAML.stringify(by === undefined ? checked : { ...checked, by }, null, 2).trimEnd()}\n`);
 }
 
-/** Each key: the last layer that sets it, else the table's default; `branch` when none sets one. Models merged per name. */
+/**
+ * Each key: the last layer that sets it, else the table's default; `branch` when none sets one. `models` and `roles`
+ * merge per name over `defaults.yaml`.
+ */
 export function resolveSettings(layers: readonly StoredSettings[], branch: string): ResolvedSettings {
-  const resolved: Record<string, unknown> = { branch };
+  cachedDefaults ??= loadDefaults();
+  const resolved: Record<string, unknown> = { branch, ...structuredClone(cachedDefaults) };
   for (const [key, row] of Object.entries(SETTINGS)) {
     if ("default" in row) resolved[key] = structuredClone(row.default);
+    const isMergedPerName = key in cachedDefaults;
     for (const layer of layers as Record<string, unknown>[]) {
-      if (layer[key] !== undefined) resolved[key] = key === "models" ? { ...(resolved.models as object), ...(layer.models as object) } : layer[key];
+      if (layer[key] !== undefined) resolved[key] = isMergedPerName ? { ...(resolved[key] as object), ...(layer[key] as object) } : layer[key];
     }
   }
   return resolved as ResolvedSettings;
 }
 
-/** The one rule from sizes to roles: the coder runs `size`'s model (`small` where none is named: `big`), the reviewer its own. */
-export function taskModels(models: SizeModels, size: ModelSize = "big"): Settings["models"] {
-  const coder = (size === "small" ? models.small : undefined) ?? models.big;
-  return { ...(coder === undefined ? {} : { coder }), ...(models.reviewer === undefined ? {} : { reviewer: models.reviewer }) };
+/** The model `role` runs on. `tier`: a task's `model`, one of `roles.coder` (refused otherwise), absent its last. */
+export function roleModel(settings: ModelSettings, role: ModelRole, tier?: Tier): string {
+  if (role !== "coder") return settings.models[settings.roles[role]];
+  const tiers = settings.roles.coder;
+  const picked = tier ?? tiers.at(-1);
+  if (picked === undefined || !tiers.includes(picked)) throw new FactoryError("invalid", `a task's model must be one of the coder's tiers [${tiers.join(", ")}], not ${picked}`);
+  return settings.models[picked];
 }

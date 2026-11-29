@@ -60,3 +60,41 @@ test("an interrupted wave is one notice for it and its interrupted tasks, also a
   expect(keys(pendingNotices([], [interrupted([{ kind: "tasks" }, { kind: "stage" }, { kind: "update" }])]))).toEqual(keys(first));
   expect(keys(pendingNotices([], [interrupted([{ kind: "tasks" }, { kind: "stage" }, { kind: "update" }, { kind: "task" }])]))).not.toEqual(keys(first));
 });
+
+test("a coder's question in an advised wave reaches the supervisor only once the advisor passes it on", () => {
+  const asking = task({ state: "waiting_answer", wave: WAVE_ID });
+  const advised = (events: { kind: string }[]) => wave({ goal: "deliver a thing" }, events);
+  expect(pendingNotices([asking], [advised([{ kind: "tasks" }, { kind: "stage" }])])).toEqual([]);
+  const passedOn = pendingNotices([asking], [advised([{ kind: "tasks" }, { kind: "stage" }, { kind: "note", text: "Which branch?", taskId: TASK_ID, by: "advisor" } as { kind: string }])]);
+  expect(passedOn.map((notice) => notice.needsAnswer)).toEqual([true]);
+});
+
+test("a task blocked after its rounds in an advised wave reaches the supervisor once the advisor ruled, or after two rulings at once", () => {
+  const blocked = task({ state: "blocked", reason: "max_rounds: gates", at: "t2", wave: WAVE_ID });
+  const advised = (rulings: string[]) => wave({ goal: "deliver a thing", tasks: [waveTask("a", "blocked", [], TASK_ID)] }, [{ kind: "tasks" }, { kind: "stage" }, ...rulings.map((at) => ({ kind: "ruling", key: "a", at }) as { kind: string })]);
+  const cases: [string, string[], number][] = [
+    ["not ruled yet", [], 0],
+    ["ruled on this block", ["t3"], 1],
+    ["ruled twice on earlier blocks", ["t0", "t1"], 1],
+  ];
+  for (const [name, rulings, count] of cases) expect([name, pendingNotices([blocked], [advised(rulings)]).length]).toEqual([name, count]);
+});
+
+test("a merged wave's notice lists its commit subjects and starts a turn only when it ends its milestone (the waves under its tag prefix)", () => {
+  const merge = { at: "t", from: "a", to: "b", subjects: ["feat: one", "fix: two"] };
+  const merged = wave({ stage: "merged", tag: "p/m1/w1", merge });
+  const others: [string, Partial<WaveView>, boolean][] = [
+    ["a sibling still open", { tag: "p/m1/w2", stage: "reviewing" }, false],
+    ["a sibling cancelled", { tag: "p/m1/w2", stage: "cancelled" }, true],
+    ["an open wave of another milestone", { tag: "p/m2/w1", stage: "reviewing" }, true],
+    ["an open wave of another session", { tag: "p/m1/w2", stage: "reviewing", origin: "other" }, true],
+  ];
+  for (const [, over, startsTurn] of others) {
+    const [notice] = pendingNotices([], [merged, wave(over)]);
+    expect(notice.startsTurn === true).toBe(startsTurn);
+  }
+  const [alone] = pendingNotices([], [merged]);
+  expect(alone.text).toContain("feat: one");
+  const oneSegment = pendingNotices([], [wave({ stage: "merged", tag: "m1" }), wave({ stage: "reviewing", tag: "m2" })]);
+  expect(oneSegment[0].startsTurn).toBeUndefined();
+});

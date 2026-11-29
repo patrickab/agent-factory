@@ -41,7 +41,7 @@ export interface Settings {
   merge: "auto" | "review";
   maxRounds: number;
   review: boolean;
-  /** The models this task's roles run with (`taskModels`); a role without one runs with the session's. */
+  /** The models this task's roles run with (`roleModel`); a role without one runs with the session's. */
   models: { coder?: string; reviewer?: string };
 }
 
@@ -167,8 +167,8 @@ export function spentUntil(snapshot: Snapshot, interrupted: boolean, now: string
   return isFinal(snapshot.state) ? snapshot.spent.ms : closeSpan(snapshot.spent, interrupted ? "blocked" : snapshot.state, now).ms;
 }
 
-/** The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise it with every change of Snapshot. */
-export const SNAPSHOT_VERSION = 4;
+/** The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise it with every change of Snapshot or of the summary. */
+export const SNAPSHOT_VERSION = 5;
 
 /** What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. */
 export interface Snapshot {
@@ -455,9 +455,6 @@ export function rejectingLines(findings: readonly Finding[]): string {
     .map((finding) => `- [${finding.severity}] ${finding.file}${finding.line === null ? "" : `:${finding.line}`}: ${finding.text}`)
     .join("\n");
 }
-
-/** The roles a task runs a model for. */
-export const ROLES = ["coder", "reviewer"] as const;
 
 /** The payload of `/factory start <json>`, which `launchTask` wrote from resolved settings. Throws on a wrong one. */
 export function parseStartPayload(text: string): StartPayload {

@@ -10,7 +10,7 @@ import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { messageTask } from "./launch.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
 import { FactoryError, isRecord } from "./util.ts";
-import { appendWaveEvent, listWaves } from "./waves.ts";
+import { appendWaveEvent, appendWaveEvents, listWaves } from "./waves.ts";
 
 const OPS = ["add", "update", "retire", "write_doc"];
 
@@ -39,9 +39,11 @@ export async function waveContracts(plan: string | undefined, raw: string[] | un
 }
 
 /** The op with its path in the store: a fact inside the contract's directory, or the contract's one document. */
-async function storeOp(store: string, name: string, raw: unknown): Promise<Params> {
+async function storeOp(store: string, name: string, raw: unknown, creates: boolean): Promise<Params> {
   if (!isRecord(raw) || typeof raw.op !== "string" || !OPS.includes(raw.op)) throw new FactoryError("invalid", `contracts.apply: op must be an object whose op is one of ${OPS.join(", ")}`);
-  const kind = await contractKind(store, name);
+  const existing = await contractKind(store, name);
+  // A contract the advisor writes first is the one document (`write_doc`) or a directory of facts.
+  const kind = existing === null && creates ? (raw.op === "write_doc" ? "doc" : "dir") : existing;
   if (kind === null) throw new FactoryError("not_found", `memory-store ${store} has no contract ${name}`);
   const dir = `${CONTRACT_DIR}/${name}/`;
   const given = raw.path === undefined ? undefined : nonEmpty(raw.path);
@@ -58,14 +60,14 @@ async function storeOp(store: string, name: string, raw: unknown): Promise<Param
   return { ...raw, path };
 }
 
-async function applyContract(params: Params, by: string | undefined): Promise<unknown> {
+async function applyContract(params: Params, by: string | undefined, creates = false): Promise<{ changed: string[] }> {
   const store = nonEmpty(params.store);
   const name = nonEmpty(params.name);
   if (store === undefined) throw new FactoryError("invalid", "contracts.apply needs store, the memory-store of the contract");
   if (name === undefined || !isContractName(name)) throw new FactoryError("invalid", "contracts.apply needs name, a contract name (A-Z a-z 0-9 . _ -)");
   requireMemoryStore("contracts.apply");
   return withContractsLock(async () => {
-    const op = await storeOp(store, name, params.op);
+    const op = await storeOp(store, name, params.op, creates);
     const before = await readContract(store, name);
     await apply(store, [op]);
     const after = await readContract(store, name);
@@ -97,6 +99,13 @@ async function notifyTask(found: TaskRecord, name: string, stamp: ReturnType<typ
   }
   await writeTask({ ...record, contracts, contractNotes: [...(record.contractNotes ?? []), note] });
   return false;
+}
+
+/** The advisor's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on. */
+export async function writeWaveContract(waveId: string, plan: string, name: string, op: unknown): Promise<unknown> {
+  const result = await applyContract({ store: plan, name, op }, undefined, true);
+  await appendWaveEvents(waveId, (fold) => ((fold.contracts ?? []).includes(name) ? null : [{ kind: "contract", name, paths: result.changed, done: [] }]));
+  return result;
 }
 
 export const CONTRACT_HANDLERS = {

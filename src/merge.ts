@@ -213,6 +213,19 @@ export async function squashCommit(exec: Exec, root: string, head: string, onto:
   return commit;
 }
 
+const ACCEPTANCE_TEST = /(^|\/)(test_acceptance_[^/]*|[^/]*\.acceptance\.[^/]*|acceptance\.test\.[^/]*)$/;
+
+/** Commit the removal of the acceptance test files `onto..HEAD` added (they prove the wave, they do not stay); the new HEAD. */
+async function deleteAcceptanceTests(exec: Exec, root: string, onto: string): Promise<string> {
+  const added = await git(exec, root, ["diff", "--name-only", "--diff-filter=A", onto, "HEAD"]);
+  const files = added.split("\n").filter((path) => ACCEPTANCE_TEST.test(path));
+  if (files.length > 0) {
+    await git(exec, root, ["rm", "-q", "--", ...files]);
+    await git(exec, root, ["commit", "-q", "--no-gpg-sign", "-m", "chore: remove the acceptance tests"]);
+  }
+  return git(exec, root, ["rev-parse", "HEAD"]);
+}
+
 async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<MergeResult> {
   const { exec, cleanup, root, round, task, config, intent } = input;
   const asIs = input.asIs === true;
@@ -295,6 +308,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
         if (asIs) await removeUntracked(cleanup, root);
       }
       ontoBefore = onto;
+      if (asIs) head = await deleteAcceptanceTests(exec, root, onto);
       // The fast-forward moves the target to HEAD: an `asIs` working tree must be what was gated.
       if (asIs && (await worktreeChanges(exec, root, false))) return { kind: "dirty" };
 

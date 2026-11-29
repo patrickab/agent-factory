@@ -14,11 +14,12 @@ import { showTask } from "./task-detail-tui.ts";
 import { registerCardRenderers } from "./cards-tui.ts";
 import type { WaveView } from "../waves.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
-import { retitleSessionTask, sessionWave } from "../core.ts";
+import { retitleSessionTask, sessionWave, type AdvisorView } from "../core.ts";
 import { handOver } from "../core-plan.ts";
 import { DONE_REFUSAL, refusesDone } from "../launch.ts";
 import { snapshotTree } from "../git.ts";
 import { modelsCommand } from "../models.ts";
+import { defaultsCommand } from "./defaults-command.ts";
 import { isConventionalTitle, parseCommitMessage } from "../commitmsg.ts";
 import { commitAnswerDrafts, messageRoundDrafts, runRound, type RoundResult } from "../pipeline.ts";
 import {
@@ -96,7 +97,8 @@ export default function (pi: ExtensionAPI) {
   const scouts = createScoutTracker({ isCoder: () => session.snapshot !== undefined, holds: () => session.snapshot?.state === "running" && commitAsk === undefined });
   const cards = registerCardRenderers(pi);
   registerFactoryTool(pi, scouts, cards);
-  registerScoutTool(pi, scouts);
+  // A coder has no scout: it reads its files and the map, and asks.
+  if (process.env[TASK_SESSION_ENV] !== "1") registerScoutTool(pi, scouts);
   /** The state the last `agent_before_settle` pipeline ended in, until `agent_settled` has acted on it. */
   let roundEnd: State | undefined;
   /** What the `input` handler checked for the user message whose run `before_agent_start` opens next. */
@@ -232,8 +234,13 @@ export default function (pi: ExtensionAPI) {
     return Promise.resolve({ ok: false, error: `unknown command "${verb}"` });
   };
 
+  pi.registerCommand("factory-defaults", {
+    description: "The repository's model tiers and the tier of each role: show, pick a model or a tier",
+    handler: (_args, ctx) => defaultsCommand(ctx),
+  });
+
   pi.registerCommand("factory", {
-    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) | task: start <json> | approve | retry | cancel",
+    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) or advisor [plan] (what it wrote and answered) | task: start <json> | approve | retry | cancel",
     handler: async (args, ctx) => {
       const [verb = ""] = args.trim().split(/\s+/, 1);
       if (verb === "models") {
@@ -259,8 +266,9 @@ export default function (pi: ExtensionAPI) {
    * The session's waves widget: the views of the notifier's last look, the context of the session it shows in, which
    * rows the user opened or closed, and the timer that turns the marks of what is working.
    */
-  const widget: { waves: WaveView[]; depth: WidgetDepth; toggled: Set<string>; ctx: ExtensionContext | undefined; spin: ReturnType<typeof setInterval> | undefined } = {
+  const widget: { waves: WaveView[]; advisors: AdvisorView[]; depth: WidgetDepth; toggled: Set<string>; ctx: ExtensionContext | undefined; spin: ReturnType<typeof setInterval> | undefined } = {
     waves: [],
+    advisors: [],
     depth: "default",
     toggled: new Set(),
     ctx: undefined,
@@ -275,7 +283,7 @@ export default function (pi: ExtensionAPI) {
     const { ctx } = widget;
     if (ctx === undefined) return;
     const rulings = cardsToRule(ctx.sessionManager.getBranch());
-    const rows = () => widgetRows(widget.waves, { rulings, depth: widget.depth, toggled: widget.toggled });
+    const rows = () => widgetRows(widget.waves, { rulings, advisors: widget.advisors, depth: widget.depth, toggled: widget.toggled });
     if (rows().length === 0) return hideWidget();
     clearInterval(widget.spin);
     widget.spin = undefined;
@@ -325,6 +333,7 @@ export default function (pi: ExtensionAPI) {
     hideWidget();
     widget.ctx = undefined;
     widget.waves = [];
+    widget.advisors = [];
     widget.depth = "default";
     widget.toggled.clear();
     // A runner's Pi is a task's own session from the start; a session that gets its task later is checked per look.
@@ -345,7 +354,8 @@ export default function (pi: ExtensionAPI) {
           }
           return task;
         },
-        onWaves: (waves) => {
+        onWaves: (waves, advisors) => {
+          widget.advisors = advisors;
           widget.waves = waves;
           showWidget();
         },

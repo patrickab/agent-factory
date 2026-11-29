@@ -54,7 +54,7 @@ export function isFactStale(files: readonly string[], commit: string, tip: strin
 }
 
 /** The paths changed between `commit` and `tip` in `cwd`; null when git does not know the commit (rebased away). */
-async function changedPaths(cwd: string, commit: string, tip: string): Promise<Set<string> | null> {
+export async function changedPaths(cwd: string, commit: string, tip: string): Promise<Set<string> | null> {
   const result = await runCommand(["git", "diff", "--name-only", `${commit}..${tip}`], { cwd, maxStdoutChars: MAX_DIFF_LISTING_CHARS });
   if (result.exitCode !== 0) return null;
   return new Set(result.stdout.split("\n").filter((line) => line !== ""));

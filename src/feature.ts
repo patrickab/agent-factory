@@ -6,6 +6,7 @@
  *   the registry)
  * - An action without a view is never offered to an agent and prints as JSON
  */
+import { TIERS } from "./settings.ts";
 import type { FactoryCard } from "./cards.ts";
 import type { CallContext, Handler, Params } from "./core-shared.ts";
 import type { Cause } from "./decisions.ts";
@@ -61,12 +62,13 @@ export const WAVE_TASK_ITEM: Schema = {
     title: { type: "string" },
     request: { type: "string" },
     after: { type: "array", items: { type: "string" } },
-    model: { type: "string", enum: ["small", "big"], description: "Which of the wave's two models this task's coder runs with: small for easy tasks; default big" },
+    model: { type: "string", enum: [...TIERS], description: "The tier this task's coder runs on, one of the wave's roles.coder (default its last): small for easy tasks" },
     files: {
       type: "array",
       items: { type: "string" },
       description: "Repository paths it changes, a directory ending in /. Refused: two tasks with overlapping files where neither waits for the other (after), or overlapping a task of an open wave of the same target this wave is not ordered with",
     },
+    replaces: { type: "string", description: "waves.add only: the key of a task of the wave not done that this one takes the place of in every after; cancel that task next" },
   },
 };
 export const TAG: Schema = { type: "string", description: "A task tag: segments of A-Z a-z 0-9 . _ @ + - joined by /" };

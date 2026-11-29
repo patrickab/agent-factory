@@ -8,12 +8,12 @@ import { findTask, pendingWaveTask, TASK_HANDLERS, taskView } from "./core-tasks
 import { findWave, lookWave, writeWaveDescription } from "./core-waves.ts";
 import type { RunnerEnv } from "./launch.ts";
 import { requireModels } from "./models.ts";
-import type { ModelSize } from "./settings.ts";
+import { resolveSettings, roleModel, type Tier } from "./settings.ts";
 import { readTask } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { FactoryError, short } from "./util.ts";
 import { liveWaveRunners, pokeWave } from "./wave-poke.ts";
-import { appendWaveEvents, checkTaskGraph, readWave, waveFinal, type FoldedTask, type NewWaveEvent } from "./waves.ts";
+import { appendWaveEvents, checkTaskGraph, readWave, startsTasks, waveFinal, type FoldedTask, type NewWaveEvent } from "./waves.ts";
 
 /**
  * The runner is about to launch the pending task `key`: records a `launch` event and resolves with its spec as folded
@@ -24,7 +24,7 @@ export async function launchSpec(id: string, key: string, after: readonly string
   let spec = null as FoldedTask | null;
   await appendWaveEvents(id, (fold) => {
     const task = fold.tasks.find((candidate) => candidate.key === key);
-    if (fold.stage !== "building" || task === undefined || task.taskId !== null || task.dropped) return null;
+    if (!startsTasks(fold.stage) || task === undefined || task.taskId !== null || task.dropped) return null;
     // Its `after` changed since the scheduler judged it startable: the next look judges it again.
     if (task.after.length !== after.length || task.after.some((name) => !after.includes(name))) return null;
     spec = { ...task, after: [...task.after] };
@@ -50,7 +50,7 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
   const title = textParam("tasks.update", params, "title");
   const request = textParam("tasks.update", params, "request");
   const after = params.after === undefined ? undefined : [...new Set(params.after as string[])];
-  const model = params.model as ModelSize | undefined;
+  const model = params.model as Tier | undefined;
   if (title === undefined && request === undefined && after === undefined && model === undefined) throw new FactoryError("invalid", "tasks.update needs title, request, after or model");
 
   // A pending task has only its declared id in its wave's log; a started one has its record.
@@ -63,7 +63,7 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
   }
   const { wave: waveId, key } = pending;
   const shown = short(waveId);
-  if (model === "small") await requireModels({ small: (await readWave(waveId)).declaration.overrides.models?.small });
+  if (model !== undefined) await requireModels({ coder: roleModel(resolveSettings([(await readWave(waveId)).declaration.overrides], ""), "coder", model) });
 
   const appended = await appendWaveEvents(waveId, async (fold) => {
     if (waveFinal(fold.stage)) throw new FactoryError("refused", `wave ${shown} is ${fold.stage}, its tasks cannot change`);

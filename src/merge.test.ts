@@ -181,6 +181,20 @@ describe("mergeTask", () => {
     expect([gitIn(repo(), "rev-parse", "main"), gitIn(repo(), "rev-parse", ref)]).toEqual([tip, tip]);
   });
 
+  test("a merge as is removes the acceptance test files it added and keeps the lasting ones", async () => {
+    const worktree = addWorktree("wave-a");
+    writeFileSync(join(worktree, "test_acceptance_feature.py"), "proof\n");
+    writeFileSync(join(worktree, "test_feature.py"), "lasting\n");
+    gitIn(worktree, "add", "-A");
+    gitIn(worktree, "commit", "--quiet", "-m", "feat: add feature");
+
+    const outcome = await mergeTask({ ...input(worktree, await taskIn(worktree), noGates), asIs: true });
+
+    expect(mergeData(outcome).ok).toBe(true);
+    expect(gitIn(repo(), "ls-tree", "--name-only", "main").split("\n")).toContain("test_feature.py");
+    expect(gitIn(repo(), "ls-tree", "--name-only", "main").split("\n")).not.toContain("test_acceptance_feature.py");
+  });
+
   test("a merge that changes a lockfile runs after_merge in the primary checkout", async () => {
     const worktree = addWorktree("task-d");
     const task = await taskIn(worktree);

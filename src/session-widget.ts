@@ -2,30 +2,34 @@
  * The waves a Pi session declared, as the tree of the widget above its editor (`pi/index.ts`). Pure: no I/O, no
  * colours (`rowLine` takes the surface's `paint`), no clock (`frame` is passed in).
  *
- * - Header: `Factory · <cost of all waves> · <n> workers · <n> active[ · <m> needs you][ · <k> cards to rule on]`; with
+ * - Header: `Factory · <cost of all waves> · <n> workers · <n> active[ · <k> cards to rule on]`; with
  *   no active wave `<n> finished` instead of the active count. No waves and no card to rule on: no rows (the widget goes)
  * - Cards to rule on (`cardsToRule`): the session's attention notices that no later notice of the same task, wave,
  *   scout or proof replaced and no later decision answered
  * - Workers: the tasks in `running` and the waves a reviewer runs for
  * - Nesting follows the tags: `plugin/m1/w1` is wave `w1` in group `m1` in group `plugin` (track, milestone, wave). A
  *   group that holds one thing is not drawn: its name joins the label below it. Under a wave: why it needs the
- *   supervisor, then its tasks in declared order
+ *   supervisor, then its tasks in declared order, then its scouts (`WaveView.scouts`)
+ * - Above the waves: the advisor of each plan (`AdvisorView`), what it does now and what waits for it
  * - Order in a group: what needs the supervisor first (`WaveView.attention`, or building with tasks that can never start), then oldest first; what is finished (`merged`,
  *   `cancelled`, a group of only those) stands under one `<n> finished` row, newest first
  * - Open by default: groups, and waves that are neither queued nor finished. `toggled` flips single rows (a click),
  *   `depth` opens (`all`) or closes (`none`) every row instead
- * - A row: tree lines, `▸`/`▾` when it has rows below, mark, cost, time, model, label, title, then its facts joined by
+ * - A row: tree lines, `▸`/`▾` when it has rows below, mark, cost, context (`<n>k` tokens), time, tier, label, title, then its facts joined by
  *   ` · `. The rows with a mark line up in columns (`widgetColumns`) from the cost to the title. The mark says the state:
- *   a row names it only when it needs the supervisor. Only the title gives way to the width.
- * - A started task's row carries its id (`task`): a click on it shows the task (`pi/task-detail.ts`). Tag and title go through the agent view's `scrub` (no paths, no long ids)
+ *   a row names it only when it needs the supervisor; `?` is a task's open question. Only the title gives way to the width.
+ * - A wave's facts carry its active stages (`WaveView.stages`)
+ * - A started task's row carries its id (`task`, the advisor's `advisor <plan>`): a click on it shows the task (`pi/task-detail.ts`). Tag and title go through the agent view's `scrub` (no paths, no long ids)
  */
+import type { ScoutState } from "./scouts.ts";
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
 import { dollars } from "./util.ts";
+import type { AdvisorView } from "./core-waves.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
 export type WidgetTone = "title" | "text" | "muted" | "dim" | "accent" | "success" | "warning" | "error" | "cost";
-export type WidgetMark = "working" | "done" | "cancelled" | "attention" | "waiting";
+export type WidgetMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
 export type WidgetSpan = { text: string; tone: WidgetTone };
 export type WidgetDepth = "default" | "all" | "none";
 
@@ -38,6 +42,7 @@ export interface WidgetRow {
   mark: WidgetMark | null;
   /** Right after the mark: what it cost, how long it took and a task's model size, "" when unknown. */
   cost: string;
+  context: string;
   time: string;
   model: string;
   /** The task a click shows, null for every other row and a task not started. */
@@ -50,6 +55,7 @@ export interface WidgetRow {
 export interface SessionWidgetOptions {
   /** The count of cards waiting for a ruling (`cardsToRule`). */
   rulings?: number;
+  advisors?: readonly AdvisorView[];
   depth?: WidgetDepth;
   /** The ids of the rows whose open state is the opposite of what `depth` gives them. */
   toggled?: ReadonlySet<string>;
@@ -95,7 +101,7 @@ export function cardsToRule(branch: Iterable<unknown>): number {
   return [...open.values()].filter(Boolean).length;
 }
 
-const ATTENTION_TASK_STATES: readonly string[] = ["blocked", "waiting_answer", "waiting_approve"];
+const ATTENTION_TASK_STATES: readonly string[] = ["blocked", "waiting_approve"];
 const ELLIPSIS = "…";
 
 /** `WaveView.stuck`, or building with tasks that can never start even while another task still runs: the user sees it early. */
@@ -130,10 +136,14 @@ function taskMark(task: WaveView["tasks"][number]): WidgetMark {
   if (taskState === "done") return "done";
   if (taskState === "cancelled") return "cancelled";
   if (taskState === "pending") return "waiting";
+  if (taskState === "waiting_answer") return "question";
   return ATTENTION_TASK_STATES.includes(taskState) ? "attention" : "working";
 }
 
-const MARK_TONE: Record<WidgetMark, WidgetTone> = { working: "accent", done: "success", cancelled: "dim", attention: "warning", waiting: "dim" };
+/** A scout's mark by its state; `failed` and `interrupted` need the supervisor. */
+const SCOUT_MARKS: Record<ScoutState | "interrupted", WidgetMark> = { queued: "waiting", running: "working", done: "done", cancelled: "cancelled", failed: "attention", interrupted: "attention" };
+
+const MARK_TONE: Record<WidgetMark, WidgetTone> = { working: "accent", done: "success", cancelled: "dim", attention: "warning", question: "warning", waiting: "dim" };
 
 /** The tasks a coder runs for, and the wave itself while its reviewer runs. */
 function workers(view: WaveView): number {
@@ -142,6 +152,19 @@ function workers(view: WaveView): number {
 
 function money(cost: number | null): string {
   return cost === null ? "" : dollars(cost);
+}
+
+/** The tokens a session holds now, as `<n>k`. */
+function contextSize(tokens: number | null): string {
+  return tokens === null ? "" : `${Math.round(tokens / 1000)}k`;
+}
+
+/** What an advisor does now, then what waits for it. */
+function advisorText(advisor: AdvisorView): string {
+  const doing = advisor.doing === null ? "idle" : "wave" in advisor.doing ? `advising ${advisor.doing.wave}` : `answering ${advisor.doing.task}`;
+  const { waves, questions } = advisor.waiting;
+  const waiting = [...(waves > 0 ? [count(waves, "wave")] : []), ...(questions > 0 ? [count(questions, "question")] : [])];
+  return waiting.length === 0 ? doing : `${doing} · waiting: ${waiting.join(", ")}`;
 }
 
 function totalCost(views: readonly WaveView[]): number | null {
@@ -222,25 +245,26 @@ function fact(text: string, tone: WidgetTone = "dim"): WidgetSpan[] {
 }
 
 /** The rows of the widget, top to bottom; none when there is nothing to show. */
-export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "default", toggled }: SessionWidgetOptions = {}): WidgetRow[] {
+export function widgetRows(waves: readonly WaveView[], { rulings = 0, advisors = [], depth = "default", toggled }: SessionWidgetOptions = {}): WidgetRow[] {
   const toRule = fact(rulings > 0 ? `${count(rulings, "card")} to rule on` : "", "warning");
-  const header = (facts: WidgetSpan[]): WidgetRow => ({ id: waves.length === 0 ? null : HEADER_ROW, lead: "", open: null, mark: null, cost: "", time: "", model: "", task: null, label: { text: "Factory", tone: "title" }, title: "", facts });
+  const header = (facts: WidgetSpan[]): WidgetRow => ({ id: waves.length === 0 ? null : HEADER_ROW, lead: "", open: null, mark: null, cost: "", context: "", time: "", model: "", task: null, label: { text: "Factory", tone: "title" }, title: "", facts });
   if (waves.length === 0) return toRule.length === 0 ? [] : [header(toRule)];
 
   const rows: WidgetRow[] = [];
   const isOpen = (id: string, byDefault: boolean) => (depth === "all" ? true : depth === "none" ? false : byDefault) !== (toggled?.has(id) ?? false);
   const active = waves.filter((view) => !finished(view));
-  const waiting = active.filter(needsYou).length;
   const busy = waves.reduce((sum, view) => sum + workers(view), 0);
   rows.push(
     header([
       ...fact(money(totalCost(waves)), "cost"),
       ...fact(busy > 0 ? count(busy, "worker") : "", "accent"),
       ...fact(active.length > 0 ? `${active.length} active` : `${waves.length} finished`),
-      ...fact(waiting > 0 ? `${waiting} ${waiting === 1 ? "needs" : "need"} you` : "", "warning"),
       ...toRule,
     ]),
   );
+  for (const advisor of advisors) {
+    rows.push({ id: null, lead: "", open: null, mark: advisor.doing === null ? "waiting" : "working", cost: money(advisor.usage?.cost ?? null), context: contextSize(advisor.context), time: duration(advisor.time), model: advisor.tier, task: `advisor ${advisor.plan}`, label: { text: "advisor", tone: "text" }, title: oneLine(advisorText(advisor)), facts: [] });
+  }
 
   const wave = (item: Item, view: WaveView, lead: string, below: string) => {
     const why = needsYou(view) ? oneLine(view.detail ?? view.reason ?? "") : "";
@@ -255,6 +279,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
       open,
       mark,
       cost: money(view.usage?.cost ?? null),
+      context: "",
       time: duration(view.time.total),
       model: "",
       task: null,
@@ -262,6 +287,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
       title: oneLine(view.title),
       facts: [
         ...fact(`${view.counts.done}/${view.counts.total} tasks`),
+        ...fact(view.stages.join(", "), "accent"),
         ...fact(mark === "attention" ? state(view) : "", "warning"),
         ...fact(view.stage === "queued" && view.after.length > 0 ? `after ${view.after.map((id) => scrub(waves.find((other) => other.id === id)?.tag ?? id.slice(0, 8))).join(", ")}` : ""),
         ...fact(slotWait(view.waitingForSlot)),
@@ -275,8 +301,9 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
       return {
         mark: taskState,
         cost: money(task.usage?.cost ?? null),
+        context: contextSize(task.context),
         time: duration(task.time),
-        model: task.model ?? "big",
+        model: task.model ?? "default",
         task: task.taskId,
         label: { text: scrub(task.key), tone: taskState === "done" || taskState === "waiting" ? "muted" : "text" },
         title: oneLine(task.title),
@@ -286,7 +313,11 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
         ],
       };
     });
-    if (why !== "") lines.unshift({ mark: null, cost: "", time: "", model: "", task: null, label: { text: why, tone: "warning" }, title: "", facts: [] });
+    for (const scout of view.scouts) {
+      const mark = SCOUT_MARKS[scout.state];
+      lines.push({ mark, cost: money(scout.usage?.cost ?? null), context: contextSize(scout.context), time: "", model: "", task: null, label: { text: "scout", tone: "text" }, title: oneLine(scout.concern), facts: fact(mark === "attention" ? scout.state : "", "warning") });
+    }
+    if (why !== "") lines.unshift({ mark: null, cost: "", context: "", time: "", model: "", task: null, label: { text: why, tone: "warning" }, title: "", facts: [] });
     lines.forEach((line, index) => rows.push({ ...line, id: null, open: null, lead: `${below}${index === lines.length - 1 ? "└─ " : "├─ "}` }));
   };
 
@@ -311,6 +342,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
         open,
         mark,
         cost: money(totalCost(inside)),
+        context: "",
         time: "",
         model: "",
         task: null,
@@ -324,7 +356,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
     const inside = rest.flatMap(wavesOf);
     const id = `finished:${path}`;
     const open = isOpen(id, false);
-    rows.push({ id, lead: `${indent}└─ `, open, mark: null, cost: money(totalCost(inside)), time: "", model: "", task: null, label: { text: `${inside.length} finished`, tone: "muted" }, title: "", facts: [] });
+    rows.push({ id, lead: `${indent}└─ `, open, mark: null, cost: money(totalCost(inside)), context: "", time: "", model: "", task: null, label: { text: `${inside.length} finished`, tone: "muted" }, title: "", facts: [] });
     if (open) level(rest, `${indent}   `, false, `${id}/`);
   };
   level(tree(waves), "", true, "");
@@ -332,7 +364,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
 }
 
 /** The marks; `working` is drawn as `SPINNER[frame]`. */
-const MARKS: Record<Exclude<WidgetMark, "working">, string> = { done: "✓", cancelled: "✗", attention: "!", waiting: "○" };
+const MARKS: Record<Exclude<WidgetMark, "working">, string> = { done: "✓", cancelled: "✗", attention: "!", question: "?", waiting: "○" };
 
 /**
  * An arc that runs around one braille cell: three dots, then four (the head moves on), then three again (the tail
@@ -351,12 +383,13 @@ export interface WidgetColumns {
   /** Tree lines, twisty and mark. */
   lead: number;
   cost: number;
+  context: number;
   time: number;
   model: number;
   label: number;
 }
 
-const NO_COLUMNS: WidgetColumns = { lead: 0, cost: 0, time: 0, model: 0, label: 0 };
+const NO_COLUMNS: WidgetColumns = { lead: 0, cost: 0, context: 0, time: 0, model: 0, label: 0 };
 /** Between two columns. */
 const GAP = "  ";
 
@@ -371,6 +404,7 @@ export function widgetColumns(rows: readonly WidgetRow[]): WidgetColumns {
   return {
     lead: widest((row) => `${row.lead}${twistyOf(row)}  `),
     cost: widest((row) => row.cost),
+    context: widest((row) => row.context),
     time: widest((row) => row.time),
     model: widest((row) => row.model),
     label: widest((row) => row.label.text),
@@ -386,9 +420,10 @@ export function rowLine(row: WidgetRow, width: number, paint: (tone: WidgetTone,
   const tree = `${row.lead}${twistyOf(row)}`;
   const mark = row.mark === null ? "" : `${row.mark === "working" ? SPINNER[frame % SPINNER.length] : MARKS[row.mark]} `;
   const markCell = isAligned ? mark.padEnd(mark.length + layout.lead - columns(tree + mark)) : mark;
-  // cost and time right-aligned, the model left-aligned; a column empty in every row is left out,
+  // cost, context and time right-aligned, the model left-aligned; a column empty in every row is left out,
   const cellSpecs = [
     { text: row.cost, column: layout.cost, tone: "cost", isNumber: true },
+    { text: row.context, column: layout.context, tone: "dim", isNumber: true },
     { text: row.time, column: layout.time, tone: "dim", isNumber: true },
     { text: row.model, column: layout.model, tone: "dim", isNumber: false },
   ] as const;

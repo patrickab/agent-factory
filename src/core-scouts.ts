@@ -2,19 +2,18 @@
  * The core's scout actions (`scouts.*`) over `scouts.ts`.
  * - `scouts.start`: the caller is the task whose worktree holds `cwd`, else the wave whose review worktree holds it,
  *   else the calling session. The store is the caller's `plan`, else the `store` param
- * - The scout runs on the project's small model: the wave's, else the repository's, else `defaults.yaml`'s when it is
- *   on the factory models list, else Pi's default
+ * - The scout runs on its role's model: the wave's settings, else the repository's
  */
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
+import { ADVISOR_PLAN_ENV, ADVISOR_WAVE_ENV } from "./advisor.ts";
 import { ls, memoryStoreOnPath } from "./store.ts";
 import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from "./core-shared.ts";
-import { defaultSmallModel } from "./core-settings.ts";
 import { waveReviewWorktree } from "./core-waves.ts";
 import { git } from "./git.ts";
 import { runCommand } from "./run.ts";
 import { cancelScouts, scoutDirs, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutView } from "./scouts.ts";
-import { loadSettings } from "./settings.ts";
+import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import { listTasks } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
 import { listWaves } from "./waves.ts";
@@ -39,6 +38,9 @@ function inside(dir: string, root: string): boolean {
 
 /** The caller of a scout started in `dir`, the store of its plan and the wave whose models it runs on. */
 async function callerOf(dir: string, origin: string | undefined): Promise<{ caller: ScoutCaller; plan: string | null; wave: string | null }> {
+  // The advisor works in its own directory: its scouts are the wave's it advises.
+  const advisedWave = process.env[ADVISOR_WAVE_ENV];
+  if (advisedWave !== undefined) return { caller: { kind: "wave", id: advisedWave }, plan: process.env[ADVISOR_PLAN_ENV] ?? null, wave: advisedWave };
   const task = (await listTasks()).find((record) => inside(dir, record.worktree));
   if (task) return { caller: { kind: "task", id: task.id }, plan: task.plan, wave: task.wave };
   const wave = (await listWaves()).find((file) => inside(dir, waveReviewWorktree(file.declaration)));
@@ -46,13 +48,9 @@ async function callerOf(dir: string, origin: string | undefined): Promise<{ call
   return { caller: { kind: "session", id: origin ?? null }, plan: null, wave: null };
 }
 
-async function smallModel(repo: string, waveId: string | null): Promise<string | null> {
-  if (waveId !== null) {
-    const wave = (await listWaves()).find((file) => file.declaration.id === waveId);
-    const small = wave?.declaration.overrides.models?.small;
-    if (small !== undefined) return small;
-  }
-  return (await loadSettings(repo)).models?.small ?? (await defaultSmallModel()) ?? null;
+async function scoutModel(repo: string, waveId: string | null): Promise<string> {
+  const wave = waveId === null ? undefined : (await listWaves()).find((file) => file.declaration.id === waveId);
+  return roleModel(resolveSettings([wave?.declaration.overrides ?? (await loadSettings(repo))], ""), "scout");
 }
 
 async function requireStore(store: string, cwd: string): Promise<void> {
@@ -92,7 +90,7 @@ export const SCOUT_HANDLERS = {
     const commit = await git(runCommand, dir, ["rev-parse", "HEAD"]).catch(() => {
       throw new FactoryError("refused", `${dir} has no commit to stamp the map's facts with`);
     });
-    const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, commit, model: await smallModel(repo, wave), createdAt: new Date().toISOString() };
+    const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, commit, model: await scoutModel(repo, wave), createdAt: new Date().toISOString() };
     let scoutDir: string;
     try {
       scoutDir = await startScout(declaration, env);

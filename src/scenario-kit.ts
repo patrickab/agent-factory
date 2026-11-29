@@ -10,6 +10,7 @@
  *   other asks the script, with the role (`reviewer` when `submit_verdict` is offered), the text of the last message and
  *   the request. A script that returns nothing ends the turn
  */
+import { saveSettings } from "./settings.ts";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -175,6 +176,8 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
       writeFileSync(join(repo, "factory.yaml"), setup.factory ?? "gates: []\n");
       git(repo, "add", "-A");
       git(repo, "commit", "--quiet", "-m", "init");
+      // Every tier on the fake model: the defaults name models Pi cannot reach offline.
+      await saveSettings(repo, { models: { small: "fake/m", big: "fake/m", huge: "fake/m" } });
       const origin = crypto.randomUUID();
       const notifier = startNotifier({ origin, send: (_text, notice) => notices.push(notice), isTaskSession: () => false, factoryCheckout: dir });
       try {

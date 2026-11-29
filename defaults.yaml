@@ -1,6 +1,11 @@
-# The factory's default models; a repository's settings resolve over them.
-# big: the coder's default and the reviewer's model.
-# small: for easy tasks (a wave's task with model: small).
+# The factory's default model tiers and the tier each role runs on; a repository's settings resolve over them.
+# roles.coder: the tiers a task's `model` may name, the last one its default.
 models:
   small: anthropic/claude-sonnet-5-5
   big: anthropic/claude-opus-5-5
+  huge: anthropic/claude-fable-5-2
+roles:
+  coder: [small, big]
+  reviewer: big
+  advisor: huge
+  scout: small

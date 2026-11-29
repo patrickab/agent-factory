@@ -190,11 +190,13 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
     rows: [
       ...row("wave", view.title),
       ...row("origin", view.origin === null && "none: this wave reports to nobody"),
+      ...row("active", view.stages.join(", ")),
       ...row("interrupted", view.interrupted && `${view.stage}, no runner lives`),
       ...row("why", [view.reason, multiline ? null : view.detail].filter((part) => part !== null).join(": ")),
       ...row("waits for", view.stage === "queued" && view.after.map(short).join(", ")),
       ...row("can never start", view.stage === "building" && unreachableTasks(view.tasks).join(", ")),
       ...row("tasks", view.tasks.map((task) => `${task.key} ${task.interrupted ? "interrupted" : task.state} (${short(task.id)})`).join(", ")),
+      ...row("scouts", view.scouts.map((scout) => `${scout.concern} ${scout.state}${scout.usage === null ? "" : ` ${dollars(scout.usage.cost)}`}`).join(", ")),
       // Parts under half a minute left out; no row before the wave built for one.
       ...row("time", view.time.total >= 30_000 && Object.entries(view.time).filter(([key, ms]) => key === "total" || ms >= 30_000).map(([key, ms]) => `${key} ${duration(ms)}`).join(" · ")),
       ...timeoutsRow(view.timeouts),

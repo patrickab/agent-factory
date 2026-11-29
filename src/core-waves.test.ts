@@ -69,6 +69,41 @@ describe("waves", () => {
     expect(wave.target).toBe(name);
   });
 
+  test("a wave takes tasks or a goal with a plan; with a goal it advises, and an advisor that ends without advice_done blocks it", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const goal = "deliver a thing";
+    for (const [extra, code] of [[{ goal, tasks: [spec("a")], plan: store }, "invalid"], [{ plan: store }, "invalid"], [{ goal }, "invalid"]] as const) {
+      await expectError(callAction("waves.start", { tag: TAG, title: "feat: t", request: "r", ...extra }, { cwd: repo }), code);
+    }
+    const wave = await startWave(repo, undefined, { goal, plan: store });
+    await until(async () => (await getWave(wave.id)).stage === "blocked");
+    const blocked = await getWave(wave.id);
+    expect([blocked.reason, blocked.tasks]).toEqual(["infra", []]);
+    await callAction("waves.retry", { id: wave.id });
+    expect((await readWave(wave.id)).events.some((event) => event.kind === "stage" && event.stage === "advising")).toBe(true);
+  });
+
+  test("a task added while the wave advises starts at once, the wave still advising", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "120000" });
+    const repo = await registeredRepo();
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const wave = await startWave(repo, undefined, { goal: "deliver a thing", plan: store });
+    try {
+      await callAction("waves.add", { id: wave.id, tasks: [spec("a")] });
+      await until(async () => taskOf(await getWave(wave.id), "a").taskId !== null, 10_000);
+      expect((await getWave(wave.id)).stage).toBe("advising");
+    } finally {
+      delete process.env.FAKE_REVIEW_SLEEP;
+      await stopWaveRunners(wave.id);
+    }
+  });
+
   test("plans.report lists the waves of the plan with their tasks", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
@@ -95,6 +130,21 @@ describe("waves", () => {
     git(repo, "commit", "-qm", "feat: moved");
     await callAction("plans.finish", { plan: plan.store }, { cwd: repo });
     expect(git(repo, "ls-tree", "--name-only", "HEAD", "planned.txt", "moved.txt")).toBe("moved.txt\nplanned.txt");
+  });
+
+  test("a plan started with a target branches off it and plans.finish lands on it, not on the repository's branch", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    git(repo, "branch", "release");
+    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}`, target: "release" }, { cwd: repo })) as { store: string; worktree: string };
+    writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
+    git(plan.worktree, "add", "planned.txt");
+    git(plan.worktree, "commit", "-qm", "feat: planned");
+    await callAction("plans.finish", { plan: plan.store }, { cwd: repo });
+    expect(git(repo, "ls-tree", "--name-only", "release", "planned.txt")).toBe("planned.txt");
+    expect(git(repo, "ls-tree", "--name-only", "HEAD", "planned.txt")).toBe("");
   });
 
   test("a task with after starts once its predecessor is done (its runner pokes the wave); a wave without changes ends merged", async () => {
@@ -200,18 +250,18 @@ describe("waves", () => {
     expect(prompts().filter((line) => line === record.start)).toHaveLength(2);
   }, 30_000);
 
-  test("a wave's small task runs its coder on the small model, its neighbour on the big one (coder); no reviewer named, none", async () => {
+  test("a wave's small task runs its coder on the small model, its neighbour and the reviewer on the big one", async () => {
     const repo = await registeredRepo();
     const models = { small: "c/d", big: "a/b" };
     const wave = await startWave(repo, [{ ...spec("cheap"), model: "small" }, spec("other")], { overrides: { models } });
     expect(taskOf(wave, "cheap").model).toBe("small");
-    expect(taskOf(wave, "other").model).toBe("big");
+    expect(taskOf(wave, "other").model).toBeUndefined();
     const settingsOf = async (key: string) => ((await callAction("tasks.get", { id: taskOf(await getWave(wave.id), key).taskId })) as TaskView).settings?.models;
     // The coder's session names its settings once its runner started it.
     await until(async () => (await getWave(wave.id)).tasks.every((task) => task.taskId !== null) && (await settingsOf("cheap")) !== undefined && (await settingsOf("other")) !== undefined);
-    expect(await settingsOf("cheap")).toEqual({ coder: "c/d" });
-    expect(await settingsOf("other")).toEqual({ coder: "a/b" });
-    expect((await readWave(wave.id)).declaration.overrides.models).toEqual(models);
+    expect(await settingsOf("cheap")).toEqual({ coder: "c/d", reviewer: "a/b" });
+    expect(await settingsOf("other")).toEqual({ coder: "a/b", reviewer: "a/b" });
+    expect((await readWave(wave.id)).declaration.overrides.models).toMatchObject(models);
   });
 
   test("one validation error per check of waves.start (the specs' own: waves.test), and none leaves a branch or a wave", async () => {

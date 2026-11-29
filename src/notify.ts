@@ -11,14 +11,14 @@ import { needsAttention } from "./core-tasks.ts";
 import { waveNeedsAttention } from "./core-wait.ts";
 import { FEATURES } from "./features.ts";
 import { isFinal } from "./state.ts";
-import { short } from "./util.ts";
-import { waveFinal, type WaveFile, type WaveView } from "./waves.ts";
+import { dollars, short } from "./util.ts";
+import { awaitsRuling, isRoundsBlock, waveFinal, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
 
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
  * `details.card`). `needsAnswer`: its task or wave needs attention as `tasks.wait` judges it.
  */
-export type Notice = { key: string; origin: string; text: string; card: FactoryCard; needsAnswer: boolean };
+export type Notice = { key: string; origin: string; text: string; card: FactoryCard; needsAnswer: boolean; startsTurn?: true };
 
 /** A wave as notifications judge it: its view and the kinds of its log's events. */
 export type NoticeWave = { view: WaveView; events: readonly { kind: string }[] };
@@ -59,7 +59,7 @@ const WAVE_STAGE_EVENTS: Partial<Record<WaveView["stage"], string>> = {
 /** The events a supervisor's action appends with no runner: they do not make an interrupted wave a new event. */
 const SUPERVISOR_EVENTS: readonly string[] = ["update", "contract"];
 
-export function waveNotice({ view, events }: NoticeWave, origin: string, interruptedTasks: readonly TaskView[] = []): Notice | null {
+export function waveNotice({ view, events }: NoticeWave, origin: string, interruptedTasks: readonly TaskView[] = [], endedMilestone: readonly WaveView[] = []): Notice | null {
   let event: string;
   let n: number | string;
   let what: string;
@@ -80,8 +80,14 @@ export function waveNotice({ view, events }: NoticeWave, origin: string, interru
   const named = interruptedTasks.map((task) => `${view.tasks.find((entry) => entry.taskId === task.id)?.key ?? "a task"} (${short(task.id)})`);
   const title = `wave ${view.tag} ${what}`;
   const tone = event === "merged" ? "quiet" : "attention";
+  const subjects = view.merge?.subjects ?? [];
   return notice(`wave:${view.id}:${event}:${n}`, origin, title, () => {
     const built = waveCard(view, title, tone);
+    if (event === "merged") built.rows = [...(built.rows ?? []), ...subjects.map((subject) => ({ label: "commit", text: subject }))];
+    const milestoneRows = endedMilestone.map((wave) => ({ label: wave.tag, text: [wave.stage, dollars(wave.usage?.cost ?? 0), ...(wave.merge?.subjects ?? [])].join(" · ") }));
+    const landing = (events as readonly { kind: string; text?: string; by?: string }[]).filter((entry) => entry.kind === "note" && entry.by === "plan");
+    milestoneRows.push(...landing.map((entry) => ({ label: "plan", text: entry.text ?? "" })));
+    if (milestoneRows.length > 0) built.rows = [...(built.rows ?? []), ...milestoneRows];
     return named.length === 0 ? built : { ...built, rows: [{ label: "interrupted tasks", text: `${named.join(", ")}: waves.retry retries them` }, ...(built.rows ?? [])] };
   });
 }
@@ -115,7 +121,16 @@ function contractNotices({ view, events }: NoticeWave, origin: string): Notice[]
 function reviewerNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   return events.flatMap((entry, index): Notice[] => {
     if (entry.kind === "note") {
-      const { text, taskId, to } = entry as { kind: "note"; text: string; taskId: string | null; to?: string };
+      const { text, taskId, to, by } = entry as { kind: "note"; text: string; taskId: string | null; to?: string; by?: "advisor" | "plan" | "plan_failed" };
+      if (by === "plan") return [];
+      if (by === "plan_failed") {
+        const title = `plans.finish of wave ${view.tag}'s plan did not land`;
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), needsAnswer: true }];
+      }
+      if (by === "advisor") {
+        const title = taskId === null ? `the advisor of wave ${view.tag} asks` : `the advisor of wave ${view.tag} passes on the question of task ${short(taskId)}: answer it with tasks.message`;
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), needsAnswer: true }];
+      }
       if (to !== undefined) {
         const title = `task ${short(taskId ?? "")} of wave ${view.tag} hands over to task ${to}, which has ended: route it`;
         return [notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text }))];
@@ -135,6 +150,11 @@ export function scoutNoticeKey(id: string): string {
   return `scout:${id}:report`;
 }
 
+/** The tag up to and including its last `/`; a one-segment tag: "" (every wave of the session). */
+function tagPrefix(tag: string): string {
+  return tag.slice(0, tag.lastIndexOf("/") + 1);
+}
+
 /**
  * The notices of the events in `tasks`, `waves` and the items of the features (`looked`, by feature name: `scouts`,
  * `gates` the gate proofs), delivered or not: waves first, then tasks, then each feature's in the features' order
@@ -143,13 +163,21 @@ export function scoutNoticeKey(id: string): string {
 export function pendingNotices(tasks: readonly TaskView[], waves: readonly NoticeWave[], looked: Readonly<Record<string, readonly unknown[]>> = {}): Notice[] {
   const notices: Notice[] = [];
   const stages = new Map(waves.map((wave) => [wave.view.id, wave.view.stage]));
+  const advisedWaves = new Map(waves.filter((wave) => wave.view.goal !== undefined).map((wave) => [wave.view.id, wave]));
   const interruptedWaves = new Set(waves.filter((wave) => wave.view.interrupted).map((wave) => wave.view.id));
   for (const wave of waves) {
     const { view } = wave;
     if (view.origin === null) continue;
     const interruptedTasks = view.interrupted ? tasks.filter((task) => task.wave === view.id && task.interrupted && !task.running) : [];
-    const notice = waveNotice(wave, view.origin, interruptedTasks);
-    if (notice !== null) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave) });
+    // A merge is information; the merge that ends its milestone (the waves of the session under the same tag prefix) tells the supervisor.
+    const milestone = waves.map((other) => other.view).filter((other) => other.origin === view.origin && other.repo === view.repo && other.tag.startsWith(tagPrefix(view.tag)));
+    const endsMilestone = view.stage === "merged" && milestone.every((other) => waveFinal(other.stage));
+    const notice = waveNotice(wave, view.origin, interruptedTasks, endsMilestone ? milestone : []);
+    // A rejection of an advised wave goes to its advisor first (`wave-runner.ts`).
+    const events = wave.events as readonly WaveEvent[];
+    const rejectedAt = events.findLast((entry) => entry.kind === "stage")?.at ?? "";
+    const isAdvisorsRejection = view.stage === "rejected" && advisedWaves.has(view.id) && awaitsRuling(events, null, rejectedAt);
+    if (notice !== null && !isAdvisorsRejection) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(endsMilestone ? { startsTurn: true as const } : {}) });
     notices.push(...contractNotices(wave, view.origin), ...reviewerNotices(wave, view.origin));
     const silent = silenceNotice(`wave:${view.id}`, view.silentSince, view.origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));
     if (silent !== null) notices.push(silent);
@@ -160,6 +188,12 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     if (task.wave !== null && stages.get(task.wave) !== "building") continue;
     // An interrupted wave's one notice names its interrupted tasks: none of their own.
     if (task.wave !== null && task.interrupted && interruptedWaves.has(task.wave)) continue;
+    // A coder's question in an advised wave goes to the advisor; the supervisor hears of it when the advisor passes it on.
+    const advised = task.wave === null ? undefined : advisedWaves.get(task.wave);
+    if (task.state === "waiting_answer" && !task.interrupted && advised !== undefined) continue;
+    // So does a block after its rounds, until the advisor has ruled on it.
+    const key = advised?.view.tasks.find((entry) => entry.taskId === task.id)?.key;
+    if (advised !== undefined && key !== undefined && isRoundsBlock(task) && awaitsRuling(advised.events as readonly WaveEvent[], key, task.at ?? "")) continue;
     const notice = taskNotice(task, task.origin);
     if (notice !== null) notices.push({ ...notice, needsAnswer: needsAttention(task) });
     const silent = silenceNotice(`task:${task.id}`, task.silentSince, task.origin, (minutes) => `task ${short(task.id)} silent for ${minutes} min: tasks.message to nudge it, tasks.cancel, tasks.retry`, (title) => taskCard(task, title, "attention"));

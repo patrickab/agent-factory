@@ -15,7 +15,7 @@ import { contractsForLaunch } from "./contracts.ts";
 import { dropPackageSnapshots, git, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
 import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
-import { factoryHome, loadSettings, resolveSettings, taskModels, type ModelSize, type StoredSettings } from "./settings.ts";
+import { factoryHome, loadSettings, resolveSettings, roleModel, type Tier, type StoredSettings } from "./settings.ts";
 import { isFinal, type Settings, type StartPayload, type State } from "./state.ts";
 import { lockRunner, startRunner, unlockFile, withLock } from "./lock.ts";
 import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
@@ -160,8 +160,8 @@ export interface LaunchInput {
   /** Aborting it before the runner wrote its first state kills the running hook or runner and undoes the launch. */
   signal?: AbortSignal;
   env?: RunnerEnv;
-  /** Which of the resolved models the coder runs with; default `big`. */
-  size?: ModelSize;
+  /** The coder's tier (a wave task's `model`); default the last of `roles.coder`. */
+  tier?: Tier;
   /** The wave the task belongs to: only `waves.start`/`waves.add` (the scheduler) give one, never `tasks.start`. */
   wave?: string;
   /** The task's id, declared with a wave's task; default a new one. */
@@ -184,13 +184,12 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
       throw new Error(`${input.repo} is not inside a git repository`);
     },
   );
-  const loaded = await loadSettings(repo);
-  // A wave's task runs with the wave's models only (its declaration's, passed as overrides), never the stored ones.
-  const stored = input.wave === undefined ? loaded : { ...loaded, models: undefined };
+  const stored = await loadSettings(repo);
   const overrides = input.overrides ?? {};
   const target = await targetOf(repo, overrides.branch ?? stored.branch);
-  const { branch, merge, maxRounds, review, models } = resolveSettings([stored, overrides], target);
-  const settings: Settings = { branch, merge, maxRounds, review, models: taskModels(models, input.size) };
+  const resolved = resolveSettings([stored, overrides], target);
+  const { branch, merge, maxRounds, review } = resolved;
+  const settings: Settings = { branch, merge, maxRounds, review, models: { coder: roleModel(resolved, "coder", input.tier), reviewer: roleModel(resolved, "reviewer") } };
   const contracts = input.contracts !== undefined && input.contracts.length > 0 && input.plan ? await contractsForLaunch(input.plan, input.contracts) : undefined;
 
   const id = input.id ?? crypto.randomUUID();

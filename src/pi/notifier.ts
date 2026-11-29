@@ -14,7 +14,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { callAction, noticeInputs } from "../core.ts";
+import { callAction, noticeInputs, type AdvisorView } from "../core.ts";
 import { isFinal } from "../state.ts";
 import { claimNotices, readDelivered, type Sending } from "../notified.ts";
 import { notice as buildNotice, openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice, type NoticeWave } from "../notify.ts";
@@ -36,8 +36,8 @@ export interface NotifierOptions {
   /** Checked on every look: a session that became a task's own delivers nothing. */
   isTaskSession: () => boolean;
   onError?: (error: unknown) => void;
-  /** After every look: the views of all of this origin's waves, the finished ones not read again included. */
-  onWaves?: (waves: WaveView[]) => void;
+  /** After every look: the views of all of this origin's waves, the finished ones not read again included, and the advisors of the open ones' plans. */
+  onWaves?: (waves: WaveView[], advisors: AdvisorView[]) => void;
   /** The factory checkout this plugin was loaded from: a new commit there is told once. */
   factoryCheckout: string;
   /** A scout whose report a tool call is waiting for: the call delivers it. */
@@ -224,7 +224,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     for (const id of finishedWaves.keys()) if (fileStamp(wavePath(id)) === null) finishedWaves.delete(id);
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
     const before = new Map([...sessionPaths].filter(([id]) => !skip.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
-    const { tasks, waves, peers } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
+    const { tasks, waves, peers, advisors } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
     sessionIds = new Set([...tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
     for (const task of tasks) {
       if (task.sessionPath === null) continue;
@@ -253,7 +253,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     });
     if (stopped) return;
     const claimed = await claimNotices(due);
-    const startsTurn = claimed.some((notice) => notice.needsAnswer);
+    const startsTurn = claimed.some((notice) => notice.needsAnswer || notice.startsTurn);
     claimed.forEach((notice, index) => send(notice.text, notice, startsTurn && index === claimed.length - 1));
     firstLook = false;
     for (const task of peers.tasks) if (task.state !== null && isFinal(task.state)) settledPeers.add(task.id);
@@ -268,7 +268,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
       }
     }
     for (const wave of waves) if (waveFinal(wave.view.stage)) finishedWaves.set(wave.view.id, wave.view);
-    if (!stopped) options.onWaves?.([...waves.map((wave) => wave.view).filter((view) => !finishedWaves.has(view.id)), ...finishedWaves.values()]);
+    if (!stopped) options.onWaves?.([...waves.map((wave) => wave.view).filter((view) => !finishedWaves.has(view.id)), ...finishedWaves.values()], advisors);
   };
 
   const look = (): Promise<void> => {
