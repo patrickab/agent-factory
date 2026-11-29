@@ -45,8 +45,12 @@ const started = (key: string, wave: string, done = false) =>
   new FactoryError("refused", `task ${key} of wave ${short(wave)} has started: ${done ? "" : "send it the change with tasks.message, or "}add a task with waves.add`);
 
 async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
-  const wanted = nonEmpty(params.id)?.trim();
-  if (wanted === undefined || wanted === "") throw new FactoryError("invalid", "tasks.update needs the id of a wave's pending task (waves.get shows it)");
+  const wanted = nonEmpty(params.id)?.trim() || undefined;
+  const waveWanted = nonEmpty(params.wave)?.trim() || undefined;
+  const keyWanted = nonEmpty(params.key)?.trim() || undefined;
+  const isNamedById = wanted !== undefined && params.wave === undefined && params.key === undefined;
+  const isNamedByKey = params.id === undefined && waveWanted !== undefined && keyWanted !== undefined;
+  if (!isNamedById && !isNamedByKey) throw new FactoryError("invalid", "tasks.update names its task either by id (waves.get shows it) or by wave and key");
   const title = textParam("tasks.update", params, "title");
   const request = textParam("tasks.update", params, "request");
   const after = params.after === undefined ? undefined : [...new Set(params.after as string[])];
@@ -54,9 +58,9 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
   if (title === undefined && request === undefined && after === undefined && model === undefined) throw new FactoryError("invalid", "tasks.update needs title, request, after or model");
 
   // A pending task has only its declared id in its wave's log; a started one has its record.
-  const pending = await pendingWaveTask(wanted);
+  const pending = isNamedByKey ? { wave: (await findWave(waveWanted)).declaration.id, key: keyWanted! } : await pendingWaveTask(wanted!);
   if (pending === undefined) {
-    const record = await findTask(wanted);
+    const record = await findTask(wanted!);
     const { id, wave } = record;
     if (wave === null) throw new FactoryError("refused", `task ${short(id)} belongs to no wave; send it a message with tasks.message`);
     throw started((await readWave(wave)).fold.tasks.find((task) => task.taskId === id)?.key ?? short(id), wave, (await taskView(record)).state === "done");

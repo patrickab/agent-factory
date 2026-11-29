@@ -825,10 +825,16 @@ export const WAVE_HANDLERS = {
     return { wave: (await lookWave(id)).view };
   },
 
+  /** Answers `contracts`, and `request` and `files` of each task: only this action does. */
   "waves.get": async (params) => {
     const file = await findWave(params.id);
     const { view } = await lookWave(file.declaration.id);
-    return { wave: { ...view, feedback: await waveFeedback(file.declaration.plan, view.id) } };
+    const { fold } = await readWave(view.id);
+    const tasks = view.tasks.map((task) => {
+      const { request, files } = fold.tasks.find((folded) => folded.key === task.key)!;
+      return { ...task, request, ...(files === undefined ? {} : { files }) };
+    });
+    return { wave: { ...view, tasks, contracts: fold.contracts ?? [], feedback: await waveFeedback(file.declaration.plan, view.id) } };
   },
 
   "waves.list": async (params, { cwd }) => {

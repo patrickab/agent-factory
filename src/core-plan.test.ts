@@ -3,9 +3,11 @@ import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
+import { callFactoryTool } from "./factory-tool.ts";
 import { handOver, launchSpec } from "./core-plan.ts";
 import { caseDir, expectError, fakeRecord, makeRepo, RUN, runnerHolding, until, useCoreFixture } from "./core-test-kit.ts";
 import { writeTask } from "./tasks.ts";
+import type { FactoryErrorCode } from "./util.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
 import { appendWaveEvent, createWave, readWave, type WaveView } from "./waves.ts";
 
@@ -63,6 +65,45 @@ describe("tasks.update", () => {
     await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
     await expectError(update({ id: of("q"), request: "r" }), "refused");
     await expectError(callAction("waves.update", { id, request: "r" }), "refused");
+  });
+});
+
+describe("tasks.update by wave and key", () => {
+  test("names the task as its id does; any other way of naming it is invalid", async () => {
+    const { id, ids } = await writtenWave(2, [spec("p"), spec("q"), spec("s")], ["s"]);
+    const wave = id.slice(0, 8);
+    const updateCount = async () => (await readWave(id)).events.filter((event) => event.kind === "update").length;
+    const end = await fakeRunner(id);
+    try {
+      const changed = await update({ wave, key: "p", title: "feat: Task P", after: ["q"] });
+      expect([changed.changed, changed.key]).toEqual([true, "p"]);
+      expect(taskOf(changed.wave, "p")).toMatchObject({ title: "feat: Task P", after: ["q"] });
+      expect((await update({ wave, key: "p", title: "feat: Task P", after: ["q"] })).changed).toBe(false);
+      const refusals: [Record<string, unknown>, FactoryErrorCode][] = [
+        [{ wave, key: "s", request: "r" }, "refused"],
+        [{ wave, key: "nope", request: "r" }, "not_found"],
+        [{ wave: "ffffffff", key: "p", request: "r" }, "not_found"],
+        [{ request: "r" }, "invalid"],
+        [{ wave, request: "r" }, "invalid"],
+        [{ key: "p", request: "r" }, "invalid"],
+        [{ id: ids.get("p"), wave, key: "p", request: "r" }, "invalid"],
+      ];
+      const updatesBefore = await updateCount();
+      for (const [params, code] of refusals) await expectError(update(params), code);
+      expect(await updateCount()).toBe(updatesBefore);
+    } finally {
+      await end();
+    }
+  });
+
+  test("a decision by wave and key answers the notice a decision by id answers", async () => {
+    const origin = `plan-decide-${RUN}`;
+    const { id, ids } = await writtenWave(3, [spec("a"), spec("b")]);
+    await appendWaveEvent(id, { kind: "stage", stage: "rejected", reason: null });
+    const byId = await callFactoryTool({ action: "tasks.update", id: ids.get("a"), request: "do A" }, false, { origin });
+    const byKey = await callFactoryTool({ action: "tasks.update", wave: id, key: "b", request: "do B" }, false, { origin });
+    expect(byId.card).toMatchObject({ kind: "decision", answers: expect.any(String) });
+    expect(byKey.card).toMatchObject({ kind: "decision", answers: (byId.card as { answers: string }).answers });
   });
 });
 

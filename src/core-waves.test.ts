@@ -400,6 +400,26 @@ describe("waves", () => {
     await expectError(list({ open: "yes" }), "invalid");
   });
 
+  test("waves.get answers the wave's contracts and each task's request and files", async () => {
+    const repo = await registeredRepo();
+    const declare = async (n: number, contracts?: string[]) => {
+      const id = `5b000000-${RUN}-4000-8000-00000000000${n}`;
+      await createWave({ id, repo, tag: `g/w${n}`, plan: null, title: "feat: w", request: "r", branch: `main-g${n}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, ...(contracts ? { contracts } : {}) });
+      return id;
+    };
+    const id = await declare(1, ["api"]);
+    await appendWaveEvent(id, { kind: "tasks", tasks: [{ ...spec("a"), files: ["src/a.ts", "docs/"] }, spec("b")] });
+    await appendWaveEvent(id, { kind: "update", key: "b", request: "do b again" });
+    const { wave } = (await callAction("waves.get", { id })) as { wave: { contracts: string[]; tasks: { key: string; request: string; files?: string[] }[] } };
+    expect(wave.contracts).toEqual(["api"]);
+    expect(wave.tasks.find((task) => task.key === "a")).toMatchObject({ request: "do a", files: ["src/a.ts", "docs/"] });
+    const b = wave.tasks.find((task) => task.key === "b")!;
+    expect(b.request).toBe("do b again");
+    expect("files" in b).toBe(false);
+    const bare = (await callAction("waves.get", { id: await declare(2) })) as { wave: { contracts: string[] } };
+    expect(bare.wave.contracts).toEqual([]);
+  });
+
   test("a record of the wave no task event names (its runner died after the launch) is adopted, not launched again", async () => {
     const repo = makeRepo();
     git(repo, "branch", "main-factory-w9");

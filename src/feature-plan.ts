@@ -11,15 +11,17 @@ export const PLAN = feature({
   name: "plan",
   actions: {
     "tasks.update": spec(
-      "Change a pending task of a wave: its title, request, after (keys of the wave, no cycle) and model. Refused once it started: send it the change with tasks.message, or add a task with waves.add. Answers {wave, key, changed}",
+      "Change a pending task of a wave, named by id or by wave and key: its title, request, after (keys of the wave, no cycle) and model. Refused once it started: send it the change with tasks.message, or add a task with waves.add. Answers {wave, key, changed}",
       {
-        id: { ...ID, description: "The task id or a unique prefix of it, a pending task's too (waves.get shows it)" },
+        id: { ...ID, description: "The task id or a unique prefix of it, a pending task's too (waves.get shows it); or name it by wave and key" },
+        wave: { type: "string", description: "The wave id or a unique prefix of it, with key instead of id" },
+        key: { type: "string", description: "The task's key in that wave, with wave instead of id" },
         title: { type: "string" },
         request: { type: "string", description: "The full, self-contained task for the coder" },
         after: { type: "array", items: { type: "string" }, description: "Keys of the wave this task waits for" },
         model: { type: "string", enum: [...TIERS], description: "The tier its coder runs on, one of the wave's roles.coder" },
       },
-      ["id"],
+      [],
       true,
       (params, result: { wave: WaveView; key: string; changed: boolean }) => {
         if (!result.changed) return decision(waveCard(result.wave, ""), `task ${result.key}: nothing changed`, undefined, []);
@@ -30,7 +32,7 @@ export const PLAN = feature({
         ];
         return decision(waveCard(result.wave, ""), `updated task ${result.key} of wave ${result.wave.tag}`, typeof params.request === "string" ? params.request : undefined, rows);
       },
-      (params) => taskCause(params.id),
+      (params) => (params.id === undefined ? waveCause(params.wave) : taskCause(params.id)),
     ),
     "waves.update": spec(
       "Change a wave's title or its reviewer's instructions (request) before it is merged or cancelled; a review that runs keeps the text it started with. Answers {wave, changed}",

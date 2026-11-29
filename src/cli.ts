@@ -3,8 +3,9 @@
  * `factory`: every core action (`core.ts`) on the command line. It only parses arguments, calls `callAction` and
  * prints the agent's text or, with `--json`, the full view.
  * `--tool` answers as the Pi factory tool (`callFactoryTool`): one JSON document on stdout, `{text, result, card}` or
- * `{error}` (the agent's line), so a session runs every call in the checkout's current code (`pi/tool.ts`). Also `factory actions`, `--help`, `--core-path` and
- * `factory slot -- <command...>` (a command holding a test slot, `test-slots.ts`).
+ * `{error}` (the agent's line), so a session runs every call in the checkout's current code (`pi/tool.ts`). Also
+ * `factory actions`, `factory <action> --help`, `--help`, `--core-path` and `factory slot -- <command...>` (a command
+ * holding a test slot, `test-slots.ts`).
  *
  * - A `FactoryError` goes to stderr as `factory: <code>: <message>`, exit 1 (`invalid`: exit 2)
  */
@@ -16,7 +17,7 @@ import { TASK_SESSION_ENV } from "./runner.ts";
 import { runInSlot } from "./test-slots.ts";
 import { errorText } from "./util.ts";
 
-const USAGE = "usage: factory <action> [<json params> | -] [--json | --tool] | factory actions [<name>] [--json] | factory slot -- <command...> | factory --core-path | factory --help";
+const USAGE = "usage: factory <action> [<json params> | -] [--json | --tool] | factory actions [<name>] [--json] | factory <action> --help | factory slot -- <command...> | factory --core-path | factory --help";
 const JSON_FLAG = "--json";
 const TOOL_FLAG = "--tool";
 
@@ -94,6 +95,11 @@ async function main(args: string[]): Promise<number> {
   }
   if (first === "slot") return slot(rest);
   const json = rest.includes(JSON_FLAG);
+  if (rest.includes("--help") || rest.includes("-h")) {
+    if (first !== "actions") return actions(first, json);
+    process.stdout.write(`${helpText()}\n`);
+    return 0;
+  }
   const tool = rest.includes(TOOL_FLAG);
   const positional = rest.filter((arg) => arg !== JSON_FLAG && arg !== TOOL_FLAG);
   if (first === undefined || positional.length > 1) {
