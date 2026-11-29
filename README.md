@@ -184,6 +184,11 @@ pi mcp add factory -- factory-mcp  # only for a harness that wants the MCP tool
   `factory models.set '{"models":["provider/model"]}'`
 - Other MCP clients: `{"mcpServers": {"factory": {"command": "factory-mcp"}}}`; tasks still run in Pi
 - Optional read-only terminal view: `uv tool install ./tui`, then `factory-tui`
+- Desktop alerts: what needs an answer (the notices the supervisor's notifier repeats) for 20 minutes, and again
+  for 60, raises one desktop notification each, also with no Pi session alive: no factory process runs while work
+  waits, so a systemd user timer runs `factory alerts.check` every 5 minutes. It sends with `notify-send` when that is
+  on PATH and a display session exists, else logs once that it cannot; `desktop: false` in `alerts.yaml` switches it
+  off. Install: `systemctl --user import-environment DISPLAY WAYLAND_DISPLAY && cp systemd/factory-alerts.* ~/.config/systemd/user/ && systemctl --user enable --now factory-alerts.timer`
 
 ## Where state lives
 
@@ -194,7 +199,8 @@ Under `<agent dir>/factory/`:
 - `waves/<id>`: a link to the wave's home, `<plan store>/run/waves/<tag>/<id 8>/` (else `homes/<tag>/<id 8>/`),
   which holds `wave.jsonl` (declaration, then one event per line), `reviews/` and `sessions/`; `waves.remove` leaves
   it. Next to the link: `.lock`, `.log.lock`, `.poke`, `.log`
-- `repos/<URI-encoded path>.yaml`: a repository's settings, its registration; `models.yaml`: the factory models
+- `repos/<URI-encoded path>.yaml`: a repository's settings, its registration; `models.yaml`: the factory models;
+  `alerts.yaml`: `desktop: false` switches desktop alerts off
 - `scouts/`, `proofs/`, `decisions/<origin>.jsonl`, `notified.jsonl`, `test-slots/`, `gates-slots/`, `agent-slots/`, `cache/sessions/` (only a cache)
 - The reviews of tasks outside a wave: `<agent dir>/factory-reviews/`. The merge lock: in the repository's git dir
 

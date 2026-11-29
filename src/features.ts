@@ -6,6 +6,7 @@ import { SETTINGS } from "./feature-settings.ts";
 import { TASKS } from "./feature-tasks.ts";
 import { WAIT } from "./feature-wait.ts";
 import { WAVES } from "./feature-waves.ts";
+import { ALERTS } from "./feature-alerts.ts";
 import { CONTRACTS } from "./feature-contracts.ts";
 import { DECISIONS } from "./feature-decisions.ts";
 import { GATES } from "./feature-gates.ts";
@@ -17,6 +18,7 @@ export const FEATURES = [
   TASKS,
   WAIT,
   WAVES,
+  ALERTS,
   CONTRACTS,
   DECISIONS,
   GATES,
