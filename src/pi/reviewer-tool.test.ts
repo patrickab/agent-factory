@@ -120,6 +120,28 @@ describe("reviewer tools", () => {
     }
   });
 
+  test("the advisor's add_task calls of one block run in order: a task may wait for one added just before it", async () => {
+    const { id, release } = await heldWave();
+    const env = { FACTORY_ADVISOR_PLAN: "plan-order", FACTORY_ADVISOR_WAVE: id, FACTORY_ADVISOR_WORKTREE: caseDir, FACTORY_ADVISOR_TARGET: "main" };
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      const registered = new Map<string, { execute: Execute }>();
+      defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
+      const addTask = registered.get("add_task");
+      const task = (key: string, after: string[]) => ({ key, title: `feat: ${key}`, request: "r", files: [`${key}.ts`], after });
+      const results = await Promise.all([call(addTask, task("first", [])), call(addTask, task("second", ["first"]))]);
+      expect(results.map((result) => result.isError)).toEqual([undefined, undefined]);
+      expect((await readWave(id)).fold.tasks.map((added) => added.key)).toEqual(["first", "second"]);
+    } finally {
+      for (const key of Object.keys(env)) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+      await release();
+    }
+  });
+
   test("notify_supervisor sends one quiet notice to the wave's origin and the review goes on", async () => {
     const { id, release } = await heldWave();
     try {

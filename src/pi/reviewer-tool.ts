@@ -108,8 +108,19 @@ async function waveTaskId(wave: string, key: string): Promise<string> {
   return task.taskId ?? task.id;
 }
 
+/** Runs each write after the one before: Pi runs a block's calls at once, and a write may name a key written earlier in it. */
+function inBlockOrder(): <T>(write: () => Promise<T>) => Promise<T> {
+  let previous: Promise<unknown> = Promise.resolve();
+  return (write) => {
+    const next = previous.then(write);
+    previous = next.catch(() => {});
+    return next;
+  };
+}
+
 /** The plan's advisor's tools; `advice_done` ends its turn. */
 function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: string }): void {
+  const serialized = inBlockOrder();
   registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), { repo: async () => waveReviewWorktree((await findWave(ids.wave)).declaration) });
   stubStaleReads(pi, String(process.env[ADVISOR_WORKTREE_ENV]), String(process.env[ADVISOR_TARGET_ENV]));
   registerFeedbackTool(pi, { role: "advisor", context: async () => ({ task: null, wave: ids.wave, plan: ids.plan }) });
@@ -138,7 +149,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
         op: { type: "object", description: "{op: add | update | retire | write_doc, path?, description?, text?}: path is the fact inside the contract; a one-document contract takes write_doc only" },
       },
     } as never,
-    async execute(_toolCallId, params: unknown) {
+    execute: (_toolCallId, params: unknown) => serialized(async () => {
       const name = nonEmptyString(isRecord(params) ? params.name : undefined);
       if (name === undefined) return toolError("contract_write: name must not be empty");
       try {
@@ -147,7 +158,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
       } catch (error) {
         return failed(error);
       }
-    },
+    }),
   });
   pi.registerTool({
     name: "map_write",
@@ -185,14 +196,14 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
         replaces: { type: "string", description: "The key of the blocked task it takes the place of" },
       },
     } as never,
-    async execute(_toolCallId, params: unknown) {
+    execute: (_toolCallId, params: unknown) => serialized(async () => {
       try {
         await rulingCall(ids.wave, { action: "waves.add", id: ids.wave, tasks: [params] });
         return toolText("Task added; it starts once what it waits for is done. Go on with the next.");
       } catch (error) {
         return failed(error);
       }
-    },
+    }),
   });
   pi.registerTool({
     name: "retry_task",
@@ -200,7 +211,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
     description: "A ruling on a blocked task: another round of its coder, who gets your message.",
     promptSnippet: "Give a blocked task another round",
     parameters: { type: "object", required: ["key", "message"], properties: { key: { type: "string", description: "The blocked task's key" }, message: { type: "string", description: "What its coder does differently, self-contained" } } } as never,
-    async execute(_toolCallId, params: unknown) {
+    execute: (_toolCallId, params: unknown) => serialized(async () => {
       const key = nonEmptyString(isRecord(params) ? params.key : undefined);
       const message = nonEmptyString(isRecord(params) ? params.message : undefined);
       if (key === undefined || message === undefined) return toolError("retry_task: key and message must not be empty");
@@ -212,7 +223,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
       } catch (error) {
         return failed(error);
       }
-    },
+    }),
   });
   pi.registerTool({
     name: "ask_supervisor",
