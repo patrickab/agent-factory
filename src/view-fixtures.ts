@@ -51,6 +51,7 @@ export const waveTask = (key: string, state: WaveTask["state"], after: string[] 
   key,
   title: `the ${key}`,
   after,
+  stackedOn: [],
   model: "big",
   taskId: state === "pending" ? null : taskId,
   sessionId: state === "pending" ? null : SESSION,

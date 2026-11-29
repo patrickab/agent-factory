@@ -239,3 +239,25 @@ describe("applyReviewed", () => {
     expect(await applyReviewed(pi.deps, pi.deps.session.snapshot!, "{bad")).toMatchObject({ ok: false });
   });
 });
+
+describe("openRun on a stacked task", () => {
+  test("commits and squashes onto its stack commit and does not rebase it onto the moved target", async () => {
+    const tree = gitIn(repo, "rev-parse", "main^{tree}");
+    const stack = gitIn(repo, "commit-tree", tree, "-p", "main", "-m", "factory: stack");
+    const worktree = join(scratch, `wt-${counter}`);
+    gitIn(repo, "worktree", "add", "--quiet", "-b", "task", worktree, stack);
+    gitIn(repo, "commit", "--quiet", "--allow-empty", "-m", "target moved");
+    writeFileSync(join(worktree, "work.txt"), "work\n");
+    const pi = fake(worktree);
+    const task: Task = { title: "t", request: "r", settings, branch: "task", mainBranch: "main", baseSha: stack };
+    record(pi.deps, "factory-task", task);
+    record(pi.deps, "factory-state", { state: "blocked", round: 1, reason: "test" });
+
+    const opening = await openRun(pi.deps, pi.deps.session.snapshot!);
+
+    expect(opening).toEqual({});
+    expect(gitIn(worktree, "rev-parse", "HEAD^")).toBe(stack);
+    expect(gitIn(worktree, "diff", "--name-only", stack, "HEAD")).toBe("work.txt");
+    expect(gitIn(worktree, "merge-base", "HEAD", "main")).not.toBe(gitIn(repo, "rev-parse", "main"));
+  });
+});

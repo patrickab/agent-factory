@@ -21,6 +21,7 @@ import {
   rebaseInProgress,
   removeUntracked,
   targetMoved,
+  stackBase,
   taskBase,
   worktreeChanges,
 } from "./git.ts";
@@ -110,7 +111,7 @@ export type GateFailure = { argv: string[]; result: CommandResult };
 export type MergeResult =
   | { kind: "merged"; merge: MergeData }
   | { kind: "failed"; merge: MergeData }
-  | { kind: "conflict"; files: string[] }
+  | { kind: "conflict"; files: string[]; stack: string | null }
   | { kind: "gate_failed"; gate: GateFailure }
   | { kind: "dirty" };
 
@@ -130,8 +131,11 @@ export async function prepareTaskBranch(exec: Exec, root: string, task: Task, pr
  * files returned, else null. Any other failure throws. `--autostash` carries what is not committed (protected paths)
  * over the rebase.
  */
-export async function rebaseWorktree(exec: Exec, cleanup: Exec, root: string, mainBranch: string): Promise<string[] | null> {
-  const rebase = await continueResolved(exec, cleanup, root, mainBranch, await exec(["git", "rebase", "--autostash", `refs/heads/${mainBranch}`], { cwd: root }));
+export async function rebaseWorktree(exec: Exec, cleanup: Exec, root: string, mainBranch: string, stack: string | null = null): Promise<string[] | null> {
+  // From a stack commit only the task's own commits are replayed: the predecessors' land on the target in their own form.
+  const ontoArgs = stack === null ? [`refs/heads/${mainBranch}`] : ["--onto", `refs/heads/${mainBranch}`, stack];
+  const started = await exec(["git", "rebase", "--autostash", ...ontoArgs], { cwd: root });
+  const rebase = await continueResolved(exec, cleanup, root, stack ?? `refs/heads/${mainBranch}`, mainBranch, started);
   if (passed(rebase)) {
     // An autostash that did not apply cleanly leaves conflict markers, which the next commit would take.
     const unmerged = nulList(await git(exec, root, ["diff", "--name-only", "--diff-filter=U", "-z"]));
@@ -151,7 +155,7 @@ export async function rebaseWorktree(exec: Exec, cleanup: Exec, root: string, ma
  * logs the files so resolved. Answers the last rebase command's result; any other state is left as it is for the
  * caller (a stop on unmerged paths, a killed command, a failure), which aborts the rebase as before.
  */
-async function continueResolved(exec: Exec, cleanup: Exec, root: string, mainBranch: string, rebase: CommandResult): Promise<CommandResult> {
+async function continueResolved(exec: Exec, cleanup: Exec, root: string, upstream: string, mainBranch: string, rebase: CommandResult): Promise<CommandResult> {
   try {
     let left: number | null = null;
     while (!passed(rebase) && !rebase.killed) {
@@ -161,7 +165,7 @@ async function continueResolved(exec: Exec, cleanup: Exec, root: string, mainBra
       if (staged.length === 0) return rebase;
       const check = await cleanup(["git", "diff", "--cached", "--check"], { cwd: root });
       if (check.output.includes("leftover conflict marker")) return rebase;
-      left ??= Number(await git(cleanup, root, ["rev-list", "--count", `refs/heads/${mainBranch}..ORIG_HEAD`]));
+      left ??= Number(await git(cleanup, root, ["rev-list", "--count", `${upstream}..ORIG_HEAD`]));
       if (!(left > 0)) return rebase;
       left--;
       console.error(`merge: the rebase onto ${mainBranch} in ${root} stopped on conflicts git's rerere resolved, continuing: ${staged.join(", ")}`);
@@ -264,8 +268,9 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
 
   // Rebased before it queues: a conflict goes to the coder at once, without a place in the queue.
   status(`rebase onto ${task.mainBranch}`);
-  const conflicts = await rebaseWorktree(exec, cleanup, root, task.mainBranch);
-  if (conflicts) return { kind: "conflict", files: conflicts };
+  const stack = await stackBase(exec, root, task);
+  const conflicts = await rebaseWorktree(exec, cleanup, root, task.mainBranch, stack);
+  if (conflicts) return { kind: "conflict", files: conflicts, stack };
 
   /**
    * Moves the target to `landing` under the merge lock, `name` in its reflog (the task branch; a squash commit's id).
@@ -293,8 +298,9 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       // The first attempt rebases only when the target moved since the rebase before the queue.
       if (attempt > 1 || (await targetMoved(exec, root, task))) {
         status(attempt === 1 ? `rebase onto ${task.mainBranch}` : `rebase onto ${task.mainBranch} again, it moved (attempt ${attempt})`);
-        const conflicts = await rebaseWorktree(exec, cleanup, root, task.mainBranch);
-        if (conflicts) return { kind: "conflict", files: conflicts };
+        const stack = await stackBase(exec, root, task);
+        const conflicts = await rebaseWorktree(exec, cleanup, root, task.mainBranch, stack);
+        if (conflicts) return { kind: "conflict", files: conflicts, stack };
       }
       // The rebase brings the target's .gitignore: a file it stopped ignoring is somebody's work, not merge gate output.
       if (asIs && (await worktreeChanges(exec, root, true))) return { kind: "dirty" };
@@ -368,8 +374,9 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       // A merge ahead landed: rebase onto it now, a conflict leaves the queue and goes to the coder.
       if (!(await targetMoved(exec, root, task))) continue;
       status(`rebase onto ${task.mainBranch}, a merge ahead landed`);
-      const moved = await rebaseWorktree(exec, cleanup, root, task.mainBranch);
-      if (moved) return { kind: "conflict", files: moved };
+      const stack = await stackBase(exec, root, task);
+      const moved = await rebaseWorktree(exec, cleanup, root, task.mainBranch, stack);
+      if (moved) return { kind: "conflict", files: moved, stack };
     }
     return await turn();
   } finally {

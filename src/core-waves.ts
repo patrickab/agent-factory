@@ -22,7 +22,7 @@ import { byId, nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./co
 import { coderModels } from "./core-settings.ts";
 import { approveRestingTask, cancelTask, droppedWork, findTask, refusal, retryRestingTask, sessionSummary, taskLook, taskView, withTaskLock, type ReviewTotal, type SessionSummary, type TaskView } from "./core-tasks.ts";
 import { dropPackageSnapshots, git, mergeTrees, worktreeChanges } from "./git.ts";
-import { deleteTask, launchTask, localBranchExists, type RunnerEnv, targetOf, worktreePath } from "./launch.ts";
+import { deleteTask, launchTask, localBranchExists, type RunnerEnv, stackCommit, targetOf, worktreePath } from "./launch.ts";
 import type { NoticeWave } from "./notify.ts";
 import { runCommand } from "./run.ts";
 import { requireModels } from "./models.ts";
@@ -44,6 +44,8 @@ import {
   waveAttention,
   waveFinal,
   waveClosed,
+  passedReview,
+  stackOf,
   startableKeys,
   startsTasks,
   stuckKeys,
@@ -373,7 +375,8 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const tasks = fold.tasks.map((task) => {
     usage = addUsage(usage, usages.get(task.key) ?? null);
     const state = waveTaskState(task, states);
-    return { key: task.key, title: task.title, after: task.after, model: task.model, taskId: task.taskId, sessionId: task.sessionId, state, interrupted: views.get(task.key)?.interrupted ?? false, usage: views.get(task.key)?.usage ?? null, context: views.get(task.key)?.context ?? null, time: Object.values(spents.get(task.key) ?? {}).reduce((total, ms) => total + ms, 0), id: task.taskId ?? task.id };
+    const isStacked = task.taskId !== null && state !== "done" && state !== "cancelled";
+    return { key: task.key, title: task.title, after: task.after, stackedOn: isStacked ? stackOf(full, task.key, states) : [], model: task.model, taskId: task.taskId, sessionId: task.sessionId, state, interrupted: views.get(task.key)?.interrupted ?? false, usage: views.get(task.key)?.usage ?? null, context: views.get(task.key)?.context ?? null, time: Object.values(spents.get(task.key) ?? {}).reduce((total, ms) => total + ms, 0), id: task.taskId ?? task.id };
   });
   for (const review of fold.reviews) usage = addUsage(usage, review.usage);
   const minors: MinorFinding[] = [
@@ -743,7 +746,9 @@ async function orchestratorTier(wave: WaveDeclaration): Promise<Tier> {
 
 /** `WaveView.silentSince` of a wave whose runner lives; `tasks`: its tasks' views. */
 async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<string | null> {
-  const reviewing = tasks.flatMap((task) => (task.state === "reviewing" && task.at !== null ? [Date.parse(task.at)] : []));
+  // A recorded verdict (held for a stacked task, or on its way to it) is no reviewer at work.
+  const isAwaitingReviewer = (task: TaskView) => task.state === "reviewing" && !fold.taskReviews.some((review) => review.taskId === task.id && review.round === task.round);
+  const reviewing = tasks.flatMap((task) => (isAwaitingReviewer(task) && task.at !== null ? [Date.parse(task.at)] : []));
   const began = fold.stage === "reviewing" ? Date.parse(fold.spent.since) : fold.stage === "building" && reviewing.length > 0 ? Math.min(...reviewing) : null;
   if (began === null) return null;
   const written = await lastReviewerWrite(waveReviewsDir(fold.id));
@@ -843,8 +848,9 @@ export async function noticeInputs(
 }
 
 /**
- * The scheduler: starts every pending task of the wave whose `after` tasks are all `done`, through `launchTask` with
- * the wave's branch as target, its tag, plan and id, and records a `task` event for each. Only the wave's runner calls
+ * The scheduler: starts every pending task of the wave whose stack (`stackOf`) has passed its review, through
+ * `launchTask` with the wave's branch as target; a stacked task on a `stackCommit` of its stack's reviewed changes
+ * (skipped this step when they conflict), the others on the branch's tip; its tag, plan and id, and records a `task` event for each. Only the wave's runner calls
  * it, holding the runner's lock: no task starts twice. A record of this wave no `task` event names (a runner died
  * between the launch and its event) is adopted for the first pending task of its title instead of a second launch.
  * Nothing starts unless the wave is `building`. The launches run together; resolves with the started keys, or, once all
@@ -882,6 +888,16 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
     if (spec === null) continue;
     // A conflict task: the wave's branch on the target's tip, its worktree the wave's change merged onto it.
     const conflict = fold.conflicts.find((candidate) => candidate.key === key);
+    const stack = stackOf(fold, key, states);
+    let base: string | undefined;
+    if (conflict === undefined && stack.length > 0) {
+      // startableKeys vouches that every stacked task passed its review.
+      const reviews = stack.map((stackedKey) => passedReview(fold, fold.tasks.find((task) => task.key === stackedKey)!, states)!);
+      const stackTip = await stackCommit(runCommand, declaration.repo, fold.branch, reviews);
+      // The reviewed changes conflict: a later step tries again, at the latest once the stack is merged.
+      if (stackTip === null) continue;
+      base = stackTip;
+    }
     try {
       if (conflict !== undefined) await conflictBranch(fold, conflict);
     } catch (error) {
@@ -889,7 +905,7 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
       continue;
     }
     const prepare = conflict === undefined ? {} : { beforeRecord: (_branch: string, worktree: string) => leaveMarkers(worktree, conflict) };
-    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: taskMarkdown(spec), overrides, tier: spec.model, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...("change" in spec ? { references: { contracts: spec.contracts, facts: spec.facts } } : {}), ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
+    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: taskMarkdown(spec), overrides, tier: spec.model, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...(base === undefined ? {} : { base }), ...("change" in spec ? { references: { contracts: spec.contracts, facts: spec.facts } } : {}), ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
   }
   const settled = await Promise.allSettled(
     launches.map(async ({ key, launch }) => {

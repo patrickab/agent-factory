@@ -172,12 +172,13 @@ describe("mergeTask", () => {
 
   test("a squash of one commit lands as that commit, its ref on it", async () => {
     const worktree = addWorktree("wave-s");
+    const task = await taskIn(worktree);
     writeFileSync(join(worktree, "feature.txt"), "feature\n");
     gitIn(worktree, "add", "-A");
     gitIn(worktree, "commit", "--quiet", "-m", "feat: add feature");
     const tip = gitIn(worktree, "rev-parse", "HEAD");
     const ref = "refs/factory/waves/one";
-    const outcome = await mergeTask({ ...input(worktree, await taskIn(worktree), noGates), asIs: true, squash: { ref, message: () => "squashed", replaced: [] } });
+    const outcome = await mergeTask({ ...input(worktree, task, noGates), asIs: true, squash: { ref, message: () => "squashed", replaced: [] } });
     expect(mergeData(outcome).ok).toBe(true);
     expect([gitIn(repo(), "rev-parse", "main"), gitIn(repo(), "rev-parse", ref)]).toEqual([tip, tip]);
   });
@@ -187,6 +188,7 @@ describe("mergeTask", () => {
     gitIn(repo(), "add", "-A");
     gitIn(repo(), "commit", "--quiet", "-m", "chore: add kept");
     const worktree = addWorktree("wave-a");
+    const task = await taskIn(worktree);
     mkdirSync(join(worktree, "checks"));
     writeFileSync(join(worktree, "checks/proof.ts"), "proof\n");
     writeFileSync(join(worktree, "test_acceptance_other.py"), "stays\n");
@@ -195,7 +197,7 @@ describe("mergeTask", () => {
     gitIn(worktree, "commit", "--quiet", "-m", "feat: add feature");
 
     const acceptanceTests = ["checks/proof.ts", "kept.txt", "never/written.ts"];
-    const outcome = await mergeTask({ ...input(worktree, await taskIn(worktree), noGates), asIs: true, acceptanceTests });
+    const outcome = await mergeTask({ ...input(worktree, task, noGates), asIs: true, acceptanceTests });
 
     expect(mergeData(outcome).ok).toBe(true);
     const tree = gitIn(repo(), "ls-tree", "-r", "--name-only", "main").split("\n");
@@ -258,7 +260,7 @@ describe("mergeTask", () => {
     writeFileSync(join(worktree, "README.md"), "task version\n");
 
     const conflict = await mergeTask(input(worktree, task, noGates));
-    expect(conflict.result).toEqual({ kind: "conflict", files: ["README.md"] });
+    expect(conflict.result).toEqual({ kind: "conflict", files: ["README.md"], stack: null });
     expect(gitIn(worktree, "status", "--porcelain")).toBe("");
     expect(gitIn(worktree, "symbolic-ref", "--short", "HEAD")).toBe("task-g");
     expect(readFileSync(join(worktree, "README.md"), "utf8")).toBe("task version\n");
@@ -544,7 +546,7 @@ describe("merge queue", () => {
 
     expect(mergeData(await first)).toMatchObject({ ok: true });
     const outcome = await second;
-    expect(outcome.result).toEqual({ kind: "conflict", files: ["README.md"] });
+    expect(outcome.result).toEqual({ kind: "conflict", files: ["README.md"], stack: null });
     expect(outcome.gates).toEqual([]);
     expect(gitIn(repo(), "log", "--format=%s")).toBe("one\nbase");
     expect(readdirSync(join(repo(), ".git", "factory-merge-queue"))).toEqual([]);
@@ -611,5 +613,76 @@ describe("mergeTask's gate queues", () => {
       const seen = (name: string) => readFileSync(join(scratch, `${name}-${caseSerial()}`), "utf8").trim();
       expect([seen("types"), seen("suite")]).toEqual(["none", "1"]);
     });
+  });
+});
+
+/** A commit K on `main`'s tip holding a predecessor's `pred.txt`, not on `main`, and a task worktree created from it. */
+function stackedWorktree(branch: string): { worktree: string; stack: string } {
+  writeFileSync(join(repo(), "pred.txt"), "one\n");
+  gitIn(repo(), "add", "pred.txt");
+  const tree = gitIn(repo(), "write-tree");
+  gitIn(repo(), "reset", "--quiet");
+  rmSync(join(repo(), "pred.txt"));
+  const stack = gitIn(repo(), "commit-tree", tree, "-p", "main", "-m", "factory: stack");
+  const worktree = join(scratch, `wt-${caseSerial()}-${branch}`);
+  gitIn(repo(), "worktree", "add", "--quiet", "-b", branch, worktree, stack);
+  return { worktree, stack };
+}
+
+/** `main` takes the predecessor's change in its own form: `pred.txt` with one more line. */
+function landPredecessor(): void {
+  writeFileSync(join(repo(), "pred.txt"), "one\ntwo\n");
+  gitIn(repo(), "add", "pred.txt");
+  gitIn(repo(), "commit", "--quiet", "-m", "predecessor");
+}
+
+describe("a task on a stack commit", () => {
+  test("taskBase of src/git.ts answers the stack commit only while the branch sits on it off the target", async () => {
+    const onTarget = addWorktree("on-target");
+    const onTargetTask = await taskIn(onTarget);
+    const { worktree: stacked, stack } = stackedWorktree("stacked");
+    const stackedTask = { ...(await taskIn(stacked)), baseSha: stack };
+    const { worktree: rebased, stack: rebasedStack } = stackedWorktree("rebased");
+    const rebasedTask = { ...(await taskIn(rebased)), baseSha: rebasedStack };
+    gitIn(rebased, "reset", "--quiet", "--hard", "main");
+    const mainTip = gitIn(repo(), "rev-parse", "main");
+
+    const cases: [Task, string, string][] = [
+      [onTargetTask, onTarget, mainTip],
+      [stackedTask, stacked, stack],
+      [rebasedTask, rebased, mainTip],
+    ];
+    for (const [task, root, expected] of cases) expect(await taskBase(runner.run, root, task)).toBe(expected);
+  });
+
+  test("mergeTask lands only the task's own change on the target, off its stack commit", async () => {
+    const { worktree, stack } = stackedWorktree("task-s");
+    const task = { ...(await taskIn(worktree)), baseSha: stack };
+    writeFileSync(join(worktree, "own.txt"), "own\n");
+    landPredecessor();
+    const formerTip = gitIn(repo(), "rev-parse", "main");
+
+    const outcome = await mergeTask(input(worktree, task, noGates));
+
+    expect(outcome.result.kind).toBe("merged");
+    expect(gitIn(repo(), "rev-parse", "main^")).toBe(formerTip);
+    expect(gitIn(repo(), "diff", "--name-only", "main^", "main")).toBe("own.txt");
+    expect(gitIn(repo(), "merge-base", stack, "main")).not.toBe(stack);
+    expect(gitIn(repo(), "show", "main:pred.txt")).toBe("one\ntwo");
+  });
+
+  test("a conflict of a stacked task is aborted and leaves it on its stack commit", async () => {
+    const { worktree, stack } = stackedWorktree("task-sc");
+    const task = { ...(await taskIn(worktree)), baseSha: stack };
+    writeFileSync(join(worktree, "pred.txt"), "one\nthree\n");
+    landPredecessor();
+    const tip = gitIn(repo(), "rev-parse", "main");
+
+    const outcome = await mergeTask(input(worktree, task, noGates));
+
+    expect(outcome.result).toEqual({ kind: "conflict", files: ["pred.txt"], stack });
+    expect(existsSync(join(gitIn(worktree, "rev-parse", "--absolute-git-dir"), "rebase-merge"))).toBe(false);
+    expect(gitIn(worktree, "merge-base", "--is-ancestor", stack, "HEAD")).toBe("");
+    expect(gitIn(repo(), "rev-parse", "main")).toBe(tip);
   });
 });

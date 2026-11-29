@@ -442,11 +442,12 @@ export function missingTestsFeedback(round: number, files: string[]): string {
  * The task branch does not rebase cleanly onto `branch`: the conflicting files and how to resolve them. `leftOpen`: a
  * rebase is still in progress in the task worktree, the coder finishes it.
  */
-export function conflictFeedback(round: number, branch: string, files: string[], leftOpen: boolean): string {
+export function conflictFeedback(round: number, branch: string, files: string[], leftOpen: boolean, stack: string | null = null): string {
   const list = files.map((path) => `- ${path}`).join("\n");
+  const rebase = stack ? `git rebase --onto refs/heads/${branch} ${stack}` : `git rebase refs/heads/${branch}`;
   const steps = leftOpen
     ? "A rebase is still in progress in the task worktree. Resolve the conflicts, `git add` the files and run `GIT_EDITOR=true git rebase --continue` until the rebase is done, then stop."
-    : `Run \`git rebase refs/heads/${branch}\`, resolve the conflicts, \`git add\` the files, run \`GIT_EDITOR=true git rebase --continue\` until the rebase is done, then stop.`;
+    : `Run \`${rebase}\`, resolve the conflicts, \`git add\` the files, run \`GIT_EDITOR=true git rebase --continue\` until the rebase is done, then stop.`;
   return `Round ${round}: the task branch conflicts with ${branch}. Conflicting files:\n${list || "- (none listed)"}\n${steps}`;
 }
 

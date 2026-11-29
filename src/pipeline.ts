@@ -131,7 +131,7 @@ export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps:
   switch (result.kind) {
     case "conflict":
       if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];
-      return problem("conflict", conflictFeedback(round, snapshot.task.mainBranch, result.files, false));
+      return problem("conflict", conflictFeedback(round, snapshot.task.mainBranch, result.files, false, result.stack));
     case "gate_failed": {
       const { argv, result: gate } = result.gate;
       if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];

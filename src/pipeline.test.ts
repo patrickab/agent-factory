@@ -278,8 +278,18 @@ describe("runMerge", () => {
     expect(lastState(entries)).toEqual({ state: "blocked", round: 1, reason: "merge_failed" });
   });
 
+  test("a conflict feedback names the stack commit's rebase only when there is one", async () => {
+    for (const [stack, onto] of [["a".repeat(40), true], [null, false]] as const) {
+      const steps = fakeSteps({ merge: async () => ({ gates: [], result: { kind: "conflict", files: ["notes.txt"], stack } }) });
+      const entries = await runMerge(merging({ maxRounds: 1 }, 2, 1), config, steps);
+      const content = (entries[1] as { content: string }).content;
+      expect(content.includes("--onto")).toBe(onto);
+      if (stack) expect(content).toContain(stack);
+    }
+  });
+
   test("a rebase conflict merges nothing and opens a conflict round outside the budget, then blocks after CONFLICT_TASKS in a row", async () => {
-    const conflicting = fakeSteps({ merge: async () => ({ gates: [], result: { kind: "conflict", files: ["notes.txt"] } }) });
+    const conflicting = fakeSteps({ merge: async () => ({ gates: [], result: { kind: "conflict", files: ["notes.txt"], stack: null } }) });
     const entries = await runMerge(merging({ maxRounds: 1 }, 2, 1), config, conflicting);
     expect(kinds(entries)).toEqual(["factory-round", "custom_message", "factory-state"]);
     expect(entries[0]).toMatchObject({ data: { round: 3, trigger: "conflict" } });

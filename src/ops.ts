@@ -21,6 +21,7 @@ import {
   primaryCheckout,
   rebaseInProgress,
   snapshotTree,
+  stackBase,
   taskBase,
   taskGit,
   treeDiff,
@@ -183,6 +184,8 @@ export async function openRun(deps: OpsDeps, current: Snapshot): Promise<RunOpen
   }
   try {
     await prepareTaskBranch(runner.cleanup, deps.cwd, task, protectedGlobs);
+    // Only its merge takes a task off its stack commit, which starts once the stack merged.
+    if ((await stackBase(runner.cleanup, deps.cwd, task)) !== null) return {};
     const conflicts = await rebaseWorktree(runner.cleanup, runner.cleanup, deps.cwd, task.mainBranch);
     return conflicts ? { conflict: conflictFeedback(current.round, task.mainBranch, conflicts, false) } : {};
   } catch (error) {

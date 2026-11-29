@@ -29,7 +29,8 @@ import { callFactoryTool } from "./factory-tool.ts";
 import { errorText, FactoryError, ifMissing, isBusy, outputTail, short } from "./util.ts";
 import { clearPoke, lockWave, waveDir, waveLockPath, wavePokePath } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
-import { approveRestingTask, type TaskView } from "./core-tasks.ts";
+import type { RunnerEnv } from "./spawn.ts";
+import { approveRestingTask, cancelTask, type TaskView } from "./core-tasks.ts";
 import { loadSettings, resolveSettings } from "./settings.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
 import { testFiles } from "./task-shape.ts";
@@ -44,7 +45,10 @@ import {
   readyForReview,
   validateTaskSpecs,
   waveRests,
+  stackOf,
+  strandedKeys,
   stuckKeys,
+  type TaskStates,
   listWaves,
   waveFinal,
   waveTaskState,
@@ -757,6 +761,7 @@ async function build(fold: WaveFold): Promise<Next> {
   }
   // A stopping runner started what it could not stop; it judges nothing more.
   if (stopping) return "wait";
+  if (await stopStrandedTasks(fold, states, env)) return "again";
   if (await answerQuestions(fold, views)) return "again";
   if (await ruleOnBlockedTask(fold, views)) return "again";
   // The tasks resting `reviewing`, one review after another.
@@ -800,6 +805,36 @@ async function answerQuestions(fold: WaveFold, views: ReadonlyMap<string, TaskVi
 }
 
 const findingLine = (finding: Finding) => `- ${finding.severity} ${finding.file}${finding.line === null ? "" : `:${finding.line}`}: ${finding.text}`;
+
+/**
+ * The started tasks stacked on a cancelled task work on commits that never merge: each is cancelled as `tasks.cancel`
+ * would, with one note to the supervisor (a cancelled task raises no notice). Answers whether it cancelled any.
+ */
+async function stopStrandedTasks(fold: WaveFold, states: TaskStates, env: RunnerEnv): Promise<boolean> {
+  const stranded = strandedKeys(fold, states);
+  if (stranded.length === 0) return false;
+  const byKey = new Map(fold.tasks.map((task) => [task.key, task]));
+  const isCancelled = (key: string) => {
+    const task = byKey.get(key);
+    return task === undefined || waveTaskState(task, states) === "cancelled";
+  };
+  // The session applies `/factory cancel` after the command returns: a task already noted is on its way out.
+  const { events } = await readWave(fold.id);
+  const isNoted = (taskId: string) => events.some((event) => event.kind === "note" && event.by === undefined && event.taskId === taskId);
+  const records = await tasksById();
+  let cancelledAny = false;
+  for (const key of stranded) {
+    const taskId = byKey.get(key)?.taskId as string;
+    const record = records.get(taskId);
+    // A task whose record is gone counts as cancelled already.
+    if (record === undefined || isNoted(taskId)) continue;
+    await cancelTask(record, env);
+    const cancelledBelow = stackOf(fold, key, states).filter(isCancelled);
+    await noteToSupervisor(fold.id, `Task ${key} was cancelled: it was stacked on the reviewed change of the cancelled task ${cancelledBelow.join(", ")}, whose commits never merge.`, taskId);
+    cancelledAny = true;
+  }
+  return cancelledAny;
+}
 
 /** An orchestrated wave's first task blocked after its rounds that its orchestrator has not ruled on: one ruling turn. Answers whether it took one. */
 async function ruleOnBlockedTask(fold: WaveFold, views: ReadonlyMap<string, TaskView>): Promise<boolean> {

@@ -148,7 +148,18 @@ A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. 
 1. `waves.start {repo, tag, title, request, tasks?, goal?, goals?, thinking?, after?, plan?, contracts?, overrides?}` cuts the wave's branch off
    the target and pokes the wave's runner (`src/wave-runner.ts`), one process per wave, no Pi session. With `after`
    naming other waves it is `queued` and starts by itself once they are `merged`. Declaring the tag of a cancelled wave again frees its branch: deleted when the target has all of it, else renamed to `<branch>-<first 8 of the cancelled wave's id>`; `waves.remove` leaves a branch another open wave has
-2. `building`: the runner starts every task whose `after` are `done`; each merges into the wave's branch on the type check
+2. `building`: the runner starts a task once every task it waits for (`after`, transitively, not yet `done`: its stack) has passed
+   its review, on a stack commit (`stackCommit`): the tip of the wave's branch with their reviewed changes merged in; reviewed
+   changes that conflict make it wait until its stack is merged. With an empty stack it starts on the tip as always.
+   - The task's own change is told from the stack commit by its `baseSha` (`taskBase`): diffs, squash, commit and review hold
+     its own change only. No agent is told about the stack.
+   - Its approved verdict is held (the task rests `reviewing`) and handed over, so it merges, only once every task it is
+     stacked on is `done`. Its merge rebases only its own commits onto the wave's branch (`rebase --onto`); a conflict is a
+     conflict round.
+   - A cancelled task cancels the tasks stacked on it, with a note to the supervisor; a blocked one does not. The view names
+     the stack in the task's `stackedOn`.
+
+   Each task merges into the wave's branch on the type check
    (`gates`, then the optional `task_gates`). Every task's passed round is judged by the wave's reviewer first (one resumed session per
    wave): blocker and major findings start the task's next round, minor ones are only kept. A later round whose
    change has the patch id of an approved one (rebased, or gates fixed with no change) takes that approval unreviewed

@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, readFileSync, writeFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
-import { activeStages, orchestratedGoal, allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, fileHolders, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, untoldContractChanges, untoldMessages, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
+import { activeStages, orchestratedGoal, allCancelled, passedReview, stackOf, strandedKeys, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, fileHolders, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, untoldContractChanges, untoldMessages, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
 import type { State } from "./state.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -228,6 +228,70 @@ describe("scheduling", () => {
     const startable = await folded([spec("a"), spec("b", ["a"]), spec("c")], ["a"]);
     expect(stuckKeys(startable, states({ a: "cancelled" }))).toEqual([]);
     expect(stuckKeys(await fold(), states({ a: "done", b: "done" }))).toEqual([]);
+  });
+
+  test("stackOf: not-done tasks reached through after, predecessors first, each once", async () => {
+    const wave = await folded([spec("a"), spec("b", ["a"]), spec("c", ["b"]), spec("d", ["a", "c"]), spec("e", ["nope"])], ["a", "b", "c", "d", "e"]);
+    const cases: [Record<string, State>, string[][]][] = [
+      [{}, [["a", "b"], ["a", "b", "c"], ["nope"]]],
+      [{ a: "done" }, [["b"], ["b", "c"], ["nope"]]],
+      [{ a: "done", b: "done" }, [[], ["c"], ["nope"]]],
+      [{ a: "done", b: "cancelled" }, [["b"], ["b", "c"], ["nope"]]],
+    ];
+    for (const [given, expected] of cases) expect(["c", "d", "e"].map((key) => stackOf(wave, key, states(given)))).toEqual(expected);
+    const cycle = await folded([spec("a", ["c"]), spec("b", ["a"]), spec("c", ["b"])]);
+    expect(stackOf(cycle, "c", states({}))).toEqual(["a", "b"]);
+  });
+
+  test("passedReview: merging or reviewing with the last review approved", async () => {
+    const review = (verdict: "approved" | "rejected"): WaveEvent => ({ at: "t3", kind: "task_review", key: "a", taskId: "id-a", round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: null, model: null, verdict, status: "ok", findings: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 0 });
+    const wave = (started: boolean, verdicts: ("approved" | "rejected")[]) => {
+      const events: WaveEvent[] = [{ at: "t1", kind: "tasks", tasks: [spec("a")] }];
+      if (started) events.push({ at: "t2", kind: "task", key: "a", taskId: "id-a", sessionId: "s-a" });
+      return read([...events, ...verdicts.map(review)]);
+    };
+    const cases: [boolean, ("approved" | "rejected")[], State | null, boolean][] = [
+      [true, ["approved"], "merging", true],
+      [true, ["rejected", "approved"], "reviewing", true],
+      [true, ["approved", "rejected"], "reviewing", false],
+      [true, [], "reviewing", false],
+      [true, ["approved"], "running", false],
+      [true, ["approved"], "done", false],
+      [false, [], null, false],
+    ];
+    for (const [started, verdicts, state, passes] of cases) {
+      const fold = await wave(started, verdicts);
+      const passed = passedReview(fold, fold.tasks[0]!, states({ a: state }));
+      expect(passed === null ? null : passed.verdict).toEqual(passes ? "approved" : null);
+    }
+  });
+
+  test("startableKeys: unstarted tasks whose stack has passed its review", async () => {
+    const approved = (key: string): WaveEvent => ({ at: "t3", kind: "task_review", key, taskId: `id-${key}`, round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: null, model: null, verdict: "approved", status: "ok", findings: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 0 });
+    const started = (key: string): WaveEvent => ({ at: "t2", kind: "task", key, taskId: `id-${key}`, sessionId: `s-${key}` });
+    const pair = (reviewed: boolean) => read([{ at: "t1", kind: "tasks", tasks: [spec("a"), spec("b", ["a"])] }, started("a"), ...(reviewed ? [approved("a")] : [])]);
+    const pairCases: [State, boolean, boolean][] = [
+      ["done", false, true],
+      ["merging", true, true],
+      ["reviewing", true, true],
+      ["reviewing", false, false],
+      ["running", true, false],
+      ["cancelled", true, false],
+    ];
+    for (const [state, reviewed, startable] of pairCases) {
+      expect(startableKeys(await pair(reviewed), states({ a: state })).includes("b")).toBe(startable);
+    }
+    const chain = await read([{ at: "t1", kind: "tasks", tasks: [spec("a"), spec("b", ["a"]), spec("c", ["b"])] }, started("a"), started("b"), approved("a"), approved("b")]);
+    expect(startableKeys(chain, states({ a: "merging", b: "reviewing" }))).toEqual(["c"]);
+    expect(startableKeys(chain, states({ a: "running", b: "reviewing" }))).toEqual([]);
+  });
+
+  test("strandedKeys: started live tasks whose stack holds a cancelled or missing task", async () => {
+    const wave = await folded(
+      [spec("x"), spec("y"), spec("a", ["x"]), spec("b", ["a"]), spec("c", ["nope"]), spec("p", ["x"]), spec("dn", ["x"]), spec("cn", ["x"]), spec("r", ["y"])],
+      ["x", "y", "a", "b", "c", "dn", "cn", "r"],
+    );
+    expect(strandedKeys(wave, states({ x: "cancelled", y: "blocked", dn: "done", cn: "cancelled" }))).toEqual(["a", "b", "c"]);
   });
 
   test("a tasks event's dropped keys: pending tasks that count as cancelled from then on; started ones stay", async () => {

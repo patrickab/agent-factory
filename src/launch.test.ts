@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { caseDir, git, makeRepo, runnerEnded, scratch, testPath, until, useCoreFixture } from "./core-test-kit.ts";
-import { defaultBranch, deleteTask, launchTask, taskInboxPath, unmergedWork } from "./launch.ts";
+import { defaultBranch, deleteTask, launchTask, stackCommit, taskInboxPath, unmergedWork } from "./launch.ts";
+import { runCommand } from "./run.ts";
 import { saveSettings } from "./settings.ts";
 import { listTasks } from "./tasks.ts";
 
@@ -96,6 +97,17 @@ describe("launchTask", () => {
     expect(await listTasks()).toEqual([record]);
   });
 
+  test("a base commit: the worktree starts on it, the task still targets its branch", async () => {
+    const repo = makeRepo();
+    const stack = git(repo, "commit-tree", "main^{tree}", "-p", "main", "-m", "factory: stack");
+
+    const record = await launchTask({ repo, title: "Stacked", request: "r", base: stack });
+
+    expect(git(repo, "rev-parse", record.branch)).toBe(stack);
+    expect(git(record.worktree, "rev-parse", "HEAD")).toBe(stack);
+    expect(JSON.parse(record.start.replace("/factory start ", "")).settings.branch).toBe("main");
+  });
+
   test("a target branch without factory.yaml: refused before any worktree", async () => {
     const repo = repoWith(null);
     const refusal = launchTask({ repo, title: "t", request: "r" });
@@ -142,6 +154,72 @@ describe("launchTask", () => {
         expect(left).toEqual([]);
       }
       expect(await listTasks()).toEqual([]);
+    });
+  }
+});
+
+describe("stackCommit", () => {
+  /** Commits `files` on top of `parent` without moving a ref: the commit and its tree. */
+  function commitOn(repo: string, parent: string, files: Record<string, string>): { commit: string; tree: string } {
+    git(repo, "checkout", "--quiet", "--detach", parent);
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(repo, file), text);
+    git(repo, "add", "-A");
+    git(repo, "commit", "--quiet", "-m", "change");
+    const commit = git(repo, "rev-parse", "HEAD");
+    git(repo, "checkout", "--quiet", "main");
+    return { commit, tree: git(repo, "rev-parse", `${commit}^{tree}`) };
+  }
+
+  type Case = { name: string; build: (repo: string, root: string) => { base: string; tree: string }[]; files: Record<string, string> | null };
+  const cases: Case[] = [
+    {
+      name: "a moved branch, changes on other files",
+      build: (repo, root) => {
+        const changes = [commitOn(repo, root, { "b.txt": "b\n" }), commitOn(repo, root, { "c.txt": "c\n" })];
+        git(repo, "reset", "--quiet", "--hard", commitOn(repo, root, { "a.txt": "moved\n" }).commit);
+        return changes.map((change) => ({ base: root, tree: change.tree }));
+      },
+      files: { "a.txt": "moved\n", "b.txt": "b\n", "c.txt": "c\n" },
+    },
+    {
+      name: "a chain",
+      build: (repo, root) => {
+        const first = commitOn(repo, root, { "b.txt": "b\n" });
+        const second = commitOn(repo, first.commit, { "c.txt": "c\n" });
+        return [{ base: root, tree: first.tree }, { base: first.commit, tree: second.tree }];
+      },
+      files: { "a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n" },
+    },
+    {
+      name: "two changes of one line",
+      build: (repo, root) => [commitOn(repo, root, { "a.txt": "one\n" }), commitOn(repo, root, { "a.txt": "two\n" })].map((change) => ({ base: root, tree: change.tree })),
+      files: null,
+    },
+    {
+      name: "a change of a line the tip changed",
+      build: (repo, root) => {
+        const change = commitOn(repo, root, { "a.txt": "mine\n" });
+        git(repo, "reset", "--quiet", "--hard", commitOn(repo, root, { "a.txt": "tip\n" }).commit);
+        return [{ base: root, tree: change.tree }];
+      },
+      files: null,
+    },
+  ];
+
+  for (const { name, build, files } of cases) {
+    test(`on a real repository: ${name}`, async () => {
+      const repo = makeRepo(false);
+      const changes = build(repo, git(repo, "rev-list", "--max-parents=0", "HEAD"));
+      const refsBefore = git(repo, "for-each-ref");
+      const tip = git(repo, "rev-parse", "main");
+
+      const stack = await stackCommit(runCommand, repo, "main", changes);
+
+      expect(git(repo, "for-each-ref")).toBe(refsBefore);
+      if (files === null) return expect(stack).toBeNull();
+      expect(git(repo, "rev-list", "--parents", "-n", "1", stack!)).toBe(`${stack} ${tip}`);
+      const held = Object.fromEntries(git(repo, "ls-tree", "--name-only", stack!).split("\n").map((file) => [file, git(repo, "show", `${stack}:${file}`) + "\n"]));
+      expect(held).toEqual(files);
     });
   }
 });

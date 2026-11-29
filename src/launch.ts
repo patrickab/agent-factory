@@ -14,7 +14,7 @@ import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
 import { mapFactsOf, mapStore } from "./repo-map.ts";
 import type { ContractRef } from "./task-shape.ts";
-import { dropPackageSnapshots, git, primaryCheckout } from "./git.ts";
+import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
 import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
 import { factoryHome, loadSettings, resolveSettings, roleModel, type Tier, type StoredSettings } from "./settings.ts";
@@ -161,6 +161,21 @@ async function firstMessagePrefix(contractsPart: string | undefined, repo: strin
   return [contractsPart, mapPart, "## Your task"].filter((part) => part !== undefined).join("\n\n");
 }
 
+/**
+ * One commit on the tip of `branch` holding every reviewed change (`base` commit -> `tree`) merged in, in order, each
+ * by a three-way merge from its `base`; null at the first conflict. Touches no worktree and no ref.
+ */
+export async function stackCommit(exec: Exec, repo: string, branch: string, changes: readonly { base: string; tree: string }[]): Promise<string | null> {
+  const tip = await git(exec, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
+  let stacked = await git(exec, repo, ["rev-parse", `${tip}^{tree}`]);
+  for (const change of changes) {
+    const merged = await mergeTrees(exec, repo, change.base, stacked, change.tree);
+    if (merged.conflicts.length > 0) return null;
+    stacked = merged.tree;
+  }
+  return await git(exec, repo, ["commit-tree", "--no-gpg-sign", stacked, "-p", tip, "-m", `factory: stack of ${changes.length} reviewed changes`]);
+}
+
 export interface LaunchInput {
   /** A path in the repository; the task records its primary checkout. */
   repo: string;
@@ -190,6 +205,8 @@ export interface LaunchInput {
    * is written; a throw undoes the start. `tasks.start` checks there again that no open wave owns the branch (a `waves.start` racing it).
    */
   beforeRecord?: (branch: string, worktree: string) => Promise<void>;
+  /** The commit the worktree starts on (a stack commit); default the tip of the target branch, which the task still targets. */
+  base?: string;
 }
 
 export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
@@ -218,7 +235,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   input.signal?.addEventListener("abort", abort, { once: true });
   try {
     if (aborted()) throw new Error("the start was aborted");
-    const worktree = await createWorktree(commands.run, repo, name, settings.branch).catch((error: unknown) => {
+    const worktree = await createWorktree(commands.run, repo, name, input.base ?? settings.branch).catch((error: unknown) => {
       throw aborted() ? new Error("the start was aborted") : error;
     });
     let record: TaskRecord | undefined;

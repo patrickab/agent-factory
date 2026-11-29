@@ -356,8 +356,8 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   attention: boolean;
   /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, an agent slot for its reviewer; absent otherwise. */
   waitingForSlot?: SlotName;
-  /** `id`: the task's id, a pending one's too (declared with it). `time`: its wall time so far in ms (`spentUntil`), 0 before it started. */
-  tasks: { key: string; title: string; after: string[]; model?: Tier; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string }[];
+  /** `id`: the task's id, a pending one's too (declared with it). `time`: its wall time so far in ms (`spentUntil`), 0 before it started. `stackedOn`: `stackOf` of a started task neither done nor cancelled, else []. */
+  tasks: { key: string; title: string; after: string[]; stackedOn: string[]; model?: Tier; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string }[];
   /** Its scouts (the reviewer's and the orchestrator's for it) while one runs or the wave is `orchestrating`, else `[]`: then only in `usage`. */
   scouts: ScoutRow[];
   counts: { total: number; done: number };
@@ -705,14 +705,60 @@ export function waveTaskState(task: FoldedTask, states: TaskStates): State | "pe
 /** Whether the wave starts its tasks now: building, or orchestrating (the orchestrator's tasks start while it writes the next). */
 export const startsTasks = (stage: WaveStage): boolean => stage === "building" || stage === "orchestrating";
 
-/** The keys of tasks not yet started (nor dropped) whose `after` tasks are all `done`, in declaration order. */
+/** The keys of tasks not yet started (nor dropped) whose stack has passed its review, in declaration order. */
 export function startableKeys(fold: WaveFold, states: TaskStates): string[] {
   const byKey = new Map(fold.tasks.map((task) => [task.key, task]));
-  const done = (key: string) => {
+  const passed = (key: string) => {
     const task = byKey.get(key);
-    return task !== undefined && waveTaskState(task, states) === "done";
+    return task !== undefined && passedReview(fold, task, states) !== null;
   };
-  return fold.tasks.filter((task) => task.taskId === null && !task.dropped && task.after.every(done)).map((task) => task.key);
+  return fold.tasks.filter((task) => task.taskId === null && !task.dropped && stackOf(fold, task.key, states).every(passed)).map((task) => task.key);
+}
+
+/** The approved review of a task that passed its review: `merging` or `reviewing`, its last review approved; else null. */
+export function passedReview(fold: WaveFold, task: FoldedTask, states: TaskStates): WaveTaskReview | null {
+  const state = waveTaskState(task, states);
+  if (state !== "merging" && state !== "reviewing") return null;
+  const last = fold.taskReviews.findLast((review) => review.taskId === task.taskId);
+  return last?.verdict === "approved" ? last : null;
+}
+
+/**
+ * The stack of the task `key`: the tasks it reaches through `after`, transitively, that are not `done`, predecessors
+ * first. The walk stops at a `done` task; a key no task has is part of the stack. A cycle (hand-edited log) ends the walk.
+ */
+export function stackOf(fold: WaveFold, key: string, states: TaskStates): string[] {
+  const byKey = new Map(fold.tasks.map((task) => [task.key, task]));
+  const visited = new Set<string>([key]);
+  const stack: string[] = [];
+  const walk = (afterKeys: string[]) => {
+    for (const afterKey of afterKeys) {
+      if (visited.has(afterKey)) continue;
+      visited.add(afterKey);
+      const task = byKey.get(afterKey);
+      if (task !== undefined && waveTaskState(task, states) === "done") continue;
+      if (task !== undefined) walk(task.after);
+      stack.push(afterKey);
+    }
+  };
+  walk(byKey.get(key)?.after ?? []);
+  return stack;
+}
+
+/** The started tasks, neither `done` nor `cancelled`, whose stack holds a `cancelled` task or a key no task has; in declaration order. */
+export function strandedKeys(fold: WaveFold, states: TaskStates): string[] {
+  const byKey = new Map(fold.tasks.map((task) => [task.key, task]));
+  const isDeadEnd = (key: string) => {
+    const task = byKey.get(key);
+    return task === undefined || waveTaskState(task, states) === "cancelled";
+  };
+  return fold.tasks
+    .filter((task) => {
+      const state = waveTaskState(task, states);
+      const isLive = task.taskId !== null && state !== "done" && state !== "cancelled";
+      return isLive && stackOf(fold, task.key, states).some(isDeadEnd);
+    })
+    .map((task) => task.key);
 }
 
 /**

@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { planPoints } from "./feature-points.ts";
 import { bash, events, scenario, verdict, write, writesNamed, type ToolCall } from "./scenario-kit.ts";
+import { readWave } from "./waves.ts";
 
 scenario(
   "S4 a wave of two chained tasks squashes onto the target, a parallel wave lands on top",
@@ -25,9 +26,6 @@ scenario(
     expect([waited.timedOut, waited.attention]).toEqual([false, []]);
     const [doneA, doneB] = [(await c.act("waves.get", { id: a.id })).wave, (await c.act("waves.get", { id: b.id })).wave];
     expect([doneA.stage, doneB.stage]).toEqual(["merged", "merged"]);
-    const x = doneA.tasks.find((task: { key: string }) => task.key === "x");
-    const y = doneA.tasks.find((task: { key: string }) => task.key === "y");
-    expect(Date.parse((await c.act("tasks.get", { id: y.taskId })).createdAt)).toBeGreaterThanOrEqual(Date.parse((await c.act("tasks.get", { id: x.taskId })).at));
     // A's squash is one commit on the target, its task commits kept under its ref; B is on the same line.
     expect(c.git("rev-list", "--count", `${doneA.merge.from}..${doneA.merge.to}`)).toBe("1");
     expect(c.git("rev-list", "--count", `${doneA.merge.from}..${doneA.merge.ref}`)).toBe("2");
@@ -40,6 +38,60 @@ scenario(
     // A merged wave's task commits landed, squashed and maybe rebased: its removal needs no force.
     expect(await c.act("waves.remove", { id: a.id })).toEqual({ removed: a.id });
   },
+);
+
+/** Holds every task's merge until `$HOME/release` exists. */
+const TASK_GATE_WAITS_FOR_RELEASE = `task_gates:\n  - [sh, -c, 'while [ ! -f "$HOME/release" ]; do sleep 0.1; done']\n`;
+
+/** The diffs y's reviewer read (`read_diff`). */
+const yDiffs: string[] = [];
+
+scenario(
+  "S4b a task after another starts on its reviewed change and lands after it",
+  ({ role, prompt }) => {
+    if (role === "reviewer") return prompt.startsWith("Review task y") ? [{ name: "read_diff", args: {} }] : verdict();
+    if (prompt.includes("EDIT b.txt")) return [write("b.txt", "edited by y\n")];
+    return writesNamed({ role, prompt, request: "" });
+  },
+  async (c) => {
+    await c.act("repos.add");
+    const { wave } = await c.act("waves.start", {
+      tag: "s4b",
+      title: "feat: wave",
+      request: "review",
+      tasks: [
+        { key: "x", title: "feat: add b", request: "WRITE b.txt" },
+        { key: "y", title: "feat: edit b", request: "EDIT b.txt", after: ["x"] },
+      ],
+    });
+    const taskOf = async (key: string) => (await c.act("waves.get", { id: wave.id })).wave.tasks.find((task: { key: string }) => task.key === key);
+    await c.until(async () => (await readWave(wave.id)).fold.tasks.some((task) => task.key === "y" && task.taskId !== null));
+    expect((await taskOf("x")).state).not.toBe("done");
+    writeFileSync(join(c.dir, "release"), "");
+    const waited = await c.wait({ wave: wave.id });
+    expect([waited.timedOut, waited.attention]).toEqual([false, []]);
+    const merged = (await c.act("waves.get", { id: wave.id })).wave;
+    expect(merged.stage).toBe("merged");
+    expect(c.git("log", "--format=%s", "main")).toBe("feat: edit b\nfeat: add b\ninit");
+    expect(c.git("show", "main:b.txt")).toBe("edited by y");
+    const { fold } = await readWave(wave.id);
+    const yId = fold.tasks.find((task) => task.key === "y")?.taskId;
+    const yReview = fold.taskReviews.find((review) => review.taskId === yId);
+    expect(c.git("branch", "--contains", yReview?.base as string, "--list", fold.branch)).toBe("");
+    expect(yDiffs).toHaveLength(1);
+    expect(yDiffs[0]).toContain("+edited by y");
+    expect(yDiffs[0]).toContain("-b.txt");
+    expect(yDiffs[0]).not.toContain("new file mode");
+  },
+  {
+    factory: TASK_GATE_WAITS_FOR_RELEASE,
+    afterTool: ({ role, prompt }) => {
+      if (role !== "reviewer") return undefined;
+      yDiffs.push(prompt);
+      return verdict();
+    },
+  },
+  120_000,
 );
 
 /** The fit pass's prompt; a task review's may name the fit too (a fix task's title). */

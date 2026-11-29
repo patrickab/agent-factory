@@ -12,19 +12,19 @@ import { loadTaskFiles } from "./config.ts";
 import { readFile } from "node:fs/promises";
 import { readContract, stampOf, type ContractFacts } from "./contracts.ts";
 import { proofView } from "./gates-prove.ts";
-import { changeId, git, snapshotTree, treeDiff, type TaskDiff } from "./git.ts";
+import { changeId, git, snapshotTree, taskBase, treeDiff, type TaskDiff } from "./git.ts";
 import { liveRunners, messageTask, type RunnerEnv } from "./launch.ts";
 import { gatesSection, reviewerSession, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "./review.ts";
 import type { Exec } from "./run.ts";
 import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
 import { lastFactoryState, sessionEntries, sessionFilePath } from "./runner.ts";
-import { approvedFrom, followUpMessages, type GateData, rejectingLines, type Finding, type ReviewData, type ReviewStatus } from "./state.ts";
+import { approvedFrom, type Task, followUpMessages, type GateData, rejectingLines, type Finding, type ReviewData, type ReviewStatus } from "./state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
 import { errorText, isBusy, NO_USAGE } from "./util.ts";
 import { taskMarkdown } from "./task-shape.ts";
 import { resolveSettings, roleModel } from "./settings.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
-import { appendWaveEvents, type NewWaveEvent, type WaveFold, type TaskStates, type WaveTaskReview } from "./waves.ts";
+import { appendWaveEvents, stackOf, type NewWaveEvent, type WaveFold, type TaskStates, type WaveTaskReview } from "./waves.ts";
 
 /** How often one runner process hands one verdict to its task before the wave blocks (`waves.retry` starts a new process). */
 const DELIVERIES = 3;
@@ -108,7 +108,9 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   if (spec === undefined) return null;
   const { exec } = deps;
   const worktree = record.worktree;
-  const base = await git(exec, worktree, ["merge-base", "HEAD", `refs/heads/${fold.branch}`]);
+  const entries = (await sessionEntries(await sessionFilePath(record.sessionDir, record.sessionId))) as { type: string; customType?: string; data?: GateData }[];
+  const taskEntry = entries.find((entry) => entry.customType === "factory-task")?.data as Pick<Task, "baseSha"> | undefined;
+  const base = await taskBase(exec, worktree, { mainBranch: fold.branch, baseSha: taskEntry?.baseSha ?? "" });
   const tree = await snapshotTree(exec, worktree);
   const change = await changeId(exec, worktree, base, tree);
   const reviews = fold.taskReviews.filter((review) => review.taskId === record.id && review.round < round);
@@ -122,7 +124,6 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const since = previous !== undefined && previous.base === base ? previous : null;
   const diff = await treeDiff(exec, worktree, since?.tree ?? base, tree);
   const contracts = await contractsSection(fold);
-  const entries = (await sessionEntries(await sessionFilePath(record.sessionDir, record.sessionId))) as { type: string; customType?: string; data?: GateData }[];
   const followUps = followUpMessages(entries);
   // The gates of the task's last gated round: the state under review passed them.
   const gates = entries.filter((entry) => entry.customType === "factory-gate").map((entry) => entry.data!);
@@ -215,6 +216,7 @@ export async function reviewNext(fold: WaveFold, states: TaskStates, deps: Revie
     // Its runner still ends (or applies a verdict): it pokes the wave once the task rests.
     if ((await liveRunners(record)).length > 0) continue;
     const handled = `${record.id}:${state.round}`;
+    let recorded = false;
     let review = fold.taskReviews.find((candidate) => candidate.taskId === record.id && candidate.round === state.round);
     if (review === undefined) {
       const event = await reviewTask(fold, task.key, record, state.round, deps);
@@ -222,6 +224,14 @@ export async function reviewNext(fold: WaveFold, states: TaskStates, deps: Revie
       const written = await appendWaveEvents(fold.id, (now) => (now.taskReviews.some((candidate) => candidate.taskId === record.id && candidate.round === state.round) ? null : [event]));
       if (written === null) return true;
       review = written[0] as WaveTaskReview & { kind: "task_review" };
+      recorded = true;
+    }
+    // An approved task merges at once: it waits until every task it is stacked on has merged.
+    const stack = review.verdict === "approved" ? stackOf(fold, task.key, states) : [];
+    if (stack.length > 0) {
+      deps.log(`task ${task.key} round ${state.round}: approved, held until ${stack.join(", ")} merged`);
+      if (recorded) return true;
+      continue;
     }
     const sent = deps.delivered.get(handled) ?? { tries: 0, why: null };
     if (sent.tries >= DELIVERIES) {

@@ -7,10 +7,11 @@ import { describe, expect, spyOn } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
-import { expectError, git, noted, until } from "./core-test-kit.ts";
-import { liveWaveRunners, pokeWave, wavePokePath } from "./wave-poke.ts";
-import { writeTask } from "./tasks.ts";
+import { expectError, git, noted, runnerHolding, until } from "./core-test-kit.ts";
+import { liveWaveRunners, pokeWave, waveLockPath, wavePokePath, waveReviewsDir } from "./wave-poke.ts";
+import { listTasks, writeTask } from "./tasks.ts";
 import { runWave } from "./wave-runner.ts";
+import { startWaveTasks } from "./core-waves.ts";
 import { BRANCH, caseDir, commit, getWave, holding, reviewWorktree, setState, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { appendWaveEvent, readWave, type WaveView } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
@@ -377,4 +378,140 @@ describe("a runner stopped from outside", () => {
     expect((await getWave()).stage).toBe("merged");
     expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
   }, 30_000);
+});
+
+describe("a task stacked on a cancelled one", () => {
+  const notes = async () => (await timeline()).filter((event) => event.kind === "note");
+  const stateOf = async (key: string) => (await getWave()).tasks.find((task) => task.key === key)?.state;
+  /** a rests in `aState`, b after a rests `reviewing` in its own worktree (where its session runs). */
+  const stackedWave = async (aState: string) => {
+    const repo = await waveRepo(undefined, "reviewing");
+    const b = taskRecord(repo, "b", 2);
+    git(repo, "worktree", "add", "--quiet", "-b", b.branch, b.worktree, BRANCH);
+    setState("a", aState);
+  };
+
+  test("is cancelled with one note to the supervisor", async () => {
+    await stackedWave("cancelled");
+    await runWave(WAVE());
+    const wave = await getWave();
+    expect(await stateOf("b")).toBe("cancelled");
+    const bId = wave.tasks.find((task) => task.key === "b")?.id;
+    expect((await notes()).map((event) => event.taskId)).toEqual([bId]);
+    await runWave(WAVE());
+    expect(await notes()).toHaveLength(1);
+  });
+
+  test("on a blocked one keeps its state and raises no note", async () => {
+    await stackedWave("blocked");
+    process.env.FAKE_REVIEW_SLEEP = "120000";
+    expect(await pokeWave(WAVE())).toBe(true);
+    // The step reached the review: it passed where stranded tasks are stopped.
+    await until(() => noted("reviewing").length > 0);
+    const [pid] = await liveWaveRunners(WAVE());
+    process.kill(pid, "SIGTERM");
+    await until(async () => (await liveWaveRunners(WAVE())).length === 0);
+    expect(await stateOf("b")).toBe("reviewing");
+    expect(await notes()).toEqual([]);
+  }, 30_000);
+});
+
+describe("a task after one that passed its review", () => {
+  /** a rests `reviewing`, approved with a reviewed tree that adds `stacked.txt` to the wave's tip; c after a is declared, not started. */
+  const approvedA = async (): Promise<string> => {
+    const repo = await waveRepo(undefined, "reviewing");
+    const base = git(repo, "rev-parse", BRANCH);
+    const work = join(caseDir, "work-reviewed");
+    git(repo, "worktree", "add", "--quiet", "--detach", work, BRANCH);
+    commit(work, "stacked.txt", "a's\n", "feat: a's change");
+    const tree = git(work, "rev-parse", "HEAD^{tree}");
+    git(repo, "worktree", "remove", "--force", work);
+    const aId = (await getWave()).tasks.find((task) => task.key === "a")?.id as string;
+    await appendWaveEvent(WAVE(), { kind: "task_review", key: "a", taskId: aId, round: 1, tree, base, change: "c", contracts: null, sessionId: null, model: null, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 0 });
+    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "c", title: "feat: Task c", request: "do c", after: ["a"], id: crypto.randomUUID() }] });
+    return repo;
+  };
+  const startStep = () => holding(() => startWaveTasks(WAVE()));
+
+  test("starts on a stack commit of a's reviewed change; the wave's branch stays", async () => {
+    const repo = await approvedA();
+    const tip = git(repo, "rev-parse", BRANCH);
+    expect(await startStep()).toEqual(["c"]);
+    const cId = (await getWave()).tasks.find((task) => task.key === "c")?.id;
+    const record = (await listTasks()).find((candidate) => candidate.id === cId);
+    const stack = git(repo, "log", "--format=%H %s", record?.branch as string).split("\n").find((line) => line.includes("factory: stack"))?.split(" ")[0] as string;
+    expect(git(repo, "rev-parse", `${stack}^`)).toBe(tip);
+    expect(git(repo, "show", `${stack}:stacked.txt`)).toBe("a's");
+    expect(git(repo, "rev-parse", BRANCH)).toBe(tip);
+    expect((await getWave()).tasks.find((task) => task.key === "a")?.state).toBe("reviewing");
+  }, 30_000);
+
+  test("stays pending while a's change conflicts with the wave's branch", async () => {
+    const repo = await approvedA();
+    const work = join(caseDir, "work-extra");
+    git(repo, "worktree", "add", "--quiet", work, BRANCH);
+    commit(work, "stacked.txt", "wave's\n", "feat: wave's change");
+    git(repo, "worktree", "remove", work);
+    expect(await startStep()).toEqual([]);
+    const wave = await getWave();
+    expect([wave.stage, wave.tasks.find((task) => task.key === "c")?.state]).toEqual(["building", "pending"]);
+    expect((await timeline()).some((event) => event.kind === "task" && event.key === "c")).toBe(false);
+  }, 30_000);
+});
+
+describe("the wave's view", () => {
+  const stacks = async () => Object.fromEntries((await getWave()).tasks.map((task) => [task.key, task.stackedOn]));
+  /** a and b after a started, c after b declared. */
+  const chainWave = async (): Promise<string> => {
+    const repo = await waveRepo(undefined, "reviewing");
+    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "c", title: "feat: Task c", request: "do c", after: ["b"], id: crypto.randomUUID() }] });
+    return repo;
+  };
+  const startC = async (repo: string) => {
+    const record = taskRecord(repo, "c", 3);
+    await writeTask(record);
+    setState("c", "running");
+    await appendWaveEvent(WAVE(), { kind: "task", key: "c", taskId: record.id, sessionId: record.sessionId });
+  };
+
+  test("names what a started task is stacked on, predecessors first", async () => {
+    const repo = await chainWave();
+    setState("a", "merging");
+    expect(await stacks()).toEqual({ a: [], b: ["a"], c: [] });
+    setState("b", "cancelled");
+    await startC(repo);
+    expect(await stacks()).toEqual({ a: [], b: [], c: ["a", "b"] });
+    setState("b", "reviewing");
+    setState("a", "done");
+    expect(await stacks()).toEqual({ a: [], b: [], c: ["b"] });
+  });
+
+  /** b rests `reviewing` after a merging a; the reviewer's session was written after b came to rest. */
+  const silentSince = async (isVerdictRecorded: boolean) => {
+    await waveRepo(undefined, "reviewing");
+    setState("a", "merging");
+    const bId = (await getWave()).tasks.find((task) => task.key === "b")?.id as string;
+    if (isVerdictRecorded) await appendWaveEvent(WAVE(), { kind: "task_review", key: "b", taskId: bId, round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: null, model: null, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 0 });
+    mkdirSync(waveReviewsDir(WAVE()), { recursive: true });
+    writeFileSync(join(waveReviewsDir(WAVE()), "reviewer.jsonl"), "{}\n");
+    const end = join(caseDir, "runner-end");
+    const runner = await runnerHolding(waveLockPath(WAVE()), WAVE(), { ...process.env, FAKE_RUNNER_END: end });
+    try {
+      await until(async () => (await liveWaveRunners(WAVE())).length === 1);
+      const wave = await getWave();
+      expect(wave.stage).toBe("building");
+      return wave.silentSince;
+    } finally {
+      writeFileSync(end, "");
+      await runner.exited;
+    }
+  };
+
+  test("(waves.get) of a building wave whose runner's lock is held: a recorded verdict is no silent reviewer", async () => {
+    expect(await silentSince(true)).toBeNull();
+  });
+
+  test("(waves.get) of a building wave whose runner's lock is held: an awaited verdict is", async () => {
+    expect(await silentSince(false)).not.toBeNull();
+  });
 });

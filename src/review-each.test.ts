@@ -5,6 +5,7 @@
  */
 import { describe, expect } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { noted, prompts, until } from "./core-test-kit.ts";
@@ -15,7 +16,7 @@ import { unlockFile } from "./lock.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { reviewEachDeps, runWave } from "./wave-runner.ts";
 import { caseDir, eachWave, sessionPath, useWaveFixture, WAVE } from "./wave-test-kit.ts";
-import { appendWaveEvent, readWave } from "./waves.ts";
+import { appendWaveEvent, readWave, type TaskStates, type WaveFold } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
 
 const test = useWaveFixture();
@@ -143,4 +144,73 @@ describe("read_diff", () => {
     expect(handed().map((command) => command.review.approved)).toEqual([true]);
     expect(taskCalls()).toEqual([]);
   }, 40_000);
+});
+
+/** The wave's log with task b declared after a. */
+async function stackedFold(): Promise<WaveFold> {
+  const { fold } = await readWave(WAVE());
+  return { ...fold, tasks: fold.tasks.map((task) => (task.key === "b" ? { ...task, after: ["a"] } : task)) };
+}
+const lastState = (key: string): string | undefined =>
+  readFileSync(sessionPath(key), "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((entry) => entry.customType === "factory-state").at(-1)?.data.state;
+
+describe("a task stacked on one not merged", () => {
+  test("its approved verdict is held until its stack merged, then handed over", async () => {
+    await eachWave(["a", "b"]);
+    const deps = { ...reviewEachDeps, delivered: new Map(), env: process.env, log: () => undefined };
+    const unmerged: TaskStates = new Map([["a", "merging"], ["b", "reviewing"]]);
+    while ((await reviewNext(await stackedFold(), unmerged, deps)) !== false);
+    expect((await taskReviews()).map((review) => [review.key, review.verdict])).toEqual([["b", "approved"]]);
+    expect([handed(), lastState("b"), deps.delivered.size]).toEqual([[], "reviewing", 0]);
+
+    const merged: TaskStates = new Map([["a", "done"], ["b", "reviewing"]]);
+    expect(await reviewNext(await stackedFold(), merged, deps)).toBe(true);
+    await until(async () => lastState("b") !== "reviewing", 20_000);
+    expect(handed().map((command) => command.review.approved)).toEqual([true]);
+    expect(["merging", "done"].includes(lastState("b") ?? "")).toBe(true);
+  });
+
+  test("a rejecting verdict goes out at once", async () => {
+    await eachWave(["a", "b"]);
+    process.env.FAKE_VERDICT_b = "reject";
+    const deps = { ...reviewEachDeps, delivered: new Map(), env: process.env, log: () => undefined };
+    expect(await reviewNext(await stackedFold(), new Map([["a", "merging"], ["b", "reviewing"]]), deps)).toBe(true);
+    await until(async () => handed().length > 0, 20_000);
+    expect(handed().map((command) => command.review.approved)).toEqual([false]);
+  });
+
+  test("a task behind a held verdict is reviewed and gets its own", async () => {
+    await eachWave(["a", "b", "c"]);
+    const deps = { ...reviewEachDeps, delivered: new Map(), env: process.env, log: () => undefined };
+    const states: TaskStates = new Map([["a", "merging"], ["b", "reviewing"], ["c", "reviewing"]]);
+    expect(await reviewNext(await stackedFold(), states, deps)).toBe(true);
+    expect(await reviewNext(await stackedFold(), states, deps)).toBe(true);
+    expect((await taskReviews()).map((review) => [review.key, review.verdict])).toEqual([["b", "approved"], ["c", "approved"]]);
+    await until(async () => lastState("c") !== "reviewing", 20_000);
+    expect(handed().map((command) => command.review.approved)).toEqual([true]);
+    expect(lastState("b")).toBe("reviewing");
+  });
+});
+
+describe("a task on a stack commit", () => {
+  test("its review takes the stack commit as base: the diff holds its own file, not the stack's", async () => {
+    await eachWave(["a"]);
+    const { worktree } = (await tasksById()).values().next().value!;
+    const run = (...args: string[]) => execFileSync("git", ["-C", worktree, ...args], { encoding: "utf8" }).trim();
+    writeFileSync(join(worktree, "pred.txt"), "predecessor\n");
+    run("add", "pred.txt");
+    run("commit", "--quiet", "-m", "factory: stack");
+    const stack = run("rev-parse", "HEAD");
+    const [taskEntry, ...rest] = readFileSync(sessionPath("a"), "utf8").split("\n");
+    const stackedEntry = JSON.parse(taskEntry!);
+    stackedEntry.data.baseSha = stack;
+    writeFileSync(sessionPath("a"), [JSON.stringify(stackedEntry), ...rest].join("\n"));
+
+    const { fold } = await readWave(WAVE());
+    expect(await reviewNext(fold, new Map([["a", "reviewing"]]), { ...reviewEachDeps, env: process.env, log: () => undefined })).toBe(true);
+
+    expect((await taskReviews()).map((review) => review.base)).toEqual([stack]);
+    const diff = readDiffText(taskCalls()[0]!.diff!);
+    expect([diff.includes("a.txt"), diff.includes("pred.txt")]).toEqual([true, false]);
+  });
 });
