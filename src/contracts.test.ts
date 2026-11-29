@@ -156,6 +156,38 @@ describe("contracts.apply", () => {
   });
 });
 
+describe("a contract change on an orchestrated wave", () => {
+  test("reaches its orchestrator only: the coder is told nothing and its check stays silent", async () => {
+    const repo = await registeredRepo();
+    const wave = `cafe0000-${RUN}-4000-8000-00000000000f`;
+    const id = `abc90000-${RUN}-4000-8000-000000000009`;
+    await createWave({ id: wave, repo, tag: "team/wo", plan: STORE, goal: "g", title: "feat: w", request: "r", branch: "main-team-wo", target: "main", base: "abc", origin: "session-0", createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, contracts: ["api"] });
+    await appendWaveEvent(wave, { kind: "tasks", tasks: [{ key: "a", title: "feat: Task a", request: "do a", after: [], id }] });
+    await appendWaveEvent(wave, { kind: "task", key: "a", taskId: id, sessionId: `session-${id}` });
+    const record: TaskRecord = { ...fakeRecord(id, repo), plan: STORE, wave, contracts: { api: stampOf(await readContract(STORE, "api")) } };
+    await writeTask(record);
+    writeSession(record, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "waiting_answer", round: 1, reason: "start" } }]);
+
+    const answer = (await callAction("contracts.apply", { store: STORE, name: "api", op: { op: "update", path: "answer", id: "f0", text: "{changed}" } })) as Record<string, { wave: string }[]>;
+    expect(answer.orchestrators.map((told) => told.wave)).toEqual([wave]);
+    expect([answer.notified, answer.kept, answer.done]).toEqual([[], [], []]);
+    expect((await readTask(id)).contractNotes).toBeUndefined();
+    expect(await contractCheck(record.sessionId)).toBeNull();
+    const events = (await readWave(wave)).events.filter((event) => event.kind === "contract");
+    expect(events.map((event) => event.kind === "contract" && event.done)).toEqual([[]]);
+  });
+
+  test("an orchestrator's write tells the other orchestrators, not its own", async () => {
+    const repo = makeRepo();
+    const [writer, other] = ["0000000000c1", "0000000000d2"].map((suffix) => `cafe0000-${RUN}-4000-8000-${suffix}`);
+    for (const [id, tag] of [[writer, "team/wc"], [other, "team/wd"]]) {
+      await createWave({ id, repo, tag, plan: STORE, goal: "g", title: "w", request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base: "abc", origin: "session-0", createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, contracts: ["api"] });
+    }
+    const answer = (await writeWaveContract(writer, STORE, "api", { op: "add", path: "limits", description: "limits", text: "100 per minute" })) as { orchestrators: { wave: string }[] };
+    expect(answer.orchestrators.map((told) => told.wave)).toEqual([other]);
+  });
+});
+
 describe("the runner's check", () => {
   async function blockedTask(repo: string): Promise<TaskRecord> {
     const record: TaskRecord = { ...fakeRecord(ID_4, repo), plan: STORE, contracts: { api: stampOf(await readContract(STORE, "api")) } };

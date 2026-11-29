@@ -8,7 +8,7 @@
  *   (`registerReviewerTools`): the factory plugin is not loaded here
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) gets the same guard, `scout`, `feedback`, `contract_write`,
- *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `order_wave`, `ask_supervisor` and `orchestration_done` instead; its earlier tool results stay in its context
+ *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `order_wave`, `ask_supervisor` and `orchestration_done` instead; its earlier tool results stay in its context
  * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) gets the same guard, `scout` (in the plan's central worktree),
  *   `map_read`, `map_move`, `map_retire` (the repository's map, read in its turn's worktree) and `plan_done`, which stores the execution plan and ends its turn
  */
@@ -156,7 +156,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
   pi.registerTool({
     name: "contract_write",
     label: "Contract write",
-    description: "One memory-store op on a contract of the plan (created when new): add, update or retire one fact of a contract directory. The wave's tasks work by the contract from then on; running tasks that list it get the change.",
+    description: "One memory-store op on a contract of the plan (created when new): add, update or retire one fact of a contract directory. The wave's tasks work by the contract from then on: pending tasks read it at their start; tell the coders of started tasks the change affects with message_task.",
     promptSnippet: "Write a contract of the plan",
     parameters: {
       type: "object",
@@ -297,6 +297,25 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
         await rulingCall(ids.wave, { action: "tasks.retry", id });
         await rulingCall(ids.wave, { action: "tasks.message", id, text: message });
         return toolText(`Task ${key} retried with your message.`);
+      } catch (error) {
+        return failed(error);
+      }
+    }),
+  });
+  pi.registerTool({
+    name: "message_task",
+    label: "Message task",
+    description: "Send the coder of a started task of this wave a message, nothing else: no field changes, no retry. Refused like tasks.message: a task not started, merging or done, or a wave past building.",
+    promptSnippet: "Tell a started task's coder a change",
+    parameters: { type: "object", required: ["key", "message"], properties: { key: { type: "string", description: "The started task's key" }, message: { type: "string", description: "What changes for its coder, self-contained" } } } as never,
+    execute: (_toolCallId, params: unknown) => serialized(async () => {
+      const key = nonEmptyString(isRecord(params) ? params.key : undefined);
+      const message = nonEmptyString(isRecord(params) ? params.message : undefined);
+      if (key === undefined || message === undefined) return toolError("message_task: key and message must not be empty");
+      try {
+        const id = await waveTaskId(ids.wave, key);
+        await rulingCall(ids.wave, { action: "tasks.message", id, text: message });
+        return toolText(`Task ${key}'s coder got your message.`);
       } catch (error) {
         return failed(error);
       }

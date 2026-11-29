@@ -676,8 +676,8 @@ export interface OrchestratorView {
   context: number | null;
   /** Its turns' wall time in ms. */
   time: number;
-  /** What its running turn does: orchestrating the wave, a ruling, or answering the coder of the task `task` (its key); null while no turn runs. */
-  doing: "orchestrating" | "ruling" | { task: string } | null;
+  /** What its running turn does: orchestrating the wave, a ruling, relaying changes to its coders, or answering the coder of the task `task` (its key); null while no turn runs. */
+  doing: "orchestrating" | "ruling" | "relaying" | { task: string } | null;
   contracts: { name: string; op: unknown }[];
   tasks: { key: string; title: string }[];
   questions: { task: string; question: string; answer: string }[];

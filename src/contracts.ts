@@ -5,7 +5,9 @@
  *   differs (a direct edit of the store) besides the notes `contracts.apply` left, and reports it for the done tasks
  *   of the waves listing the contract like `contracts.apply` does (`reportContractChange`)
  * - `reportContractChange` logs a `contract` event on every open wave listing the contract, with its author (`by`: a Pi
- *   session, `orchestrator`: the writing orchestrator's wave); that event is what reaches the wave's orchestrator (`untoldContractChanges`)
+ *   session, `orchestrator`: the writing orchestrator's wave); that event is what reaches the wave's orchestrator (`untoldContractChanges`).
+ *   An orchestrated wave's tasks only get the new stamp silently: its orchestrator passes the change on to those it affects.
+ *   A wave declared with tasks has its started tasks told directly
  * - `contractChanges` finds the changed parts by a line diff of each fact's text; a coder's note holds only those.
  *   A change that only adds reports no done tasks, so it makes no supervisor notice
  * - `withContractsLock` around an apply and every check, so a change is announced once
@@ -20,6 +22,7 @@ import { lastFactoryState } from "./runner.ts";
 import { listTasks, readTask, tasksById, writeTask, type ContractStamp, type TaskRecord } from "./tasks.ts";
 import type { ContractRef } from "./task-shape.ts";
 import { appendWaveEvent, listWaves } from "./waves.ts";
+import { pokeWave } from "./wave-poke.ts";
 
 export const CONTRACT_DIR = "run/contract";
 const CONTRACT_NAME = /^[A-Za-z0-9._-]+$/;
@@ -209,30 +212,42 @@ export async function withContractsLock<T>(act: () => Promise<T>): Promise<T> {
 }
 
 type Listed = { wave: string; tag: string; key: string; task: string };
+type ToldOrchestrator = { wave: string; tag: string };
 
 /**
- * Logs a changed contract on every open wave of `store` listing it and sorts their started tasks: `done` ones are
- * reported unless the change only adds, another one not cancelled goes to `tell` (true: notified, false: kept).
+ * Logs a changed contract on every open wave of `store` listing it.
+ * - An orchestrated wave: its tasks' records get `stamp` silently, its orchestrator reads the event at its next turn
+ *   (listed in `orchestrators` and poked when building, unless it wrote the change)
+ * - A wave declared with tasks: `done` tasks are reported unless the change only adds, another started one not
+ *   cancelled goes to `tell` (true: notified, false: kept)
  */
 export async function reportContractChange(
   store: string,
   name: string,
   changes: ContractChange[],
+  stamp: ContractStamp,
   author: { by?: string; orchestrator?: string },
   tell: (record: TaskRecord, state: string) => Promise<boolean>,
-): Promise<{ notified: Listed[]; kept: Listed[]; done: Listed[] }> {
-  const answer = { notified: [] as Listed[], kept: [] as Listed[], done: [] as Listed[] };
+): Promise<{ notified: Listed[]; kept: Listed[]; done: Listed[]; orchestrators: ToldOrchestrator[] }> {
+  const answer = { notified: [] as Listed[], kept: [] as Listed[], done: [] as Listed[], orchestrators: [] as ToldOrchestrator[] };
   const records = await tasksById();
   const paths = [...new Set(changes.map((change) => change.path))].sort();
   const reportsDone = !onlyAdds(changes);
   for (const file of await listWaves()) {
     const fold = file.fold;
     if (fold.plan !== store || !(fold.contracts ?? []).includes(name) || fold.stage === "merged" || fold.stage === "cancelled") continue;
+    const isOrchestrated = fold.goal !== undefined;
     const done: string[] = [];
     for (const task of fold.tasks) {
       // A task launched before its `task` event (its runner writes it next, or adopts the record) has its record under its declared id.
       const record = records.get(task.taskId ?? task.id ?? "");
       if (record === undefined) continue;
+      if (isOrchestrated) {
+        // The stamp keeps the coder's contractCheck from reporting the change again as a direct edit.
+        const fresh = await readTask(record.id);
+        await writeTask({ ...fresh, contracts: { ...(fresh.contracts ?? {}), [name]: stamp } });
+        continue;
+      }
       const state = (await lastFactoryState(record.sessionDir, record.sessionId))?.state;
       const listed = { wave: fold.id, tag: fold.tag, key: task.key, task: record.id };
       if (state === "done") {
@@ -244,6 +259,10 @@ export async function reportContractChange(
       }
     }
     await appendWaveEvent(fold.id, { kind: "contract", name, paths, changes, done, ...author });
+    if (!isOrchestrated || author.orchestrator === fold.id) continue;
+    answer.orchestrators.push({ wave: fold.id, tag: fold.tag });
+    // The poke starts the building wave's relay turn at once; a failed one waits for its next step.
+    if (fold.stage === "building") await pokeWave(fold.id).catch(() => undefined);
   }
   return answer;
 }
@@ -270,8 +289,8 @@ export async function contractCheck(sessionId: string): Promise<string | null> {
         notes.push(contractNote(name, changes));
         stamps[name] = now;
         const note = notes[notes.length - 1] as string;
-        // The other started tasks get the new stamp and the note now, so the edit is reported once, not once per task.
-        await reportContractChange(record.plan, name, changes, {}, async (other) => {
+        // The other started tasks of waves declared with tasks get the new stamp and the note now, so the edit is reported once, not once per task.
+        await reportContractChange(record.plan, name, changes, now, {}, async (other) => {
           if (other.id === record.id) return false;
           const fresh = await readTask(other.id);
           await writeTask({ ...fresh, contracts: { ...(fresh.contracts ?? {}), [name]: now }, contractNotes: [...(fresh.contractNotes ?? []), note] });

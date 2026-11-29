@@ -2,7 +2,7 @@
 import { expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
+import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { waveDir } from "./wave-poke.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
@@ -98,6 +98,32 @@ test("a failed turn tells its contract changes again", async () => {
   delete process.env.FAKE_PI_EXIT;
   await orchestrate(id, repo);
   expect(lastPrompt()).toContain("FACT-OTHER");
+}, 30_000);
+
+/** relayChanges on a wave whose log holds a message and another wave's contract change, neither told. */
+const relay = async () => {
+  const { id, repo } = await waveWithContractChanges();
+  await appendWaveEvent(id, { kind: "message", text: "RELAY-MESSAGE" });
+  const { fold } = await readWave(id);
+  const relayed = await relayChanges(runCommand, { ...fold, plan: fold.plan as string }, repo, [{ key: "api-task", title: "t", state: "running" }], deps);
+  return { id, relayed };
+};
+
+test("relayChanges: a turn that ran tells the message and the contract change", async () => {
+  const { id, relayed } = await relay();
+  expect(relayed).toBe(true);
+  const prompt = lastPrompt();
+  for (const text of ["RELAY-MESSAGE", "FACT-OTHER", "api-task"]) expect(prompt).toContain(text);
+  expect(turnSubject(prompt)).toBe("relaying");
+  expect((await toldEvents(id)).at(-1)).toMatchObject({ count: 1, contracts: 1 });
+}, 30_000);
+
+test("relayChanges: a failed turn answers false and tells nothing", async () => {
+  process.env.FAKE_PI_EXIT = "1";
+  const { id, relayed } = await relay();
+  delete process.env.FAKE_PI_EXIT;
+  expect(relayed).toBe(false);
+  expect(await toldEvents(id)).toHaveLength(0);
 }, 30_000);
 
 test("a question turn is given the messages too", async () => {

@@ -1,8 +1,9 @@
 /**
  * The core's contract actions (`contracts.apply`) and the check of `waves.start`'s `contracts`.
- * - `contracts.apply`: one memory-store op on one fact, under the contracts lock. A running task of a wave listing the
- *   contract gets the follow-up at once, another started one on its record for its next turn; its stamp is stored
- *   either way, so `contractCheck` says it once. An orchestrator's write (`writeWaveContract`) carries its wave as `orchestrator`,
+ * - `contracts.apply`: one memory-store op on one fact, under the contracts lock. An orchestrated wave listing the
+ *   contract has its orchestrator told (`orchestrators`), who passes it on to the coders it affects. In a wave declared
+ *   with tasks a running task gets the follow-up at once, another started one on its record for its next turn; its stamp
+ *   is stored either way, so `contractCheck` says it once. An orchestrator's write (`writeWaveContract`) carries its wave as `orchestrator`,
  *   so the change reaches every other orchestrator whose wave lists the contract and never the writer. The answer and the wave's event name the changed parts (`contractChanges`). Pending tasks read the contract at their launch
  */
 import { contractKind, type ContractChange, contractNote, CONTRACT_DIR, contractChanges, isContractName, readContract, reportContractChange, stampOf, withContractsLock } from "./contracts.ts";
@@ -74,10 +75,10 @@ async function applyContract(params: Params, author: { by?: string; orchestrator
     const after = await readContract(store, name);
     const changes = contractChanges(before, after);
     const changed = [...new Set(changes.map((change) => change.path))].sort();
-    if (changes.length === 0) return { store, name, changed, changes, notified: [], kept: [], done: [] };
+    if (changes.length === 0) return { store, name, changed, changes, notified: [], kept: [], done: [], orchestrators: [] };
     const note = contractNote(name, changes);
     const stamp = stampOf(after);
-    const reported = await reportContractChange(store, name, changes, author, (record, state) => notifyTask(record, name, stamp, note, state === "running"));
+    const reported = await reportContractChange(store, name, changes, stamp, author, (record, state) => notifyTask(record, name, stamp, note, state === "running"));
     return { store, name, changed, changes, ...reported };
   });
 }

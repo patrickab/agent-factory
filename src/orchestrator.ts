@@ -18,6 +18,7 @@
  *   failed gives them again
  * - A coder's question in an orchestrated wave is a turn too (`answerQuestion`): its last message is the answer, unless it passed the question on with `ask_supervisor`
  * - So is a ruling (`ruleOn`) on a task blocked after its rounds or on the wave's rejection or failed suites: it rules with its tools
+ * - A building wave holding a message or contract change not told gets a relay turn (`relayChanges`) to pass it on to its coders
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -46,7 +47,7 @@ export const ORCHESTRATOR_QUESTION_TASK_ENV = "FACTORY_ORCHESTRATOR_QUESTION_TAS
 export const ORCHESTRATOR_WORKTREE_ENV = "FACTORY_ORCHESTRATOR_WORKTREE";
 /** In the orchestrator's directory: held while a turn runs, so views know one does. */
 export const ORCHESTRATOR_TURN_LOCK = "turn.lock";
-export const ORCHESTRATOR_TOOLS = `read,grep,find,ls,bash,scout,feedback,contract_write,map_read,map_write,map_retire,add_task,change_task,retry_task,order_wave,ask_supervisor,${ORCHESTRATION_DONE_TOOL}`;
+export const ORCHESTRATOR_TOOLS = `read,grep,find,ls,bash,scout,feedback,contract_write,map_read,map_write,map_retire,add_task,change_task,retry_task,message_task,order_wave,ask_supervisor,${ORCHESTRATION_DONE_TOOL}`;
 /** The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's reviews. */
 export function orchestratorHome(waveId: string): { dir: string; sessionId: string } {
   // A wave whose orchestrator began before the rename keeps its `advisor` directory and session.
@@ -188,7 +189,7 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: s
     before === null
       ? `Write the wave's contracts and tasks, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
       : isGoalChanged
-        ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; change_task for a task of yours whose fields change; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
+        ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; change_task for a task of yours whose fields change; message_task for a started task the changed goal affects without changing its fields; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
         : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`;
   return [
     `# Wave ${fold.tag}: ${fold.title}`,
@@ -239,13 +240,14 @@ const TURN_THINKING = {
   answer: (wave: ThinkingLevel) => lowerLevel("medium", wave),
   rule_on_block: (wave: ThinkingLevel) => lowerLevel("medium", wave),
   rule_on_rejection: (_wave: ThinkingLevel): ThinkingLevel => "high",
+  relay: (wave: ThinkingLevel) => lowerLevel("medium", wave),
 } satisfies Record<string, (wave: ThinkingLevel) => ThinkingLevel>;
 type TurnKind = keyof typeof TURN_THINKING;
 
 type TurnDeps = { cancelled: () => boolean; signal: AbortSignal; log: (text: string) => void };
 
-/** One turn of the wave's orchestrator in its session; `questionTask`: the task whose coder's question it answers. Null when cut short. */
-async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, turn: { kind: TurnKind; prompt: string; questionTask: string | null }, deps: TurnDeps): Promise<{ stdout: string; edited: string[] } | null> {
+/** One turn of the wave's orchestrator in its session; `questionTask`: the task whose coder's question it answers. Null when cut short; `stdout` empty unless its pi exited 0. */
+async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, turn: { kind: TurnKind; prompt: string; questionTask: string | null }, deps: TurnDeps): Promise<{ stdout: string; edited: string[]; exitCode: number | null } | null> {
   const { dir, sessionId } = orchestratorHome(fold.id);
   await mkdir(dir, { recursive: true });
   return await withLock(join(dir, ORCHESTRATOR_TURN_LOCK), `the orchestrator of wave ${fold.tag} is busy`, Number.POSITIVE_INFINITY, async () => {
@@ -267,7 +269,7 @@ async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, w
       if (child.killed || deps.cancelled()) return null;
       const isToldAnything = messages.length > 0 || contractChanges.length > 0;
       if (child.exitCode === 0 && isToldAnything) await appendWaveEvent(fold.id, { kind: "told", count: messages.length, contracts: contractChanges.length });
-      return { stdout: child.exitCode === 0 ? child.stdout : "", edited };
+      return { stdout: child.exitCode === 0 ? child.stdout : "", edited, exitCode: child.exitCode };
     } finally {
       await release();
     }
@@ -290,11 +292,13 @@ export async function runOrchestrator(exec: Exec, fold: WaveFold & { plan: strin
 const ORCHESTRATING_PROMPT = /^(?:A wave needs orchestrating|The goal of wave \S+ changed): its brief is in /;
 const RULING_PROMPT = /^(?:Wave \S+ was rejected|Wave \S+ had its suites fail|Task \S+ \(\S+\) of wave \S+ is blocked)[^\n]*; rule on it:/;
 const QUESTION_PROMPT = /^The coder of task (\S+) \([^)]*\) of wave \S+ asks, and waits for your answer:\n\n([\s\S]*)\n\nAnswer from the code/;
+const RELAY_PROMPT = /^Changes reached wave \S+/;
 
-/** What the orchestrator's turn started by `prompt` works on: orchestrating its wave, a ruling or a coder's question; null for none. */
-export function turnSubject(prompt: string): "orchestrating" | "ruling" | { task: string; question: string } | null {
+/** What the orchestrator's turn started by `prompt` works on: orchestrating its wave, a ruling, relaying changes or a coder's question; null for none. */
+export function turnSubject(prompt: string): "orchestrating" | "ruling" | "relaying" | { task: string; question: string } | null {
   if (ORCHESTRATING_PROMPT.test(prompt)) return "orchestrating";
   if (RULING_PROMPT.test(prompt)) return "ruling";
+  if (RELAY_PROMPT.test(prompt)) return "relaying";
   const question = QUESTION_PROMPT.exec(prompt);
   return question ? { task: question[1] as string, question: question[2] as string } : null;
 }
@@ -344,4 +348,20 @@ export async function ruleOn(exec: Exec, fold: WaveFold & { plan: string }, work
     closing,
   ].join("\n");
   return (await orchestratorTurn(exec, fold, worktree, { kind: task === null ? "rule_on_rejection" : "rule_on_block", prompt, questionTask: null }, deps)) !== null;
+}
+
+/**
+ * The orchestrator's turn on the messages and contract changes its building wave was not told: it passes each on to
+ * the coders it affects. True: ran to its end (told recorded); false: its pi failed; null: cut short.
+ */
+export async function relayChanges(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, tasks: OrchestratingSituation["tasks"], deps: TurnDeps): Promise<boolean | null> {
+  const prompt = [
+    `Changes reached wave ${fold.tag} while it builds. Its tasks:`,
+    "",
+    ...tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`),
+    "",
+    "Pass each change below on to the coders it affects: message_task with what it means for their task, change_task for a task whose fields change, add_task for work the wave lacks. Tell no coder a change that does not affect its task.",
+  ].join("\n");
+  const run = await orchestratorTurn(exec, fold, worktree, { kind: "relay", prompt, questionTask: null }, deps);
+  return run === null ? null : run.exitCode === 0;
 }

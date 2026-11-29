@@ -220,3 +220,43 @@ test("an unanswered orchestrator question of a merged wave needs no answer", () 
   const notices = pendingNotices([], [wave({ stage: "merged" }, [{ kind: "tasks" }, { kind: "stage" }, ask])]);
   expect(notices.some((notice) => notice.needsAnswer === true)).toBe(false);
 });
+
+test("an untold message to an orchestrated wave whose tasks are merged is one notice that wakes the supervisor; elsewhere none", () => {
+  const message = { kind: "message", text: "use the new name" };
+  const cases: [Partial<WaveView>, { kind: string }[], boolean][] = [
+    [{ stage: "reviewing" }, [{ kind: "tasks" }, message], true],
+    [{ stage: "merging" }, [{ kind: "tasks" }, message], true],
+    [{ stage: "waiting_approve" }, [{ kind: "tasks" }, message], true],
+    [{ stage: "building" }, [{ kind: "tasks" }, message], false],
+    [{ stage: "merged" }, [{ kind: "tasks" }, message], false],
+    [{ stage: "reviewing" }, [{ kind: "tasks" }, message, { kind: "told", count: 1, contracts: 0 } as { kind: string }], false],
+  ];
+  for (const [over, events, expected] of cases) {
+    const notices = pendingNotices([], [wave({ goal: "g", ...over }, events)]).filter((notice) => notice.key.includes(":message:"));
+    expect(notices.length).toBe(expected ? 1 : 0);
+    if (!expected) continue;
+    expect(notices[0]).toMatchObject({ key: `wave:${WAVE_ID}:message:1`, origin: SESSION, startsTurn: true, needsAnswer: false });
+  }
+});
+
+test("a contract change makes a notice for a wave declared with tasks, or an orchestrated wave whose tasks are merged when it is untold and replaces a part", () => {
+  const replaced = [{ path: "core.md", old: "before", new: "after" }];
+  const added = [{ path: "core.md", old: null, new: "added" }];
+  const contract = (changes: unknown[], over: Record<string, unknown> = {}) => ({ kind: "contract", name: "core", paths: ["core.md"], changes, done: [], ...over });
+  const told = { kind: "told", count: 0, contracts: 1 };
+  const orchestrated = { goal: "g", stage: "reviewing" as const };
+  const cases: [Partial<WaveView>, { kind: string }[], boolean][] = [
+    [orchestrated, [{ kind: "tasks" }, contract(replaced)], true],
+    [orchestrated, [{ kind: "tasks" }, contract(added)], false],
+    [orchestrated, [{ kind: "tasks" }, contract(replaced, { orchestrator: WAVE_ID })], false],
+    [orchestrated, [{ kind: "tasks" }, contract(replaced), told], false],
+    [{ goal: "g", stage: "building" }, [{ kind: "tasks" }, contract(replaced)], false],
+    [{ stage: "building" }, [{ kind: "tasks" }, contract(replaced, { done: ["record"] })], true],
+  ];
+  for (const [over, events, expected] of cases) {
+    const notices = pendingNotices([], [wave(over, events)]).filter((notice) => notice.key.includes(":contract:"));
+    expect(keys(notices)).toEqual(expected ? [`wave:${WAVE_ID}:contract:1`] : []);
+  }
+  const [notice] = pendingNotices([], [wave(orchestrated, [{ kind: "tasks" }, contract(replaced)])]).filter((each) => each.key.includes(":contract:"));
+  expect(notice.card.rows?.find((row) => row.label === "done tasks")?.text).toBe("record");
+});

@@ -5,7 +5,7 @@
  * - A wave's task notifies only while its wave builds; past `building`, and while the wave is interrupted, the wave's
  *   notice covers it
  */
-import type { ContractChange } from "./contracts.ts";
+import { onlyAdds, type ContractChange } from "./contracts.ts";
 import { card, contractCard, notice, present, taskCard, unreachableTasks, waveCard, type FactoryCard } from "./cards.ts";
 import type { TaskView } from "./core.ts";
 import { needsAttention } from "./core-tasks.ts";
@@ -13,7 +13,7 @@ import { waveNeedsAttention } from "./core-wait.ts";
 import { FEATURES } from "./features.ts";
 import { isFinal } from "./state.ts";
 import { dollars, short } from "./util.ts";
-import { awaitsRuling, awaitsWaveRuling, isRoundsBlock, milestoneEnded, tagPrefix, waveFinal, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
+import { awaitsRuling, awaitsWaveRuling, isRoundsBlock, milestoneEnded, tagPrefix, untoldContractChanges, untoldMessages, waveFinal, waveTasksMerged, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
 
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
@@ -108,7 +108,7 @@ function silenceNotice(id: string, silentSince: string | null, origin: string, w
   return { ...notice(`${id}:silent:${silentSince}`, origin, title, () => build(title)), needsAnswer: true };
 }
 
-/** One notice per `contract` event of the wave (`contracts.apply` changed a contract its done tasks worked by). */
+/** One notice per `contract` event of a wave declared with tasks (`contracts.apply` changed a contract its done tasks worked by). */
 function contractNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   return events.flatMap((entry, index) => {
     if (entry.kind !== "contract") return [];
@@ -116,6 +116,29 @@ function contractNotices({ view, events }: NoticeWave, origin: string): Notice[]
     if (done.length === 0) return [];
     return [notice(`wave:${view.id}:contract:${index}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, paths, done))];
   });
+}
+
+/**
+ * The messages and contract changes no orchestrator turn will read: its wave's tasks are merged (reviewing, merging,
+ * waiting_approve). A final wave is left out: old logs hold untold events of waves long merged.
+ */
+function unreadNotices({ view, events }: NoticeWave, origin: string): Notice[] {
+  if (!waveTasksMerged(view.stage) || waveFinal(view.stage)) return [];
+  const log = events as readonly WaveEvent[];
+  const messageIndices = log.flatMap((event, index) => (event.kind === "message" ? [index] : []));
+  const untold = untoldMessages(log);
+  const title = `message to the orchestrator of wave ${view.tag}, which takes no turn while the wave is ${view.stage}`;
+  const messages = untold.map(({ text }, position) => {
+    const index = messageIndices[messageIndices.length - untold.length + position];
+    return { ...notice(`wave:${view.id}:message:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), startsTurn: true as const };
+  });
+  const done = view.tasks.filter((task) => task.state === "done").map((task) => task.key);
+  const contracts = untoldContractChanges(log, view.id).flatMap((event) => {
+    if (event.changes === undefined || onlyAdds(event.changes)) return [];
+    const { name, changes, paths } = event;
+    return [notice(`wave:${view.id}:contract:${log.indexOf(event)}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, paths, done))];
+  });
+  return [...messages, ...contracts];
 }
 
 type OrchestratorNote = { kind: "note"; taskId: string | null; by?: string };
@@ -204,7 +227,7 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     // A rejection or failed suites of an orchestrated wave go to its orchestrator first (`wave-runner.ts`).
     const awaitsOrchestrator = awaitsWaveRuling(view.stage, orchestratedWaves.has(view.id), wave.events as readonly WaveEvent[]);
     if (notice !== null && !awaitsOrchestrator) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(endsMilestone ? { startsTurn: true as const } : {}) });
-    notices.push(...contractNotices(wave, view.origin), ...reviewerNotices(wave, view.origin));
+    notices.push(...(orchestratedWaves.has(view.id) ? unreadNotices(wave, view.origin) : contractNotices(wave, view.origin)), ...reviewerNotices(wave, view.origin));
     const silent = silenceNotice(`wave:${view.id}`, view.silentSince, view.origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));
     if (silent !== null) notices.push(silent);
   }

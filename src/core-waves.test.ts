@@ -193,6 +193,29 @@ describe("waves", () => {
     }
   }, 60_000);
 
+  test("a message to a building wave gets a relay turn before the wave reviews", async () => {
+    const wave = await buildingOrchestratedWave();
+    try {
+      await callAction("waves.message", { id: wave.id, text: "RELAY-ME" });
+      await until(() => orchestratorCalls().length === 2, 60_000);
+      const prompt = orchestratorCalls()[1]?.prompt as string;
+      expect(prompt).toContain("RELAY-ME");
+      expect(turnSubject(prompt)).toBe("relaying");
+      const toldAfterMessage = async () => {
+        const { events } = await readWave(wave.id);
+        const sinceMessage = events.slice(events.findIndex((event) => event.kind === "message"));
+        return sinceMessage.findIndex((event) => event.kind === "told" && event.count === 1);
+      };
+      await until(async () => (await toldAfterMessage()) > 0, 60_000);
+      const { events } = await readWave(wave.id);
+      const sinceMessage = events.slice(events.findIndex((event) => event.kind === "message"));
+      const untilTold = sinceMessage.slice(0, await toldAfterMessage());
+      expect(untilTold.some((event) => event.kind === "stage" && event.stage === "reviewing")).toBe(false);
+    } finally {
+      await endOrchestratedWave(wave.id);
+    }
+  }, 60_000);
+
   /** An open wave `hold/h1` of the wave's repository, written directly. */
   async function holdingWave(wave: WaveView): Promise<string> {
     const id = waveId(7, 1);
@@ -243,12 +266,13 @@ describe("waves", () => {
     }
   }, 60_000);
 
-  test("turnSubject answers orchestrating for a first and a goal-change turn, ruling for a ruling, and the task of a coder's question", () => {
+  test("turnSubject answers orchestrating for a first and a goal-change turn, ruling for a ruling, relaying for a relay turn, and the task of a coder's question", () => {
     const cases: [string, ReturnType<typeof turnSubject>][] = [
       ["A wave needs orchestrating: its brief is in /orchestrator/brief.md, read it with the read tool.", "orchestrating"],
       ["The goal of wave plan/w1 changed: its brief is in /orchestrator/brief.md, read it with the read tool.", "orchestrating"],
       ["Task a (1234) of wave plan/w1 is blocked after its rounds; rule on it:\n\nwhy", "ruling"],
       ["Wave plan/w1 was rejected after its fix tasks; rule on it:\n\nwhy", "ruling"],
+      ["Changes reached wave plan/w1 while it builds. Its tasks:\n\n- a (running): A", "relaying"],
       ["The coder of task a (feat: A) of wave plan/w1 asks, and waits for your answer:\n\nWhich?\n\nAnswer from the code.", { task: "a", question: "Which?" }],
     ];
     for (const [prompt, subject] of cases) expect(turnSubject(prompt)).toEqual(subject);

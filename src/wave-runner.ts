@@ -9,7 +9,7 @@
 import { existsSync, realpathSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { answerQuestion, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
+import { answerQuestion, relayChanges, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
 import { withoutPaths } from "./agent-view.ts";
 import { loadTaskFiles, type FactoryConfig } from "./config.ts";
 import { oneLine } from "./core-shared.ts";
@@ -52,6 +52,8 @@ import {
   listWaves,
   waveFinal,
   waveTasksMerged,
+  untoldContractChanges,
+  untoldMessages,
   waveTaskState,
   type NewWaveEvent,
   type WaveEvent,
@@ -748,6 +750,11 @@ async function build(fold: WaveFold): Promise<Next> {
       return "again";
     }
   }
+  // No review may begin while a change can still reach the coders.
+  const relayed = await relayUntoldChanges(fold, states);
+  if (relayed === true) return "again";
+  if (relayed === null) return "wait";
+  if (relayed === false) return move("blocked", "infra", "the orchestrator's turn passing on messages and contract changes failed; waves.retry runs it again");
   if (readyForReview(fold, states)) {
     if (await addMinorsFix(fold, views)) return "again";
     const { stackedOn } = await afterLook(fold);
@@ -798,6 +805,22 @@ async function cancelStranded(fold: WaveFold, never: string): Promise<void> {
   for (const failure of failures) log(fold.id, `cancelling the wave's work failed: ${failure}`);
   const detail = failures.length === 0 ? never : `${never}; the clean-up failed: ${failures.join("; ")}`;
   await moveStage(fold, fold.stage, choice("cancelled", null, detail));
+}
+
+/**
+ * An orchestrated wave's relay turn on the messages and contract changes its orchestrator was not told.
+ * Undefined: none to relay (or no orchestrator, or stopping); else `relayChanges`' answer.
+ */
+async function relayUntoldChanges(fold: WaveFold, states: Parameters<typeof waveTaskState>[1]): Promise<boolean | null | undefined> {
+  if (fold.goal === undefined || fold.plan === null || stopping) return undefined;
+  const { events } = await readWave(fold.id);
+  const isAnythingUntold = untoldMessages(events).length > 0 || untoldContractChanges(events, fold.id).length > 0;
+  if (!isAnythingUntold) return undefined;
+  const tasks = fold.tasks.map((task) => ({ key: task.key, title: task.title, state: waveTaskState(task, states) }));
+  const worktree = await ensureWorktree(fold);
+  const relayed = await relayChanges(runner.run, { ...fold, plan: fold.plan }, worktree, tasks, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(fold.id, text) });
+  if (!stopping) await removeWorktree(fold);
+  return relayed;
 }
 
 /**

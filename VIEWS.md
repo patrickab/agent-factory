@@ -46,7 +46,7 @@ A merged wave with a plan shows no findings but two rows: `minors` (fixed, left)
 
 A wave that names goals (`goals` of `waves.start`, `waves.update`) shows them in the row `goals`, on every card of the wave. Grouping by goal is `plans.get` and `plans.report`; a timeline keeps its order.
 
-A goal wave whose orchestrator could not add tasks because open waves hold their files shows the row `orchestration waits` (the holders' short ids). The orchestrator's question is a notice naming `waves.message`; the orchestrator queuing a wave after others (`order_wave`) is a quiet notice with its reason.
+A goal wave whose orchestrator could not add tasks because open waves hold their files shows the row `orchestration waits` (the holders' short ids). The orchestrator's question is a notice naming `waves.message`; a message its orchestrator will not read because the wave reviews, merges or waits for approval is an attention notice that starts the supervisor's turn; the orchestrator queuing a wave after others (`order_wave`) is a quiet notice with its reason.
 
 The planner has two notices, both to the session that caused its turn: a turn that ended `done` tells the execution plan quietly (per entry not started: tag, title, goals, what it comes after, its tasks by key, `tasks only` when not orchestrated, `thinking <level>` when set, the first line of its scope); a turn that `failed` or is `interrupted`, or an entry that could not be declared, is an attention notice with the error and `next: plans.arrange`.
 
@@ -73,7 +73,7 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
 `factory` tool result `details {result, card}` (none on an error).
 
 - **Kinds**: `task`, `wave`, `scout`, `proof` (a gate proof), `contract` (a contract change that reached done
-  tasks: per changed part a row `added`, `changed` or `removed` with its path and heading, its `old` and `new`
+  tasks, or for an orchestrated wave one its orchestrator will not read because the wave reviews, merges or waits for approval: per changed part a row `added`, `changed` or `removed` with its path and heading, its `old` and `new`
   text, then the done tasks; a change that only adds reaches no done task and makes no card; a started task's
   follow-up holds the same parts),
   `decision` (a supervisor's action that settles something: `answers` names the notice it settles, read from state

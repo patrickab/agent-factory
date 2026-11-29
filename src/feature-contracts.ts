@@ -1,4 +1,4 @@
-/** `contracts.apply`: parts of a contract changed, the tasks of the waves listing it told (`core-contracts.ts`). */
+/** `contracts.apply`: parts of a contract changed, the waves listing it told (`core-contracts.ts`). */
 import { card, changeRow, decision } from "./cards.ts";
 import type { ContractChange } from "./contracts.ts";
 import { plural } from "./agent-view.ts";
@@ -13,7 +13,7 @@ export const CONTRACTS = feature({
   name: "contracts",
   actions: {
     "contracts.apply": spec(
-      "Change one fact of a contract (one memory-store op) and tell the tasks of every wave listing it: running ones get a follow-up, others keep it for their next turn (waiting_answer: with its answer), pending ones nothing; done ones are answered and reported. Answers {store, name, changed, changes, notified, kept, done}; a change that only adds reports no done task",
+      "Change one fact of a contract (one memory-store op) and tell every wave listing it: an orchestrated wave's orchestrator is told and passes it on; a wave declared with tasks has its tasks told: running ones get a follow-up, others keep it for their next turn (waiting_answer: with its answer), pending ones nothing; done ones are answered and reported. Answers {store, name, changed, changes, notified, kept, done, orchestrators: {wave, tag}[]}; a change that only adds reports no done task",
       {
         store: { type: "string", description: "The memory-store of the contract (the waves' plan)" },
         name: { type: "string", description: "The contract's name (run/contract/<name>/ or run/contract/<name>.md)" },
@@ -24,7 +24,7 @@ export const CONTRACTS = feature({
       },
       ["store", "name", "op"],
       true,
-      (params, result: { name: string; changes: ContractChange[]; notified: ContractTask[]; kept: ContractTask[]; done: ContractTask[] }) => {
+      (params, result: { name: string; changes: ContractChange[]; notified: ContractTask[]; kept: ContractTask[]; done: ContractTask[]; orchestrators: { wave: string; tag: string }[] }) => {
         const keys = (tasks: ContractTask[]) => tasks.map((task) => `${task.tag}:${task.key}`).join(", ");
         const op = (params.op ?? {}) as Record<string, unknown>;
         const body = [op.text, op.content, op.body].find((value): value is string => typeof value === "string");
@@ -35,6 +35,7 @@ export const CONTRACTS = feature({
           ...(result.notified.length > 0 ? [{ label: "told", text: keys(result.notified) }] : []),
           ...(result.kept.length > 0 ? [{ label: "next turn", text: keys(result.kept) }] : []),
           ...(result.done.length > 0 ? [{ label: "done, may need a follow-up task", text: keys(result.done) }] : []),
+          ...(result.orchestrators.length > 0 ? [{ label: "orchestrators", text: result.orchestrators.map((wave) => wave.tag).join(", ") }] : []),
         ]);
       },
       (params) => contractCause(params.store, params.name),
@@ -43,5 +44,5 @@ export const CONTRACTS = feature({
   get handlers(): Handlers {
     return CONTRACT_HANDLERS;
   },
-  toolBlurb: '"contracts.apply" changes one fact of a contract the waves list and tells their tasks.',
+  toolBlurb: '"contracts.apply" changes one fact of a contract the waves list: the orchestrator of an orchestrated wave is told, a wave declared with tasks has its tasks told.',
 });

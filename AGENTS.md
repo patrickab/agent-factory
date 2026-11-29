@@ -26,7 +26,7 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. Open w
 - Never merge text with git's `union` driver: it keeps both versions of changed lines
 
 ### Determinism over memory
-- What can be known from state is done by the factory, not asked of an agent: who is affected by a contract change,
+- What can be known from state is done by the factory, not asked of an agent: which waves list a contract,
   which files a task has read, when a wave may start, which decisions were taken
 - Feedback, questions to the supervisor and notes to it are tools. No agent needs a shell command or a rule it must
   remember to take part
@@ -34,7 +34,9 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. Open w
 ### Parallel work
 - Tasks and waves run in parallel by default, also on the same files. Order comes only from `after`
 - Shared interfaces are settled in contracts before work starts; a wave's orchestrator writes contract facts and the
-  supervisor changes them (`contracts.apply`), and the factory tells every affected running task the changed fact
+  supervisor changes them (`contracts.apply`), and the factory tells the changed fact to the orchestrators of the
+  waves listing it (to the tasks of a wave declared with tasks); each orchestrator judges which of its coders it
+  affects
 - A plan is declared whole and stays correctable (`plans.write`, `plans.arrange`, `tasks.update`, `waves.update`, `waves.add`, `contracts.apply`)
 - New features register themselves from their own module. A shared table that every feature edits is a conflict
   between every pair of parallel waves
