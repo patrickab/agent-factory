@@ -321,6 +321,22 @@ describe("peer notes: what other sessions' work did on the repository", () => {
   });
 });
 
+test("a notifier tells a moved factory checkout once, however many commits follow", async () => {
+  Object.assign(process.env, GIT_ENV);
+  const checkout = join(scratch, `factory-${caseSerial()}`);
+  mkdirSync(checkout);
+  git(checkout, "init", "--quiet", "-b", "main");
+  git(checkout, "commit", "--quiet", "--allow-empty", "-m", "one");
+  const session = notifierOf("sess-A", checkout);
+  const counts: number[] = [];
+  for (const message of [null, "two", "three"]) {
+    if (message !== null) git(checkout, "commit", "--quiet", "--allow-empty", "-m", message);
+    await session.look();
+    counts.push(session.peers.length);
+  }
+  expect(counts).toEqual([0, 1, 1]);
+});
+
 test("a notifier's first look sends an open notice that needs an answer whole, as first sent", async () => {
   await taskOf(1, "sess-A", "waiting_answer");
   const first = notifierOf("sess-A");

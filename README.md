@@ -43,7 +43,7 @@ Invariants every step keeps:
   repository hears of another session's merge into a branch its work targets (`<branch> moved: <title> (<n> files)`,
   and whether `factory.yaml` changed), a change of the repository's settings (the keys), a `contracts.apply` of
   another session on a contract its waves list, and another session's wave blocked by `infra`. Every session also
-  hears once per new commit when the factory checkout its plugin loaded from moved on: reload the session
+  hears once, at the first new commit after it loaded the plugin, that the factory checkout moved on: the tool already runs the new code; the notices, the widget and the tool's schema stay old until the session reloads
 - Work of a session found interrupted (a running state, no runner: a host restart, a killed runner) is retried once by
   that session's notifier (`tasks.retry`, `waves.retry`), which tells the session in a quiet line. A second
   interruption of the same task or wave is reported as an interrupted notice, for the supervisor to decide
@@ -155,15 +155,17 @@ The supervisor's loop:
   `id` may be a unique prefix. The core imports only Bun and `node:`
 - **Actions**: one module per feature (`src/feature-<name>.ts`) registers its actions, views, cards and notices;
   `src/features.ts` lists the features. `factory actions` prints them, `factory actions <name>` one in full
-- **CLI** (`src/cli.ts`): `factory <action> [<json params> | -] [--json]`. stdout gets the agent's text, with `--json`
+- **CLI** (`src/cli.ts`): `factory <action> [<json params> | -] [--json | --tool]`. stdout gets the agent's text, with `--json`
   the full view; an error goes to stderr as `factory: <code>: <message>`, exit 2 for `invalid`, else 1. Also
+  With `--tool` the call goes through `callFactoryTool` (agent-action filter, task-session flag, decision record) and prints one JSON
+  document, `{text, result, card}` with exit 0 or `{error}` (the agent's line), exit 2 for `invalid`, else 1. Also
   `factory actions [<name>] [--json]`, `factory --help`, `factory --core-path` (the path of `src/core.ts`) and
   `factory slot -- <command...>` (runs a command holding a test slot). It passes the environment's `PI_SESSION_ID`
   as the `origin` of what it declares (`waves.start`, `tasks.start`), so notices reach that session; a wave declared
   without one is accepted and its card says it reports to nobody
 - **MCP** (`src/mcp.ts`): stdio, one tool `factory` with the Pi tool's name, description and schema
   (`src/factory-tool.ts`), `{action, ...params}`; the answer is the agent's text
-- **Pi extension** (`src/pi/`): the tools `factory` (answer: the agent's text, `details {result, card}`), `scout` (not in a coder's session: a coder reads its files and the map, and asks),
+- **Pi extension** (`src/pi/`): the tools `factory` (answer: the agent's text, `details {result, card}`; each call runs in a child `factory ... --tool` of the checkout the plugin was loaded from, so it always runs the checkout's current code, at about 25 ms per call; the notifier, the waves widget, the task window, the card renderers, the `/factory` commands and the tools' schema and description stay in the session's process, old until a reload), `scout` (not in a coder's session: a coder reads its files and the map, and asks),
   and in task sessions `feedback`, `factory_ask_supervisor` and `factory_note`. In a task's own session the
   `factory` tool (and the MCP server a runner starts) offers only the actions with `mutates: false`. Notices arrive
   in the origin session as `factory-notice` messages with `details {key, card}`. Commands: `/factory init` (a draft
@@ -239,7 +241,7 @@ pi install "$PWD"                  # Pi loads the extension from this clone
 pi mcp add factory -- factory-mcp  # only for a harness that wants the MCP tool
 ```
 
-- One copy: the CLI, the MCP server, the runners and the Pi extension all run from the clone. Update with `git pull`
+- One copy: the CLI, the MCP server, the runners and the Pi extension all run from the clone. Update with `git pull`; a running session's `factory` tool uses the update at its next call, its notices, widget and tool schema after a reload
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run` (each runner in
   a user scope of its own), `memory-store` (contracts, scouts, feedback)
 - Linux only (`flock`, `/proc`)

@@ -9,14 +9,14 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { present, scoutCard } from "../cards.ts";
-import { actionView, factoryToolError } from "../factory-tool.ts";
+import { actionView } from "../factory-tool.ts";
 import { scoutEndTitle } from "../feature-scouts.ts";
 import { ACTIONS, callAction } from "../core.ts";
 import { claimNotices } from "../notified.ts";
 import { scoutNoticeKey } from "../notify.ts";
 import { FINAL_SCOUT_STATES, SCOUT_ID_ENV, type ScoutView } from "../scouts.ts";
 import { isRecord, short } from "../util.ts";
-import { toolError, toolText } from "./tool.ts";
+import { callFactoryToolChild, toolError, toolFailureLine, toolText } from "./tool.ts";
 
 export const SCOUT_TOOL_NAME = "scout";
 /** The custom message that carries a scout's report to a coder. */
@@ -82,7 +82,14 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
 
     async call(params, signal, ctx) {
       const coder = options.isCoder();
-      const { scout } = (await callAction("scouts.start", { ...(isRecord(params) ? params : {}), wait: false }, { cwd: ctx.cwd, signal, origin: ctx.sessionManager.getSessionId() })) as { scout: ScoutView };
+      const started = await callFactoryToolChild({
+        params: { ...(isRecord(params) ? params : {}), action: "scouts.start", wait: false },
+        taskSession: false,
+        cwd: ctx.cwd,
+        origin: ctx.sessionManager.getSessionId(),
+        signal,
+      });
+      const { scout } = started.result as { scout: ScoutView };
       const holds = coder && (options.holds?.() ?? true);
       const later = holds ? "its report arrives as a message before your turn ends" : coder ? "read its report with scouts.get" : "its report arrives as a factory report";
       if (holds) owed.set(scout.id, scout);
@@ -152,7 +159,7 @@ export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, revie
         if (result.timedOut && variant.late !== undefined) return toolText(`${answerText(result.scout, true)}\n${variant.late}`, result);
         return toolText(text, result);
       } catch (error) {
-        return toolError(factoryToolError(error));
+        return toolError(toolFailureLine(error));
       }
     },
   });

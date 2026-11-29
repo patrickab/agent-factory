@@ -9,7 +9,7 @@
  * - Work of this origin found interrupted is retried once (`retryInterrupted`); a second interruption is reported
  * - Peer notes (`peerNotices`), one line each, never start a turn: what other sessions' work did on the repositories
  *   of this session's open work, the repository settings another session set (keys changed since the last look), and
- *   a new commit of the factory checkout this plugin was loaded from
+ *   the first new commit of the factory checkout this plugin was loaded from (its tool runs the new code already)
  */
 import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -38,7 +38,7 @@ export interface NotifierOptions {
   onError?: (error: unknown) => void;
   /** After every look: the views of all of this origin's waves, the finished ones not read again included, and the advisors of the open ones' plans. */
   onWaves?: (waves: WaveView[], advisors: AdvisorView[]) => void;
-  /** The factory checkout this plugin was loaded from: a new commit there is told once. */
+  /** The factory checkout this plugin was loaded from: its first new commit is told once, later ones are not. */
   factoryCheckout: string;
   /** A scout whose report a tool call is waiting for: the call delivers it. */
   skipScout?: (id: string) => boolean;
@@ -121,6 +121,8 @@ export function startNotifier(options: NotifierOptions): Notifier {
   /** Each repository's stored settings as last read, JSON by key: a later read names the keys that changed. */
   const settingsSeen = new Map<string, Record<string, string>>();
   const loadedHead = checkoutHead(options.factoryCheckout);
+  /** The first head that differed from `loadedHead`: it keeps the factory note's key, so the note is sent once. */
+  let firstNewHead: string | null = null;
 
   /** The keys another session (`by` in the file) changed in the settings of `repos` since the last look. */
   const settingsNotes = async (repos: ReadonlySet<string>): Promise<Notice[]> => {
@@ -139,10 +141,12 @@ export function startNotifier(options: NotifierOptions): Notifier {
     return notes;
   };
 
-  /** This session's own note when the factory checkout moved past the commit this plugin was loaded from. */
+  /** This session's own note, once, when the factory checkout moved past the commit this plugin was loaded from. */
   const factoryNote = (): Notice[] => {
     const head = checkoutHead(options.factoryCheckout);
-    return head === null || head === loadedHead ? [] : [peerNote(origin, `factory:${head}`, "the factory was updated: reload this session")];
+    if (head === null || head === loadedHead) return [];
+    firstNewHead ??= head;
+    return [peerNote(origin, `factory:${firstNewHead}`, "the factory was updated: its tool runs the new code; the notices, the widget and the tool's schema stay old until this session reloads")];
   };
 
   const reported = (id: string) => {
