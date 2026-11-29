@@ -11,7 +11,15 @@ import { readPlanFile, type WrittenTask } from "./plan-file.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { isTaskTag } from "./tasks.ts";
 import { FactoryError, isRecord, readJsonl } from "./util.ts";
-import { listWaves, type WaveFile, type WaveStage } from "./waves.ts";
+import type { Tier } from "./settings.ts";
+import type { StructuredBody } from "./task-shape.ts";
+import {
+  checkFileOverlaps,
+  listWaves,
+  validateTaskSpecs,
+  type WaveFile,
+  type WaveStage,
+} from "./waves.ts";
 
 /** Whether `path` is written as `map/<area>/<subject>`: `mapPath` would also take `docs/x.md` as `map/docs/x.md`. */
 function isMapPath(path: string): boolean {
@@ -20,6 +28,20 @@ function isMapPath(path: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** A task written into the execution plan: a `waves.start` task with `change`, as `validateTaskSpecs` normalises it, without its id. */
+export type PlannedTask = {
+  key: string;
+  title: string;
+  after: string[];
+  model?: Tier;
+  files?: string[];
+} & StructuredBody;
+
+/** The key of an entry's task. */
+export function plannedTaskKey(task: string | PlannedTask): string {
+  return typeof task === "string" ? task : task.key;
 }
 
 export type PlannedWave = {
@@ -35,9 +57,9 @@ export type PlannedWave = {
   after: string[];
   /** Map files `map/<area>/<subject>` of the repository's map (`mapPath`): the facts its orchestrator starts from. */
   reading: string[];
-  /** Keys of written tasks of the plan file placed in it, as they are. */
-  tasks: string[];
-  /** false: obvious work without an orchestrator, the wave is its written tasks. */
+  /** Its tasks in order: a string is the key of a written task of the plan file (placed as it is), an object a task written into the execution plan. */
+  tasks: (string | PlannedTask)[];
+  /** false: obvious work without an orchestrator, the wave is its tasks. true: strings only, its orchestrator writes the rest. */
   orchestrated: boolean;
 };
 export type ExecutionPlan = {
@@ -118,13 +140,17 @@ export async function writeExecutionPlan(
   );
   const entries = [
     ...started,
-    ...checkShapes(waves, new Set(file.goals.map((goal) => goal.id)), waveTags),
+    ...checkShapes(
+      waves,
+      new Set(file.goals.map((goal) => goal.id)),
+      waveTags,
+      heldTasksByTag(last),
+    ),
   ];
   checkOrder(entries, started.length, waveTags);
-  checkTasks(
-    entries,
-    file.goals.map((goal) => ({ id: goal.id, tasks: goal.tasks ?? [] })),
-  );
+  const goals = file.goals.map((goal) => ({ id: goal.id, tasks: goal.tasks ?? [] }));
+  checkTasks(entries, goals);
+  checkWaveTasks(entries, started.length, goals.flatMap((goal) => goal.tasks));
   if (last !== null && Bun.deepEquals(last.waves, entries))
     return { plan: last, changed: false };
   const plan: ExecutionPlan = {
@@ -138,11 +164,25 @@ export async function writeExecutionPlan(
   return { plan, changed: true };
 }
 
-/** The rules of each new entry on its own. `waveTags`: the tags the plan's waves carry. */
+/** The `PlannedTask`s each entry of the last version holds, by tag. */
+function heldTasksByTag(last: ExecutionPlan | null): Map<string, PlannedTask[]> {
+  return new Map(
+    (last?.waves ?? []).map((entry) => [
+      entry.tag,
+      entry.tasks.filter((task): task is PlannedTask => typeof task !== "string"),
+    ]),
+  );
+}
+
+/**
+ * The rules of each new entry on its own. `waveTags`: the tags the plan's waves carry. `heldTasks`: the `PlannedTask`s
+ * of the last version by tag; a string naming one of its entry stands for it.
+ */
 function checkShapes(
   input: unknown,
   goalIds: Set<string>,
   waveTags: Set<string>,
+  heldTasks: Map<string, PlannedTask[]>,
 ): PlannedWave[] {
   if (!Array.isArray(input))
     throw new FactoryError("invalid", "execution plan: waves must be an array");
@@ -176,12 +216,13 @@ function checkShapes(
       throw invalid(`no goal ${unknownGoals.join(", ")} in the plan file`);
     if (typeof entry.scope !== "string" || entry.scope.trim() === "")
       throw invalid("scope must not be empty");
+    if (!isStringList(entry.after) || !isStringList(entry.reading))
+      throw invalid("after and reading must be string arrays");
     if (
-      !isStringList(entry.after) ||
-      !isStringList(entry.reading) ||
-      !isStringList(entry.tasks)
+      !Array.isArray(entry.tasks) ||
+      !entry.tasks.every((task) => typeof task === "string" || isRecord(task))
     )
-      throw invalid("after, reading and tasks must be string arrays");
+      throw invalid("tasks must be an array of task keys and task objects");
     const notMapPaths = entry.reading.filter((path) => !isMapPath(path));
     if (notMapPaths.length > 0)
       throw invalid(
@@ -189,9 +230,20 @@ function checkShapes(
       );
     if (typeof entry.orchestrated !== "boolean")
       throw invalid("orchestrated must be a boolean");
+    const hasObjectTask = entry.tasks.some((task) => typeof task !== "string");
+    if (entry.orchestrated && hasObjectTask)
+      throw invalid("a wave with an orchestrator holds task keys only, its orchestrator writes its tasks");
     if (!entry.orchestrated && entry.tasks.length === 0)
-      throw invalid("a wave without an orchestrator needs written tasks");
-    const { title, goals, scope, after, reading, tasks, orchestrated } = entry;
+      throw invalid("a wave without an orchestrator needs tasks");
+    if (entry.tasks.some((task) => isRecord(task) && !("change" in task)))
+      throw invalid("a task written into the execution plan has change, a task as one text is a written task of the plan file");
+    const held = heldTasks.get(tag) ?? [];
+    const tasks = entry.tasks.map(
+      (task) =>
+        (typeof task === "string" && held.find((stored) => stored.key === task)) ||
+        (task as string | PlannedTask),
+    );
+    const { title, goals, scope, after, reading, orchestrated } = entry;
     return { tag, title, goals, scope, after, reading, tasks, orchestrated };
   });
 }
@@ -246,7 +298,8 @@ function checkTasks(
   for (const entry of entries) {
     const invalid = (rule: string) =>
       new FactoryError("invalid", `execution plan: wave ${entry.tag}: ${rule}`);
-    for (const key of entry.tasks) {
+    const writtenKeys = entry.tasks.filter((task) => typeof task === "string");
+    for (const key of writtenKeys) {
       const written = goalOfTask.get(key);
       if (written === undefined || !entry.goals.includes(written.goal))
         throw invalid(`task ${key} is no written task of a goal it serves`);
@@ -270,5 +323,69 @@ function checkTasks(
         "invalid",
         `execution plan: wave ${tag}: task ${key} waits for ${apart.join(", ")} of another wave`,
       );
+  }
+}
+
+/**
+ * Checks each new entry's tasks as one wave's (`validateTaskSpecs`), then their files against each other and against the
+ * new entries it is not ordered with (`checkFileOverlaps`). Replaces each object with its normalised form, without id.
+ */
+function checkWaveTasks(
+  entries: PlannedWave[],
+  firstNew: number,
+  writtenTasks: WrittenTask[],
+): void {
+  const writtenByKey = new Map(writtenTasks.map((task) => [task.key, task]));
+  const newEntries = entries.slice(firstNew).filter((entry) => entry.tasks.length > 0);
+  const waveTasks = new Map<string, PlannedTask[]>();
+  for (const entry of newEntries) {
+    const list = entry.tasks.map((task) =>
+      typeof task === "string" ? writtenByKey.get(task) : task,
+    );
+    const validated = withWave(entry.tag, () => validateTaskSpecs(list));
+    entry.tasks = entry.tasks.map((task, index) => {
+      if (typeof task === "string") return task;
+      const { id: _id, ...planned } = validated[index] as PlannedTask & { id: string };
+      return planned;
+    });
+    waveTasks.set(entry.tag, validated as PlannedTask[]);
+  }
+  const earlier = earlierTags(entries);
+  const isOrdered = (a: string, b: string) =>
+    earlier.get(a)?.has(b) === true || earlier.get(b)?.has(a) === true;
+  for (const entry of newEntries) {
+    const others = newEntries
+      .filter((other) => other.tag !== entry.tag && !isOrdered(entry.tag, other.tag))
+      .map((other) => ({ tag: other.tag, tasks: waveTasks.get(other.tag) ?? [] }));
+    withWave(entry.tag, () => checkFileOverlaps(waveTasks.get(entry.tag) ?? [], others));
+  }
+}
+
+/** Per tag the tags it comes after, transitively. `after` is acyclic (`checkOrder`). */
+function earlierTags(entries: PlannedWave[]): Map<string, Set<string>> {
+  const byTag = new Map(entries.map((entry) => [entry.tag, entry]));
+  const earlier = new Map<string, Set<string>>();
+  const collect = (tag: string): Set<string> => {
+    const known = earlier.get(tag);
+    if (known !== undefined) return known;
+    const tags = new Set<string>();
+    for (const before of byTag.get(tag)?.after ?? []) {
+      tags.add(before);
+      for (const further of collect(before)) tags.add(further);
+    }
+    earlier.set(tag, tags);
+    return tags;
+  };
+  for (const entry of entries) collect(entry.tag);
+  return earlier;
+}
+
+/** Runs `check`, prefixing a `FactoryError` it throws with the wave, its code kept. */
+function withWave<T>(tag: string, check: () => T): T {
+  try {
+    return check();
+  } catch (error) {
+    if (!(error instanceof FactoryError)) throw error;
+    throw new FactoryError(error.code, `execution plan: wave ${tag}: ${error.message}`);
   }
 }

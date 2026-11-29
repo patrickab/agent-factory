@@ -22,7 +22,7 @@ import { apply, create, ls, memoryStoreOnPath, read } from "./store.ts";
 import type { State } from "./state.ts";
 import { cents, FactoryError, short } from "./util.ts";
 import { listWaves, readWave, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
-import { plannedStates, readExecutionPlan, type ExecutionPlan, type PlannedState } from "./execution-plan.ts";
+import { plannedStates, readExecutionPlan, type ExecutionPlan, type PlannedState, type PlannedTask } from "./execution-plan.ts";
 import { goalMarkdown, readPlanFile, writePlanFile, type Goal, type PlanChange, type PlanFile } from "./plan-file.ts";
 import { advancePlan, retextChangedWaves, type WaveRetext } from "./feature-planner.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
@@ -198,6 +198,12 @@ function planMarkdown(state: PlanState): string {
   return [...state.goals.flatMap(goalStateMarkdown), ...unservedMarkdown, ...executionMarkdown].join("\n").trimEnd();
 }
 
+function plannedTaskLine(task: string | PlannedTask): string {
+  if (typeof task === "string") return `  - ${task}: written task`;
+  const files = task.files === undefined || task.files.length === 0 ? "" : ` (${task.files.join(", ")})`;
+  return `  - ${task.key}: ${task.title}${files}`;
+}
+
 function plannedMarkdown(entry: PlannedState): string[] {
   const where = entry.wave === null ? entry.state : `${entry.state} (${entry.wave})`;
   const list = (items: string[]) => (items.length === 0 ? "none" : items.join(", "));
@@ -207,7 +213,8 @@ function plannedMarkdown(entry: PlannedState): string[] {
     `- goals: ${entry.goals.join(", ")}`,
     `- after: ${list(entry.after)}${entry.waits.length === 0 ? "" : `, waits for ${entry.waits.join(", ")}`}`,
     `- orchestrator: ${entry.orchestrated ? "yes" : "no, tasks only"}`,
-    `- written tasks: ${list(entry.tasks)}`,
+    entry.tasks.length === 0 ? "- tasks: none" : "- tasks:",
+    ...entry.tasks.map(plannedTaskLine),
     `- reading: ${list(entry.reading)}`,
     "",
     entry.scope,

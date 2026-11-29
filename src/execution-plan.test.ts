@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import {
@@ -16,6 +16,7 @@ import {
   writeExecutionPlan,
   type PlannedWave,
 } from "./execution-plan.ts";
+import type { FactoryErrorCode } from "./util.ts";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { appendWaveEvent, createWave, type WaveStage } from "./waves.ts";
@@ -156,6 +157,47 @@ describe("the execution plan", () => {
     ];
     await expectError(writeExecutionPlan(store, apart, "planner"), "invalid");
     expect(await readExecutionPlan(store)).toBeNull();
+  });
+
+  test("tasks written into an entry are stored normalised; their key keeps them", async () => {
+    const { store } = await plannedGoals();
+    const written = { key: "p1", title: "feat: p1", change: "build p1", files: ["x.ts"], after: ["t1"], tests: {} };
+    const withTasks = (tasks: unknown[]) => [{ ...entry("m1/one", { goals: ["a", "b"], orchestrated: false }), tasks }];
+    const first = await writeExecutionPlan(store, withTasks(["t1", written]), "planner");
+    const normalised = { ...written, contracts: [], facts: [], tests: { acceptance: [], unit: [], integration: [] } };
+    expect(first.plan.waves[0].tasks).toEqual(["t1", normalised]);
+    expect(await writeExecutionPlan(store, withTasks(["t1", written]), "planner")).toMatchObject({ changed: false });
+    expect(await writeExecutionPlan(store, withTasks(["t1", "p1"]), "planner")).toMatchObject({ changed: false });
+    expect(await readExecutionPlan(store)).toEqual(first.plan);
+    const versions = readFileSync(join(memoryStoreRoot(), store, "run", "execution-plan.jsonl"), "utf8").trim().split("\n");
+    expect(versions).toHaveLength(1);
+  });
+
+  test("tasks breaking a rule store nothing; waves sharing a file are stored once ordered", async () => {
+    const { store } = await plannedGoals();
+    const before = await readExecutionPlan(store);
+    const task = (key: string, extra: Record<string, unknown> = {}) => ({ key, title: `feat: ${key}`, change: `build ${key}`, files: [`${key}.ts`], tests: {}, ...extra });
+    const holding = (tag: string, tasks: unknown[], extra: Partial<PlannedWave> = {}) => ({ ...entry(tag, { goals: ["b"], orchestrated: false, ...extra }), tasks });
+    const sharedFile = ["x.ts"];
+    const cases: [unknown[], FactoryErrorCode][] = [
+      [[holding("m1/one", ["t1", task("p1")], { goals: ["a"], orchestrated: true })], "invalid"],
+      [[holding("m1/one", ["t1", { key: "p1", title: "feat: p1", request: "do p1" }], { goals: ["a"] })], "invalid"],
+      [[holding("m1/one", ["t1", { key: "p1", title: "feat: p1", change: "build p1" }], { goals: ["a"] })], "invalid"],
+      [[holding("m1/one", ["t1", task("p1", { after: ["nope"] })], { goals: ["a"] })], "invalid"],
+      [[holding("m1/one", ["t1", task("p1"), task("p1", { files: ["y.ts"] })], { goals: ["a"] })], "invalid"],
+      [[holding("m1/one", ["t1", "p9"], { goals: ["a"] })], "invalid"],
+      [[holding("m1/one", ["t1", task("p1", { files: sharedFile }), task("p2", { files: sharedFile })], { goals: ["a"] })], "refused"],
+      [[holding("m1/one", ["t1", task("p1", { files: sharedFile })], { goals: ["a"] }), holding("m1/two", [task("p2", { files: sharedFile })])], "refused"],
+    ];
+    for (const [waves, code] of cases) {
+      await expectError(writeExecutionPlan(store, waves, "planner"), code);
+      expect(await readExecutionPlan(store)).toEqual(before);
+    }
+    const ordered = [
+      holding("m1/one", ["t1", task("p1", { files: sharedFile })], { goals: ["a"] }),
+      holding("m1/two", [task("p2", { files: sharedFile })], { after: ["m1/one"] }),
+    ];
+    expect(await writeExecutionPlan(store, ordered, "planner")).toMatchObject({ changed: true });
   });
 
   test("a store without a plan file is invalid", async () => {

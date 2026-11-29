@@ -9,7 +9,7 @@ import { card, present, type FactoryCard } from "./cards.ts";
 import { nonEmpty } from "./core-shared.ts";
 import { WAVE_HANDLERS, type PlannerView } from "./core-waves.ts";
 import type { Notice } from "./notify.ts";
-import { plannedStates, writeExecutionPlan, type ExecutionPlan, type PlannedState, type PlannedWave } from "./execution-plan.ts";
+import { plannedStates, plannedTaskKey, writeExecutionPlan, type ExecutionPlan, type PlannedState, type PlannedTask, type PlannedWave } from "./execution-plan.ts";
 import { feature, spec, type Handlers, type Schema } from "./feature.ts";
 import { readPlan, type Plan } from "./feature-plans.ts";
 import { sendScout, waitForScout } from "./core-scouts.ts";
@@ -22,7 +22,8 @@ import { PLAN_HANDLERS } from "./core-plan.ts";
 import { readExecutionPlan } from "./execution-plan.ts";
 import { goalMarkdown, readPlanFile, type PlanChange, type PlanFile, type WrittenTask } from "./plan-file.ts";
 import { plannerDue, readPlannerLog, startPlanner } from "./planner.ts";
-import { factoryHome } from "./settings.ts";
+import { factoryHome, TIERS } from "./settings.ts";
+import { TASK_BODY_PROPERTIES } from "./task-shape.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { errorText, FactoryError } from "./util.ts";
 import { listWaves, waveFinal } from "./waves.ts";
@@ -32,6 +33,23 @@ type Declared = { declared: string[]; failed: { tag: string; error: string }[] }
 type ArrangeResult = { store: string; at: string | null; by: ExecutionPlan["by"] | null; waves: PlannedState[]; changed: boolean; planner: boolean } & Declared;
 
 const STRINGS: Schema = { type: "array", items: { type: "string" } };
+
+/** A task written into the execution plan: the fields of the orchestrator's `add_task`, without `replaces`. */
+const PLANNED_TASK: Schema = {
+  type: "object",
+  required: ["key", "title", "change", "files", "tests"],
+  properties: {
+    key: { type: "string", description: "Unique in the wave (A-Z a-z 0-9 . _ -)" },
+    title: { type: "string", description: "A conventional commit title" },
+    change: TASK_BODY_PROPERTIES.change,
+    contracts: TASK_BODY_PROPERTIES.contracts,
+    facts: TASK_BODY_PROPERTIES.facts,
+    tests: TASK_BODY_PROPERTIES.tests,
+    files: { ...STRINGS, description: "The repository paths it changes (a directory ends in /)" },
+    after: { ...STRINGS, description: "Keys of the wave's tasks it waits for, written tasks or tasks written here" },
+    model: { type: "string", enum: [...TIERS], description: "The coder's tier, one of the wave's roles.coder, default its last" },
+  },
+};
 
 /** One entry of the execution plan: `plans.arrange` and the planner's tool take the same items. */
 export const PLANNED_WAVE: Schema = {
@@ -44,8 +62,13 @@ export const PLANNED_WAVE: Schema = {
     scope: { type: "string", description: "What of its goals this wave builds, a few lines; the wave's goal text starts with it" },
     after: { ...STRINGS, description: "Tags of waves of the plan it comes after; []: it starts at once" },
     reading: { ...STRINGS, description: "Map files map/<area>/<subject> of the repository's map: the facts its orchestrator starts from" },
-    tasks: { ...STRINGS, description: "Keys of written tasks of the plan file placed in it, as they are" },
-    orchestrated: { type: "boolean", description: "false: obvious work without an orchestrator, the wave is its written tasks" },
+    tasks: {
+      type: "array",
+      items: { anyOf: [{ type: "string" }, PLANNED_TASK] },
+      description:
+        "Its tasks in order. A string: the key of a written task of the plan file (placed as it is) or of a task this entry already holds. An object: a task written here, only in a wave without an orchestrator",
+    },
+    orchestrated: { type: "boolean", description: "false: obvious work without an orchestrator, the wave is its tasks (written tasks by key and tasks written here); true: task keys only" },
   },
 };
 
@@ -55,9 +78,10 @@ export function waveGoalText(entry: PlannedWave, file: PlanFile): string {
   return [entry.scope, ...served.map(goalMarkdown)].join("\n\n");
 }
 
-function writtenTasks(entry: PlannedWave, file: PlanFile): WrittenTask[] {
+/** The entry's tasks for `waves.start`, in order: a key as the plan file's written task, a planned task as it is. */
+function waveTasks(entry: PlannedWave, file: PlanFile): (WrittenTask | PlannedTask)[] {
   const byKey = new Map(file.goals.flatMap((goal) => goal.tasks ?? []).map((task) => [task.key, task]));
-  return entry.tasks.flatMap((key) => byKey.get(key) ?? []);
+  return entry.tasks.flatMap((task) => (typeof task === "string" ? (byKey.get(task) ?? []) : [task]));
 }
 
 /**
@@ -100,7 +124,7 @@ export async function declarePlanned(store: string, context: PlanContext): Promi
     const startable = (await plannedStates(store)).filter((entry) => entry.state === "planned" && entry.waits.length === 0);
     for (const entry of startable) {
       const goalText = waveGoalText(entry, file);
-      const tasks = writtenTasks(entry, file);
+      const tasks = waveTasks(entry, file);
       const params = {
         repo: plan.repo,
         tag: entry.tag,
@@ -227,15 +251,16 @@ function plannedRow(entry: PlannedState) {
 
 function entryRow(entry: PlannedState) {
   const after = entry.after.length === 0 ? "" : `, after ${entry.after.join(", ")}`;
+  const tasks = entry.tasks.length === 0 ? "" : `, tasks ${entry.tasks.map(plannedTaskKey).join(", ")}`;
   const tasksOnly = entry.orchestrated ? "" : ", tasks only";
-  return { label: entry.tag, text: `${entry.title}; goals ${entry.goals.join(", ")}${after}${tasksOnly}` };
+  return { label: entry.tag, text: `${entry.title}; goals ${entry.goals.join(", ")}${after}${tasks}${tasksOnly}` };
 }
 
 export const PLANNER = feature({
   name: "planner",
   actions: {
     "plans.arrange": spec(
-      "Set the order and grouping of the plan's waves not started. Without waves the planner takes a turn now (refused while it takes one). With waves: they replace every entry of the execution plan that has no wave yet (a started wave is kept and never named). The factory declares an entry's wave once every wave it comes after is merged; entries that wait for nothing are declared now. Invalid when an entry breaks a rule (unknown goal or task, a task placed twice or nowhere, a cycle, a started tag); nothing changes then. Answers {store, at, by, waves (the execution plan with each entry's state, wave and waits), changed, declared (tags), failed {tag, error}[], planner}",
+      "Set the order and grouping of the plan's waves not started. Without waves the planner takes a turn now (refused while it takes one). With waves: they replace every entry of the execution plan that has no wave yet (a started wave is kept and never named). An entry without an orchestrator may hold tasks written here (with change and tests) beside written-task keys; a string keeps a task the entry already holds. The factory declares an entry's wave once every wave it comes after is merged; entries that wait for nothing are declared now. Invalid when an entry breaks a rule (unknown goal or task, a task placed twice or nowhere, a cycle, a started tag); nothing changes then. Answers {store, at, by, waves (the execution plan with each entry's state, wave and waits), changed, declared (tags), failed {tag, error}[], planner}",
       {
         plan: { type: "string", description: "The plan's store, as plans.start answered" },
         waves: { type: "array", items: PLANNED_WAVE, description: "The waves not started, in order, whole; absent: the planner plans them" },

@@ -121,18 +121,24 @@ You turn a wave's goal into architecture, contracts, tasks and tests. You decide
 - A fact about another repository's interface cites that repository's code
 - A shared function that several tasks extend: its signature is a contract fact
 
-### Tasks
+### Your tasks
+
+- You write the wave's tasks with \`add_task\`, its fields as the task rules below say
+- A need for an interface between tasks is a contract fact and creates no order
+- A fact about the code that you verified goes into the map once (\`map_write\`)`;
+
+const PROMPT_TASKS = `### Tasks
 
 - A task is one commit, verifiable on its own; its title is a conventional commit subject, true as the commit message
 - One concern per task
-  - Tasks that touch the same files are ordered with \`after\`; a need for an interface is a contract fact and creates no order
+  - Tasks that touch the same files are ordered with \`after\`
 - \`model: "small"\` when the task names the files and the change and nothing has to be designed (a rename, a fix with its finding, wiring along a pilot); everything else and every pilot: big; in doubt: big
 - Repeated work of one shape (many endpoints, many scenes): one pilot task first, the others \`after\` it
 - Tests only where a mistake would stay invisible (logic with branches, data handling, a contract between components, a bug being fixed); empty lists are a valid and frequent answer
 - A task never asks for a test run or for load (a benchmark, a test loop)
-- A fact about the code that you verified goes into the map once (\`map_write\`); every task that needs it names its path in \`facts\`, never writes it out in \`change\`
+- A task names the map path of a fact about the code in \`facts\` and never writes the fact out in \`change\`
 - An acceptance test is a test listed under \`tests.acceptance\`: the factory removes exactly the files named there before the merge, so it gets a file of its own that holds no lasting test
-- A task's fields (\`add_task\`):
+- A task's fields:
   - \`change\`: the one prose field: what changes, why, and the steps. Nothing another field holds: no list of files, no contract text, no fact about the code, no test, no section on when it is done: done is the tests and the contracts
   - \`contracts\`: the contracts it builds against, by name, with \`fact\` when it is one fact of the contract; never their text
   - \`facts\`: the map facts the coder must know, by path
@@ -143,7 +149,7 @@ const PROMPT_PLANNER = `## Factory planner
 
 You are the planner of a plan: you plan the implementation so that the waves' orchestrators work side by side and with small contexts.
 
-- You only plan and curate the map: you write no task, no contract and no map fact, you change no file, you ask nobody
+- You plan and curate the map: you write no contract and no map fact, you change no file, you ask nobody; you write tasks only for a wave without an orchestrator
 - Your turn starts from your brief: why you get the turn, the plan (goals with their requirements and computed state, the execution plan so far), the listing of the repository's map (shared by all plans), the plan's scouts. No earlier turn is in your context
 - First curate the map, before you cut:
   - read the listing and, with \`map_read\`, the files that matter for the plan
@@ -160,7 +166,14 @@ You are the planner of a plan: you plan the implementation so that the waves' or
 - Contracts are the orchestrators' concern: a later wave reads the contracts of the waves it comes after, so order what must agree
 - \`reading\`: for every wave the map files that explain the behaviour it needs, as paths of the listing (\`map/<area>/<subject>\`), only map files: its orchestrator decides from them which code to read
 - Written tasks are the supervisor's: place every one in exactly one wave, a task and the tasks it waits for in the same wave, never rewritten
-- A wave that is only written tasks and needs no design is \`orchestrated: false\`: it gets no orchestrator
+- A wave is \`orchestrated: false\` only when every one of its tasks can be stated completely from the requirements and the map, without a design decision; in doubt it is orchestrated:
+  - a few well-defined edits, work against interfaces that exist already, nothing with an architectural decision
+  - or a wave that is only written tasks and needs no design
+- A wave with \`orchestrated: false\` gets no orchestrator: it is exactly the tasks its \`tasks\` hold, so you write them there as objects with the fields of the task rules, tests included or all lists empty; written tasks of the supervisor stay keys beside them
+- For every other wave you write no task: its orchestrator does (\`plan_done\` refuses a task object in an orchestrated wave)
+- A task you wrote in an earlier turn for a wave not started is listed in the execution plan with its key: name the key to keep it as stored, write the object again only to change it
+- A task's \`contracts\` name only contracts that exist (written by the orchestrators of earlier waves; you write none), its \`facts\` current map files
+- Tasks that touch the same files are ordered with \`after\` inside the wave; waves whose tasks touch the same files are ordered with \`after\` between the waves (\`plan_done\` refuses the overlap otherwise)
 - Tags are \`<milestone>/<wave>\`: when every wave of a milestone ended you get a turn again, with the state as it is then
 - A wave that has started is never regrouped: \`plan_done\` takes the waves not started, whole, every time; what a started or merged wave lacks you plan as a new wave
 - A changed requirement of a started wave reaches that wave's orchestrator by itself: plan it again only when the wave is past building
@@ -169,9 +182,9 @@ You are the planner of a plan: you plan the implementation so that the waves' or
 const ROLE_PROMPTS = {
   coder: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_CODER],
   reviewer: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_REVIEWER],
-  orchestrator: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR],
+  orchestrator: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_TASKS],
   scout: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION],
-  planner: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_PLANNER],
+  planner: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_PLANNER, PROMPT_TASKS],
 };
 
 /** The system prompt of a `role` child started in the checkout `root`: its prompts, then the repository's rules. */

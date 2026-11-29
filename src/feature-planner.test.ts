@@ -77,6 +77,25 @@ describe("plans.arrange", () => {
     }
   });
 
+  test("declares an entry without an orchestrator with its written and planned tasks", async () => {
+    const plan = await startedPlan();
+    await writeGoals(plan, [
+      { id: "a", title: "Goal a", requirements: ["REQ-A"], tasks: [writtenTask("t1")] },
+      { id: "b", title: "Goal b", requirements: ["REQ-B"] },
+    ]);
+    const planned = { key: "p1", title: "feat: Task p1", change: "CHANGE-P1", files: ["p1.ts"], after: ["t1"], tests: {} };
+    try {
+      const arranged = await arrange(plan, [entry("m1/one", ["a", "b"], { tasks: ["t1", planned], orchestrated: false })]);
+      expect(arranged.declared).toEqual(["m1/one"]);
+      const wave = await getWave((await waveTagged(plan, "m1/one"))!.id);
+      const [t1, p1] = wave.tasks;
+      expect([wave.goal, wave.tasks.length, t1.key, t1.request, p1.key, p1.after]).toEqual([undefined, 2, "t1", "do t1 as written", "p1", ["t1"]]);
+      expect(p1.request).toContain("CHANGE-P1");
+    } finally {
+      await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+    }
+  });
+
   test("regroups only what has no wave yet; an invalid list or a store that is no plan changes nothing", async () => {
     const { plan } = await arrangedPlan();
     try {
