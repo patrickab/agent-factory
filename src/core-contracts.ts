@@ -4,12 +4,11 @@
  *   contract gets the follow-up at once, another started one on its record for its next turn; its stamp is stored
  *   either way, so `contractCheck` says it once. Pending tasks read the contract at their launch
  */
-import { contractKind, contractNote, CONTRACT_DIR, factChanges, isContractName, readContract, stampOf, withContractsLock } from "./contracts.ts";
+import { contractKind, contractNote, CONTRACT_DIR, factChanges, isContractName, readContract, reportContractChange, stampOf, withContractsLock } from "./contracts.ts";
 import { apply, memoryStoreOnPath } from "./store.ts";
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { messageTask } from "./launch.ts";
-import { lastFactoryState } from "./runner.ts";
-import { readTask, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
+import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
 import { FactoryError, isRecord } from "./util.ts";
 import { appendWaveEvent, listWaves } from "./waves.ts";
 
@@ -59,8 +58,6 @@ async function storeOp(store: string, name: string, raw: unknown): Promise<Param
   return { ...raw, path };
 }
 
-type Listed = { wave: string; tag: string; key: string; task: string };
-
 async function applyContract(params: Params, by: string | undefined): Promise<unknown> {
   const store = nonEmpty(params.store);
   const name = nonEmpty(params.name);
@@ -73,31 +70,12 @@ async function applyContract(params: Params, by: string | undefined): Promise<un
     await apply(store, [op]);
     const after = await readContract(store, name);
     const changes = factChanges(before, after);
-    const answer = { store, name, changed: changes.map((change) => change.path), notified: [] as Listed[], kept: [] as Listed[], done: [] as Listed[] };
-    if (changes.length === 0) return answer;
+    const changed = changes.map((change) => change.path);
+    if (changes.length === 0) return { store, name, changed, notified: [], kept: [], done: [] };
     const note = contractNote(name, changes);
     const stamp = stampOf(after);
-    const records = await tasksById();
-    for (const file of await listWaves()) {
-      const fold = file.fold;
-      if (fold.plan !== store || !(fold.contracts ?? []).includes(name) || fold.stage === "merged" || fold.stage === "cancelled") continue;
-      const done: string[] = [];
-      for (const task of fold.tasks) {
-        // A task launched before its `task` event (its runner writes it next, or adopts the record) has its record under its declared id.
-        const record = records.get(task.taskId ?? task.id ?? "");
-        if (record === undefined) continue;
-        const state = (await lastFactoryState(record.sessionDir, record.sessionId))?.state;
-        const listed = { wave: fold.id, tag: fold.tag, key: task.key, task: record.id };
-        if (state === "done") {
-          done.push(task.key);
-          answer.done.push(listed);
-        } else if (state !== undefined && state !== "cancelled") {
-          answer[(await notifyTask(record, name, stamp, note, state === "running")) ? "notified" : "kept"].push(listed);
-        }
-      }
-      await appendWaveEvent(fold.id, { kind: "contract", name, paths: answer.changed, done, ...(by === undefined ? {} : { by }) });
-    }
-    return answer;
+    const reported = await reportContractChange(store, name, changed, by, (record, state) => notifyTask(record, name, stamp, note, state === "running"));
+    return { store, name, changed, ...reported };
   });
 }
 

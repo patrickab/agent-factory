@@ -81,17 +81,17 @@ describe("task actions", () => {
   test("tasks.start refusals: no title, not a repo, no factory.yaml, bad overrides", async () => {
     const repo = makeRepo(false);
     await expectError(callAction("tasks.start", { title: " ", request: "r" }, { cwd: repo }), "invalid");
-    await expectError(callAction("tasks.start", { title: "t", request: "r" }, { cwd: caseDir }), "not_found");
-    await expectError(callAction("tasks.start", { title: "t", request: "r" }, { cwd: repo }), "refused");
-    await expectError(callAction("tasks.start", { title: "t", request: "r", overrides: { branch: "nope" } }, { cwd: repo }), "not_found");
-    await expectError(callAction("tasks.start", { title: "t", request: "r", overrides: { maxRounds: 21 } }, { cwd: repo }), "invalid");
+    await expectError(callAction("tasks.start", { title: "feat: t", request: "r" }, { cwd: caseDir }), "not_found");
+    await expectError(callAction("tasks.start", { title: "feat: t", request: "r" }, { cwd: repo }), "refused");
+    await expectError(callAction("tasks.start", { title: "feat: t", request: "r", overrides: { branch: "nope" } }, { cwd: repo }), "not_found");
+    await expectError(callAction("tasks.start", { title: "feat: t", request: "r", overrides: { maxRounds: 21 } }, { cwd: repo }), "invalid");
     expect(await listTasks()).toEqual([]);
   });
 
   test("tasks.start whose pi exits before it answers fails and leaves no record, worktree or branch", async () => {
     process.env.FAKE_PI_EXIT = "1";
     const repo = makeRepo();
-    await expectError(callAction("tasks.start", { title: "Add b", request: "add b.txt" }, { cwd: repo }), "failed");
+    await expectError(callAction("tasks.start", { title: "feat: Add b", request: "add b.txt" }, { cwd: repo }), "failed");
     expect(await listTasks()).toEqual([]);
     expect(git(repo, "worktree", "list").split("\n")).toHaveLength(1);
     expect(git(repo, "branch", "--list", "add-b-*")).toBe("");
@@ -99,7 +99,7 @@ describe("task actions", () => {
 
   test("start returns once the runner is spawned; get, approve, then remove", async () => {
     const repo = makeRepo();
-    const started = (await callAction("tasks.start", { title: "Add b", request: "add b.txt", repo: "." }, { cwd: repo })) as TaskView;
+    const started = (await callAction("tasks.start", { title: "feat: Add b", request: "add b.txt", repo: "." }, { cwd: repo })) as TaskView;
     expect(started.repo).toBe(repo);
     expect(git(started.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(started.branch);
     const record = await recordOf(started);
@@ -177,10 +177,10 @@ describe("task actions", () => {
     process.env.FACTORY_AGENTS = "1";
     process.env.FAKE_PI_HOLD = "1";
     const repo = makeRepo();
-    const first = await startTask(repo, "Add b");
+    const first = await startTask(repo, "feat: Add b");
     await until(async () => (await stateOf(first)) === "running");
-    const second = await startTask(repo, "Add c");
-    const third = await startTask(repo, "Add d");
+    const second = await startTask(repo, "feat: Add c");
+    const third = await startTask(repo, "feat: Add d");
     const waits = async (record: TaskRecord) => ((await callAction("tasks.get", { id: record.id })) as TaskView).waitingForSlot;
     expect([await waits(first), await waits(second), await waits(third)]).toEqual([undefined, "agent", "agent"]);
     await callAction("tasks.cancel", { id: second.id });
@@ -320,7 +320,7 @@ describe("runner environment", () => {
     process.env.FAKE_PI_START_END = "blocked";
     const env = { ...(process.env as Record<string, string>) };
     process.env.FACTORY_TEST_SECRET = "leak";
-    const record = await recordOf((await callAction("tasks.start", { title: "t", request: "r" }, { cwd: repo, env })) as TaskView);
+    const record = await recordOf((await callAction("tasks.start", { title: "feat: t", request: "r" }, { cwd: repo, env })) as TaskView);
     await until(async () => (await stateOf(record)) === "blocked");
     await until(() => runnerEnded(record));
     await callAction("tasks.message", { id: record.id, text: "more" }, { env });

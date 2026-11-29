@@ -354,7 +354,7 @@ export async function recordOf(view: TaskView): Promise<TaskRecord> {
   return record;
 }
 
-export async function startTask(repo: string, title = "Add b"): Promise<TaskRecord> {
+export async function startTask(repo: string, title = "feat: add b"): Promise<TaskRecord> {
   return recordOf((await callAction("tasks.start", { title, request: "add b.txt" }, { cwd: repo })) as TaskView);
 }
 
@@ -393,7 +393,7 @@ export function fakeRecord(id: string, repo: string): TaskRecord {
     repo,
     worktree: join(caseDir, id),
     branch: id,
-    title: `task ${id.slice(0, 8)}`,
+    title: `feat: task ${id.slice(0, 8)}`,
     sessionId: `session-${id}`,
     sessionDir: join(caseDir, "sessions"),
     createdAt: `2026-01-01T00:00:0${id.at(-1)}.000Z`,
@@ -401,7 +401,7 @@ export function fakeRecord(id: string, repo: string): TaskRecord {
     plan: null,
     wave: null,
     origin: null,
-    start: `/factory start ${JSON.stringify({ request: "r", title: `task ${id.slice(0, 8)}`, settings: TASK_ENTRY.data.settings })}`,
+    start: `/factory start ${JSON.stringify({ request: "r", title: `feat: task ${id.slice(0, 8)}`, settings: TASK_ENTRY.data.settings })}`,
   };
 }
 

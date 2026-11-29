@@ -6,6 +6,8 @@
  *   the task title (`commitMessageFallback`)
  */
 
+import { FactoryError } from "./util.ts";
+
 /** A conventional commit title. */
 export const COMMIT_TITLE_RE = /^(feat|fix|refactor|perf|docs|test|chore|build|ci|style|revert)(\([^)]+\))?!?: .+/;
 /** The longest commit title the coder may answer with. */
@@ -24,6 +26,11 @@ export interface CommitMessage {
 
 export function isConventionalTitle(title: string): boolean {
   return COMMIT_TITLE_RE.test(title);
+}
+
+/** Refuses a wave or task title that is no conventional commit subject; `what` names it in the refusal. */
+export function requireConventionalTitle(what: string, title: string): void {
+  if (!isConventionalTitle(title)) throw new FactoryError("invalid", `${what} must be a conventional commit subject like "feat(scope): text" or "fix: text", not ${JSON.stringify(title)}`);
 }
 
 /** The message of a task whose title is used as it is: a conventional title, or the fallback of an invalid answer. */

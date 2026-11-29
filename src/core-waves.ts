@@ -7,6 +7,7 @@
  */
 import { existsSync } from "node:fs";
 import { realpath, rm } from "node:fs/promises";
+import { baseProof, proofNeedsAttention, proofRests, proofView } from "./gates-prove.ts";
 import { waveContracts } from "./core-contracts.ts";
 import { launchSpec } from "./core-plan.ts";
 import { byId, nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
@@ -17,10 +18,12 @@ import { deleteTask, launchTask, localBranchExists, type RunnerEnv, targetOf, wo
 import type { NoticeWave } from "./notify.ts";
 import { runCommand } from "./run.ts";
 import { requireModels } from "./models.ts";
+import { apply, memoryStoreOnPath } from "./store.ts";
 import { BASE_RED } from "./pipeline.ts";
 import { checkSettings, loadSettings, registeredRepos, resolveSettings, type ModelSize, type StoredSettings } from "./settings.ts";
 import { CONFLICT_TASKS, isFinal, minorFindings, type MinorFinding, type Spent, type State } from "./state.ts";
 import { listTasks, sessionTask, tagInGroup, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
+import { requireConventionalTitle } from "./commitmsg.ts";
 import { addUsage, cents, errorText, FactoryError, isBusy, short, type Usage } from "./util.ts";
 import {
   appendWaveEvent,
@@ -37,6 +40,7 @@ import {
   stuckKeys,
   unreachableKeys,
   validateTaskSpecs,
+  checkFileOverlaps,
   waveCounts,
   waveTaskState,
   waveTime,
@@ -48,6 +52,7 @@ import {
   type TaskStates,
   type WaveFold,
   type WaveOverrides,
+  type WaveReason,
   type WaveStage,
   type WaveTaskEntry,
   type WaveView,
@@ -173,13 +178,13 @@ function queuedAfter(id: string, files: readonly WaveFile[]): WaveFold[] {
 }
 
 /**
- * A queued wave that can start and that nothing starts: every wave it names is merged, and neither its runner nor one
- * of theirs lives (a merged wave's runner died before it poked). It counts as interrupted; `waves.retry` pokes it.
+ * A queued wave that can start and that nothing starts: every wave it names is merged, its proof rests, and neither its
+ * runner nor one of theirs lives (a merged wave's runner died before it poked). It counts as interrupted; `waves.retry` pokes it.
  */
 async function queueStalled(fold: WaveFold, look: { waiting: string[]; never: string | null }, running: boolean): Promise<boolean> {
   if (fold.stage !== "queued" || running || look.never !== null || look.waiting.length > 0) return false;
   for (const id of fold.after) if ((await liveWaveRunners(id)).length > 0) return false;
-  return true;
+  return fold.proof === undefined || proofRests(await proofView(fold.proof));
 }
 
 /**
@@ -225,8 +230,16 @@ export async function startQueuedWave(id: string): Promise<boolean> {
   if (fold.stage !== "queued") return true;
   if (await recordNeverStart(fold)) return false;
   if ((await queueLook(fold)).waiting.length > 0) return false;
-  const block = async (detail: string) =>
-    (await appendWaveEvents(id, (now) => (now.stage === "queued" ? [{ kind: "stage", stage: "blocked", reason: "infra", detail }] : null))) !== null;
+  const block = async (detail: string, reason: WaveReason = "infra") =>
+    (await appendWaveEvents(id, (now) => (now.stage === "queued" ? [{ kind: "stage", stage: "blocked", reason, detail }] : null))) !== null;
+  if (fold.proof !== undefined) {
+    const proof = await proofView(fold.proof);
+    if (!proofRests(proof)) return false;
+    if (proofNeedsAttention(proof)) {
+      const failure = proof.failing === null ? "was interrupted" : `failed at ${proof.failing.step}: ${proof.failing.tail}\n(full output: ${proof.failing.log})`;
+      return block(`the gate proof ${short(proof.id)} of ${fold.target} ${failure}; fix the target, then waves.cancel and start the wave again`, "gates");
+    }
+  }
   const { repo, branch, target } = fold;
   let base: string;
   try {
@@ -521,6 +534,14 @@ async function leaveMarkers(worktree: string, conflict: WaveConflict): Promise<v
   await git(runCommand, worktree, ["reset", "-q"]);
 }
 
+/** Writes `plan/<tag>.md` into the wave's plan store: its title, then one line per task; skipped without a plan or memory-store. */
+export async function writeWaveDescription(id: string): Promise<void> {
+  const { plan, tag, title, tasks } = (await readWave(id)).fold;
+  if (plan === null || !memoryStoreOnPath()) return;
+  const lines = [title, ...tasks.filter((task) => !task.dropped).map((task) => `- ${task.key}: ${task.title}`)];
+  await apply(plan, [{ op: "write_doc", path: `plan/${tag}.md`, text: lines.join("\n") }]);
+}
+
 export const WAVE_HANDLERS = {
   "waves.start": async (params, { cwd, env, origin }) => {
     const tag = tagParam("waves.start", params.tag);
@@ -528,6 +549,7 @@ export const WAVE_HANDLERS = {
     const request = nonEmpty(params.request);
     if (tag === undefined) throw new FactoryError("invalid", "waves.start needs a tag");
     if (title === undefined) throw new FactoryError("invalid", "waves.start needs a title that is not empty");
+    requireConventionalTitle("waves.start: title", title);
     if (request === undefined) throw new FactoryError("invalid", "waves.start needs a request (the reviewer's instructions) that is not empty");
     if (params.plan !== undefined && nonEmpty(params.plan) === undefined) throw new FactoryError("invalid", "waves.start: plan must not be empty");
     const specs = validateTaskSpecs(params.tasks);
@@ -548,9 +570,11 @@ export const WAVE_HANDLERS = {
     }
     if (await localBranchExists(repo, branch)) throw new FactoryError("refused", `${repo}: the wave branch ${branch} exists already (another wave of tag ${tag} on ${target}?)`);
     const after = resolveAfter(params.after as string[] | undefined, await listWaves(repo), target, tag);
-    const queued = after.length > 0;
+    checkFileOverlaps(specs, unorderedOpenWaves(await listWaves(repo), { id: "", repo, target, after }));
     // A queued wave's branch moves to the target's tip when it starts (`startQueuedWave`).
     const base = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${target}^{commit}`]);
+    // A wave after others starts on a tip their merge produced: known green.
+    const proof = after.length > 0 ? null : await baseProof(repo, target, base, origin ?? null, env ?? process.env);
     await git(runCommand, repo, ["branch", branch, base]);
     const declaration: WaveDeclaration = {
       id: crypto.randomUUID(),
@@ -562,7 +586,8 @@ export const WAVE_HANDLERS = {
       branch,
       target,
       base,
-      ...(queued ? { after } : {}),
+      ...(after.length > 0 ? { after } : {}),
+      ...(proof === null ? {} : { proof }),
       ...(contracts === undefined ? {} : { contracts }),
       origin: origin ?? null,
       createdAt: new Date().toISOString(),
@@ -572,6 +597,7 @@ export const WAVE_HANDLERS = {
     try {
       await createWave(declaration);
       await appendWaveEvent(declaration.id, { kind: "tasks", tasks: specs });
+      await writeWaveDescription(declaration.id);
       await pokeWaveRunner(declaration.id, env);
     } catch (error) {
       await undoWaveStart(declaration).catch(() => undefined);
@@ -591,10 +617,12 @@ export const WAVE_HANDLERS = {
     if (validateTaskSpecs(params.tasks, current.tasks).some((spec) => spec.model === "small")) {
       await requireModels({ small: file.declaration.overrides.models?.small });
     }
+    const others = unorderedOpenWaves(await listWaves(file.declaration.repo), current);
     // Checked and appended under the log lock: a runner's stage change after it loses, never the added tasks.
     await appendWaveEvents(id, (fold) => {
       if (waveClosed(fold.stage)) throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage}, it takes no more tasks`);
       const tasks = validateTaskSpecs(params.tasks, fold.tasks);
+      checkFileOverlaps([...fold.tasks, ...tasks], others);
       // The supervisor acts on a wave whose pending tasks can never start: they leave it (count as cancelled).
       const dropped = unreachableKeys(fold, states);
       const events: NewWaveEvent[] = [{ kind: "tasks", tasks, ...(dropped.length > 0 ? { dropped } : {}) }];
@@ -603,6 +631,7 @@ export const WAVE_HANDLERS = {
       if (fold.stage !== builds) events.push({ kind: "stage", stage: builds, reason: null });
       return events;
     });
+    await writeWaveDescription(id);
     await pokeWaveRunner(id, env);
     return { wave: (await lookWave(id)).view };
   },
@@ -860,6 +889,14 @@ async function undoWaveStart(declaration: WaveDeclaration): Promise<void> {
  * prefix of one, or a tag (the newest wave carrying it that is not cancelled). The new wave's own tag, a name no wave
  * of `target` carries, a cancelled wave: `invalid`.
  */
+/** The open waves of the wave's repository and target that neither wait for it nor it for them, transitively. */
+function unorderedOpenWaves(waves: readonly WaveFile[], wave: { id: string; repo: string; target: string; after: readonly string[] }): WaveFold[] {
+  const open = waves.map((file) => file.fold).filter((fold) => fold.repo === wave.repo && fold.target === wave.target && !waveFinal(fold.stage));
+  const afterOf = (id: string) => (id === wave.id ? wave.after : (open.find((fold) => fold.id === id)?.after ?? []));
+  const waitsFor = (id: string, other: string): boolean => afterOf(id).some((name) => name === other || waitsFor(name, other));
+  return open.filter((fold) => fold.id !== wave.id && !waitsFor(wave.id, fold.id) && !waitsFor(fold.id, wave.id));
+}
+
 function resolveAfter(raw: string[] | undefined, waves: readonly WaveFile[], target: string, tag: string): string[] {
   if (raw === undefined) return [];
   const folds = waves.map((file) => file.fold).filter((fold) => fold.target === target);

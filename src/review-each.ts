@@ -11,6 +11,7 @@ import { oneLine } from "./core-shared.ts";
 import { loadTaskFiles } from "./config.ts";
 import { readFile } from "node:fs/promises";
 import { readContract, stampOf, type ContractFacts } from "./contracts.ts";
+import { proofView } from "./gates-prove.ts";
 import { changeId, git, snapshotTree, treeDiff, type TaskDiff } from "./git.ts";
 import { liveRunners, messageTask, type RunnerEnv } from "./launch.ts";
 import { gatesSection, reviewerSession, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "./review.ts";
@@ -41,6 +42,13 @@ export interface ReviewEachDeps {
  * The wave's contracts as prompt lines (none without contracts, a pointer when their text is unchanged since the
  * last review) and the hash of their text (null: none).
  */
+/** The tests the gate proof of the wave's base found flaky: their failures are no finding against the wave. */
+async function proofFlakySection(fold: WaveFold): Promise<string[]> {
+  const flaky = fold.proof === undefined ? [] : (await proofView(fold.proof)).flaky;
+  if (flaky.length === 0) return [];
+  return ["", `## Flaky on ${fold.target} before the wave (its gate proof)`, "", ...flaky.map((name) => `- ${name}`)];
+}
+
 async function contractsSection(fold: WaveFold): Promise<{ lines: string[]; hash: string | null }> {
   const names = fold.contracts ?? [];
   if (fold.plan === null || names.length === 0) return { lines: [], hash: null };
@@ -129,6 +137,7 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
     ...(followUps.length === 0 ? [] : ["", "## The supervisor's messages to the task (part of the task: they win over the request where they differ)", "", ...followUps.flatMap((text, index) => [`### Message ${index + 1}`, "", text, ""])]),
     ...contracts.lines,
     ...gatesSection(lastGates),
+    ...(await proofFlakySection(fold)),
   ].join("\n");
   deps.log(`review of task ${key}, round ${round}`);
   const run = await runWaveReviewer(fold, prompt, { diff, diffName: `${key}-round-${round}`, worktree, base }, record.id, deps);
@@ -158,6 +167,7 @@ export async function reviewFit(fold: WaveFold, input: { root: string; round: nu
     fold.request,
     ...contracts.lines,
     ...gatesSection(input.gates),
+    ...(await proofFlakySection(fold)),
   ].join("\n");
   deps.log(`fit pass, wave review round ${input.round}`);
   return runWaveReviewer(fold, prompt, { diff: input.diff, diffName: `wave-round-${input.round}`, worktree: input.root, base: input.diff.base }, null, deps);

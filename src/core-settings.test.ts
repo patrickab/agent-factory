@@ -33,10 +33,10 @@ describe("models", () => {
   test("a model not on the list: settings.set and tasks.start (stored or override) are refused", async () => {
     const repo = makeRepo();
     await expectError(callAction("settings.set", { repo, settings: { models: { big: "a/b", reviewer: "z/z" } } }), "refused");
-    await expectError(callAction("tasks.start", { title: "t", request: "r", overrides: { models: { big: "q/q" } } }, { cwd: repo }), "refused");
+    await expectError(callAction("tasks.start", { title: "feat: t", request: "r", overrides: { models: { big: "q/q" } } }, { cwd: repo }), "refused");
     await callAction("settings.set", { repo, settings: { models: { big: "c/d" } } });
     await callAction("models.set", { models: ["a/b"] });
-    await expectError(callAction("tasks.start", { title: "t", request: "r" }, { cwd: repo }), "refused");
+    await expectError(callAction("tasks.start", { title: "feat: t", request: "r" }, { cwd: repo }), "refused");
     expect(await listTasks()).toEqual([]);
   });
 });

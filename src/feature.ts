@@ -62,6 +62,11 @@ export const WAVE_TASK_ITEM: Schema = {
     request: { type: "string" },
     after: { type: "array", items: { type: "string" } },
     model: { type: "string", enum: ["small", "big"], description: "Which of the wave's two models this task's coder runs with: small for easy tasks; default big" },
+    files: {
+      type: "array",
+      items: { type: "string" },
+      description: "Repository paths it changes, a directory ending in /. Refused: two tasks with overlapping files where neither waits for the other (after), or overlapping a task of an open wave of the same target this wave is not ordered with",
+    },
   },
 };
 export const TAG: Schema = { type: "string", description: "A task tag: segments of A-Z a-z 0-9 . _ @ + - joined by /" };

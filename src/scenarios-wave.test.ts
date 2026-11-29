@@ -11,7 +11,7 @@ scenario(
     await c.act("repos.add");
     const { wave: a } = await c.act("waves.start", {
       tag: "s4/a",
-      title: "wave a",
+      title: "feat: wave a",
       request: "review",
       overrides: { squash: true },
       tasks: [
@@ -19,7 +19,7 @@ scenario(
         { key: "y", title: "feat: add c", request: "WRITE c.txt", after: ["x"] },
       ],
     });
-    const { wave: b } = await c.act("waves.start", { tag: "s4/b", title: "wave b", request: "review", tasks: [{ key: "z", title: "feat: add d", request: "WRITE d.txt" }] });
+    const { wave: b } = await c.act("waves.start", { tag: "s4/b", title: "feat: wave b", request: "review", tasks: [{ key: "z", title: "feat: add d", request: "WRITE d.txt" }] });
     const waited = await c.act("tasks.wait", { tag: "s4", timeoutMs: 60_000 });
     expect([waited.timedOut, waited.attention]).toEqual([false, []]);
     const [doneA, doneB] = [(await c.act("waves.get", { id: a.id })).wave, (await c.act("waves.get", { id: b.id })).wave];
@@ -56,7 +56,7 @@ scenario(
   })(),
   async (c) => {
     await c.act("repos.add");
-    const { wave } = await c.act("waves.start", { tag: "s5", title: "wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
+    const { wave } = await c.act("waves.start", { tag: "s5", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
     const waited = await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
     expect(waited.attention).toEqual([]);
     const merged = (await c.act("waves.get", { id: wave.id })).wave;
@@ -79,7 +79,7 @@ scenario(
   })(),
   async (c) => {
     await c.act("repos.add");
-    const { wave } = await c.act("waves.start", { tag: "s5", title: "wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
+    const { wave } = await c.act("waves.start", { tag: "s5", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
     const waited = await c.act("tasks.wait", { wave: wave.id, timeoutMs: 90_000 });
     expect(waited.attention).toEqual([wave.id]);
     const rejected = (await c.act("waves.get", { id: wave.id })).wave;
@@ -103,7 +103,7 @@ scenario(
     await c.act("repos.add");
     const { wave } = await c.act("waves.start", {
       tag: "s6",
-      title: "wave",
+      title: "feat: wave",
       request: "review",
       tasks: [
         { key: "x", title: "feat: add b", request: "WRITE b.txt" },
@@ -127,7 +127,7 @@ scenario(
   writesNamed,
   async (c) => {
     await c.act("repos.add");
-    const { wave } = await c.act("waves.start", { tag: "s6", title: "wave", request: "review", overrides: { maxRounds: 1 }, tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
+    const { wave } = await c.act("waves.start", { tag: "s6", title: "feat: wave", request: "review", overrides: { maxRounds: 1 }, tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
     expect((await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 })).attention).toContain(wave.id);
     const blocked = (await c.act("waves.get", { id: wave.id })).wave;
     expect([blocked.stage, blocked.reason]).toEqual(["blocked", "infra"]);
@@ -157,7 +157,7 @@ scenario(
     await c.act("repos.add");
     const { wave } = await c.act("waves.start", {
       tag: "s6",
-      title: "wave",
+      title: "feat: wave",
       request: "review",
       tasks: [
         { key: "x", title: "feat: b is x", request: "PUT b.txt x" },

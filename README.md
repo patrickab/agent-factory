@@ -18,7 +18,7 @@ The views (what agents read, what people see): `VIEWS.md`. Every action's parame
 | **wave** | Declared tasks on the branch `<target>-<tag with / as ->`, started in the order of their `after`, then reviewed and merged by the wave's runner |
 | **tag** | Path segments (`plugin/m1/w1`) grouping tasks and waves; filters match the tag or its prefix + `/` |
 | **plan** | A memory-store store a wave works by: its contracts, its map for scouts, its feedback and the wave's home |
-| **contract** | Facts the tasks of a wave work by (`<plan>/run/contract/<name>/<fact>` or `<plan>/run/contract/<name>.md`); only the supervisor changes them (`contracts.apply`), the factory tells the affected tasks |
+| **contract** | Facts the tasks of a wave work by (`<plan>/run/contract/<name>/<fact>` or `<plan>/run/contract/<name>.md`); only the supervisor changes them (`contracts.apply`), the factory tells the affected tasks. A direct edit of the store is caught before the affected task's next coder turn and reported for the done tasks of the waves listing the contract, as `contracts.apply` reports them |
 | **scout** | A read-only `pi` child that answers a concern from the plan's `map/` and writes what it learns there |
 | **rest** | No runner lives and the task waits (`waiting_approve`, `waiting_answer`, `blocked`), ended (`done`, `cancelled`; a message runs a `done` task outside a wave again) or was interrupted |
 | **attention** | A rest that needs the supervisor: a question, a block, a rejection, waiting for approve, an interruption, tasks that can never start |
@@ -77,6 +77,14 @@ Invariants every step keeps:
 
 ## How a wave runs
 
+Titles of a wave and of its tasks are conventional commit subjects (`type(scope): text` or `type: text`): `waves.start`, `waves.add`, `waves.update`, `tasks.start` and `tasks.update` refuse any other, so a squashed task commits under its own title and the coder is not asked for one. Tasks the factory adds itself (conflict and fix tasks) are titled `fix: ...`.
+
+A wave task may name the files it changes: `files`, repository paths, a directory ending in `/`. Two entries overlap when they are equal or one directory holds the other. `waves.start` and `waves.add` refuse two tasks of the wave with overlapping files where neither waits for the other through `after` (transitively), and a task overlapping one of an open wave of the same repository and target that is not ordered with this wave through `after`; the refusal names both tasks (or the other wave's tag) and the path. A task without `files` is not checked (`checkFileOverlaps` in `src/waves.ts`).
+
+A wave with a `plan` has a description in its store: `plan/<tag>.md`, the wave's title as the first line, then one line per task (`- key: title`). `waves.start` writes it, `waves.add`, `waves.update` and `tasks.update` keep it current. Without memory-store on PATH it is skipped (a wave listing `contracts` is refused there instead).
+
+A wave starts only on a target tip known green: one with a passed or flaky gate proof, or one a wave's merge produced (its `merge_gates` ran); a repository without `merge_gates` is always known green. On any other tip `waves.start` starts the proof itself (or reuses a running one) and the wave is `queued` until it ends, like a wave waits for its predecessor; the proof's runner pokes it. A failing proof blocks the wave (`gates`) with the failing step's output. The proof's flaky test names reach the reviewer with the gate results (`baseProof` in `src/gates-prove.ts`). A tip produced by a merge of a task outside a wave is not recognised and gets a proof.
+
 1. `waves.start {repo, tag, title, request, tasks, after?, plan?, contracts?, overrides?}` cuts the wave's branch off
    the target and pokes the wave's runner (`src/wave-runner.ts`), one process per wave, no Pi session. With `after`
    naming other waves it is `queued` and starts by itself once they are `merged`
@@ -116,7 +124,9 @@ The supervisor's loop:
 - **CLI** (`src/cli.ts`): `factory <action> [<json params> | -] [--json]`. stdout gets the agent's text, with `--json`
   the full view; an error goes to stderr as `factory: <code>: <message>`, exit 2 for `invalid`, else 1. Also
   `factory actions [<name>] [--json]`, `factory --help`, `factory --core-path` (the path of `src/core.ts`) and
-  `factory slot -- <command...>` (runs a command holding a test slot)
+  `factory slot -- <command...>` (runs a command holding a test slot). It passes the environment's `PI_SESSION_ID`
+  as the `origin` of what it declares (`waves.start`, `tasks.start`), so notices reach that session; a wave declared
+  without one is accepted and its card says it reports to nobody
 - **MCP** (`src/mcp.ts`): stdio, one tool `factory` with the Pi tool's name, description and schema
   (`src/factory-tool.ts`), `{action, ...params}`; the answer is the agent's text
 - **Pi extension** (`src/pi/`): the tools `factory` (answer: the agent's text, `details {result, card}`), `scout`,
@@ -160,6 +170,11 @@ runs once more; passing then it is recorded `flaky`. A step that reruns its own 
 `gate-reruns: {"flaky": [...], "reran": [...]}` and is not run again. `scripts/changed-tests.ts` is such a step: it
 runs the test files a change reaches (`--all`: every one). Every gate runs holding a slot of the machine's gates or test queue
 (`src/test-slots.ts`). Role prompts: `.factory/agents/coder.md`, `.factory/agents/reviewer.md`.
+
+The reviewer's standing rules live in its role prompt (`PROMPT_REVIEWER`, `src/prompts.ts`): standards and contracts,
+edge correctness, test gaps, enumerations that miss a new value, a failing scenario and smallest fix for blockers and
+majors. A wave's `request` therefore holds only what is special to the wave. The coder prompt asks for the docs
+its change makes stale to be updated.
 
 Every coder, reviewer and scout starts without Pi's context files. Its system prompt is assigned by role in
 `src/prompts.ts`: the owner's prompt fragments from `~/.agents/prompts/`, the factory's rules for the role, the

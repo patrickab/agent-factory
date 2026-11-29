@@ -189,6 +189,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
     progress: { done: view.counts.done, total: view.counts.total },
     rows: [
       ...row("wave", view.title),
+      ...row("origin", view.origin === null && "none: this wave reports to nobody"),
       ...row("interrupted", view.interrupted && `${view.stage}, no runner lives`),
       ...row("why", [view.reason, multiline ? null : view.detail].filter((part) => part !== null).join(": ")),
       ...row("waits for", view.stage === "queued" && view.after.map(short).join(", ")),

@@ -17,7 +17,10 @@ import { localBranchExists, runAfterCreate, targetOf, worktreePath } from "./lau
 import { CommandRunner, runCommand, type CommandResult, type Exec } from "./run.ts";
 import { factoryHome, loadSettings } from "./settings.ts";
 import { lockFile, lockHeld, startRunner, unlockFile } from "./lock.ts";
+import type { RunnerEnv } from "./spawn.ts";
 import { passed } from "./state.ts";
+import { pokeWave } from "./wave-poke.ts";
+import { listWaves } from "./waves.ts";
 import { errorText, FactoryError, ifMissing, jsonLines, outputTail, writeAtomic } from "./util.ts";
 
 export type ProofState = "running" | "passed" | "flaky" | "failing";
@@ -133,33 +136,47 @@ async function removeLeftovers(repo: string): Promise<void> {
   }
 }
 
+/** Starts a proof of `branch`'s tip `commit` in `repo`; its runner pokes the waves waiting for it when it ends. */
+async function startProof(repo: string, branch: string, commit: string, origin: string | null, env: RunnerEnv): Promise<string> {
+  await removeLeftovers(repo);
+  const declaration: ProofDeclaration = { id: crypto.randomUUID(), repo, branch, commit, origin, createdAt: new Date().toISOString() };
+  const { id } = declaration;
+  // Held by this process until the runner has it.
+  await lockFile(proofLockPath(id), `proof ${id.slice(0, 8)} is busy`);
+  await writeProof(declaration).catch(async (error: unknown) => {
+    await unlockFile(proofLockPath(id));
+    throw error;
+  });
+  await startRunner({ lock: proofLockPath(id), argv: [PROOF_RUNNER_PATH, id], env, log: proofLogPath(id), cwd: import.meta.dirname }).catch(async (error: unknown) => {
+    await rm(proofPath(id), { force: true });
+    throw new FactoryError("failed", `the runner of proof ${id.slice(0, 8)} did not start (${errorText(error)})`);
+  });
+  return id;
+}
+
+/**
+ * The proof a wave starting on `commit` waits for, null when the tip is known green without one: it has no
+ * `merge_gates`, or a wave's merge produced it. A passed, flaky or running proof of the tip is reused, else one starts.
+ */
+export async function baseProof(repo: string, branch: string, commit: string, origin: string | null, env: RunnerEnv): Promise<string | null> {
+  const { config } = await loadTaskFiles(runCommand, repo, commit);
+  if (config.merge_gates.length === 0) return null;
+  if ((await listWaves(repo)).some((wave) => wave.fold.merge?.to === commit)) return null;
+  for (const id of await proofIds()) {
+    const view = await proofView(id).catch(() => undefined);
+    if (view?.repo === repo && view.commit === commit && view.state !== "failing" && !view.interrupted) return id;
+  }
+  return startProof(repo, branch, commit, origin, env);
+}
+
 export const PROOF_HANDLERS = {
   "gates.prove": async (params, { cwd, env, origin }) => {
     const repo = await primaryOf(params.repo as string, cwd);
     const given = params.branch === undefined ? undefined : nonEmpty(params.branch)?.trim();
     if (params.branch !== undefined && given === undefined) throw new FactoryError("invalid", "gates.prove: branch must not be empty");
     const branch = await targetOf(repo, given);
-    await removeLeftovers(repo);
-    const declaration: ProofDeclaration = {
-      id: crypto.randomUUID(),
-      repo,
-      branch,
-      commit: await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]),
-      origin: origin ?? null,
-      createdAt: new Date().toISOString(),
-    };
-    const { id } = declaration;
-    // Held by this process until the runner has it.
-    await lockFile(proofLockPath(id), `proof ${id.slice(0, 8)} is busy`);
-    await writeProof(declaration).catch(async (error: unknown) => {
-      await unlockFile(proofLockPath(id));
-      throw error;
-    });
-    await startRunner({ lock: proofLockPath(id), argv: [PROOF_RUNNER_PATH, id], env: env ?? process.env, log: proofLogPath(id), cwd: import.meta.dirname }).catch(async (error: unknown) => {
-      await rm(proofPath(id), { force: true });
-      throw new FactoryError("failed", `the runner of proof ${id.slice(0, 8)} did not start (${errorText(error)})`);
-    });
-    return { proof: await proofView(id) };
+    const commit = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
+    return { proof: await proofView(await startProof(repo, branch, commit, origin ?? null, env ?? process.env)) };
   },
 } satisfies Record<string, Handler>;
 
@@ -235,6 +252,9 @@ export async function runProof(id: string): Promise<void> {
   if (stopping) return log(id, "stopped: no end is recorded");
   await writeProof(declaration, { ...end, at: new Date().toISOString(), steps });
   log(id, end.state);
+  for (const wave of await listWaves(declaration.repo)) {
+    if (wave.fold.stage === "queued" && wave.fold.proof === id) await pokeWave(wave.fold.id).catch((error: unknown) => log(id, `poking wave ${wave.fold.id.slice(0, 8)} failed: ${errorText(error)}`));
+  }
 }
 
 if (import.meta.main) {

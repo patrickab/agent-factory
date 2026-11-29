@@ -57,7 +57,7 @@ export const taskId = (n: number): string => `40000000-${RUN}-4000-8000-${caseDi
 /** The record of the wave's task `key`, the `n`th: its worktree `task-<key>` under the case dir (not made). */
 export function taskRecord(repo: string, key: string, n: number): TaskRecord {
   const branch = `task-${key}`;
-  return { id: taskId(n), repo, worktree: join(caseDir, branch), branch, title: `Task ${key}`, sessionId: `session-${RUN}-${caseSerial()}-${key}`, sessionDir: join(caseDir, "sessions"), createdAt: `2026-01-01T00:00:0${n}.000Z`, tag: TAG, plan: null, wave: WAVE(), origin: null, start: "" };
+  return { id: taskId(n), repo, worktree: join(caseDir, branch), branch, title: `feat: Task ${key}`, sessionId: `session-${RUN}-${caseSerial()}-${key}`, sessionDir: join(caseDir, "sessions"), createdAt: `2026-01-01T00:00:0${n}.000Z`, tag: TAG, plan: null, wave: WAVE(), origin: null, start: "" };
 }
 
 /** A repo on `main` with `factory.yaml` (`config`) and the wave's branch off it; `onBranch` commits there before the wave is declared with `specs`. */
@@ -73,8 +73,8 @@ async function declareWave(config: string, specs: { key: string; after: string[]
   git(repo, "worktree", "add", "--quiet", work, BRANCH);
   onBranch(work);
   git(repo, "worktree", "remove", work);
-  await createWave({ id: WAVE(), repo, tag: TAG, plan: null, title: "Wave one", request: "Check b and c.\nKeep it small.", branch: BRANCH, target: "main", base, origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides });
-  await appendWaveEvent(WAVE(), { kind: "tasks", tasks: specs.map(({ key, after }) => ({ key, title: `Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() })) });
+  await createWave({ id: WAVE(), repo, tag: TAG, plan: null, title: "feat: Wave one", request: "Check b and c.\nKeep it small.", branch: BRANCH, target: "main", base, origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides });
+  await appendWaveEvent(WAVE(), { kind: "tasks", tasks: specs.map(({ key, after }) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() })) });
   return repo;
 }
 

@@ -35,6 +35,7 @@ import { checkSettings, factoryHome, loadSettings, resolveSettings } from "./set
 import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type ReviewData, type Settings, type Snapshot, type Spent, type State } from "./state.ts";
 import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
+import { requireConventionalTitle } from "./commitmsg.ts";
 import { addUsage, cents, FactoryError, isRecord, jsonLines, piUsage, short, writeAtomic, type Usage } from "./util.ts";
 import { listWaves, readWave, waveFinal, type WaveStage } from "./waves.ts";
 import { pokeWave } from "./wave-poke.ts";
@@ -553,6 +554,7 @@ export const TASK_HANDLERS = {
     const title = nonEmpty(params.title);
     const request = nonEmpty(params.request);
     if (title === undefined) throw new FactoryError("invalid", "tasks.start needs a title that is not empty");
+    requireConventionalTitle("tasks.start: title", title);
     if (request === undefined) throw new FactoryError("invalid", "tasks.start needs a request that is not empty");
     const tag = tagParam("tasks.start", params.tag);
     const overrides = checkSettings(params.overrides, "task", "overrides.");

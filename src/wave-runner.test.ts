@@ -29,7 +29,7 @@ describe("the wave runner", () => {
     await appendWaveEvent(WAVE(), { kind: "stage", stage: "rejected", reason: null });
     // A live runner holds the wave (this process): the poke leaves its marker and starts none.
     await holding(async () => {
-      const added = ((await callAction("waves.add", { id: WAVE(), tasks: [{ key: "fix", title: "Fix b", request: "fix b", after: ["a"] }] })) as { wave: WaveView }).wave;
+      const added = ((await callAction("waves.add", { id: WAVE(), tasks: [{ key: "fix", title: "feat: Fix b", request: "fix b", after: ["a"] }] })) as { wave: WaveView }).wave;
       expect([added.stage, added.counts]).toEqual(["building", { total: 3, done: 2 }]);
       expect(existsSync(wavePokePath(WAVE()))).toBe(true);
       expect(await liveWaveRunners(WAVE())).toEqual([]);
@@ -187,7 +187,7 @@ describe("a wave never waits silently (invariant 8)", () => {
     await waveRepo();
     // a was cancelled after b finished; c waits for a and can never start.
     setState("a", "cancelled");
-    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "c", title: "Add d", request: "add d", after: ["a"], id: crypto.randomUUID() }] });
+    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "c", title: "feat: Add d", request: "add d", after: ["a"], id: crypto.randomUUID() }] });
     expect(await runWave(WAVE())).toBe(0);
     const wave = await getWave();
     expect([wave.stage, wave.running, wave.interrupted, wave.tasks.map((task) => task.state)]).toEqual(["building", false, false, ["cancelled", "done", "pending"]]);
@@ -199,7 +199,7 @@ describe("a wave never waits silently (invariant 8)", () => {
     await runWave(WAVE());
     expect((await timeline()).filter((event) => event.kind === "stage")).toHaveLength(1);
     // The supervisor adds a task: c leaves the wave (cancelled), the new one is pending.
-    const added = await holding(async () => ((await callAction("waves.add", { id: WAVE(), tasks: [{ key: "c2", title: "Add d again", request: "add d", after: ["b"] }] })) as { wave: WaveView }).wave);
+    const added = await holding(async () => ((await callAction("waves.add", { id: WAVE(), tasks: [{ key: "c2", title: "feat: Add d again", request: "add d", after: ["b"] }] })) as { wave: WaveView }).wave);
     expect([added.stage, added.tasks.map((task) => [task.key, task.state]), added.counts]).toEqual([
       "building",
       [["a", "cancelled"], ["b", "done"], ["c", "cancelled"], ["c2", "pending"]],
@@ -241,7 +241,7 @@ describe("a wave never waits silently (invariant 8)", () => {
     delete process.env.FAKE_REVIEW_SLEEP;
     // The added task's id is the record's, as the launch that crashed took it.
     const uuid = spyOn(crypto, "randomUUID").mockReturnValue(record.id as ReturnType<typeof crypto.randomUUID>);
-    await callAction("waves.add", { id: WAVE(), tasks: [{ key: "x", title: "Fix b", request: "fix b", after: ["a"] }] });
+    await callAction("waves.add", { id: WAVE(), tasks: [{ key: "x", title: "feat: Fix b", request: "fix b", after: ["a"] }] });
     uuid.mockRestore();
     await until(async () => (await timeline()).some((event) => event.kind === "task" && event.key === "x"), 10_000);
     expect(await run).toBe(0);

@@ -14,6 +14,7 @@ import { closeSpan, isFactoryTurn, isFinal, isResting, type Finding, type MergeD
 import type { SlotName } from "./test-slots.ts";
 import { withLock } from "./lock.ts";
 import type { Timeout } from "./run.ts";
+import { requireConventionalTitle } from "./commitmsg.ts";
 import { errorText, FactoryError, ifMissing, isRecord, jsonLines, type Usage } from "./util.ts";
 import { isWaveId, waveDir, waveHome, waveLockPath, waveLogLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
 import type { FeedbackEntry } from "./feedback.ts";
@@ -28,13 +29,13 @@ export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_fail
  * `key` unique in the wave, `[A-Za-z0-9._-]+`; `after` = keys of the same wave; `model`: which of the wave's two models
  * this task's coder runs with, absent: `big`. Resolved against the wave's stored settings when the task starts.
  */
-export type WaveTaskSpec = { key: string; title: string; request: string; after?: string[]; model?: ModelSize };
+export type WaveTaskSpec = { key: string; title: string; request: string; after?: string[]; model?: ModelSize; files?: string[] };
 
 /**
  * A task spec as the `tasks` event stores it; without `model` the task runs with the `big` model. `id`: the task's id,
  * given when it is declared and taken by its launch.
  */
-export type WaveTaskEntry = { key: string; title: string; request: string; after: string[]; model?: ModelSize; id: string };
+export type WaveTaskEntry = { key: string; title: string; request: string; after: string[]; model?: ModelSize; files?: string[]; id: string };
 
 /**
  * One row per stage: `rests`: no runner drives it (`queued` too: a merge of a wave it waits for pokes it,
@@ -67,7 +68,7 @@ export type WaveOverrides = Pick<StoredSettings, "models" | "maxRounds" | "merge
 
 /**
  * Line 1 of a wave's file. `base`: the commit the wave branched from; `origin`: the declaring Pi session's id. `after`:
- * the ids of the waves it waits for (absent: none); such a wave is declared `queued`, its branch cut at the target's
+ * the ids of the waves it waits for (absent: none); such a wave, or one with a `proof`, is declared `queued`, its branch cut at the target's
  * tip: its `start` event moves it to the target's tip then, its new `base`.
  */
 export interface WaveDeclaration {
@@ -82,6 +83,8 @@ export interface WaveDeclaration {
   target: string;
   base: string;
   after?: string[];
+  /** The gate proof of the target's tip it waits for (`gates-prove.ts` `baseProof`); its flaky names reach the reviewer. */
+  proof?: string;
   /** The contracts (memory-store, the store is `plan`) its tasks work by (absent: none). */
   contracts?: string[];
   origin: string | null;
@@ -176,6 +179,8 @@ export type FoldedTask = {
   after: string[];
   /** Which of the wave's models this task's coder runs with (absent in the log: `big`). */
   model: ModelSize;
+  /** Paths it declared it changes; a directory ends in `/`. */
+  files?: string[];
   taskId: string | null;
   sessionId: string | null;
   /** The id declared with its spec: the started task's id too. */
@@ -366,8 +371,9 @@ export async function removeWave(id: string): Promise<void> {
 /** The wave's state from its declaration and events: a declared wave is `building`, `queued` with `after`. */
 function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): WaveFold {
   const after = declaration.after ?? [];
-  const stage: WaveStage = after.length > 0 ? "queued" : "building";
-  const fold: WaveFold = { ...declaration, after: [...after], started: after.length === 0, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
+  const queued = after.length > 0 || declaration.proof !== undefined;
+  const stage: WaveStage = queued ? "queued" : "building";
+  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
   for (const event of events) {
     switch (event.kind) {
       case "tasks":
@@ -378,7 +384,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         for (const spec of event.tasks) {
           // Validation keeps keys unique; a repeated key in a hand-edited log keeps its first declaration.
           if (fold.tasks.some((task) => task.key === spec.key)) continue;
-          fold.tasks.push({ key: spec.key, title: spec.title, request: spec.request, after: [...spec.after], model: spec.model ?? "big", taskId: null, sessionId: null, id: spec.id });
+          fold.tasks.push({ key: spec.key, title: spec.title, request: spec.request, after: [...spec.after], model: spec.model ?? "big", ...(spec.files === undefined ? {} : { files: spec.files }), taskId: null, sessionId: null, id: spec.id });
         }
         if (event.by === "reviewer") fold.fixes += event.tasks.length;
         break;
@@ -600,20 +606,61 @@ export function validateTaskSpecs(raw: unknown, existing: readonly { key: string
   const specs: WaveTaskEntry[] = [];
   for (const [index, item] of raw.entries()) {
     if (!isRecord(item)) throw invalid(`tasks[${index}] must be an object`);
-    const { key, title, request, after = [], model = null } = item;
+    const { key, title, request, after = [], model = null, files } = item;
     if (typeof key !== "string" || !TASK_KEY.test(key)) throw invalid(`tasks[${index}].key must be a string of A-Z a-z 0-9 . _ -`);
     if (keys.has(key)) throw invalid(`task key ${key} is not unique in the wave`);
     if (typeof title !== "string" || title.trim() === "") throw invalid(`tasks[${index}].title must be a non-empty string`);
+    requireConventionalTitle(`tasks[${index}].title`, title);
     if (typeof request !== "string" || request.trim() === "") throw invalid(`tasks[${index}].request must be a non-empty string`);
     if (!Array.isArray(after) || !after.every((name) => typeof name === "string")) throw invalid(`tasks[${index}].after must be an array of keys`);
     if (model !== null && !MODEL_SIZES.includes(model as ModelSize)) {
       throw invalid(`tasks[${index}].model must be "small" or "big" (the wave's settings name the models), not ${JSON.stringify(model)}`);
     }
+    if (files !== undefined && !(Array.isArray(files) && files.every((path) => typeof path === "string" && path.trim() !== ""))) {
+      throw invalid(`tasks[${index}].files must be an array of repository paths (a directory ends in /)`);
+    }
     keys.add(key);
-    specs.push({ key, title, request, after: [...new Set(after as string[])], ...(model === null ? {} : { model: model as ModelSize }), id: crypto.randomUUID() });
+    specs.push({ key, title, request, after: [...new Set(after as string[])], ...(model === null ? {} : { model: model as ModelSize }), ...(files === undefined ? {} : { files: files as string[] }), id: crypto.randomUUID() });
   }
   checkTaskGraph([...specs, ...existing]);
   return specs;
+}
+
+type FilesTask = { key: string; after?: readonly string[]; files?: readonly string[] };
+
+/** A path both lists cover (equal, or the inner one of a directory ending in `/` and a path in it), or undefined. */
+function sharedPath(a: readonly string[], b: readonly string[]): string | undefined {
+  const holds = (outer: string, inner: string) => outer === inner || (outer.endsWith("/") && inner.startsWith(outer));
+  for (const x of a) {
+    const overlapping = b.find((y) => holds(x, y) || holds(y, x));
+    if (overlapping !== undefined) return overlapping.length > x.length ? overlapping : x;
+  }
+  return undefined;
+}
+
+/**
+ * Refuses tasks that may change the same file in parallel: two tasks of `tasks` (the whole wave) with overlapping
+ * `files` where neither waits for the other through `after`, and a task of `tasks` overlapping one of an `others` wave
+ * (open waves this one is not ordered with). Throws a `FactoryError` `refused`.
+ */
+export function checkFileOverlaps(tasks: readonly FilesTask[], others: readonly { tag: string; tasks: readonly FilesTask[] }[]): void {
+  const byKey = new Map(tasks.map((task) => [task.key, task]));
+  // The graph is acyclic (`checkTaskGraph`), so the walk ends.
+  const waitsFor = (key: string, other: string): boolean => (byKey.get(key)?.after ?? []).some((name) => name === other || waitsFor(name, other));
+  for (const [index, task] of tasks.entries()) {
+    if (task.files === undefined) continue;
+    for (const other of tasks.slice(index + 1)) {
+      const path = other.files === undefined ? undefined : sharedPath(task.files, other.files);
+      if (path === undefined || waitsFor(task.key, other.key) || waitsFor(other.key, task.key)) continue;
+      throw new FactoryError("refused", `tasks ${task.key} and ${other.key} both change ${path}: let one wait for the other (after) or split the files`);
+    }
+    for (const wave of others) {
+      for (const other of wave.tasks) {
+        const path = other.files === undefined ? undefined : sharedPath(task.files, other.files);
+        if (path !== undefined) throw new FactoryError("refused", `task ${task.key} changes ${path}, as task ${other.key} of the open wave ${wave.tag}: wait for that wave (after) or split the files`);
+      }
+    }
+  }
 }
 
 /**

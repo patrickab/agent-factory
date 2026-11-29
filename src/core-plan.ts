@@ -5,11 +5,12 @@
  */
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { findTask, pendingWaveTask, taskView } from "./core-tasks.ts";
-import { findWave, lookWave } from "./core-waves.ts";
+import { findWave, lookWave, writeWaveDescription } from "./core-waves.ts";
 import type { RunnerEnv } from "./launch.ts";
 import { requireModels } from "./models.ts";
 import type { ModelSize } from "./settings.ts";
 import { readTask } from "./tasks.ts";
+import { requireConventionalTitle } from "./commitmsg.ts";
 import { FactoryError, short } from "./util.ts";
 import { liveWaveRunners, pokeWave } from "./wave-poke.ts";
 import { appendWaveEvents, checkTaskGraph, readWave, waveFinal, type FoldedTask, type NewWaveEvent } from "./waves.ts";
@@ -36,6 +37,7 @@ function textParam(action: string, params: Params, key: "title" | "request"): st
   if (params[key] === undefined) return undefined;
   const value = nonEmpty(params[key]);
   if (value === undefined || value.trim() === "") throw new FactoryError("invalid", `${action}: ${key} must not be empty`);
+  if (key === "title") requireConventionalTitle(`${action}: title`, value);
   return value;
 }
 
@@ -83,6 +85,7 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
     return Object.keys(event).length > 2 ? [event] : null;
   });
   // A new `after` may let it start now; a failed poke is left to the next one.
+  if (appended !== null) await writeWaveDescription(waveId);
   if (appended !== null) await pokeWave(waveId, env).catch(() => undefined);
   return { wave: (await lookWave(waveId)).view, key, changed: appended !== null };
 }
@@ -99,6 +102,7 @@ async function updateWave(params: Params): Promise<unknown> {
     if (request !== undefined && request !== fold.request) event.request = request;
     return Object.keys(event).length > 1 ? [event] : null;
   });
+  if (appended !== null) await writeWaveDescription(id);
   return { wave: (await lookWave(id)).view, changed: appended !== null };
 }
 

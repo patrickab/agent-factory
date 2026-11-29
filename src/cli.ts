@@ -88,7 +88,7 @@ async function main(args: string[]): Promise<number> {
   process.once("SIGINT", () => abort.abort());
   try {
     const params = await readParams(positional[0]);
-    const result = await callAction(first, params, { cwd: process.cwd(), signal: abort.signal });
+    const result = await callAction(first, params, { cwd: process.cwd(), signal: abort.signal, origin: process.env.PI_SESSION_ID });
     if (json || !hasView(first)) printJson(result);
     else process.stdout.write(`${actionView(first, params, result).text}\n`);
     return 0;

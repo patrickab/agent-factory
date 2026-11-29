@@ -2,7 +2,8 @@
  * Contracts: memory-store facts a wave's tasks work by (`<store>/run/contract/<name>/<fact>`, or one document
  * `<store>/run/contract/<name>.md`), the store being the wave's `plan`, read through the `memory-store` CLI.
  * - A task's record keeps a stamp (sha256) per fact; `contractCheck` before a coder turn notes every fact whose hash
- *   differs (a direct edit of the store) besides the notes `contracts.apply` left
+ *   differs (a direct edit of the store) besides the notes `contracts.apply` left, and reports it for the done tasks
+ *   of the waves listing the contract like `contracts.apply` does (`reportContractChange`)
  * - `withContractsLock` around an apply and every check, so a change is announced once
  * - Imports only Bun, `node:` and plain plugin modules: the task runner loads it
  */
@@ -11,7 +12,9 @@ import { join } from "node:path";
 import { factoryHome } from "./settings.ts";
 import { ls, read } from "./store.ts";
 import { withLock } from "./lock.ts";
-import { listTasks, readTask, writeTask, type ContractStamp, type TaskRecord } from "./tasks.ts";
+import { lastFactoryState } from "./runner.ts";
+import { listTasks, readTask, tasksById, writeTask, type ContractStamp, type TaskRecord } from "./tasks.ts";
+import { appendWaveEvent, listWaves } from "./waves.ts";
 
 export const CONTRACT_DIR = "run/contract";
 const CONTRACT_NAME = /^[A-Za-z0-9._-]+$/;
@@ -101,6 +104,43 @@ export async function withContractsLock<T>(act: () => Promise<T>): Promise<T> {
   return withLock(join(factoryHome(), "contracts.lock"), "the contracts lock is held by another factory process", LOCK_WAIT_MS, act);
 }
 
+type Listed = { wave: string; tag: string; key: string; task: string };
+
+/**
+ * Logs a changed contract on every open wave of `store` listing it and sorts their started tasks: `done` ones are
+ * reported, another one not cancelled goes to `tell` (true: notified, false: kept).
+ */
+export async function reportContractChange(
+  store: string,
+  name: string,
+  paths: string[],
+  by: string | undefined,
+  tell: (record: TaskRecord, state: string) => Promise<boolean>,
+): Promise<{ notified: Listed[]; kept: Listed[]; done: Listed[] }> {
+  const answer = { notified: [] as Listed[], kept: [] as Listed[], done: [] as Listed[] };
+  const records = await tasksById();
+  for (const file of await listWaves()) {
+    const fold = file.fold;
+    if (fold.plan !== store || !(fold.contracts ?? []).includes(name) || fold.stage === "merged" || fold.stage === "cancelled") continue;
+    const done: string[] = [];
+    for (const task of fold.tasks) {
+      // A task launched before its `task` event (its runner writes it next, or adopts the record) has its record under its declared id.
+      const record = records.get(task.taskId ?? task.id ?? "");
+      if (record === undefined) continue;
+      const state = (await lastFactoryState(record.sessionDir, record.sessionId))?.state;
+      const listed = { wave: fold.id, tag: fold.tag, key: task.key, task: record.id };
+      if (state === "done") {
+        done.push(task.key);
+        answer.done.push(listed);
+      } else if (state !== undefined && state !== "cancelled") {
+        answer[(await tell(record, state)) ? "notified" : "kept"].push(listed);
+      }
+    }
+    await appendWaveEvent(fold.id, { kind: "contract", name, paths, done, ...(by === undefined ? {} : { by }) });
+  }
+  return answer;
+}
+
 /**
  * The task runner's look before a coder turn of the task in session `sessionId`: the follow-ups left on its record and
  * one per contract whose stamp differs from the store's now (the facts that differ, their old text not known). Stores
@@ -122,6 +162,14 @@ export async function contractCheck(sessionId: string): Promise<string | null> {
         const changes = paths.filter((path) => stamp.facts[path] !== now.facts[path]).map((path) => ({ path, old: undefined, new: facts.get(path) ?? null }));
         notes.push(contractNote(name, changes));
         stamps[name] = now;
+        const note = notes[notes.length - 1] as string;
+        // The other started tasks get the new stamp and the note now, so the edit is reported once, not once per task.
+        await reportContractChange(record.plan, name, changes.map((change) => change.path), undefined, async (other) => {
+          if (other.id === record.id) return false;
+          const fresh = await readTask(other.id);
+          await writeTask({ ...fresh, contracts: { ...(fresh.contracts ?? {}), [name]: now }, contractNotes: [...(fresh.contractNotes ?? []), note] });
+          return false;
+        });
       }
     }
     if (notes.length === 0) return null;

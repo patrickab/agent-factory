@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
-import { allCancelled, appendWaveEvent, appendWaveEvents, createWave, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
+import { allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
 import type { State } from "./state.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -235,4 +235,25 @@ test("validateTaskSpecs refuses each malformed spec, a repeated key, an unknown 
     }
   };
   expect(rows.map(code)).toEqual(rows.map(() => "invalid"));
+});
+
+test("checkFileOverlaps refuses overlapping files of unordered tasks, in the wave and against an open wave", () => {
+  type Task = { key: string; after?: string[]; files?: string[] };
+  const rows: [Task[], Task[], boolean][] = [
+    [[{ key: "a", files: ["src/x.ts"] }, { key: "b", files: ["src/x.ts"] }], [], true],
+    [[{ key: "a", files: ["src/"] }, { key: "b", files: ["src/x.ts"] }], [], true],
+    [[{ key: "a", files: ["src/x.ts"] }, { key: "b", files: ["src/xy.ts"] }], [], false],
+    [[{ key: "a", files: ["src/"] }, { key: "m", after: ["a"] }, { key: "b", after: ["m"], files: ["src/x.ts"] }], [], false],
+    [[{ key: "a", files: ["src/x.ts"] }, { key: "b" }], [], false],
+    [[{ key: "a", files: ["src/x.ts"] }], [{ key: "c", files: ["src/"] }], true],
+  ];
+  const refused = ([tasks, other]: (typeof rows)[number]) => {
+    try {
+      checkFileOverlaps(tasks, [{ tag: "other", tasks: other }]);
+      return false;
+    } catch (error) {
+      return (error as FactoryError).code === "refused";
+    }
+  };
+  expect(rows.map(refused)).toEqual(rows.map(([, , expected]) => expected));
 });

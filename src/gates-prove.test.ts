@@ -6,6 +6,7 @@ import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { proofView, type ProofView } from "./gates-prove.ts";
 import { worktreePath } from "./launch.ts";
 import { pendingNotices } from "./notify.ts";
+import type { WaveView } from "./waves.ts";
 
 useCoreFixture();
 
@@ -71,4 +72,15 @@ describe("gates.prove", () => {
     expect(notice.key).toBe(`proof:${proof.id}:failing`);
     expect(notice.text).not.toContain(caseDir);
   });
+});
+
+test("waves.start on an unproven tip proves it first: a failing proof blocks the wave before any task starts", async () => {
+  const repo = repoWith(['merge_gates:', '  - [sh, -c, "echo the suite is broken; exit 1"]', ""].join("\n"));
+  await callAction("repos.add", {}, { cwd: repo });
+  const params = { tag: "proof/w1", title: "feat: wave", request: "r", tasks: [{ key: "a", title: "feat: a", request: "do a" }] };
+  const { wave } = (await callAction("waves.start", params, { cwd: repo, origin: ORIGIN })) as { wave: WaveView };
+  expect(wave.stage).toBe("queued");
+  await callAction("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
+  const { wave: blocked } = (await callAction("waves.get", { id: wave.id })) as { wave: WaveView };
+  expect([blocked.stage, blocked.reason, blocked.tasks[0]?.taskId]).toEqual(["blocked", "gates", null]);
 });

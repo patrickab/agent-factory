@@ -19,7 +19,7 @@ const conflicting =
 
 async function startConflicting(c: Case): Promise<{ id: string }> {
   await c.act("repos.add");
-  const { wave } = await c.act("waves.start", { tag: "s6", title: "wave", request: "review", tasks: [{ key: "x", title: "feat: a is x", request: "WRITE a.txt" }] });
+  const { wave } = await c.act("waves.start", { tag: "s6", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: a is x", request: "WRITE a.txt" }] });
   writeFileSync(join(c.repo, "a.txt"), "main\n");
   c.git("commit", "--quiet", "-am", "main's a");
   return wave;
@@ -65,7 +65,7 @@ scenario("S6 a cancelled conflict task restores the wave's branch, the wave bloc
       await c.act("repos.add");
       const { wave } = await c.act("waves.start", {
         tag: "s8",
-        title: "wave",
+        title: "feat: wave",
         request: "review",
         plan: "plan",
         contracts: ["api"],
@@ -103,7 +103,7 @@ scenario("S6 a cancelled conflict task restores the wave's branch, the wave bloc
     async (c) => {
       await c.act("repos.add");
       const before = c.git("rev-parse", "main");
-      const { wave } = await c.act("waves.start", { tag: "s9", title: "wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
+      const { wave } = await c.act("waves.start", { tag: "s9", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
       await c.until(() => results.length > 0);
       await terminate(wave.id);
       const waited = await c.act("tasks.wait", { wave: wave.id, timeoutMs: 30_000 });

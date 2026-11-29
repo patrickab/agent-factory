@@ -11,7 +11,7 @@ import { appendWaveEvent, createWave, readWave, type WaveView } from "./waves.ts
 
 useCoreFixture();
 
-const spec = (key: string, after: string[] = []) => ({ key, title: `Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() });
+const spec = (key: string, after: string[] = []) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() });
 const taskOf = (wave: WaveView, key: string) => wave.tasks.find((task) => task.key === key);
 type Updated = { wave: WaveView; key: string; changed: boolean };
 const update = async (params: Record<string, unknown>) => (await callAction("tasks.update", params)) as Updated;
@@ -20,11 +20,11 @@ const update = async (params: Record<string, unknown>) => (await callAction("tas
 async function writtenWave(n: number, tasks: ReturnType<typeof spec>[], started: string[] = []): Promise<{ id: string; ids: Map<string, string> }> {
   const repo = makeRepo(true, `repo-${n}`);
   const id = `50000000-${RUN}-4000-8000-00000000000${n}`;
-  await createWave({ id, repo, tag: `plan/w${n}`, plan: null, title: "Wave", request: "review it", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+  await createWave({ id, repo, tag: `plan/w${n}`, plan: null, title: "feat: Wave", request: "review it", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
   const ids = new Map(tasks.map((task, index) => [task.key, `7${n}${index}00000-${RUN}-4000-8000-000000000000`]));
   await appendWaveEvent(id, { kind: "tasks", tasks: tasks.map((task) => ({ ...task, id: ids.get(task.key) as string })) });
   for (const key of started) {
-    const record = { ...fakeRecord(ids.get(key) as string, repo), title: `Task ${key}`, wave: id };
+    const record = { ...fakeRecord(ids.get(key) as string, repo), title: `feat: Task ${key}`, wave: id };
     await writeTask(record);
     await appendWaveEvent(id, { kind: "task", key, taskId: record.id, sessionId: record.sessionId });
   }
@@ -51,11 +51,11 @@ describe("tasks.update", () => {
     try {
       expect(await launchSpec(id, "l", [])).toMatchObject({ key: "l" });
       // A record under its declared id without a `task` event: a runner died between the launch and the event.
-      await writeTask({ ...fakeRecord(of("r"), (await readWave(id)).declaration.repo), title: "Task r", wave: id });
-      const changed = await update({ id: of("p").slice(0, 8), title: "Task P", request: "do P", after: ["q"] });
+      await writeTask({ ...fakeRecord(of("r"), (await readWave(id)).declaration.repo), title: "feat: Task r", wave: id });
+      const changed = await update({ id: of("p").slice(0, 8), title: "feat: Task P", request: "do P", after: ["q"] });
       expect(changed.changed).toBe(true);
-      expect(taskOf(changed.wave, "p")).toMatchObject({ title: "Task P", after: ["q"] });
-      expect((await update({ id: of("p"), title: "Task P" })).changed).toBe(false);
+      expect(taskOf(changed.wave, "p")).toMatchObject({ title: "feat: Task P", after: ["q"] });
+      expect((await update({ id: of("p"), title: "feat: Task P" })).changed).toBe(false);
       for (const key of ["s", "l", "r"]) await expectError(update({ id: of(key), request: "r" }), "refused");
     } finally {
       await end();
@@ -70,10 +70,10 @@ describe("waves.update", () => {
   test("replaces title and reviewer instructions, an event shown by waves.get; nothing changed without one", async () => {
     const { id } = await writtenWave(4, [spec("a")]);
     await expectError(callAction("waves.update", { id }), "invalid");
-    const { wave, changed } = (await callAction("waves.update", { id, title: "Wave two", request: "check the docs too" })) as { wave: WaveView; changed: boolean };
-    expect([changed, wave.title, wave.request]).toEqual([true, "Wave two", "check the docs too"]);
+    const { wave, changed } = (await callAction("waves.update", { id, title: "feat: Wave two", request: "check the docs too" })) as { wave: WaveView; changed: boolean };
+    expect([changed, wave.title, wave.request]).toEqual([true, "feat: Wave two", "check the docs too"]);
     expect(wave.updates).toEqual([{ at: expect.any(String), key: null, fields: ["title", "request"] }]);
-    expect(((await callAction("waves.update", { id, title: "Wave two" })) as { changed: boolean }).changed).toBe(false);
+    expect(((await callAction("waves.update", { id, title: "feat: Wave two" })) as { changed: boolean }).changed).toBe(false);
     expect((await readWave(id)).declaration.request).toBe("review it");
   });
 });

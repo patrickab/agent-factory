@@ -2,6 +2,7 @@
 import { describe, expect, spyOn } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { waveCard } from "./cards.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDigits, caseDir, caseSerial, caseTests, expectError, failure, fakeRecord, git, makeRepo, prompts, RUN, runnerEnded, runnerHolding, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
@@ -20,7 +21,7 @@ const waveId = (series: number, n: number): string => `${series}0000000-${RUN}-4
 const taskId = (n: number): string => `abc${n}0000-${RUN}-4000-8000-${caseDigits(caseSerial() * 10 + n)}`;
 
 describe("waves", () => {
-  const spec = (key: string, after: string[] = []) => ({ key, title: `Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() });
+  const spec = (key: string, after: string[] = []) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() });
   const TAG = "factory/w1";
 
   async function registeredRepo(withConfig = true): Promise<string> {
@@ -30,7 +31,7 @@ describe("waves", () => {
   }
 
   async function startWave(repo: string, tasks: unknown, extra: Record<string, unknown> = {}): Promise<WaveView> {
-    const params = { tag: TAG, title: "Wave one", request: "review the wave", tasks, ...extra };
+    const params = { tag: TAG, title: "feat: Wave one", request: "review the wave", tasks, ...extra };
     return ((await callAction("waves.start", params, { cwd: repo, origin: "session-0" })) as { wave: WaveView }).wave;
   }
 
@@ -45,6 +46,14 @@ describe("waves", () => {
     if (!task) throw new Error(`no task ${key}`);
     return task;
   };
+
+  test("a wave declared without an origin is accepted and its card says it reports to nobody", async () => {
+    const repo = await registeredRepo();
+    const params = { tag: TAG, title: "feat: Wave one", request: "r", tasks: [{ key: "a", title: "feat: A", request: "do a" }] };
+    const { wave } = (await callAction("waves.start", params, { cwd: repo })) as { wave: WaveView };
+    expect(wave.origin).toBeNull();
+    expect(waveCard(wave, "started").rows?.map((row) => row.text)?.join("\n")).toContain("reports to nobody");
+  });
 
   test("a task with after starts once its predecessor is done (its runner pokes the wave); a wave without changes ends merged", async () => {
     // The wave runner never polls in this test: only the pokes of the tasks' runners move it on.
@@ -166,10 +175,11 @@ describe("waves", () => {
   test("one validation error per check of waves.start (the specs' own: waves.test), and none leaves a branch or a wave", async () => {
     const repo = await registeredRepo();
     const start = (params: Record<string, unknown>, cwd = repo) =>
-      callAction("waves.start", { tag: TAG, title: "t", request: "r", tasks: [spec("a")], ...params }, { cwd });
-    await expectError(callAction("waves.start", { title: "t", request: "r", tasks: [spec("a")] }, { cwd: repo }), "invalid");
+      callAction("waves.start", { tag: TAG, title: "feat: t", request: "r", tasks: [spec("a")], ...params }, { cwd });
+    await expectError(callAction("waves.start", { title: "feat: t", request: "r", tasks: [spec("a")] }, { cwd: repo }), "invalid");
     await expectError(start({ tag: "a//b" }), "invalid");
     await expectError(start({ title: " " }), "invalid");
+    await expectError(start({ title: "add a thing" }), "invalid");
     await expectError(start({ plan: "" }), "invalid");
     await expectError(start({ tasks: [] }), "invalid");
     await expectError(start({ overrides: { maxRounds: 0 } }), "invalid");
@@ -190,7 +200,7 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const wave = async (n: number, tag: string, origin: string | null, stage?: "merged" | "cancelled" | "blocked", waveRepo = repo) => {
       const id = `5a000000-${RUN}-4000-8000-00000000000${n}`;
-      await createWave({ id, repo: waveRepo, tag, plan: null, title: `wave ${tag}`, request: "r", branch: `main-${tag}`, target: "main", base: "abc", origin, createdAt: `2026-01-01T00:00:0${n}.000Z`, overrides: {} });
+      await createWave({ id, repo: waveRepo, tag, plan: null, title: `feat: wave ${tag}`, request: "r", branch: `main-${tag}`, target: "main", base: "abc", origin, createdAt: `2026-01-01T00:00:0${n}.000Z`, overrides: {} });
       if (stage !== undefined) await appendWaveEvent(id, { kind: "stage", stage, reason: stage === "blocked" ? "infra" : null });
     };
     await wave(1, "o/w1", "session-a", "merged");
@@ -213,12 +223,12 @@ describe("waves", () => {
     const repo = makeRepo();
     git(repo, "branch", "main-factory-w9");
     const id = waveId(2, 2);
-    await createWave({ id, repo, tag: "factory/w9", plan: null, title: "w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await createWave({ id, repo, tag: "factory/w9", plan: null, title: "feat: w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
     await appendWaveEvent(id, { kind: "tasks", tasks: [{ ...spec("a"), id: taskId(1) }] });
-    const orphan = { ...fakeRecord(taskId(1), repo), title: "Task a", tag: "factory/w9", wave: id };
+    const orphan = { ...fakeRecord(taskId(1), repo), title: "feat: Task a", tag: "factory/w9", wave: id };
     await writeTask(orphan);
     // Another wave's record is no orphan of this task.
-    await writeTask({ ...fakeRecord(taskId(2), repo), title: "Task a", wave: waveId(2, 3) });
+    await writeTask({ ...fakeRecord(taskId(2), repo), title: "feat: Task a", wave: waveId(2, 3) });
     expect(await startWaveTasks(id)).toEqual(["a"]);
     expect(taskOf(await getWave(id), "a")).toMatchObject({ taskId: taskId(1), sessionId: orphan.sessionId });
     expect((await listTasks()).map((record) => record.id)).toEqual([taskId(1), taskId(2)]);
@@ -229,7 +239,7 @@ describe("waves", () => {
     const repo = makeRepo();
     git(repo, "branch", "main-factory-w9");
     const id = waveId(2, 6);
-    await createWave({ id, repo, tag: "factory/w9", plan: null, title: "w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await createWave({ id, repo, tag: "factory/w9", plan: null, title: "feat: w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
     await appendWaveEvent(id, { kind: "tasks", tasks: [spec("a"), spec("b"), spec("c")] });
     const gate = join(caseDir, "gate");
     process.env.FAKE_PI_GATE = gate;
@@ -247,7 +257,7 @@ describe("waves", () => {
     git(repo, "commit", "--quiet", "-am", "a slow hook");
     git(repo, "branch", "main-factory-w9");
     const id = waveId(2, 4);
-    await createWave({ id, repo, tag: "factory/w9", plan: null, title: "w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await createWave({ id, repo, tag: "factory/w9", plan: null, title: "feat: w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
     await appendWaveEvent(id, { kind: "tasks", tasks: [spec("a"), spec("b")] });
     const stopped = new AbortController();
     stopped.abort();
@@ -268,20 +278,20 @@ describe("waves", () => {
     const repo = makeRepo();
     git(repo, "branch", "main-factory-w9");
     const id = waveId(2, 5);
-    await createWave({ id, repo, tag: "factory/w9", plan: null, title: "w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
-    const start = () => callAction("tasks.start", { title: "t", request: "r", overrides: { branch: "main-factory-w9" } }, { cwd: repo });
+    await createWave({ id, repo, tag: "factory/w9", plan: null, title: "feat: w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    const start = () => callAction("tasks.start", { title: "feat: t", request: "r", overrides: { branch: "main-factory-w9" } }, { cwd: repo });
     for (const stage of [null, "reviewing", "rejected", "blocked", "waiting_approve", "merging"] as const) {
       if (stage !== null) await appendWaveEvent(id, { kind: "stage", stage, reason: stage === "blocked" ? "gates" : null });
       await expectError(start(), "refused");
     }
     // A queued wave's branch (it waits for this one) is the wave's too.
     git(repo, "branch", "main-factory-w10");
-    await createWave({ id: waveId(2, 7), repo, tag: "factory/w10", plan: null, title: "q", request: "r", branch: "main-factory-w10", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:01.000Z", overrides: {}, after: [id] });
-    await expectError(callAction("tasks.start", { title: "t", request: "r", overrides: { branch: "main-factory-w10" } }, { cwd: repo }), "refused");
+    await createWave({ id: waveId(2, 7), repo, tag: "factory/w10", plan: null, title: "feat: q", request: "r", branch: "main-factory-w10", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:01.000Z", overrides: {}, after: [id] });
+    await expectError(callAction("tasks.start", { title: "feat: t", request: "r", overrides: { branch: "main-factory-w10" } }, { cwd: repo }), "refused");
     expect(await listTasks()).toEqual([]);
     expect(prompts()).toEqual([]);
     // Another target of the same repository is no wave's.
-    expect(((await callAction("tasks.start", { title: "t", request: "r" }, { cwd: repo })) as TaskView).wave).toBeNull();
+    expect(((await callAction("tasks.start", { title: "feat: t", request: "r" }, { cwd: repo })) as TaskView).wave).toBeNull();
     // Once the wave is merged its branch takes tasks again.
     await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
     expect(((await start()) as TaskView).wave).toBeNull();
@@ -323,7 +333,7 @@ describe("waves", () => {
       git(repo, "add", "-A");
       git(repo, "commit", "--quiet", "-m", `feat: ${n}`);
       git(repo, "checkout", "--quiet", "main");
-      await createWave({ id, repo, tag, plan: null, title: `wave ${tag}`, request: "r", branch, target: "main", base, origin: null, createdAt: `2026-01-0${n}T00:00:00.000Z`, overrides: {} });
+      await createWave({ id, repo, tag, plan: null, title: `feat: wave ${tag}`, request: "r", branch, target: "main", base, origin: null, createdAt: `2026-01-0${n}T00:00:00.000Z`, overrides: {} });
       await appendWaveEvent(id, { kind: "stage", stage, reason: stage === "blocked" ? "gates" : null });
       return id;
     }
@@ -414,7 +424,7 @@ describe("waves", () => {
       const p1 = await predecessor(repo, "factory/p1", 1);
       const id = WAVE_N(9);
       git(repo, "branch", "main-factory-w3");
-      await createWave({ id, repo, tag: "factory/w3", plan: null, title: "w3", request: "r", branch: "main-factory-w3", target: "main", base: git(repo, "rev-parse", "main"), after: [p1], origin: null, createdAt: "2026-01-09T00:00:00.000Z", overrides: {} });
+      await createWave({ id, repo, tag: "factory/w3", plan: null, title: "feat: w3", request: "r", branch: "main-factory-w3", target: "main", base: git(repo, "rev-parse", "main"), after: [p1], origin: null, createdAt: "2026-01-09T00:00:00.000Z", overrides: {} });
       await appendWaveEvent(id, { kind: "tasks", tasks: [spec("a")] });
       git(repo, "merge", "--quiet", "--no-edit", "main-factory-p1");
       await appendWaveEvent(p1, { kind: "stage", stage: "merged", reason: null });
@@ -431,7 +441,7 @@ describe("waves", () => {
 
 describe("waiting on waves and the wave actions", () => {
   const WAVE = (): string => waveId(5, 1);
-  const spec = (key: string) => ({ key, title: `Task ${key}`, request: `do ${key}`, after: [], id: crypto.randomUUID() });
+  const spec = (key: string) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after: [], id: crypto.randomUUID() });
   const stateEntry = (state: string) => ({ type: "custom", customType: "factory-state", timestamp: "t", data: { state, round: 1, reason: "r" } });
   type WaitResult = { tasks: TaskView[]; waves: WaveView[]; attention: string[]; timedOut: boolean };
   const wait = async (params: object) => (await callAction("tasks.wait", params)) as WaitResult;
@@ -439,7 +449,7 @@ describe("waiting on waves and the wave actions", () => {
 
   /** A wave written directly with two tasks in `states` (a, b), at `stage`. */
   async function writtenWave(repo: string, states: string[], stage?: "reviewing" | "rejected" | "merged" | "waiting_approve" | "blocked", branch = "main-factory-w1"): Promise<TaskRecord[]> {
-    await createWave({ id: WAVE(), repo, tag: "factory/w1", plan: null, title: "w", request: "r", branch, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await createWave({ id: WAVE(), repo, tag: "factory/w1", plan: null, title: "feat: w", request: "r", branch, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
     await appendWaveEvent(WAVE(), { kind: "tasks", tasks: states.map((_, index) => spec(String.fromCharCode(97 + index))) });
     const records: TaskRecord[] = [];
     for (const [index, state] of states.entries()) {
@@ -501,7 +511,7 @@ describe("waiting on waves and the wave actions", () => {
   });
 
   test("by wave: a launched task's question counts once the wave names it (until then its view shows it pending)", async () => {
-    await createWave({ id: WAVE(), repo: "/r", tag: "factory/w1", plan: null, title: "w", request: "r", branch: "main-factory-w1", target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await createWave({ id: WAVE(), repo: "/r", tag: "factory/w1", plan: null, title: "feat: w", request: "r", branch: "main-factory-w1", target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
     await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ ...spec("a"), id: taskId(1) }] });
     const asking = { ...fakeRecord(taskId(1), "/r"), tag: "factory/w1", wave: WAVE() };
     await writeTask(asking);
@@ -587,7 +597,7 @@ describe("waiting on waves and the wave actions", () => {
     await callAction("repos.add", {}, { cwd: repo });
     const plan = `plan-${crypto.randomUUID()}`;
     mkdirSync(join(String(process.env.MEMORY_STORE_ROOT), plan), { recursive: true });
-    const started = ((await callAction("waves.start", { tag: "factory/w1", title: "w", request: "r", plan, tasks: [spec("a"), spec("b")] }, { cwd: repo })) as { wave: WaveView }).wave;
+    const started = ((await callAction("waves.start", { tag: "factory/w1", title: "feat: w", request: "r", plan, tasks: [spec("a"), spec("b")] }, { cwd: repo })) as { wave: WaveView }).wave;
     await until(async () => (await getWave(started.id)).tasks.every((task) => task.taskId !== null));
     const records = (await listTasks()).filter((record) => record.wave === started.id);
     for (const record of records) await until(async () => (await stateOf(record)) === "running");

@@ -35,13 +35,21 @@ async function registeredRepo(): Promise<string> {
 
 describe("waves.start contracts", () => {
   const start = (repo: string, extra: Record<string, unknown>) =>
-    callAction("waves.start", { tag: "team/w1", title: "Wave", request: "review it", tasks: [{ key: "a", title: "Task a", request: "do a" }], ...extra }, { cwd: repo, origin: "session-0" });
+    callAction("waves.start", { tag: "team/w1", title: "feat: Wave", request: "review it", tasks: [{ key: "a", title: "feat: Task a", request: "do a" }], ...extra }, { cwd: repo, origin: "session-0" });
 
   test("a wave without contracts reads no store and stores none", async () => {
     const repo = await registeredRepo();
     process.env.PATH = testPath;
     const { wave } = (await start(repo, { plan: STORE })) as { wave: WaveView };
     expect("contracts" in wave).toBe(false);
+  });
+
+  test("a wave with a plan writes its description into the store, kept current by tasks.update", async () => {
+    const repo = await registeredRepo();
+    const { wave } = (await start(repo, { plan: STORE })) as { wave: WaveView };
+    expect(readStore(storeRoot, STORE).docs["plan/team/w1.md"]).toBe("feat: Wave\n- a: feat: Task a");
+    await callAction("tasks.update", { id: wave.tasks[0].id, title: "feat: Renamed" });
+    expect(readStore(storeRoot, STORE).docs["plan/team/w1.md"]).toBe("feat: Wave\n- a: feat: Renamed");
   });
 
   test("a contract listed twice is listed once, core first even when named after another", async () => {
@@ -61,7 +69,7 @@ describe("contracts.apply", () => {
   test("refusals leave no wave and no fact", async () => {
     const repo = await registeredRepo();
     const start = (extra: Record<string, unknown>) =>
-      callAction("waves.start", { tag: "team/w1", title: "Wave", request: "r", tasks: [{ key: "a", title: "Task a", request: "do a" }], ...extra }, { cwd: repo, origin: "session-0" });
+      callAction("waves.start", { tag: "team/w1", title: "feat: Wave", request: "r", tasks: [{ key: "a", title: "feat: Task a", request: "do a" }], ...extra }, { cwd: repo, origin: "session-0" });
     await expectError(start({ contracts: ["api"] }), "refused");
     await expectError(start({ plan: STORE, contracts: ["../x"] }), "invalid");
     await expectError(start({ plan: STORE, contracts: ["api", "nope"] }), "refused");
@@ -85,9 +93,9 @@ describe("contracts.apply", () => {
     const asked = `abc50000-${RUN}-4000-8000-000000000005`;
     const starting = `abc60000-${RUN}-4000-8000-000000000006`;
     const stamp = stampOf(await readContract(STORE, "api"));
-    const declaration = { id: wave, repo, tag: "team/w3", plan: STORE, title: "w", request: "r", branch: "main-team-w3", target: "main", base: "abc", origin: "session-0", createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, contracts: ["core", "api"] };
+    const declaration = { id: wave, repo, tag: "team/w3", plan: STORE, title: "feat: w", request: "r", branch: "main-team-w3", target: "main", base: "abc", origin: "session-0", createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, contracts: ["core", "api"] };
     await createWave(declaration);
-    await appendWaveEvent(wave, { kind: "tasks", tasks: [{ key: "ask", title: "Task ask", request: "do ask", after: [], id: asked }, { key: "new", title: "Task new", request: "do new", after: [], id: starting }] });
+    await appendWaveEvent(wave, { kind: "tasks", tasks: [{ key: "ask", title: "feat: Task ask", request: "do ask", after: [], id: asked }, { key: "new", title: "feat: Task new", request: "do new", after: [], id: starting }] });
     await appendWaveEvent(wave, { kind: "stage", stage: "building", reason: null });
     for (const [key, id] of [["ask", asked], ["new", starting]]) {
       // Launched with the contract as it was: the record is written, its `task` event is not.
@@ -111,8 +119,8 @@ describe("contracts.apply", () => {
     const repo = await registeredRepo();
     const wave = `cafe0000-${RUN}-4000-8000-00000000000d`;
     const id = `abc70000-${RUN}-4000-8000-000000000007`;
-    await createWave({ id: wave, repo, tag: "team/old", plan: STORE, title: "w", request: "r", branch: "main-team-old", target: "main", base: "abc", origin: "session-0", createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, contracts: ["api"] });
-    await appendWaveEvent(wave, { kind: "tasks", tasks: [{ key: "a", title: "Task a", request: "do a", after: [], id }] });
+    await createWave({ id: wave, repo, tag: "team/old", plan: STORE, title: "feat: w", request: "r", branch: "main-team-old", target: "main", base: "abc", origin: "session-0", createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, contracts: ["api"] });
+    await appendWaveEvent(wave, { kind: "tasks", tasks: [{ key: "a", title: "feat: Task a", request: "do a", after: [], id }] });
     await appendWaveEvent(wave, { kind: "task", key: "a", taskId: id, sessionId: `session-${id}` });
     const record: TaskRecord = { ...fakeRecord(id, repo), plan: STORE, wave };
     await writeTask(record);
@@ -154,6 +162,26 @@ describe("the runner's check", () => {
     expect((await readTask(ID_4)).contracts?.api).toEqual(stampOf(await readContract(STORE, "api")));
     expect(await contractCheck(record.sessionId)).toBeNull();
   }, 30_000);
+
+  test("a direct edit is reported for the done tasks of a wave listing the contract", async () => {
+    const repo = makeRepo();
+    const record = await blockedTask(repo);
+    const wave = `cafe0000-${RUN}-4000-8000-00000000000e`;
+    const doneId = `abc80000-${RUN}-4000-8000-000000000008`;
+    await createWave({ id: wave, repo, tag: "team/w5", plan: STORE, title: "w", request: "r", branch: "main-team-w5", target: "main", base: "abc", origin: "session-0", createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, contracts: ["api"] });
+    await appendWaveEvent(wave, { kind: "tasks", tasks: [{ key: "a", title: "Task a", request: "do a", after: [], id: doneId }] });
+    await appendWaveEvent(wave, { kind: "task", key: "a", taskId: doneId, sessionId: `session-${doneId}` });
+    const doneRecord: TaskRecord = { ...fakeRecord(doneId, repo), plan: STORE, wave };
+    await writeTask(doneRecord);
+    writeSession(doneRecord, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "done", round: 1, reason: "r" } }]);
+    const data = readStore(storeRoot, STORE);
+    data.memories["run/contract/api/answer"] = ["{ok, edited}"];
+    writeStore(storeRoot, STORE, data);
+
+    await contractCheck(record.sessionId);
+    const events = (await readWave(wave)).events.filter((event) => event.kind === "contract");
+    expect(events.map((event) => event.kind === "contract" && event.done)).toEqual([["a"]]);
+  });
 
   test("a task without contracts reads no store", async () => {
     const record = fakeRecord(ID_4, makeRepo());

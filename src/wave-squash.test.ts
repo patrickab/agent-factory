@@ -89,7 +89,7 @@ describe("a squash wave", () => {
     const runs = readFileSync(count, "utf8").split("\n").filter(Boolean).length;
     // The review's run, then the merge's three: two found the target moved after them.
     expect(runs).toBe(4);
-    expect(git(repo, "log", "--format=%s", "main")).toBe("Wave one\nmain: m3\nmain: m2\nmain: add d\ninit");
+    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: Wave one\nmain: m3\nmain: m2\nmain: add d\ninit");
     await expectLanded(repo, git(repo, "rev-parse", "main^"), ["feat: add b", "feat: add c"], { files: 2, config: false });
   }, 30_000);
 
