@@ -10,7 +10,7 @@
  */
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { scoutsSection } from "./orchestrator.ts";
+import { freeSlotLine, scoutsSection } from "./orchestrator.ts";
 import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
 import { lockFile, startRunner } from "./lock.ts";
@@ -154,6 +154,10 @@ async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<
     "## The plan's scouts",
     "",
     ...(await scoutsSection(input.store)),
+    "",
+    "## Agent capacity",
+    "",
+    await freeSlotLine(),
     "",
     `First curate the map and make sure it covers the plan: merge files on one subject (map_move), retire facts that no longer hold (map_retire), scout the stale facts the plan needs and what it lacks. Then end the turn with ${PLAN_DONE_TOOL}.`,
   ].join("\n");

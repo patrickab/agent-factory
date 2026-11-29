@@ -137,10 +137,15 @@ async function earlierContractsSection(fold: WaveFold & { plan: string }): Promi
   return sections.flat();
 }
 
-/** The free agent slots and the started, unfinished tasks of the open waves on the wave's target. */
-async function runningSection(running: OrchestratingSituation["running"]): Promise<string[]> {
+/** The free agent slots now; the caller's own turn holds one of them. */
+export async function freeSlotLine(): Promise<string> {
   const pool = slotPool("agent");
-  const slotLine = `Free agent slots: ${await freeSlots(pool)} of ${pool.count} (your own turn holds one).`;
+  return `Free agent slots: ${await freeSlots(pool)} of ${pool.count} (your own turn holds one).`;
+}
+
+/** The started, unfinished tasks of the open waves on the wave's target. */
+async function runningSection(running: OrchestratingSituation["running"]): Promise<string[]> {
+  const slotLine = await freeSlotLine();
   const taskLines = running.map((task) => `- ${task.wave} ${task.key} (${task.state}): ${task.files.join(", ") || "(no declared files)"}`);
   return [slotLine, "", ...(taskLines.length === 0 ? ["(no task runs)"] : taskLines)];
 }
