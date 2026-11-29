@@ -11,7 +11,7 @@ import { readFile, rm } from "node:fs/promises";
 import { withoutPaths } from "./agent-view.ts";
 import { loadTaskFiles, type FactoryConfig } from "./config.ts";
 import { oneLine } from "./core-shared.ts";
-import { abortLeftoverRebase, git, removeUntracked, taskBase, treeDiff, worktreeChanges } from "./git.ts";
+import { abortLeftoverRebase, dropPackageSnapshots, git, removeUntracked, taskBase, treeDiff, worktreeChanges } from "./git.ts";
 import { runGateStep } from "./flaky-rerun.ts";
 import { runAfterCreate } from "./launch.ts";
 import { mergeTask, rebaseWorktree, type SquashLanding } from "./merge.ts";
@@ -211,6 +211,7 @@ async function ensureWorktree(declaration: WaveFold): Promise<string> {
       const { config } = await targetConfig(declaration, path);
       await runAfterCreate(runner.run, path, config.hooks.after_create);
     } catch (error) {
+      await dropPackageSnapshots(runner.cleanup, path);
       await runner.cleanup(["git", "worktree", "remove", "--force", path], { cwd: declaration.repo });
       await runner.cleanup(["git", "worktree", "prune"], { cwd: declaration.repo });
       throw error;
@@ -240,6 +241,8 @@ async function validWorktree(repo: string, path: string): Promise<boolean> {
 async function removeWorktree(declaration: WaveDeclaration): Promise<void> {
   const path = waveReviewWorktree(declaration);
   if (!existsSync(path)) return;
+  // Only a worktree git will remove: one that stays keeps its packages.
+  if (!(await worktreeChanges(runner.cleanup, path, true).catch(() => true))) await dropPackageSnapshots(runner.cleanup, path);
   const result = await runner.cleanup(["git", "worktree", "remove", path], { cwd: declaration.repo });
   if (result.exitCode !== 0) log(declaration.id, `the review worktree ${path} stays: ${outputTail(result.output)}`);
 }

@@ -8,6 +8,7 @@ import { copyFile, mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { Exec } from "./run.ts";
+import { onPath } from "./spawn.ts";
 import type { Task } from "./state.ts";
 import { outputTail } from "./util.ts";
 
@@ -200,4 +201,12 @@ export async function diffFileCounts(exec: Exec, root: string, base: string, tre
     const [added = "", removed = "", ...path] = field.split("\t");
     return { path: path.join("\t"), added: Number(added) || 0, removed: Number(removed) || 0 };
   });
+}
+
+/**
+ * Deletes the package snapshots of the worktree `path` (btrfs subvolumes, `agent-subvol` when on PATH), for a caller
+ * that removes the worktree next: one call each, where `git worktree remove` deletes every file of them.
+ */
+export async function dropPackageSnapshots(exec: Exec, path: string): Promise<void> {
+  if (existsSync(path) && onPath("agent-subvol") !== null) await exec(["agent-subvol", "drop", path], { cwd: dirname(path) });
 }

@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { loadTaskFiles } from "./config.ts";
 import { byId, nonEmpty, primaryOf, type Handler } from "./core-shared.ts";
 import { runGateStep } from "./flaky-rerun.ts";
-import { git } from "./git.ts";
+import { dropPackageSnapshots, git } from "./git.ts";
 import { localBranchExists, runAfterCreate, targetOf, worktreePath } from "./launch.ts";
 import { CommandRunner, runCommand, type CommandResult, type Exec } from "./run.ts";
 import { factoryHome, loadSettings } from "./settings.ts";
@@ -171,6 +171,7 @@ function log(id: string, text: string): void {
 
 /** Removes the proof's worktree whatever it holds, and git's note of it. */
 async function removeProofWorktree(exec: Exec, repo: string, path: string): Promise<void> {
+  await dropPackageSnapshots(exec, path);
   await exec(["git", "worktree", "remove", "--force", "--force", path], { cwd: repo });
   if (existsSync(path)) await rm(path, { recursive: true, force: true });
   await exec(["git", "worktree", "prune"], { cwd: repo });

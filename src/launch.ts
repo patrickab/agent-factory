@@ -12,7 +12,7 @@ import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
-import { git, primaryCheckout } from "./git.ts";
+import { dropPackageSnapshots, git, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
 import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
 import { factoryHome, loadSettings, resolveSettings, taskModels, type ModelSize, type StoredSettings } from "./settings.ts";
@@ -93,7 +93,10 @@ async function worktreeOfBranch(repo: string, branch: string): Promise<string | 
 
 /** Best effort, through git only: removes the worktree at `path` and deletes `branch`, the task's own branch, when given. */
 async function removeWorktree(repo: string, path: string | undefined, branch: string | undefined): Promise<void> {
-  if (path !== undefined && existsSync(path)) await runCommand(["git", "worktree", "remove", "--force", path], { cwd: repo });
+  if (path !== undefined && existsSync(path)) {
+    await dropPackageSnapshots(runCommand, path);
+    await runCommand(["git", "worktree", "remove", "--force", path], { cwd: repo });
+  }
   await runCommand(["git", "worktree", "prune"], { cwd: repo });
   if (branch !== undefined && (await localBranchExists(repo, branch))) await runCommand(["git", "branch", "-D", branch], { cwd: repo });
 }

@@ -12,7 +12,7 @@ import { launchSpec } from "./core-plan.ts";
 import { byId, nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { defaultSmallModel, wantedModels } from "./core-settings.ts";
 import { cancelTask, droppedWork, refusal, retryRestingTask, taskLook, taskView, withTaskLock, type TaskView } from "./core-tasks.ts";
-import { git, mergeTrees, worktreeChanges } from "./git.ts";
+import { dropPackageSnapshots, git, mergeTrees, worktreeChanges } from "./git.ts";
 import { deleteTask, launchTask, localBranchExists, type RunnerEnv, targetOf, worktreePath } from "./launch.ts";
 import type { NoticeWave } from "./notify.ts";
 import { runCommand } from "./run.ts";
@@ -758,6 +758,7 @@ export const WAVE_HANDLERS = {
       }
       // Before the branch: `git branch -D` refuses a branch a worktree has checked out.
       if (hasReview) {
+        await dropPackageSnapshots(runCommand, review);
         const removed = await runCommand(["git", "worktree", "remove", ...(params.force === true ? ["--force"] : []), review], { cwd: repo });
         if (removed.exitCode !== 0) throw new FactoryError("failed", `wave ${shown}: removing its review worktree ${review} failed: ${oneLine(removed.output)}`);
       }
