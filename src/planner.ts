@@ -133,6 +133,16 @@ async function mapSection(repo: string, worktree: string): Promise<string[]> {
   return [mapListing(files) || "(empty)", "", "Read a file's facts with map_read."];
 }
 
+/** What each open wave of the plan holds now: its orchestrator's goal, else its request. */
+async function startedWavesSection(store: string): Promise<string[]> {
+  const open = (await listWaves()).filter((wave) => wave.declaration.plan === store && !waveFinal(wave.fold.stage));
+  if (open.length === 0) return ["(none)"];
+  return open.flatMap(({ fold }) => {
+    const heading = fold.goal === undefined ? `### ${fold.tag} (${fold.stage}, no orchestrator)` : `### ${fold.tag} (${fold.stage})`;
+    return [heading, "", fold.goal ?? fold.request, ""];
+  });
+}
+
 async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<string> {
   return [
     `# Planning the plan ${input.store}`,
@@ -146,6 +156,10 @@ async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<
     "## The plan",
     "",
     input.planDocument,
+    "",
+    "## What each started wave was given",
+    "",
+    ...(await startedWavesSection(input.store)),
     "",
     "## The repository's map (files marked [stale] hold facts citing files changed since)",
     "",

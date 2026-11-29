@@ -29,7 +29,7 @@ import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { listTasks } from "../tasks.ts";
 import { writeExecutionPlan } from "../execution-plan.ts";
-import { PLANNED_WAVE } from "../feature-planner.ts";
+import { PLANNED_WAVE, returnWaves, WAVE_RETURN } from "../feature-planner.ts";
 import { readPlan } from "../feature-plans.ts";
 import { PLAN_DONE_TOOL, PLANNER_PLAN_ENV } from "../planner.ts";
 import { FactoryError, isRecord } from "../util.ts";
@@ -419,17 +419,27 @@ function registerPlannerTools(pi: ExtensionAPI, store: string): void {
   pi.registerTool({
     name: PLAN_DONE_TOOL,
     label: "Plan done",
-    description: "End your planning turn: store the waves not started, whole and in order. The factory declares each wave once every wave it comes after is merged. An invalid plan is refused with the rule it breaks: correct it and call again.",
+    description: "End your planning turn: store the waves not started, whole and in order. The factory declares each wave once every wave it comes after is merged. An invalid plan is refused with the rule it breaks: correct it and call again. `returns` only in an emergency: a started wave that would build something wrong goes back to its orchestrator with the changed requirement.",
     promptSnippet: "Store the execution plan and end the planning turn",
     parameters: {
       type: "object",
       required: ["waves"],
-      properties: { waves: { type: "array", items: PLANNED_WAVE, description: "The waves not started, in order, whole" } },
+      properties: {
+        waves: { type: "array", items: PLANNED_WAVE, description: "The waves not started, in order, whole" },
+        returns: {
+          type: "array",
+          items: WAVE_RETURN,
+          description: "Only in an emergency: a started wave that would build something wrong; each is returned to its orchestrator with the requirement",
+        },
+      },
     } as never,
     async execute(_toolCallId, params: unknown) {
       try {
         const { plan } = await writeExecutionPlan(store, isRecord(params) ? params.waves : undefined, "planner");
-        return { ...toolText(`Execution plan stored: ${plan.waves.length} waves.`, {}), terminate: true };
+        const returns = isRecord(params) && Array.isArray(params.returns) ? (params.returns as { wave: string; requirement: string }[]) : [];
+        const returned = await returnWaves(store, returns, { env: process.env });
+        const returnedText = returned.length > 0 ? ` Returned to their orchestrators: ${returned.join(", ")}.` : "";
+        return { ...toolText(`Execution plan stored: ${plan.waves.length} waves.${returnedText}`, {}), terminate: true };
       } catch (error) {
         return failed(error);
       }

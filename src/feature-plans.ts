@@ -22,7 +22,7 @@ import { cents, FactoryError, short } from "./util.ts";
 import { listWaves, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
 import { plannedStates, readExecutionPlan, type ExecutionPlan, type PlannedState, type PlannedTask } from "./execution-plan.ts";
 import { goalMarkdown, readPlanFile, writePlanFile, type Goal, type PlanChange, type PlanFile } from "./plan-file.ts";
-import { advancePlan, retextChangedWaves, type WaveRetext } from "./feature-planner.ts";
+import { advancePlan } from "./feature-planner.ts";
 
 const PLAN_DOC = "run/plan.md";
 
@@ -233,9 +233,8 @@ const writePlan: Handler = async (params, { env, origin }) => {
   const plan = store === undefined ? undefined : await readPlan(store);
   if (plan === undefined) throw new FactoryError("not_found", `plans.write: ${store ?? "(none)"} is no plan store with ${PLAN_DOC}; give the store plans.start answered`);
   const { file, changed, changes } = await writePlanFile(plan.store, params.goals);
-  const waves = changed ? await retextChangedWaves(plan.store, changes, { env, origin }) : [];
   if (changed) await advancePlan(plan.store, { env, origin });
-  return { store: plan.store, at: file.at, goals: file.goals.map((goal) => goal.id), changed, changes, waves };
+  return { store: plan.store, at: file.at, goals: file.goals.map((goal) => goal.id), changed, changes };
 };
 
 const BULLETS: Schema = { type: "array", items: { type: "string", minLength: 1 } };
@@ -314,16 +313,13 @@ export const PLANS = feature({
       },
     ),
     "plans.write": spec(
-      "Write the plan file: the whole list of the plan's goals in order (never a part), each with id, title, today, requirements, constraints and the tasks you wrote yourself. Every write is kept as a version; goals equal to the last version store nothing. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[], waves: {tag, updated, why?}[]}: per added, changed or removed goal the whole goal before and after (null: absent). A write that changed the file gives every started wave of the execution plan serving a changed goal its new goal text (an orchestrated one returns to its orchestrator) and answers each in waves, why when left as it is (reviewing, merging, none of its goals left); hand-declared waves keep their texts; then waves that can start are declared",
+      "Write the plan file: the whole list of the plan's goals in order (never a part), each with id, title, today, requirements, constraints and the tasks you wrote yourself. Every write is kept as a version; goals equal to the last version store nothing. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[]}: per added, changed or removed goal the whole goal before and after (null: absent). A write changes no started wave: the planner plans the difference as a follow-up wave; then waves that can start are declared",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" }, goals: { type: "array", items: GOAL, description: "The whole plan file, goals in order" } },
       ["plan", "goals"],
       true,
-      (_params, written: { store: string; changed: boolean; changes: PlanChange[]; waves: WaveRetext[] }) =>
+      (_params, written: { store: string; changed: boolean; changes: PlanChange[] }) =>
         card("action", "quiet", `wrote the plan file of ${written.store}`, {
-          rows: [
-            ...(written.changes.length > 0 ? written.changes.map(changeRow) : [{ label: "changes", text: written.changed ? "goals reordered" : "none" }]),
-            ...written.waves.map((wave) => ({ label: wave.tag, text: wave.updated ? "goal text updated" : `left as it is: ${wave.why}` })),
-          ],
+          rows: written.changes.length > 0 ? written.changes.map(changeRow) : [{ label: "changes", text: written.changed ? "goals reordered" : "none" }],
         }),
     ),
   },

@@ -88,7 +88,7 @@ async function waveAt(plan: Plan, tag: string, stages: { stage: WaveStage; at: s
 describe("startPlanner", () => {
   test("a turn that plans stores the execution plan and declares what can start", async () => {
     const plan = await startedPlan();
-    process.env.FAKE_PLAN = JSON.stringify([entry("m1/one", ["a"])]);
+    process.env.FAKE_PLAN = JSON.stringify([{ ...entry("m1/one", ["a"]), scope: "serves REQ-A" }]);
     try {
       const end = await plannedTurn(plan);
       const turn = (await turns(plan)).at(-1) as TurnEvent;
@@ -104,6 +104,15 @@ describe("startPlanner", () => {
       expect([brief.includes("REQ-A"), mapLine?.includes("[stale")]).toEqual([true, true]);
       expect(noted<{ cacheRetention: string }>("planning").map((call) => call.cacheRetention)).toEqual(["short"]);
       expect(git(plan.repo, "worktree", "list")).not.toContain("planner-");
+      expect(brief.split("## What each started wave was given\n\n")[1]?.startsWith("(none)")).toBe(true);
+
+      await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+      await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-NEW"] }]);
+      await until(async () => (await ends(plan)).length === 3, TWO_TURNS_MS);
+      const next = (await turns(plan)).at(-1) as TurnEvent;
+      const [planPart, wavesPart] = readFileSync(join(plannerDir(plan.store), next.id, "brief.md"), "utf8").split("## What each started wave was given");
+      const waveEntry = wavesPart?.split("\n## ")[0] ?? "";
+      expect([planPart?.includes("REQ-NEW"), waveEntry.includes("### m1/one"), waveEntry.includes("REQ-A")]).toEqual([true, true, true]);
     } finally {
       await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
     }

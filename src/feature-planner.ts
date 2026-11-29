@@ -21,7 +21,7 @@ import { runCommand } from "./run.ts";
 import { withLock } from "./lock.ts";
 import { PLAN_HANDLERS } from "./core-plan.ts";
 import { readExecutionPlan } from "./execution-plan.ts";
-import { goalMarkdown, readPlanFile, type PlanChange, type PlanFile, type WrittenTask } from "./plan-file.ts";
+import { goalMarkdown, readPlanFile, type PlanFile, type WrittenTask } from "./plan-file.ts";
 import { plannerDue, readPlannerLog, startPlanner } from "./planner.ts";
 import { factoryHome, TIERS } from "./settings.ts";
 import { TASK_BODY_PROPERTIES } from "./task-shape.ts";
@@ -75,6 +75,16 @@ export const PLANNED_WAVE: Schema = {
       enum: [...THINKING_LEVELS],
       description: "The thinking level of the wave's orchestrator; absent: medium. high for a complex design, low for an easy one",
     },
+  },
+};
+
+/** One wave the planner returns to its orchestrator in an emergency: `plan_done`'s `returns` items. */
+export const WAVE_RETURN: Schema = {
+  type: "object",
+  required: ["wave", "requirement"],
+  properties: {
+    wave: { type: "string", description: "The tag of a started wave of the plan, not merged or cancelled" },
+    requirement: { type: "string", minLength: 1, description: "The changed requirement, whole, as the wave's orchestrator must read it" },
   },
 };
 
@@ -161,38 +171,23 @@ export async function advancePlan(store: string, context: PlanContext): Promise<
   return declared;
 }
 
-export type WaveRetext = { tag: string; updated: boolean; why?: string };
+const CHANGED_REQUIREMENT_HEADING = "\n\n### Changed requirement (replaces what contradicts it above)\n\n";
 
-/** Gives the started waves of the execution plan that serve a changed goal their new goal text; hand-declared waves keep theirs. */
-export async function retextChangedWaves(store: string, changes: PlanChange[], context: PlanContext): Promise<WaveRetext[]> {
+/** The planner's emergency: returns each started wave to its orchestrator with a changed requirement; answers the tags. */
+export async function returnWaves(store: string, returns: { wave: string; requirement: string }[], context: PlanContext): Promise<string[]> {
   const plan = await readPlan(store);
-  const file = await readPlanFile(store);
-  const executionPlan = await readExecutionPlan(store);
-  if (plan === undefined || file === null || executionPlan === null) return [];
-  const changedGoals = new Set(changes.map((change) => change.goal));
-  const fileGoals = new Set(file.goals.map((goal) => goal.id));
-  const entries = new Map(executionPlan.waves.map((entry) => [entry.tag, entry]));
+  if (plan === undefined) throw new FactoryError("not_found", `returnWaves: ${store} is no plan store`);
   const waves = (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === store && !waveFinal(wave.fold.stage));
-  const results: WaveRetext[] = [];
-  for (const { declaration, fold } of waves) {
-    const entry = entries.get(declaration.tag);
-    const goals = fold.goals ?? [];
-    if (entry === undefined || !goals.some((goal) => changedGoals.has(goal))) continue;
-    if (!goals.some((goal) => fileGoals.has(goal))) {
-      results.push({ tag: declaration.tag, updated: false, why: "none of its goals is left in the plan file" });
-      continue;
-    }
-    const text = waveGoalText(entry, file);
-    const params = { id: declaration.id, request: text, ...(fold.goal !== undefined ? { goal: text } : {}) };
-    try {
-      await PLAN_HANDLERS["waves.update"](params, { cwd: plan.repo, signal: undefined, env: context.env, origin: context.origin });
-      results.push({ tag: declaration.tag, updated: true });
-    } catch (error) {
-      if (!(error instanceof FactoryError && error.code === "refused")) throw error;
-      results.push({ tag: declaration.tag, updated: false, why: error.message });
-    }
+  for (const { wave: tag, requirement } of returns) {
+    const wave = waves.findLast((candidate) => candidate.declaration.tag === tag);
+    if (wave === undefined) throw new FactoryError("invalid", `the plan has no started wave ${tag} that is not merged or cancelled: plan the requirement as a follow-up wave`);
+    const section = CHANGED_REQUIREMENT_HEADING + requirement;
+    const held = wave.fold.goal ?? "";
+    if (held.endsWith(section)) continue;
+    const goal = held + section;
+    await PLAN_HANDLERS["waves.update"]({ id: wave.declaration.id, goal, request: goal }, { cwd: plan.repo, signal: undefined, env: context.env, origin: context.origin });
   }
-  return results;
+  return returns.map((item) => item.wave);
 }
 
 /** Whether nothing of the plan is left to do but landing it. */
