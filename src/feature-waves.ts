@@ -2,13 +2,13 @@
 import { card, decision, waveCard, waveState } from "./cards.ts";
 import { plural } from "./agent-view.ts";
 import type { Params } from "./core-shared.ts";
-import { WAVE_HANDLERS } from "./core-waves.ts";
+import { WAVE_HANDLERS, type SessionCost } from "./core-waves.ts";
 import { waveCause } from "./decisions.ts";
 import { feature, REPO, spec, TAG, WAVE_ID, WAVE_TASK_ITEM } from "./feature.ts";
 import { schemaOf } from "./settings.ts";
 import type { Handlers } from "./feature.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
-import { short } from "./util.ts";
+import { dollars, short } from "./util.ts";
 
 export const WAVES = feature({
   name: "waves",
@@ -65,6 +65,13 @@ export const WAVES = feature({
     ),
     "waves.get": spec("One wave: declaration, stage, contracts, tasks with request, files, state and usage, counts, reviews, merge, usage. Answers {wave}", { id: WAVE_ID }, ["id"], false, (_params, result: { wave: WaveView }) =>
       waveCard(result.wave, `wave ${result.wave.tag}`),
+    ),
+    "sessions.cost": spec(
+      "What the factory spent for a Pi session, in dollars: the waves it declared (their tasks, reviewers, advisors and scouts), the tasks it started outside a wave, the planners it gave a turn, the scouts it sent. Answers {cost, waves, tasks, planners, scouts}",
+      { origin: { type: "string", description: "The session's id. Default: the calling session" } },
+      [],
+      false,
+      (_params, result: SessionCost) => card("action", "quiet", `${dollars(result.cost)} spent by the factory`, { cost: Math.round(result.cost * 100) }),
     ),
     "waves.list": spec(
       "Every wave, or the repository's, or those under a tag, or a session's, or the open ones (filters combine), the advisors of those waves and the planners of their plans. Answers {waves, advisors, planners}",

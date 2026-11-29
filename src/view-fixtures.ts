@@ -233,6 +233,7 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   },
   "tasks.update": { params: { id: "4ae7325b", request: "SECRET-REQUEST" }, result: { wave: wave(), key: "docs", changed: true } },
   "waves.update": { params: { id: WAVE_ID, request: "SECRET-REQUEST" }, result: { wave: wave(), changed: true } },
+  "sessions.cost": { params: {}, result: { cost: 4.5, waves: 3.25, tasks: 0.5, planners: 0.6, scouts: 0.15 } },
   "decisions.list": {
     params: {},
     result: {

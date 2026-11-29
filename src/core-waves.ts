@@ -559,6 +559,35 @@ async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<s
   return written !== null && written > began ? new Date(written).toISOString() : null;
 }
 
+/** What the factory spent for one Pi session, in dollars: each part and their sum (`sessions.cost`). */
+export interface SessionCost {
+  cost: number;
+  /** The waves it declared: their tasks, reviewers, advisors and scouts. */
+  waves: number;
+  /** The tasks it started outside a wave, with their scouts. */
+  tasks: number;
+  /** The planners it gave a turn, whole: a planner serves one plan. */
+  planners: number;
+  /** The scouts it sent itself. */
+  scouts: number;
+}
+
+/** What the factory spent for the Pi session `origin`: every wave, task, planner and scout it started. */
+export async function sessionCost(origin: string): Promise<SessionCost> {
+  const all = await listWaves();
+  const files = all.filter((file) => file.declaration.origin === origin);
+  const records = (await listTasks()).filter((record) => record.origin === origin && record.wave === null);
+  const [waves, tasks, planners, scouts] = await Promise.all([
+    Promise.all(files.map(async (file) => (await lookWave(file.declaration.id, all)).view.usage?.cost ?? 0)),
+    Promise.all(records.map(async (record) => (await taskLook(record)).usage?.cost ?? 0)),
+    plannerViews().then((views) => views.filter((planner) => planner.turns.some((turn) => turn.origin === origin)).map((planner) => planner.usage?.cost ?? 0)),
+    scoutUsage({ kind: "session", id: origin }).then((usage) => [usage?.cost ?? 0]),
+  ]);
+  const sum = (costs: number[]) => cents(costs.reduce((total, cost) => total + cost, 0));
+  const parts = { waves: sum(waves), tasks: sum(tasks), planners: sum(planners), scouts: sum(scouts) };
+  return { cost: sum(Object.values(parts)), ...parts };
+}
+
 /**
  * What notifications (`notify.ts`) judge for the Pi session `origin`: the views of the tasks it started and of the
  * waves it declared, a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
@@ -914,6 +943,11 @@ export const WAVE_HANDLERS = {
     return { wave: { ...view, tasks, contracts: fold.contracts ?? [], feedback: await waveFeedback(file.declaration.plan, view.id) } };
   },
 
+  "sessions.cost": async (params, { origin }) => {
+    const session = nonEmpty(params.origin) ?? origin;
+    if (session === undefined) throw new FactoryError("invalid", "sessions.cost needs origin, the session's id, outside a Pi session");
+    return sessionCost(session);
+  },
   "waves.list": async (params, { cwd }) => {
     const tag = tagParam("waves.list", params.tag);
     const repo = params.repo === undefined ? undefined : await primaryOf(params.repo as string, cwd);
