@@ -61,3 +61,15 @@ test("an answered question alerts never", async () => {
   await check();
   expect(notifications()).toBe(0);
 });
+
+test("an alert whose send failed is sent by the next check", async () => {
+  await askingTask();
+  await check();
+  age(25);
+  const failOnce = `#!/bin/sh\nif [ -e "$FAKE_NOTIFY_LOG.failed" ]; then echo call >> "$FAKE_NOTIFY_LOG"; else touch "$FAKE_NOTIFY_LOG.failed"; exit 1; fi\n`;
+  writeFileSync(join(scratch, "bin", "notify-send"), failOnce);
+  await expect(check()).rejects.toThrow();
+  expect(notifications()).toBe(0);
+  await check();
+  expect(notifications()).toBe(1);
+});

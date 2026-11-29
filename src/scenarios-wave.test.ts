@@ -123,7 +123,7 @@ scenario(
 const TASK_GATE_RED_ON_BASE = `task_gates:\n  - [sh, -c, 'echo "gate-reruns: {\\"flaky\\": [], \\"reran\\": [\\"red.test.ts\\"]}"; test -f "$HOME/green"']\n`;
 
 scenario(
-  "S6 a task whose merge gate fails on a test that fails on its base too is not charged: the wave blocks naming it, a retry merges",
+  "S6b a task whose merge gate fails on a test that fails on its base too is not charged: the wave blocks naming it, a retry merges",
   writesNamed,
   async (c) => {
     await c.act("repos.add");

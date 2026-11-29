@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { noticeInputs } from "./core-waves.ts";
 import { feature, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
-import { claimNotices, readDelivered } from "./notified.ts";
+import { claimNotices, readDelivered, releaseNotice } from "./notified.ts";
 import { pendingNotices, type Notice } from "./notify.ts";
 import { factoryHome } from "./settings.ts";
 import { listTasks } from "./tasks.ts";
@@ -88,9 +88,20 @@ async function checkAlerts(): Promise<{ alerted: string[] }> {
     if ((await claimNotices([{ key: NO_SENDER_KEY }])).length > 0) console.error("factory alerts: no notify-send or no display session; desktop alerts are not sent");
     return { alerted: [] };
   }
-  const claimed = await claimNotices(due);
-  for (const { notice, repo, minutes } of claimed) await send(`factory: open for ${minutes} min`, `${notice.card.title} (${notice.card.id}) in ${repo}`);
-  return { alerted: claimed.map(({ notice }) => notice.key) };
+  const alerted: string[] = [];
+  const failures: unknown[] = [];
+  for (const alert of due) {
+    if ((await claimNotices([alert])).length === 0) continue;
+    try {
+      await send(`factory: open for ${alert.minutes} min`, `${alert.notice.card.title} (${alert.notice.card.id}) in ${alert.repo}`);
+      alerted.push(alert.notice.key);
+    } catch (error) {
+      await releaseNotice(alert.key);
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw new AggregateError(failures, "desktop alerts failed to send; they are retried by the next check");
+  return { alerted };
 }
 
 export const ALERTS = feature({

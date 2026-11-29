@@ -2,6 +2,7 @@
  * The sendings of notices so far (invariant 12: once per event, across restarts of the session or of Pi):
  * `notified.jsonl`, one `{key, at}` line per sending, append-only. A key's first line is its delivery, more are reminders.
  * - `claimNotices` appends under the lock before the send, so a crash loses at most one sending, never doubles one;
+ *   `releaseNotice` takes a claim back when the send failed;
  *   two sessions racing for a sending make it once
  */
 import { appendFile, mkdir, readFile } from "node:fs/promises";
@@ -9,7 +10,7 @@ import { join } from "node:path";
 import type { Notice } from "./notify.ts";
 import { factoryHome } from "./settings.ts";
 import { withLock } from "./lock.ts";
-import { readJsonl } from "./util.ts";
+import { readJsonl, writeAtomic } from "./util.ts";
 
 /** How long a claim waits for the lock another session holds. */
 const LOCK_WAIT_MS = 10_000;
@@ -53,5 +54,15 @@ export async function claimNotices<N extends Pick<Notice, "key"> & { sent?: numb
     const at = new Date().toISOString();
     await appendFile(notifiedPath(), lead + claimed.map((notice) => `${JSON.stringify({ key: notice.key, at })}\n`).join(""), "utf8");
     return claimed;
+  });
+}
+
+/** Takes back the latest sending of `key` after its send failed, so the next check claims it again. */
+export async function releaseNotice(key: string): Promise<void> {
+  await withLock(notifiedLockPath(), "the notified list is busy", LOCK_WAIT_MS, async () => {
+    const lines = (await readFile(notifiedPath(), "utf8")).split("\n").filter(Boolean);
+    const latest = lines.findLastIndex((line) => (JSON.parse(line) as { key?: string }).key === key);
+    lines.splice(latest, 1);
+    await writeAtomic(notifiedPath(), lines.map((line) => `${line}\n`).join(""));
   });
 }

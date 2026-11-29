@@ -8,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { stringsParam, tagParam, WAIT_TIMEOUT_MS, type Handler } from "./core-shared.ts";
 import { findTask, needsAttention, rests, tasksIn, taskView, type TaskView } from "./core-tasks.ts";
 import { findProof, proofNeedsAttention, proofRests, proofView, type ProofView } from "./gates-prove.ts";
-import { findWave, lookWave, type WaveLook } from "./core-waves.ts";
+import { findWave, isRedOnBase, lookWave, type WaveLook } from "./core-waves.ts";
 import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
 import { listWaves, readWave, waveRests, type WaveFile, type WaveView } from "./waves.ts";
 import { FactoryError } from "./util.ts";
@@ -57,8 +57,10 @@ async function waitForTasks(watched: Watched, timeoutMs: number, signal: AbortSi
     const all = files.length === 0 ? [] : await listWaves();
     const read = { records: files.length === 0 ? new Map() : await tasksById() };
     const [tasks, looks, proofs] = await Promise.all([Promise.all(recorded.map((record) => taskView(record))), Promise.all(files.map((file) => lookWave(file.declaration.id, all, read))), Promise.all(proofIds.map(proofView))]);
+    // A watched wave answers for its cancelled task (it left the wave) and its task red on base (the wave blocks on it).
+    const isWavesToAnswer = (view: TaskView) => view.wave !== null && waveIds.has(view.wave) && (view.state === "cancelled" || isRedOnBase(view));
     const attention = [
-      ...tasks.filter((view) => needsAttention(view) && !(view.state === "cancelled" && view.wave !== null && waveIds.has(view.wave))).map((view) => view.id),
+      ...tasks.filter((view) => needsAttention(view) && !isWavesToAnswer(view)).map((view) => view.id),
       ...looks.filter(waveNeedsAttention).map((look) => look.view.id),
       ...proofs.filter(proofNeedsAttention).map((proof) => proof.id),
     ];
