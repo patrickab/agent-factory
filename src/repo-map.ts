@@ -36,13 +36,19 @@ export function mapStore(repo: string): string {
   return basename(repo);
 }
 
-/** `map/<area>/<subject>` of `path` (`map/` added when missing); throws for anything else. */
-export function mapPath(path: string): string {
+/** `map/<area>/<subject>` of `path` (`map/` added when missing); null for anything else. */
+function mapPathOrNull(path: string): string | null {
   const trimmed = path.trim().replace(/^\/+/, "");
   const full = trimmed.startsWith(`${MAP_DIR}/`) ? trimmed : `${MAP_DIR}/${trimmed}`;
   const segments = full.split("/");
   const isValid = segments.length === 3 && segments.every((segment) => SEGMENT.test(segment) && segment !== "." && segment !== "..");
-  if (!isValid) throw new Error(`map path ${JSON.stringify(path)} must be map/<area>/<subject>, each segment of A-Z a-z 0-9 . _ -`);
+  return isValid ? full : null;
+}
+
+/** `map/<area>/<subject>` of `path`; throws for anything else. */
+export function mapPath(path: string): string {
+  const full = mapPathOrNull(path);
+  if (full === null) throw new Error(`map path ${JSON.stringify(path)} must be map/<area>/<subject>, each segment of A-Z a-z 0-9 . _ -`);
   return full;
 }
 
@@ -190,6 +196,17 @@ export function mapFacts(files: readonly MapFile[]): string {
       return [`### ${path} — ${description}`, ...factLines].join("\n");
     })
     .join("\n\n");
+}
+
+/** The files `paths` whole (`mapFacts`), read in `cwd`; a path that is no map path or holds no fact is named as missing. */
+export async function mapFactsOf(store: string, cwd: string, paths: readonly string[]): Promise<string> {
+  const validPath = mapPathOrNull;
+  const validPaths = paths.map(validPath).filter((path): path is string => path !== null);
+  const files = await readMap(store, cwd, validPaths);
+  const found = new Set(files.map((file) => file.path));
+  const missing = paths.filter((path) => !found.has(validPath(path) ?? ""));
+  const missingHeadings = missing.map((path) => `### ${path} (missing from the map)`);
+  return [mapFacts(files), ...missingHeadings].filter((part) => part !== "").join("\n\n");
 }
 
 export interface MapWrite {

@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
-import { mapFacts, mapListing, mapMove, mapRetire, mapWrite, readMap } from "./repo-map.ts";
+import { mapFacts, mapFactsOf, mapListing, mapMove, mapRetire, mapWrite, readMap } from "./repo-map.ts";
 
 useCoreFixture();
 
@@ -75,6 +75,20 @@ describe("readMap", () => {
     expect(afterFirst["map/area/topic"]).toEqual(["topic fact\n(explored at bbb)"]);
     expect(readStore(storeRoot(), "repo/one").memories).toEqual({});
     expect(readStore(storeRoot(), "repo/two").memories).toEqual({});
+  });
+});
+
+describe("mapFactsOf", () => {
+  test("shows a stale fact with its id and names a missing file and a path that is no map path", async () => {
+    const { repo, first } = repoWithChange();
+    mapWith({ "map/waves/x": [stamped("a at a.txt:1", first)] }, { "map/waves/x": "x" });
+    const [file] = await readMap(STORE, repo);
+    const text = await mapFactsOf(STORE, repo, ["map/waves/x", "map/waves/none", "not-a-map-path/a/b/c"]);
+    expect(text).toContain(`[${file.facts[0].id}]`);
+    expect(text).toContain("a at a.txt:1");
+    expect(text).toContain("[stale");
+    expect(text).toContain("map/waves/none");
+    expect(text).toContain("not-a-map-path/a/b/c");
   });
 });
 

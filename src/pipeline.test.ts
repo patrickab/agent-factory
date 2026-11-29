@@ -77,6 +77,7 @@ function fakeSteps(overrides: Partial<PipelineSteps> = {}): PipelineSteps & { ca
     openRebase: async () => null,
     askCommitMessage: () => false,
     inWave: async () => false,
+    testFiles: async () => [],
     ...overrides,
   };
 }
@@ -165,6 +166,29 @@ describe("runRound", () => {
     const named = (result.entries.at(-1) as { content: string }).content;
     expect([named.includes("factory.yaml"), named.includes(".factory/agents/coder.md"), named.includes("src/a.ts")]).toEqual([true, true, false]);
     expect(result.continue).toBe(true);
+  });
+
+  const testCases = [
+    { named: ["src/a.test.ts", "src/b.test.ts"], changed: ["src/a.ts", "src/a.test.ts"], mergedCommit: null, inWave: false, missing: true },
+    { named: ["src/a.test.ts", "src/b.test.ts"], changed: ["src/a.ts", "src/a.test.ts"], mergedCommit: null, inWave: true, missing: true },
+    { named: ["src/a.test.ts"], changed: ["src/a.ts", "src/a.test.ts"], mergedCommit: null, inWave: false, missing: false },
+    { named: ["src/a.test.ts"], changed: ["src/a.ts", "src/a.test.ts"], mergedCommit: null, inWave: true, missing: false },
+    { named: [], changed: ["src/a.ts"], mergedCommit: null, inWave: false, missing: false },
+    { named: ["src/a.test.ts"], changed: ["src/a.ts"], mergedCommit: "def", inWave: false, missing: false },
+  ];
+  test.each(testCases)("named tests $named, changed $changed, merged $mergedCommit, in a wave $inWave: a missing one goes back to the coder unreviewed, otherwise it goes on", async ({ named, changed, mergedCommit, inWave, missing }) => {
+    const steps = fakeSteps({ diff: async () => ({ base: "tree", paths: changed, patch: "diff" }), testFiles: async () => named, inWave: async () => inWave });
+    const result = await runRound({ ...snapshotOf(), mergedCommit }, steps);
+    if (!missing) {
+      expect(lastState(result.entries)).toMatchObject({ state: inWave ? "reviewing" : "merging", reason: "passed" });
+      return;
+    }
+    expect(steps.calls).toEqual(["lint", "test"]);
+    expect(result.entries.at(-2)).toMatchObject({ customType: "factory-round", data: { round: 2, trigger: "tests" } });
+    const feedback = (result.entries.at(-1) as { content: string }).content;
+    expect([feedback.includes("src/b.test.ts"), feedback.includes("src/a.test.ts")]).toEqual([true, false]);
+    expect(result.continue).toBe(true);
+    expect(lastState(result.entries)?.state).not.toBe("reviewing");
   });
 
   test("blocker and major findings go back to the coder, minor ones do not stop the merge", async () => {

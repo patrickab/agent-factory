@@ -142,7 +142,7 @@ describe("the merge step", () => {
     let asked = 0;
     pi.deps.wave = async () => {
       asked += 1;
-      return { id: "w", mergeRefusal: "its wave is reviewing" };
+      return { id: "w", mergeRefusal: "its wave is reviewing", testFiles: [] };
     };
     const main = gitIn(repo, "rev-parse", "main");
     const files = await loadTaskFiles(new CommandRunner().run, worktree, main);
@@ -167,7 +167,7 @@ describe("the merge step", () => {
     const main = gitIn(repo, "rev-parse", "main");
     const pi = fake(worktree);
     pi.holdTask("merging");
-    pi.deps.wave = async () => (wave === null ? null : { id: wave, mergeRefusal: null });
+    pi.deps.wave = async () => (wave === null ? null : { id: wave, mergeRefusal: null, testFiles: [] });
     writeFileSync(join(worktree, "task.txt"), "work\n");
     const files = await loadTaskFiles(new CommandRunner().run, worktree, main);
     const outcome = await pipelineSteps(pi.deps, pi.deps.session.snapshot!.task, files, false).merge(files.config);

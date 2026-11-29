@@ -181,18 +181,24 @@ describe("mergeTask", () => {
     expect([gitIn(repo(), "rev-parse", "main"), gitIn(repo(), "rev-parse", ref)]).toEqual([tip, tip]);
   });
 
-  test("a merge as is removes the acceptance test files it added and keeps the lasting ones", async () => {
+  test("a merge removes the named acceptance tests the branch added, nothing else", async () => {
+    writeFileSync(join(repo(), "kept.txt"), "before\n");
+    gitIn(repo(), "add", "-A");
+    gitIn(repo(), "commit", "--quiet", "-m", "chore: add kept");
     const worktree = addWorktree("wave-a");
-    writeFileSync(join(worktree, "test_acceptance_feature.py"), "proof\n");
-    writeFileSync(join(worktree, "test_feature.py"), "lasting\n");
+    mkdirSync(join(worktree, "checks"));
+    writeFileSync(join(worktree, "checks/proof.ts"), "proof\n");
+    writeFileSync(join(worktree, "test_acceptance_other.py"), "stays\n");
+    writeFileSync(join(worktree, "kept.txt"), "after\n");
     gitIn(worktree, "add", "-A");
     gitIn(worktree, "commit", "--quiet", "-m", "feat: add feature");
 
-    const outcome = await mergeTask({ ...input(worktree, await taskIn(worktree), noGates), asIs: true });
+    const acceptanceTests = ["checks/proof.ts", "kept.txt", "never/written.ts"];
+    const outcome = await mergeTask({ ...input(worktree, await taskIn(worktree), noGates), asIs: true, acceptanceTests });
 
     expect(mergeData(outcome).ok).toBe(true);
-    expect(gitIn(repo(), "ls-tree", "--name-only", "main").split("\n")).toContain("test_feature.py");
-    expect(gitIn(repo(), "ls-tree", "--name-only", "main").split("\n")).not.toContain("test_acceptance_feature.py");
+    const tree = gitIn(repo(), "ls-tree", "-r", "--name-only", "main").split("\n");
+    expect([tree.includes("kept.txt"), tree.includes("test_acceptance_other.py"), tree.includes("checks/proof.ts")]).toEqual([true, true, false]);
   });
 
   test("a merge that changes a lockfile runs after_merge in the primary checkout", async () => {

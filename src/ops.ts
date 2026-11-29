@@ -109,7 +109,7 @@ export interface OpsDeps {
    * began: invariant 2), null when it may. A wave's task merges into the wave's branch with `gates` and `task_gates`
    * (env `FACTORY_BASE`), not `merge_gates`: the wave runs those.
    */
-  wave(): Promise<{ id: string; mergeRefusal: string | null } | null>;
+  wave(): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[] } | null>;
 }
 
 export function newTaskSession(): TaskSession {
@@ -238,6 +238,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
     // A follow-up run on a done task is a commit of its own: the task title already named the first one.
     askCommitMessage: () => !isConventionalTitle(task.title) || session.snapshot?.mergedCommit != null,
     inWave: async () => (await deps.wave()) !== null,
+    testFiles: async () => (await deps.wave())?.testFiles ?? [],
   };
 }
 
@@ -359,7 +360,7 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
       record(deps, "factory-round", { round: 1, trigger: "start" });
       record(deps, "factory-state", { state: "running", round: 1, reason: "start" });
       // Everything that can fail from here on runs after this prompt: entries reach the file only once a message exists.
-      // A wave task's contracts go before the request in this first message only; the task records the request without them.
+      // A wave task's contracts and map facts go before the request in this first message only; the task records the request without them.
       deps.sendUserMessage(coderRequest(payload.prefix === undefined ? task.request : `${payload.prefix}\n\n${task.request}`));
       return { ok: true };
     } finally {

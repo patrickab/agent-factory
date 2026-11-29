@@ -4,7 +4,7 @@
  * - With `writes` in the context the writing tools refuse every other path; nothing is written
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { mapFacts, mapListing, mapMove, mapPath, mapRetire, mapWrite, readMap, type MapView } from "../repo-map.ts";
+import { mapFactsOf, mapListing, mapMove, mapPath, mapRetire, mapWrite, readMap, type MapView } from "../repo-map.ts";
 import { toolError, toolText } from "./tool.ts";
 
 export const MAP_TOOLS = ["map_read", "map_write", "map_retire", "map_move"] as const;
@@ -36,11 +36,7 @@ const TOOLS: Record<MapToolName, MapTool> = {
     async run(params, { store, cwd }) {
       const paths = params.paths as string[] | undefined;
       if (paths === undefined || paths.length === 0) return toolText(mapListing(await readMap(store, cwd)) || "(the map has no files yet)");
-      const files = await readMap(store, cwd, paths);
-      const found = new Set(files.map((file) => file.path));
-      const missing = paths.map(mapPath).filter((path) => !found.has(path));
-      const missingLine = missing.length === 0 ? [] : [`missing: ${missing.join(", ")}`];
-      return toolText([mapFacts(files), ...missingLine].filter((part) => part !== "").join("\n\n"));
+      return toolText(await mapFactsOf(store, cwd, paths));
     },
   },
   map_write: {

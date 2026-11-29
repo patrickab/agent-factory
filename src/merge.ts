@@ -73,6 +73,8 @@ export interface MergeInput {
   message?: CommitMessage;
   /** Merge the branch's commits as they are: no commit, no squash, the worktree must be clean (a wave's branch). */
   asIs?: boolean;
+  /** Removed in a commit of their own before the landing, those of them the branch added: a wave's acceptance tests. */
+  acceptanceTests?: readonly string[];
   /** The gates of the merge queue. Default `config.merge_gates` (a wave's task: its `gates` and `task_gates`). */
   gates?: string[][];
   /** Run the gates with env `FACTORY_BASE` = the commit the rebased branch sits on (`taskBase` after the rebase). */
@@ -218,12 +220,10 @@ export async function squashCommit(exec: Exec, root: string, head: string, onto:
   return commit;
 }
 
-const ACCEPTANCE_TEST = /(^|\/)(test_acceptance_[^/]*|[^/]*\.acceptance\.[^/]*|acceptance\.(test|spec)\.[^/]*)$/;
-
-/** Commit the removal of the acceptance test files `onto..HEAD` added (they prove the wave, they do not stay); the new HEAD. */
-async function deleteAcceptanceTests(exec: Exec, root: string, onto: string): Promise<string> {
+/** Commit the removal of those `acceptanceTests` that `onto..HEAD` added (they prove the wave, they do not stay); the new HEAD. */
+async function deleteAcceptanceTests(exec: Exec, root: string, onto: string, acceptanceTests: readonly string[]): Promise<string> {
   const added = await git(exec, root, ["diff", "--name-only", "--diff-filter=A", onto, "HEAD"]);
-  const files = added.split("\n").filter((path) => ACCEPTANCE_TEST.test(path));
+  const files = added.split("\n").filter((path) => acceptanceTests.includes(path));
   if (files.length > 0) {
     await git(exec, root, ["rm", "-q", "--", ...files]);
     await git(exec, root, ["commit", "-q", "--no-gpg-sign", "-m", "chore: remove the acceptance tests"]);
@@ -313,7 +313,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
         if (asIs) await removeUntracked(cleanup, root);
       }
       ontoBefore = onto;
-      if (asIs) head = await deleteAcceptanceTests(exec, root, onto);
+      if (input.acceptanceTests) head = await deleteAcceptanceTests(exec, root, onto, input.acceptanceTests);
       // The fast-forward moves the target to HEAD: an `asIs` working tree must be what was gated.
       if (asIs && (await worktreeChanges(exec, root, false))) return { kind: "dirty" };
 

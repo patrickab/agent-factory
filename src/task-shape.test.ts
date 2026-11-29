@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { checkTaskBody, type StructuredBody, taskMarkdown } from "./task-shape.ts";
+import { checkTaskBody, type StructuredBody, taskMarkdown, testFiles } from "./task-shape.ts";
 import { FactoryError } from "./util.ts";
 
 const aTest = (name: string) => ({ file: `src/${name}.test.ts`, interface: `${name}Api`, given: `${name} given`, when: `${name} when`, then: `${name} then` });
@@ -70,5 +70,16 @@ describe("taskMarkdown", () => {
   ])("a changed %s changes the text", (_name, changed) => {
     expect(taskMarkdown(changed)).not.toBe(taskMarkdown(structuredTask));
     expect(taskMarkdown(changed)).toBe(taskMarkdown(changed));
+  });
+});
+
+describe("testFiles", () => {
+  const twice: StructuredBody = { ...fullBody, tests: { ...fullBody.tests, integration: [aTest("gamma"), aTest("alpha")] } };
+  test.each([
+    ["every kind", twice, undefined, ["src/alpha.test.ts", "src/beta.test.ts", "src/gamma.test.ts"]],
+    ["acceptance only", twice, ["acceptance"] as const, ["src/alpha.test.ts"]],
+    ["a text task", { request: "do x" }, undefined, []],
+  ])("%s", (_name, task, kinds, expected) => {
+    expect(testFiles(task, kinds)).toEqual(expected);
   });
 });

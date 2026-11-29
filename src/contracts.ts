@@ -18,6 +18,7 @@ import { ls, read } from "./store.ts";
 import { withLock } from "./lock.ts";
 import { lastFactoryState } from "./runner.ts";
 import { listTasks, readTask, tasksById, writeTask, type ContractStamp, type TaskRecord } from "./tasks.ts";
+import type { ContractRef } from "./task-shape.ts";
 import { appendWaveEvent, listWaves } from "./waves.ts";
 
 export const CONTRACT_DIR = "run/contract";
@@ -69,21 +70,39 @@ export function stampOf(facts: ContractFacts): ContractStamp {
   return { hash: sha256(JSON.stringify(sorted)), facts: Object.fromEntries(sorted.map(([path, text]) => [path, sha256(text)])) };
 }
 
-/** The prefix of a coder's first message: its contracts and the command that reads each. */
-export function contractsPrefix(store: string, contracts: ReadonlyMap<string, ContractFacts>): string {
-  const lines = [...contracts.entries()].map(([name, facts]) => `- ${name}: memory-store read ${store} ${[...facts.keys()].sort().join(" ")}`);
-  return [`Your contracts (memory-store ${store}): read each before you start, they win over this request. A change to them reaches you as a follow-up.`, ...lines].join("\n");
+/** The contracts part of a coder's first message: the referenced facts in full, the wave's other contracts with their read command. */
+export function contractsPrefix(store: string, contracts: ReadonlyMap<string, ContractFacts>, refs: readonly ContractRef[]): string {
+  const referencedNames = [...new Set(refs.map((ref) => ref.name))];
+  const referencedSections = referencedNames.map((name) => {
+    const facts = contracts.get(name);
+    if (facts === undefined) return `### ${name} (missing from memory-store ${store})`;
+    const namesWholeContract = refs.some((ref) => ref.name === name && ref.fact === undefined);
+    const factPaths = namesWholeContract ? [...facts.keys()].sort() : [...new Set(refs.filter((ref) => ref.name === name).map((ref) => `${contractDir(name)}/${ref.fact}`))];
+    const factSections = factPaths.map((path) => (facts.has(path) ? `#### ${path}\n\n${facts.get(path)}` : `#### ${path} (missing from the contract)`));
+    return [`### ${name}`, ...factSections].join("\n\n");
+  });
+  const unreferenced = [...contracts.entries()].filter(([name]) => !referencedNames.includes(name));
+  const readCommands = unreferenced.map(([name, facts]) => `- ${name}: memory-store read ${store} ${[...facts.keys()].sort().join(" ")}`);
+  const readList = readCommands.length === 0 ? [] : [["Not in this message, read each before you start:", ...readCommands].join("\n")];
+  const heading = `## Your contracts (memory-store ${store})\nThey win over the task below. A change to them reaches you as a follow-up.`;
+  return [heading, ...referencedSections, ...readList].join("\n\n");
 }
 
-/** What a task's launch needs of its contracts: the prefix of its first message and the stamps its record keeps. */
-export async function contractsForLaunch(store: string, names: readonly string[]): Promise<{ prefix: string; stamps: Record<string, ContractStamp> }> {
+/** What a task's launch needs of its contracts: the prefix of its first message and a stamp per contract read. */
+export async function contractsForLaunch(store: string, names: readonly string[], refs: readonly ContractRef[]): Promise<{ prefix: string; stamps: Record<string, ContractStamp> }> {
   const contracts = new Map<string, ContractFacts>();
   for (const name of names) {
     const facts = await readContract(store, name);
     if (facts.size === 0) throw new Error(`the contract ${name} is not in memory-store ${store}`);
     contracts.set(name, facts);
   }
-  return { prefix: contractsPrefix(store, contracts), stamps: Object.fromEntries([...contracts.entries()].map(([name, facts]) => [name, stampOf(facts)])) };
+  // A referenced contract that does not exist is named as missing: a throw here would block the whole wave.
+  for (const name of new Set(refs.map((ref) => ref.name))) {
+    if (contracts.has(name) || !isContractName(name)) continue;
+    const facts = await readContract(store, name);
+    if (facts.size > 0) contracts.set(name, facts);
+  }
+  return { prefix: contractsPrefix(store, contracts, refs), stamps: Object.fromEntries([...contracts.entries()].map(([name, facts]) => [name, stampOf(facts)])) };
 }
 
 /** One changed part of a contract: a whole fact or document, or the lines of it that differ. */

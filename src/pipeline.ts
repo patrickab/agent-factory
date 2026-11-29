@@ -24,6 +24,7 @@ import {
   type GateData,
   INFRA_EXIT,
   passed,
+  missingTestsFeedback,
   protectedFeedback,
   reviewFeedback,
   roundsUsed,
@@ -61,6 +62,8 @@ export interface PipelineSteps {
    * task's own review, approve or merge.
    */
   inWave(): Promise<boolean>;
+  /** The test files the task's wave names for it now; none outside a wave. */
+  testFiles(): Promise<string[]>;
 }
 
 /** The reason of a task whose merge gate failed on tests that fail on its base too (`failingOnBase`). */
@@ -151,7 +154,7 @@ export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps:
   }
 }
 
-/** Everything after a coder turn: hooks, gates, protected paths, review, then `merging` or the wait for approve. */
+/** Everything after a coder turn: hooks, gates, protected paths, named test files, review, then `merging` or the wait for approve. */
 export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promise<RoundResult> {
   const { round, task } = snapshot;
   const drafts: Draft[] = [];
@@ -192,6 +195,11 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     if (diff.paths.length === 0) return end("done", "no_changes");
     const touched = protectedPaths(diff.paths, config.protected);
     if (touched.length > 0) return problem("protected", protectedFeedback(round, touched));
+    // A follow-up run on a merged task diffs against the merged base: its tests are in the first commit.
+    if (snapshot.mergedCommit === null) {
+      const missing = (await steps.testFiles()).filter((file) => !diff.paths.includes(file));
+      if (missing.length > 0) return problem("tests", missingTestsFeedback(round, missing));
+    }
 
     const byWave = await steps.inWave();
     if (task.settings.review && !byWave) {

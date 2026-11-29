@@ -2,6 +2,7 @@
  * The body of a wave's task: one text, or the fields `change`, `contracts`, `facts`, `tests`. No I/O.
  *
  * - Provides the types, `TEST_KINDS` (the one home of the test kinds) and `checkTaskBody`, the one validator of a body
+ * - Provides `testFiles`, the one reader of the test files a task names
  * - Provides `taskMarkdown`, the only code that turns a stored body into text
  * - Provides `TASK_BODY_PROPERTIES`, the JSON-schema properties every writer of a task shares
  */
@@ -23,6 +24,13 @@ export type StructuredBody = {
   tests: Record<TestKind, TaskTest[]>;
 };
 export type TaskBody = TextBody | StructuredBody;
+
+/** The repository paths of the test files `task` names under `kinds`, each once; none for a text task. */
+export function testFiles(task: TaskBody, kinds: readonly TestKind[] = TEST_KINDS): string[] {
+  if (!("change" in task)) return [];
+  const files = kinds.flatMap((kind) => task.tests[kind].map((test) => test.file));
+  return [...new Set(files)];
+}
 
 const TEST_FIELDS = ["file", "interface", "given", "when", "then"] as const;
 const STRUCTURED_ONLY_FIELDS = ["contracts", "facts", "tests"] as const;

@@ -304,6 +304,21 @@ describe("the merge takes the review worktree as it is (invariant 2)", () => {
     // `git worktree remove` (never forced) refuses a worktree with untracked files: it went, so out.log was gone.
     expect(existsSync(reviewWorktree(repo))).toBe(false);
   });
+
+  test("the merge removes the acceptance test files the wave's tasks name; the lasting ones land", async () => {
+    const repo = await waveRepo();
+    const proof = { file: "proof.test.ts", interface: "i", given: "g", when: "w", then: "t" };
+    const tests = { acceptance: [proof], unit: [], integration: [] };
+    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "p", title: "feat: Prove", change: "prove", contracts: [], facts: [], tests, after: [], id: crypto.randomUUID() }] });
+    git(repo, "worktree", "add", "--quiet", reviewWorktree(repo), BRANCH);
+    commit(reviewWorktree(repo), "proof.test.ts", "proof\n", "test: add proof");
+    commit(reviewWorktree(repo), "lasting.test.ts", "lasting\n", "test: add lasting");
+    await approvedForMerge();
+    await runWave(WAVE());
+    expect((await getWave()).stage).toBe("merged");
+    const tree = git(repo, "ls-tree", "-r", "--name-only", "main").split("\n");
+    expect([tree.includes("lasting.test.ts"), tree.includes("proof.test.ts")]).toEqual([true, false]);
+  });
 });
 
 describe("a runner stopped from outside", () => {

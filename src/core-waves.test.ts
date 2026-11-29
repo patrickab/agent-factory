@@ -1050,6 +1050,19 @@ describe("waiting on waves and the wave actions", () => {
     expect(await listTasks()).toEqual([]);
   });
 
+  test("sessionWave answers the test files the wave's task names now, none for a text task", async () => {
+    const [structured, text] = await writtenWave("/r", ["running", "running"]);
+    const unitTest = { file: "src/a.test.ts", interface: "a()", given: "g", when: "w", then: "t" };
+    const tests = { acceptance: [{ ...unitTest, file: "src/b.test.ts" }], unit: [unitTest], integration: [unitTest] };
+    const body = { change: "c", contracts: [], facts: [] };
+    await appendWaveEvent(WAVE(), { kind: "update", key: "a", ...body, tests });
+    const testFilesOf = async (record: TaskRecord) => (await sessionWave(record.sessionId))?.testFiles;
+    expect(await testFilesOf(structured)).toEqual(["src/b.test.ts", "src/a.test.ts"]);
+    expect(await testFilesOf(text)).toEqual([]);
+    await appendWaveEvent(WAVE(), { kind: "update", key: "a", tests: { acceptance: [], unit: [{ ...unitTest, file: "src/c.test.ts" }], integration: [] } });
+    expect(await testFilesOf(structured)).toEqual(["src/c.test.ts"]);
+  });
+
   test("a task's merge is refused once its wave's review began, whatever started it, until the wave builds again", async () => {
     const [record] = await writtenWave("/r", ["running"]);
     const refusal = async () => (await sessionWave(record.sessionId))?.mergeRefusal ?? null;

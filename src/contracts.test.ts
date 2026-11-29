@@ -7,6 +7,7 @@ import { waveContracts, writeWaveContract } from "./core-contracts.ts";
 import { callAction } from "./core.ts";
 import { caseDir, expectError, fakeRecord, makeRepo, prompts, RUN, scratch, testPath, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { mapStore } from "./repo-map.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
 import { appendWaveEvent, createWave, readWave, untoldContractChanges, type WaveView } from "./waves.ts";
 
@@ -47,9 +48,40 @@ describe("waves.start contracts", () => {
   test("a contract listed twice is listed once, core first even when named after another", async () => {
     expect(await waveContracts(STORE, ["api", "core", "api"])).toEqual(["core", "api"]);
     expect(await waveContracts(STORE, ["one", "one"])).toEqual(["core", "one"]);
-    const { prefix } = await contractsForLaunch(STORE, ["core", "api"]);
+    const { prefix } = await contractsForLaunch(STORE, ["core", "api"], []);
     expect(prefix.split("\n").filter((line) => line.startsWith("- api:"))).toHaveLength(1);
   });
+});
+
+describe("the launch prefix", () => {
+  test("a referenced fact is shown in full, a missing one named, the wave's other contracts listed with their read command", async () => {
+    const { prefix, stamps } = await contractsForLaunch(STORE, ["core", "api"], [{ name: "api", fact: "answer" }, { name: "api", fact: "nope" }, { name: "gone" }]);
+    expect(prefix).toContain("{ok}");
+    expect(prefix).not.toContain("400 and 404");
+    expect(prefix).toContain("run/contract/api/nope");
+    expect(prefix).toContain("gone");
+    const readCommands = prefix.split("\n").filter((line) => line.includes(": memory-store read "));
+    expect(readCommands.map((line) => line.split(":")[0])).toEqual(["- core"]);
+    expect(Object.keys(stamps).sort()).toEqual(["api", "core"]);
+    const whole = await contractsForLaunch(STORE, [], [{ name: "api" }]);
+    expect(whole.prefix).toContain("{ok}");
+    expect(whole.prefix).toContain("400 and 404");
+  });
+
+  test("a structured wave task starts with its referenced contract fact, its map facts and the read command of the wave's other contract", async () => {
+    const repo = await registeredRepo();
+    writeStore(storeRoot, mapStore(repo), { memories: { "map/waves/x": ["MAP-FACT-TEXT"] }, docs: {}, dirs: ["map"], descriptions: { "map/waves/x": "x" } });
+    const task = { key: "a", title: "feat: Task a", change: "Build a", contracts: [{ name: "api", fact: "answer" }], facts: ["map/waves/x"], tests: { unit: [] } };
+    const started = (await callAction("waves.start", { tag: "team/w1", title: "feat: Wave", request: "r", plan: STORE, contracts: ["one", "api"], tasks: [task] }, { cwd: repo, origin: "session-0" })) as { wave: WaveView };
+    const taskId = async () => ((await callAction("waves.get", { id: started.wave.id })) as { wave: WaveView }).wave.tasks[0].taskId;
+    await until(async () => (await taskId()) !== null, 20_000);
+    const record = await readTask((await taskId()) as string);
+    const { prefix } = JSON.parse(record.start.slice("/factory start ".length)) as { prefix: string };
+    expect(prefix).toContain("{ok}");
+    expect(prefix).toContain("MAP-FACT-TEXT");
+    expect(prefix).toContain(`memory-store read ${STORE} run/contract/one.md`);
+    expect(Object.keys(record.contracts ?? {}).sort()).toEqual(["api", "core", "one"]);
+  }, 30_000);
 });
 
 describe("contracts.apply", () => {

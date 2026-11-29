@@ -12,6 +12,8 @@ import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
+import { mapFactsOf, mapStore } from "./repo-map.ts";
+import type { ContractRef } from "./task-shape.ts";
 import { dropPackageSnapshots, git, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
 import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
@@ -22,7 +24,7 @@ import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
 import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type TaskRecord } from "./tasks.ts";
 import { slotPool, slotWaiting } from "./test-slots.ts";
 import { TASK_WAVE_ENV, waveDir } from "./wave-poke.ts";
-import { FactoryError, isBusy, outputTail, short } from "./util.ts";
+import { errorText, FactoryError, isBusy, outputTail, short } from "./util.ts";
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory, and a runner would not start.
 const RUNNER_PATH = join(import.meta.dirname, "runner.ts");
@@ -62,7 +64,7 @@ export async function targetOf(repo: string, given?: string, { config = true }: 
   return branch;
 }
 
-/** The prompt that starts a task in its session; `prefix` (its contracts) goes before the request in the coder's first message only. */
+/** The prompt that starts a task in its session; `prefix` (its contracts and map facts) goes before the request in the coder's first message only. */
 function startCommand(title: string, request: string, settings: Settings, prefix?: string): string {
   const payload: StartPayload = { request, title, settings, ...(prefix === undefined ? {} : { prefix }) };
   return `/factory start ${JSON.stringify(payload)}`;
@@ -148,6 +150,17 @@ async function afterCreateUnlessPackaged(exec: Exec, worktree: string, id: strin
   await appendFile(taskLogPath(id), "hooks.after_create skipped: agent-worktree cloned packages matching the lockfiles\n");
 }
 
+const MAP_FACTS_HEADING = "## The map facts your task names\nA fact marked [stale cites a file that changed since it was written: check it against the code before you rely on it.";
+
+/** The prefix of the coder's first message: the contracts part, the map facts (stale marks against `worktree`'s HEAD) and `## Your task`; undefined without either. */
+async function firstMessagePrefix(contractsPart: string | undefined, repo: string, worktree: string, facts: readonly string[]): Promise<string | undefined> {
+  if (facts.length === 0) return contractsPart === undefined ? undefined : `${contractsPart}\n\n## Your task`;
+  // An unreadable map (no memory-store) must not fail the launch: that would block the whole wave.
+  const mapFacts = await mapFactsOf(mapStore(repo), worktree, facts).catch((error: unknown) => `The map could not be read (${errorText(error)}): read ${facts.join(", ")} with map_read.`);
+  const mapPart = `${MAP_FACTS_HEADING}\n\n${mapFacts}`;
+  return [contractsPart, mapPart, "## Your task"].filter((part) => part !== undefined).join("\n\n");
+}
+
 export interface LaunchInput {
   /** A path in the repository; the task records its primary checkout. */
   repo: string;
@@ -168,8 +181,10 @@ export interface LaunchInput {
   id?: string;
   /** The Pi session that starts the task (`TaskRecord.origin`). */
   origin?: string | null;
-  /** The wave's contracts (in the memory-store `plan`): read now, named in the coder's first message, stamped on the record. */
+  /** The wave's contracts (in the memory-store `plan`): read now, listed in the coder's first message, stamped on the record. */
   contracts?: readonly string[];
+  /** A structured task's references: their texts go into the coder's first message, read now. */
+  references?: { contracts: readonly ContractRef[]; facts: readonly string[] };
   /**
    * Checked (and the new `worktree` prepared) once the worktree on the target `branch` exists, right before the record
    * is written; a throw undoes the start. `tasks.start` checks there again that no open wave owns the branch (a `waves.start` racing it).
@@ -190,7 +205,10 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   const resolved = resolveSettings([stored, overrides], target);
   const { branch, merge, maxRounds, review } = resolved;
   const settings: Settings = { branch, merge, maxRounds, review, models: { coder: roleModel(resolved, "coder", input.tier), reviewer: roleModel(resolved, "reviewer") } };
-  const contracts = input.contracts !== undefined && input.contracts.length > 0 && input.plan ? await contractsForLaunch(input.plan, input.contracts) : undefined;
+  const contractNames = input.contracts ?? [];
+  const contractRefs = input.references?.contracts ?? [];
+  const hasContracts = contractNames.length > 0 || contractRefs.length > 0;
+  const contracts = hasContracts && input.plan ? await contractsForLaunch(input.plan, contractNames, contractRefs) : undefined;
 
   const id = input.id ?? crypto.randomUUID();
   const name = `${slug(input.title)}-${id.slice(0, 8)}`;
@@ -209,6 +227,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
       await withLock(join(factoryHome(), "locks", `${repoDirName(repo)}.hooks`), "hooks are busy", Infinity, () => afterCreateUnlessPackaged(commands.run, worktree, id), input.signal);
       if (aborted()) throw new Error("the start was aborted");
       await input.beforeRecord?.(settings.branch, worktree);
+      const prefix = await firstMessagePrefix(contracts?.prefix, repo, worktree, input.references?.facts ?? []);
       record = {
         id,
         repo,
@@ -222,7 +241,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
         plan: input.plan ?? null,
         wave: input.wave ?? null,
         origin: input.origin ?? null,
-        start: startCommand(input.title, input.request, settings, contracts?.prefix),
+        start: startCommand(input.title, input.request, settings, prefix),
         ...(contracts === undefined ? {} : { contracts: contracts.stamps }),
       };
       // The record only once its runner holds the task: a record without a state and without a runner reads interrupted.

@@ -29,7 +29,7 @@ import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleMode
 import { CONFLICT_TASKS, isFinal, messageText, minorFindings, type MinorFinding, type Spent, type State } from "./state.ts";
 import { listTasks, sessionTask, tagInGroup, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
-import { taskMarkdown } from "./task-shape.ts";
+import { taskMarkdown, testFiles } from "./task-shape.ts";
 import { addUsage, cents, errorText, FactoryError, isBusy, isRecord, piUsage, short, type Usage } from "./util.ts";
 import {
   appendWaveEvent,
@@ -93,15 +93,15 @@ export function waveReviewWorktree(declaration: Pick<WaveDeclaration, "id" | "re
   return worktreePath(declaration.repo, `wave-${short(declaration.id)}-review`);
 }
 
-/** The wave of the task in the Pi session `sessionId`, null outside one. */
 /**
  * The wave of the task in the Pi session `sessionId` (null: none) and why the task's merge must not land now
  * (`mergeRefusal`, null when it may; invariant 2): a task of a wave whose review began (`reviewBegan`) would bring commits onto the wave's branch that
  * its gates and reviewer never saw, or that are lost once it merged. The plugin asks right before a task merges, so
  * no path (an action, a `/factory` command typed into the session, a resume) gets past it. A task outside a wave
- * merges as before.
+ * merges as before. `testFiles`: the test files the wave's task names now, read at every call so a `tasks.update`
+ * holds for the next round.
  */
-export async function sessionWave(sessionId: string): Promise<{ id: string; mergeRefusal: string | null } | null> {
+export async function sessionWave(sessionId: string): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[] } | null> {
   const record = await sessionTask(sessionId);
   if (record === undefined || record.wave === null) return null;
   const id = record.wave;
@@ -109,12 +109,14 @@ export async function sessionWave(sessionId: string): Promise<{ id: string; merg
   try {
     file = await readWave(id);
   } catch (error) {
-    if (error instanceof FactoryError && error.code === "not_found") return { id, mergeRefusal: `its wave ${short(id)} is removed: nothing more reaches its branch` };
+    if (error instanceof FactoryError && error.code === "not_found") return { id, mergeRefusal: `its wave ${short(id)} is removed: nothing more reaches its branch`, testFiles: [] };
     throw error;
   }
-  const { stage, branch, reviewBegan } = file.fold;
-  if (!reviewBegan) return { id, mergeRefusal: null };
-  return { id, mergeRefusal: `its wave ${short(id)} is ${stage}, its review began: nothing more reaches its branch ${branch} (the reviewed tree is what merges); give the work to the wave with waves.add` };
+  const { stage, branch, reviewBegan, tasks } = file.fold;
+  const waveTask = tasks.find((task) => task.taskId === record.id || task.id === record.id);
+  const files = waveTask === undefined ? [] : testFiles(waveTask);
+  if (!reviewBegan) return { id, mergeRefusal: null, testFiles: files };
+  return { id, mergeRefusal: `its wave ${short(id)} is ${stage}, its review began: nothing more reaches its branch ${branch} (the reviewed tree is what merges); give the work to the wave with waves.add`, testFiles: files };
 }
 
 /** Sets the title of the task in the Pi session `sessionId`: its record and, for a wave's task, the wave's `update` event. */
@@ -660,7 +662,7 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
       continue;
     }
     const prepare = conflict === undefined ? {} : { beforeRecord: (_branch: string, worktree: string) => leaveMarkers(worktree, conflict) };
-    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: taskMarkdown(spec), overrides, tier: spec.model, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
+    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: taskMarkdown(spec), overrides, tier: spec.model, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...("change" in spec ? { references: { contracts: spec.contracts, facts: spec.facts } } : {}), ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
   }
   const settled = await Promise.allSettled(
     launches.map(async ({ key, launch }) => {

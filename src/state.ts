@@ -31,7 +31,7 @@ export const isResting = (state: State): boolean => STATES[state].rests;
 export const isFactoryTurn = (state: State): boolean => STATES[state].factoryTurn === true;
 export const isFinal = (state: State): boolean => STATES[state].final === true;
 export type GatePhase = "gates" | "merge_gates" | "after_merge";
-export type Trigger = "start" | "gates" | "review" | "protected" | "message" | "retry" | "conflict";
+export type Trigger = "start" | "gates" | "review" | "protected" | "message" | "retry" | "conflict" | "tests";
 export type Severity = "blocker" | "major" | "minor";
 export type ReviewStatus = "ok" | "malformed" | "aborted" | "failed" | "no_diff";
 
@@ -49,7 +49,7 @@ export interface StartPayload {
   request: string;
   title: string;
   settings: Settings;
-  /** Only in the payload, never recorded: goes before the request in the coder's first message (a wave task's contracts). */
+  /** Only in the payload, never recorded: goes before the request in the coder's first message (a wave task's contracts and map facts). */
   prefix?: string;
 }
 
@@ -431,6 +431,11 @@ export function commandFeedback(round: number, argv: string[], result: CommandRe
 export function protectedFeedback(round: number, paths: string[]): string {
   const list = paths.map((path) => `- ${path}`).join("\n");
   return `Round ${round}: the change touches protected paths, which a task must not modify:\n${list}\nRestore them to their original state, then stop.`;
+}
+
+export function missingTestsFeedback(round: number, files: string[]): string {
+  const list = files.map((path) => `- ${path}`).join("\n");
+  return `Round ${round}: the task names test files that are not in the change:\n${list}\nWrite each test in exactly that file. If a file's name is wrong, ask the supervisor instead.`;
 }
 
 /**

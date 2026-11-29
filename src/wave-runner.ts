@@ -30,6 +30,7 @@ import { unlockFile } from "./lock.ts";
 import { approveRestingTask, type TaskView } from "./core-tasks.ts";
 import { loadSettings, resolveSettings } from "./settings.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
+import { testFiles } from "./task-shape.ts";
 import {
   allCancelled,
   appendWaveEvents,
@@ -489,6 +490,7 @@ async function merge(fold: WaveFold): Promise<Chooser> {
     },
     status: (text) => log(id, `merge: ${text}`),
     asIs: true,
+    acceptanceTests: fold.tasks.flatMap((task) => testFiles(task, ["acceptance"])),
     gated: fold.gatedCommit,
     stop: () => stopping,
     ...(landing === undefined ? {} : { squash: landing }),
