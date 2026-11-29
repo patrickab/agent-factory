@@ -69,6 +69,13 @@ describe("factoryTree rows", () => {
     expect(finished).toMatchObject({ open: false, cost: doneCoder.usage!.cost, rows: [{ name: "record" }] });
   });
 
+  test("a started task's row names the tasks it is stacked on; a pending one keeps its after fact", () => {
+    const view = wave({ tasks: [{ ...waveTask("actions", "running"), stackedOn: ["record"] }, waveTask("views", "running"), waveTask("docs", "pending", ["actions"])] });
+    const [waveRow] = factoryTree({ waves: [waveLook({ view, began: minutesBeforeNow(5) })], planners: [], planned: [], others: [] }, NOW).rows;
+    const facts = waveRow!.rows.filter((row) => row.kind === "task").map((row) => row.facts);
+    expect(facts).toEqual([["stacked on record"], [], ["after actions"]]);
+  });
+
   test("a milestone: what needs the supervisor, open waves oldest first, planned entries, then the finished ones; a single wave has no milestone row", () => {
     const merged = look(3, "m/c", { stage: "merged", counts: { total: 2, done: 2 }, usage: usage(2) }, { began: minutesBeforeNow(50), ended: minutesBeforeNow(40) });
     const waves = [

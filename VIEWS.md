@@ -96,7 +96,7 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - A row with a count (`3/7 tasks`: the header, groups) shows it over context and tier together; other rows show context (`<n>k`) and tier
 - Type: the agent's role, or `plan`, `milestone`, `wave`
 - Name: cut at the 90th percentile of the names drawn, with `…`; the full name is in the row's detail
-- Description: text, time of day, facts (a wave's goals, a task's state only when it needs the supervisor), joined by ` · `; cut first when the canvas is narrow, cost and status stay whole
+- Description: text, time of day, facts (a wave's goals, `stacked on <tags>`; a task's `stacked on <keys>`, work started on reviewed changes that have not merged yet, it merges after them; a task's state only when it needs the supervisor), joined by ` · `; cut first when the canvas is narrow, cost and status stay whole
 - Header: time, count, `<k> cards to rule on`, cost and time per task, total cost, `<n> active`
 
 **Rows**

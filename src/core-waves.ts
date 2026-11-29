@@ -501,7 +501,7 @@ async function waveAgents(
   const rows: AgentRow[] = [];
   if (orchestrator !== null) rows.push(orchestratorRow(view, orchestrator));
   const reviewerSessionPath = await reviewerSession(waveReviewsDir(fold.id), fold.id);
-  if (reviewerSessionPath !== null) rows.push(reviewerRow(fold, view, await sessionSummary(reviewerSessionPath), roles.reviewer));
+  if (reviewerSessionPath !== null) rows.push(reviewerRow(fold, view, tasks.views, await sessionSummary(reviewerSessionPath), roles.reviewer));
   const scoutReads = [...waveScoutReads];
   for (const task of fold.tasks) {
     const taskView = tasks.views.get(task.key);
@@ -536,9 +536,12 @@ function orchestratorRow(view: WaveView, orchestrator: WaveOrchestrator): AgentR
 }
 
 /** The wave's reviewer: one session for its task reviews and its fit passes; its time the `wallMs` of each. */
-function reviewerRow(fold: WaveFold, view: WaveView, summary: SessionSummary, tier: Tier): AgentRow {
+function reviewerRow(fold: WaveFold, view: WaveView, taskViews: Map<string, TaskView>, summary: SessionSummary, tier: Tier): AgentRow {
   const active = view.silentSince !== null;
-  const reviewedTask = fold.tasks.find((task) => view.tasks.find((row) => row.key === task.key)?.state === "reviewing");
+  const reviewedTask = fold.tasks.find((task) => {
+    const taskView = taskViews.get(task.key);
+    return taskView !== undefined && isAwaitingReviewer(fold, taskView);
+  });
   const description = reviewedTask !== undefined ? `reviewing ${reviewedTask.key}` : fold.stage === "reviewing" ? "reviewing the wave" : "idle";
   const passes = [...fold.taskReviews, ...fold.reviews];
   return {
@@ -816,11 +819,14 @@ async function orchestratorTier(wave: WaveDeclaration): Promise<Tier> {
   return resolveSettings([await loadSettings(wave.repo), wave.overrides], "").roles.orchestrator;
 }
 
+// A recorded verdict (held for a stacked task, or on its way to it) is no reviewer at work.
+function isAwaitingReviewer(fold: WaveFold, task: TaskView): boolean {
+  return task.state === "reviewing" && !fold.taskReviews.some((review) => review.taskId === task.id && review.round === task.round);
+}
+
 /** `WaveView.silentSince` of a wave whose runner lives; `tasks`: its tasks' views. */
 async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<string | null> {
-  // A recorded verdict (held for a stacked task, or on its way to it) is no reviewer at work.
-  const isAwaitingReviewer = (task: TaskView) => task.state === "reviewing" && !fold.taskReviews.some((review) => review.taskId === task.id && review.round === task.round);
-  const reviewing = tasks.flatMap((task) => (isAwaitingReviewer(task) && task.at !== null ? [Date.parse(task.at)] : []));
+  const reviewing = tasks.flatMap((task) => (isAwaitingReviewer(fold, task) && task.at !== null ? [Date.parse(task.at)] : []));
   const began = fold.stage === "reviewing" ? Date.parse(fold.spent.since) : fold.stage === "building" && reviewing.length > 0 ? Math.min(...reviewing) : null;
   if (began === null) return null;
   const written = await lastReviewerWrite(waveReviewsDir(fold.id));

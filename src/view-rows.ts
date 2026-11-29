@@ -215,7 +215,8 @@ function taskRow(task: WaveView["tasks"][number], agents: readonly AgentRow[]): 
   }
   const coder = agents.find((agent) => agent.id === `coder:${task.id}`);
   const numbers = coder === undefined ? { tier: task.model ?? null, status: task.state } : agentNumbers(coder);
-  return { ...base, ...numbers, type: "coder", detail: { kind: "task", id: task.id } };
+  const facts = task.stackedOn.length > 0 ? [`stacked on ${task.stackedOn.map(oneLine).join(", ")}`] : [];
+  return { ...base, ...numbers, facts, type: "coder", detail: { kind: "task", id: task.id } };
 }
 
 function waveChildren({ view, agents }: TreeWave): TreeRow[] {
