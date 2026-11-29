@@ -9,7 +9,7 @@ const config: FactoryConfig = {
   gates: [["lint"], ["test"]],
   merge_gates: [["lint"], ["test"]],
   task_gates: [],
-  protected: DEFAULT_PROTECTED,
+  protected: ["factory.yaml", ...DEFAULT_PROTECTED],
 };
 
 function snapshotOf(settings: Partial<Settings> = {}, round = 1, runFirstRound = 1): Snapshot {

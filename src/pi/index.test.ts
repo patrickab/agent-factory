@@ -43,7 +43,7 @@ beforeEach(() => {
   gitIn(repo, "config", "user.email", "factory@test.invalid");
   writeFileSync(join(repo, "README.md"), "readme\n");
   writeFileSync(join(repo, "required.txt"), "required\n");
-  writeFileSync(join(repo, "factory.yaml"), "gates:\n  - [test, -f, required.txt]\n");
+  writeFileSync(join(repo, "factory.yaml"), "gates:\n  - [test, -f, required.txt]\nprotected: [factory.yaml, \".factory/**\"]\n");
   writeFileSync(join(repo, ".factory", "agents", "coder.md"), "---\nname: coder\n---\nYou implement a task.\n");
   gitIn(repo, "add", "-A");
   gitIn(repo, "commit", "--quiet", "-m", "base");

@@ -202,7 +202,7 @@ Read from a commit of the target branch, never from the coder's tree. Example: `
 | `gates` | fast checks only (types, lint), after every coder turn |
 | `task_gates` | only the tests a wave's task reaches, at its merge into the wave's branch; env `FACTORY_BASE` = the commit its change sits on |
 | `merge_gates` | every check and the whole suite(s), only here, before a merge into the target (default: `gates`); `gates.prove` runs them on a branch |
-| `protected` | globs the coder must not change (default `factory.yaml`, `.factory/**`) |
+| `protected` | globs the coder must not change (default `.factory/**`) |
 | `preview` | read by clients only |
 
 A gate step that exits 0 passes, 75 means a broken environment (the task blocks), anything else fails. A failed step

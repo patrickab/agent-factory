@@ -26,7 +26,7 @@ export interface FactoryConfig {
   protected: string[];
 }
 
-export const DEFAULT_PROTECTED = ["factory.yaml", ".factory/**"];
+export const DEFAULT_PROTECTED = [".factory/**"];
 
 /** The limit of one hook run (`after_create`, `after_merge`): 10 min, `FACTORY_HOOK_TIMEOUT_MS` in tests. */
 export function hookTimeoutMs(): number {

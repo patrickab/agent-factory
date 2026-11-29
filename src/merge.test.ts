@@ -449,16 +449,17 @@ describe("mergeTask: what a merge must not get wrong", () => {
 
   test("protected paths are never committed by the merge; one whose autostash does not apply after the rebase stops it", async () => {
     const worktree = addWorktree("task-pp");
+    const protectsFactoryYaml = { ...noGates, protected: ["factory.yaml", ...DEFAULT_PROTECTED] };
     const task = await taskIn(worktree);
     writeFileSync(join(worktree, "feature.txt"), "feature\n");
     writeFileSync(join(worktree, "factory.yaml"), "gates: [[task]]\n");
-    expect(mergeData(await mergeTask(input(worktree, task, noGates))).ok).toBe(true);
+    expect(mergeData(await mergeTask(input(worktree, task, protectsFactoryYaml))).ok).toBe(true);
     expect([gitIn(repo(), "show", "main:feature.txt"), gitIn(repo(), "show", "main:factory.yaml")]).toEqual(["feature", "gates: []"]);
 
     writeFileSync(join(repo(), "factory.yaml"), "gates: [[main]]\n");
     gitIn(repo(), "commit", "--quiet", "-am", "main gates");
     writeFileSync(join(worktree, "more.txt"), "more\n");
-    expect(mergeData(await mergeTask(input(worktree, task, noGates))).ok).toBe(false);
+    expect(mergeData(await mergeTask(input(worktree, task, protectsFactoryYaml))).ok).toBe(false);
     expect(gitIn(repo(), "log", "-1", "--format=%s", "main")).toBe("main gates");
     expect(gitIn(worktree, "stash", "list")).not.toBe("");
   });

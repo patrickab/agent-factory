@@ -89,7 +89,7 @@ describe("protected paths", () => {
   });
 
   test("returns the touched protected paths", () => {
-    expect(protectedPaths(["src/a.ts", "factory.yaml", ".factory/agents/coder.md"], DEFAULT_PROTECTED)).toEqual(["factory.yaml", ".factory/agents/coder.md"]);
+    expect(protectedPaths(["src/a.ts", "factory.yaml", ".factory/agents/coder.md"], DEFAULT_PROTECTED)).toEqual([".factory/agents/coder.md"]);
     expect(protectedPaths(["src/a.ts"], DEFAULT_PROTECTED)).toEqual([]);
   });
 });
