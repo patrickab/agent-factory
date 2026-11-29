@@ -7,13 +7,14 @@
  * - Resumable from the log: a stopping runner records no stage change, the next one runs that step again from its start
  */
 import { existsSync, realpathSync } from "node:fs";
-import { readFile, rm } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { answerQuestion, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
 import { withoutPaths } from "./agent-view.ts";
 import { loadTaskFiles, type FactoryConfig } from "./config.ts";
 import { oneLine } from "./core-shared.ts";
 import { abortLeftoverRebase, dropPackageSnapshots, git, removeUntracked, taskBase, treeDiff, worktreeChanges } from "./git.ts";
-import { runGateStep } from "./flaky-rerun.ts";
+import { failingTests, innerReruns, runGateStep } from "./flaky-rerun.ts";
 import { planBranch } from "./feature-plans.ts";
 import { writePlanReport } from "./feature-report.ts";
 import { advancePlan, planSettled } from "./feature-planner.ts";
@@ -25,8 +26,8 @@ import { fitFix, reviewFit, reviewNext, type ReviewEachDeps } from "./review-eac
 import { CommandRunner, recordTimeoutsIn, type CommandResult } from "./run.ts";
 import { CONFLICT_TASKS, INFRA_EXIT, gateData, passed, type Finding, type GateData, type Task } from "./state.ts";
 import { callFactoryTool } from "./factory-tool.ts";
-import { errorText, FactoryError, isBusy, outputTail, short } from "./util.ts";
-import { clearPoke, lockWave, waveLockPath, wavePokePath } from "./wave-poke.ts";
+import { errorText, FactoryError, ifMissing, isBusy, outputTail, short } from "./util.ts";
+import { clearPoke, lockWave, waveDir, waveLockPath, wavePokePath } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
 import { approveRestingTask, type TaskView } from "./core-tasks.ts";
 import { loadSettings, resolveSettings } from "./settings.ts";
@@ -36,7 +37,7 @@ import {
   allCancelled,
   appendWaveEvents,
   awaitsRuling,
-  isOrchestratorsRejection,
+  awaitsWaveRuling,
   isRoundsBlock,
   orchestratedGoal,
   readWave,
@@ -290,9 +291,29 @@ function gateReason(result: Pick<CommandResult, "exitCode" | "killed">): WaveRea
   return result.exitCode === INFRA_EXIT && !result.killed ? "infra" : "gates";
 }
 
+/** The whole output of the wave's last failed suite: the gate event holds only its tail. */
+function suiteOutputPath(id: string): string {
+  return join(waveDir(id), "suite-output.log");
+}
+
+/** A failed suite blocks the wave; its whole output is kept for the ruling on it. */
+async function suiteFailed(id: string, argv: string[], result: CommandResult, gate: NewWaveEvent[]): Promise<Chooser> {
+  await writeFile(suiteOutputPath(id), result.output);
+  return choice("blocked", gateReason(result), gateDetail(argv, result), gate);
+}
+
+/** The ruling detail on failed suites: how it failed, the failing tests' names, the file with the whole output. */
+async function suiteRulingDetail(fold: WaveFold): Promise<string> {
+  const path = suiteOutputPath(fold.id);
+  const output = await ifMissing(readFile(path, "utf8"), "");
+  const names = [...new Set([...innerReruns(output).failing, ...failingTests(output)])];
+  const failing = names.length === 0 ? [] : ["Failing tests:", ...names.map((name) => `- ${name}`)];
+  return [fold.detail ?? "", ...failing, path].join("\n");
+}
+
 /**
  * `reviewing`: rebase, `merge_gates` (the full suite, once per wave: its tasks ran only what they reach; a failure
- * blocks, `gates`, before any reviewer starts), reviewer, then the stage the verdict asks for. The gate event names
+ * blocks, `gates`, before any reviewer starts; an orchestrated wave's orchestrator rules on it), reviewer, then the stage the verdict asks for. The gate event names
  * the commit they passed on: the merge runs them again only on another one.
  */
 async function review(fold: WaveFold): Promise<Chooser | null> {
@@ -327,7 +348,7 @@ async function review(fold: WaveFold): Promise<Chooser | null> {
     }
     const gate = gates.length === 0 ? [] : [gateEvent("review", gates, gated)];
     const failed = gates.find((run) => !run.passed);
-    if (failed) return choice("blocked", gateReason(failed.result), gateDetail(failed.argv, failed.result), gate);
+    if (failed) return suiteFailed(id, failed.argv, failed.result, gate);
     // A gate that rewrote a tracked file passed on a tree the target would never get.
     if (await worktreeChanges(runner.run, root, false)) return choice("blocked", "dirty", await dirtyDetail(root), gate);
     if (gate.length > 0 && (await appendWaveEvents(id, (now) => (now.stage === "reviewing" ? gate : null))) === null) return null;
@@ -514,7 +535,7 @@ async function merge(fold: WaveFold): Promise<Chooser> {
     case "conflict":
       return conflicted(fold, "merge", result.files, gate);
     case "gate_failed":
-      return choice("blocked", gateReason(result.gate.result), gateDetail(result.gate.argv, result.gate.result), gate);
+      return suiteFailed(fold.id, result.gate.argv, result.gate.result, gate);
     case "dirty":
       return choice("blocked", "dirty", await dirtyDetail(root), gate);
     case "failed":
@@ -571,9 +592,10 @@ async function step(id: string): Promise<Next> {
   if (fold.stage === "merged") {
     for (const failure of await pokeQueuedAfter(id, process.env)) log(id, `poking a queued wave failed: ${failure}`);
   }
-  if (isOrchestratorsRejection(fold.stage, fold.goal !== undefined, events)) {
+  if (awaitsWaveRuling(fold.stage, fold.goal !== undefined, events)) {
     const findings = (fold.reviews.at(-1)?.findings ?? []).map(findingLine);
-    await rule(fold, null, [fold.detail ?? "", ...findings].join("\n"));
+    const detail = fold.stage === "rejected" ? [fold.detail ?? "", ...findings].join("\n") : await suiteRulingDetail(fold);
+    await rule(fold, null, detail);
     return "again";
   }
   if (waveRests(fold.stage)) return "rest";
@@ -792,7 +814,7 @@ async function ruleOnBlockedTask(fold: WaveFold, views: ReadonlyMap<string, Task
 }
 
 /**
- * One ruling turn of the plan's orchestrator on the block of `task` (null: the wave's rejection), recorded as a `ruling`
+ * One ruling turn of the plan's orchestrator on the block of `task` (null: the wave's rejection or failed suites), recorded as a `ruling`
  * once it ended: what it left unruled then reaches the supervisor (`notify.ts`). A turn cut short runs again.
  */
 async function rule(fold: WaveFold, task: { id: string; key: string } | null, detail: string): Promise<void> {

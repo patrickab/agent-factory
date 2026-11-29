@@ -13,6 +13,7 @@ import { MERGE_ATTEMPTS, mergeTask, rebaseWorktree, type MergeInput, type MergeO
 import { joinQueue, leaveQueue } from "./queue.ts";
 import { caseSerial, caseTests, restoreEnv, until } from "./core-test-kit.ts";
 import { CommandRunner, type Exec } from "./run.ts";
+import { slotPool, withSlot } from "./test-slots.ts";
 import type { MergeData, Settings, Task } from "./state.ts";
 
 const savedEnv = { ...process.env };
@@ -547,5 +548,68 @@ describe("merge queue", () => {
     expect(outcome.gates).toEqual([]);
     expect(gitIn(repo(), "log", "--format=%s")).toBe("one\nbase");
     expect(readdirSync(join(repo(), ".git", "factory-merge-queue"))).toEqual([]);
+  });
+});
+
+describe("mergeTask's gate queues", () => {
+  /** Runs `body` with the machine's queues in a fresh agent dir of one test slot, the test process holding none. */
+  async function withOwnQueues(body: () => Promise<void>): Promise<void> {
+    const saved = { ...process.env };
+    process.env.PI_CODING_AGENT_DIR = join(scratch, `agent-${caseSerial()}`);
+    process.env.FACTORY_SLOTS = "1";
+    delete process.env.FACTORY_SLOT_HELD;
+    try {
+      await body();
+    } finally {
+      restoreEnv(saved);
+    }
+  }
+
+  /** A task worktree whose target moved since its round, so its merge gates are not skipped. */
+  async function movedTask(branch: string): Promise<{ worktree: string; task: Task }> {
+    const worktree = addWorktree(branch);
+    const task = await taskIn(worktree);
+    gitIn(repo(), "commit", "--quiet", "--allow-empty", "-m", "moved");
+    writeFileSync(join(worktree, "feature.txt"), "feature\n");
+    return { worktree, task };
+  }
+
+  test("a command of `gates` runs while another holder keeps the only test slot", async () => {
+    await withOwnQueues(async () => {
+      const { worktree, task } = await movedTask("task-q1");
+      const ran = join(scratch, `ran-${caseSerial()}`);
+      const typeCheck = ["touch", ran];
+      let release = () => {};
+      let holding = () => {};
+      const held = new Promise<void>((resolve) => (holding = resolve));
+      const holder = withSlot(slotPool(), () => false, async () => {
+        holding();
+        await new Promise<void>((resolve) => (release = resolve));
+        return { exitCode: 0, killed: false, timedOut: false, durationMs: 0, stdout: "", stdoutTruncated: false, output: "" };
+      });
+      await held;
+
+      const outcome = await mergeTask({ ...input(worktree, task, gated([typeCheck])), gates: [typeCheck] });
+
+      expect(mergeData(outcome).ok).toBe(true);
+      expect(existsSync(ran)).toBe(true);
+      release();
+      await holder;
+    });
+  });
+
+  test("a command of `gates` gets no test slot env, every other command does", async () => {
+    await withOwnQueues(async () => {
+      const { worktree, task } = await movedTask("task-q2");
+      const record = (name: string) => ["sh", "-c", `echo "\${FACTORY_SLOT_HELD:-none}" > ${join(scratch, `${name}-${caseSerial()}`)}`];
+      const typeCheck = record("types");
+      const suite = record("suite");
+
+      const outcome = await mergeTask({ ...input(worktree, task, gated([typeCheck])), gates: [typeCheck, suite] });
+
+      expect(mergeData(outcome).ok).toBe(true);
+      const seen = (name: string) => readFileSync(join(scratch, `${name}-${caseSerial()}`), "utf8").trim();
+      expect([seen("types"), seen("suite")]).toEqual(["none", "1"]);
+    });
   });
 });

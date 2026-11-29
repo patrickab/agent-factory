@@ -3,7 +3,7 @@
  * - No rerun after exit `INFRA_EXIT`, a kill or a timeout: those are not the step's to repeat
  * - A step that reruns its own failures says so in the last line of its output (`rerunsTrailer`): it is not run
  *   again. A mark anywhere else (a test's own output) is not read
- * - Every run holds a test slot (`test-slots.ts`) while its command runs
+ * - Every run holds a slot of its pool (`test-slots.ts`, the test queue by default) while its command runs
  */
 import type { CommandResult } from "./run.ts";
 import { INFRA_EXIT, passed } from "./state.ts";

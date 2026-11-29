@@ -10,6 +10,7 @@ import { basename, join } from "node:path";
 import { commitMessageFallback, commitText, type CommitMessage } from "./commitmsg.ts";
 import { hookTimeoutMs, type FactoryConfig } from "./config.ts";
 import { runGateStep } from "./flaky-rerun.ts";
+import { slotPool } from "./test-slots.ts";
 import {
   addAllArgs,
   assertCheckoutReady,
@@ -258,6 +259,8 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   let ontoBefore = await taskBase(exec, root, task);
   const mergeGates = input.gates ?? config.merge_gates;
   const sameGates = JSON.stringify(mergeGates) === JSON.stringify(config.gates);
+  // A type check of `gates` must not queue behind test runs: it takes the gates queue, every other command a test slot.
+  const isTypeCheck = (argv: readonly string[]) => config.gates.some((gate) => JSON.stringify(gate) === JSON.stringify(argv));
 
   // Rebased before it queues: a conflict goes to the coder at once, without a place in the queue.
   status(`rebase onto ${task.mainBranch}`);
@@ -304,7 +307,8 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       try {
         for (const argv of skip ? [] : mergeGates) {
           status(`merge gate ${argv.join(" ")}`);
-          const { result: gate, flaky } = await runGateStep(argv, (slot) => exec(argv, { cwd: root, env: { ...slot, ...env } }), input.stop);
+          const pool = isTypeCheck(argv) ? slotPool("gates") : slotPool();
+          const { result: gate, flaky } = await runGateStep(argv, (slot) => exec(argv, { cwd: root, env: { ...slot, ...env } }), input.stop, pool);
           gates.push(gateData(round, "merge_gates", argv, gate, flaky));
           if (!passed(gate)) return { kind: "gate_failed", gate: { argv, result: gate } };
         }

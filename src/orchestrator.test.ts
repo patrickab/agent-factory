@@ -243,3 +243,16 @@ test("each kind of turn runs at the level its wave's level gives it", async () =
     expect(levels).toEqual(expected);
   }
 }, 60_000);
+
+test("a ruling on the wave opens differently for failed suites and a rejection, and is a ruling for both", async () => {
+  const { id, repo } = await orchestrateableWave("GOAL", []);
+  const { fold } = await readWave(id);
+  const prompts: string[] = [];
+  for (const [stage, detail] of [["blocked", "SUITES-DETAIL"], ["rejected", "REJECTION-DETAIL"]] as const) {
+    await ruleOn(runCommand, { ...fold, stage, plan: fold.plan as string }, repo, null, detail, deps);
+    prompts.push(lastPrompt());
+    expect(prompts.at(-1)).toContain(detail);
+    expect(turnSubject(prompts.at(-1) as string)).toBe("ruling");
+  }
+  expect(prompts[0].split("\n")[0]).not.toBe(prompts[1].split("\n")[0]);
+}, 60_000);

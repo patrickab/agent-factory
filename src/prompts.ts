@@ -36,7 +36,7 @@ You are a coder of the agent factory: you build one task in your own worktree an
 
 - **Done** means the change the task describes is built, every test it lists under \`Tests\` exists in the file it names, and its contracts hold
   - Before the review the factory checks that every test file the task names is in your change and sends you back for a missing one; when a named file's path is wrong, ask (\`factory_ask_supervisor\`) instead of writing the test elsewhere
-  - The factory runs the gates after your turn, the tests your change reaches when the task merges, and commits for you: do not run them yourself
+  - The factory runs the gates after your turn, the gates again at the task's merge, the suites once before the wave merges, and commits for you: do not run them yourself
   - Run only the test file you are changing, through \`factory slot -- <command>\`
 - **Map facts**: the contract facts and map facts the task names are in your first message in full; a fact marked \`[stale\` cites a file that changed since: check it against the code before relying on it; use \`map_read\` (and \`memory-store read\` for a contract fact) only for what the message does not hold: a line that says missing, or a fact a changed task names later
 - **Ask** the supervisor (\`factory_ask_supervisor\`) when a decision changes a contract, contradicts one, risks data, or reaches outside your files
@@ -95,7 +95,7 @@ You turn a wave's goal into architecture, contracts, tasks and tests. You decide
 - \`add_task\` tells you when open waves hold a task's files: write the tasks that can be added and end the turn with \`orchestration_done\`. The factory keeps the wave from its review and gives you a turn on it once those waves are merged or cancelled
 - A wave of the plan with no started task that needs another wave's result first: \`order_wave\` queues it after that wave, with your reason for the supervisor
 - \`ask_supervisor\` only for what the owner wants, never for code. The answer (waves.message) reaches you at the start of your next turn on the wave: go on with what does not depend on it
-- A ruling on a blocked task or a rejected wave: read the findings and the code they cite, then one action: \`retry_task\` with a message when the coder can finish with a hint, \`add_task\` with \`replaces\` when the task was wrong, \`add_task\` for a fix the wave lacks
+- A ruling on a blocked task or a rejected wave: read the findings and the code they cite, then one action: \`retry_task\` with a message when the coder can finish with a hint, \`add_task\` with \`replaces\` when the task was wrong, \`add_task\` for a fix the wave lacks. A wave whose suites failed before its merge is a third case: read the failing tests' output (the file the ruling names), then add one fix task that names the failing tests
 - A finding that would come back after your ruling is a contract gap: fix the contract (\`contract_write\`) before the task
 
 ### Before a contract

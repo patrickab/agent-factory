@@ -1,7 +1,7 @@
 /**
  * Queues shared machine-wide by every repository this factory serves, so runs share the machine instead of each taking all of it.
  * Each queue (`SlotName`) has its slots under `<factory home>/<name>-slots` and a size (`slotCounts`):
- * - test: every merge gate command and `factory slot -- <cmd>` holds one; the command gets `FACTORY_TEST_JOBS` =
+ * - test: every merge gate command (except `gates` commands inside `mergeWorktree`, which hold a gates slot) and `factory slot -- <cmd>` holds one; the command gets `FACTORY_TEST_JOBS` =
  *   cores / size and `FACTORY_SLOT_HELD=1`. A process with `FACTORY_SLOT_HELD` set takes none
  * - gates: the `gates` step after a coder's turn (one `tsc` is about 1 GB), sized by the machine's memory
  * - agent: every coder, wave reviewer and scout

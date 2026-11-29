@@ -61,7 +61,7 @@ export function taskRecord(repo: string, key: string, n: number): TaskRecord {
 }
 
 /** A repo on `main` with `factory.yaml` (`config`) and the wave's branch off it; `onBranch` commits there before the wave is declared with `specs`. */
-async function declareWave(config: string, specs: { key: string; after: string[] }[], overrides: Overrides, onBranch: (work: string) => void = () => {}, plan: string | null = null): Promise<string> {
+async function declareWave(config: string, specs: { key: string; after: string[] }[], overrides: Overrides, onBranch: (work: string) => void = () => {}, plan: string | null = null, goal?: string): Promise<string> {
   const repo = join(caseDir, "repo");
   mkdirSync(repo);
   git(repo, "init", "--quiet", "-b", "main");
@@ -73,8 +73,10 @@ async function declareWave(config: string, specs: { key: string; after: string[]
   git(repo, "worktree", "add", "--quiet", work, BRANCH);
   onBranch(work);
   git(repo, "worktree", "remove", work);
-  await createWave({ id: WAVE(), repo, tag: TAG, plan, title: "feat: Wave one", request: "Check b and c.\nKeep it small.", branch: BRANCH, target: "main", base, origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides });
+  await createWave({ id: WAVE(), repo, tag: TAG, plan, title: "feat: Wave one", request: "Check b and c.\nKeep it small.", branch: BRANCH, target: "main", base, origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides, ...(goal === undefined ? {} : { goal }) });
   await appendWaveEvent(WAVE(), { kind: "tasks", tasks: specs.map(({ key, after }) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() })) });
+  // An orchestrated wave's orchestrator declared these tasks: it builds.
+  if (goal !== undefined) await appendWaveEvent(WAVE(), { kind: "stage", stage: "building", reason: null });
   return repo;
 }
 
@@ -87,9 +89,9 @@ async function addTask(record: TaskRecord, key: string, state: string): Promise<
 
 /**
  * A wave whose tasks' runs are over: the wave's branch holds one commit per task (a adds b.txt, then b after a adds
- * c.txt), the tasks' sessions rest in `state`. Returns the repo.
+ * c.txt), the tasks' sessions rest in `state`; with `goal` it is orchestrated. Returns the repo.
  */
-export async function waveRepo(config = 'gates:\n  - ["true"]\n', state = "done", overrides: Overrides = {}, plan: string | null = null): Promise<string> {
+export async function waveRepo(config = 'gates:\n  - ["true"]\n', state = "done", overrides: Overrides = {}, plan: string | null = null, goal?: string): Promise<string> {
   const specs = [
     { key: "a", after: [] },
     { key: "b", after: ["a"] },
@@ -97,7 +99,7 @@ export async function waveRepo(config = 'gates:\n  - ["true"]\n', state = "done"
   const repo = await declareWave(config, specs, overrides, (work) => {
     commit(work, "b.txt", "b\n", "feat: add b");
     commit(work, "c.txt", "c\n", "feat: add c");
-  }, plan);
+  }, plan, goal);
   for (const [index, { key }] of specs.entries()) await addTask(taskRecord(repo, key, index + 1), key, state);
   return repo;
 }

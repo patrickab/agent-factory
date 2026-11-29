@@ -81,6 +81,22 @@ test("a task blocked after its rounds in an orchestrated wave reaches the superv
   for (const [name, rulings, count] of cases) expect([name, pendingNotices([blocked], [orchestrated(rulings)]).length]).toEqual([name, count]);
 });
 
+test("a wave whose own suites failed goes to its orchestrator first; a failed gate proof, a ruled one or one without a goal reaches the supervisor", () => {
+  const failedGate = { kind: "gate", passed: false } as { kind: string };
+  const stage = { kind: "stage", stage: "blocked", reason: "gates", at: "t2" } as { kind: string };
+  const ruling = (at: string) => ({ kind: "ruling", key: null, at }) as { kind: string };
+  const blocked = (over: Partial<WaveView>, events: { kind: string }[]) => wave({ stage: "blocked", reason: "gates", ...over }, [{ kind: "tasks" }, ...events]);
+  const goal = { goal: "deliver a thing" };
+  const cases: [string, NoticeWave, number][] = [
+    ["not ruled yet", blocked(goal, [failedGate, stage]), 0],
+    ["ruled on this block", blocked(goal, [failedGate, stage, ruling("t3")]), 1],
+    ["ruled twice before", blocked(goal, [ruling("t0"), ruling("t1"), failedGate, stage]), 1],
+    ["without a goal", blocked({}, [failedGate, stage]), 1],
+    ["a failed gate proof", blocked(goal, [stage]), 1],
+  ];
+  for (const [name, input, count] of cases) expect([name, pendingNotices([], [input]).length]).toEqual([name, count]);
+});
+
 test("a merged wave's notice lists its commit subjects and starts a turn only when it ends its milestone (the waves under its tag prefix)", () => {
   const merge = { at: "t", from: "a", to: "b", subjects: ["feat: one", "fix: two"] };
   const merged = wave({ stage: "merged", tag: "p/m1/w1", merge });

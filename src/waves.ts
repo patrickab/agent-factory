@@ -222,7 +222,7 @@ export type WaveEvent =
   /** A step of its runner ran into a limit (`timedOut`). */
   | ({ at: string; kind: "timeout" } & Timeout);
 
-/** The orchestrator's ruling turns at most on one task's blocks, and on one wave's rejections; then the supervisor rules. */
+/** The orchestrator's ruling turns at most on one task's blocks, and on one wave's rejections and failed suites together; then the supervisor rules. */
 const ORCHESTRATOR_RULINGS = 2;
 
 /** Whether the orchestrator of an orchestrated wave rules on the block of task `key` (null: the rejection) since `since`. */
@@ -231,10 +231,19 @@ export function awaitsRuling(events: readonly WaveEvent[], key: string | null, s
   return rulings.length < ORCHESTRATOR_RULINGS && !rulings.some((ruling) => ruling.at >= since);
 }
 
-/** Whether a rejected orchestrated wave still awaits its orchestrator's ruling on the rejection. */
-export function isOrchestratorsRejection(stage: WaveStage, isOrchestrated: boolean, events: readonly WaveEvent[]): boolean {
-  const rejectedAt = events.findLast((event) => event.kind === "stage")?.at ?? "";
-  return stage === "rejected" && isOrchestrated && awaitsRuling(events, null, rejectedAt);
+/**
+ * Whether an orchestrated wave still awaits its orchestrator's ruling on the wave: its rejection, or its own suites
+ * failing (blocked `gates` right after a failed `gate` event). A failed gate proof of a queued wave has no `gate`
+ * event before its stage event and stays the supervisor's, as does `infra`.
+ */
+export function awaitsWaveRuling(stage: WaveStage, isOrchestrated: boolean, events: readonly WaveEvent[]): boolean {
+  const stageIndex = events.findLastIndex((event) => event.kind === "stage");
+  const stageEvent = events[stageIndex];
+  if (!isOrchestrated || stageEvent?.kind !== "stage" || !awaitsRuling(events, null, stageEvent.at)) return false;
+  if (stage === "rejected") return true;
+  const before = events[stageIndex - 1];
+  const isFailedSuite = before?.kind === "gate" && !before.passed;
+  return stage === "blocked" && stageEvent.reason === "gates" && isFailedSuite;
 }
 
 /** A wave task's block its orchestrator rules on: its rounds used up (`max_rounds: <gates or review>`), its runner gone. */

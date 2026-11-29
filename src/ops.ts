@@ -229,7 +229,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
         if (!session.disposed) record(deps, "factory-merge-intent", data);
       };
       const message = session.snapshot?.commitMessage ?? commitMessageFallback(task.title);
-      // A wave's task: what its change reaches, not the whole suite (the wave runs that once, before its reviewer).
+      // A wave's task: the type check and the repository's `task_gates`; the wave runs the suites once, before its reviewer.
       const gates = wave !== null ? { gates: [...config.gates, ...config.task_gates], baseEnv: true } : {};
       return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
     },

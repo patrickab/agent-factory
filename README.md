@@ -68,13 +68,14 @@ Invariants every step keeps:
    to the coder as the next round; out of rounds the task is `blocked`
    - A conflict with the target is no fault of the task's code: its round is not charged against `maxRounds`; after
      2 conflict rounds in a row (`CONFLICT_TASKS`, the wave's bound too) the next conflict blocks it, reason `conflict`
-   - A wave task's merge gate (`gates`, `task_gates`) that fails runs the files that failed alone too (the gate's
-     `gate-reruns` trailer) once more on the task's base, `FACTORY_TESTS` naming them. Failing there too, the failure
+   - A wave task merges into the wave's branch on `gates` (the type check) plus the repository's `task_gates`, which
+     this repository leaves empty. In a repository that lists tests in `task_gates`, a merge gate that fails runs the
+     files that failed alone too (the gate's `gate-reruns` trailer) once more on the task's base, `FACTORY_TESTS` naming them. Failing there too, the failure
      is the base's: the task waits uncharged in `waiting_approve`, `base is red: <files>`, and once nothing else runs the
      wave blocks `infra` naming them. A later merge into the wave's branch, or `waves.retry`, merges the task again
 4. A passed round is squashed into one commit (its message: a conventional title, else one the coder is asked for, its subject then becoming the task's title),
-   rebased onto the target and merged through the merge queue (`merge_gates`, fast-forward), or waits in
-   `waiting_approve` with `merge: review`
+   rebased onto the target and merged through the merge queue (fast-forward), or waits in
+   `waiting_approve` with `merge: review`. A wave task's merge runs `gates` and `task_gates`; a lone task's merge runs `merge_gates`
    - A wave's merge, after its merge gates passed, first commits the removal of the files its tasks name under
      `tests.acceptance` that its branch added (`deleteAcceptanceTests` in `src/merge.ts`); lasting tests stay
 5. The runner ends when the task rests. `tasks.approve`, `tasks.retry`, `tasks.cancel` and `tasks.message` to a
@@ -134,7 +135,7 @@ The factory never changes an orchestrator's context. A session starts from its b
 
 A coder's question (`factory_ask_supervisor`) in a goal wave goes to the orchestrator session of that task's wave, not the supervisor: the wave's runner gives each open question a turn of the orchestrator (`answerQuestion` in `src/orchestrator.ts`, `answerQuestions` in `src/wave-runner.ts`). Its last message reaches the coder through `tasks.message`, recorded as a decision of the wave's session. An orchestrator that passes the question on with `ask_supervisor` (the supervisor answers it with `waves.message`), or gives no answer, leaves a note on the task; the supervisor gets it as an attention notice and answers the coder with `tasks.message`. The coder's own `waiting_answer` notice is held back in such a wave (`pendingNotices` in `src/notify.ts`).
 
-Technical rulings in a goal wave go to its orchestrator too: a task blocked after its rounds (`max_rounds`, its gates or its review) and the wave's rejection after its fix tasks each get a ruling turn (`ruleOn` in `src/orchestrator.ts`, `ruleOnBlockedTask` and `rule` in `src/wave-runner.ts`). It rules with `retry_task {key, message}` (`tasks.retry`, then the message), `add_task` with `replaces: <key>` (`waves.add` puts the new task in the old one's place in every `after`, then the old one is cancelled) or `add_task` for a fix; each action goes through the factory tool with the wave's session as origin, so a ruling is recorded as its decision. The turn's end is a `ruling` event; a block or rejection it left as it was then reaches the supervisor as today, and so does every one after two rulings on the same task or on the wave's rejection (`awaitsRuling` in `src/waves.ts`). A block by `infra`, `conflict` or the merge gates, and anything in a wave without an orchestrator, goes to the supervisor directly.
+Technical rulings in a goal wave go to its orchestrator too: a task blocked after its rounds (`max_rounds`, its gates or its review), the wave's rejection after its fix tasks, and the wave blocked by its failed suites each get a ruling turn (`ruleOn` in `src/orchestrator.ts`, `ruleOnBlockedTask` and `rule` in `src/wave-runner.ts`). It rules with `retry_task {key, message}` (`tasks.retry`, then the message), `add_task` with `replaces: <key>` (`waves.add` puts the new task in the old one's place in every `after`, then the old one is cancelled) or `add_task` for a fix (for failed suites the turn gets the failing tests' names and the path of the output file; its fix task builds, then the wave reviews and runs the suites again); each action goes through the factory tool with the wave's session as origin, so a ruling is recorded as its decision. The turn's end is a `ruling` event; a block or rejection it left as it was then reaches the supervisor as today, and so does every one after two rulings on the same task or on the wave (rejections and failed suites count together; `awaitsRuling` and `awaitsWaveRuling` in `src/waves.ts`). A block by `infra`, `conflict`, a failed gate proof or a merge's gates, and anything in a wave without an orchestrator, goes to the supervisor directly.
 
 What a wave does now is its view's `stages`: every stage active at once, in a fixed order (`queued`, `scouting`, `orchestrating`, `building`, `reviewing`, `merging`), from one table of predicates (`ACTIVE_STAGES` in `src/waves.ts`); a new stage is one entry there, the stored `stage` stays. `scouts` lists the wave's scouts (its reviewer's and its orchestrator's) while one runs or the wave has a goal. `waves.list` also answers `orchestrators`, one per listed orchestrated wave that had a turn: its wave's id, tag and plan, tier, cost, context, output tokens, time, what its running turn works on (`doing`: orchestrating, a ruling or a task's question), and the contracts, tasks and question answers it wrote, all read from its session (`orchestratorView` in `src/core-waves.ts`). A wave's cost holds its own orchestrator session. Every agent's `context` is the input side of its session's last model request (input, cache read and cache write tokens), read like the cost, never stored.
 
@@ -147,8 +148,8 @@ A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. 
 1. `waves.start {repo, tag, title, request, tasks?, goal?, goals?, thinking?, after?, plan?, contracts?, overrides?}` cuts the wave's branch off
    the target and pokes the wave's runner (`src/wave-runner.ts`), one process per wave, no Pi session. With `after`
    naming other waves it is `queued` and starts by itself once they are `merged`. Declaring the tag of a cancelled wave again frees its branch: deleted when the target has all of it, else renamed to `<branch>-<first 8 of the cancelled wave's id>`; `waves.remove` leaves a branch another open wave has
-2. `building`: the runner starts every task whose `after` are `done`; each merges into the wave's branch (`gates`,
-   then `task_gates`). Every task's passed round is judged by the wave's reviewer first (one resumed session per
+2. `building`: the runner starts every task whose `after` are `done`; each merges into the wave's branch on the type check
+   (`gates`, then the optional `task_gates`). Every task's passed round is judged by the wave's reviewer first (one resumed session per
    wave): blocker and major findings start the task's next round, minor ones are only kept. A later round whose
    change has the patch id of an approved one (rebased, or gates fixed with no change) takes that approval unreviewed
 3. Once every task is `done` or `cancelled` and their reviews kept minor findings, the runner adds one task
@@ -156,7 +157,9 @@ A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. 
    valid ones and names each it skips with `factory_note {kind: "left", point, text}`. At the merge the fixed ones go onto the plan's list as `closed`, the left ones as `open`. Once per wave, so its own minor findings start no other; the repository
    setting `fixMinors: false` switches it off (`addMinorsFix` in `src/wave-runner.ts`)
 4. `reviewing`, once every task is `done` or `cancelled`: a review worktree on the wave's branch, the rebase onto the
-   target (every commit kept), `merge_gates` once, then the reviewer on how the tasks fit. Its findings become a `fix:`
+   target (every commit kept), `merge_gates` (the suites) once per wave, then the reviewer on how the tasks fit. A failed
+   suite blocks the wave with reason `gates` and stores the command's whole output in `suite-output.log` of the wave's
+   directory. Its findings become a `fix:`
    task (the wave builds again); with no fix left (at most three per wave), the wave is `rejected`
 5. `merging` (after `waves.approve` with `merge: review`): the merge queue fast-forwards the target, `merge_gates`
    again only when the target moved. With the repository setting `squash` the wave lands as one commit, its task
@@ -231,9 +234,9 @@ Read from a commit of the target branch, never from the coder's tree. Example: `
 |---|---|
 | `hooks.after_create` | argv lists run in every worktree the factory makes (install packages here); one launch at a time per repository |
 | `hooks.after_merge` | run in the main checkout after a merge that changed a lockfile |
-| `gates` | fast checks only (types, lint), after every coder turn |
-| `task_gates` | only the tests a wave's task reaches, at its merge into the wave's branch; env `FACTORY_BASE` = the commit its change sits on |
-| `merge_gates` | every check and the whole suite(s), only here, before a merge into the target (default: `gates`); `gates.prove` runs them on a branch |
+| `gates` | fast checks only (types, lint), after every coder turn and at a wave task's merge (there they hold a gates slot; in other merges, gate reviews and proofs they hold a test slot) |
+| `task_gates` | optional, empty by default: extra commands at a wave task's merge into the wave's branch, after `gates`; env `FACTORY_BASE` = the commit its change sits on |
+| `merge_gates` | every check and the whole suite(s), once per wave at its review (again at its merge only when the target moved) and at a lone task's merge (default: `gates`); `gates.prove` runs them on a branch |
 | `protected` | globs the coder must not change (default `.factory/**`) |
 | `preview` | read by clients only |
 

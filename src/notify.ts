@@ -13,7 +13,7 @@ import { waveNeedsAttention } from "./core-wait.ts";
 import { FEATURES } from "./features.ts";
 import { isFinal } from "./state.ts";
 import { dollars, short } from "./util.ts";
-import { awaitsRuling, isOrchestratorsRejection, isRoundsBlock, milestoneEnded, tagPrefix, waveFinal, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
+import { awaitsRuling, awaitsWaveRuling, isRoundsBlock, milestoneEnded, tagPrefix, waveFinal, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
 
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
@@ -200,8 +200,8 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     const milestone = waves.map((other) => other.view).filter((other) => other.origin === view.origin && other.repo === view.repo && other.tag.startsWith(tagPrefix(view.tag)));
     const endsMilestone = waveFinal(view.stage) && milestoneEnded(milestone.map((other) => other.stage));
     const notice = waveNotice(wave, view.origin, interruptedTasks, endsMilestone ? milestone : []);
-    // A rejection of an orchestrated wave goes to its orchestrator first (`wave-runner.ts`).
-    const awaitsOrchestrator = isOrchestratorsRejection(view.stage, orchestratedWaves.has(view.id), wave.events as readonly WaveEvent[]);
+    // A rejection or failed suites of an orchestrated wave go to its orchestrator first (`wave-runner.ts`).
+    const awaitsOrchestrator = awaitsWaveRuling(view.stage, orchestratedWaves.has(view.id), wave.events as readonly WaveEvent[]);
     if (notice !== null && !awaitsOrchestrator) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(endsMilestone ? { startsTurn: true as const } : {}) });
     notices.push(...contractNotices(wave, view.origin), ...reviewerNotices(wave, view.origin));
     const silent = silenceNotice(`wave:${view.id}`, view.silentSince, view.origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));

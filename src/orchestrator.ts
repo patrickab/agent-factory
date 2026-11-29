@@ -17,7 +17,7 @@
  *   writes) as `contractNote`s; a turn that ran to its end records both told in one `told` event, one cut short or
  *   failed gives them again
  * - A coder's question in an orchestrated wave is a turn too (`answerQuestion`): its last message is the answer, unless it passed the question on with `ask_supervisor`
- * - So is a ruling (`ruleOn`) on a task blocked after its rounds or on the wave's rejection: it rules with its tools
+ * - So is a ruling (`ruleOn`) on a task blocked after its rounds or on the wave's rejection or failed suites: it rules with its tools
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
@@ -232,7 +232,7 @@ const lowerLevel = (a: ThinkingLevel, b: ThinkingLevel): ThinkingLevel => (THINK
 
 /**
  * The thinking level of each kind of orchestrator turn, from its wave's level: orchestrating takes the wave's level,
- * an answer or a block ruling at most `medium`, a rejection ruling always `high`.
+ * an answer or a block ruling at most `medium`, a ruling on the wave (rejection or failed suites) always `high`.
  */
 const TURN_THINKING = {
   orchestrate: (wave: ThinkingLevel) => wave,
@@ -288,7 +288,7 @@ export async function runOrchestrator(exec: Exec, fold: WaveFold & { plan: strin
 }
 
 const ORCHESTRATING_PROMPT = /^(?:A wave needs orchestrating|The goal of wave \S+ changed): its brief is in /;
-const RULING_PROMPT = /^(?:Wave \S+ was rejected|Task \S+ \(\S+\) of wave \S+ is blocked)[^\n]*; rule on it:/;
+const RULING_PROMPT = /^(?:Wave \S+ was rejected|Wave \S+ had its suites fail|Task \S+ \(\S+\) of wave \S+ is blocked)[^\n]*; rule on it:/;
 const QUESTION_PROMPT = /^The coder of task (\S+) \([^)]*\) of wave \S+ asks, and waits for your answer:\n\n([\s\S]*)\n\nAnswer from the code/;
 
 /** What the orchestrator's turn started by `prompt` works on: orchestrating its wave, a ruling or a coder's question; null for none. */
@@ -327,17 +327,21 @@ export async function answerQuestion(exec: Exec, fold: WaveFold & { plan: string
 }
 
 /**
- * The orchestrator's ruling turn on the block of `task` (null: the wave's rejection), `detail` what blocked it.
+ * The orchestrator's ruling turn on the block of `task` (null: the wave's rejection or failed suites, by `fold.stage`), `detail` what blocked it.
  * Answers whether it ran, false when cut short.
  */
 export async function ruleOn(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, task: { id: string; key: string } | null, detail: string, deps: TurnDeps): Promise<boolean> {
-  const subject = task === null ? `Wave ${fold.tag} was rejected after its fix tasks` : `Task ${task.key} (${task.id}) of wave ${fold.tag} is blocked after its rounds`;
+  const waveSubject = fold.stage === "blocked" ? `Wave ${fold.tag} had its suites fail before its merge` : `Wave ${fold.tag} was rejected after its fix tasks`;
+  const closing = fold.stage === "blocked" && task === null
+    ? "Read the output file the detail names and rule with add_task for a fix task that names the failing tests. What you leave unruled goes to the supervisor."
+    : "Rule with retry_task (another round, with your message), add_task with replaces (a new task in place of the blocked one) or add_task for a fix. What you leave unruled goes to the supervisor.";
+  const subject = task === null ? waveSubject : `Task ${task.key} (${task.id}) of wave ${fold.tag} is blocked after its rounds`;
   const prompt = [
     `${subject}; rule on it:`,
     "",
     detail,
     "",
-    "Rule with retry_task (another round, with your message), add_task with replaces (a new task in place of the blocked one) or add_task for a fix. What you leave unruled goes to the supervisor.",
+    closing,
   ].join("\n");
   return (await orchestratorTurn(exec, fold, worktree, { kind: task === null ? "rule_on_rejection" : "rule_on_block", prompt, questionTask: null }, deps)) !== null;
 }

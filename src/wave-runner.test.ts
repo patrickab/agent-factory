@@ -129,6 +129,33 @@ describe("the wave runner", () => {
     }, 30_000);
   });
 
+  describe("failed merge_gates of an orchestrated wave go to its orchestrator once", () => {
+    const failing = 'gates: []\nmerge_gates:\n  - ["sh", "-c", "echo \'(fail) suite > breaks\'; exit 1"]\n';
+    const rulings = async () => (await readWave(WAVE())).events.filter((event) => event.kind === "ruling");
+
+    test("with a goal: one ruling turn naming the failing test and the file of the whole output", async () => {
+      await waveRepo(failing, "done", {}, "plan-store", "deliver b and c");
+      await runWave(WAVE());
+      const turns = noted<{ prompt: string }>("reviewed");
+      expect(turns).toHaveLength(1);
+      const outputFile = /\S*suite-output\.log/.exec(turns[0].prompt)?.[0] ?? "";
+      expect(turns[0].prompt).toContain("Failing tests:\n- suite > breaks");
+      expect(readFileSync(outputFile, "utf8")).toContain("(fail) suite > breaks");
+      expect((await rulings()).map((event) => event.key)).toEqual([null]);
+      const wave = await getWave();
+      expect([wave.stage, wave.reason]).toEqual(["blocked", "gates"]);
+    }, 30_000);
+
+    test("without a goal: no turn, the supervisor rules", async () => {
+      await waveRepo(failing);
+      await runWave(WAVE());
+      expect(noted("reviewed")).toEqual([]);
+      expect(await rulings()).toEqual([]);
+      const wave = await getWave();
+      expect([wave.stage, wave.reason]).toEqual(["blocked", "gates"]);
+    }, 30_000);
+  });
+
   test("a failing after_create hook blocks it (infra) and removes the review worktree it created: waves.retry prepares a fresh one", async () => {
     const mark = join(caseDir, "hook-may-pass");
     const repo = await waveRepo(`hooks:\n  after_create:\n    - ["test", "-e", "${mark}"]\ngates: []\n`);
