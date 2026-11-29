@@ -28,7 +28,7 @@ import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleMode
 import { CONFLICT_TASKS, isFinal, messageText, minorFindings, type MinorFinding, type Spent, type State } from "./state.ts";
 import { listTasks, sessionTask, tagInGroup, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
-import { addUsage, cents, errorText, FactoryError, isBusy, isRecord, short, type Usage } from "./util.ts";
+import { addUsage, cents, errorText, FactoryError, isBusy, isRecord, piUsage, short, type Usage } from "./util.ts";
 import {
   appendWaveEvent,
   appendWaveEvents,
@@ -174,7 +174,7 @@ export async function waveTaskViews(
 type ListingReads = { records?: ReadonlyMap<string, TaskRecord> };
 
 /** A wave's view and the log it was folded from (a notice keys on it). */
-export type WaveLook = { view: WaveView; events: WaveEvent[] };
+export type WaveLook = { view: WaveView; events: WaveEvent[]; advisorUsage: Usage | null };
 
 /**
  * The waves among `files` that wait for the wave `id` and have not started (queued, or blocked at their start), not
@@ -307,6 +307,8 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const notes = fold.tasks.flatMap((task) => (views.get(task.key)?.notes ?? []).map((note) => ({ ...note, task: task.key })));
   // The wave's own scouts (its reviewer's), then its tasks' (in their usage already).
   usage = addUsage(usage, await scoutUsage({ kind: "wave", id: fold.id }));
+  const advisorUsage = await advisorUsageOfWave(full);
+  usage = addUsage(usage, advisorUsage);
   const scouts = await waveScouts(fold.id);
   const scouting = scouts.some((scout) => scout.state === "running");
   const advisorSubject = fold.stage === "advising" && fold.plan !== null ? await advisorTurnSubject(fold.plan) : null;
@@ -328,7 +330,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const attention = interrupted || stuck || waveAttention(fold.stage);
   const time = waveTime(full, [...spents.values()], interrupted, new Date().toISOString());
   const silentSince = running ? await reviewerSilentSince(full, [...views.values()]) : null;
-  return { view: { ...fold, stages, scouts: scouting || fold.stage === "advising" ? scouts : [], reviews, minors, notes, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) }, events: file.events };
+  return { view: { ...fold, stages, scouts: scouting || fold.stage === "advising" ? scouts : [], reviews, minors, notes, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) }, events: file.events, advisorUsage };
 }
 
 /** The session file of the scout in `dir`, null before it started one. */
@@ -349,8 +351,8 @@ async function waveScouts(id: string): Promise<ScoutRow[]> {
   return sorted.map(({ createdAt: _createdAt, ...row }) => row);
 }
 
-/** One turn of the advisor's session: the prompt that began it, its tool calls, its last answer, when it began and last wrote. */
-type AdvisorTurn = { prompt: string; calls: { name: string; arguments: Record<string, unknown> }[]; answer: string; began: string; last: string };
+/** One turn of the advisor's session: the prompt that began it, its tool calls, its last answer, its usage, when it began and last wrote. */
+type AdvisorTurn = { prompt: string; calls: { name: string; arguments: Record<string, unknown> }[]; answer: string; usage: Usage | null; began: string; last: string };
 
 function advisorTurns(entries: Record<string, unknown>[]): AdvisorTurn[] {
   const turns: AdvisorTurn[] = [];
@@ -358,16 +360,41 @@ function advisorTurns(entries: Record<string, unknown>[]): AdvisorTurn[] {
     if (entry.type !== "message" || !isRecord(entry.message)) continue;
     const message = entry.message;
     const at = String(entry.timestamp);
-    if (message.role === "user") turns.push({ prompt: messageText(message), calls: [], answer: "", began: at, last: at });
+    if (message.role === "user") turns.push({ prompt: messageText(message), calls: [], answer: "", usage: null, began: at, last: at });
     const turn = turns.at(-1);
     if (turn === undefined || message.role !== "assistant") continue;
     turn.last = at;
+    turn.usage = addUsage(turn.usage, piUsage(message.usage));
     const text = messageText(message).trim();
     if (text !== "") turn.answer = text;
     const parts = Array.isArray(message.content) ? message.content : [];
     for (const part of parts) if (isRecord(part) && part.type === "toolCall") turn.calls.push({ name: String(part.name), arguments: isRecord(part.arguments) ? part.arguments : {} });
   }
   return turns;
+}
+
+// A question's and a ruling's prompt name the wave by tag: "of wave <tag> asks", "of wave <tag> is blocked", "Wave <tag> was rejected".
+const WAVE_TAG_IN_PROMPT = /\b[Ww]ave (\S+) (?:asks|is|was) /;
+
+/** Whether the advisor's turn begun by `prompt` served the wave `fold`: advising it, a question of its coders, a ruling on it. */
+function turnServes(prompt: string, fold: WaveFold): boolean {
+  const subject = turnSubject(prompt);
+  if (subject !== null && "waveIdPrefix" in subject) return fold.id.startsWith(subject.waveIdPrefix);
+  return WAVE_TAG_IN_PROMPT.exec(prompt)?.[1] === fold.tag;
+}
+
+/** The unrounded usage of the advisor's turns that served the wave `fold`, null outside a plan or without any. */
+async function advisorUsageOfWave(fold: WaveFold): Promise<Usage | null> {
+  if (fold.plan === null) return null;
+  const sessionPath = await reviewerSession(advisorDir(fold.plan), ADVISOR_SESSION_ID);
+  if (sessionPath === null) return null;
+  const served = advisorTurns(await sessionEntries(sessionPath)).filter((turn) => turnServes(turn.prompt, fold));
+  return served.reduce<Usage | null>((total, turn) => addUsage(total, turn.usage), null);
+}
+
+/** The unrounded usage of `plan`'s advisor session, null before its first turn. */
+export async function advisorSessionUsage(plan: string): Promise<Usage | null> {
+  return (await sessionSummary(await reviewerSession(advisorDir(plan), ADVISOR_SESSION_ID))).usage;
 }
 
 /** What the running turn of `plan`'s advisor works on (`turnSubject`), null while none runs. */

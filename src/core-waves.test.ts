@@ -1,4 +1,5 @@
 /** The core's wave actions, `tasks.wait` over waves and what the wave's runner asks (`core-waves.ts`), over the fixture of `core-test-kit.ts`. */
+import { ADVISOR_SESSION_ID, advisorDir } from "./advisor.ts";
 import { describe, expect, spyOn } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -115,6 +116,26 @@ describe("waves", () => {
     const report = (await callAction("plans.report", { plan: plan.store }, { cwd: repo })) as { waves: { tag: string; tasks: unknown[]; feedback: number; cost: number; rejections: unknown[]; timeouts: number }[] };
     expect(report.waves.map((reported) => reported.tag)).toEqual([wave.tag]);
     expect(report.waves[0]).toMatchObject({ feedback: 0, cost: 0, rejections: [], timeouts: 0 });
+  });
+
+  test("plans.report adds each advisor turn to the wave it served and the whole session to the plan's total", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const first = await startWave(repo, [spec("a")], { plan: plan.store });
+    const second = await startWave(repo, [spec("b")], { plan: plan.store, tag: "factory/w2" });
+    const turn = (prompt: string, cost: number) => [
+      { type: "message", timestamp: new Date().toISOString(), message: { role: "user", content: [{ type: "text", text: prompt }] } },
+      { type: "message", timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: "done" }], usage: { input: 1, output: 1, cost: { total: cost } } } },
+    ];
+    const advisorSession = [...turn(`A wave needs your advice: its brief is in /x/wave-${first.id.slice(0, 8)}.md, read it`, 1.5), ...turn(`Wave ${second.tag} was rejected after its fix tasks; rule on it:`, 0.25)];
+    mkdirSync(advisorDir(plan.store), { recursive: true });
+    writeFileSync(join(advisorDir(plan.store), `0_${ADVISOR_SESSION_ID}.jsonl`), advisorSession.map((entry) => JSON.stringify(entry)).join("\n"));
+    const report = (await callAction("plans.report", { plan: plan.store }, { cwd: repo })) as { cost: number; advisor: { cost: number }; waves: { tag: string; cost: number }[] };
+    const costOf = (tag: string) => report.waves.find((wave) => wave.tag === tag)?.cost;
+    expect([costOf(first.tag), costOf(second.tag), report.advisor.cost, report.cost]).toEqual([1.5, 0.25, 1.75, 1.75]);
   });
 
   test("plans.finish lands the central branch on the repository's branch, rebased onto a moved target", async () => {

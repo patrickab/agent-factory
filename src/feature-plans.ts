@@ -8,7 +8,7 @@ import { card } from "./cards.ts";
 import { loadTaskFiles } from "./config.ts";
 import { nonEmpty, primaryOf, type Handler } from "./core-shared.ts";
 import { findTask, TASK_HANDLERS, taskLook, type TimelineEntry } from "./core-tasks.ts";
-import { lookWave, waveReviewWorktree } from "./core-waves.ts";
+import { advisorSessionUsage, lookWave, waveReviewWorktree } from "./core-waves.ts";
 import { waveFeedback } from "./feedback.ts";
 import { feature, REPO, spec, type Handlers } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
@@ -17,7 +17,7 @@ import { createWorktree, localBranchExists, targetOf } from "./launch.ts";
 import { mergeTask, type MergeResult } from "./merge.ts";
 import { runCommand } from "./run.ts";
 import { apply, create, ls, memoryStoreOnPath, read } from "./store.ts";
-import { FactoryError } from "./util.ts";
+import { cents, FactoryError } from "./util.ts";
 import { listWaves, readWave, waveFinal } from "./waves.ts";
 
 const PLAN_DOC = "run/plan.md";
@@ -117,7 +117,7 @@ const reportPlan: Handler = async (params) => {
   const waves = (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === plan.store);
   const reports = await Promise.all(
     waves.map(async ({ declaration }) => {
-      const { view } = await lookWave(declaration.id);
+      const { view, advisorUsage } = await lookWave(declaration.id);
       const { fold } = await readWave(declaration.id);
       type Review = { round: number; verdict: string; findings: { file: string }[] };
       const cited = (review: Review, task: string | null) => ({ task, round: review.round, files: [...new Set(review.findings.map((finding) => finding.file))] });
@@ -135,10 +135,15 @@ const reportPlan: Handler = async (params) => {
       );
       const flaky = [...new Set([...view.gates.flatMap((gate) => gate.flaky ?? []), ...tasks.flatMap((task) => task.flaky)])];
       const feedback = (await waveFeedback(declaration.plan, declaration.id)).length;
-      return { tag: declaration.tag, stage: view.stage, cost: view.usage?.cost ?? 0, timeMs: view.time, rejections, timeouts: view.timeouts.length, flaky, feedback, tasks };
+      const advisorShare = advisorUsage?.cost ?? 0;
+      return { tag: declaration.tag, stage: view.stage, cost: view.usage?.cost ?? 0, advisorShare, timeMs: view.time, rejections, timeouts: view.timeouts.length, flaky, feedback, tasks };
     }),
   );
-  return { store: plan.store, waves: reports };
+  // The advisor's session is one line of its own; its turns' shares already sit in the waves' costs.
+  const advisor = cents((await advisorSessionUsage(plan.store))?.cost ?? 0);
+  const wavesWithoutAdvisor = reports.reduce((sum, wave) => sum + wave.cost - wave.advisorShare, 0);
+  const waveReports = reports.map(({ advisorShare: _share, ...wave }) => wave);
+  return { store: plan.store, cost: cents(wavesWithoutAdvisor + advisor), advisor: { cost: advisor }, waves: waveReports };
 };
 
 function landingFailure(result: Exclude<MergeResult, { kind: "merged" }>): string {
@@ -184,12 +189,12 @@ export const PLANS = feature({
         }),
     ),
     "plans.report": spec(
-      "Read-only numbers of a plan for the retro, per wave and task: cost, rounds, time per stage, questions asked, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries. Answers {store, waves}",
+      "Read-only numbers of a plan for the retro, per wave and task: cost (the advisor's turns in the waves they served), rounds, time per stage, questions asked, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries. Answers {store, cost (the plan's total), advisor {cost}, waves}",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       false,
-      (_params, report: { store: string; waves: { tag: string; cost: number; tasks: unknown[] }[] }) =>
-        card("action", "quiet", `report of plan ${report.store}`, { rows: report.waves.map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` })) }),
+      (_params, report: { store: string; cost: number; advisor: { cost: number }; waves: { tag: string; cost: number; tasks: unknown[] }[] }) =>
+        card("action", "quiet", `report of plan ${report.store}: $${report.cost}`, { rows: [{ label: "advisor", text: `$${report.advisor.cost}` }, ...report.waves.map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` }))] }),
     ),
   },
   get handlers(): Handlers {
