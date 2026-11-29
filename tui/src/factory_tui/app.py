@@ -431,6 +431,7 @@ class FactoryView(App[None]):
             ("branch", f"{wave['branch'] or 'none yet'} → {wave['target']}"),
             ("repo", short(wave["repo"])),
             ("plan", wave.get("plan") or ""),
+            ("goals", ", ".join(wave.get("goals") or [])),
             ("usage", usage_text(wave.get("usage"))),
         ):
             if value:

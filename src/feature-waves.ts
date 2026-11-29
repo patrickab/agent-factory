@@ -27,6 +27,7 @@ export const WAVES = feature({
           items: WAVE_TASK_ITEM,
         },
         goal: { type: "string", description: "Instead of tasks: the requirements and constraints, no steps, order or split. The advisor alone decides the tasks and their order; a requirement that needs another wave first it tells the supervisor with ask_supervisor. The wave starts advising: the plan's advisor reads the code and writes its contracts and tasks. Needs plan" },
+        goals: { type: "array", items: { type: "string" }, description: "The ids of the plan file's goals the wave serves (plans.write), with tasks or a goal; a link only. Needs plan; refused when the plan has no plan file, invalid for an id it lacks" },
         plan: { type: "string", description: "The memory_store path of the plan the wave works from" },
         after: {
           type: "array",

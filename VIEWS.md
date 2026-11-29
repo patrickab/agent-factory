@@ -44,6 +44,8 @@ wave factory/w1  id 3f2a91c0  rejected  1/3 done  $18.40
 
 A merged wave with a plan shows no findings but two rows: `minors` (fixed, left) and `open points` (of the wave, in the plan).
 
+A wave that names goals (`goals` of `waves.start`, `waves.update`) shows them in the row `goals`, on every card of the wave. Grouping by goal is `plans.get` and `plans.report`; a timeline keeps its order.
+
 A goal wave whose advisor could not add tasks because open waves hold their files shows the row `advice waits` (the holders' short ids). The advisor's question is a notice naming `waves.message`; the advisor queuing a wave after others (`order_wave`) is a quiet notice with its reason.
 
 ## The card
@@ -85,7 +87,7 @@ counts), text. Readable is the default; **Alt+V** toggles every factory card of 
 a session that declared waves, a widget above the editor (`src/session-widget.ts`) shows them as a tree: the header
 (the cost of all of them, the workers running, the active ones, the cards to rule on: the latest attention notice per
 task, wave, scout or proof that no decision answered), then the tags nested (`plugin/m1/w1`: track, milestone, wave)
-down to each wave's tasks, every row with its mark, cost, time, a task's model size and facts (its state only when it needs the supervisor),
+down to each wave's tasks (a wave that names goals shows them as a fact on its row; the tree is not regrouped by goal), every row with its mark, cost, time, a task's model size and facts (its state only when it needs the supervisor),
 lined up in columns.
 What is finished stands under one closed row per group. A click on a started task's row, or `/factory show <task id>`,
 shows the task (`src/task-detail.ts`): its brief, its final message once it is finished, then what was said to and by its

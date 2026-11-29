@@ -72,6 +72,7 @@ import { lockHeld, unlockFile } from "./lock.ts";
 import { cancelScouts, scoutDirs, scoutUsage, scoutView } from "./scouts.ts";
 import { waveFeedback } from "./feedback.ts";
 import { slotWaitingFor } from "./test-slots.ts";
+import { requireGoals } from "./plan-file.ts";
 
 export type WaveActionName = "waves.add" | "waves.retry" | "waves.approve" | "waves.cancel" | "waves.remove";
 
@@ -735,6 +736,13 @@ function retargetEvents(fold: WaveFold, replacing: ReadonlyMap<string, string>):
   return waiting.map((task) => ({ kind: "update", key: task.key, after: (task.after ?? []).map((key) => replacing.get(key) ?? key) }));
 }
 
+/** A `goals` param: goal ids, duplicates dropped, order kept; undefined when not given. */
+export function goalIds(action: string, goals: unknown): string[] | undefined {
+  if (goals === undefined) return undefined;
+  if (!(Array.isArray(goals) && goals.every((id) => typeof id === "string"))) throw new FactoryError("invalid", `${action}: goals must be an array of goal ids`);
+  return [...new Set(goals)];
+}
+
 export const WAVE_HANDLERS = {
   "waves.start": async (params, { cwd, env, origin }) => {
     const tag = tagParam("waves.start", params.tag);
@@ -748,7 +756,10 @@ export const WAVE_HANDLERS = {
     const goal = nonEmpty(params.goal);
     if ((goal === undefined) === (params.tasks === undefined)) throw new FactoryError("invalid", "waves.start needs either tasks or a goal (its advisor writes the tasks), not both");
     if (goal !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: a wave with a goal needs a plan");
+    const goals = goalIds("waves.start", params.goals);
+    if (goals !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: goals need a plan");
     const specs = goal === undefined ? validateTaskSpecs(params.tasks) : [];
+    if (goals !== undefined && goals.length > 0) await requireGoals("waves.start", params.plan as string, goals);
     const contracts = await waveContracts(params.plan as string | undefined, params.contracts as string[] | undefined);
     const given = checkSettings(params.overrides, "wave", "waves.start: overrides.");
     const repo = await primaryOf(params.repo as string, cwd);
@@ -783,6 +794,7 @@ export const WAVE_HANDLERS = {
       title,
       request,
       ...(goal === undefined ? {} : { goal }),
+      ...(goals === undefined || goals.length === 0 ? {} : { goals }),
       branch,
       target,
       base,

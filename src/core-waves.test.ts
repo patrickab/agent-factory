@@ -237,6 +237,29 @@ describe("waves", () => {
     expect(report.waves[0]).toMatchObject({ feedback: 0, cost: 0, rejections: [], timeouts: 0 });
   });
 
+  test("a wave names the plan file's goals it serves; goals without a plan, an unknown id or a plan without a plan file are refused", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    const newPlan = async () => ((await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string }).store;
+    const plan = await newPlan();
+    const goal = (id: string) => ({ id, title: `Goal ${id}`, requirements: [`${id} works`] });
+    await callAction("plans.write", { plan, goals: [goal("a"), goal("b")] }, { cwd: repo });
+    const planWithoutFile = await newPlan();
+    const refused: [Record<string, unknown>, "invalid" | "refused"][] = [
+      [{ goals: ["a"] }, "invalid"],
+      [{ plan, goals: ["nope"] }, "invalid"],
+      [{ plan: planWithoutFile, goals: ["a"] }, "refused"],
+    ];
+    for (const [extra, code] of refused) {
+      await expectError(startWave(repo, [spec("a")], { tag: "factory/refused", ...extra }), code);
+      expect((await listWaves(repo)).some((wave) => wave.declaration.tag === "factory/refused")).toBe(false);
+    }
+    const wave = await startWave(repo, [spec("a")], { plan, goals: ["a", "b", "a"] });
+    expect((await getWave(wave.id)).goals).toEqual(["a", "b"]);
+  });
+
   test("plans.report adds each advisor turn to the wave it served and the whole session to the plan's total", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));

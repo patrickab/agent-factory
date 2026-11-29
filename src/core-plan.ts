@@ -7,9 +7,10 @@
  */
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { findTask, pendingWaveTask, TASK_HANDLERS, taskView } from "./core-tasks.ts";
-import { findWave, lookWave, resolveAfter, unorderedOpenWaves, writeWaveDescription } from "./core-waves.ts";
+import { findWave, goalIds, lookWave, resolveAfter, unorderedOpenWaves, writeWaveDescription } from "./core-waves.ts";
 import type { RunnerEnv } from "./launch.ts";
 import { requireModels } from "./models.ts";
+import { requireGoals } from "./plan-file.ts";
 import { resolveSettings, roleModel, type Tier } from "./settings.ts";
 import { readTask } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
@@ -102,8 +103,14 @@ async function updateWave(params: Params, env?: RunnerEnv, why?: string): Promis
   const goal = textParam("waves.update", params, "goal");
   const names = params.after;
   if (names !== undefined && !(Array.isArray(names) && names.every((name) => typeof name === "string"))) throw new FactoryError("invalid", "waves.update: after must be an array of wave names");
-  if (title === undefined && request === undefined && goal === undefined && names === undefined) throw new FactoryError("invalid", "waves.update needs title, request, goal or after");
+  const goals = goalIds("waves.update", params.goals);
+  if (title === undefined && request === undefined && goal === undefined && names === undefined && goals === undefined) throw new FactoryError("invalid", "waves.update needs title, request, goal, goals or after");
   const file = await findWave(params.id);
+  if (goals !== undefined) {
+    const { plan } = file.declaration;
+    if (plan === null) throw new FactoryError("refused", `wave ${short(file.declaration.id)} has no plan, it serves no goals`);
+    if (goals.length > 0) await requireGoals("waves.update", plan, goals);
+  }
   const { id, tag, target, repo } = file.declaration;
   const waves = names === undefined ? [] : await listWaves(repo);
   const after = names === undefined ? undefined : resolveAfter(names, waves, { id, tag, target }, "waves.update");
@@ -123,6 +130,7 @@ async function updateWave(params: Params, env?: RunnerEnv, why?: string): Promis
     if (title !== undefined && title !== fold.title) event.title = title;
     if (request !== undefined && request !== fold.request) event.request = request;
     if (goal !== undefined && goal !== fold.goal) event.goal = goal;
+    if (goals !== undefined && !Bun.deepEquals(goals, fold.goals ?? [])) event.goals = goals;
     const isOrderChanged = after !== undefined && (after.length !== fold.after.length || after.some((other) => !fold.after.includes(other)));
     if (isOrderChanged) event.after = after;
     if (Object.keys(event).length === 1) return null;

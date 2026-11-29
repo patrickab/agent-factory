@@ -105,6 +105,8 @@ export interface WaveDeclaration {
   request: string;
   /** The requirements and constraints, no steps: the wave starts `advising`; its advisor alone decides the tasks and their order (a requirement needing another wave first goes to the supervisor with `ask_supervisor`). */
   goal?: string;
+  /** The goal ids of the plan's plan file the wave serves; absent: none. */
+  goals?: string[];
   branch: string;
   target: string;
   base: string;
@@ -177,9 +179,9 @@ export type WaveEvent =
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
    * the wave's title and request; `goal` (without `key`): the new goal of an advised wave, whole. `after` without `key`:
    * the ids of the waves it waits for from now on (it is queued again); `why`: the advisor's reason when it ordered
-   * the wave (`order_wave`).
+   * the wave (`order_wave`). `goals` without `key`: the goal ids the wave serves from now on.
    */
-  | { at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; after?: string[]; model?: Tier; why?: string }
+  | { at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; goals?: string[]; after?: string[]; model?: Tier; why?: string }
   /** The supervisor's word to the wave's advisor (`waves.message`): an answer to its question, or unasked. */
   | { at: string; kind: "message"; text: string }
   /** A turn of the advisor on the wave was given `count` messages it had not been told. */
@@ -598,6 +600,10 @@ function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }
       fields.push("goal");
       fold.goal = event.goal;
       fold.advice = null;
+    }
+    if (event.goals !== undefined) {
+      fields.push("goals");
+      fold.goals = event.goals;
     }
     if (event.after !== undefined) {
       fields.push("after");

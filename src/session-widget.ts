@@ -288,6 +288,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, advisors =
       facts: [
         ...fact(`${view.counts.done}/${view.counts.total} tasks`),
         ...fact(view.stages.join(", "), "accent"),
+        ...fact((view.goals ?? []).join(", ")),
         ...fact(mark === "attention" ? state(view) : "", "warning"),
         ...fact(view.stage === "queued" && view.after.length > 0 ? `after ${view.after.map((id) => scrub(waves.find((other) => other.id === id)?.tag ?? id.slice(0, 8))).join(", ")}` : ""),
         ...fact(slotWait(view.waitingForSlot)),

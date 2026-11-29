@@ -9,7 +9,8 @@ import { caseDir, expectError, fakeRecord, makeRepo, RUN, runnerHolding, until, 
 import { writeTask } from "./tasks.ts";
 import type { FactoryErrorCode } from "./util.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, readWave, type WaveStage, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, readWave, type WaveDeclaration, type WaveStage, type WaveView } from "./waves.ts";
+import { writePlanFile } from "./plan-file.ts";
 
 useCoreFixture();
 
@@ -19,10 +20,10 @@ type Updated = { wave: WaveView; key: string; changed: boolean };
 const update = async (params: Record<string, unknown>) => (await callAction("tasks.update", params)) as Updated;
 
 /** A wave written directly, no runner; the tasks `started` get records and `task` events. */
-async function writtenWave(n: number, tasks: ReturnType<typeof spec>[], started: string[] = []): Promise<{ id: string; ids: Map<string, string> }> {
+async function writtenWave(n: number, tasks: ReturnType<typeof spec>[], started: string[] = [], declared: Partial<WaveDeclaration> = {}): Promise<{ id: string; ids: Map<string, string> }> {
   const repo = makeRepo(true, `repo-${n}`);
   const id = `50000000-${RUN}-4000-8000-00000000000${n}`;
-  await createWave({ id, repo, tag: `plan/w${n}`, plan: null, title: "feat: Wave", request: "review it", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+  await createWave({ id, repo, tag: `plan/w${n}`, plan: null, title: "feat: Wave", request: "review it", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, ...declared });
   const ids = new Map(tasks.map((task, index) => [task.key, `7${n}${index}00000-${RUN}-4000-8000-000000000000`]));
   await appendWaveEvent(id, { kind: "tasks", tasks: tasks.map((task) => ({ ...task, id: ids.get(task.key) as string })) });
   for (const key of started) {
@@ -108,6 +109,26 @@ describe("tasks.update by wave and key", () => {
 });
 
 describe("waves.update", () => {
+  test("goals replace the wave's link to the plan file without a stage change; unknown ids and a wave without a plan are refused", async () => {
+    const plan = `plan-${crypto.randomUUID()}`;
+    const goal = (goalId: string) => ({ id: goalId, title: `Goal ${goalId}`, requirements: [`${goalId} works`] });
+    await writePlanFile(plan, [goal("a"), goal("b")]);
+    const { id } = await writtenWave(4, [spec("p")], [], { plan, goals: ["a"] });
+    const stage = (await readWave(id)).fold.stage;
+    const updateGoals = async (goals: string[]) => (await callAction("waves.update", { id, goals })) as { wave: WaveView; changed: boolean };
+
+    const first = await updateGoals(["b"]);
+    expect(first.changed).toBe(true);
+    expect(first.wave.goals).toEqual(["b"]);
+    expect(first.wave.stage).toBe(stage);
+    expect(first.wave.updates.at(-1)?.fields).toContain("goals");
+    expect((await updateGoals(["b"])).changed).toBe(false);
+    expect((await updateGoals([])).wave.goals ?? []).toEqual([]);
+    await expectError(updateGoals(["nope"]), "invalid");
+    const { id: withoutPlan } = await writtenWave(5, [spec("p")]);
+    await expectError(callAction("waves.update", { id: withoutPlan, goals: ["a"] }), "refused");
+  });
+
   test("replaces title and reviewer instructions, an event shown by waves.get; nothing changed without one", async () => {
     const { id } = await writtenWave(4, [spec("a")]);
     await expectError(callAction("waves.update", { id }), "invalid");
