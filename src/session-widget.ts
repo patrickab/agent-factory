@@ -226,7 +226,7 @@ function statusTone(mark: TreeRow["mark"]): WidgetTone {
 }
 
 /** The head text of a column: `cacheHit` reads `cache`. */
-const columnTitle = (column: AgentColumn): string => (column === "cacheHit" ? "cache" : column);
+export const columnTitle = (column: AgentColumn): string => (column === "cacheHit" ? "cache" : column);
 
 function headerLine(view: WidgetView): GridLine {
   const header = view.tree.header;

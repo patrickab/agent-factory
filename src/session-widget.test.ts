@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { AGENTS_ROW, clicked, dragged, initialWidgetState, MIN_WIDGET_LINES, scrolled, windowed, widgetLines, type AgentColumn, type WidgetClick, type WidgetState, type WidgetView } from "./session-widget.ts";
+import { AGENTS_ROW, clicked, columnTitle, dragged, initialWidgetState, MIN_WIDGET_LINES, scrolled, windowed, widgetLines, type AgentColumn, type WidgetClick, type WidgetState, type WidgetView } from "./session-widget.ts";
 import { agent, NOW, plannerView, wave, waveLook, waveTask } from "./view-fixtures.ts";
 import { agentTable, factoryTree, type FactoryTree, type TreeRow } from "./view-rows.ts";
 
@@ -191,7 +191,7 @@ describe("the Agents section", () => {
   /** The click at the second column of `column`'s name in the head line. */
   const sortClick = (state: WidgetState, column: AgentColumn): WidgetClick => {
     const head = draw(state)[2]!;
-    const at = head.text.indexOf(column === "cacheHit" ? "cache" : column) + 1;
+    const at = head.text.indexOf(columnTitle(column)) + 1;
     return head.clicks.find((range) => range.from <= at && at < range.to)!.click;
   };
 

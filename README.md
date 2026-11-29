@@ -247,7 +247,7 @@ Read from a commit of the target branch, never from the coder's tree. Example: `
 |---|---|
 | `hooks.after_create` | argv lists run in every worktree the factory makes (install packages here); one launch at a time per repository |
 | `hooks.after_merge` | run in the main checkout after a merge that changed a lockfile |
-| `gates` | fast checks only (types, lint), after every coder turn and at a wave task's merge (there they hold a gates slot; in other merges, gate reviews and proofs they hold a test slot) |
+| `gates` | fast checks only (types, lint), after every coder turn and at a wave task's merge (a command also listed in `merge_gates` holds a gates slot at every merge; only gate reviews and proofs (`gates.prove`) use the test slot) |
 | `task_gates` | optional, empty by default: extra commands at a wave task's merge into the wave's branch, after `gates`; env `FACTORY_BASE` = the commit its change sits on |
 | `merge_gates` | every check and the whole suite(s), once per wave at its review (again at its merge only when the target moved) and at a lone task's merge (default: `gates`); `gates.prove` runs them on a branch |
 | `protected` | globs the coder must not change (default `.factory/**`) |
