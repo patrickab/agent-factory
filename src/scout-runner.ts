@@ -8,6 +8,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { agentPrompt } from "./prompts.ts";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_STORE_ENV } from "./scout-map.ts";
 import {
   appendScoutEvent,
@@ -108,6 +109,7 @@ async function main(dir: string): Promise<void> {
   const promptFile = join(dir, "prompt.md");
   await writeFile(promptFile, scoutPrompt(declaration, listing?.text ?? "", mapDir));
   const argv = ["pi", "--mode", "json", "-p", "--tools", "read,grep,find,ls,map_write", "-ne", "-e", SCOUT_EXTENSION_PATH];
+  argv.push("--no-context-files", "--append-system-prompt", agentPrompt("scout", declaration.cwd));
   argv.push("--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", join(dir, "session"));
   if (declaration.model !== null) argv.push("--model", declaration.model);
   argv.push(`Your brief as a scout is in ${promptFile}: read it with the read tool, follow it, and end with the report it describes.`);

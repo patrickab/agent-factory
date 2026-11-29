@@ -7,6 +7,7 @@
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, nulList, snapshotTree, type TaskDiff } from "./git.ts";
+import { agentPrompt } from "./prompts.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type Finding, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
@@ -17,12 +18,6 @@ export const REVIEW_DIFF_ENV = "FACTORY_REVIEW_DIFF";
 /** How an earlier review's tool result reaches the reviewer's model (`pi/reviewer-tool.ts`). */
 export const STUB_PREFIX = "[reviewed]";
 const REVIEWER_TOOL_EXTENSION = join(import.meta.dirname, "pi", "reviewer-tool.ts");
-/** The factory's part of every reviewer's system prompt; a repository's `.factory/agents/reviewer.md` follows it. */
-const REVIEWER_RULES =
-  "Your shell is for answering questions efficiently, run in the worktree the review names: the code before the change (`git show $FACTORY_BASE:<path>`, $FACTORY_BASE being the commit the reviewed change starts at), what changed (`git log $FACTORY_BASE..HEAD`, `git diff $FACTORY_BASE -- <path>`), a search, or one test file. " +
-  "Run a test file once and through the machine's test queue (`factory slot -- <command>`, or the way the repository's factory.yaml or AGENTS.md names, if that queues); a run that times out is reported as not run, never started again. " +
-  "You never write, edit, format or generate files, never commit, and never fix what you find: you review, and your findings (and start_fix where you have it) are the instructions for a coder. " +
-  "A worktree you changed is put back and your verdict is void.";
 const SEVERITIES: readonly Severity[] = ["blocker", "major", "minor"];
 const PATCH_MAX_CHARS = 200_000;
 const PATHS_MAX = 500;
@@ -181,10 +176,11 @@ export async function runReviewer(exec: Exec, input: ReviewerLaunch): Promise<Re
   await mkdir(input.dir, { recursive: true });
   const diffFile = join(input.dir, `${input.diffName}.diff.json`);
   await writeFile(diffFile, JSON.stringify({ paths: input.diff.paths, patch: input.diff.patch }));
-  const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
+  const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
   if (input.sessionId) argv.push("--session-id", input.sessionId);
   if (input.model) argv.push("--model", input.model);
-  argv.push("--append-system-prompt", input.rolePrompt ? `${REVIEWER_RULES}\n\n${input.rolePrompt}` : REVIEWER_RULES);
+  const factoryPrompt = agentPrompt("reviewer", input.worktree);
+  argv.push("--append-system-prompt", input.rolePrompt ? `${factoryPrompt}\n\n${input.rolePrompt}` : factoryPrompt);
   argv.push(input.prompt);
   // The worktree as it starts, its own uncommitted work included (a task's change is not committed before its merge).
   // `runCommand`: what a cancel does not stop, so a changed worktree is always put back.

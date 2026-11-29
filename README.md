@@ -153,6 +153,10 @@ runs once more; passing then it is recorded `flaky`. A step that reruns its own 
 runs the test files a change reaches (`--all`: every one). Every gate runs holding a slot of the machine's gates or test queue
 (`src/test-slots.ts`). Role prompts: `.factory/agents/coder.md`, `.factory/agents/reviewer.md`.
 
+Every coder, reviewer and scout starts without Pi's context files. Its system prompt is assigned by role in
+`src/prompts.ts`: the owner's prompt fragments from `~/.agents/prompts/`, the factory's rules for the role, the
+repository's `AGENTS.md`, then the repository's role prompt.
+
 ## Install
 
 ```bash
