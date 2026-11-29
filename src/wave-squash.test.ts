@@ -10,8 +10,9 @@ import { callAction } from "./core.ts";
 import { wavePath } from "./wave-poke.ts";
 import { git } from "./core-test-kit.ts";
 import { runWave, waveCommitsRef } from "./wave-runner.ts";
-import { BRANCH, caseDir, commit, getWave, holding, reviewWorktree, TAG, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
-import { readWave } from "./waves.ts";
+import { writeTask } from "./tasks.ts";
+import { BRANCH, caseDir, commit, getWave, holding, reviewWorktree, setState, TAG, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { appendWaveEvent, readWave } from "./waves.ts";
 
 const test = useWaveFixture();
 
@@ -92,6 +93,32 @@ describe("a squash wave", () => {
     expect(git(repo, "log", "--format=%s", "main")).toBe("feat: Wave one\nmain: m3\nmain: m2\nmain: add d\ninit");
     await expectLanded(repo, git(repo, "rev-parse", "main^"), ["feat: add b", "feat: add c"], { files: 2, config: false });
   }, 30_000);
+
+  test("a conflict task resolved the rebase: one commit with the wave's title, the ref keeps every task commit", async () => {
+    const repo = await waveRepo(undefined, "done", { squash: true });
+    const head = git(repo, "rev-parse", BRANCH);
+    const onto = commit(repo, "b.txt", "main's b\n", "main: add b");
+    // What the conflict task leaves: the branch on the target's tip with one commit of the whole resolved change.
+    const work = join(caseDir, "resolve");
+    git(repo, "worktree", "add", "--quiet", "--detach", work, onto);
+    writeFileSync(join(work, "c.txt"), "c\n");
+    const resolved = commit(work, "b.txt", "b\n", "fix: resolve the conflict");
+    git(repo, "worktree", "remove", work);
+    git(repo, "update-ref", `refs/heads/${BRANCH}`, resolved);
+    await appendWaveEvent(WAVE(), { kind: "conflict", phase: "merge", key: "conflict-1", head, onto, files: ["b.txt"] });
+    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "conflict-1", title: "fix: resolve", request: "resolve", after: [], id: crypto.randomUUID() }] });
+    const record = taskRecord(repo, "conflict-1", 3);
+    await writeTask(record);
+    setState("conflict-1", "done");
+    await appendWaveEvent(WAVE(), { kind: "task", key: "conflict-1", taskId: record.id, sessionId: record.sessionId });
+
+    expect(await runWave(WAVE())).toBe(0);
+
+    expect(git(repo, "log", "-1", "--format=%s", "main")).toBe("feat: Wave one");
+    expect(git(repo, "rev-parse", "main^")).toBe(onto);
+    expect(git(repo, "log", "--no-merges", "--format=%s", `${onto}..${REF()}`).split("\n").sort()).toEqual(["feat: add b", "feat: add c", "fix: resolve the conflict"]);
+    expect((await getWave()).merge?.subjects).toHaveLength(3);
+  });
 
   test("squash off: the task commits land as they are, the branch stays, no ref, the merge event as before", async () => {
     const repo = await waveRepo();

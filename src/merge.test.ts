@@ -176,7 +176,7 @@ describe("mergeTask", () => {
     gitIn(worktree, "commit", "--quiet", "-m", "feat: add feature");
     const tip = gitIn(worktree, "rev-parse", "HEAD");
     const ref = "refs/factory/waves/one";
-    const outcome = await mergeTask({ ...input(worktree, await taskIn(worktree), noGates), asIs: true, squash: { ref, message: () => "squashed" } });
+    const outcome = await mergeTask({ ...input(worktree, await taskIn(worktree), noGates), asIs: true, squash: { ref, message: () => "squashed", replaced: [] } });
     expect(mergeData(outcome).ok).toBe(true);
     expect([gitIn(repo(), "rev-parse", "main"), gitIn(repo(), "rev-parse", ref)]).toEqual([tip, tip]);
   });

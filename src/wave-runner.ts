@@ -424,7 +424,7 @@ async function landedSquash(fold: WaveFold): Promise<SquashLanded | null> {
   const to = await git(exec, fold.repo, ["rev-parse", `refs/heads/${fold.target}^{commit}`]);
   const from = await verify(`${to}^`);
   if (from === null) return null;
-  const log = await git(exec, fold.repo, ["log", "--reverse", "--format=%s", `${from}..${head}`]);
+  const log = await git(exec, fold.repo, ["log", "--reverse", "--no-merges", "--format=%s", `${from}..${head}`]);
   const subjects = log === "" ? [] : log.split("\n");
   if (to !== head) {
     const [tip, kept] = await Promise.all([git(exec, fold.repo, ["rev-parse", `${to}^{tree}`]), git(exec, fold.repo, ["rev-parse", `${head}^{tree}`])]);
@@ -465,7 +465,7 @@ async function merge(fold: WaveFold): Promise<Chooser> {
     });
     if (done !== null) return landed(done, []);
   }
-  const landing: SquashLanding | undefined = squash ? { ref: waveCommitsRef(fold), message: (subjects) => squashMessage(fold, subjects) } : undefined;
+  const landing: SquashLanding | undefined = squash ? { ref: waveCommitsRef(fold), message: (subjects) => squashMessage(fold, subjects), replaced: fold.conflicts.map((conflict) => conflict.head) } : undefined;
   let root: string;
   let config: FactoryConfig;
   try {

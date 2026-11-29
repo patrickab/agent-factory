@@ -91,6 +91,8 @@ export interface MergeInput {
 export interface SquashLanding {
   ref: string;
   message: (subjects: string[]) => string;
+  /** Earlier tips of the branch whose commits a conflict task replaced: the ref keeps them beside the head. */
+  replaced: string[];
 }
 
 export type GateFailure = { argv: string[]; result: CommandResult };
@@ -202,11 +204,14 @@ async function commitWorktree(exec: Exec, root: string, message: string, protect
  * Never on the target's tip of now: a target that moved during the gates fails the move (`TARGET_MOVED_EXIT`).
  */
 export async function squashCommit(exec: Exec, root: string, head: string, onto: string, squash: SquashLanding): Promise<string> {
-  const log = await git(exec, root, ["log", "--reverse", "--format=%s", `${onto}..${head}`]);
-  const subjects = log === "" ? [] : log.split("\n");
-  if (subjects.length === 0) return head;
-  await git(exec, root, ["update-ref", "-m", "factory: the wave's commits", squash.ref, head]);
-  if (subjects.length === 1) return head;
+  if (head === onto) return head;
+  // A conflict task's one commit replaced the task commits: a merge of every tip keeps them all under the ref.
+  const parents = [...squash.replaced, head].flatMap((tip) => ["-p", tip]);
+  const kept = squash.replaced.length === 0 ? head : await git(exec, root, ["commit-tree", "--no-gpg-sign", `${head}^{tree}`, ...parents, "-m", `factory: the commits of ${squash.ref}`]);
+  await git(exec, root, ["update-ref", "-m", "factory: the wave's commits", squash.ref, kept]);
+  const log = await git(exec, root, ["log", "--reverse", "--no-merges", "--format=%s", `${onto}..${kept}`]);
+  const subjects = log.split("\n");
+  if (kept === head && subjects.length === 1) return head;
   const commit = await git(exec, root, ["commit-tree", "--no-gpg-sign", `${head}^{tree}`, "-p", onto, "-m", squash.message(subjects)]);
   const [landing, gated] = await Promise.all([git(exec, root, ["rev-parse", `${commit}^{tree}`]), git(exec, root, ["rev-parse", `${head}^{tree}`])]);
   if (landing !== gated) throw new Error(`the squash commit ${commit} has the tree ${landing}, not the gated ${gated}`);
