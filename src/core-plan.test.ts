@@ -9,18 +9,21 @@ import { caseDir, expectError, fakeRecord, makeRepo, prompts, restingTask, RUN, 
 import { writeTask, type TaskRecord } from "./tasks.ts";
 import type { FactoryErrorCode } from "./util.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, readWave, type WaveDeclaration, type WaveStage, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, readWave, type WaveDeclaration, type WaveStage, type WaveTaskEntry, type WaveView } from "./waves.ts";
 import { writePlanFile } from "./plan-file.ts";
 
 useCoreFixture();
 
 const spec = (key: string, after: string[] = []) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() });
 const taskOf = (wave: WaveView, key: string) => wave.tasks.find((task) => task.key === key);
-type Updated = { wave: WaveView; key: string; changed: boolean; told: boolean };
+type Updated = { wave: WaveView; key: string; changed: boolean; told: boolean; request?: string };
+const unitTest = (file: string) => ({ file, interface: "a()", given: "an a", when: "it runs", then: "it answers" });
+const structured = (key: string) => ({ key, title: `feat: Task ${key}`, change: `CHANGE-${key}`, contracts: [{ name: "api" }], facts: ["map/a"], tests: { acceptance: [], unit: [unitTest("src/old.test.ts")], integration: [] }, after: [], id: crypto.randomUUID() });
+const renderingOf = async (id: string, key: string) => ((await callAction("waves.get", { id })) as { wave: { tasks: { key: string; request: string }[] } }).wave.tasks.find((task) => task.key === key)?.request;
 const update = async (params: Record<string, unknown>) => (await callAction("tasks.update", params)) as Updated;
 
 /** A wave written directly, no runner; the tasks `started` get records and `task` events. */
-async function writtenWave(n: number, tasks: ReturnType<typeof spec>[], started: string[] = [], declared: Partial<WaveDeclaration> = {}): Promise<{ id: string; ids: Map<string, string> }> {
+async function writtenWave(n: number, tasks: WaveTaskEntry[], started: string[] = [], declared: Partial<WaveDeclaration> = {}): Promise<{ id: string; ids: Map<string, string> }> {
   const repo = makeRepo(true, `repo-${n}`);
   const id = `50000000-${RUN}-4000-8000-00000000000${n}`;
   await createWave({ id, repo, tag: `plan/w${n}`, plan: null, title: "feat: Wave", request: "review it", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, ...declared });
@@ -76,9 +79,9 @@ describe("tasks.update of a started task", () => {
   const requestOf = async (id: string) => ((await callAction("waves.get", { id })) as { wave: { tasks: { key: string; request: string }[] } }).wave.tasks.find((task) => task.key === "s")?.request;
 
   /** A building wave whose task `s` is a blocked coder's (it takes a message through a new runner). */
-  async function startedTaskWave(n: number): Promise<{ id: string; record: TaskRecord }> {
+  async function startedTaskWave(n: number, task: WaveTaskEntry = { ...spec("s"), request: OLD_REQUEST }): Promise<{ id: string; record: TaskRecord }> {
     const blocked = await restingTask(makeRepo(true, `coder-${n}`), "blocked");
-    const { id } = await writtenWave(n, [{ ...spec("s"), request: OLD_REQUEST }]);
+    const { id } = await writtenWave(n, [task]);
     const record = { ...blocked, wave: id };
     await writeTask(record);
     await appendWaveEvent(id, { kind: "task", key: "s", taskId: record.id, sessionId: record.sessionId });
@@ -112,6 +115,36 @@ describe("tasks.update of a started task", () => {
       expect(await requestOf(id), name).toBe(OLD_REQUEST);
     }
   }, 60_000);
+
+  test("a structured task's new change is told to its coder and stored; a title is refused", async () => {
+    const { id, record } = await startedTaskWave(6, structured("s"));
+    const told = await update({ id: record.id, change: "NEW-CHANGE" });
+    expect([told.changed, told.told]).toEqual([true, true]);
+    expect(await renderingOf(id, "s")).toContain("NEW-CHANGE");
+    await until(() => prompts().some((prompt) => prompt.includes("NEW-CHANGE")));
+    await expectError(update({ id: record.id, title: "feat: Other" }), "refused");
+  }, 30_000);
+});
+
+describe("tasks.update of a pending structured task", () => {
+  test("body fields change by kind; the same values change nothing; a wrong field or body is invalid", async () => {
+    const { id } = await writtenWave(7, [structured("st"), spec("tx")]);
+    const newTests = { unit: [unitTest("src/new.test.ts")] };
+    const changed = await update({ wave: id, key: "st", tests: newTests });
+    expect(changed.changed).toBe(true);
+    expect(changed.request).toContain("src/new.test.ts");
+    expect(await renderingOf(id, "st")).toContain("src/new.test.ts");
+    expect((await readWave(id)).fold.tasks.find((task) => task.key === "st")).toMatchObject({ change: "CHANGE-st" });
+    expect((await update({ wave: id, key: "st", tests: newTests })).changed).toBe(false);
+    const before = [await renderingOf(id, "st"), await renderingOf(id, "tx")];
+    const refusals: Record<string, unknown>[] = [
+      { key: "st", request: "do it" },
+      { key: "st", tests: { unit: [{ ...unitTest("src/x.test.ts"), then: undefined }] } },
+      { key: "tx", change: "a change" },
+    ];
+    for (const params of refusals) await expectError(update({ wave: id, ...params }), "invalid");
+    expect([await renderingOf(id, "st"), await renderingOf(id, "tx")]).toEqual(before);
+  });
 });
 
 describe("tasks.update by wave and key", () => {
@@ -189,9 +222,18 @@ describe("handOver", () => {
   test("a handover to a pending task of the wave is appended to its request", async () => {
     const { id, ids } = await writtenWave(5, [spec("from"), spec("to")], ["from"]);
     await handOver(id, ids.get("from") as string, "to", "keep the old name");
-    const { request } = (await readWave(id)).fold.tasks.find((task) => task.key === "to") ?? {};
+    const { request } = ((await readWave(id)).fold.tasks.find((task) => task.key === "to") ?? {}) as { request?: string };
     expect(request).toStartWith("do to\n\n");
     expect(request).toContain("keep the old name");
+  });
+
+  test("a handover to a pending structured task is appended to its change", async () => {
+    const { id, ids } = await writtenWave(8, [spec("from"), structured("to")], ["from"]);
+    const testsBefore = (await readWave(id)).fold.tasks.find((task) => task.key === "to") as { tests?: unknown };
+    await handOver(id, ids.get("from") as string, "to", "keep the old name");
+    expect(await renderingOf(id, "to")).toContain("keep the old name");
+    const after = (await readWave(id)).fold.tasks.find((task) => task.key === "to") as { tests?: unknown };
+    expect(after.tests).toEqual(testsBefore.tests);
   });
 });
 

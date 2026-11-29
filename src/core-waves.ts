@@ -29,6 +29,7 @@ import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleMode
 import { CONFLICT_TASKS, isFinal, messageText, minorFindings, type MinorFinding, type Spent, type State } from "./state.ts";
 import { listTasks, sessionTask, tagInGroup, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
+import { taskMarkdown } from "./task-shape.ts";
 import { addUsage, cents, errorText, FactoryError, isBusy, isRecord, piUsage, short, type Usage } from "./util.ts";
 import {
   appendWaveEvent,
@@ -659,7 +660,7 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
       continue;
     }
     const prepare = conflict === undefined ? {} : { beforeRecord: (_branch: string, worktree: string) => leaveMarkers(worktree, conflict) };
-    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: spec.request, overrides, tier: spec.model, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
+    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: taskMarkdown(spec), overrides, tier: spec.model, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
   }
   const settled = await Promise.allSettled(
     launches.map(async ({ key, launch }) => {
@@ -937,8 +938,9 @@ export const WAVE_HANDLERS = {
     const { view } = await lookWave(file.declaration.id);
     const { fold } = await readWave(view.id);
     const tasks = view.tasks.map((task) => {
-      const { request, files } = fold.tasks.find((folded) => folded.key === task.key)!;
-      return { ...task, request, ...(files === undefined ? {} : { files }) };
+      const folded = fold.tasks.find((candidate) => candidate.key === task.key)!;
+      const { files } = folded;
+      return { ...task, request: taskMarkdown(folded), ...(files === undefined ? {} : { files }) };
     });
     return { wave: { ...view, tasks, contracts: fold.contracts ?? [], feedback: await waveFeedback(file.declaration.plan, view.id) } };
   },

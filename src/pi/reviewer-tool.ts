@@ -8,7 +8,7 @@
  *   (`registerReviewerTools`): the factory plugin is not loaded here
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) gets the same guard, `scout`, `feedback`, `contract_write`, `map_write`,
- *   `add_task`, `retry_task`, `order_wave`, `ask_supervisor` and `orchestration_done` instead; its earlier tool results stay in its context
+ *   `add_task`, `change_task`, `retry_task`, `order_wave`, `ask_supervisor` and `orchestration_done` instead; its earlier tool results stay in its context
  * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) gets the same guard, `scout` (in the plan's central worktree)
  *   and `plan_done`, which stores the execution plan and ends its turn
  */
@@ -25,6 +25,7 @@ import { mapWrite } from "../scout-map.ts";
 import { MAP_WRITE_PARAMETERS } from "./scout-map-write.ts";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
 import { git } from "../git.ts";
+import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
 import { runCommand } from "../run.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
@@ -61,6 +62,8 @@ const GIT_WRITE =
 const changesGit = (command: string): boolean => GIT_WRITE.test(command);
 
 const failed = (error: unknown) => toolError(factoryToolError(error));
+/** The body fields `change_task` passes on to `tasks.update`. */
+const CHANGE_TASK_FIELDS = Object.keys(TASK_BODY_PROPERTIES).filter((field) => field !== "request");
 const nonEmptyString = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 
 /** Replaces each tool result `stubOf` names a text for by that text after `STUB_PREFIX`, through Pi's `context` hook. */
@@ -198,15 +201,18 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     name: "add_task",
     label: "Add task",
     description:
-      "Add a task to the wave; it starts at once when the tasks of after are done, while you write the next. Write the longest-running tasks first. Refused like waves.add: a title that is no conventional commit, files that overlap a task of the wave it does not wait for. Files an open wave not ordered with this one holds: the task is not added but recorded as held; the wave does not review, and you get a turn on it once those waves are merged or cancelled, to write the task then. With replaces, a ruling on a blocked task: that task is cancelled and the new one takes its place in every after.",
+      "Add a task to the wave: change (the one prose text), the contracts and map facts it builds against, files and tests; tests is required, its empty lists mean no test. It starts at once when the tasks of after are done, while you write the next. Write the longest-running tasks first. Refused like waves.add: a title that is no conventional commit, files that overlap a task of the wave it does not wait for. Files an open wave not ordered with this one holds: the task is not added but recorded as held; the wave does not review, and you get a turn on it once those waves are merged or cancelled, to write the task then. With replaces, a ruling on a blocked task: that task is cancelled and the new one takes its place in every after.",
     promptSnippet: "Add a task to the wave; it starts at once",
     parameters: {
       type: "object",
-      required: ["key", "title", "request", "files"],
+      required: ["key", "title", "change", "files", "tests"],
       properties: {
         key: { type: "string", description: "Unique in the wave (A-Z a-z 0-9 . _ -)" },
         title: { type: "string", description: "A conventional commit title" },
-        request: { type: "string", description: "The complete request for the task's coder, who sees nothing else" },
+        change: TASK_BODY_PROPERTIES.change,
+        contracts: TASK_BODY_PROPERTIES.contracts,
+        facts: TASK_BODY_PROPERTIES.facts,
+        tests: TASK_BODY_PROPERTIES.tests,
         files: { type: "array", items: { type: "string" }, description: "The repository paths it changes (a directory ends in /)" },
         after: { type: "array", items: { type: "string" }, description: "Keys of the wave's tasks it waits for" },
         model: { type: "string", enum: [...TIERS], description: "The coder's tier, one of the wave's roles.coder, default its last" },
@@ -214,6 +220,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       },
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
+      if (!isRecord(params) || typeof params.change !== "string") return toolError("add_task: a task is written with change and tests, not with request");
       try {
         const files = isRecord(params) && Array.isArray(params.files) && params.files.every((file) => typeof file === "string") ? (params.files as string[]) : undefined;
         const holders = files === undefined ? [] : await wavesHolding(ids.wave, files);
@@ -266,17 +273,28 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
   pi.registerTool({
     name: "change_task",
     label: "Change task",
-    description: "Replace the request of a task of this wave: a pending task gets it; the coder of a started one is sent the changed parts.",
-    promptSnippet: "Change a task's request",
-    parameters: { type: "object", required: ["key", "request"], properties: { key: { type: "string", description: "The task's key" }, request: { type: "string", description: "The full, self-contained new request" } } } as never,
+    description: "Change fields of a task of this wave: each given field replaces that field whole; a pending task gets them; the coder of a started one is sent the changed parts.",
+    promptSnippet: "Change a task's fields",
+    parameters: {
+      type: "object",
+      required: ["key"],
+      properties: {
+        key: { type: "string", description: "The task's key" },
+        change: TASK_BODY_PROPERTIES.change,
+        contracts: TASK_BODY_PROPERTIES.contracts,
+        facts: TASK_BODY_PROPERTIES.facts,
+        tests: TASK_BODY_PROPERTIES.tests,
+      },
+    } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
-      const key = nonEmptyString(isRecord(params) ? params.key : undefined);
-      const request = nonEmptyString(isRecord(params) ? params.request : undefined);
-      if (key === undefined || request === undefined) return toolError("change_task: key and request must not be empty");
+      const record = isRecord(params) ? params : {};
+      const key = nonEmptyString(record.key);
+      const fields = Object.fromEntries(CHANGE_TASK_FIELDS.filter((field) => record[field] !== undefined).map((field) => [field, record[field]]));
+      if (key === undefined || Object.keys(fields).length === 0) return toolError(`change_task: give the key and at least one of ${CHANGE_TASK_FIELDS.join(", ")}`);
       try {
         await waveTaskId(ids.wave, key);
-        await rulingCall(ids.wave, { action: "tasks.update", wave: ids.wave, key, request });
-        return toolText(`Task ${key} has the new request; the coder of a started task was told what changed.`);
+        await rulingCall(ids.wave, { action: "tasks.update", wave: ids.wave, key, ...fields });
+        return toolText(`Task ${key} has the new ${Object.keys(fields).join(", ")}; the coder of a started task was told what changed.`);
       } catch (error) {
         return failed(error);
       }

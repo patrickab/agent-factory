@@ -21,6 +21,7 @@ import { lastFactoryState, sessionEntries, sessionFilePath } from "./runner.ts";
 import { approvedFrom, followUpMessages, type GateData, rejectingLines, type Finding, type ReviewData, type ReviewStatus } from "./state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
 import { errorText, isBusy, NO_USAGE } from "./util.ts";
+import { taskMarkdown } from "./task-shape.ts";
 import { resolveSettings, roleModel } from "./settings.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveFold, type TaskStates, type WaveTaskReview } from "./waves.ts";
@@ -134,7 +135,7 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
     "",
     "## The task's request",
     "",
-    spec.request,
+    taskMarkdown(spec),
     ...(followUps.length === 0 ? [] : ["", "## The supervisor's messages to the task (part of the task: they win over the request where they differ)", "", ...followUps.flatMap((text, index) => [`### Message ${index + 1}`, "", text, ""])]),
     ...contracts.lines,
     ...gatesSection(lastGates),

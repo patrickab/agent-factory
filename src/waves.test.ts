@@ -298,6 +298,32 @@ test("validateTaskSpecs refuses each malformed spec, a repeated key, an unknown 
   expect(rows.map(code)).toEqual(rows.map(() => "invalid"));
 });
 
+test("validateTaskSpecs normalises a structured body and refuses change without tests", () => {
+  const [entry] = validateTaskSpecs([{ key: "a", title: "feat: Task a", change: "do a", tests: {} }]);
+  expect(entry).toMatchObject({ change: "do a", contracts: [], facts: [], tests: { acceptance: [], unit: [], integration: [] } });
+  expect("request" in entry!).toBe(false);
+  const refusal = (() => {
+    try {
+      validateTaskSpecs([{ key: "b", title: "feat: Task b", change: "do b" }]);
+    } catch (error) {
+      return (error as FactoryError).code;
+    }
+  })();
+  expect(refusal).toBe("invalid");
+});
+
+test("an update event sets the given body fields of a structured task and names them", async () => {
+  const unitTest = { file: "src/a.test.ts", interface: "a()", given: "g", when: "w", then: "t" };
+  const declared = { key: "a", title: "Task a", change: "do a", contracts: [{ name: "core" }], facts: ["map/a"], tests: { acceptance: [], unit: [], integration: [] }, after: [], id: "id-a" };
+  const tests = { acceptance: [], unit: [unitTest], integration: [] };
+  const fold = await read([
+    { at: "t1", kind: "tasks", tasks: [declared] },
+    { at: "t2", kind: "update", key: "a", tests, facts: ["map/b"] },
+  ]);
+  expect(fold.tasks[0]).toMatchObject({ change: "do a", contracts: [{ name: "core" }], facts: ["map/b"], tests });
+  expect(fold.updates.at(-1)?.fields.toSorted()).toEqual(["facts", "tests"]);
+});
+
 test("checkFileOverlaps refuses overlapping files of unordered tasks, in the wave and against an open wave", () => {
   type Task = { key: string; after?: string[]; files?: string[] };
   const rows: [Task[], Task[], boolean][] = [

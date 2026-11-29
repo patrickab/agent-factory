@@ -23,7 +23,7 @@ export const WAVES = feature({
         tasks: {
           type: "array",
           description:
-            "The wave's tasks: key unique in the wave (A-Z a-z 0-9 . _ -), title, request (full and self-contained for the coder), after: keys this task waits for, model: \"small\" or \"big\", which of the wave's models this task's coder runs with (default big; the reviewer's stays the wave's). With a goal: the tasks the wave starts with, the orchestrator adds the rest",
+            "The wave's tasks: key unique in the wave (A-Z a-z 0-9 . _ -), title, a body: either request (one full, self-contained text for the coder) or change with tests (and contracts, facts), after: keys this task waits for, model: \"small\" or \"big\", which of the wave's models this task's coder runs with (default big; the reviewer's stays the wave's). With a goal: the tasks the wave starts with, the orchestrator adds the rest",
           items: WAVE_TASK_ITEM,
         },
         goal: { type: "string", description: "Instead of or beside tasks: the requirements and constraints, no steps, order or split. The orchestrator decides the tasks (beyond those given) and their order; a requirement that needs another wave first it tells the supervisor with ask_supervisor. The wave starts orchestrating: the wave's orchestrator reads the code and writes its contracts and tasks. Needs plan" },
@@ -51,7 +51,7 @@ export const WAVES = feature({
       "Add tasks to a wave (after may name its existing keys); a rejected, blocked, reviewing or waiting_approve wave builds again. Pending tasks that can never start (a task they wait for was cancelled or removed) are dropped: they count as cancelled. Answers {wave}",
       {
         id: WAVE_ID,
-        tasks: { type: "array", description: "Tasks as for waves.start: key, title, request, after?, model? (\"small\" or \"big\", default big)", items: WAVE_TASK_ITEM },
+        tasks: { type: "array", description: "Tasks as for waves.start: key, title, request or change with tests, after?, model? (\"small\" or \"big\", default big)", items: WAVE_TASK_ITEM },
       },
       ["id", "tasks"],
       true,
@@ -63,7 +63,7 @@ export const WAVES = feature({
       },
       (params) => waveCause(params.id, ["rejected", "blocked"]),
     ),
-    "waves.get": spec("One wave: declaration, stage, contracts, tasks with request, files, state and usage, counts, reviews, merge, usage. Answers {wave}", { id: WAVE_ID }, ["id"], false, (_params, result: { wave: WaveView }) =>
+    "waves.get": spec("One wave: declaration, stage, contracts, tasks with request (the task's text as markdown), files, state and usage, counts, reviews, merge, usage. Answers {wave}", { id: WAVE_ID }, ["id"], false, (_params, result: { wave: WaveView }) =>
       waveCard(result.wave, `wave ${result.wave.tag}`),
     ),
     "sessions.cost": spec(

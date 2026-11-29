@@ -30,7 +30,7 @@ def wave(id, tag, done, total, stage="building", cost=1.0, **extra):
                 "key": "a",
                 "title": "task a",
                 "after": [],
-                "taskId": "t-a",
+                "taskId": "t-a" if id == "w1" else None,  # only t-a of wave w1 has started
                 "sessionId": None,
                 "state": "done",
                 "usage": None,
@@ -157,12 +157,13 @@ async def test_tree_from_waves_and_tasks_with_sums():
         assert rows[1] == "  factory  5/6  $3.50"  # track: both waves of m1
         assert rows[2] == "    m1  5/6  $3.50"
         assert rows[3].startswith("      w1  3/4  building  $1.00")
-        assert rows[4].startswith("      w2  2/2  rejected  $2.50")
-        assert rows[5] == "  tui  0/1  $0.25"
-        assert rows[6].startswith("    w1  0/1  building")
-        assert rows[7] == "  tasks  1"  # the task of wave w1 is not listed
-        assert rows[8] == "    running  a loose task"
-        assert len(rows) == 9
+        assert rows[4] == "        done  a  task a"  # the started task of wave w1
+        assert rows[5].startswith("      w2  2/2  rejected  $2.50")
+        assert rows[6] == "  tui  0/1  $0.25"
+        assert rows[7].startswith("    w1  0/1  building")
+        assert rows[8] == "  tasks  1"  # the task of wave w1 is not listed
+        assert rows[9] == "    running  a loose task"
+        assert len(rows) == 10
 
 
 async def test_detail_of_wave_and_task_and_keys():
@@ -172,13 +173,16 @@ async def test_detail_of_wave_and_task_and_keys():
         assert selected(app).key == ("wave", "w1")  # the first wave is selected at start
         await pilot.press("j")
         await pilot.pause()
+        assert selected(app).key == ("task", "t-a")  # the started task of wave w1
+        await pilot.press("j")
+        await pilot.pause()
         assert selected(app).key == ("wave", "w22")
         text = body(app)
         assert "rejected" in text and "blocker  src/x.ts:12  leaks the lock" in text and "task a" in text
-        await pilot.press("k", "k")
+        await pilot.press("k", "k", "k")
         await pilot.pause()
         assert selected(app).kind == "group" and "5/6 done" in body(app)
-        for _ in range(6):
+        for _ in range(8):
             await pilot.press("down")
         await started(app, pilot)
         assert selected(app).key == ("task", "t-loose")
@@ -203,7 +207,7 @@ async def test_filter_and_refresh_keeps_selection():
         assert selected(app).key == ("task", "t-loose")
         await pilot.press("escape")
         await started(app, pilot)
-        assert len(labels(app)) == 9
+        assert len(labels(app)) == 10
         assert selected(app).key == ("task", "t-loose")
         calls = client.calls.count("tasks.list")
         await pilot.press("r")
@@ -335,3 +339,28 @@ async def test_a_queued_wave_shows_what_it_waits_for():
         await pilot.press("j")
         await pilot.pause()
         assert "why    it can never start" in body(app)
+
+
+async def test_started_wave_tasks_are_nodes_under_their_wave():
+    pending = {"key": "b", "title": "task b", "after": ["a"], "taskId": None, "state": "pending", "usage": None}
+    the_wave = wave("w1", "solo", 0, 2)
+    the_wave["tasks"].append(pending)
+    app = FactoryView(FakeClient(waves=[the_wave]), refresh_seconds=0)
+    async with app.run_test(size=(140, 40)) as pilot:
+        await started(app, pilot)
+        assert labels(app) == [
+            "/repo",
+            "  solo  0/2  building  $1.00  title w1",
+            "    done  a  task a",
+            "  tasks  1",
+            "    running  a loose task",
+        ]
+
+
+def test_task_text_shows_the_brief_of_the_task_entry():
+    brief = {"at": "2025-01-01T10:00:00Z", "kind": "task", "data": {"title": "t", "request": "the brief text\n\n### Tests\nnone"}}
+    later = [{"at": "2025-01-01T10:11:12Z", "kind": "coder", "data": {"text": f"entry {n}"}} for n in range(30)]
+    loaded = FactoryView.task_text(task("t-a", "task a"), [brief, *later]).plain
+    assert "brief\nthe brief text\n\n### Tests\nnone" in loaded
+    loading = FactoryView.task_text(task("t-a", "task a"), None).plain
+    assert "brief" not in loading

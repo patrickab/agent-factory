@@ -7,12 +7,16 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isContractName } from "./contracts.ts";
 import type { Tier } from "./settings.ts";
+import type { ContractRef, TaskTest, TestKind, TextBody } from "./task-shape.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { FactoryError, isRecord, readJsonl } from "./util.ts";
 import { validateTaskSpecs } from "./waves.ts";
 
 /** A task the supervisor wrote itself: placed into a wave as it is, never rewritten. The fields of a `waves.start` task without `replaces`. */
-export type WrittenTask = { key: string; title: string; request: string; after?: string[]; model?: Tier; files?: string[] };
+export type WrittenTask = { key: string; title: string; after?: string[]; model?: Tier; files?: string[] } & (
+  | TextBody
+  | { change: string; contracts?: ContractRef[]; facts?: string[]; tests: Partial<Record<TestKind, TaskTest[]>> }
+);
 /** One goal: what the user asked for, as bullets. `today`: what exists today and why the goal matters. */
 export type Goal = { id: string; title: string; today?: string[]; requirements: string[]; constraints?: string[]; tasks?: WrittenTask[] };
 /** One version of the plan file: `at` when it was written (ISO), `goals` in the supervisor's order. */

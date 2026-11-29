@@ -6,25 +6,26 @@ import { taskCause, waveCause } from "./decisions.ts";
 import { feature, ID, spec, WAVE_ID } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
 import { short } from "./util.ts";
+import { TASK_BODY_PROPERTIES } from "./task-shape.ts";
 import type { WaveView } from "./waves.ts";
 
 export const PLAN = feature({
   name: "plan",
   actions: {
     "tasks.update": spec(
-      "Change a pending task of a wave, named by id or by wave and key: its title, request, after (keys of the wave, no cycle) and model. Once it started only its request changes, while its wave is orchestrating or building and it is neither done, cancelled nor merging: its coder is sent the changed parts, old and new. Answers {wave, key, changed, told}: told when a coder was sent the change",
+      "Change a pending task of a wave, named by id or by wave and key: its title, after (keys of the wave, no cycle), model and body fields: request for a text task, change, contracts, facts, tests for a structured one (each given field replaces that field whole). Once it started only its body changes, while its wave is orchestrating or building and it is neither done, cancelled nor merging: its coder is sent the changed parts of its text, old and new. Answers {wave, key, changed, told, request?}: told when a coder was sent the change; request: the task's text as markdown after the change, when its body changed",
       {
         id: { ...ID, description: "The task id or a unique prefix of it, a pending task's too (waves.get shows it); or name it by wave and key" },
         wave: { type: "string", description: "The wave id or a unique prefix of it, with key instead of id" },
         key: { type: "string", description: "The task's key in that wave, with wave instead of id" },
         title: { type: "string" },
-        request: { type: "string", description: "The full, self-contained task for the coder" },
+        ...TASK_BODY_PROPERTIES,
         after: { type: "array", items: { type: "string" }, description: "Keys of the wave this task waits for" },
         model: { type: "string", enum: [...TIERS], description: "The tier its coder runs on, one of the wave's roles.coder" },
       },
       [],
       true,
-      (params, result: { wave: WaveView; key: string; changed: boolean; told: boolean }) => {
+      (params, result: { wave: WaveView; key: string; changed: boolean; told: boolean; request?: string }) => {
         if (!result.changed) return decision(waveCard(result.wave, ""), `task ${result.key}: nothing changed`, undefined, []);
         const rows = [
           ...(typeof params.title === "string" ? [{ label: "title", text: params.title }] : []),
@@ -32,7 +33,7 @@ export const PLAN = feature({
           ...(typeof params.model === "string" ? [{ label: "model", text: params.model }] : []),
           ...(result.told ? [{ label: "coder", text: "told the changed parts" }] : []),
         ];
-        return decision(waveCard(result.wave, ""), `updated task ${result.key} of wave ${result.wave.tag}`, typeof params.request === "string" ? params.request : undefined, rows);
+        return decision(waveCard(result.wave, ""), `updated task ${result.key} of wave ${result.wave.tag}`, result.request, rows);
       },
       (params) => (params.id === undefined ? waveCause(params.wave) : taskCause(params.id)),
     ),
@@ -67,5 +68,5 @@ export const PLAN = feature({
     return PLAN_HANDLERS;
   },
   toolBlurb:
-    '"tasks.update" and "waves.update" adjust a declared plan (a pending task: title, request, after, model); coders report what cost runtime or context with their feedback tool, "waves.get" lists it.',
+    '"tasks.update" and "waves.update" adjust a declared plan (a pending task: title, after, model, body fields; a started one: body fields); coders report what cost runtime or context with their feedback tool, "waves.get" lists it.',
 });

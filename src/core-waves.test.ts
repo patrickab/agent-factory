@@ -626,6 +626,22 @@ describe("waves", () => {
     expect(bare.wave.contracts).toEqual([]);
   });
 
+  test("a structured task's coder starts with its rendering, and waves.get answers the same text", async () => {
+    const repo = await registeredRepo();
+    const unitTest = { file: "src/a.test.ts", interface: "a()", given: "an a", when: "it runs", then: "it answers" };
+    const structured = { key: "a", title: "feat: Task a", change: "Build the a module", contracts: [{ name: "api", fact: "shape" }], facts: ["map/a"], files: ["src/a.ts"], tests: { unit: [unitTest] } };
+    const started = await startWave(repo, [structured]);
+    await until(async () => taskOf(await getWave(started.id), "a").taskId !== null);
+    const task = taskOf(await getWave(started.id), "a") as WaveView["tasks"][number] & Record<string, unknown>;
+    expect(typeof task.request).toBe("string");
+    expect(task.request).toContain("Build the a module");
+    expect(task.request).toContain("src/a.test.ts");
+    expect("change" in task || "tests" in task).toBe(false);
+    const record = await recordById(task.taskId);
+    const startPayload = JSON.parse(record.start.slice("/factory start ".length)) as { request: string };
+    expect(startPayload.request).toBe(task.request as string);
+  }, 30_000);
+
   test("a record of the wave no task event names (its runner died after the launch) is adopted, not launched again", async () => {
     const repo = makeRepo();
     git(repo, "branch", "main-factory-w9");

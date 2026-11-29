@@ -300,8 +300,20 @@ class FactoryView(App[None]):
             label = self.row(segments[-1], wave["counts"], wave["stage"], wave.get("usage"), wave["title"])
             if wave.get("interrupted"):
                 label.append("  interrupted", style="red")
-            added.append(self.add_node(node, Item("wave", ("wave", wave["id"]), wave), label, leaf=True))
+            started = self.started_tasks(wave)
+            wave_node = self.add_node(node, Item("wave", ("wave", wave["id"]), wave), label, leaf=not started)
+            added.append(wave_node)
+            for key, task in started:
+                task_label = Text.assemble(styled(task["state"]), "  ", (key, "bold"), "  ", task["title"])
+                if task.get("interrupted"):
+                    task_label.append("  interrupted", style="red")
+                added.append(self.add_node(wave_node, Item("task", ("task", task["id"]), task), task_label, leaf=True))
         return added
+
+    def started_tasks(self, wave: dict) -> list[tuple[str, dict]]:
+        """The wave's tasks that have a record, as (key, record) in declared order."""
+        records = {task["id"]: task for task in self.snapshot.tasks}
+        return [(spec["key"], records[spec["taskId"]]) for spec in wave.get("tasks", []) if spec.get("taskId") in records]
 
     def add_tasks(self, parent: TreeNode, repo: str, tasks: list[dict]) -> list[TreeNode]:
         if not tasks:
@@ -495,6 +507,10 @@ class FactoryView(App[None]):
                 text.append_text(Text.assemble((f"{name:<7}", "dim"), value, "\n"))
         if task.get("question"):
             text.append(f"\nquestion: {task['question']}\n", style="yellow")
+        brief = next((entry for entry in entries if entry["kind"] == "task"), None) if isinstance(entries, list) else None
+        if brief is not None:
+            text.append("\nbrief\n", style="bold")
+            text.append(brief["data"]["request"].rstrip() + "\n")
         text.append("\ntimeline\n", style="bold")
         if entries is None:
             text.append("  loading…\n", style="dim")

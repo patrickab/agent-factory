@@ -17,6 +17,7 @@ import type { SlotName } from "./test-slots.ts";
 import { withLock } from "./lock.ts";
 import type { Timeout } from "./run.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
+import { checkTaskBody, type StructuredBody, type TaskBody } from "./task-shape.ts";
 import { errorText, FactoryError, ifMissing, isRecord, jsonLines, type Usage } from "./util.ts";
 import { isWaveId, waveDir, waveHome, waveLockPath, waveLogLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
 import type { FeedbackEntry } from "./feedback.ts";
@@ -29,16 +30,12 @@ export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | 
 export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed";
 
 /**
- * `key` unique in the wave, `[A-Za-z0-9._-]+`; `after` = keys of the same wave; `model`: which tier
- * this task's coder runs on, absent: the last of the wave's `roles.coder`. Resolved against the wave's stored settings when the task starts.
- */
-export type WaveTaskSpec = { key: string; title: string; request: string; after?: string[]; model?: Tier; files?: string[] };
-
-/**
- * A task spec as the `tasks` event stores it; without `model` the task runs on the last tier of `roles.coder`. `id`: the task's id,
+ * A task spec as the `tasks` event stores it, its body (`TaskBody`) flat on it. `key` unique in the wave,
+ * `[A-Za-z0-9._-]+`; `after` = keys of the same wave; `model`: which tier this task's coder runs on, absent: the last
+ * of the wave's `roles.coder`, resolved against the wave's stored settings when the task starts. `id`: the task's id,
  * given when it is declared and taken by its launch.
  */
-export type WaveTaskEntry = { key: string; title: string; request: string; after: string[]; model?: Tier; files?: string[]; id: string };
+export type WaveTaskEntry = { key: string; title: string; after: string[]; model?: Tier; files?: string[]; id: string } & TaskBody;
 
 /**
  * One row per stage: `rests`: no runner drives it (`queued` too: a merge of a wave it waits for pokes it,
@@ -192,7 +189,7 @@ export type WaveEvent =
    * the ids of the waves it waits for from now on (it is queued again); `why`: the orchestrator's reason when it ordered
    * the wave (`order_wave`). `goals` without `key`: the goal ids the wave serves from now on.
    */
-  | { at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; goals?: string[]; after?: string[]; model?: Tier; why?: string }
+  | ({ at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; goals?: string[]; after?: string[]; model?: Tier; why?: string } & Partial<StructuredBody>)
   /** The supervisor's word to the wave's orchestrator (`waves.message`): an answer to its question, or unasked. */
   | { at: string; kind: "message"; text: string }
   /** A turn of the orchestrator on the wave was given `count` messages it had not been told, and `contracts` contract events (absent: none). */
@@ -253,7 +250,6 @@ export interface WaveFile {
 export type FoldedTask = {
   key: string;
   title: string;
-  request: string;
   after: string[];
   /** The tier this task's coder runs on; absent: the last of the wave's `roles.coder`. */
   model?: Tier;
@@ -266,7 +262,7 @@ export type FoldedTask = {
   dropped?: boolean;
   /** The runner launches it (a `launch` event), its `task` event has not come yet. */
   launching?: boolean;
-};
+} & TaskBody;
 
 /** Everything of a `WaveView` that needs no task state, and the last stage event's `detail`. */
 export interface WaveFold extends WaveDeclaration {
@@ -492,7 +488,8 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         for (const spec of event.tasks) {
           // Validation keeps keys unique; a repeated key in a hand-edited log keeps its first declaration.
           if (fold.tasks.some((task) => task.key === spec.key)) continue;
-          fold.tasks.push({ key: spec.key, title: spec.title, request: spec.request, after: [...spec.after], ...(spec.model === undefined ? {} : { model: spec.model }), ...(spec.files === undefined ? {} : { files: spec.files }), taskId: null, sessionId: null, id: spec.id });
+          const { key, title, after, model, files, id, ...body } = spec;
+          fold.tasks.push({ key, title, ...body, after: [...after], ...(model === undefined ? {} : { model }), ...(files === undefined ? {} : { files }), taskId: null, sessionId: null, id });
         }
         if (event.by === "reviewer") fold.fixes += event.tasks.length;
         break;
@@ -656,9 +653,10 @@ function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }
       task.title = event.title;
       fields.push("title");
     }
-    if (event.request !== undefined) {
-      task.request = event.request;
-      fields.push("request");
+    for (const field of ["request", "change", "contracts", "facts", "tests"] as const) {
+      if (event[field] === undefined) continue;
+      Object.assign(task, { [field]: event[field] });
+      fields.push(field);
     }
     if (event.after !== undefined) {
       task.after = [...event.after];
@@ -776,7 +774,7 @@ export function waveTime(fold: WaveFold, tasks: readonly Spent<State | "gates">[
 
 /**
  * Checks task specs a wave adds against the keys it has: an object each, unique key of `[A-Za-z0-9._-]+`, non-empty
- * title and request, `after` naming keys of the wave (existing or added), no cycle, `model` one of `TIERS` when
+ * title, a body (`checkTaskBody`), `after` naming keys of the wave (existing or added), no cycle, `model` one of `TIERS` when
  * given (never a concrete model: the wave's settings name those). Gives each a new task id. Throws a `FactoryError` `invalid`.
  */
 export function validateTaskSpecs(raw: unknown, existing: readonly { key: string; after?: readonly string[] }[] = []): WaveTaskEntry[] {
@@ -786,12 +784,12 @@ export function validateTaskSpecs(raw: unknown, existing: readonly { key: string
   const specs: WaveTaskEntry[] = [];
   for (const [index, item] of raw.entries()) {
     if (!isRecord(item)) throw invalid(`tasks[${index}] must be an object`);
-    const { key, title, request, after = [], model = null, files } = item;
+    const { key, title, after = [], model = null, files } = item;
     if (typeof key !== "string" || !TASK_KEY.test(key)) throw invalid(`tasks[${index}].key must be a string of A-Z a-z 0-9 . _ -`);
     if (keys.has(key)) throw invalid(`task key ${key} is not unique in the wave`);
     if (typeof title !== "string" || title.trim() === "") throw invalid(`tasks[${index}].title must be a non-empty string`);
     requireConventionalTitle(`tasks[${index}].title`, title);
-    if (typeof request !== "string" || request.trim() === "") throw invalid(`tasks[${index}].request must be a non-empty string`);
+    const body = checkTaskBody(item, `tasks[${index}]`);
     if (!Array.isArray(after) || !after.every((name) => typeof name === "string")) throw invalid(`tasks[${index}].after must be an array of keys`);
     if (model !== null && !TIERS.includes(model as Tier)) {
       throw invalid(`tasks[${index}].model must be a tier (${TIERS.join(", ")}), not ${JSON.stringify(model)}`);
@@ -800,7 +798,7 @@ export function validateTaskSpecs(raw: unknown, existing: readonly { key: string
       throw invalid(`tasks[${index}].files must be an array of repository paths (a directory ends in /)`);
     }
     keys.add(key);
-    specs.push({ key, title, request, after: [...new Set(after as string[])], ...(model === null ? {} : { model: model as Tier }), ...(files === undefined ? {} : { files: files as string[] }), id: crypto.randomUUID() });
+    specs.push({ key, title, ...body, after: [...new Set(after as string[])], ...(model === null ? {} : { model: model as Tier }), ...(files === undefined ? {} : { files: files as string[] }), id: crypto.randomUUID() });
   }
   checkTaskGraph([...specs, ...existing]);
   return specs;

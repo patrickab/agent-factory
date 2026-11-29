@@ -192,7 +192,7 @@ describe("reviewer tools", () => {
       const registered = new Map<string, { execute: Execute }>();
       defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
       const addTask = registered.get("add_task");
-      const task = (key: string, after: string[]) => ({ key, title: `feat: ${key}`, request: "r", files: [`${key}.ts`], after });
+      const task = (key: string, after: string[]) => ({ key, title: `feat: ${key}`, change: "c", tests: {}, files: [`${key}.ts`], after });
       const results = await Promise.all([call(addTask, task("first", [])), call(addTask, task("second", ["first"]))]);
       expect(results.map((result) => result.isError)).toEqual([undefined, undefined]);
       expect((await readWave(id)).fold.tasks.map((added) => added.key)).toEqual(["first", "second"]);
@@ -234,13 +234,13 @@ describe("reviewer tools", () => {
     try {
       await appendWaveEvent(holder, { kind: "tasks", tasks: [{ key: "h", title: "feat: h", request: "r", after: [], files: ["src/x.ts"], id: crypto.randomUUID() }] });
       const addTask = registered.get("add_task");
-      const held = await call(addTask, { key: "x", title: "feat: x", request: "r", files: ["src/x.ts"] });
+      const held = await call(addTask, { key: "x", title: "feat: x", change: "c", tests: {}, files: ["src/x.ts"] });
       expect(held.isError).toBeUndefined();
       const afterHeld = await readWave(wave);
       expect(afterHeld.fold.tasks.map((task) => task.key)).toEqual([]);
       expect(afterHeld.events.at(-1)).toMatchObject({ kind: "held", key: "x", by: [holder] });
       expect(afterHeld.fold.heldBy).toEqual([holder]);
-      expect((await call(addTask, { key: "y", title: "feat: y", request: "r", files: ["src/y.ts"] })).isError).toBeUndefined();
+      expect((await call(addTask, { key: "y", title: "feat: y", change: "c", tests: {}, files: ["src/y.ts"] })).isError).toBeUndefined();
       const afterAdded = await readWave(wave);
       expect(afterAdded.fold.tasks.map((task) => task.key)).toEqual(["y"]);
       expect(afterAdded.events.filter((event) => event.kind === "held")).toHaveLength(1);
@@ -249,14 +249,26 @@ describe("reviewer tools", () => {
     }
   });
 
-  test("the orchestrator's change_task gives a pending task of its wave the new request; an unknown key is an error", async () => {
+  test("the orchestrator's add_task adds a structured task and refuses one with a request; change_task replaces only the given field", async () => {
     const { ids: [wave], tools: registered, done } = await orchestratorWorld(["plan-adv"]);
     try {
-      await appendWaveEvent(wave, { kind: "tasks", tasks: [{ key: "a", title: "feat: a", request: "OLD-REQUEST", after: [], id: crypto.randomUUID() }] });
+      const unitTest = { file: "src/a.test.ts", interface: "a()", given: "g", when: "w", then: "t" };
+      const added = { key: "a", title: "feat: a", change: "CHANGE-A", files: ["src/a.ts"], tests: { unit: [unitTest] }, contracts: [{ name: "shared" }], facts: ["map/a"] };
+      const addTask = registered.get("add_task");
+      expect((await call(addTask, added)).isError).toBeUndefined();
+      expect((await call(addTask, { key: "b", title: "feat: b", request: "r", files: ["src/b.ts"], tests: {} })).isError).toBe(true);
+      const taskA = async () => (await readWave(wave)).fold.tasks.find((task) => task.key === "a") as Record<string, unknown> | undefined;
+      expect(await taskA()).toMatchObject({ change: "CHANGE-A", tests: { unit: [unitTest], acceptance: [], integration: [] }, contracts: [{ name: "shared" }], facts: ["map/a"] });
+      expect((await readWave(wave)).fold.tasks.map((task) => task.key)).toEqual(["a"]);
+
       const changeTask = registered.get("change_task");
-      expect((await call(changeTask, { key: "a", request: "NEW-REQUEST" })).isError).toBeFalsy();
-      expect((await readWave(wave)).fold.tasks.find((task) => task.key === "a")?.request).toBe("NEW-REQUEST");
-      expect((await call(changeTask, { key: "zz", request: "NEW-REQUEST" })).isError).toBe(true);
+      const newTests = { acceptance: [{ ...unitTest, file: "src/test_acceptance_a.test.ts" }] };
+      expect((await call(changeTask, { key: "a", tests: newTests })).isError).toBeFalsy();
+      expect(await taskA()).toMatchObject({ change: "CHANGE-A", tests: { ...newTests, unit: [], integration: [] } });
+      const before = await taskA();
+      expect((await call(changeTask, { key: "a" })).isError).toBe(true);
+      expect(await taskA()).toEqual(before);
+      expect((await call(changeTask, { key: "zz", change: "x" })).isError).toBe(true);
     } finally {
       await done();
     }

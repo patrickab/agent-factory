@@ -7,6 +7,7 @@
  * - An action without a view is never offered to an agent and prints as JSON
  */
 import { TIERS } from "./settings.ts";
+import { TASK_BODY_PROPERTIES } from "./task-shape.ts";
 import type { FactoryCard } from "./cards.ts";
 import type { CallContext, Handler, Params } from "./core-shared.ts";
 import type { Cause } from "./decisions.ts";
@@ -56,11 +57,11 @@ export const WAVE_ID: Schema = { type: "string", description: "The wave id or a 
 /** One task of `waves.start` / `waves.add`. */
 export const WAVE_TASK_ITEM: Schema = {
   type: "object",
-  required: ["key", "title", "request"],
+  required: ["key", "title"],
   properties: {
     key: { type: "string" },
     title: { type: "string" },
-    request: { type: "string" },
+    ...TASK_BODY_PROPERTIES,
     after: { type: "array", items: { type: "string" } },
     model: { type: "string", enum: [...TIERS], description: "The tier this task's coder runs on, one of the wave's roles.coder (default its last): small for easy tasks" },
     files: {
