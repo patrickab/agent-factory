@@ -11,7 +11,12 @@ import { WAVE_HANDLERS, type PlannerView } from "./core-waves.ts";
 import type { Notice } from "./notify.ts";
 import { plannedStates, writeExecutionPlan, type ExecutionPlan, type PlannedState, type PlannedWave } from "./execution-plan.ts";
 import { feature, spec, type Handlers, type Schema } from "./feature.ts";
-import { readPlan } from "./feature-plans.ts";
+import { readPlan, type Plan } from "./feature-plans.ts";
+import { sendScout, waitForScout } from "./core-scouts.ts";
+import { git } from "./git.ts";
+import { targetOf } from "./launch.ts";
+import { mapStore, readMap } from "./repo-map.ts";
+import { runCommand } from "./run.ts";
 import { withLock } from "./lock.ts";
 import { PLAN_HANDLERS } from "./core-plan.ts";
 import { readExecutionPlan } from "./execution-plan.ts";
@@ -38,7 +43,7 @@ export const PLANNED_WAVE: Schema = {
     goals: { ...STRINGS, description: "The goal ids of the plan file it serves, at least one" },
     scope: { type: "string", description: "What of its goals this wave builds, a few lines; the wave's goal text starts with it" },
     after: { ...STRINGS, description: "Tags of waves of the plan it comes after; []: it starts at once" },
-    reading: { ...STRINGS, description: "Memory paths under map/: the facts its orchestrator starts from" },
+    reading: { ...STRINGS, description: "Map files map/<area>/<subject> of the repository's map: the facts its orchestrator starts from" },
     tasks: { ...STRINGS, description: "Keys of written tasks of the plan file placed in it, as they are" },
     orchestrated: { type: "boolean", description: "false: obvious work without an orchestrator, the wave is its written tasks" },
   },
@@ -53,6 +58,35 @@ export function waveGoalText(entry: PlannedWave, file: PlanFile): string {
 function writtenTasks(entry: PlannedWave, file: PlanFile): WrittenTask[] {
   const byKey = new Map(file.goals.flatMap((goal) => goal.tasks ?? []).map((task) => [task.key, task]));
   return entry.tasks.flatMap((key) => byKey.get(key) ?? []);
+}
+
+/**
+ * Rewrites the map facts the plan's branch made stale, at a milestone's end: one scout per map file with a stale fact
+ * citing a file the branch changed since it left its target, all sent at once and awaited. Answers the changed files.
+ * - A scout that failed or ran out of time leaves its facts marked stale; it does not fail the turn
+ * - `env`: the planner runner's, without an agent slot held, so the scouts take slots of their own
+ */
+export async function rewriteStaleMap(plan: Plan, env: RunnerEnv): Promise<string[]> {
+  const target = await targetOf(plan.repo, plan.target);
+  const diff = await git(runCommand, plan.repo, ["diff", "--name-only", `${target}...refs/heads/${plan.branch}`]);
+  const changedFiles = diff.split("\n").filter((line) => line !== "");
+  const isChanged = (path: string) => changedFiles.includes(path);
+  const files = await readMap(mapStore(plan.repo), plan.worktree);
+  const staleFiles = files.filter((file) => file.facts.some((fact) => fact.stale && fact.changed.some(isChanged)));
+  const questions = [
+    `The plan's branch changed ${changedFiles.join(", ")}.`,
+    "Check each stale fact of the file against the code: replace it (map_write with its id) or retire it (map_retire).",
+  ];
+  const scouts = await Promise.all(
+    staleFiles.map((file) =>
+      sendScout(
+        { caller: { kind: "plan", id: plan.store }, plan: plan.store, wave: null, dir: plan.worktree, concern: `rewrite the stale facts of ${file.path}`, questions, writes: [file.path] },
+        env,
+      ),
+    ),
+  );
+  await Promise.all(scouts.map((scout) => waitForScout(scout.dir)));
+  return changedFiles;
 }
 
 /** Declares every entry that can start, in the plan's order, under the plan's advance lock. Idempotent; nothing without an execution plan. */

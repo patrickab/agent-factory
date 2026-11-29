@@ -2,7 +2,7 @@
  * The tools of a wave's reviewer (`reviewer-tool.ts`): `feedback`, `notify_supervisor` and `start_fix` against a wave
  * written into the core fixture. None ends the review.
  */
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -95,30 +95,42 @@ describe("reviewer tools", () => {
     expect(wave.feedback).toEqual([{ kind: "context", what: "the fit pass read every task's diff again", cost: null, suggestion: null, task: null, wave: id, role: "reviewer" }]);
   });
 
-  test("the orchestrator's map_write adds a fact under map/ of the plan's store with its commit, and refuses a path outside map/", async () => {
-    const bin = join(caseDir, "map-bin");
-    const root = join(caseDir, "map-stores");
-    writeFakeMemoryStore(bin);
-    writeStore(root, "plan-map", { memories: {}, docs: {}, dirs: ["run", "map"] });
-    const repo = makeRepo();
-    const commit = (await Bun.$`git -C ${repo} rev-parse HEAD`.text()).trim();
-    const env = { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_STORE_ROOT: root, FACTORY_ORCHESTRATOR_PLAN: "plan-map", FACTORY_ORCHESTRATOR_WAVE: crypto.randomUUID(), FACTORY_ORCHESTRATOR_WORKTREE: repo };
+  /** The tools the extension registers under `env`, which is set only while `body` runs with them. */
+  async function withExtension(env: Record<string, string>, body: (registered: Map<string, { execute: Execute }>) => Promise<void>): Promise<void> {
     const saved = { ...process.env };
     Object.assign(process.env, env);
     try {
       const registered = new Map<string, { execute: Execute }>();
       defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
-      const mapWrite = registered.get("map_write");
-      const added = await call(mapWrite, { path: "map/waves", description: "who writes a wave", text: "only waves.ts writes it (src/waves.ts:1)" });
-      expect(added.isError).toBeUndefined();
-      expect(readStore(root, "plan-map").memories["map/waves"]).toEqual([`only waves.ts writes it (src/waves.ts:1)\n(explored at ${commit})`]);
-      expect((await call(mapWrite, { path: "../run/contract/core.md", description: "d", text: "t" })).isError).toBe(true);
+      await body(registered);
     } finally {
       for (const key of Object.keys(env)) {
         if (saved[key] === undefined) delete process.env[key];
         else process.env[key] = saved[key];
       }
     }
+  }
+
+  test("the orchestrator's map_write adds a fact to the repository's map with the worktree's commit and refuses a path outside it; the planner gets no map_write", async () => {
+    const bin = join(caseDir, "map-bin");
+    const root = join(caseDir, "map-stores");
+    writeFakeMemoryStore(bin);
+    const repo = makeRepo();
+    const mapStore = basename(repo);
+    writeStore(root, mapStore, { memories: {}, docs: {}, dirs: ["map"] });
+    const commit = (await Bun.$`git -C ${repo} rev-parse HEAD`.text()).trim();
+    const storeEnv = { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_STORE_ROOT: root };
+    await withExtension({ ...storeEnv, FACTORY_ORCHESTRATOR_PLAN: "plan-map", FACTORY_ORCHESTRATOR_WAVE: crypto.randomUUID(), FACTORY_ORCHESTRATOR_WORKTREE: repo }, async (registered) => {
+      const mapWrite = registered.get("map_write");
+      const added = await call(mapWrite, { path: "map/waves/log", description: "who writes a wave", text: "only waves.ts writes it (src/waves.ts:1)" });
+      expect(added.isError).toBeUndefined();
+      expect(readStore(root, mapStore).memories["map/waves/log"]).toEqual([`only waves.ts writes it (src/waves.ts:1)\n(explored at ${commit})`]);
+      expect((await call(mapWrite, { path: "../run/contract/core.md", description: "d", text: "t" })).isError).toBe(true);
+    });
+    await withExtension({ ...storeEnv, FACTORY_PLANNER_PLAN: "plan-map" }, async (registered) => {
+      const mapTools = [...registered.keys()].filter((name) => name.startsWith("map_")).sort();
+      expect(mapTools).toEqual(["map_move", "map_read", "map_retire"]);
+    });
   });
 
   /** Runs `body` with the orchestrator's tools of a new wave tagged `team/w@1` of the plan `plan-adv`, the store behind the fake `memory-store`. */

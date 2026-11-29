@@ -6,11 +6,21 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { requireConventionalTitle } from "./commitmsg.ts";
+import { mapPath } from "./repo-map.ts";
 import { readPlanFile, type WrittenTask } from "./plan-file.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { isTaskTag } from "./tasks.ts";
 import { FactoryError, isRecord, readJsonl } from "./util.ts";
 import { listWaves, type WaveFile, type WaveStage } from "./waves.ts";
+
+/** Whether `path` is written as `map/<area>/<subject>`: `mapPath` would also take `docs/x.md` as `map/docs/x.md`. */
+function isMapPath(path: string): boolean {
+  try {
+    return mapPath(path) === path;
+  } catch {
+    return false;
+  }
+}
 
 export type PlannedWave = {
   /** The wave's tag, `<milestone>/<wave>`; unique in the plan. */
@@ -23,7 +33,7 @@ export type PlannedWave = {
   scope: string;
   /** Tags of waves of the plan it comes after; []: it starts at once. */
   after: string[];
-  /** Memory paths under map/: the facts its orchestrator starts from. */
+  /** Map files `map/<area>/<subject>` of the repository's map (`mapPath`): the facts its orchestrator starts from. */
   reading: string[];
   /** Keys of written tasks of the plan file placed in it, as they are. */
   tasks: string[];
@@ -172,10 +182,10 @@ function checkShapes(
       !isStringList(entry.tasks)
     )
       throw invalid("after, reading and tasks must be string arrays");
-    const outsideMap = entry.reading.filter((path) => !path.startsWith("map/"));
-    if (outsideMap.length > 0)
+    const notMapPaths = entry.reading.filter((path) => !isMapPath(path));
+    if (notMapPaths.length > 0)
       throw invalid(
-        `reading paths must start with map/: ${outsideMap.join(", ")}`,
+        `reading paths must be map files map/<area>/<subject>: ${notMapPaths.join(", ")}`,
       );
     if (typeof entry.orchestrated !== "boolean")
       throw invalid("orchestrated must be a boolean");

@@ -42,12 +42,13 @@ export async function create(store: string, dirs: readonly string[], cwd = "/"):
 }
 
 /**
- * The texts `memory-store read --no-ids` prints for `paths`, in one call, each without its header; null for one that is
- * not found. Each path's section starts at its `## <path>` header, found in order after the one before.
+ * The texts `memory-store read` prints for `paths`, in one call, each without its header; null for one that is not
+ * found. Each path's section starts at its `## <path>` header, found in order after the one before.
+ * `withIds`: keep the `[<id>] ` of each fact.
  */
-export async function read(store: string, paths: readonly string[], cwd = "/"): Promise<(string | null)[]> {
+export async function read(store: string, paths: readonly string[], cwd = "/", withIds = false): Promise<(string | null)[]> {
   if (paths.length === 0) return [];
-  const result = await run(["read", "--no-ids", store, ...paths], cwd);
+  const result = await run(["read", ...(withIds ? [] : ["--no-ids"]), store, ...paths], cwd);
   if (!result.ok) throw new Error(`memory-store read ${store} ${paths.join(" ")}: ${outputTail(result.output)}`);
   const lines = result.stdout.split("\n");
   const isHeader = (line: string, path: string) => line === `## ${path}` || line.startsWith(`## ${path} — `);
@@ -74,15 +75,21 @@ export async function facts(store: string, path: string, cwd = "/"): Promise<{ i
   });
 }
 
-/** What `memory-store ls` prints for `dir` (the store's root when omitted): the text, its subdirectories, its memories and documents; null when it does not exist. */
-export async function ls(store: string, dir?: string, cwd = "/"): Promise<{ text: string; dirs: string[]; facts: string[] } | null> {
+/**
+ * What `memory-store ls` prints for `dir` (the store's root when omitted): the text, its subdirectories, its memories
+ * and documents, the stores nested in it; null when it does not exist.
+ */
+export async function ls(store: string, dir?: string, cwd = "/"): Promise<{ text: string; dirs: string[]; facts: string[]; stores: string[] } | null> {
   const result = await run(["ls", store, ...(dir === undefined ? [] : [dir])], cwd);
   if (!result.ok) return null;
   const dirs: string[] = [];
   const names: string[] = [];
+  const stores: string[] = [];
+  const entries = (line: string, prefix: string) => line.slice(prefix.length).split(", ").map((entry) => entry.trim()).filter((entry) => entry !== "");
   for (const line of result.stdout.split("\n")) {
-    if (line.startsWith("directories: ")) dirs.push(...line.slice("directories: ".length).split(", ").map((entry) => entry.trim()).filter((entry) => entry !== ""));
+    if (line.startsWith("directories: ")) dirs.push(...entries(line, "directories: "));
+    else if (line.startsWith("memory_stores: ")) stores.push(...entries(line, "memory_stores: "));
     else if (line.startsWith("- ")) names.push(line.slice(2).split(" ")[0]);
   }
-  return { text: result.stdout, dirs, facts: names };
+  return { text: result.stdout, dirs, facts: names, stores };
 }

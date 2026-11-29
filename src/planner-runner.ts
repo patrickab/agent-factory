@@ -9,7 +9,7 @@
  */
 import { basename } from "node:path";
 import { callFactoryTool } from "./factory-tool.ts";
-import { declarePlanned } from "./feature-planner.ts";
+import { declarePlanned, rewriteStaleMap } from "./feature-planner.ts";
 import { readPlan } from "./feature-plans.ts";
 import { lockFile, unlockFile } from "./lock.ts";
 import { readPlanFile } from "./plan-file.ts";
@@ -28,7 +28,8 @@ async function runTurn(store: string, origin: string | null, turn: string, cause
   if (plan === undefined) throw new Error(`the store ${store} has no plan record`);
   const context = { origin: origin ?? undefined, env: process.env };
   const { card } = await callFactoryTool({ action: "plans.get", plan: store }, false, { origin: context.origin });
-  const input = { store, repo: plan.repo, branch: plan.branch, planDocument: card.text as string, turn, cause };
+  const changedFiles = cause.kind === "milestone" ? await rewriteStaleMap(plan, process.env) : undefined;
+  const input = { store, repo: plan.repo, branch: plan.branch, planDocument: card.text as string, turn, cause, changedFiles };
   const error = await runPlannerTurn(runCommand, input, (text) => console.error(text));
   if (error !== null) return error;
   const { failed } = await declarePlanned(store, context);

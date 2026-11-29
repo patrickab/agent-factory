@@ -104,7 +104,7 @@ describe("the execution plan", () => {
     ).toMatchObject({ changed: false, plan: written.plan });
   });
 
-  test("an invalid list stores nothing", async () => {
+  test("an invalid list stores nothing; a valid reading list is stored", async () => {
     const { store } = await plannedGoals();
     const before = (await writeExecutionPlan(store, [one, two], "planner"))
       .plan;
@@ -120,6 +120,7 @@ describe("the execution plan", () => {
       [t1In({ after: ["m9/none"] })],
       [t1In({ after: ["m1/two"] }), entry("m1/two", { after: ["m1/one"] })],
       [t1In({ reading: ["docs/x.md"] })],
+      [t1In({ reading: ["map/a"] })],
       [t1In({ tasks: ["t1", "nope"] })],
       [t1In({ goals: ["b"] })],
       [entry("m1/one")],
@@ -130,6 +131,9 @@ describe("the execution plan", () => {
       await expectError(writeExecutionPlan(store, waves, "planner"), "invalid");
       expect(await readExecutionPlan(store)).toEqual(before);
     }
+    const reading = ["map/a/b"];
+    const stored = await writeExecutionPlan(store, [t1In({ reading })], "planner");
+    expect(stored.plan.waves[0].reading).toEqual(reading);
   });
 
   test("a written task and the one it waits for in different waves are invalid", async () => {

@@ -1,12 +1,14 @@
 /** Late declaration of a plan's waves from its execution plan (`feature-planner.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { callAction } from "./core.ts";
 import { caseDir, caseTests, expectError, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
 import { readExecutionPlan, type PlannedState } from "./execution-plan.ts";
-import { writeFakeMemoryStore } from "./fake-memory-store.ts";
-import { advancePlan, planSettled } from "./feature-planner.ts";
+import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { advancePlan, planSettled, rewriteStaleMap } from "./feature-planner.ts";
+import { readPlan } from "./feature-plans.ts";
+import { scoutDirs, scoutView } from "./scouts.ts";
 import { lockFile, lockHeld, unlockFile } from "./lock.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { appendPlannerEvent, plannerDir, plannerLockPath, readPlannerLog } from "./planner.ts";
@@ -215,4 +217,27 @@ describe("plans.write and the started waves of a changed goal", () => {
       }
     });
   }
+});
+
+test("rewriteStaleMap scouts each map file with a stale fact citing a file the plan changed, and waits for them", async () => {
+  const plan = await startedPlan();
+  writeFileSync(join(plan.worktree, "b.txt"), "b\n");
+  git(plan.worktree, "add", "-A");
+  git(plan.worktree, "commit", "--quiet", "-m", "add b");
+  const before = git(plan.worktree, "rev-parse", "HEAD");
+  writeFileSync(join(plan.worktree, "a.txt"), "changed\n");
+  git(plan.worktree, "commit", "--quiet", "-am", "change a");
+  git(plan.repo, "merge", "--quiet", "--ff-only", before);
+  const memories = {
+    "map/x/touched": [`a.txt:1 holds a\n(explored at ${before})`],
+    "map/x/current": [`b.txt:1 holds b\n(explored at ${before})`],
+    "map/x/elsewhere": ["b.txt:1 holds b"],
+  };
+  writeStore(join(caseDir, "stores"), basename(plan.repo), { memories, docs: {}, dirs: ["map"] });
+
+  expect(await rewriteStaleMap((await readPlan(plan.store))!, process.env)).toEqual(["a.txt"]);
+  const scouts = await Promise.all((await scoutDirs()).map((dir) => scoutView(dir)));
+  expect(scouts.map((scout) => ({ caller: scout.caller, writes: scout.writes, running: scout.running }))).toEqual([
+    { caller: { kind: "plan", id: plan.store }, writes: ["map/x/touched"], running: false },
+  ]);
 });

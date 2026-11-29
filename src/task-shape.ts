@@ -150,7 +150,7 @@ export const TASK_BODY_PROPERTIES: Record<string, Record<string, unknown>> = {
   },
   facts: {
     type: "array",
-    description: "Map paths the coder must know (e.g. `map/task-shape`)",
+    description: "Map paths the coder must know (`map/<area>/<subject>`, e.g. `map/waves/task-storage`)",
     items: { type: "string", minLength: 1 },
   },
   tests: {

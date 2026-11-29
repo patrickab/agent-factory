@@ -148,7 +148,9 @@ export const SCOUT = {
   repo: "/home/u/repo",
   concern: "how a.txt is made",
   questions: [],
-  store: "team/plan",
+  store: "repo",
+  plan: "repo/plan",
+  writes: ["map/a/b"],
   commit: "abc123",
   model: "a/b",
   createdAt: "2026-01-01T00:00:00.000Z",
@@ -157,9 +159,9 @@ export const SCOUT = {
   running: false,
   interrupted: false,
   usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.25 },
-  report: "MISSING\n1. nothing\n\nDECISIONS\n- none\n\nKEY FACTS\n- a.txt:1 holds a\n\nMEMORY\n- map/a",
+  report: "MISSING\n1. nothing\n\nDECISIONS\n- none\n\nKEY FACTS\n- a.txt:1 holds a\n\nMEMORY\n- map/a/b",
   reportPath: "/home/u/.pi/agent/factory/scouts/x/report.md",
-  written: ["map/a"],
+  written: ["map/a/b"],
 };
 
 export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
@@ -217,8 +219,8 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   "waves.approve": { params: { id: "3f2a" }, result: { wave: wave({ stage: "merging" }) } },
   "waves.cancel": { params: { id: "3f2a" }, result: { wave: wave({ stage: "cancelled", running: false }) } },
   "waves.remove": { params: { id: "3f2a" }, result: { removed: WAVE_ID } },
-  "scouts.start": { params: { concern: "how a.txt is made", wait: true }, result: { scout: SCOUT, timedOut: false } },
-  "scouts.get": { params: { id: "5c0a" }, result: { scout: { ...SCOUT, state: "running", report: null, reportPath: null, written: ["map/a"] } } },
+  "scouts.start": { params: { concern: "how a.txt is made", writes: ["map/a/b"], wait: true }, result: { scout: SCOUT, timedOut: false } },
+  "scouts.get": { params: { id: "5c0a" }, result: { scout: { ...SCOUT, state: "running", report: null, reportPath: null, written: ["map/a/b"] } } },
   "gates.prove": { params: { repo: "." }, result: { proof: proof({ state: "running", running: true, failing: null, steps: [], flaky: [], endedAt: null }) } },
   "contracts.apply": {
     params: { store: "team/plan", name: "api", op: { op: "update", path: "answer", text: "t" } },

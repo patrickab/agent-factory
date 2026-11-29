@@ -1,0 +1,124 @@
+/** The repository's map (`repo-map.ts`) against the fake memory-store CLI and a real repository. */
+import { beforeEach, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
+import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { mapFacts, mapListing, mapMove, mapRetire, mapWrite, readMap } from "./repo-map.ts";
+
+useCoreFixture();
+
+const STORE = "repo";
+const storeRoot = () => join(caseDir, "stores");
+const stamped = (text: string, commit: string) => `${text}\n(explored at ${commit})`;
+
+beforeEach(() => {
+  writeFakeMemoryStore(join(caseDir, "bin"));
+  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: storeRoot() });
+});
+
+/** A repository whose first commit has `a.txt` and `b.txt`, then a commit that changes `a.txt`; answers both commits. */
+function repoWithChange(): { repo: string; first: string; head: string } {
+  const repo = makeRepo();
+  writeFileSync(join(repo, "b.txt"), "b\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "b");
+  const first = git(repo, "rev-parse", "HEAD");
+  writeFileSync(join(repo, "a.txt"), "changed\n");
+  git(repo, "commit", "--quiet", "-am", "change a");
+  return { repo, first, head: git(repo, "rev-parse", "HEAD") };
+}
+
+const mapWith = (memories: Record<string, string[]>, descriptions: Record<string, string> = {}) => writeStore(storeRoot(), STORE, { memories, docs: {}, dirs: ["map"], descriptions });
+
+describe("readMap", () => {
+  test("marks a fact stale when a cited file changed, it has no stamp or its commit is unknown", async () => {
+    const { repo, first, head } = repoWithChange();
+    // Oldest first: the unstamped fact runs to the end of its section, so it is the oldest, printed last.
+    const cases = [
+      { text: "no stamp, a.txt:1", stale: true, changed: [] },
+      { text: stamped("a holds at a.txt:1", first), stale: true, changed: ["a.txt"] },
+      { text: stamped("b holds at b.txt:1", first), stale: false, changed: [] },
+      { text: stamped("unknown commit, b.txt:1", "0123456789abcdef0123456789abcdef01234567"), stale: true, changed: [] },
+      { text: stamped("current, a.txt:1", head), stale: false, changed: [] },
+    ];
+    mapWith({ "map/area/one": cases.map((entry) => entry.text) }, { "map/area/one": "one" });
+    const [file] = await readMap(STORE, repo);
+    const byText = new Map(file.facts.map((fact) => [fact.text, fact]));
+    for (const entry of cases) {
+      expect({ text: entry.text, stale: byText.get(entry.text)?.stale, changed: byText.get(entry.text)?.changed }).toEqual({ text: entry.text, stale: entry.stale, changed: entry.changed });
+    }
+  });
+
+  test("both renderings mark the stale fact and name every id", async () => {
+    const { repo, first } = repoWithChange();
+    mapWith({ "map/area/one": [stamped("b at b.txt:1", first), stamped("a at a.txt:1", first)] }, { "map/area/one": "one" });
+    const files = await readMap(STORE, repo);
+    const listing = mapListing(files);
+    expect(listing).toContain("map/area/one");
+    expect(listing).toContain("[stale");
+    const factLines = mapFacts(files).split("\n").filter((line) => line.startsWith("- ["));
+    expect(factLines.find((line) => line.includes("a at a.txt"))).toContain("[stale");
+    expect(factLines.find((line) => line.includes("b at b.txt"))).not.toContain("[stale");
+    for (const fact of files[0].facts) expect(mapFacts(files)).toContain(`[${fact.id}]`);
+  });
+
+  test("the first read moves the plans' maps in, a second moves nothing", async () => {
+    const repo = makeRepo();
+    writeStore(storeRoot(), "repo/one", { memories: { "map/shared": ["one fact\n(explored at aaa)"], "map/area/topic": ["topic fact\n(explored at bbb)"] }, docs: {}, dirs: ["map", "run"] });
+    writeStore(storeRoot(), "repo/two", { memories: { "map/shared": ["two fact\n(explored at ccc)"] }, docs: {}, dirs: ["map", "run"] });
+    await readMap(STORE, repo);
+    const afterFirst = readStore(storeRoot(), STORE).memories;
+    await readMap(STORE, repo);
+    expect(readStore(storeRoot(), STORE).memories).toEqual(afterFirst);
+    expect([...afterFirst["map/unsorted/shared"]].sort()).toEqual(["one fact\n(explored at aaa)", "two fact\n(explored at ccc)"]);
+    expect(afterFirst["map/area/topic"]).toEqual(["topic fact\n(explored at bbb)"]);
+    expect(readStore(storeRoot(), "repo/one").memories).toEqual({});
+    expect(readStore(storeRoot(), "repo/two").memories).toEqual({});
+  });
+});
+
+describe("mapWrite", () => {
+  test("adds facts to a path and replaces one by its id", async () => {
+    const repo = makeRepo();
+    await mapWrite({ store: STORE, commit: "c1", path: "map/a/b", text: "first", description: "a b" });
+    await mapWrite({ store: STORE, commit: "c1", path: "a/b", text: "second" });
+    const [before] = await readMap(STORE, repo);
+    const firstId = before.facts.find((fact) => fact.text.startsWith("first"))?.id;
+    await mapWrite({ store: STORE, commit: "c2", path: "map/a/b", text: "first again", id: firstId });
+    expect([...readStore(storeRoot(), STORE).memories["map/a/b"]].sort()).toEqual(["first again\n(explored at c2)", "second\n(explored at c1)"]);
+  });
+
+  test("refuses a path that is not map/<area>/<subject> and a new file without description", async () => {
+    makeRepo();
+    for (const path of ["map/a", "a/b/c/d", "../run/x"]) {
+      await expect(mapWrite({ store: STORE, commit: "c1", path, text: "t", description: "d" })).rejects.toThrow();
+    }
+    await expect(mapWrite({ store: STORE, commit: "c1", path: "map/a/new", text: "t" })).rejects.toThrow();
+    expect(readStore(storeRoot(), STORE).memories).toEqual({});
+  });
+
+  test("two concurrent adds to one path leave two facts", async () => {
+    makeRepo();
+    await Promise.all(["x", "y"].map((text) => mapWrite({ store: STORE, commit: "c1", path: "map/a/b", text, description: "d" })));
+    expect(readStore(storeRoot(), STORE).memories["map/a/b"]).toHaveLength(2);
+  });
+});
+
+describe("mapMove and mapRetire", () => {
+  test("a move keeps texts and stamps, a retire by id keeps the others, an empty path throws", async () => {
+    const { repo, first } = repoWithChange();
+    const staleText = stamped("stale at a.txt:1", first);
+    mapWith({ "map/a/b": [staleText, stamped("ok at b.txt:1", first)], "map/a/c": [stamped("c at b.txt:1", first)] }, { "map/a/b": "b", "map/a/c": "c" });
+    await mapMove(STORE, "map/a/b", "map/a/c");
+    const files = await readMap(STORE, repo);
+    expect(files.map((file) => file.path)).toEqual(["map/a/c"]);
+    expect(files[0].facts.map((fact) => fact.text).sort()).toEqual([stamped("c at b.txt:1", first), stamped("ok at b.txt:1", first), staleText]);
+    expect(files[0].facts.find((fact) => fact.text === staleText)?.stale).toBe(true);
+    await mapRetire(STORE, "map/a/c", files[0].facts[0].id);
+    const [after] = await readMap(STORE, repo);
+    expect(after.facts.map((fact) => fact.text).sort()).toEqual(files[0].facts.slice(1).map((fact) => fact.text).sort());
+    await expect(mapRetire(STORE, "map/a/b")).rejects.toThrow();
+    await expect(mapMove(STORE, "map/a/b", "map/a/c")).rejects.toThrow();
+  });
+});

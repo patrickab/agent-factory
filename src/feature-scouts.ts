@@ -1,4 +1,4 @@
-/** Scouts: read-only pi children that answer a concern from a memory store's map (`core-scouts.ts`). */
+/** Scouts: read-only pi children that answer a concern from their repository's map (`core-scouts.ts`). */
 import { scoutCard } from "./cards.ts";
 import { SCOUT_HANDLERS } from "./core-scouts.ts";
 import { feature, spec } from "./feature.ts";
@@ -31,12 +31,16 @@ export const SCOUTS = feature({
   name: "scouts",
   actions: {
     "scouts.start": spec(
-      "Start a scout: a read-only pi child on the project's small model in the caller's working directory that answers a concern from the map (memory-store map/ of the task's or wave's plan, else store), explores where the map is not current, writes what it learns there and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY. At most four of a caller run, more queue. A concern a scout of the plan is working on is joined: the answer is that scout. Answers {scout, timedOut, joined}",
+      "Start a scout: a read-only pi child on the project's small model in the caller's working directory that answers a concern from the repository's map, explores where the map is not current, writes what it learns to its writes only and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY. At most four of a caller run, more queue. A concern a scout of the same repository is working on is joined, whoever started it: the answer is that scout. Answers {scout, timedOut, joined}",
       {
         concern: { type: "string", description: "What the scout finds out" },
         questions: { type: "array", items: { type: "string" }, description: "Questions the report answers" },
         wait: { type: "boolean", description: "Answer once the scout reported, after 15 minutes at the latest with what it wrote so far; default false: answer with its id at once" },
-        store: { type: "string", description: "The memory-store whose map/ the scout reads and writes; a task's or wave's plan wins" },
+        writes: {
+          type: "array",
+          items: { type: "string" },
+          description: "The map paths the scout may write, map/<area>/<subject>: the file on the subject from the map's listing, else a new one. Without it the answer lists the map's files",
+        },
         repo: { type: "string", description: "The directory the scout explores. Default: the current directory" },
       },
       ["concern"],

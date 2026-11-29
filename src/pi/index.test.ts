@@ -120,6 +120,8 @@ function session(cwd: string, branch: Entry[] = []) {
     command: (args: string) => commandHandler(args, ctx),
     /** A coder's tool call, as Pi runs it in this session. */
     tool: (name: string, params: unknown) => toolDefs.get(name)!.execute("call", params, undefined, undefined, ctx),
+    /** The names of the tools registered so far. */
+    toolNames: () => [...toolDefs.keys()],
     of: (customType: string) => entries.filter((entry) => entry.customType === customType).map((entry) => entry.data),
     start: (settings: Partial<Settings> = {}) =>
       commandHandler(`start ${JSON.stringify({ request: "Add task.txt", title: "feat: add task file", settings: { branch: "main", merge: "auto", maxRounds: 3, review: false, models: {}, ...settings } })}`, ctx),
@@ -183,6 +185,16 @@ describe("/factory start", () => {
     expect(pi.of("factory-task")[0]).toMatchObject({ branch: "task", mainBranch: "main", baseSha: gitIn(repo, "rev-parse", "HEAD") });
     expect(pi.messages).toEqual([coderRequest("Add task.txt")]);
     expect(pi.notes).toHaveLength(1);
+  });
+
+  test("gives the task's session map_read and map_write, a session without a task no map tool", async () => {
+    const coder = session(addTaskWorktree());
+    await coder.start();
+    const idle = session(repo);
+    await idle.start({ branch: "absent" });
+    const mapTools = (names: string[]) => names.filter((name) => name.startsWith("map_")).sort();
+    expect(mapTools(coder.toolNames())).toEqual(["map_read", "map_write"]);
+    expect(mapTools(idle.toolNames())).toEqual([]);
   });
 });
 

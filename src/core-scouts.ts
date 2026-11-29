@@ -1,21 +1,22 @@
 /**
  * The core's scout actions (`scouts.*`) over `scouts.ts`.
  * - `scouts.start`: the caller is the orchestrator's wave or the planner's plan (by env), else the task whose worktree holds `cwd`, else the wave whose review worktree holds it,
- *   else the calling session. The store is the caller's `plan`, else the `store` param
- * - A caller with a plan joins a queued or running scout of the plan on the same concern instead of starting one
+ *   else the calling session. Its store is the repository's map (`mapStore`), its `writes` the map paths it may write
+ * - A caller joins a queued or running scout of the same map on the same concern instead of starting one, whatever its plan
  * - The scout runs on its role's model: the wave's settings, else the repository's
  */
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_WAVE_ENV } from "./orchestrator.ts";
 import { PLANNER_PLAN_ENV } from "./planner.ts";
-import { ls, memoryStoreOnPath } from "./store.ts";
+import { memoryStoreOnPath } from "./store.ts";
+import { mapListing, mapPath, mapStore, readMap } from "./repo-map.ts";
 import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from "./core-shared.ts";
 import type { RunnerEnv } from "./launch.ts";
 import { waveReviewWorktree } from "./core-waves.ts";
 import { git } from "./git.ts";
 import { runCommand } from "./run.ts";
-import { cancelScouts, planScouts, scoutDir, scoutDirs, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutView } from "./scouts.ts";
+import { cancelScouts, scoutDirs, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutView } from "./scouts.ts";
 import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import { listTasks } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
@@ -58,12 +59,12 @@ async function scoutModel(repo: string, waveId: string | null): Promise<string> 
   return roleModel(resolveSettings([wave?.declaration.overrides ?? (await loadSettings(repo))], ""), "scout");
 }
 
-async function requireStore(store: string, cwd: string): Promise<void> {
+function requireMemoryStore(): void {
   if (!memoryStoreOnPath()) throw new FactoryError("failed", "memory-store could not run: a scout needs it on PATH");
-  if ((await ls(store, undefined, cwd)) === null) throw new FactoryError("refused", `memory store ${store} does not exist: a scout writes the map of an existing store`);
 }
 
-async function waitForScout(dir: string, signal: AbortSignal | undefined): Promise<{ scout: ScoutView; timedOut: boolean }> {
+/** Waits until the scout in `dir` ended or was interrupted, 15 minutes at the latest. */
+export async function waitForScout(dir: string, signal?: AbortSignal): Promise<{ scout: ScoutView; timedOut: boolean }> {
   const deadline = Date.now() + SCOUT_WAIT_MS;
   for (;;) {
     const scout = await scoutView(dir);
@@ -73,14 +74,59 @@ async function waitForScout(dir: string, signal: AbortSignal | undefined): Promi
   }
 }
 
-/** A concern compared as the plan's scouts are joined: trimmed, whitespace runs as one space, case ignored. */
+/** A concern compared as scouts are joined: trimmed, whitespace runs as one space, case ignored. */
 const concernKey = (concern: string) => concern.trim().replace(/\s+/g, " ").toLowerCase();
 
-/** The dir of a queued or running scout of `store` on the same concern, null without one. */
+/** The dir of a queued or running scout of the map `store` on the same concern, null without one. */
 async function runningScoutOn(store: string, concern: string): Promise<string | null> {
   const key = concernKey(concern);
-  const scout = (await planScouts(store)).find((planScout) => (planScout.state === "queued" || planScout.state === "running") && concernKey(planScout.concern) === key);
-  return scout === undefined ? null : scoutDir(scout.caller, scout.id);
+  for (const dir of await scoutDirs()) {
+    const scout = await scoutView(dir).catch(() => undefined);
+    const isActive = scout !== undefined && !scout.interrupted && (scout.state === "queued" || scout.state === "running");
+    if (isActive && scout.store === store && concernKey(scout.concern) === key) return dir;
+  }
+  return null;
+}
+
+/** `writes` as map paths; `invalid` with the rule and the map's listing when missing or refused. */
+async function requireWrites(writes: unknown, store: string, dir: string): Promise<string[]> {
+  const paths = stringsParam("scouts.start", "writes", writes) ?? [];
+  let problem = "scouts.start needs writes";
+  if (paths.length > 0) {
+    try {
+      return paths.map(mapPath);
+    } catch (error) {
+      problem = errorText(error);
+    }
+  }
+  const listing = mapListing(await readMap(store, dir)) || "(the map has no files yet)";
+  throw new FactoryError(
+    "invalid",
+    `${problem}. writes: the map paths the scout may write, one or more map/<area>/<subject>: the file on the subject when one exists, else a new one. The map's files:\n${listing}`,
+  );
+}
+
+export type ScoutRequest = { caller: ScoutCaller; plan: string | null; wave: string | null; dir: string; concern: string; questions: string[]; writes: string[] };
+
+/** The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the scout's directory. */
+export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise<{ dir: string; joined: boolean }> {
+  requireMemoryStore();
+  const repo = await primaryOf(request.dir, undefined);
+  const store = mapStore(repo);
+  const joinedDir = await runningScoutOn(store, request.concern);
+  if (joinedDir !== null) return { dir: joinedDir, joined: true };
+  const writes = request.writes.map(mapPath);
+  const commit = await git(runCommand, request.dir, ["rev-parse", "HEAD"]).catch(() => {
+    throw new FactoryError("refused", `${request.dir} has no commit to stamp the map's facts with`);
+  });
+  const { caller, plan, wave, dir, concern, questions } = request;
+  const model = await scoutModel(repo, wave);
+  const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, plan, writes, commit, model, createdAt: new Date().toISOString() };
+  try {
+    return { dir: await startScout(declaration, env), joined: false };
+  } catch (error) {
+    throw new FactoryError("failed", `the scout did not start (${errorText(error)})`);
+  }
 }
 
 async function scoutDirOf(id: unknown): Promise<string> {
@@ -93,37 +139,14 @@ export const SCOUT_HANDLERS = {
     const concern = nonEmpty(params.concern)?.trim();
     if (concern === undefined) throw new FactoryError("invalid", "scouts.start needs a concern that is not empty");
     const questions = stringsParam("scouts.start", "questions", params.questions) ?? [];
-    if (params.store !== undefined && nonEmpty(params.store) === undefined) throw new FactoryError("invalid", "scouts.start: store must not be empty");
     const dir = realPath(params.repo === undefined ? (cwd ?? process.cwd()) : repoPath(params.repo as string, cwd));
-    const repo = await primaryOf(dir, undefined);
+    requireMemoryStore();
+    const writes = await requireWrites(params.writes, mapStore(await primaryOf(dir, undefined)), dir);
     const { caller, plan, wave } = await callerOf(dir, origin);
-    const store = plan ?? (params.store as string | undefined)?.trim();
-    if (store === undefined) {
-      throw new FactoryError("refused", `a scout needs a memory store: ${caller.kind === "session" ? "pass store" : `the ${caller.kind} has no plan, pass store`}`);
-    }
-    const joinedDir = plan === null ? null : await runningScoutOn(store, concern);
-    const joined = joinedDir !== null;
-    const scoutDir = joinedDir ?? (await startOwnScout({ caller, repo, dir, concern, questions, store, wave }, env));
-    if (params.wait !== true) return { scout: await scoutView(scoutDir), timedOut: false, joined };
-    return { ...(await waitForScout(scoutDir, signal)), joined };
+    const sent = await sendScout({ caller, plan, wave, dir, concern, questions, writes }, env);
+    if (params.wait !== true) return { scout: await scoutView(sent.dir), timedOut: false, joined: sent.joined };
+    return { ...(await waitForScout(sent.dir, signal)), joined: sent.joined };
   },
 
   "scouts.get": async (params) => ({ scout: await scoutView(await scoutDirOf(params.id)) }),
 } satisfies Record<string, Handler>;
-
-/** Starts a scout of the caller's own and answers its directory. */
-async function startOwnScout(
-  { caller, repo, dir, concern, questions, store, wave }: { caller: ScoutCaller; repo: string; dir: string; concern: string; questions: string[]; store: string; wave: string | null },
-  env: RunnerEnv | undefined,
-): Promise<string> {
-  await requireStore(store, dir);
-  const commit = await git(runCommand, dir, ["rev-parse", "HEAD"]).catch(() => {
-    throw new FactoryError("refused", `${dir} has no commit to stamp the map's facts with`);
-  });
-  const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, commit, model: await scoutModel(repo, wave), createdAt: new Date().toISOString() };
-  try {
-    return await startScout(declaration, env);
-  } catch (error) {
-    throw new FactoryError("failed", `the scout did not start (${errorText(error)})`);
-  }
-}

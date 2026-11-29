@@ -1,7 +1,7 @@
 /** The orchestrator's turns (`orchestrator.ts`) with the kit's fake `pi` as the child: the messages they are given and the brief. */
 import { expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { waveDir } from "./wave-poke.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
@@ -13,6 +13,7 @@ import { writeExecutionPlan } from "./execution-plan.ts";
 import { writePlanFile } from "./plan-file.ts";
 import { callAction } from "./core.ts";
 import { planScouts } from "./scouts.ts";
+import { sendScout, waitForScout } from "./core-scouts.ts";
 import { appendWaveEvent, createWave, readWave, type NewWaveEvent, type WaveEvent } from "./waves.ts";
 
 useCoreFixture();
@@ -143,29 +144,46 @@ test("a wave's orchestrating turn does not wait for another wave's running turn"
   expect(await orchestrate(b.id, b.repo)).toMatchObject({ summary: "orchestrated" });
 }, 30_000);
 
-test("the brief holds the plan document, the listed contracts' facts, the other contracts, the map's cited files and the plan's scouts", async () => {
+/** Puts `memories` (paths `map/<area>/<subject>`) into the map of the repository `repo`. */
+function writeMap(repo: string, memories: Record<string, string[]>) {
+  writeStore(join(caseDir, "stores"), basename(repo), { memories, docs: {}, dirs: ["map"] });
+}
+
+test("the brief holds the plan document, the listed contracts' facts, the other contracts, the map's listing and the plan's scouts", async () => {
   const store = `plan-${crypto.randomUUID()}`;
   const { id, repo } = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], done: [] }], store);
   const head = git(repo, "rev-parse", "HEAD");
-  const memories = { "run/contract/api/f": ["FACT-TEXT"], "map/a": [`src/a.ts:1 holds a\n(explored at ${head})`] };
-  writeStore(join(caseDir, "stores"), store, { memories, docs: { "run/contract/OTHER-CONTRACT.md": "other" } });
-  await callAction("scouts.start", { concern: "CONCERN-X", store, wait: true }, { cwd: repo, origin: "session-1" });
+  writeStore(join(caseDir, "stores"), store, { memories: { "run/contract/api/f": ["FACT-TEXT"] }, docs: { "run/contract/OTHER-CONTRACT.md": "other" } });
+  writeMap(repo, { "map/area/a": [`src/a.ts:1 holds a\n(explored at ${head})`] });
+  const sent = await sendScout({ caller: { kind: "plan", id: store }, plan: store, wave: null, dir: repo, concern: "CONCERN-X", questions: [], writes: ["map/a/b"] });
+  await waitForScout(sent.dir);
   const [finished] = await planScouts(store);
   await orchestrate(id, repo, {}, "PLAN-DOC");
   const brief = readFileSync(join(orchestratorHome(id).dir, "brief.md"), "utf8");
-  for (const text of ["PLAN-DOC", "FACT-TEXT", "OTHER-CONTRACT", "wave-plan-w1", "src/a.ts", "CONCERN-X", finished.reportPath as string]) expect(brief).toContain(text);
+  for (const text of ["PLAN-DOC", "FACT-TEXT", "OTHER-CONTRACT", "wave-plan-w1", "map/area/a", "CONCERN-X", finished.reportPath as string]) expect(brief).toContain(text);
 }, 30_000);
 
-test("the brief holds the facts of the wave's reading list whole and lists the rest", async () => {
+test("the brief holds the facts of the wave's reading list whole with their ids, a stale one marked, and lists the rest", async () => {
   const store = `plan-${crypto.randomUUID()}`;
   await writePlanFile(store, [{ id: "g1", title: "G", requirements: ["r"] }]);
-  const entry = { tag: "plan/w1", title: "feat: w", goals: ["g1"], scope: "s", after: [], reading: ["map/listed", "map/gone"], tasks: [], orchestrated: true };
+  const entry = { tag: "plan/w1", title: "feat: w", goals: ["g1"], scope: "s", after: [], reading: ["map/area/listed", "map/area/gone"], tasks: [], orchestrated: true };
   await writeExecutionPlan(store, [entry], "planner");
   const { id, repo } = await orchestrateableWave("GOAL", [], store);
-  writeStore(join(caseDir, "stores"), store, { memories: { "map/listed": ["FACT-LISTED"], "map/other": ["FACT-OTHER"] }, docs: {} });
+  writeFileSync(join(repo, "cited.txt"), "before\n");
+  git(repo, "add", "cited.txt");
+  git(repo, "commit", "--quiet", "-m", "cite");
+  const explored = git(repo, "rev-parse", "HEAD");
+  writeFileSync(join(repo, "cited.txt"), "after\n");
+  git(repo, "commit", "--quiet", "-am", "change cited");
+  // The fake store's ids count from the newest: the current fact is f0, the stale one f1.
+  const listed = [`STALE-FACT at cited.txt:1\n(explored at ${explored})`, `CURRENT-FACT at cited.txt:1\n(explored at ${git(repo, "rev-parse", "HEAD")})`];
+  writeMap(repo, { "map/area/listed": listed, "map/area/other": [`FACT-OTHER\n(explored at ${explored})`] });
   await orchestrate(id, repo);
   const brief = briefOf(id);
-  for (const text of ["FACT-LISTED", "map/other", "map/gone"]) expect(brief).toContain(text);
+  const factLines = brief.split("\n").filter((line) => line.includes("-FACT at"));
+  expect(factLines.find((line) => line.includes("STALE-FACT"))).toStartWith("- [f1] [stale");
+  expect(factLines.find((line) => line.includes("CURRENT-FACT"))).toStartWith("- [f0] CURRENT-FACT");
+  for (const text of ["map/area/other", "map/area/gone"]) expect(brief).toContain(text);
   expect(brief).not.toContain("FACT-OTHER");
 }, 30_000);
 

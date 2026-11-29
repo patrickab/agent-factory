@@ -7,10 +7,10 @@
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also gets `scout`, `feedback`, `notify_supervisor` and `start_fix`
  *   (`registerReviewerTools`): the factory plugin is not loaded here
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
- * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) gets the same guard, `scout`, `feedback`, `contract_write`, `map_write`,
- *   `add_task`, `change_task`, `retry_task`, `order_wave`, `ask_supervisor` and `orchestration_done` instead; its earlier tool results stay in its context
- * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) gets the same guard, `scout` (in the plan's central worktree)
- *   and `plan_done`, which stores the execution plan and ends its turn
+ * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) gets the same guard, `scout`, `feedback`, `contract_write`,
+ *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `order_wave`, `ask_supervisor` and `orchestration_done` instead; its earlier tool results stay in its context
+ * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) gets the same guard, `scout` (in the plan's central worktree),
+ *   `map_read`, `map_move`, `map_retire` (the repository's map, read in its turn's worktree) and `plan_done`, which stores the execution plan and ends its turn
  */
 import { TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
@@ -21,12 +21,10 @@ import { appendWaveEvents, readWave, validateTaskSpecs } from "../waves.ts";
 import { waveContractName, writeWaveContract } from "../core-contracts.ts";
 import { CONTRACT_DIR } from "../contracts.ts";
 import { facts } from "../store.ts";
-import { mapWrite } from "../scout-map.ts";
-import { MAP_WRITE_PARAMETERS } from "./scout-map-write.ts";
+import { mapOf } from "../repo-map.ts";
+import { registerMapTools } from "./map-tools.ts";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
-import { git } from "../git.ts";
 import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
-import { runCommand } from "../run.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { listTasks } from "../tasks.ts";
@@ -180,23 +178,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       }
     }),
   });
-  pi.registerTool({
-    name: "map_write",
-    label: "Map write",
-    description: "Write a fact to the plan's map (memory-store, under map/): a new path is added, an existing one updated (to retire a fact, update it to say so). The worktree's commit is stamped for you, so the fact turns stale when a file it cites changes.",
-    promptSnippet: "Write a fact to the plan's map under map/",
-    parameters: MAP_WRITE_PARAMETERS as never,
-    async execute(_toolCallId, params: unknown) {
-      try {
-        const { path, description, text } = params as { path: string; description: string; text: string };
-        const commit = await git(runCommand, String(process.env[ORCHESTRATOR_WORKTREE_ENV]), ["rev-parse", "HEAD"]);
-        const written = await mapWrite({ store: ids.plan, commit, path, description, text });
-        return toolText(`${written.op === "add" ? "added" : "updated"} ${written.path}`, written);
-      } catch (error) {
-        return failed(error);
-      }
-    },
-  });
+  registerMapTools(pi, ["map_read", "map_write", "map_retire"], () => mapOf(String(process.env[ORCHESTRATOR_WORKTREE_ENV])));
   pi.registerTool({
     name: "add_task",
     label: "Add task",
@@ -433,6 +415,7 @@ function registerPlannerTools(pi: ExtensionAPI, store: string): void {
     return plan.worktree;
   };
   registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), { repo: centralWorktree });
+  registerMapTools(pi, ["map_read", "map_move", "map_retire"], () => mapOf(process.cwd()));
   pi.registerTool({
     name: PLAN_DONE_TOOL,
     label: "Plan done",

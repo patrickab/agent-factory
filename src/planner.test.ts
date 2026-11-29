@@ -1,7 +1,7 @@
 /** One planner turn (`planner.ts`, `planner-runner.ts`) over the fixture of `core-test-kit.ts`, the model faked by its `pi`. */
 import { describe, expect } from "bun:test";
-import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { callAction, noticeInputs, type PlannerView } from "./core.ts";
 import { plannerNoticeItems } from "./feature-planner.ts";
 import { pendingNotices } from "./notify.ts";
@@ -9,7 +9,9 @@ import { caseDir, caseTests, git, makeRepo, noted, until, useCoreFixture } from 
 import { readExecutionPlan } from "./execution-plan.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { lockFile, unlockFile } from "./lock.ts";
+import { readPlan } from "./feature-plans.ts";
 import { readPlanFile } from "./plan-file.ts";
+import { scoutDirs, scoutView } from "./scouts.ts";
 import { appendPlannerEvent, plannerDir, plannerDue, plannerLockPath, readPlannerLog, startPlanner, type PlannerCause, type PlannerEvent } from "./planner.ts";
 import { stopWaveRunners } from "./wave-poke.ts";
 import { appendWaveEvent, createWave, type WaveStage, type WaveView } from "./waves.ts";
@@ -38,12 +40,13 @@ async function emptyPlan(name = "repo"): Promise<Plan> {
 
 const writeGoals = (plan: Plan, goals: unknown[], origin?: string) => callAction("plans.write", { plan: plan.store, goals }, { cwd: plan.repo, origin });
 
-/** A started plan with goal `a` (requirement `REQ-A`), a fact `map/area` in its store, and the planner's first turn (started by the write) ended. */
+/** A started plan with goal `a` (requirement `REQ-A`), a stale fact `map/area/topic` in its repository's map, and the planner's first turn (started by the write) ended. */
 async function startedPlan(name = "repo"): Promise<Plan> {
   const plan = await emptyPlan(name);
   await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
-  const data = readStore(storeRoot(), plan.store);
-  writeStore(storeRoot(), plan.store, { ...data, memories: { ...data.memories, "map/area": ["How the area works (explored at 0000000)"] } });
+  const mapStore = basename(plan.repo);
+  const data = readStore(storeRoot(), mapStore);
+  writeStore(storeRoot(), mapStore, { ...data, dirs: ["map"], memories: { ...data.memories, "map/area/topic": ["How the area works\n(explored at 0000000)"] } });
   await until(async () => (await ends(plan)).length === 1, 30_000);
   return plan;
 }
@@ -61,6 +64,13 @@ async function plannedTurn(plan: Plan, count = 1): Promise<EndEvent> {
   return (await ends(plan)).at(-1) as EndEvent;
 }
 
+async function waveAt(plan: Plan, tag: string, stages: { stage: WaveStage; at: string }[]): Promise<void> {
+  const id = crypto.randomUUID();
+  const base = git(plan.repo, "rev-parse", "main");
+  await createWave({ id, repo: plan.repo, tag, plan: plan.store, title: `feat: ${tag}`, request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {} });
+  for (const { stage, at } of stages) await appendWaveEvent(id, { kind: "stage", stage, reason: null, at });
+}
+
 describe("startPlanner", () => {
   test("a turn that plans stores the execution plan and declares what can start", async () => {
     const plan = await startedPlan();
@@ -76,7 +86,8 @@ describe("startPlanner", () => {
       const turnDir = join(plannerDir(plan.store), turn.id);
       expect(sessionFiles(turnDir)).toHaveLength(1);
       const brief = readFileSync(join(turnDir, "brief.md"), "utf8");
-      expect([brief.includes("REQ-A"), brief.includes("map/area")]).toEqual([true, true]);
+      const mapLine = brief.split("\n").find((line) => line.startsWith("- map/area/topic"));
+      expect([brief.includes("REQ-A"), mapLine?.includes("[stale")]).toEqual([true, true]);
       expect(noted<{ cacheRetention: string }>("planning").map((call) => call.cacheRetention)).toEqual(["short", "short"]);
       expect(git(plan.repo, "worktree", "list")).not.toContain("planner-");
     } finally {
@@ -139,12 +150,6 @@ describe("plannerDue", () => {
     return id;
   }
 
-  async function waveAt(plan: Plan, tag: string, stages: { stage: WaveStage; at: string }[]): Promise<void> {
-    const id = crypto.randomUUID();
-    const base = git(plan.repo, "rev-parse", "main");
-    await createWave({ id, repo: plan.repo, tag, plan: plan.store, title: `feat: ${tag}`, request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {} });
-    for (const { stage, at } of stages) await appendWaveEvent(id, { kind: "stage", stage, reason: null, at });
-  }
 
   const withMilestone = (b: { stage: WaveStage; at: string }[], a: WaveStage = "merged", at = FUTURE) => async (plan: Plan) => {
     await writeGoals(plan, [goal("a")]);
@@ -278,4 +283,27 @@ describe("the planner in the views", () => {
     const failed = notices.filter((notice) => notice.key === `planner:${plan.store}:${turn?.id}`);
     expect(failed.map((notice) => [notice.origin, notice.needsAnswer])).toEqual([["session-0", true]]);
   });
+});
+
+test("a milestone's turn scouts the map files its plan made stale before its brief; a plan_file turn scouts none", async () => {
+  const plan = await emptyPlan();
+  const { worktree } = (await readPlan(plan.store))!;
+  const explored = git(worktree, "rev-parse", "HEAD");
+  writeFileSync(join(worktree, "a.txt"), "changed\n");
+  git(worktree, "commit", "--quiet", "-am", "change a");
+  writeStore(storeRoot(), basename(plan.repo), { memories: { "map/x/touched": [`a.txt:1 holds a\n(explored at ${explored})`] }, docs: {}, dirs: ["map"] });
+  await writeGoals(plan, [goal("a")]);
+  await until(async () => (await ends(plan)).length === 1, 30_000);
+  expect(await scoutDirs()).toEqual([]);
+
+  await waveAt(plan, "m1/a", [{ stage: "merged", at: new Date().toISOString() }]);
+  const end = await plannedTurn(plan);
+  const turn = (await turns(plan)).at(-1) as TurnEvent;
+  expect(turn.cause.kind).toBe("milestone");
+  const [scoutDir, ...others] = await scoutDirs();
+  expect(others).toEqual([]);
+  expect((await scoutView(scoutDir as string)).writes).toEqual(["map/x/touched"]);
+  const stateEvents = readFileSync(join(scoutDir as string, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((event) => event.kind === "state");
+  expect(stateEvents.at(-1).at <= end.at).toBe(true);
+  expect(readFileSync(join(plannerDir(plan.store), turn.id, "brief.md"), "utf8")).toContain("a.txt");
 });

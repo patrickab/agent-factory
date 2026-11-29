@@ -1,7 +1,7 @@
 /**
  * `bun scout-runner.ts <scout dir>`: one scout's detached runner (`scouts.ts` spawns it).
  * - Queues for an agent slot (`test-slots.ts`; an agent's own scout runs on the agent's) and while `SCOUT_LIMIT`
- *   scouts of its caller run, then runs `pi -p` with read-only tools and `map_write`, no
+ *   scouts of its caller run, then runs `pi -p` with read-only tools and the map tools, no
  *   other extension, skill or template
  * - Every assistant message appends the running usage totals: a killed scout's cost stays in its record
  * - Imports only Bun, `node:` and plain plugin modules
@@ -9,7 +9,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { agentPrompt } from "./prompts.ts";
-import { markStaleFacts, SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_STORE_ENV } from "./scout-map.ts";
+import { mapListing, readMap } from "./repo-map.ts";
 import {
   appendScoutEvent,
   callerKey,
@@ -20,18 +20,20 @@ import {
   SCOUT_LIMIT,
   scoutLockPath,
   scoutsDir,
+  SCOUT_COMMIT_ENV,
+  SCOUT_DIR_ENV,
+  SCOUT_STORE_ENV,
   ScoutOutput,
   type ScoutDeclaration,
 } from "./scouts.ts";
 import { unlockFile, withLock } from "./lock.ts";
 import { AGENT_HELD_ENV, slotPool, takeSlot as takeAgentSlot } from "./test-slots.ts";
 import { errorText } from "./util.ts";
-import { ls, memoryStoreRoot } from "./store.ts";
 
 const POLL_MS = 1_000;
 
-/** The scout's brief: the concern, the map, the rules and the report's shape. */
-export function scoutPrompt(declaration: ScoutDeclaration, listing: string, mapDir: string): string {
+/** The scout's brief: the concern, the map's listing, its paths, the rules and the report's shape. */
+export function scoutPrompt(declaration: ScoutDeclaration, listing: string): string {
   const questions = declaration.questions.length === 0 ? "" : `\n## Questions\n\n${declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n")}\n`;
   return `You are a scout: you explore the code in your working directory, read-only, for a caller who needs one concern answered.
 
@@ -41,18 +43,20 @@ ${declaration.concern}
 ${questions}
 ## The map
 
-The memory store ${declaration.store} keeps what scouts learned under map/. Its listing:
+The repository's map keeps what was learned about its code, a file per subject with several facts. Its files:
 
 ${listing.trim() || "(empty)"}
 
-Each fact is a JSON file in ${mapDir} (read it with read). A fact ends with the commit it was explored at, \`(explored at <commit>)\`. The code is at commit ${declaration.commit}. A fact marked \`[stale]\` cites a file that changed since its commit.
+You write only to: ${declaration.writes.join(", ")}. The code is at commit ${declaration.commit}; it is stamped on your facts for you.
 
 ## How you work
 
-1. Read the listing above and the facts on the concern first
-2. Facts not marked [stale] are current: answer from them without exploring again
-3. Else explore with read, grep, find and ls, and write what you learn with map_write {path, description, text}: one concern per path under map/, each claim with file:line. A fact you find wrong you update (map_write on its path). The commit is stamped for you
-4. You cannot change files, run commands or start scouts
+1. Read the listing above, then with map_read the files on the concern
+2. Facts not marked [stale are current: answer from them without exploring again
+3. Else explore with read, grep, find and ls, and write what you learn with map_write to one of your paths: a fact is what the code does, each claim with file:line. An existing file is extended: add a fact, do not repeat what it holds
+4. A fact marked [stale, or one you find wrong: check it against the code and replace it (map_write with its id), or retire it when it no longer holds (map_retire)
+5. Facts only: no design, decision, proposal or plan goes into the map; what the caller must decide goes into the report's DECISIONS
+6. You cannot change files, run commands or start scouts
 
 ## Your last message
 
@@ -107,12 +111,10 @@ async function main(dir: string): Promise<void> {
   if (!process.env[AGENT_HELD_ENV]) await takeAgentSlot(slotPool("agent"));
   if (!(await takeSlot(dir, declaration))) return;
 
-  const listing = await ls(declaration.store, "map", declaration.cwd);
-  const markedListing = listing === null ? "" : await markStaleFacts(listing.text, declaration.store, declaration.cwd, declaration.commit);
-  const mapDir = join(memoryStoreRoot(), declaration.store, "map");
+  const listing = mapListing(await readMap(declaration.store, declaration.cwd));
   const promptFile = join(dir, "prompt.md");
-  await writeFile(promptFile, scoutPrompt(declaration, markedListing, mapDir));
-  const argv = ["pi", "--mode", "json", "-p", "--tools", "read,grep,find,ls,map_write", "-ne", "-e", SCOUT_EXTENSION_PATH];
+  await writeFile(promptFile, scoutPrompt(declaration, listing));
+  const argv = ["pi", "--mode", "json", "-p", "--tools", "read,grep,find,ls,map_read,map_write,map_retire", "-ne", "-e", SCOUT_EXTENSION_PATH];
   argv.push("--no-context-files", "--append-system-prompt", agentPrompt("scout", declaration.cwd));
   argv.push("--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", join(dir, "session"));
   if (declaration.model !== null) argv.push("--model", declaration.model);

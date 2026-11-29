@@ -1,6 +1,7 @@
 /**
- * The planner of a plan: a read-only Pi child (`runRoleChild`, role `planner`) that reads the plan and the map, sends
- * scouts and stores the execution plan with `plan_done` (`pi/reviewer-tool.ts`, switched by `PLANNER_PLAN_ENV`).
+ * The planner of a plan: a read-only Pi child (`runRoleChild`, role `planner`) that reads the plan, curates the
+ * repository's map (`map_read`, `map_move`, `map_retire`), sends scouts and stores the execution plan with `plan_done`
+ * (`pi/reviewer-tool.ts`, switched by `PLANNER_PLAN_ENV`).
  * - Its records live in `<factory home>/planners/<store URI-encoded>/`: `log.jsonl` (turns and their ends), one
  *   directory per turn (its fresh Pi session and `brief.md`) and `lock`, the runner's pid lock
  * - A turn runs in a detached worktree of its own at the central branch's tip, removed after the turn: `runRoleChild`
@@ -16,10 +17,9 @@ import { lockFile, startRunner } from "./lock.ts";
 import { goalMarkdown, planFileChanges, readPlanFile, type PlanChange } from "./plan-file.ts";
 import { runRoleChild } from "./review.ts";
 import { runCommand, type Exec } from "./run.ts";
-import { markStaleFacts } from "./scout-map.ts";
+import { mapListing, mapStore, readMap } from "./repo-map.ts";
 import { factoryHome, loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import type { RunnerEnv } from "./spawn.ts";
-import { ls, memoryStoreRoot } from "./store.ts";
 import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
 import { jsonLines, readJsonl } from "./util.ts";
 import { listWaves, milestoneEnded, tagPrefix, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
@@ -27,7 +27,7 @@ import { listWaves, milestoneEnded, tagPrefix, waveFinal, type WaveFile, type Wa
 /** Set on the planner's child: the store of the plan it plans. */
 export const PLANNER_PLAN_ENV = "FACTORY_PLANNER_PLAN";
 export const PLAN_DONE_TOOL = "plan_done";
-const PLANNER_TOOLS = `read,grep,find,ls,scout,${PLAN_DONE_TOOL}`;
+const PLANNER_TOOLS = `read,grep,find,ls,scout,map_read,map_move,map_retire,${PLAN_DONE_TOOL}`;
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory.
 const PLANNER_RUNNER_PATH = join(import.meta.dirname, "planner-runner.ts");
 
@@ -40,8 +40,11 @@ export type PlannerEvent =
   | { at: string; kind: "turn"; id: string; cause: PlannerCause; planFileAt: string; origin: string | null }
   | { at: string; kind: "end"; id: string; state: "done" | "failed"; error?: string; undeclared?: { tag: string; error: string }[] };
 
-/** What a turn needs of the plan: its record's repository and central branch, and the plan document (`plans.get`'s text). */
-export type PlannerTurnInput = { store: string; repo: string; branch: string; planDocument: string; turn: string; cause: PlannerCause };
+/**
+ * What a turn needs of the plan: its record's repository and central branch, and the plan document (`plans.get`'s text).
+ * `changedFiles`: for a milestone turn, the files the plan's branch changed since it left its target.
+ */
+export type PlannerTurnInput = { store: string; repo: string; branch: string; planDocument: string; turn: string; cause: PlannerCause; changedFiles?: string[] };
 
 type Distribute<T> = T extends unknown ? Omit<T, "at"> : never;
 
@@ -108,9 +111,15 @@ export async function startPlanner(store: string, context: { origin?: string; en
   return true;
 }
 
-function causeSection(cause: PlannerCause): string[] {
+function causeSection(cause: PlannerCause, changedFiles: string[] = []): string[] {
   if (cause.kind === "asked") return ["The supervisor asked for a turn."];
-  if (cause.kind === "milestone") return [`The milestone ${cause.prefix} ended:`, ...cause.waves.map((wave) => `- ${wave.tag}: ${wave.stage}`)];
+  if (cause.kind === "milestone") {
+    const changed = changedFiles.length === 0 ? ["The plan's branch changed no file since it left its target."] : [
+      `The plan's branch changed these files since it left its target: ${changedFiles.join(", ")}.`,
+      "Scouts were sent for map facts they made stale, if any; they are listed under the plan's scouts.",
+    ];
+    return [`The milestone ${cause.prefix} ended:`, ...cause.waves.map((wave) => `- ${wave.tag}: ${wave.stage}`), "", ...changed];
+  }
   return cause.changes.flatMap((change) => {
     const how = change.old === null ? "added" : change.new === null ? "removed" : "changed";
     const before = change.old === null ? [] : ["Before:", "", goalMarkdown(change.old), ""];
@@ -119,11 +128,9 @@ function causeSection(cause: PlannerCause): string[] {
   });
 }
 
-async function mapSection(store: string, worktree: string): Promise<string[]> {
-  const map = await ls(store, "map", worktree);
-  const tip = await git(runCommand, worktree, ["rev-parse", "HEAD"]);
-  const listing = map === null ? "" : await markStaleFacts(map.text, store, worktree, tip, true);
-  return [listing.trim() || "(empty)", "", `Each fact is a file in ${join(memoryStoreRoot(), store, "map")}.`];
+async function mapSection(repo: string, worktree: string): Promise<string[]> {
+  const files = await readMap(mapStore(repo), worktree);
+  return [mapListing(files) || "(empty)", "", "Read a file's facts with map_read."];
 }
 
 async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<string> {
@@ -134,21 +141,21 @@ async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<
     "",
     "## Why you get this turn",
     "",
-    ...causeSection(input.cause),
+    ...causeSection(input.cause, input.changedFiles),
     "",
     "## The plan",
     "",
     input.planDocument,
     "",
-    "## The map (facts marked [stale] cite files changed since)",
+    "## The repository's map (files marked [stale] hold facts citing files changed since)",
     "",
-    ...(await mapSection(input.store, worktree)),
+    ...(await mapSection(input.repo, worktree)),
     "",
     "## The plan's scouts",
     "",
     ...(await scoutsSection(input.store)),
     "",
-    `Make sure the map covers the plan (scout what it lacks), then end the turn with ${PLAN_DONE_TOOL}.`,
+    `First curate the map and make sure it covers the plan: merge files on one subject (map_move), retire facts that no longer hold (map_retire), scout the stale facts the plan needs and what it lacks. Then end the turn with ${PLAN_DONE_TOOL}.`,
   ].join("\n");
 }
 

@@ -1,5 +1,5 @@
 /**
- * Scouts: read-only explorers of a caller's working directory that write the map (memory-store `map/`) and report.
+ * Scouts: read-only explorers of a caller's working directory that write its repository's map (`repo-map.ts`) and report.
  * - A scout is a directory `scouts/<caller key>/<id>/` under the factory home; grouping by caller (a task, a wave or a
  *   session, or a plan's planner) keeps a task's cost sum to its own scouts' files
  * - Its state is the first final `state` event, else the last one: a runner's late `done` never undoes a cancel. Its
@@ -22,6 +22,10 @@ export const SCOUT_RUNNER_PATH = join(import.meta.dirname, "scout-runner.ts");
 export const SCOUT_EXTENSION_PATH = join(import.meta.dirname, "pi", "scout-map-write.ts");
 /** Set on a scout's runner and child: a scout starts no scout. */
 export const SCOUT_ID_ENV = "FACTORY_SCOUT_ID";
+/** The scout child's environment: its directory, its map's store and the commit it stamps facts with. */
+export const SCOUT_DIR_ENV = "FACTORY_SCOUT_DIR";
+export const SCOUT_STORE_ENV = "FACTORY_SCOUT_STORE";
+export const SCOUT_COMMIT_ENV = "FACTORY_SCOUT_COMMIT";
 
 export type ScoutCallerKind = "task" | "wave" | "session" | "plan";
 /** `id`: the task's, the wave's, the session's, or the plan's store (its planner's scouts) (null for a caller without one: the CLI). */
@@ -39,8 +43,12 @@ export interface ScoutDeclaration {
   cwd: string;
   concern: string;
   questions: string[];
-  /** The memory-store the scout reads and writes `map/` of. */
+  /** The map's store of `repo` (`mapStore`): the scout reads and writes it. */
   store: string;
+  /** The caller's plan store, null for a caller without a plan. */
+  plan: string | null;
+  /** The map paths it may write (`mapPath`), at least one. */
+  writes: string[];
   /** `HEAD` of `cwd` when the scout started: the stamp of its facts. */
   commit: string;
   /** `provider/model`, null for Pi's default. */
@@ -238,13 +246,13 @@ export class ScoutOutput {
   }
 }
 
-/** A scout of a plan's store, whoever started it. */
+/** A scout started for a plan, whoever started it. */
 export type PlanScout = { id: string; caller: ScoutCaller; concern: string; questions: string[]; state: ScoutState | "interrupted"; written: string[]; reportPath: string | null };
 
-/** Every scout of `store`, oldest first. */
-export async function planScouts(store: string): Promise<PlanScout[]> {
+/** Every scout of `plan` (its store), oldest first. */
+export async function planScouts(plan: string): Promise<PlanScout[]> {
   const views = await Promise.all((await scoutDirs()).map((dir) => scoutView(dir)));
-  const ofStore = views.filter((scout) => scout.store === store).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const ofStore = views.filter((scout) => scout.plan === plan).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   return ofStore.map(({ id, caller, concern, questions, state, interrupted, written, reportPath }) => ({
     id,
     caller,

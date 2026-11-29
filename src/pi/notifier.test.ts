@@ -110,7 +110,7 @@ async function scoutOf(n: number, origin: string, report?: string): Promise<stri
   const dir = scoutDir(caller, ID(n));
   // Held by this process, as by a live runner: the scout is not interrupted.
   await lockFile(scoutLockPath(dir), "held by the test");
-  await writeScoutDeclaration(dir, { id: ID(n), caller, repo: join(scratch, "repo"), cwd: scratch, concern: "how a works", questions: [], store: "app/plan", commit: "abc", model: null, createdAt: "2026-01-01T00:00:00.000Z" });
+  await writeScoutDeclaration(dir, { id: ID(n), caller, repo: join(scratch, "repo"), cwd: scratch, concern: "how a works", questions: [], store: "app", plan: null, writes: ["map/a/b"], commit: "abc", model: null, createdAt: "2026-01-01T00:00:00.000Z" });
   await appendScoutEvent(dir, { kind: "state", state: "running" });
   if (report !== undefined) await scoutDone(dir, report);
   return dir;
