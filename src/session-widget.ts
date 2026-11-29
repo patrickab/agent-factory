@@ -8,7 +8,7 @@
  *   scout or proof replaced and no later decision answered
  * - Workers: the tasks in `running` and the waves a reviewer runs for
  * - Nesting follows the tags: `plugin/m1/w1` is wave `w1` in group `m1` in group `plugin` (track, milestone, wave). A
- *   group that holds one thing is not drawn: its name joins the label below it. Under a wave: its orchestrator (`OrchestratorView`, what it does now) first, then why it needs the
+ *   group that holds one thing is not drawn: its name joins the label below it. Under a wave: its orchestrator (`OrchestratorView`, what it does now, its output tokens so far as a fact) first, then why it needs the
  *   supervisor, then its tasks in declared order, then its scouts (`WaveView.scouts`)
  * - Planners (`PlannerView`): one row each between the header and the waves, also without a wave: what its turn plans
  *   for, or how its last turn ended
@@ -25,7 +25,7 @@
 import type { ScoutState } from "./scouts.ts";
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
-import { dollars } from "./util.ts";
+import { dollars, kiloTokens } from "./util.ts";
 import type { OrchestratorView, PlannerView } from "./core-waves.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
@@ -158,7 +158,7 @@ function money(cost: number | null): string {
 
 /** The tokens a session holds now, as `<n>k`. */
 function contextSize(tokens: number | null): string {
-  return tokens === null ? "" : `${Math.round(tokens / 1000)}k`;
+  return tokens === null ? "" : kiloTokens(tokens);
 }
 
 /** What an orchestrator does now. */
@@ -344,7 +344,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, orchestrat
       lines.push({ mark, cost: money(scout.usage?.cost ?? null), context: contextSize(scout.context), time: "", model: "", task: null, label: { text: "scout", tone: "text" }, title: oneLine(scout.concern), facts: fact(mark === "attention" ? scout.state : "", "warning") });
     }
     if (why !== "") lines.unshift({ mark: null, cost: "", context: "", time: "", model: "", task: null, label: { text: why, tone: "warning" }, title: "", facts: [] });
-    if (orchestrator !== undefined) lines.unshift({ mark: orchestrator.doing === null ? "waiting" : "working", cost: money(orchestrator.usage?.cost ?? null), context: contextSize(orchestrator.context), time: duration(orchestrator.time), model: orchestrator.tier, task: `orchestrator ${orchestrator.wave}`, label: { text: "orchestrator", tone: "text" }, title: oneLine(orchestratorText(orchestrator)), facts: [] });
+    if (orchestrator !== undefined) lines.unshift({ mark: orchestrator.doing === null ? "waiting" : "working", cost: money(orchestrator.usage?.cost ?? null), context: contextSize(orchestrator.context), time: duration(orchestrator.time), model: orchestrator.tier, task: `orchestrator ${orchestrator.wave}`, label: { text: "orchestrator", tone: "text" }, title: oneLine(orchestratorText(orchestrator)), facts: fact(orchestrator.usage === null ? "" : `${kiloTokens(orchestrator.usage.output)} out`) });
     lines.forEach((line, index) => rows.push({ ...line, id: null, open: null, lead: `${below}${index === lines.length - 1 ? "└─ " : "├─ "}` }));
   };
 

@@ -53,6 +53,11 @@ export function short(id: string | null | undefined): string {
   return (id ?? "").slice(0, 8);
 }
 
+/** `115k`. */
+export function kiloTokens(tokens: number): string {
+  return `${Math.round(tokens / 1000)}k`;
+}
+
 /** `$2.10`. */
 export function dollars(cost: number): string {
   return `$${cost.toFixed(2)}`;

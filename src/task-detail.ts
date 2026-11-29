@@ -11,7 +11,7 @@
 import type { TaskView, TimelineEntry } from "./core-tasks.ts";
 import type { OrchestratorView } from "./core-waves.ts";
 import { isFinal, type Finding } from "./state.ts";
-import { dollars } from "./util.ts";
+import { dollars, kiloTokens } from "./util.ts";
 
 /** Lines of a failed gate's output shown. */
 const GATE_TAIL_LINES = 15;
@@ -72,7 +72,7 @@ export function orchestratorDetail(view: OrchestratorView): string {
   const section = (title: string, items: string[]) => [`## ${title}`, items.length > 0 ? items.join("\n\n") : "_none_"];
   return [
     `# Orchestrator of wave ${view.tag}`,
-    [view.tier, ...(view.usage ? [dollars(view.usage.cost)] : [])].join(" · "),
+    [view.tier, ...(view.usage ? [dollars(view.usage.cost), `${kiloTokens(view.usage.output)} out`] : [])].join(" · "),
     ...section("Contracts", view.contracts.map((contract) => `**${contract.name}**\n\n\`\`\`\n${JSON.stringify(contract.op, null, 2)}\n\`\`\``)),
     ...section("Tasks", view.tasks.map((task) => `- **${task.key}** ${task.title}`)),
     ...section("Questions", view.questions.map((asked) => `**← task ${asked.task} asks**\n\n${asked.question.trim()}\n\n**→ answer**\n\n${asked.answer.trim() || "_none yet_"}`)),
