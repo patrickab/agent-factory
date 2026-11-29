@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction, type TaskView } from "./core.ts";
 import { caseDir, expectError, fakeRecord, git, ID_1, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { factSources, isFactStale, markStaleFacts } from "./scout-map.ts";
 import { cancelScout, cancelScouts, readScout, scoutDirs, scoutLockPath, scoutView, type ScoutView } from "./scouts.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { ls } from "./store.ts";
 import { signalRunner } from "./spawn.ts";
 import { writeTask } from "./tasks.ts";
 
@@ -55,6 +57,32 @@ describe("scouts.start", () => {
     const head = git(repo, "rev-parse", "HEAD");
     expect(scout.written).toEqual(["map/a"]);
     expect(readStore(storeRoot(), STORE).memories["map/a"]).toEqual([`a.txt:1 holds only a\n(explored at ${head})`]);
+  });
+
+  test("a fact is stale when a file it cites changed since its commit", () => {
+    const { commit, files } = factSources("src/a.ts:3 calls b (src/b.ts:9), see ./c.md:1\n(explored at abc1)") as { commit: string; files: string[] };
+    const cases: [ReadonlySet<string> | null, string, boolean][] = [
+      [new Set(["src/b.ts"]), "def2", true],
+      [new Set(["c.md"]), "def2", true],
+      [new Set(["src/z.ts"]), "def2", false],
+      [null, "def2", true],
+      [null, "abc1", false],
+    ];
+    for (const [changed, tip, stale] of cases) expect(isFactStale(files, commit, tip, changed)).toBe(stale);
+  });
+
+  test("a listing marks only the facts whose cited files changed since their commit", async () => {
+    const repo = makeRepo();
+    const first = git(repo, "rev-parse", "HEAD");
+    writeFileSync(join(repo, "Makefile"), "all:\n");
+    git(repo, "add", "-A");
+    git(repo, "commit", "--quiet", "-m", "second");
+    const tip = git(repo, "rev-parse", "HEAD");
+    const stamp = (text: string) => `${text}\n(explored at ${first})`;
+    writeStore(storeRoot(), STORE, { memories: { "map/old": [stamp("Makefile:1 builds")], "map/fresh": [stamp("a.txt:1 holds a")] }, docs: {}, dirs: ["map"] });
+    const listing = (await ls(STORE, "map"))?.text ?? "";
+    const marked = (await markStaleFacts(listing, STORE, repo, tip)).split("\n");
+    expect(marked.filter((line) => line.endsWith("[stale]")).map((line) => line.split(" ")[1])).toEqual(["map/old"]);
   });
 
   test("a scout without a store, or with one memory-store does not know, is refused", async () => {

@@ -9,7 +9,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { agentPrompt } from "./prompts.ts";
-import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_STORE_ENV } from "./scout-map.ts";
+import { markStaleFacts, SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_STORE_ENV } from "./scout-map.ts";
 import {
   appendScoutEvent,
   callerKey,
@@ -45,12 +45,12 @@ The memory store ${declaration.store} keeps what scouts learned under map/. Its 
 
 ${listing.trim() || "(empty)"}
 
-Each fact is a JSON file in ${mapDir} (read it with read). A fact ends with the commit it was explored at, \`(explored at <commit>)\`. The code is at commit ${declaration.commit}.
+Each fact is a JSON file in ${mapDir} (read it with read). A fact ends with the commit it was explored at, \`(explored at <commit>)\`. The code is at commit ${declaration.commit}. A fact marked \`[stale]\` cites a file that changed since its commit.
 
 ## How you work
 
 1. Read the listing above and the facts on the concern first
-2. Facts that carry commit ${declaration.commit} are current: answer from them without exploring again
+2. Facts not marked [stale] are current: answer from them without exploring again
 3. Else explore with read, grep, find and ls, and write what you learn with map_write {path, description, text}: one concern per path under map/, each claim with file:line. A fact you find wrong you update (map_write on its path). The commit is stamped for you
 4. You cannot change files, run commands or start scouts
 
@@ -66,6 +66,9 @@ DECISIONS
 
 KEY FACTS
 - at most ten, each with file:line
+
+FILES
+- the files an advisor should read for the concern, most important first, each with one reason
 
 MEMORY
 - the map paths you wrote
@@ -105,9 +108,10 @@ async function main(dir: string): Promise<void> {
   if (!(await takeSlot(dir, declaration))) return;
 
   const listing = await ls(declaration.store, "map", declaration.cwd);
+  const markedListing = listing === null ? "" : await markStaleFacts(listing.text, declaration.store, declaration.cwd, declaration.commit);
   const mapDir = join(memoryStoreRoot(), declaration.store, "map");
   const promptFile = join(dir, "prompt.md");
-  await writeFile(promptFile, scoutPrompt(declaration, listing?.text ?? "", mapDir));
+  await writeFile(promptFile, scoutPrompt(declaration, markedListing, mapDir));
   const argv = ["pi", "--mode", "json", "-p", "--tools", "read,grep,find,ls,map_write", "-ne", "-e", SCOUT_EXTENSION_PATH];
   argv.push("--no-context-files", "--append-system-prompt", agentPrompt("scout", declaration.cwd));
   argv.push("--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", join(dir, "session"));

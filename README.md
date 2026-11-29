@@ -195,6 +195,14 @@ Every coder, reviewer and scout starts without Pi's context files. Its system pr
 `src/prompts.ts`: the owner's prompt fragments from `~/.agents/prompts/`, the factory's rules for the role, the
 repository's `AGENTS.md`, then the repository's role prompt.
 
+A map fact ends with the commit it was explored at (`map_write` stamps it) and cites its files as `file:line`. It is
+stale when one of those files changed between that commit and the tip the scout explores; the factory computes this
+when it lists the map to a scout (`src/scout-map.ts`) and marks the fact `[stale]`, it never stores it. Writing the
+fact again stamps it again.
+
+A scout's report has the sections MISSING, DECISIONS, KEY FACTS, FILES and MEMORY. `FILES` lists the files an advisor
+should read for the concern, most important first, each with one reason.
+
 ## Install
 
 ```bash

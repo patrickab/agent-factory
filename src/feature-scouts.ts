@@ -24,7 +24,7 @@ export const SCOUTS = feature({
   name: "scouts",
   actions: {
     "scouts.start": spec(
-      "Start a scout: a read-only pi child on the project's small model in the caller's working directory that answers a concern from the map (memory-store map/ of the task's or wave's plan, else store), explores where the map is not current, writes what it learns there and reports MISSING / DECISIONS / KEY FACTS / MEMORY. At most four of a caller run, more queue. Answers {scout, timedOut}",
+      "Start a scout: a read-only pi child on the project's small model in the caller's working directory that answers a concern from the map (memory-store map/ of the task's or wave's plan, else store), explores where the map is not current, writes what it learns there and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY. At most four of a caller run, more queue. Answers {scout, timedOut}",
       {
         concern: { type: "string", description: "What the scout finds out" },
         questions: { type: "array", items: { type: "string" }, description: "Questions the report answers" },
