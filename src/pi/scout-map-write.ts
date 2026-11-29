@@ -7,7 +7,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { mapWrite, SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_STORE_ENV } from "../scout-map.ts";
 
-const parameters = {
+export const MAP_WRITE_PARAMETERS = {
   type: "object",
   required: ["path", "description", "text"],
   properties: {
@@ -23,7 +23,7 @@ export default function (pi: ExtensionAPI) {
     label: "Map write",
     description: "Write a fact to the map (memory-store, under map/): a new path is added, an existing one updated. The commit you explored at is stamped for you.",
     promptSnippet: "Write a fact to the map under map/",
-    parameters,
+    parameters: MAP_WRITE_PARAMETERS,
     async execute(_toolCallId, params) {
       const { path, description, text } = params as { path: string; description: string; text: string };
       const store = process.env[SCOUT_STORE_ENV];

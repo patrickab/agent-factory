@@ -7,7 +7,7 @@
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also gets `scout`, `feedback`, `notify_supervisor` and `start_fix`
  *   (`registerReviewerTools`): the factory plugin is not loaded here
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
- * - The plan's advisor (`ADVISOR_PLAN_ENV`, `advisor.ts`) gets the same guard, `scout`, `feedback`, `contract_write`,
+ * - The plan's advisor (`ADVISOR_PLAN_ENV`, `advisor.ts`) gets the same guard, `scout`, `feedback`, `contract_write`, `map_write`,
  *   `add_task`, `ask_supervisor` and `advice_done` instead; its earlier tool results stay in its context, except
  *   stale reads (`advisor.ts`): stubs fixed at the turn's first request, so they stay identical through the turn
  */
@@ -17,6 +17,8 @@ import { relative, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { findWave, noteToSupervisor, REVIEWER_FIX_CAP, startReviewerFix, WAVE_HANDLERS, waveReviewWorktree } from "../core-waves.ts";
 import { writeWaveContract } from "../core-contracts.ts";
+import { mapWrite } from "../scout-map.ts";
+import { MAP_WRITE_PARAMETERS } from "./scout-map-write.ts";
 import { ADVICE_TOOL, ADVISOR_PLAN_ENV, ADVISOR_QUESTION_TASK_ENV, ADVISOR_TARGET_ENV, ADVISOR_WAVE_ENV, ADVISOR_WORKTREE_ENV, advisorReads, changedReads, recordRead } from "../advisor.ts";
 import { git } from "../git.ts";
 import { runCommand } from "../run.ts";
@@ -142,6 +144,23 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
       try {
         const result = await writeWaveContract(ids.wave, ids.plan, name, isRecord(params) ? params.op : undefined);
         return toolText(`Contract ${name} written; the wave works by it.`, result);
+      } catch (error) {
+        return failed(error);
+      }
+    },
+  });
+  pi.registerTool({
+    name: "map_write",
+    label: "Map write",
+    description: "Write a fact to the plan's map (memory-store, under map/): a new path is added, an existing one updated (to retire a fact, update it to say so). The worktree's commit is stamped for you, so the fact turns stale when a file it cites changes.",
+    promptSnippet: "Write a fact to the plan's map under map/",
+    parameters: MAP_WRITE_PARAMETERS as never,
+    async execute(_toolCallId, params: unknown) {
+      try {
+        const { path, description, text } = params as { path: string; description: string; text: string };
+        const commit = await git(runCommand, String(process.env[ADVISOR_WORKTREE_ENV]), ["rev-parse", "HEAD"]);
+        const written = await mapWrite({ store: ids.plan, commit, path, description, text });
+        return toolText(`${written.op === "add" ? "added" : "updated"} ${written.path}`, written);
       } catch (error) {
         return failed(error);
       }

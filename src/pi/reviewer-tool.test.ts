@@ -8,7 +8,7 @@ import { callAction, noticeInputs } from "../core.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { REVIEWER_FIX_CAP } from "../core-waves.ts";
 import { caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
-import { writeFakeMemoryStore, writeStore } from "../fake-memory-store.ts";
+import { readStore, writeFakeMemoryStore, writeStore } from "../fake-memory-store.ts";
 import { pendingNotices } from "../notify.ts";
 import { lockFile, unlockFile } from "../lock.ts";
 import { waveLockPath } from "../wave-poke.ts";
@@ -92,6 +92,32 @@ describe("reviewer tools", () => {
     expect(result.isError).toBeUndefined();
     const { wave } = (await callAction("waves.get", { id })) as { wave: WaveView };
     expect(wave.feedback).toEqual([{ kind: "context", what: "the fit pass read every task's diff again", cost: null, suggestion: null, task: null, wave: id, role: "reviewer" }]);
+  });
+
+  test("the advisor's map_write adds a fact under map/ of the plan's store with its commit, and refuses a path outside map/", async () => {
+    const bin = join(caseDir, "map-bin");
+    const root = join(caseDir, "map-stores");
+    writeFakeMemoryStore(bin);
+    writeStore(root, "plan-map", { memories: {}, docs: {}, dirs: ["run", "map"] });
+    const repo = makeRepo();
+    const commit = (await Bun.$`git -C ${repo} rev-parse HEAD`.text()).trim();
+    const env = { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_STORE_ROOT: root, FACTORY_ADVISOR_PLAN: "plan-map", FACTORY_ADVISOR_WAVE: crypto.randomUUID(), FACTORY_ADVISOR_WORKTREE: repo, FACTORY_ADVISOR_TARGET: "main" };
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      const registered = new Map<string, { execute: Execute }>();
+      defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
+      const mapWrite = registered.get("map_write");
+      const added = await call(mapWrite, { path: "map/waves", description: "who writes a wave", text: "only waves.ts writes it (src/waves.ts:1)" });
+      expect(added.isError).toBeUndefined();
+      expect(readStore(root, "plan-map").memories["map/waves"]).toEqual([`only waves.ts writes it (src/waves.ts:1)\n(explored at ${commit})`]);
+      expect((await call(mapWrite, { path: "../run/contract/core.md", description: "d", text: "t" })).isError).toBe(true);
+    } finally {
+      for (const key of Object.keys(env)) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
   });
 
   test("notify_supervisor sends one quiet notice to the wave's origin and the review goes on", async () => {
