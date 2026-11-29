@@ -13,7 +13,7 @@ import { waveNeedsAttention } from "./core-wait.ts";
 import { FEATURES } from "./features.ts";
 import { isFinal } from "./state.ts";
 import { dollars, short } from "./util.ts";
-import { awaitsRuling, isAdvisorsRejection, isRoundsBlock, waveFinal, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
+import { awaitsRuling, isAdvisorsRejection, isRoundsBlock, milestoneEnded, tagPrefix, waveFinal, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
 
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
@@ -188,11 +188,6 @@ export function scoutNoticeKey(id: string): string {
   return `scout:${id}:report`;
 }
 
-/** The tag up to and including its last `/`; a one-segment tag: "" (every wave of the session). */
-function tagPrefix(tag: string): string {
-  return tag.slice(0, tag.lastIndexOf("/") + 1);
-}
-
 /**
  * The notices of the events in `tasks`, `waves` and the items of the features (`looked`, by feature name: `scouts`,
  * `gates` the gate proofs), delivered or not: waves first, then tasks, then each feature's in the features' order
@@ -209,8 +204,7 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     const interruptedTasks = view.interrupted ? tasks.filter((task) => task.wave === view.id && task.interrupted && !task.running) : [];
     // A merge or cancel is information; the one that ends its milestone (the waves of the session under the same tag prefix) tells the supervisor.
     const milestone = waves.map((other) => other.view).filter((other) => other.origin === view.origin && other.repo === view.repo && other.tag.startsWith(tagPrefix(view.tag)));
-    // A milestone with nothing merged was given up by the supervisor itself: nobody to wake.
-    const endsMilestone = waveFinal(view.stage) && milestone.every((other) => waveFinal(other.stage)) && milestone.some((other) => other.stage === "merged");
+    const endsMilestone = waveFinal(view.stage) && milestoneEnded(milestone.map((other) => other.stage));
     const notice = waveNotice(wave, view.origin, interruptedTasks, endsMilestone ? milestone : []);
     // A rejection of an advised wave goes to its advisor first (`wave-runner.ts`).
     const awaitsAdvisor = isAdvisorsRejection(view.stage, advisedWaves.has(view.id), wave.events as readonly WaveEvent[]);

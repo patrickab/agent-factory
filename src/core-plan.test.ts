@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { handOver, launchSpec, orderWave } from "./core-plan.ts";
-import { caseDir, expectError, fakeRecord, makeRepo, RUN, runnerHolding, until, useCoreFixture } from "./core-test-kit.ts";
-import { writeTask } from "./tasks.ts";
+import { caseDir, expectError, fakeRecord, makeRepo, prompts, restingTask, RUN, runnerHolding, TASK_ENTRY, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { writeTask, type TaskRecord } from "./tasks.ts";
 import type { FactoryErrorCode } from "./util.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
 import { appendWaveEvent, createWave, readWave, type WaveDeclaration, type WaveStage, type WaveView } from "./waves.ts";
@@ -16,7 +16,7 @@ useCoreFixture();
 
 const spec = (key: string, after: string[] = []) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() });
 const taskOf = (wave: WaveView, key: string) => wave.tasks.find((task) => task.key === key);
-type Updated = { wave: WaveView; key: string; changed: boolean };
+type Updated = { wave: WaveView; key: string; changed: boolean; told: boolean };
 const update = async (params: Record<string, unknown>) => (await callAction("tasks.update", params)) as Updated;
 
 /** A wave written directly, no runner; the tasks `started` get records and `task` events. */
@@ -67,6 +67,51 @@ describe("tasks.update", () => {
     await expectError(update({ id: of("q"), request: "r" }), "refused");
     await expectError(callAction("waves.update", { id, request: "r" }), "refused");
   });
+});
+
+describe("tasks.update of a started task", () => {
+  const OLD_REQUEST = "KEEP-LINE\nOLD-LINE\nLAST-LINE";
+  const NEW_REQUEST = "KEEP-LINE\nNEW-LINE\nLAST-LINE";
+
+  const requestOf = async (id: string) => ((await callAction("waves.get", { id })) as { wave: { tasks: { key: string; request: string }[] } }).wave.tasks.find((task) => task.key === "s")?.request;
+
+  /** A building wave whose task `s` is a blocked coder's (it takes a message through a new runner). */
+  async function startedTaskWave(n: number): Promise<{ id: string; record: TaskRecord }> {
+    const blocked = await restingTask(makeRepo(true, `coder-${n}`), "blocked");
+    const { id } = await writtenWave(n, [{ ...spec("s"), request: OLD_REQUEST }]);
+    const record = { ...blocked, wave: id };
+    await writeTask(record);
+    await appendWaveEvent(id, { kind: "task", key: "s", taskId: record.id, sessionId: record.sessionId });
+    await appendWaveEvent(id, { kind: "stage", stage: "building", reason: null });
+    return { id, record };
+  }
+
+  test("its coder is told only the changed parts and the wave stores the new request; the same request again tells nothing", async () => {
+    const { id, record } = await startedTaskWave(1);
+    const told = await update({ id: record.id, request: NEW_REQUEST });
+    expect([told.changed, told.told]).toEqual([true, true]);
+    expect(await requestOf(id)).toBe(NEW_REQUEST);
+    await until(() => prompts().some((prompt) => prompt.includes("NEW-LINE")));
+    const message = prompts().find((prompt) => prompt.includes("NEW-LINE")) as string;
+    expect([message.includes("OLD-LINE"), message.includes("KEEP-LINE")]).toEqual([true, false]);
+    const again = await update({ wave: id, key: "s", request: NEW_REQUEST });
+    expect([again.changed, again.told]).toEqual([false, false]);
+    expect(prompts().filter((prompt) => prompt.includes("NEW-LINE"))).toHaveLength(1);
+  }, 30_000);
+
+  test("a title, a done task and a wave that left building are refused and leave the request", async () => {
+    const cases: [string, (id: string, record: TaskRecord) => Promise<unknown>, Record<string, unknown>][] = [
+      ["title", async () => {}, { title: "feat: Other", request: NEW_REQUEST }],
+      ["done", async (_id, record) => writeSession(record, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "done", round: 1, reason: "merged" } }]), { request: NEW_REQUEST }],
+      ["reviewing", (id) => appendWaveEvent(id, { kind: "stage", stage: "reviewing", reason: null }), { request: NEW_REQUEST }],
+    ];
+    for (const [index, [name, arrange, params]] of cases.entries()) {
+      const { id, record } = await startedTaskWave(2 + index);
+      await arrange(id, record);
+      await expectError(update({ id: record.id, ...params }), "refused");
+      expect(await requestOf(id), name).toBe(OLD_REQUEST);
+    }
+  }, 60_000);
 });
 
 describe("tasks.update by wave and key", () => {

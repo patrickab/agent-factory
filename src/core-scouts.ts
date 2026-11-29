@@ -1,6 +1,6 @@
 /**
  * The core's scout actions (`scouts.*`) over `scouts.ts`.
- * - `scouts.start`: the caller is the task whose worktree holds `cwd`, else the wave whose review worktree holds it,
+ * - `scouts.start`: the caller is the advisor's wave or the planner's plan (by env), else the task whose worktree holds `cwd`, else the wave whose review worktree holds it,
  *   else the calling session. The store is the caller's `plan`, else the `store` param
  * - A caller with a plan joins a queued or running scout of the plan on the same concern instead of starting one
  * - The scout runs on its role's model: the wave's settings, else the repository's
@@ -8,6 +8,7 @@
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { ADVISOR_PLAN_ENV, ADVISOR_WAVE_ENV } from "./advisor.ts";
+import { PLANNER_PLAN_ENV } from "./planner.ts";
 import { ls, memoryStoreOnPath } from "./store.ts";
 import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from "./core-shared.ts";
 import type { RunnerEnv } from "./launch.ts";
@@ -43,6 +44,8 @@ async function callerOf(dir: string, origin: string | undefined): Promise<{ call
   // The advisor works in its own directory: its scouts are the wave's it advises.
   const advisedWave = process.env[ADVISOR_WAVE_ENV];
   if (advisedWave !== undefined) return { caller: { kind: "wave", id: advisedWave }, plan: process.env[ADVISOR_PLAN_ENV] ?? null, wave: advisedWave };
+  const plannedStore = process.env[PLANNER_PLAN_ENV];
+  if (plannedStore !== undefined) return { caller: { kind: "plan", id: plannedStore }, plan: plannedStore, wave: null };
   const task = (await listTasks()).find((record) => inside(dir, record.worktree));
   if (task) return { caller: { kind: "task", id: task.id }, plan: task.plan, wave: task.wave };
   const wave = (await listWaves()).find((file) => inside(dir, waveReviewWorktree(file.declaration)));

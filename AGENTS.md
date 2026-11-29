@@ -103,4 +103,6 @@ model or the network.
   - notice events: `TASK_EVENTS` and `waveNotice` in `src/notify.ts`, a feature's own in its `notices`
   - card kinds and tones: `CardKind`, `CardTone` in `src/cards.ts`; error codes: `FactoryErrorCode` in `src/util.ts`
   - feedback kinds: `FEEDBACK_KINDS` in `src/feedback.ts`; proof states: `ProofState` in `src/gates-prove.ts`;
-    scout states: `ScoutState` in `src/scouts.ts`
+    scout states and caller kinds: `ScoutState`, `ScoutCallerKind` in `src/scouts.ts`
+  - model roles: `MODEL_ROLES` in `src/settings.ts`; planner turn states and causes: `PlannerTurnState`,
+    `PlannerCause` in `src/planner.ts`

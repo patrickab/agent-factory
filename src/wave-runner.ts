@@ -8,13 +8,14 @@
  */
 import { existsSync, realpathSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
-import { answerQuestion, ruleOn, runAdvisor, type GoalChange } from "./advisor.ts";
+import { answerQuestion, ruleOn, runAdvisor, type AdvisingSituation } from "./advisor.ts";
 import { withoutPaths } from "./agent-view.ts";
 import { loadTaskFiles, type FactoryConfig } from "./config.ts";
 import { oneLine } from "./core-shared.ts";
 import { abortLeftoverRebase, dropPackageSnapshots, git, removeUntracked, taskBase, treeDiff, worktreeChanges } from "./git.ts";
 import { runGateStep } from "./flaky-rerun.ts";
 import { planBranch } from "./feature-plans.ts";
+import { advancePlan, planSettled } from "./feature-planner.ts";
 import { runAfterCreate } from "./launch.ts";
 import { mergeTask, rebaseWorktree, type SquashLanding } from "./merge.ts";
 import { conflictTask, isRedOnBase, lookWave, noteToSupervisor, pokeQueuedAfter, REVIEWER_FIX_CAP, reviewerFixEvents, startQueuedWave, startWaveTasks, undoConflictBranch, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
@@ -45,6 +46,7 @@ import {
   waveFinal,
   waveTaskState,
   type NewWaveEvent,
+  type WaveEvent,
   type WaveDeclaration,
   type WaveFold,
   type WaveMerge,
@@ -517,11 +519,23 @@ async function merge(fold: WaveFold): Promise<Chooser> {
   }
 }
 
+/** Declares the plan's entries this wave's end lets start; a failed declaration reaches the supervisor once, as a note on this wave. */
+async function advanceFinishedWavesPlan(fold: WaveFold, events: readonly WaveEvent[]): Promise<void> {
+  if (fold.plan === null) return;
+  const { failed } = await advancePlan(fold.plan, { origin: fold.origin ?? undefined });
+  for (const { tag, error } of failed) {
+    const text = `wave ${tag} of plan ${fold.plan} could not be declared: ${error}`;
+    const isNoted = events.some((event) => event.kind === "note" && event.text === text);
+    if (!isNoted) await noteToSupervisor(fold.id, text, null, "plan_failed");
+  }
+}
+
 /** The plan's last wave ended with a merge: `plans.finish` lands the plan; its answer or failure reaches the supervisor as a note (the milestone notice shows the answer). */
 async function landFinishedPlan(fold: WaveFold): Promise<void> {
   // A plan store without `run/plan.md` (a bare contracts store) has nothing to land.
   if (fold.plan === null || (await planBranch(fold.plan)) === undefined) return;
   const waves = (await listWaves(fold.repo)).filter((wave) => wave.declaration.plan === fold.plan);
+  if (!(await planSettled(fold.plan))) return;
   const isPlanEnded = waves.every((wave) => waveFinal(wave.fold.stage)) && waves.some((wave) => wave.fold.stage === "merged");
   // Once per plan end: a landing note newer than the last wave's end means it ran; an older one belongs to an earlier end.
   const events = waves.flatMap((wave) => wave.events);
@@ -547,7 +561,10 @@ async function landFinishedPlan(fold: WaveFold): Promise<void> {
 async function step(id: string): Promise<Next> {
   const { fold, events } = await readWave(id);
   if (fold.stage === "queued") return (await startQueuedWave(id)) ? "again" : "rest";
-  if (waveFinal(fold.stage)) await landFinishedPlan(fold);
+  if (waveFinal(fold.stage)) {
+    await advanceFinishedWavesPlan(fold, events);
+    await landFinishedPlan(fold);
+  }
   if (fold.stage === "merged") {
     for (const failure of await pokeQueuedAfter(id, process.env)) log(id, `poking a queued wave failed: ${failure}`);
   }
@@ -589,7 +606,7 @@ async function advise(fold: WaveFold): Promise<Next> {
     const { views } = await waveTaskViews(fold);
     if (await answerQuestions(fold, views)) return "again";
   }
-  const change = await goalChange(fold);
+  const situation = await advisingSituation(fold);
   let worktree: string;
   try {
     worktree = await ensureWorktree(fold);
@@ -600,7 +617,7 @@ async function advise(fold: WaveFold): Promise<Next> {
   const planDocument = await wavePlanDocument(fold);
   let isAdvising = true;
   const launching = launchWhileAdvising(id, () => isAdvising);
-  const run = await runAdvisor(runner.run, { ...fold, plan: fold.plan as string }, worktree, planDocument, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(id, text) }, change).finally(() => {
+  const run = await runAdvisor(runner.run, { ...fold, plan: fold.plan as string }, worktree, planDocument, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(id, text) }, situation).finally(() => {
     isAdvising = false;
   });
   await launching;
@@ -622,13 +639,21 @@ async function advise(fold: WaveFold): Promise<Next> {
   return "again";
 }
 
-/** The goal the advisor's last finished turn was given and the wave's tasks; undefined before a first finished turn. */
-async function goalChange(fold: WaveFold): Promise<GoalChange | undefined> {
+/** The goal the advisor's last finished turn was given, the wave's tasks with their states and what runs on its target. */
+async function advisingSituation(fold: WaveFold): Promise<AdvisingSituation> {
   const before = advisedGoal(await readWave(fold.id));
-  if (before === null) return undefined;
   const { states } = await waveTaskViews(fold);
   const tasks = fold.tasks.map((task) => ({ key: task.key, title: task.title, state: waveTaskState(task, states) }));
-  return { before, tasks };
+  const openWaves = (await listWaves(fold.repo)).filter((wave) => wave.fold.target === fold.target && !waveFinal(wave.fold.stage));
+  const running = await Promise.all(
+    openWaves.map(async (wave) => {
+      const { states: waveStates } = await waveTaskViews(wave.fold);
+      const started = wave.fold.tasks.filter((task) => task.taskId !== null);
+      const withStates = started.map((task) => ({ wave: wave.fold.tag, key: task.key, state: waveTaskState(task, waveStates), files: task.files ?? [] }));
+      return withStates.filter((task) => task.state !== "done" && task.state !== "cancelled");
+    }),
+  );
+  return { before, tasks, running: running.flat() };
 }
 
 /** Starts the tasks the advisor adds (`add_task` pokes the wave) while its turn lasts; a failed launch is left to `build`. */

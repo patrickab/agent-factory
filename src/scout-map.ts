@@ -39,7 +39,8 @@ export function stampedText(text: string, commit: string): string {
 const FILE_REFERENCE = /((?:[\w./-]+\.\w+|(?:[\w./-]*\/)?(?:Makefile|Dockerfile))):\d+/g;
 const MAX_DIFF_LISTING_CHARS = 1_000_000;
 const COMMIT_STAMP = /\(explored at ([0-9a-f]+)\)\s*$/;
-const listedPath = (line: string): string | undefined => /^- (map\/\S+)/.exec(line)?.[1];
+/** The map path a `memory-store ls` line lists, undefined for another line. */
+export const listedPath = (line: string): string | undefined => /^- (map\/\S+)/.exec(line)?.[1];
 
 /** The commit a fact was explored at and the files its `file:line` references cite; null for a text without a stamp. */
 export function factSources(text: string): { commit: string; files: string[] } | null {

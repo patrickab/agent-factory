@@ -13,7 +13,8 @@ import { sessionEntries } from "./runner.ts";
 import { baseProof, proofNeedsAttention, proofRests, proofView } from "./gates-prove.ts";
 import { waveContracts } from "./core-contracts.ts";
 import { withContractsLock } from "./contracts.ts";
-import { planBranch } from "./feature-plans.ts";
+import { planBranch, readPlan } from "./feature-plans.ts";
+import { plannersRoot, plannerDir, plannerLockPath, readPlannerLog, type PlannerCause, type PlannerTurnState } from "./planner.ts";
 import { launchSpec } from "./core-plan.ts";
 import { byId, nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { coderModels } from "./core-settings.ts";
@@ -468,6 +469,82 @@ async function advisorView(wave: WaveFile): Promise<AdvisorView | null> {
   };
 }
 
+/**
+ * A plan's planner as clients see it: a row above the waves, read from its log and its turns' sessions.
+ * `usage`: its turns' sessions and its scouts together, `cost` in cents; `context`: the tokens its latest turn's
+ * session holds.
+ */
+export interface PlannerView {
+  plan: string;
+  tier: Tier;
+  usage: Usage | null;
+  context: number | null;
+  /** Its turns' wall time in ms. */
+  time: number;
+  /** The cause kind of its running turn; null while none runs. */
+  doing: PlannerCause["kind"] | null;
+  /** Oldest first. */
+  turns: PlannerTurnView[];
+}
+
+export type PlannerTurnView = {
+  id: string;
+  at: string;
+  origin: string | null;
+  cause: PlannerCause["kind"];
+  state: PlannerTurnState;
+  error: string | null;
+  undeclared: { tag: string; error: string }[];
+};
+
+/** The Pi session file a planner's turn wrote in its directory, null before it wrote one. */
+async function plannerTurnSession(store: string, turn: string): Promise<string | null> {
+  const dir = join(plannerDir(store), turn);
+  const name = (await readdir(dir).catch(() => [] as string[])).find((entry) => entry.endsWith(".jsonl"));
+  return name === undefined ? null : join(dir, name);
+}
+
+/** The planner of `store`, null before its first turn. */
+export async function plannerView(store: string): Promise<PlannerView | null> {
+  const events = await readPlannerLog(store);
+  const starts = events.flatMap((event) => (event.kind === "turn" ? [event] : []));
+  if (starts.length === 0) return null;
+  const isLockHeld = await lockHeld(plannerLockPath(plannerDir(store)));
+  const turns: PlannerTurnView[] = [];
+  let time = 0;
+  for (const start of starts) {
+    const end = events.find((event) => event.kind === "end" && event.id === start.id);
+    const isLatest = start === starts.at(-1);
+    const state: PlannerTurnState = end?.kind === "end" ? end.state : isLatest && isLockHeld ? "running" : "interrupted";
+    const endedAt = end?.at ?? (state === "running" ? new Date().toISOString() : start.at);
+    time += Date.parse(endedAt) - Date.parse(start.at);
+    const error = end?.kind === "end" ? (end.error ?? null) : null;
+    const undeclared = end?.kind === "end" ? (end.undeclared ?? []) : [];
+    turns.push({ id: start.id, at: start.at, origin: start.origin, cause: start.cause.kind, state, error, undeclared });
+  }
+  const summaries = await Promise.all(starts.map(async (start) => sessionSummary(await plannerTurnSession(store, start.id))));
+  const turnsUsage = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.usage), null);
+  const usage = addUsage(turnsUsage, await scoutUsage({ kind: "plan", id: store }));
+  const latest = turns.at(-1)!;
+  const plan = await readPlan(store);
+  const tier = resolveSettings(plan === undefined ? [] : [await loadSettings(plan.repo)], "").roles.planner;
+  return {
+    plan: store,
+    tier,
+    usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
+    context: summaries.at(-1)!.context,
+    time,
+    doing: latest.state === "running" ? latest.cause : null,
+    turns,
+  };
+}
+
+/** Every planner with a turn. */
+export async function plannerViews(): Promise<PlannerView[]> {
+  const stores = (await readdir(plannersRoot(), { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory()).map((entry) => decodeURIComponent(entry.name));
+  return (await Promise.all(stores.map(plannerView))).filter((view) => view !== null);
+}
+
 /** The tier the advisor runs on for `wave`: its overrides over the repository's stored settings, as `waves.start` resolves them. */
 async function advisorTier(wave: WaveFile): Promise<Tier> {
   return resolveSettings([await loadSettings(wave.declaration.repo), wave.declaration.overrides], "").roles.advisor;
@@ -487,11 +564,12 @@ async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<s
  * waves it declared, a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
  * not even those (the notifier's finished, delivered ones). `peers`: the other sessions' work on the repositories of
  * its own, the tasks in `skip.peers` (final when read before) left out. `advisors`: those of its read waves.
+ * `planners`: those with a turn of `origin`, also before their plan has a wave.
  */
 export async function noticeInputs(
   origin: string,
   skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string>; peers?: ReadonlySet<string> } = {},
-): Promise<{ tasks: TaskView[]; waves: NoticeWave[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; advisors: AdvisorView[] }> {
+): Promise<{ tasks: TaskView[]; waves: NoticeWave[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; advisors: AdvisorView[]; planners: PlannerView[] }> {
   const allRecords = await listTasks();
   const all = await listWaves();
   const repos = new Set([...allRecords.filter((record) => record.origin === origin).map((record) => record.repo), ...all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration.repo)]);
@@ -501,7 +579,8 @@ export async function noticeInputs(
   const tasks = await Promise.all(records.map((record) => taskView(record)));
   const waves = await Promise.all(files.map((file) => lookWave(file.declaration.id, all)));
   const peers = { tasks: await Promise.all(peerRecords.map((record) => taskView(record))), waves: all.filter((file) => file.declaration.origin !== origin && repos.has(file.declaration.repo)) };
-  return { tasks, waves, peers, advisors: await advisorViews(waves.map((wave) => wave.view), all) };
+  const planners = (await plannerViews()).filter((planner) => planner.turns.some((turn) => turn.origin === origin));
+  return { tasks, waves, peers, advisors: await advisorViews(waves.map((wave) => wave.view), all), planners };
 }
 
 /**
@@ -717,11 +796,11 @@ export const WAVE_HANDLERS = {
     if (request === undefined) throw new FactoryError("invalid", "waves.start needs a request (the reviewer's instructions) that is not empty");
     if (params.plan !== undefined && nonEmpty(params.plan) === undefined) throw new FactoryError("invalid", "waves.start: plan must not be empty");
     const goal = nonEmpty(params.goal);
-    if ((goal === undefined) === (params.tasks === undefined)) throw new FactoryError("invalid", "waves.start needs either tasks or a goal (its advisor writes the tasks), not both");
+    if (goal === undefined && params.tasks === undefined) throw new FactoryError("invalid", "waves.start needs tasks, a goal (its advisor writes the tasks) or both");
     if (goal !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: a wave with a goal needs a plan");
     const goals = goalIds("waves.start", params.goals);
     if (goals !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: goals need a plan");
-    const specs = goal === undefined ? validateTaskSpecs(params.tasks) : [];
+    const specs = params.tasks === undefined ? [] : validateTaskSpecs(params.tasks);
     if (goals !== undefined && goals.length > 0) await requireGoals("waves.start", params.plan as string, goals);
     const contracts = await waveContracts(params.plan as string | undefined, params.contracts as string[] | undefined);
     const given = checkSettings(params.overrides, "wave", "waves.start: overrides.");
@@ -848,13 +927,15 @@ export const WAVE_HANDLERS = {
         (origin === undefined || file.declaration.origin === origin) &&
         (params.open !== true || !waveFinal(file.fold.stage)),
     );
-    if (files.length === 0) return { waves: [], advisors: [] };
+    if (files.length === 0) return { waves: [], advisors: [], planners: [] };
     // One read of the task records for every wave, not one per wave and task.
     const read: ListingReads = { records: await tasksById() };
     // A wave removed since the listing is left out.
     const looks = await Promise.all(files.map((file) => lookWave(file.declaration.id, all, read).catch((error: unknown) => (error instanceof FactoryError && error.code === "not_found" ? null : Promise.reject(error)))));
     const listed = looks.flatMap((look) => (look === null ? [] : [look.view]));
-    return { waves: listed, advisors: await advisorViews(listed, all) };
+    const plans = [...new Set(listed.flatMap((view) => (view.plan === null ? [] : [view.plan])))];
+    const planners = (await Promise.all(plans.map(plannerView))).filter((planner) => planner !== null);
+    return { waves: listed, advisors: await advisorViews(listed, all), planners };
   },
 
   "waves.retry": async (params, { env }) => {

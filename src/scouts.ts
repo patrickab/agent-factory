@@ -1,7 +1,7 @@
 /**
  * Scouts: read-only explorers of a caller's working directory that write the map (memory-store `map/`) and report.
  * - A scout is a directory `scouts/<caller key>/<id>/` under the factory home; grouping by caller (a task, a wave or a
- *   session) keeps a task's cost sum to its own scouts' files
+ *   session, or a plan's planner) keeps a task's cost sum to its own scouts' files
  * - Its state is the first final `state` event, else the last one: a runner's late `done` never undoes a cancel. Its
  *   usage is the last `usage` event, killed or not
  * - Its runner holds the pid lock `<dir>/lock` (`lock.ts`); the starter holds it before the declaration exists, so a
@@ -23,8 +23,8 @@ export const SCOUT_EXTENSION_PATH = join(import.meta.dirname, "pi", "scout-map-w
 /** Set on a scout's runner and child: a scout starts no scout. */
 export const SCOUT_ID_ENV = "FACTORY_SCOUT_ID";
 
-export type ScoutCallerKind = "task" | "wave" | "session";
-/** `id`: the task's, the wave's, or the session's (null for a caller without one: the CLI). */
+export type ScoutCallerKind = "task" | "wave" | "session" | "plan";
+/** `id`: the task's, the wave's, the session's, or the plan's store (its planner's scouts) (null for a caller without one: the CLI). */
 export type ScoutCaller = { kind: ScoutCallerKind; id: string | null };
 export type ScoutState = "queued" | "running" | "done" | "failed" | "cancelled";
 

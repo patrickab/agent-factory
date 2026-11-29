@@ -39,6 +39,13 @@ export async function writePlanFile(store: string, goals: unknown): Promise<{ fi
   return { file, changed: true, changes: goalChanges(last?.goals ?? [], checked) };
 }
 
+/** The changes between the version written at `since` (none: an empty plan file) and the last one. */
+export async function planFileChanges(store: string, since: string): Promise<PlanChange[]> {
+  const versions = await readJsonl<PlanFile>(planFilePath(store));
+  const before = versions.find((version) => version.at === since)?.goals ?? [];
+  return goalChanges(before, versions.at(-1)?.goals ?? []);
+}
+
 /** Throws unless every id of `ids` is a goal of `store`'s plan file; `action` starts the error's text. */
 export async function requireGoals(action: string, store: string, ids: readonly string[]): Promise<void> {
   const file = await readPlanFile(store);
@@ -46,6 +53,12 @@ export async function requireGoals(action: string, store: string, ids: readonly 
   const known = file.goals.map((goal) => goal.id);
   const unknown = ids.filter((id) => !known.includes(id));
   if (unknown.length > 0) throw new FactoryError("invalid", `${action}: no goal ${unknown.join(", ")} in the plan file (its goals: ${known.join(", ")})`);
+}
+
+/** What was asked of one goal as markdown: its heading, then Today, Requirements and Constraints as bullets, each only with entries. */
+export function goalMarkdown(goal: Goal): string {
+  const section = (heading: string, entries: string[] | undefined) => (entries === undefined || entries.length === 0 ? [] : [`### ${heading}`, ...entries.map((entry) => `- ${entry}`), ""]);
+  return [`## ${goal.id}: ${goal.title}`, "", ...section("Today", goal.today), ...section("Requirements", goal.requirements), ...section("Constraints", goal.constraints)].join("\n");
 }
 
 /** Added and changed goals in the new order, then the removed ones. */

@@ -4,9 +4,11 @@
  * the sessions of a plan's waves run side by side, each turn holding an agent slot.
  * - Launched like the reviewer (`runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
  *   switched by `ADVISOR_PLAN_ENV`; a worktree it changed is put back and its turn is void
- * - An advising turn's brief (`brief.md`) holds the documents its session starts from: the goal, the plan document
- *   (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave lists with the names of its
- *   own and the store's others, the map with stale marks and cited files, the plan's scouts
+ * - An advising turn's brief (`brief.md`) holds the documents its session starts from: the goal, the wave's tasks with
+ *   their states, the plan document (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave
+ *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, the map
+ *   (its execution-plan entry's reading list whole, the rest listed; without one the listing with cited files), what runs
+ *   now (free agent slots, the started tasks of the open waves on its target), the plan's scouts
  * - Its turn ends with `advice_done {summary}`; the wave runner (`wave-runner.ts`) moves the stage
  * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
  *   so does a wave whose holders ended (the stage's `detail` says why), told its tasks to add what it still lacks
@@ -21,11 +23,12 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { withLock } from "./lock.ts";
 import { runRoleChild } from "./review.ts";
-import { markStaleFacts } from "./scout-map.ts";
-import { ls } from "./store.ts";
+import { readExecutionPlan } from "./execution-plan.ts";
+import { listedPath, markStaleFacts } from "./scout-map.ts";
+import { ls, read } from "./store.ts";
 import { planScouts, type PlanScout } from "./scouts.ts";
 import { waveContractName } from "./core-contracts.ts";
-import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
+import { AGENT_HELD_ENV, freeSlots, slotPool, takeSlot } from "./test-slots.ts";
 import type { Exec } from "./run.ts";
 import { messageText } from "./state.ts";
 import { CONTRACT_DIR, contractNote, readContract } from "./contracts.ts";
@@ -42,7 +45,7 @@ export const ADVISOR_QUESTION_TASK_ENV = "FACTORY_ADVISOR_QUESTION_TASK";
 export const ADVISOR_WORKTREE_ENV = "FACTORY_ADVISOR_WORKTREE";
 /** In the advisor's directory: held while a turn runs, so views know one does. */
 export const ADVISOR_TURN_LOCK = "turn.lock";
-export const ADVISOR_TOOLS = `read,grep,find,ls,bash,scout,feedback,contract_write,map_write,add_task,retry_task,order_wave,ask_supervisor,${ADVICE_TOOL}`;
+export const ADVISOR_TOOLS = `read,grep,find,ls,bash,scout,feedback,contract_write,map_write,add_task,change_task,retry_task,order_wave,ask_supervisor,${ADVICE_TOOL}`;
 /** The one session of a wave's advisor, in its directory. */
 export const ADVISOR_SESSION_ID = "advisor";
 
@@ -66,8 +69,15 @@ function adviceSummary(stdout: string): string | null {
   return summary;
 }
 
-/** A wave's goal changed after a finished turn: the goal that turn was given and the wave's tasks now. */
-export type GoalChange = { before: string; tasks: { key: string; title: string; state: string }[] };
+/**
+ * What the runner knows for an advising turn: `before` the goal its last finished turn was given (null before one),
+ * the wave's tasks with their states, and the started unfinished tasks of the open waves on its target (`running`).
+ */
+export type AdvisingSituation = {
+  before: string | null;
+  tasks: { key: string; title: string; state: string }[];
+  running: { wave: string; key: string; state: string; files: string[] }[];
+};
 
 /** The plan's section: the goals the wave serves, then the plan document (`plans.get`'s text; null: no plan record). */
 function planSection(fold: WaveFold, planDocument: string | null): string[] {
@@ -95,23 +105,61 @@ async function contractsSection(fold: WaveFold & { plan: string }, worktree: str
   ];
 }
 
-/** The map's section: every fact of `map/`, stale ones marked, each with the files it cites. */
+/**
+ * The map's section. With a reading list in the wave's execution-plan entry: its facts whole (stale marked, a missing
+ * one named), then the other facts as the listing; without one the whole listing with cited files.
+ */
 async function mapSection(fold: WaveFold & { plan: string }, worktree: string): Promise<string[]> {
+  const entry = (await readExecutionPlan(fold.plan))?.waves.find((wave) => wave.tag === fold.tag);
+  const reading = entry?.reading ?? [];
   const map = await ls(fold.plan, "map", worktree);
-  const listing = map === null ? "" : await markStaleFacts(map.text, fold.plan, worktree, fold.base, true);
-  return [listing.trim() || "(empty)"];
+  const listing = map?.text ?? "";
+  if (reading.length === 0) {
+    const marked = map === null ? "" : await markStaleFacts(listing, fold.plan, worktree, fold.base, true);
+    return [marked.trim() || "(empty)"];
+  }
+  const readingLines = (await markStaleFacts(reading.map((path) => `- ${path}`).join("\n"), fold.plan, worktree, fold.base)).split("\n");
+  const texts = await read(fold.plan, reading, worktree);
+  const readFacts = reading.map((path, index) => (texts[index] === null ? `### ${path} (missing from the map)\n` : `### ${readingLines[index].slice(2)}\n\n${texts[index]}\n`));
+  const otherLines = listing.split("\n").filter((line) => !reading.includes(listedPath(line) ?? ""));
+  const others = await markStaleFacts(otherLines.join("\n"), fold.plan, worktree, fold.base);
+  return ["Your reading list:", "", ...readFacts, "The other facts:", "", others.trim() || "(none)"];
 }
 
-/** Who started a scout: a wave's tag (a removed wave's short id) or a task's short id. */
+/** Per wave this one comes after: its tag and every fact of the contracts it lists that this wave does not. */
+async function earlierContractsSection(fold: WaveFold & { plan: string }): Promise<string[]> {
+  const ownContracts = fold.contracts ?? [];
+  const sections = await Promise.all(
+    fold.after.map(async (id) => {
+      const earlier = (await readWave(id)).fold;
+      const names = (earlier.contracts ?? []).filter((name) => !ownContracts.includes(name));
+      const contracts = await Promise.all(names.map(async (name) => [`#### ${name}`, "", ...[...(await readContract(fold.plan, name))].map(([path, text]) => `##### ${path}\n\n${text}\n`)]));
+      const facts = contracts.flat();
+      return [`### ${earlier.tag}`, "", ...(facts.length === 0 ? ["(no contract beside yours)", ""] : facts)];
+    }),
+  );
+  return sections.flat();
+}
+
+/** The free agent slots and the started, unfinished tasks of the open waves on the wave's target. */
+async function runningSection(running: AdvisingSituation["running"]): Promise<string[]> {
+  const pool = slotPool("agent");
+  const slotLine = `Free agent slots: ${await freeSlots(pool)} of ${pool.count} (your own turn holds one).`;
+  const taskLines = running.map((task) => `- ${task.wave} ${task.key} (${task.state}): ${task.files.join(", ") || "(no declared files)"}`);
+  return [slotLine, "", ...(taskLines.length === 0 ? ["(no task runs)"] : taskLines)];
+}
+
+/** Who started a scout: a wave's tag (a removed wave's short id), a task's short id or the planner. */
 async function scoutStarter(scout: PlanScout): Promise<string> {
   const { kind, id } = scout.caller;
+  if (kind === "plan") return "the planner";
   if (kind !== "wave" || id === null) return `${kind} ${short(id)}`;
   const tag = await readWave(id).then((wave) => wave.fold.tag, () => short(id));
   return `wave ${tag}`;
 }
 
 /** The scouts' section: every scout of the plan's store with its state, starter, concern, questions, writes and report. */
-async function scoutsSection(store: string): Promise<string[]> {
+export async function scoutsSection(store: string): Promise<string[]> {
   const scouts = await planScouts(store);
   const usage = `Read the report of a finished scout that covers your concern; for a running one call scout with exactly its concern and you get its report.`;
   const entries = await Promise.all(
@@ -125,30 +173,22 @@ async function scoutsSection(store: string): Promise<string[]> {
   return scouts.length === 0 ? ["(none)"] : [usage, "", ...entries.flat()];
 }
 
-/**
- * The turn's brief, the documents the session starts from: the goal (with a `change`, the goal before and the tasks),
- * the plan document, the listed contracts' facts, the map with stale marks and cited files, the plan's scouts.
- */
-async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string, planDocument: string | null, change: GoalChange | undefined): Promise<string> {
-  const isGoalChanged = change !== undefined && change.before !== fold.goal;
+/** The turn's brief, the documents the session starts from (the header says which). */
+async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string, planDocument: string | null, situation: AdvisingSituation): Promise<string> {
+  const { before, tasks } = situation;
+  const isGoalChanged = before !== null && before !== fold.goal;
   const detailSection = fold.detail === null ? [] : ["## Why you get this turn", "", fold.detail, ""];
-  const goalBeforeSection = isGoalChanged ? ["## The goal before (your last finished turn was given it)", "", change.before, ""] : [];
-  const changeSections =
-    change === undefined
-      ? []
-      : [
-          ...goalBeforeSection,
-          "## The wave's tasks",
-          "",
-          change.tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`).join("\n") || "(none)",
-          "",
-        ];
+  const goalBeforeSection = isGoalChanged ? ["## The goal before (your last finished turn was given it)", "", before, ""] : [];
+  const isTasksShown = before !== null || tasks.length > 0;
+  const tasksSection = !isTasksShown ? [] : ["## The wave's tasks", "", tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`).join("\n") || "(none)", ""];
+  const earlierContracts = fold.after.length === 0 ? [] : ["## The contracts of the waves you come after", "", ...(await earlierContractsSection(fold)), ""];
+  const startNowFirst = "Write first the tasks that can start now (they wait for no task, and no running task holds their files), the longest first, then those that wait.";
   const instruction =
-    change === undefined
-      ? `Write the wave's contracts and tasks, then end the turn with ${ADVICE_TOOL}.`
+    before === null
+      ? `Write the wave's contracts and tasks, then end the turn with ${ADVICE_TOOL}. ${startNowFirst}`
       : isGoalChanged
-        ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ADVICE_TOOL}.`
-        : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ADVICE_TOOL}.`;
+        ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; change_task for a task whose request changes; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ADVICE_TOOL}. ${startNowFirst}`
+        : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ADVICE_TOOL}. ${startNowFirst}`;
   return [
     `# Wave ${fold.tag}: ${fold.title}`,
     "",
@@ -159,7 +199,8 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
     fold.goal,
     "",
     ...detailSection,
-    ...changeSections,
+    ...goalBeforeSection,
+    ...tasksSection,
     "## The plan",
     "",
     ...planSection(fold, planDocument),
@@ -168,9 +209,14 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
     "",
     ...(await contractsSection(fold, worktree)),
     "",
+    ...earlierContracts,
     "## The map (facts marked [stale] cite files changed since)",
     "",
     ...(await mapSection(fold, worktree)),
+    "",
+    "## What runs now",
+    "",
+    ...(await runningSection(situation.running)),
     "",
     "## The plan's scouts",
     "",
@@ -216,13 +262,13 @@ async function advisorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktr
   }, deps.signal);
 }
 
-/** One advising turn of the wave's advisor for the wave `fold`, reading `worktree`; `planDocument`: `plans.get`'s text, null for a store without a plan record; `change` for a goal-change turn. Null when cut short. */
-export async function runAdvisor(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, planDocument: string | null, deps: TurnDeps, change?: GoalChange): Promise<AdvisorRun | null> {
+/** One advising turn of the wave's advisor for the wave `fold`, reading `worktree`; `planDocument`: `plans.get`'s text, null for a store without a plan record. Null when cut short. */
+export async function runAdvisor(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, planDocument: string | null, deps: TurnDeps, situation: AdvisingSituation): Promise<AdvisorRun | null> {
   const dir = advisorDir(fold.id);
   await mkdir(dir, { recursive: true });
   const briefFile = join(dir, "brief.md");
-  await writeFile(briefFile, await advisingBrief(fold, worktree, planDocument, change));
-  const isGoalChanged = change !== undefined && change.before !== fold.goal;
+  await writeFile(briefFile, await advisingBrief(fold, worktree, planDocument, situation));
+  const isGoalChanged = situation.before !== null && situation.before !== fold.goal;
   const opening = !isGoalChanged ? "A wave needs your advice" : `The goal of wave ${fold.tag} changed`;
   const prompt = `${opening}: its brief is in ${briefFile}, read it with the read tool.`;
   const run = await advisorTurn(exec, fold, worktree, { kind: "advise", prompt, questionTask: null }, deps);

@@ -2,12 +2,14 @@
 import { expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ADVISOR_TURN_LOCK, advisorDir, answerQuestion, runAdvisor, turnSubject, type GoalChange } from "./advisor.ts";
+import { ADVISOR_TURN_LOCK, advisorDir, answerQuestion, runAdvisor, turnSubject, type AdvisingSituation } from "./advisor.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { lockFile } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { memoryStoreRoot } from "./store.ts";
+import { writeExecutionPlan } from "./execution-plan.ts";
+import { writePlanFile } from "./plan-file.ts";
 import { callAction } from "./core.ts";
 import { planScouts } from "./scouts.ts";
 import { appendWaveEvent, createWave, readWave, type NewWaveEvent, type WaveEvent } from "./waves.ts";
@@ -17,8 +19,8 @@ useCoreFixture();
 const test = caseTests();
 const deps = { cancelled: () => false, signal: new AbortController().signal, log: () => {} };
 
-/** A wave of the plan `plan` (default: its own) with goal `goal` and `events` in its log; its worktree a fresh repo. */
-async function adviseableWave(goal: string, events: NewWaveEvent[], plan?: string) {
+/** A wave of the plan `plan` (default: its own) with goal `goal`, `events` in its log, declared `after` those waves; its worktree a fresh repo. */
+async function adviseableWave(goal: string, events: NewWaveEvent[], plan?: string, after?: string[]) {
   writeFakeMemoryStore(join(caseDir, "bin"));
   mkdirSync(join(caseDir, "stores"), { recursive: true });
   Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ADVICE: "advised" });
@@ -27,15 +29,17 @@ async function adviseableWave(goal: string, events: NewWaveEvent[], plan?: strin
   const base = git(repo, "rev-parse", "main");
   const store = plan ?? `plan-${id}`;
   writeStore(join(caseDir, "stores"), store, { memories: {}, docs: {} });
-  await createWave({ id, repo, tag: "plan/w1", plan: store, title: "feat: w", request: "r", goal, branch: "main-plan-w1", target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {} });
+  await createWave({ id, repo, tag: "plan/w1", plan: store, title: "feat: w", request: "r", goal, branch: "main-plan-w1", target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {}, ...(after === undefined ? {} : { after }) });
   for (const event of events) await appendWaveEvent(id, event);
   return { id, repo };
 }
 
-async function advise(id: string, repo: string, change?: GoalChange, planDocument: string | null = null) {
+async function advise(id: string, repo: string, situation: Partial<AdvisingSituation> = {}, planDocument: string | null = null) {
   const { fold } = await readWave(id);
-  return runAdvisor(runCommand, { ...fold, plan: fold.plan as string }, repo, planDocument, deps, change);
+  return runAdvisor(runCommand, { ...fold, plan: fold.plan as string }, repo, planDocument, deps, { before: null, tasks: [], running: [], ...situation });
 }
+
+const briefOf = (id: string) => readFileSync(join(advisorDir(id), "brief.md"), "utf8");
 
 const lastPrompt = () => noted<{ prompt: string }>("reviewed").at(-1)?.prompt as string;
 const toldEvents = async (id: string) => (await readWave(id)).events.filter((event): event is Extract<WaveEvent, { kind: "told" }> => event.kind === "told");
@@ -146,7 +150,38 @@ test("the brief holds the plan document, the listed contracts' facts, the other 
   writeStore(join(caseDir, "stores"), store, { memories, docs: { "run/contract/OTHER-CONTRACT.md": "other" } });
   await callAction("scouts.start", { concern: "CONCERN-X", store, wait: true }, { cwd: repo, origin: "session-1" });
   const [finished] = await planScouts(store);
-  await advise(id, repo, undefined, "PLAN-DOC");
+  await advise(id, repo, {}, "PLAN-DOC");
   const brief = readFileSync(join(advisorDir(id), "brief.md"), "utf8");
   for (const text of ["PLAN-DOC", "FACT-TEXT", "OTHER-CONTRACT", "wave-plan-w1", "src/a.ts", "CONCERN-X", finished.reportPath as string]) expect(brief).toContain(text);
+}, 30_000);
+
+test("the brief holds the facts of the wave's reading list whole and lists the rest", async () => {
+  const store = `plan-${crypto.randomUUID()}`;
+  await writePlanFile(store, [{ id: "g1", title: "G", requirements: ["r"] }]);
+  const entry = { tag: "plan/w1", title: "feat: w", goals: ["g1"], scope: "s", after: [], reading: ["map/listed", "map/gone"], tasks: [], advised: true };
+  await writeExecutionPlan(store, [entry], "planner");
+  const { id, repo } = await adviseableWave("GOAL", [], store);
+  writeStore(join(caseDir, "stores"), store, { memories: { "map/listed": ["FACT-LISTED"], "map/other": ["FACT-OTHER"] }, docs: {} });
+  await advise(id, repo);
+  const brief = briefOf(id);
+  for (const text of ["FACT-LISTED", "map/other", "map/gone"]) expect(brief).toContain(text);
+  expect(brief).not.toContain("FACT-OTHER");
+}, 30_000);
+
+test("the brief of a wave declared after another holds the facts of the contracts that wave lists", async () => {
+  const store = `plan-${crypto.randomUUID()}`;
+  const a = await adviseableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], done: [] }], store);
+  const b = await adviseableWave("GOAL", [], store, [a.id]);
+  writeStore(join(caseDir, "stores"), store, { memories: { "run/contract/api/f": ["PRED-FACT"] }, docs: {} });
+  await advise(b.id, b.repo);
+  expect(briefOf(b.id)).toContain("PRED-FACT");
+  await advise(a.id, a.repo);
+  expect(briefOf(a.id).split("PRED-FACT")).toHaveLength(2);
+}, 30_000);
+
+test("the brief of a first turn holds the wave's tasks and the tasks running on its target", async () => {
+  const { id, repo } = await adviseableWave("GOAL", []);
+  await advise(id, repo, { tasks: [{ key: "t1", title: "feat: T", state: "pending" }], running: [{ wave: "other/w1", key: "k", state: "running", files: ["src/busy.ts"] }] });
+  const brief = briefOf(id);
+  for (const text of ["t1", "src/busy.ts"]) expect(brief).toContain(text);
 }, 30_000);

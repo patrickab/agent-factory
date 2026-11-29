@@ -249,6 +249,19 @@ describe("reviewer tools", () => {
     }
   });
 
+  test("the advisor's change_task gives a pending task of its wave the new request; an unknown key is an error", async () => {
+    const { ids: [wave], tools: registered, done } = await advisorWorld(["plan-adv"]);
+    try {
+      await appendWaveEvent(wave, { kind: "tasks", tasks: [{ key: "a", title: "feat: a", request: "OLD-REQUEST", after: [], id: crypto.randomUUID() }] });
+      const changeTask = registered.get("change_task");
+      expect((await call(changeTask, { key: "a", request: "NEW-REQUEST" })).isError).toBeFalsy();
+      expect((await readWave(wave)).fold.tasks.find((task) => task.key === "a")?.request).toBe("NEW-REQUEST");
+      expect((await call(changeTask, { key: "zz", request: "NEW-REQUEST" })).isError).toBe(true);
+    } finally {
+      await done();
+    }
+  });
+
   test("the advisor's order_wave queues a wave of its plan after other waves and refuses one of another plan or with a started task", async () => {
     const { ids: [wave, holder, sibling, foreign, started], tools: registered, done } = await advisorWorld(["plan-adv", "plan-adv", "plan-adv", "plan-other", "plan-adv"]);
     try {

@@ -1,0 +1,281 @@
+/** One planner turn (`planner.ts`, `planner-runner.ts`) over the fixture of `core-test-kit.ts`, the model faked by its `pi`. */
+import { describe, expect } from "bun:test";
+import { appendFileSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { callAction, noticeInputs, type PlannerView } from "./core.ts";
+import { plannerNoticeItems } from "./feature-planner.ts";
+import { pendingNotices } from "./notify.ts";
+import { caseDir, caseTests, git, makeRepo, noted, until, useCoreFixture } from "./core-test-kit.ts";
+import { readExecutionPlan } from "./execution-plan.ts";
+import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { lockFile, unlockFile } from "./lock.ts";
+import { readPlanFile } from "./plan-file.ts";
+import { appendPlannerEvent, plannerDir, plannerDue, plannerLockPath, readPlannerLog, startPlanner, type PlannerCause, type PlannerEvent } from "./planner.ts";
+import { stopWaveRunners } from "./wave-poke.ts";
+import { appendWaveEvent, createWave, type WaveStage, type WaveView } from "./waves.ts";
+
+useCoreFixture();
+const test = caseTests();
+
+type Plan = { repo: string; store: string };
+type TurnEvent = Extract<PlannerEvent, { kind: "turn" }>;
+type EndEvent = Extract<PlannerEvent, { kind: "end" }>;
+
+const storeRoot = () => join(caseDir, "stores");
+
+const goal = (id: string, requirements = [`${id} works`]) => ({ id, title: `Goal ${id}`, requirements });
+
+/** A started plan without a plan file; `name`: its repository's. */
+async function emptyPlan(name = "repo"): Promise<Plan> {
+  writeFakeMemoryStore(join(caseDir, "bin"));
+  mkdirSync(storeRoot(), { recursive: true });
+  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: storeRoot() });
+  const repo = makeRepo(true, name);
+  await callAction("repos.add", {}, { cwd: repo });
+  const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+  return { repo, store };
+}
+
+const writeGoals = (plan: Plan, goals: unknown[], origin?: string) => callAction("plans.write", { plan: plan.store, goals }, { cwd: plan.repo, origin });
+
+/** A started plan with goal `a` (requirement `REQ-A`), a fact `map/area` in its store, and the planner's first turn (started by the write) ended. */
+async function startedPlan(name = "repo"): Promise<Plan> {
+  const plan = await emptyPlan(name);
+  await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
+  const data = readStore(storeRoot(), plan.store);
+  writeStore(storeRoot(), plan.store, { ...data, memories: { ...data.memories, "map/area": ["How the area works (explored at 0000000)"] } });
+  await until(async () => (await ends(plan)).length === 1, 30_000);
+  return plan;
+}
+
+const entry = (tag: string, goals: string[]) => ({ tag, title: `feat: Wave ${tag}`, goals, scope: `scope of ${tag}`, after: [], reading: [], tasks: [], advised: true });
+const planWaves = async (plan: Plan) => ((await callAction("waves.list", {})) as { waves: WaveView[] }).waves.filter((wave) => wave.plan === plan.store);
+const ends = async (plan: Plan) => (await readPlannerLog(plan.store)).filter((event): event is EndEvent => event.kind === "end");
+const turns = async (plan: Plan) => (await readPlannerLog(plan.store)).filter((event): event is TurnEvent => event.kind === "turn");
+const sessionFiles = (dir: string) => readdirSync(dir).filter((name) => name.endsWith(".jsonl"));
+
+/** Starts the planner and waits for the `end` of its turn number `count` after the plan's first. */
+async function plannedTurn(plan: Plan, count = 1): Promise<EndEvent> {
+  expect(await startPlanner(plan.store, { origin: "session-0" }, true)).toBe(true);
+  await until(async () => (await ends(plan)).length === count + 1, 30_000);
+  return (await ends(plan)).at(-1) as EndEvent;
+}
+
+describe("startPlanner", () => {
+  test("a turn that plans stores the execution plan and declares what can start", async () => {
+    const plan = await startedPlan();
+    process.env.FAKE_PLAN = JSON.stringify([entry("m1/one", ["a"])]);
+    try {
+      const end = await plannedTurn(plan);
+      const turn = (await turns(plan)).at(-1) as TurnEvent;
+      expect(turn).toMatchObject({ cause: { kind: "asked" }, origin: "session-0" });
+      expect(end).toMatchObject({ id: turn.id, state: "done", undeclared: [] });
+      expect(await readExecutionPlan(plan.store)).toMatchObject({ by: "planner", waves: [{ tag: "m1/one" }] });
+      expect((await planWaves(plan)).map((wave) => wave.tag)).toEqual(["m1/one"]);
+
+      const turnDir = join(plannerDir(plan.store), turn.id);
+      expect(sessionFiles(turnDir)).toHaveLength(1);
+      const brief = readFileSync(join(turnDir, "brief.md"), "utf8");
+      expect([brief.includes("REQ-A"), brief.includes("map/area")]).toEqual([true, true]);
+      expect(noted<{ cacheRetention: string }>("planning").map((call) => call.cacheRetention)).toEqual(["short", "short"]);
+      expect(git(plan.repo, "worktree", "list")).not.toContain("planner-");
+    } finally {
+      await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+    }
+  });
+
+  test("every turn is a fresh session", async () => {
+    const plan = await startedPlan();
+    await plannedTurn(plan);
+    await plannedTurn(plan, 2);
+    const ids = (await turns(plan)).map((turn) => turn.id);
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect(sessionFiles(join(plannerDir(plan.store), id))).toHaveLength(1);
+  });
+
+  test("a turn that stores no plan fails and declares nothing", async () => {
+    const cases: Record<string, string | undefined>[] = [
+      { FAKE_PLAN: JSON.stringify([entry("m1/one", ["nope"])]) },
+      { FAKE_PLAN: undefined },
+      { FAKE_PLAN: JSON.stringify([entry("m1/one", ["a"])]), FAKE_PI_EXIT: "1" },
+    ];
+    for (const [index, env] of cases.entries()) {
+      const plan = await startedPlan(`repo-${index}`);
+      for (const [name, value] of Object.entries(env)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+      const end = await plannedTurn(plan);
+      expect(end.state).toBe("failed");
+      expect(end.error).toBeTruthy();
+      expect(await readExecutionPlan(plan.store)).toBeNull();
+      expect(await planWaves(plan)).toEqual([]);
+      delete process.env.FAKE_PI_EXIT;
+    }
+  });
+
+  test("answers false while a runner lives", async () => {
+    const plan = await startedPlan();
+    const lock = plannerLockPath(plannerDir(plan.store));
+    mkdirSync(plannerDir(plan.store), { recursive: true });
+    await lockFile(lock, "held by the test");
+    try {
+      expect(await startPlanner(plan.store, {}, true)).toBe(false);
+      expect(await turns(plan)).toHaveLength(1);
+    } finally {
+      await unlockFile(lock);
+    }
+  });
+});
+
+describe("plannerDue", () => {
+  const PAST = "2000-01-01T00:00:00.000Z";
+  const FUTURE = "2999-01-01T00:00:00.000Z";
+
+  async function turnRead(plan: Plan): Promise<string> {
+    const id = crypto.randomUUID();
+    const planFileAt = (await readPlanFile(plan.store))?.at ?? "";
+    await appendPlannerEvent(plan.store, { kind: "turn", id, cause: { kind: "asked" }, planFileAt, origin: null });
+    return id;
+  }
+
+  async function waveAt(plan: Plan, tag: string, stages: { stage: WaveStage; at: string }[]): Promise<void> {
+    const id = crypto.randomUUID();
+    const base = git(plan.repo, "rev-parse", "main");
+    await createWave({ id, repo: plan.repo, tag, plan: plan.store, title: `feat: ${tag}`, request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {} });
+    for (const { stage, at } of stages) await appendWaveEvent(id, { kind: "stage", stage, reason: null, at });
+  }
+
+  const withMilestone = (b: { stage: WaveStage; at: string }[], a: WaveStage = "merged", at = FUTURE) => async (plan: Plan) => {
+    await writeGoals(plan, [goal("a")]);
+    await turnRead(plan);
+    await waveAt(plan, "m1/a", [{ stage: a, at }]);
+    await waveAt(plan, "m1/b", b);
+  };
+  const cases: [name: string, setup: (plan: Plan) => Promise<void>, due: unknown][] = [
+    ["no plan file", async () => {}, null],
+    [
+      "no turn yet",
+      async (plan) => {
+        await writeGoals(plan, [goal("a"), goal("b")]);
+      },
+      { kind: "plan_file", changes: [{ goal: "a", old: null, new: goal("a") }, { goal: "b", old: null, new: goal("b") }] },
+    ],
+    [
+      "a turn read the last version",
+      async (plan) => {
+        await writeGoals(plan, [goal("a")]);
+        await turnRead(plan);
+      },
+      null,
+    ],
+    [
+      "a later write changed a",
+      async (plan) => {
+        await writeGoals(plan, [goal("a"), goal("b")]);
+        await turnRead(plan);
+        await writeGoals(plan, [goal("a", ["a works faster"]), goal("b")]);
+      },
+      { kind: "plan_file", changes: [{ goal: "a", old: goal("a"), new: goal("a", ["a works faster"]) }] },
+    ],
+    ["a milestone ended after the turn", withMilestone([{ stage: "cancelled", at: FUTURE }]), { kind: "milestone", prefix: "m1/", waves: [{ tag: "m1/a", stage: "merged" }, { tag: "m1/b", stage: "cancelled" }] }],
+    ["a wave of the milestone builds", withMilestone([{ stage: "building", at: FUTURE }]), null],
+    ["the milestone's waves final, none merged", withMilestone([{ stage: "cancelled", at: FUTURE }], "cancelled"), null],
+    ["the milestone ended before the turn", withMilestone([{ stage: "cancelled", at: PAST }], "merged", PAST), null],
+    [
+      "a failed turn and nothing new",
+      async (plan) => {
+        await writeGoals(plan, [goal("a")]);
+        const id = await turnRead(plan);
+        await appendPlannerEvent(plan.store, { kind: "end", id, state: "failed", error: "broken" });
+      },
+      null,
+    ],
+  ];
+  for (const [index, [name, setup, due]] of cases.entries()) {
+    test(name, async () => {
+      const plan = await emptyPlan(`repo-${index}`);
+      const lock = plannerLockPath(plannerDir(plan.store));
+      await lockFile(lock, "held by the test");
+      try {
+        await setup(plan);
+        expect(await plannerDue(plan.store)).toEqual(due as PlannerCause | null);
+      } finally {
+        await unlockFile(lock);
+      }
+    });
+  }
+});
+
+test("plans.write starts the planner with what changed, and a later write gives it another turn", async () => {
+  const plan = await emptyPlan();
+  process.env.FAKE_PLAN = JSON.stringify([entry("m1/one", ["a"])]);
+  try {
+    await writeGoals(plan, [goal("a")], "session-0");
+    await until(async () => (await ends(plan)).length === 1, 30_000);
+    const [first] = await turns(plan);
+    expect(first).toMatchObject({ cause: { kind: "plan_file", changes: [{ goal: "a", old: null, new: goal("a") }] }, origin: "session-0" });
+    expect((await planWaves(plan)).map((wave) => [wave.tag, wave.origin])).toEqual([["m1/one", "session-0"]]);
+
+    await writeGoals(plan, [goal("a", ["a works faster"])], "session-0");
+    await until(async () => (await ends(plan)).length === 2, 30_000);
+    expect((await turns(plan))[1]?.cause).toEqual({ kind: "plan_file", changes: [{ goal: "a", old: goal("a"), new: goal("a", ["a works faster"]) }] });
+  } finally {
+    await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+  }
+});
+
+describe("the planner in the views", () => {
+  /** A plan whose first turn, started by a write of `session-0`, ended; `fakePlan`: the turn's `$FAKE_PLAN`, none: it fails. */
+  async function viewedPlan(fakePlan?: unknown[]): Promise<Plan> {
+    const plan = await emptyPlan();
+    if (fakePlan !== undefined) process.env.FAKE_PLAN = JSON.stringify(fakePlan);
+    await writeGoals(plan, [goal("a")], "session-0");
+    await until(async () => (await ends(plan)).length === 1, 30_000);
+    return plan;
+  }
+  const noticesOf = async (origin: string) => {
+    const { tasks, waves, planners } = await noticeInputs(origin);
+    return { planners, notices: pendingNotices(tasks, waves, { planner: await plannerNoticeItems(planners) }) };
+  };
+  const firstEntries = [entry("m1/one", ["a"]), { ...entry("m1/two", ["a"]), after: ["m1/one"] }];
+
+  test("a turn that planned tells its origin the plan without a question, and is listed with its plan's waves", async () => {
+    const plan = await viewedPlan(firstEntries);
+    try {
+      const [turn] = await turns(plan);
+      // What Pi writes to a turn's session: the fake model only prints its messages.
+      const turnDir = join(plannerDir(plan.store), turn!.id);
+      const assistant = { role: "assistant", content: [], usage: { input: 100, output: 10, cacheRead: 5, cacheWrite: 1, cost: { total: 0.5 } } };
+      appendFileSync(join(turnDir, sessionFiles(turnDir)[0]!), `${JSON.stringify({ type: "message", message: assistant })}\n`);
+      const { planners, notices } = await noticesOf("session-0");
+      expect(planners).toHaveLength(1);
+      const [planner] = planners;
+      expect(planner).toMatchObject({ plan: plan.store, doing: null, turns: [{ id: turn?.id, state: "done", origin: "session-0", cause: "plan_file" }] });
+      expect([planner!.usage!.cost > 0, planner!.context !== null]).toEqual([true, true]);
+      const planned = notices.filter((notice) => notice.key.startsWith("planner:"));
+      expect(planned.map((notice) => [notice.key, notice.origin, notice.needsAnswer])).toEqual([[`planner:${plan.store}:${turn?.id}`, "session-0", false]]);
+      expect((await noticeInputs("session-1")).planners).toEqual([]);
+
+      const listed = (await callAction("waves.list", {}, { cwd: plan.repo })) as { planners: PlannerView[] };
+      expect(listed.planners.map((listedPlanner) => listedPlanner.plan)).toEqual([plan.store]);
+      const report = (await callAction("plans.report", { plan: plan.store })) as { cost: number; planner: { cost: number }; waves: { cost: number }[] };
+      expect(report.planner.cost).toBe(planner!.usage!.cost);
+      const wavesCost = report.waves.reduce((sum, wave) => sum + wave.cost, 0);
+      expect(report.cost).toBeCloseTo(wavesCost + report.planner.cost, 2);
+    } finally {
+      delete process.env.FAKE_PLAN;
+      await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+    }
+  });
+
+  test("a failed turn tells its origin with a question", async () => {
+    const plan = await viewedPlan();
+    const [turn] = await turns(plan);
+    const { planners, notices } = await noticesOf("session-0");
+    expect(planners[0]?.turns).toMatchObject([{ id: turn?.id, state: "failed" }]);
+    expect(planners[0]?.turns[0]?.error).not.toBeNull();
+    const failed = notices.filter((notice) => notice.key === `planner:${plan.store}:${turn?.id}`);
+    expect(failed.map((notice) => [notice.origin, notice.needsAnswer])).toEqual([["session-0", true]]);
+  });
+});

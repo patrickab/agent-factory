@@ -14,7 +14,8 @@
 import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { callAction, noticeInputs, type AdvisorView } from "../core.ts";
+import { callAction, noticeInputs, type AdvisorView, type PlannerView } from "../core.ts";
+import { plannerNoticeItems } from "../feature-planner.ts";
 import { isFinal } from "../state.ts";
 import { claimNotices, readDelivered, type Sending } from "../notified.ts";
 import { notice as buildNotice, openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice, type NoticeWave } from "../notify.ts";
@@ -36,8 +37,8 @@ export interface NotifierOptions {
   /** Checked on every look: a session that became a task's own delivers nothing. */
   isTaskSession: () => boolean;
   onError?: (error: unknown) => void;
-  /** After every look: the views of all of this origin's waves, the finished ones not read again included, and the advisors of the open ones' plans. */
-  onWaves?: (waves: WaveView[], advisors: AdvisorView[]) => void;
+  /** After every look: the views of all of this origin's waves, the finished ones not read again included, and the advisors of the open ones' plans, the planners with a turn of this origin. */
+  onWaves?: (waves: WaveView[], advisors: AdvisorView[], planners: PlannerView[]) => void;
   /** The factory checkout this plugin was loaded from: its first new commit is told once, later ones are not. */
   factoryCheckout: string;
   /** A scout whose report a tool call is waiting for: the call delivers it. */
@@ -228,7 +229,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     for (const id of finishedWaves.keys()) if (fileStamp(wavePath(id)) === null) finishedWaves.delete(id);
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
     const before = new Map([...sessionPaths].filter(([id]) => !skip.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
-    const { tasks, waves, peers, advisors } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
+    const { tasks, waves, peers, advisors, planners } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
     sessionIds = new Set([...tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
     for (const task of tasks) {
       if (task.sessionPath === null) continue;
@@ -247,7 +248,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     const open = openWork(tasks, waves);
     const peerNotes = [...peerNotices(origin, open, waves, peers), ...(await settingsNotes(new Set(open.map((work) => work.repo)))), ...factoryNote()];
     // First: a look's last message starts its turn, a peer note never does.
-    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
+    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, planner: await plannerNoticeItems(planners) }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
     const now = Date.now();
     const due = notices.flatMap((notice) => {
       const sending = delivered.get(notice.key);
@@ -273,7 +274,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
       }
     }
     for (const wave of waves) if (waveFinal(wave.view.stage)) finishedWaves.set(wave.view.id, wave.view);
-    if (!stopped) options.onWaves?.([...waves.map((wave) => wave.view).filter((view) => !finishedWaves.has(view.id)), ...finishedWaves.values()], advisors);
+    if (!stopped) options.onWaves?.([...waves.map((wave) => wave.view).filter((view) => !finishedWaves.has(view.id)), ...finishedWaves.values()], advisors, planners);
   };
 
   const look = (): Promise<void> => {

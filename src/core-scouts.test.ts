@@ -7,6 +7,7 @@ import { factSources, isFactStale, mapWrite, markStaleFacts } from "./scout-map.
 import { cancelScout, cancelScouts, planScouts, readScout, scoutDirs, scoutLockPath, scoutView, type ScoutView } from "./scouts.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { ls } from "./store.ts";
+import { PLANNER_PLAN_ENV } from "./planner.ts";
 import { signalRunner } from "./spawn.ts";
 import { writeTask } from "./tasks.ts";
 
@@ -207,5 +208,14 @@ describe("shared scouts of a plan", () => {
       { id: held.scout.id, caller: { kind: "task", id: ID_2 }, concern: "b", questions: ["q2"], state: "running", reportPath: null },
     ]);
     expect(listed[0].reportPath).not.toBeNull();
+  });
+
+  test("the planner's scout is a scout of its plan", async () => {
+    const repo = makeRepo();
+    createStore();
+    process.env[PLANNER_PLAN_ENV] = STORE;
+    const { scout } = await start({ concern: "how the plan is cut" }, repo);
+    expect(scout).toMatchObject({ caller: { kind: "plan", id: STORE }, store: STORE });
+    expect((await planScouts(STORE)).map((listed) => listed.id)).toEqual([scout.id]);
   });
 });

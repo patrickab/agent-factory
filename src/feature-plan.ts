@@ -12,7 +12,7 @@ export const PLAN = feature({
   name: "plan",
   actions: {
     "tasks.update": spec(
-      "Change a pending task of a wave, named by id or by wave and key: its title, request, after (keys of the wave, no cycle) and model. Refused once it started: send it the change with tasks.message, or add a task with waves.add. Answers {wave, key, changed}",
+      "Change a pending task of a wave, named by id or by wave and key: its title, request, after (keys of the wave, no cycle) and model. Once it started only its request changes, while its wave is advising or building and it is neither done, cancelled nor merging: its coder is sent the changed parts, old and new. Answers {wave, key, changed, told}: told when a coder was sent the change",
       {
         id: { ...ID, description: "The task id or a unique prefix of it, a pending task's too (waves.get shows it); or name it by wave and key" },
         wave: { type: "string", description: "The wave id or a unique prefix of it, with key instead of id" },
@@ -24,12 +24,13 @@ export const PLAN = feature({
       },
       [],
       true,
-      (params, result: { wave: WaveView; key: string; changed: boolean }) => {
+      (params, result: { wave: WaveView; key: string; changed: boolean; told: boolean }) => {
         if (!result.changed) return decision(waveCard(result.wave, ""), `task ${result.key}: nothing changed`, undefined, []);
         const rows = [
           ...(typeof params.title === "string" ? [{ label: "title", text: params.title }] : []),
           ...(Array.isArray(params.after) ? [{ label: "after", text: params.after.join(", ") || "none" }] : []),
           ...(typeof params.model === "string" ? [{ label: "model", text: params.model }] : []),
+          ...(result.told ? [{ label: "coder", text: "told the changed parts" }] : []),
         ];
         return decision(waveCard(result.wave, ""), `updated task ${result.key} of wave ${result.wave.tag}`, typeof params.request === "string" ? params.request : undefined, rows);
       },

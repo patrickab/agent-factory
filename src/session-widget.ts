@@ -3,13 +3,15 @@
  * colours (`rowLine` takes the surface's `paint`), no clock (`frame` is passed in).
  *
  * - Header: `Factory · <cost of all waves> · <n> workers · <n> active[ · <k> cards to rule on]`; with
- *   no active wave `<n> finished` instead of the active count. No waves and no card to rule on: no rows (the widget goes)
+ *   no active wave `<n> finished` instead of the active count. No waves, no planner and no card to rule on: no rows (the widget goes)
  * - Cards to rule on (`cardsToRule`): the session's attention notices that no later notice of the same task, wave,
  *   scout or proof replaced and no later decision answered
  * - Workers: the tasks in `running` and the waves a reviewer runs for
  * - Nesting follows the tags: `plugin/m1/w1` is wave `w1` in group `m1` in group `plugin` (track, milestone, wave). A
  *   group that holds one thing is not drawn: its name joins the label below it. Under a wave: its advisor (`AdvisorView`, what it does now) first, then why it needs the
  *   supervisor, then its tasks in declared order, then its scouts (`WaveView.scouts`)
+ * - Planners (`PlannerView`): one row each between the header and the waves, also without a wave: what its turn plans
+ *   for, or how its last turn ended
  * - Order in a group: what needs the supervisor first (`WaveView.attention`, or building with tasks that can never start), then oldest first; what is finished (`merged`,
  *   `cancelled`, a group of only those) stands under one `<n> finished` row, newest first
  * - Open by default: groups, and waves that are neither queued nor finished. `toggled` flips single rows (a click),
@@ -24,7 +26,7 @@ import type { ScoutState } from "./scouts.ts";
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
 import { dollars } from "./util.ts";
-import type { AdvisorView } from "./core-waves.ts";
+import type { AdvisorView, PlannerView } from "./core-waves.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
 export type WidgetTone = "title" | "text" | "muted" | "dim" | "accent" | "success" | "warning" | "error" | "cost";
@@ -55,6 +57,7 @@ export interface SessionWidgetOptions {
   /** The count of cards waiting for a ruling (`cardsToRule`). */
   rulings?: number;
   advisors?: readonly AdvisorView[];
+  planners?: readonly PlannerView[];
   depth?: WidgetDepth;
   /** The ids of the rows whose open state is the opposite of what `depth` gives them. */
   toggled?: ReadonlySet<string>;
@@ -164,6 +167,14 @@ function advisorText(advisor: AdvisorView): string {
   return typeof advisor.doing === "object" ? `answering ${advisor.doing.task}` : advisor.doing;
 }
 
+/** What the planner's running turn plans for, else how its last turn ended. */
+function plannerText(planner: PlannerView): string {
+  if (planner.doing !== null) return `planning (${planner.doing.replace("_", " ")})`;
+  const last = planner.turns.at(-1)!;
+  if (last.state === "done" && last.undeclared.length > 0) return `planned, ${count(last.undeclared.length, "wave")} not declared`;
+  return last.state === "done" ? "planned" : `${last.state}${last.error === null ? "" : `: ${last.error}`}`;
+}
+
 function totalCost(views: readonly WaveView[]): number | null {
   const costs = views.flatMap((view) => (view.usage === null ? [] : [view.usage.cost]));
   return costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0);
@@ -242,10 +253,29 @@ function fact(text: string, tone: WidgetTone = "dim"): WidgetSpan[] {
 }
 
 /** The rows of the widget, top to bottom; none when there is nothing to show. */
-export function widgetRows(waves: readonly WaveView[], { rulings = 0, advisors = [], depth = "default", toggled }: SessionWidgetOptions = {}): WidgetRow[] {
+export function widgetRows(waves: readonly WaveView[], { rulings = 0, advisors = [], planners = [], depth = "default", toggled }: SessionWidgetOptions = {}): WidgetRow[] {
   const toRule = fact(rulings > 0 ? `${count(rulings, "card")} to rule on` : "", "warning");
   const header = (facts: WidgetSpan[]): WidgetRow => ({ id: waves.length === 0 ? null : HEADER_ROW, lead: "", open: null, mark: null, cost: "", context: "", time: "", model: "", task: null, label: { text: "Factory", tone: "title" }, title: "", facts });
-  if (waves.length === 0) return toRule.length === 0 ? [] : [header(toRule)];
+  const plannerRows = planners.map((planner, index): WidgetRow => {
+    const isLast = index === planners.length - 1 && waves.length === 0;
+    const last = planner.turns.at(-1)!;
+    const hasFailed = planner.doing === null && (last.state !== "done" || last.undeclared.length > 0);
+    return {
+      id: null,
+      lead: isLast ? "└─ " : "├─ ",
+      open: null,
+      mark: planner.doing === null ? "waiting" : "working",
+      cost: money(planner.usage?.cost ?? null),
+      context: contextSize(planner.context),
+      time: duration(planner.time),
+      model: planner.tier,
+      task: null,
+      label: { text: "planner", tone: "text" },
+      title: oneLine(scrub(planner.plan)),
+      facts: fact(oneLine(plannerText(planner)), hasFailed ? "warning" : "dim"),
+    };
+  });
+  if (waves.length === 0) return toRule.length === 0 && plannerRows.length === 0 ? [] : [header(toRule), ...plannerRows];
 
   const rows: WidgetRow[] = [];
   const isOpen = (id: string, byDefault: boolean) => (depth === "all" ? true : depth === "none" ? false : byDefault) !== (toggled?.has(id) ?? false);
@@ -258,6 +288,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, advisors =
       ...fact(active.length > 0 ? `${active.length} active` : `${waves.length} finished`),
       ...toRule,
     ]),
+    ...plannerRows,
   );
   const wave = (item: Item, view: WaveView, lead: string, below: string) => {
     const why = needsYou(view) ? oneLine(view.detail ?? view.reason ?? "") : "";

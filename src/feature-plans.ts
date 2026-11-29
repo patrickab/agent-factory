@@ -8,7 +8,7 @@ import { card } from "./cards.ts";
 import { loadTaskFiles } from "./config.ts";
 import { nonEmpty, primaryOf, type CallContext, type Handler } from "./core-shared.ts";
 import { findTask, TASK_HANDLERS, taskLook, type TimelineEntry } from "./core-tasks.ts";
-import { lookWave, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
+import { lookWave, plannerView, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
 import { waveFeedback } from "./feedback.ts";
 import { feature, REPO, spec, WAVE_TASK_ITEM, type Handlers, type Schema } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
@@ -22,12 +22,14 @@ import { apply, create, ls, memoryStoreOnPath, read } from "./store.ts";
 import type { State } from "./state.ts";
 import { cents, FactoryError, short } from "./util.ts";
 import { listWaves, readWave, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
-import { readPlanFile, writePlanFile, type Goal, type PlanChange, type PlanFile } from "./plan-file.ts";
+import { plannedStates, readExecutionPlan, type ExecutionPlan, type PlannedState } from "./execution-plan.ts";
+import { goalMarkdown, readPlanFile, writePlanFile, type Goal, type PlanChange, type PlanFile } from "./plan-file.ts";
+import { advancePlan, retextChangedWaves, type WaveRetext } from "./feature-planner.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
 
 const PLAN_DOC = "run/plan.md";
 
-interface Plan {
+export interface Plan {
   store: string;
   repo: string;
   branch: string;
@@ -37,7 +39,7 @@ interface Plan {
 }
 
 /** The plan `run/plan.md` of `store` records; undefined when there is no such store or document. */
-async function readPlan(store: string): Promise<Plan | undefined> {
+export async function readPlan(store: string): Promise<Plan | undefined> {
   if (!memoryStoreOnPath() || (await ls(store)) === null) return undefined;
   const [text] = await read(store, [PLAN_DOC]);
   const field = (name: string) => text?.match(new RegExp(`^${name}: (.+)$`, "m"))?.[1];
@@ -163,10 +165,12 @@ const getPlan: Handler = async (params) => {
     }),
   );
   const goals = (file?.goals ?? []).map((goal) => ({ ...goal, ...goalState(goal, states) }));
-  return { store: plan.store, at: file?.at ?? null, goals, waves: states };
+  const executionPlan = await readExecutionPlan(plan.store);
+  const execution = executionPlan === null ? null : { at: executionPlan.at, by: executionPlan.by, waves: await plannedStates(plan.store) };
+  return { store: plan.store, at: file?.at ?? null, goals, waves: states, execution };
 };
 
-type PlanState = { store: string; at: string | null; goals: (Goal & GoalState)[]; waves: WaveState[] };
+type PlanState = { store: string; at: string | null; goals: (Goal & GoalState)[]; waves: WaveState[]; execution: { at: string; by: ExecutionPlan["by"]; waves: PlannedState[] } | null };
 
 function waveMarkdown(wave: WaveState): string[] {
   const taskLine = (task: WaveTaskState) => {
@@ -179,13 +183,8 @@ function waveMarkdown(wave: WaveState): string[] {
 /** The plan as one markdown document: per goal what was asked, then where it stands. */
 function planMarkdown(state: PlanState): string {
   const section = (heading: string, lines: string[] | undefined) => (lines === undefined || lines.length === 0 ? [] : [`### ${heading}`, ...lines, ""]);
-  const bullets = (entries: string[] | undefined) => entries?.map((entry) => `- ${entry}`);
-  const goalMarkdown = (goal: Goal & GoalState) => [
-    `## ${goal.id}: ${goal.title}`,
-    "",
-    ...section("Today", bullets(goal.today)),
-    ...section("Requirements", bullets(goal.requirements)),
-    ...section("Constraints", bullets(goal.constraints)),
+  const goalStateMarkdown = (goal: Goal & GoalState) => [
+    goalMarkdown(goal),
     ...section("Written tasks", goal.tasks?.map((task) => `- ${task.key}: ${task.title}`)),
     "### State",
     `cost: $${goal.cost}`,
@@ -194,7 +193,25 @@ function planMarkdown(state: PlanState): string {
   ];
   const unserved = state.waves.filter((wave) => wave.goals.length === 0);
   const unservedMarkdown = unserved.length === 0 ? [] : ["## Waves serving no goal", "", ...unserved.flatMap(waveMarkdown)];
-  return [...state.goals.flatMap(goalMarkdown), ...unservedMarkdown].join("\n").trimEnd();
+  const executionMarkdown = state.execution === null ? [] : ["## Execution plan", "", ...state.execution.waves.flatMap(plannedMarkdown)];
+  return [...state.goals.flatMap(goalStateMarkdown), ...unservedMarkdown, ...executionMarkdown].join("\n").trimEnd();
+}
+
+function plannedMarkdown(entry: PlannedState): string[] {
+  const where = entry.wave === null ? entry.state : `${entry.state} (${entry.wave})`;
+  const list = (items: string[]) => (items.length === 0 ? "none" : items.join(", "));
+  return [
+    `### ${entry.tag}: ${entry.title}`,
+    `- state: ${where}`,
+    `- goals: ${entry.goals.join(", ")}`,
+    `- after: ${list(entry.after)}${entry.waits.length === 0 ? "" : `, waits for ${entry.waits.join(", ")}`}`,
+    `- orchestrator: ${entry.advised ? "yes" : "no, tasks only"}`,
+    `- written tasks: ${list(entry.tasks)}`,
+    `- reading: ${list(entry.reading)}`,
+    "",
+    entry.scope,
+    "",
+  ];
 }
 
 function goalRow(goal: { id: string; title: string } & GoalState, stages: Map<string, WaveStage> = new Map()) {
@@ -235,10 +252,13 @@ const reportPlan: Handler = async (params) => {
   const waveReports = reports.map(({ advisorCost: _advisorCost, ...wave }) => wave);
   const points = await planPoints(plan.store);
   const open = points.filter((point) => point.state === "open");
+  // The planner's turns and scouts belong to no wave: counted once beside them.
+  const plannerCost = (await plannerView(plan.store))?.usage?.cost ?? 0;
   return {
     store: plan.store,
-    cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, 0)),
+    cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, plannerCost)),
     advisor: { cost: advisor },
+    planner: { cost: plannerCost },
     goals: (file?.goals ?? []).map((goal) => ({ id: goal.id, title: goal.title, ...goalState(goal, waveReports) })),
     waves: waveReports,
     points: { open, closed: points.length - open.length },
@@ -246,12 +266,14 @@ const reportPlan: Handler = async (params) => {
 };
 
 /** Stores `goals` as the plan file's new version and answers what changed against the last one. */
-const writePlan: Handler = async (params) => {
+const writePlan: Handler = async (params, { env, origin }) => {
   const store = nonEmpty(params.plan);
   const plan = store === undefined ? undefined : await readPlan(store);
   if (plan === undefined) throw new FactoryError("not_found", `plans.write: ${store ?? "(none)"} is no plan store with ${PLAN_DOC}; give the store plans.start answered`);
   const { file, changed, changes } = await writePlanFile(plan.store, params.goals);
-  return { store: plan.store, at: file.at, goals: file.goals.map((goal) => goal.id), changed, changes };
+  const waves = changed ? await retextChangedWaves(plan.store, changes, { env, origin }) : [];
+  if (changed) await advancePlan(plan.store, { env, origin });
+  return { store: plan.store, at: file.at, goals: file.goals.map((goal) => goal.id), changed, changes, waves };
 };
 
 const BULLETS: Schema = { type: "array", items: { type: "string", minLength: 1 } };
@@ -318,18 +340,19 @@ export const PLANS = feature({
         }),
     ),
     "plans.get": spec(
-      "The plan by goal, read-only: the plan file's goals in order, each with what was written and its state (the tags of the waves naming it, oldest first, and their summed cost; a wave serving several goals counts whole in each), and every wave of the plan once with its stage, cost (its advisor's turns included), goals and tasks (key, title, state, commit of its last merge, declared files). Answers {store, at, goals, waves}; without a plan file at null and goals []",
+      "The plan by goal, read-only: the plan file's goals in order, each with what was written and its state (the tags of the waves naming it, oldest first, and their summed cost; a wave serving several goals counts whole in each), and every wave of the plan once with its stage, cost (its advisor's turns included), goals and tasks (key, title, state, commit of its last merge, declared files), and the execution plan: its entries in order with their state (planned or their wave's stage and id, the tags they wait for). Answers {store, at, goals, waves, execution: {at, by, waves} | null}; without a plan file at null and goals []",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       false,
       (_params, state: PlanState) => {
         const stages = new Map(state.waves.map((wave) => [wave.tag, wave.stage]));
         const unserved = state.waves.filter((wave) => wave.goals.length === 0).map((wave) => ({ label: wave.tag, text: `${wave.stage}, $${wave.cost}, serves no goal` }));
-        return card("action", "quiet", `plan ${state.store}`, { rows: [...state.goals.map((goal) => goalRow(goal, stages)), ...unserved], text: planMarkdown(state) });
+        const planned = (state.execution?.waves ?? []).filter((entry) => entry.state === "planned").map((entry) => ({ label: entry.tag, text: `planned: ${entry.title}${entry.waits.length === 0 ? "" : `, waits for ${entry.waits.join(", ")}`}` }));
+        return card("action", "quiet", `plan ${state.store}`, { rows: [...state.goals.map((goal) => goalRow(goal, stages)), ...unserved, ...planned], text: planMarkdown(state) });
       },
     ),
     "plans.report": spec(
-      "Read-only numbers of a plan for the retro, by goal and per wave and task: per goal of the plan file its waves and their summed cost (a wave serving several goals counts whole in each, so the goals need not add up to the total); cost (the advisor's turns in the waves they served), rounds, time per stage, questions asked, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries; and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total, every wave once), advisor {cost}, goals {id, title, cost, waves}[], waves (each with its goals), points {open, closed}}",
+      "Read-only numbers of a plan for the retro, by goal and per wave and task: per goal of the plan file its waves and their summed cost (a wave serving several goals counts whole in each, so the goals need not add up to the total); cost (the advisor's turns in the waves they served), rounds, time per stage, questions asked, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries; and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total, every wave and the planner once), advisor {cost}, planner {cost} (its turns and its scouts), goals {id, title, cost, waves}[], waves (each with its goals), points {open, closed}}",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       false,
@@ -339,6 +362,7 @@ export const PLANS = feature({
           store: string;
           cost: number;
           advisor: { cost: number };
+          planner: { cost: number };
           goals: ({ id: string; title: string } & GoalState)[];
           waves: { tag: string; cost: number; goals: string[]; tasks: unknown[] }[];
           points: { open: Point[]; closed: number };
@@ -347,6 +371,7 @@ export const PLANS = feature({
         card("action", "quiet", `report of plan ${report.store}: $${report.cost}`, {
           rows: [
             { label: "advisor", text: `$${report.advisor.cost}` },
+            { label: "planner", text: `$${report.planner.cost}` },
             ...report.goals.map((goal) => goalRow(goal)),
             ...report.waves.filter((wave) => wave.goals.length === 0).map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` })),
             ...report.points.open.map(pointRow),
@@ -355,13 +380,16 @@ export const PLANS = feature({
         }),
     ),
     "plans.write": spec(
-      "Write the plan file: the whole list of the plan's goals in order (never a part), each with id, title, today, requirements, constraints and the tasks you wrote yourself. Every write is kept as a version; goals equal to the last version store nothing. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[]}: per added, changed or removed goal the whole goal before and after (null: absent)",
+      "Write the plan file: the whole list of the plan's goals in order (never a part), each with id, title, today, requirements, constraints and the tasks you wrote yourself. Every write is kept as a version; goals equal to the last version store nothing. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[], waves: {tag, updated, why?}[]}: per added, changed or removed goal the whole goal before and after (null: absent). A write that changed the file gives every started wave of the execution plan serving a changed goal its new goal text (an advised one returns to its advisor) and answers each in waves, why when left as it is (reviewing, merging, none of its goals left); hand-declared waves keep their texts; then waves that can start are declared",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" }, goals: { type: "array", items: GOAL, description: "The whole plan file, goals in order" } },
       ["plan", "goals"],
       true,
-      (_params, written: { store: string; changed: boolean; changes: PlanChange[] }) =>
+      (_params, written: { store: string; changed: boolean; changes: PlanChange[]; waves: WaveRetext[] }) =>
         card("action", "quiet", `wrote the plan file of ${written.store}`, {
-          rows: written.changes.length > 0 ? written.changes.map(changeRow) : [{ label: "changes", text: written.changed ? "goals reordered" : "none" }],
+          rows: [
+            ...(written.changes.length > 0 ? written.changes.map(changeRow) : [{ label: "changes", text: written.changed ? "goals reordered" : "none" }]),
+            ...written.waves.map((wave) => ({ label: wave.tag, text: wave.updated ? "goal text updated" : `left as it is: ${wave.why}` })),
+          ],
         }),
     ),
   },

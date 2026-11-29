@@ -123,6 +123,19 @@ async function liveMarkers(waiting: string): Promise<string[]> {
 
 const KILLED: CommandResult = { exitCode: null, killed: true, timedOut: false, durationMs: 0, stdout: "", stdoutTruncated: false, output: "" };
 
+/** How many slots of `pool` nobody holds now; each is tried and let go at once. */
+export async function freeSlots(pool: SlotPool): Promise<number> {
+  await mkdir(pool.dir, { recursive: true });
+  let free = 0;
+  for (let n = 0; n < pool.count; n++) {
+    const release = await tryLock(join(pool.dir, `${n}.lock`));
+    if (release === null) continue;
+    await release();
+    free++;
+  }
+  return free;
+}
+
 /** Runs `run` holding a slot, with the pool's `env` for its command; a wait that `stop()` ends answers as a killed command. */
 export async function withSlot(pool: SlotPool, stop: () => boolean, run: (env: Record<string, string>) => Promise<CommandResult>): Promise<CommandResult> {
   if (pool.held) return run({});

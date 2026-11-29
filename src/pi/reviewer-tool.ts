@@ -9,6 +9,8 @@
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
  * - The plan's advisor (`ADVISOR_PLAN_ENV`, `advisor.ts`) gets the same guard, `scout`, `feedback`, `contract_write`, `map_write`,
  *   `add_task`, `retry_task`, `order_wave`, `ask_supervisor` and `advice_done` instead; its earlier tool results stay in its context
+ * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) gets the same guard, `scout` (in the plan's central worktree)
+ *   and `plan_done`, which stores the execution plan and ends its turn
  */
 import { TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
@@ -27,6 +29,10 @@ import { runCommand } from "../run.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { listTasks } from "../tasks.ts";
+import { writeExecutionPlan } from "../execution-plan.ts";
+import { PLANNED_WAVE } from "../feature-planner.ts";
+import { readPlan } from "../feature-plans.ts";
+import { PLAN_DONE_TOOL, PLANNER_PLAN_ENV } from "../planner.ts";
 import { FactoryError, isRecord } from "../util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
@@ -258,6 +264,25 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
     }),
   });
   pi.registerTool({
+    name: "change_task",
+    label: "Change task",
+    description: "Replace the request of a task of this wave: a pending task gets it; the coder of a started one is sent the changed parts.",
+    promptSnippet: "Change a task's request",
+    parameters: { type: "object", required: ["key", "request"], properties: { key: { type: "string", description: "The task's key" }, request: { type: "string", description: "The full, self-contained new request" } } } as never,
+    execute: (_toolCallId, params: unknown) => serialized(async () => {
+      const key = nonEmptyString(isRecord(params) ? params.key : undefined);
+      const request = nonEmptyString(isRecord(params) ? params.request : undefined);
+      if (key === undefined || request === undefined) return toolError("change_task: key and request must not be empty");
+      try {
+        await waveTaskId(ids.wave, key);
+        await rulingCall(ids.wave, { action: "tasks.update", wave: ids.wave, key, request });
+        return toolText(`Task ${key} has the new request; the coder of a started task was told what changed.`);
+      } catch (error) {
+        return failed(error);
+      }
+    }),
+  });
+  pi.registerTool({
     name: "retry_task",
     label: "Retry task",
     description: "A ruling on a blocked task: another round of its coder, who gets your message.",
@@ -382,6 +407,35 @@ const parameters = {
   },
 };
 
+/** The planner's tools; a stored `plan_done` ends its turn. */
+function registerPlannerTools(pi: ExtensionAPI, store: string): void {
+  const centralWorktree = async () => {
+    const plan = await readPlan(store);
+    if (plan === undefined) throw new FactoryError("not_found", `the store ${store} has no plan record`);
+    return plan.worktree;
+  };
+  registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), { repo: centralWorktree });
+  pi.registerTool({
+    name: PLAN_DONE_TOOL,
+    label: "Plan done",
+    description: "End your planning turn: store the waves not started, whole and in order. The factory declares each wave once every wave it comes after is merged. An invalid plan is refused with the rule it breaks: correct it and call again.",
+    promptSnippet: "Store the execution plan and end the planning turn",
+    parameters: {
+      type: "object",
+      required: ["waves"],
+      properties: { waves: { type: "array", items: PLANNED_WAVE, description: "The waves not started, in order, whole" } },
+    } as never,
+    async execute(_toolCallId, params: unknown) {
+      try {
+        const { plan } = await writeExecutionPlan(store, isRecord(params) ? params.waves : undefined, "planner");
+        return { ...toolText(`Execution plan stored: ${plan.waves.length} waves.`, {}), terminate: true };
+      } catch (error) {
+        return failed(error);
+      }
+    },
+  });
+}
+
 export default function (pi: ExtensionAPI) {
   pi.on("tool_call", (event) => {
     if (event.toolName === "bash" && changesGit(String((event.input as { command?: unknown }).command))) {
@@ -392,6 +446,8 @@ export default function (pi: ExtensionAPI) {
   const advisedPlan = process.env[ADVISOR_PLAN_ENV];
   const advisedWave = process.env[ADVISOR_WAVE_ENV];
   if (advisedPlan && advisedWave) return registerAdvisorTools(pi, { wave: advisedWave, plan: advisedPlan });
+  const plannedStore = process.env[PLANNER_PLAN_ENV];
+  if (plannedStore) return registerPlannerTools(pi, plannedStore);
   const started = Date.now();
   stubToolResults(pi, (message) => (message.timestamp < started ? `${message.toolName} result of an earlier review` : undefined));
   const diffFile = process.env[REVIEW_DIFF_ENV];

@@ -41,6 +41,9 @@ import { listWaves } from "./waves.ts";
  *   verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`; the last one repeats) and notes the call (`reviewed`) with
  *   its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first writes that file, as a reviewer that edits
  * - `$FAKE_ADVICE`: a `json` call with `advice_done` among its tools (an advisor) ends with that summary, no verdict
+ * - `json` with `plan_done` among its tools (a planner): notes `planning` with its prompt and `PI_CACHE_RETENTION`;
+ *   with `$FAKE_PLAN` (the JSON of `waves`, or an array of such lists: the n-th planner call takes the n-th, the last repeats) it loads its extension and runs the real `plan_done` with it, emitting that
+ *   call's `tool_execution_end` with its error flag; without, it ends with no tool call
  */
 const FAKE_PI = `#!/usr/bin/env bun
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -80,6 +83,22 @@ if (option("--mode") === "json" && option("--tools").includes("map_write") && !o
     await forever();
   }
   message(plan.report ?? "MISSING\\n1. nothing\\n\\nDECISIONS\\n- none\\n\\nKEY FACTS\\n- a.txt:1 holds a\\n\\nMEMORY\\n- none");
+  process.exit(0);
+}
+
+if (option("--mode") === "json" && option("--tools").includes("plan_done")) {
+  note("planning", { prompt: args.at(-1), cacheRetention: env.PI_CACHE_RETENTION });
+  if (env.FAKE_PLAN !== undefined) {
+    const tools = {};
+    (await import(option("-e"))).default({ registerTool: (tool) => (tools[tool.name] = tool), on: () => {} });
+    const plans = JSON.parse(env.FAKE_PLAN);
+    const isSequence = Array.isArray(plans[0]);
+    const call = noted("planning").length - 1;
+    const waves = isSequence ? plans[Math.min(call, plans.length - 1)] : plans;
+    const result = await tools.plan_done.execute("call", { waves });
+    emit({ type: "tool_execution_end", toolName: "plan_done", isError: result.isError === true, result });
+  }
+  emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
   process.exit(0);
 }
 

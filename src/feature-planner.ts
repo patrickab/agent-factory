@@ -1,0 +1,225 @@
+/**
+ * From the execution plan (`execution-plan.ts`) to waves: an entry gets its wave when every wave it comes after is
+ * merged (`declarePlanned`), through `waves.start` called directly. `plans.arrange` is the supervisor's write of the
+ * execution plan; a wave's runner advances the plan on every step of a final wave and lands it only once settled.
+ * Its notices tell a turn's origin how the turn ended: the execution plan, or why it planned nothing.
+ */
+import { join } from "node:path";
+import { card, present, type FactoryCard } from "./cards.ts";
+import { nonEmpty } from "./core-shared.ts";
+import { WAVE_HANDLERS, type PlannerView } from "./core-waves.ts";
+import type { Notice } from "./notify.ts";
+import { plannedStates, writeExecutionPlan, type ExecutionPlan, type PlannedState, type PlannedWave } from "./execution-plan.ts";
+import { feature, spec, type Handlers, type Schema } from "./feature.ts";
+import { readPlan } from "./feature-plans.ts";
+import { withLock } from "./lock.ts";
+import { PLAN_HANDLERS } from "./core-plan.ts";
+import { readExecutionPlan } from "./execution-plan.ts";
+import { goalMarkdown, readPlanFile, type PlanChange, type PlanFile, type WrittenTask } from "./plan-file.ts";
+import { plannerDue, readPlannerLog, startPlanner } from "./planner.ts";
+import { factoryHome } from "./settings.ts";
+import type { RunnerEnv } from "./spawn.ts";
+import { errorText, FactoryError } from "./util.ts";
+import { listWaves, waveFinal } from "./waves.ts";
+
+type PlanContext = { origin?: string; env?: RunnerEnv };
+type Declared = { declared: string[]; failed: { tag: string; error: string }[] };
+type ArrangeResult = { store: string; at: string | null; by: ExecutionPlan["by"] | null; waves: PlannedState[]; changed: boolean; planner: boolean } & Declared;
+
+const STRINGS: Schema = { type: "array", items: { type: "string" } };
+
+/** One entry of the execution plan: `plans.arrange` and the planner's tool take the same items. */
+export const PLANNED_WAVE: Schema = {
+  type: "object",
+  required: ["tag", "title", "goals", "scope", "after", "reading", "tasks", "advised"],
+  properties: {
+    tag: { type: "string", description: "The wave's tag, <milestone>/<wave>; unique in the plan" },
+    title: { type: "string", description: "The wave's title: a conventional commit title" },
+    goals: { ...STRINGS, description: "The goal ids of the plan file it serves, at least one" },
+    scope: { type: "string", description: "What of its goals this wave builds, a few lines; the wave's goal text starts with it" },
+    after: { ...STRINGS, description: "Tags of waves of the plan it comes after; []: it starts at once" },
+    reading: { ...STRINGS, description: "Memory paths under map/: the facts its orchestrator starts from" },
+    tasks: { ...STRINGS, description: "Keys of written tasks of the plan file placed in it, as they are" },
+    advised: { type: "boolean", description: "false: obvious work without an orchestrator, the wave is its written tasks" },
+  },
+};
+
+/** The goal text of an entry's wave. */
+export function waveGoalText(entry: PlannedWave, file: PlanFile): string {
+  const served = file.goals.filter((goal) => entry.goals.includes(goal.id));
+  return [entry.scope, ...served.map(goalMarkdown)].join("\n\n");
+}
+
+function writtenTasks(entry: PlannedWave, file: PlanFile): WrittenTask[] {
+  const byKey = new Map(file.goals.flatMap((goal) => goal.tasks ?? []).map((task) => [task.key, task]));
+  return entry.tasks.flatMap((key) => byKey.get(key) ?? []);
+}
+
+/** Declares every entry that can start, in the plan's order, under the plan's advance lock. Idempotent; nothing without an execution plan. */
+export async function declarePlanned(store: string, context: PlanContext): Promise<Declared> {
+  const lock = join(factoryHome(), "locks", `plan-advance-${store.replaceAll("/", "-")}`);
+  return withLock(lock, `plan ${store} is being advanced`, Infinity, async () => {
+    const result: Declared = { declared: [], failed: [] };
+    const plan = await readPlan(store);
+    const file = await readPlanFile(store);
+    if (plan === undefined || file === null) return result;
+    const startable = (await plannedStates(store)).filter((entry) => entry.state === "planned" && entry.waits.length === 0);
+    for (const entry of startable) {
+      const goalText = waveGoalText(entry, file);
+      const tasks = writtenTasks(entry, file);
+      const params = {
+        repo: plan.repo,
+        tag: entry.tag,
+        title: entry.title,
+        plan: store,
+        goals: entry.goals,
+        after: entry.after,
+        request: goalText,
+        ...(entry.advised ? { goal: goalText } : {}),
+        ...(tasks.length > 0 ? { tasks } : {}),
+      };
+      try {
+        await WAVE_HANDLERS["waves.start"](params, { cwd: plan.repo, signal: undefined, env: context.env, origin: context.origin });
+        result.declared.push(entry.tag);
+      } catch (error) {
+        result.failed.push({ tag: entry.tag, error: errorText(error) });
+      }
+    }
+    return result;
+  });
+}
+
+/** What the plan needs now, from state: `declarePlanned`, then the planner's turn when one is due. */
+export async function advancePlan(store: string, context: PlanContext): Promise<Declared> {
+  const declared = await declarePlanned(store, context);
+  if ((await plannerDue(store)) !== null) await startPlanner(store, context);
+  return declared;
+}
+
+export type WaveRetext = { tag: string; updated: boolean; why?: string };
+
+/** Gives the started waves of the execution plan that serve a changed goal their new goal text; hand-declared waves keep theirs. */
+export async function retextChangedWaves(store: string, changes: PlanChange[], context: PlanContext): Promise<WaveRetext[]> {
+  const plan = await readPlan(store);
+  const file = await readPlanFile(store);
+  const executionPlan = await readExecutionPlan(store);
+  if (plan === undefined || file === null || executionPlan === null) return [];
+  const changedGoals = new Set(changes.map((change) => change.goal));
+  const fileGoals = new Set(file.goals.map((goal) => goal.id));
+  const entries = new Map(executionPlan.waves.map((entry) => [entry.tag, entry]));
+  const waves = (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === store && !waveFinal(wave.fold.stage));
+  const results: WaveRetext[] = [];
+  for (const { declaration, fold } of waves) {
+    const entry = entries.get(declaration.tag);
+    const goals = fold.goals ?? [];
+    if (entry === undefined || !goals.some((goal) => changedGoals.has(goal))) continue;
+    if (!goals.some((goal) => fileGoals.has(goal))) {
+      results.push({ tag: declaration.tag, updated: false, why: "none of its goals is left in the plan file" });
+      continue;
+    }
+    const text = waveGoalText(entry, file);
+    const params = { id: declaration.id, request: text, ...(fold.goal !== undefined ? { goal: text } : {}) };
+    try {
+      await PLAN_HANDLERS["waves.update"](params, { cwd: plan.repo, signal: undefined, env: context.env, origin: context.origin });
+      results.push({ tag: declaration.tag, updated: true });
+    } catch (error) {
+      if (!(error instanceof FactoryError && error.code === "refused")) throw error;
+      results.push({ tag: declaration.tag, updated: false, why: error.message });
+    }
+  }
+  return results;
+}
+
+/** Whether nothing of the plan is left to do but landing it. */
+export async function planSettled(store: string): Promise<boolean> {
+  if ((await readPlanFile(store)) === null) return true;
+  const lastEnd = (await readPlannerLog(store)).findLast((event) => event.kind === "turn" || event.kind === "end");
+  const isLastTurnDone = lastEnd === undefined || (lastEnd.kind === "end" && lastEnd.state === "done");
+  if (!isLastTurnDone || (await plannerDue(store)) !== null) return false;
+  return (await plannedStates(store)).every((entry) => entry.state !== "planned");
+}
+
+async function arrange(params: Record<string, unknown>, { env, origin }: PlanContext): Promise<ArrangeResult> {
+  const store = nonEmpty(params.plan);
+  if (store === undefined || (await readPlan(store)) === undefined) throw new FactoryError("not_found", `plans.arrange: ${store ?? "(none)"} is no plan store; give the store plans.start answered`);
+  if (params.waves === undefined) return askPlanner(store, { env, origin });
+  const { plan, changed } = await writeExecutionPlan(store, params.waves, "supervisor");
+  const declared = await advancePlan(store, { env, origin });
+  return { store, at: plan.at, by: plan.by, waves: await plannedStates(store), changed, ...declared, planner: false };
+}
+
+/** `plans.arrange` without waves: the planner takes a turn now. */
+async function askPlanner(store: string, context: PlanContext): Promise<ArrangeResult> {
+  if (!(await startPlanner(store, context, true))) throw new FactoryError("refused", `plans.arrange: the planner of ${store} is taking a turn; it looks again for what is due when it ends`);
+  const plan = await readExecutionPlan(store);
+  return { store, at: plan?.at ?? null, by: plan?.by ?? null, waves: await plannedStates(store), changed: false, declared: [], failed: [], planner: true };
+}
+
+/** What the notifier's look hands to the notices: a planner and the entries of its plan with their state. */
+export type PlannerNoticeItem = { planner: PlannerView; planned: PlannedState[] };
+
+export async function plannerNoticeItems(planners: readonly PlannerView[]): Promise<PlannerNoticeItem[]> {
+  return Promise.all(planners.map(async (planner) => ({ planner, planned: await plannedStates(planner.plan) })));
+}
+
+/** `notify.ts`'s `notice`: importing it would load `features.ts` before this module's `PLANNER` exists. */
+function plannerTurnNotice(key: string, origin: string, title: string, build: () => FactoryCard): Notice {
+  const { card: built, text } = present(build, title);
+  return { key, origin, text: `factory: ${text}`, card: built, needsAnswer: false };
+}
+
+/** The notice of the planner's latest turn once it ended: quiet with the waves not started, else attention with why. */
+function plannerNotice({ planner, planned }: PlannerNoticeItem): Notice | null {
+  const turn = planner.turns.at(-1)!;
+  if (turn.origin === null || turn.state === "running") return null;
+  const key = `planner:${planner.plan}:${turn.id}`;
+  const isPlanned = turn.state === "done" && turn.undeclared.length === 0;
+  if (isPlanned) {
+    const title = `planner of ${planner.plan}: execution plan`;
+    const rows = planned.filter((entry) => entry.state === "planned").map(plannedRow);
+    return plannerTurnNotice(key, turn.origin, title, () => card("action", "quiet", title, { rows: rows.length === 0 ? [{ label: "waves", text: "none left to start" }] : rows }));
+  }
+  const title = `planner of ${planner.plan}: turn ${turn.state === "done" ? "could not declare every wave" : turn.state}`;
+  const why = turn.error ?? (turn.state === "interrupted" ? "its runner ended without finishing the turn" : "");
+  const rows = [...turn.undeclared.map((entry) => ({ label: entry.tag, text: `not declared: ${entry.error}` })), { label: "next", text: "plans.arrange" }];
+  return { ...plannerTurnNotice(key, turn.origin, title, () => card("action", "attention", title, { text: why, rows })), needsAnswer: true };
+}
+
+function plannedRow(entry: PlannedState) {
+  const row = entryRow(entry);
+  const scopeHead = entry.scope.split("\n")[0];
+  return { label: row.label, text: `${row.text}; ${scopeHead}` };
+}
+
+function entryRow(entry: PlannedState) {
+  const after = entry.after.length === 0 ? "" : `, after ${entry.after.join(", ")}`;
+  const tasksOnly = entry.advised ? "" : ", tasks only";
+  return { label: entry.tag, text: `${entry.title}; goals ${entry.goals.join(", ")}${after}${tasksOnly}` };
+}
+
+export const PLANNER = feature({
+  name: "planner",
+  actions: {
+    "plans.arrange": spec(
+      "Set the order and grouping of the plan's waves not started. Without waves the planner takes a turn now (refused while it takes one). With waves: they replace every entry of the execution plan that has no wave yet (a started wave is kept and never named). The factory declares an entry's wave once every wave it comes after is merged; entries that wait for nothing are declared now. Invalid when an entry breaks a rule (unknown goal or task, a task placed twice or nowhere, a cycle, a started tag); nothing changes then. Answers {store, at, by, waves (the execution plan with each entry's state, wave and waits), changed, declared (tags), failed {tag, error}[], planner}",
+      {
+        plan: { type: "string", description: "The plan's store, as plans.start answered" },
+        waves: { type: "array", items: PLANNED_WAVE, description: "The waves not started, in order, whole; absent: the planner plans them" },
+      },
+      ["plan"],
+      true,
+      (_params, result: ArrangeResult) =>
+        card("action", result.failed.length > 0 ? "attention" : "quiet", `arranged the waves of ${result.store}`, {
+          rows: [
+            ...result.waves.filter((entry) => entry.state === "planned").map(entryRow),
+            ...result.failed.map((failure) => ({ label: failure.tag, text: `not declared: ${failure.error}` })),
+          ],
+        }),
+    ),
+  },
+  get handlers(): Handlers {
+    return { "plans.arrange": arrange };
+  },
+  notices: (items) => (items as readonly PlannerNoticeItem[]).flatMap((item) => plannerNotice(item) ?? []),
+  toolBlurb: '"plans.arrange" sets the order and grouping of a plan\'s waves not started; the factory declares each when the waves it comes after are merged.',
+});

@@ -3,18 +3,21 @@
  * - Every change is an `update` event in the wave's log, checked and appended under its log lock
  * - A changed goal returns a started advised wave to `advising`: its advisor takes a turn before it reviews
  * - A changed `after` queues a wave none of whose tasks started after other waves (`orderWave`: the advisor's, with why)
- * - Only a pending task changes; a started one (or one being launched) gets its change with `tasks.message`
+ * - A pending task changes whole; a started one only its request, while its wave is advising or building and the task
+ *   is neither done, cancelled nor merging: its coder is sent the changed parts first, then the new request is stored
  */
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { findTask, pendingWaveTask, TASK_HANDLERS, taskView } from "./core-tasks.ts";
 import { findWave, goalIds, lookWave, resolveAfter, unorderedOpenWaves } from "./core-waves.ts";
-import type { RunnerEnv } from "./launch.ts";
 import { requireModels } from "./models.ts";
 import { requireGoals } from "./plan-file.ts";
 import { resolveSettings, roleModel, type Tier } from "./settings.ts";
 import { readTask } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { FactoryError, short } from "./util.ts";
+import { changesNote, contractChanges } from "./contracts.ts";
+import { messageTask, type RunnerEnv } from "./launch.ts";
+import type { TaskRecord } from "./tasks.ts";
 import { liveWaveRunners, pokeWave } from "./wave-poke.ts";
 import { appendWaveEvents, checkFileOverlaps, checkTaskGraph, listWaves, readWave, startsTasks, waveClosed, waveFinal, type FoldedTask, type NewWaveEvent, type WaveView } from "./waves.ts";
 
@@ -45,7 +48,7 @@ function textParam(action: string, params: Params, key: "title" | "request" | "g
 }
 
 const started = (key: string, wave: string, done = false) =>
-  new FactoryError("refused", `task ${key} of wave ${short(wave)} has started: ${done ? "" : "send it the change with tasks.message, or "}add a task with waves.add`);
+  new FactoryError("refused", `task ${key} of wave ${short(wave)} has started: ${done ? "" : "only its request can change, "}add a task with waves.add`);
 
 async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
   const wanted = nonEmpty(params.id)?.trim() || undefined;
@@ -61,12 +64,18 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
   if (title === undefined && request === undefined && after === undefined && model === undefined) throw new FactoryError("invalid", "tasks.update needs title, request, after or model");
 
   // A pending task has only its declared id in its wave's log; a started one has its record.
-  const pending = isNamedByKey ? { wave: (await findWave(waveWanted)).declaration.id, key: keyWanted! } : await pendingWaveTask(wanted!);
+  const named = isNamedByKey ? await findWave(waveWanted) : undefined;
+  const startedId = named?.fold.tasks.find((task) => task.key === keyWanted)?.taskId ?? null;
+  const pending = named !== undefined && startedId === null ? { wave: named.declaration.id, key: keyWanted! } : named === undefined ? await pendingWaveTask(wanted!) : undefined;
   if (pending === undefined) {
-    const record = await findTask(wanted!);
-    const { id, wave } = record;
-    if (wave === null) throw new FactoryError("refused", `task ${short(id)} belongs to no wave; send it a message with tasks.message`);
-    throw started((await readWave(wave)).fold.tasks.find((task) => task.taskId === id)?.key ?? short(id), wave, (await taskView(record)).state === "done");
+    const record = await findTask(startedId ?? wanted!);
+    if (record.wave === null) throw new FactoryError("refused", `task ${short(record.id)} belongs to no wave; send it a message with tasks.message`);
+    const isOnlyRequest = request !== undefined && title === undefined && after === undefined && model === undefined;
+    if (!isOnlyRequest) {
+      const key = (await readWave(record.wave)).fold.tasks.find((task) => task.taskId === record.id)?.key ?? short(record.id);
+      throw started(key, record.wave, (await taskView(record)).state === "done");
+    }
+    return changeStartedRequest(record, record.wave, request, env);
   }
   const { wave: waveId, key } = pending;
   const shown = short(waveId);
@@ -92,7 +101,34 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
   });
   // A new `after` may let it start now; a failed poke is left to the next one.
   if (appended !== null) await pokeWave(waveId, env).catch(() => undefined);
-  return { wave: (await lookWave(waveId)).view, key, changed: appended !== null };
+  return { wave: (await lookWave(waveId)).view, key, changed: appended !== null, told: false };
+}
+
+/** Waves whose started tasks can still act on a changed request. */
+const TAKES_CHANGED_REQUEST = new Set(["advising", "building"]);
+const TASK_STATES_PAST_CHANGE = new Set(["done", "cancelled", "merging"]);
+
+/** A started task's new request: its coder is sent the changed parts, then the `update` event stores it. */
+async function changeStartedRequest(record: TaskRecord, waveId: string, request: string, env?: RunnerEnv): Promise<unknown> {
+  const { fold } = await readWave(waveId);
+  const task = fold.tasks.find((candidate) => candidate.taskId === record.id);
+  const key = task?.key ?? short(record.id);
+  const { state } = await taskView(record);
+  const isActionable = TAKES_CHANGED_REQUEST.has(fold.stage) && !(state !== null && TASK_STATES_PAST_CHANGE.has(state));
+  if (task === undefined || !isActionable) {
+    throw new FactoryError("refused", `task ${key} of wave ${short(waveId)} is ${state ?? "starting"} in a wave that is ${fold.stage}: its request cannot change any more; add a task with waves.add`);
+  }
+  const changes = contractChanges(new Map([["request", task.request]]), new Map([["request", request]]));
+  if (changes.length === 0) return { wave: (await lookWave(waveId)).view, key, changed: false, told: false };
+  await messageTask(record, changesNote("Your task's request changed, follow the new text of the parts below (the rest of it holds):", changes), env);
+  await appendWaveEvents(waveId, (current) => {
+    const currentTask = current.tasks.find((candidate) => candidate.key === key);
+    if (!TAKES_CHANGED_REQUEST.has(current.stage) || currentTask?.request !== task.request) {
+      throw new FactoryError("refused", `task ${key} of wave ${short(waveId)} changed while its request was being updated: read it again and retry`);
+    }
+    return [{ kind: "update", key, request }];
+  });
+  return { wave: (await lookWave(waveId)).view, key, changed: true, told: true };
 }
 
 /** `waves.update`: title, request, goal and `after` checked and appended under the log lock as one `update` event. */

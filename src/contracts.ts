@@ -99,12 +99,17 @@ export type ContractChange = {
 };
 
 export function contractNote(name: string, changes: readonly ContractChange[]): string {
+  return changesNote(`Your contract ${name} changed, follow the new text of the parts below (the rest is unchanged):`, changes);
+}
+
+/** The changed parts, each with its old and new text, under `firstLine`. */
+export function changesNote(firstLine: string, changes: readonly ContractChange[]): string {
   const parts = changes.map((change) => {
     const where = change.section === undefined ? change.path : `${change.path} (under "${change.section}")`;
     const old = change.old === undefined ? "(not known: the store was edited directly)" : (change.old ?? "(none, added)");
     return `- ${where}\n  old:\n${indent(old)}\n  new:\n${indent(change.new ?? "(removed)")}`;
   });
-  return [`Your contract ${name} changed, follow the new text of the parts below (the rest is unchanged):`, ...parts].join("\n");
+  return [firstLine, ...parts].join("\n");
 }
 
 function indent(text: string): string {

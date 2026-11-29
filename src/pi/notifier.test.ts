@@ -15,6 +15,7 @@ import { taskLockPath, writeTask, type TaskRecord } from "../tasks.ts";
 import { lockFile } from "../lock.ts";
 import { appendScoutEvent, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
 import { saveSettings } from "../settings.ts";
+import { appendPlannerEvent } from "../planner.ts";
 import { appendWaveEvent, createWave, type NewWaveEvent } from "../waves.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "factory-notifier-test-"));
@@ -144,6 +145,30 @@ describe("scout reports to the session that started them", () => {
     const again = notifierOf("sess-A");
     await again.look();
     expect([a.sent.length, again.sent]).toEqual([1, []]);
+  });
+});
+
+describe("the planner tells the session whose write started its turn", () => {
+  test("a turn that planned is told once, and the session's widget gets its planner", async () => {
+    process.env.MEMORY_STORE_ROOT = join(scratch, `stores-${caseSerial()}`);
+    const store = `app/plan-${caseSerial()}`;
+    const turn = ID(1);
+    await appendPlannerEvent(store, { kind: "turn", id: turn, cause: { kind: "asked" }, planFileAt: "2026-01-01T00:00:00.000Z", origin: "session-0" });
+    await appendPlannerEvent(store, { kind: "end", id: turn, state: "done", undeclared: [] });
+    const keys: string[] = [];
+    const planners: string[][] = [];
+    const notifier = startNotifier({
+      origin: "session-0",
+      send: (_text, notice) => keys.push(notice.key),
+      isTaskSession: () => false,
+      factoryCheckout: scratch,
+      onWaves: (_waves, _advisors, viewed) => planners.push(viewed.map((planner) => planner.plan)),
+    });
+    stops.push(() => notifier.stop());
+    await notifier.look();
+    await notifier.look();
+    expect(keys.filter((key) => key.startsWith("planner:"))).toEqual([`planner:${store}:${turn}`]);
+    expect(planners.at(-1)).toEqual([store]);
   });
 });
 

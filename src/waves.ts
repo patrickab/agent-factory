@@ -83,6 +83,16 @@ export const waveFinal = (stage: WaveStage): boolean => WAVE_STAGES[stage].final
 export const waveAttention = (stage: WaveStage): boolean => WAVE_STAGES[stage].attention === true;
 export const waveClosed = (stage: WaveStage): boolean => WAVE_STAGES[stage].closed === true;
 
+/** A milestone's tag prefix: the tag up to and including its last `/`; a one-segment tag: "". */
+export function tagPrefix(tag: string): string {
+  return tag.slice(0, tag.lastIndexOf("/") + 1);
+}
+
+/** Whether a milestone with its waves at `stages` has ended: every one final and one merged (a milestone with nothing merged was given up). */
+export function milestoneEnded(stages: readonly WaveStage[]): boolean {
+  return stages.every(waveFinal) && stages.includes("merged");
+}
+
 /**
  * The settings `waves.start` got, stored with the wave. Its tasks start with `models`, `maxRounds` and `review` from
  * them, `branch` = the wave's branch and `merge: "auto"`; `merge` is the wave's own (`review`: wait for approve), so is

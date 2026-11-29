@@ -14,7 +14,7 @@ import { showTask } from "./task-detail-tui.ts";
 import { registerCardRenderers } from "./cards-tui.ts";
 import type { WaveView } from "../waves.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
-import { retitleSessionTask, sessionWave, type AdvisorView } from "../core.ts";
+import { retitleSessionTask, sessionWave, type AdvisorView, type PlannerView } from "../core.ts";
 import { handOver } from "../core-plan.ts";
 import { DONE_REFUSAL, refusesDone } from "../launch.ts";
 import { snapshotTree } from "../git.ts";
@@ -274,9 +274,10 @@ export default function (pi: ExtensionAPI) {
    * The session's waves widget: the views of the notifier's last look, the context of the session it shows in, which
    * rows the user opened or closed, and the timer that turns the marks of what is working.
    */
-  const widget: { waves: WaveView[]; advisors: AdvisorView[]; depth: WidgetDepth; toggled: Set<string>; ctx: ExtensionContext | undefined; spin: ReturnType<typeof setInterval> | undefined } = {
+  const widget: { waves: WaveView[]; advisors: AdvisorView[]; planners: PlannerView[]; depth: WidgetDepth; toggled: Set<string>; ctx: ExtensionContext | undefined; spin: ReturnType<typeof setInterval> | undefined } = {
     waves: [],
     advisors: [],
+    planners: [],
     depth: "default",
     toggled: new Set(),
     ctx: undefined,
@@ -291,7 +292,7 @@ export default function (pi: ExtensionAPI) {
     const { ctx } = widget;
     if (ctx === undefined) return;
     const rulings = cardsToRule(ctx.sessionManager.getBranch());
-    const rows = () => widgetRows(widget.waves, { rulings, advisors: widget.advisors, depth: widget.depth, toggled: widget.toggled });
+    const rows = () => widgetRows(widget.waves, { rulings, advisors: widget.advisors, planners: widget.planners, depth: widget.depth, toggled: widget.toggled });
     if (rows().length === 0) return hideWidget();
     clearInterval(widget.spin);
     widget.spin = undefined;
@@ -342,6 +343,7 @@ export default function (pi: ExtensionAPI) {
     widget.ctx = undefined;
     widget.waves = [];
     widget.advisors = [];
+    widget.planners = [];
     widget.depth = "default";
     widget.toggled.clear();
     // A runner's Pi is a task's own session from the start; a session that gets its task later is checked per look.
@@ -362,8 +364,9 @@ export default function (pi: ExtensionAPI) {
           }
           return task;
         },
-        onWaves: (waves, advisors) => {
+        onWaves: (waves, advisors, planners) => {
           widget.advisors = advisors;
+          widget.planners = planners;
           widget.waves = waves;
           showWidget();
         },

@@ -79,7 +79,7 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const goal = "deliver a thing";
-    for (const [extra, code] of [[{ goal, tasks: [spec("a")], plan: store }, "invalid"], [{ plan: store }, "invalid"], [{ goal }, "invalid"]] as const) {
+    for (const [extra, code] of [[{ plan: store }, "invalid"], [{ goal }, "invalid"]] as const) {
       await expectError(callAction("waves.start", { tag: TAG, title: "feat: t", request: "r", ...extra }, { cwd: repo }), code);
     }
     const wave = await startWave(repo, undefined, { goal, plan: store });
@@ -88,6 +88,22 @@ describe("waves", () => {
     expect([blocked.reason, blocked.tasks]).toEqual(["infra", []]);
     await callAction("waves.retry", { id: wave.id });
     expect((await readWave(wave.id)).events.some((event) => event.kind === "stage" && event.stage === "advising")).toBe(true);
+  });
+
+  test("a wave started with a goal and tasks advises with its tasks", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "120000" });
+    const repo = await registeredRepo();
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const wave = await startWave(repo, [spec("a")], { goal: "GOAL-WITH-TASKS", plan: store });
+    try {
+      const started = await getWave(wave.id);
+      expect([started.stage, started.goal, started.tasks.map((task) => task.key)]).toEqual(["advising", "GOAL-WITH-TASKS", ["a"]]);
+    } finally {
+      delete process.env.FAKE_REVIEW_SLEEP;
+      await stopWaveRunners(wave.id);
+    }
   });
 
   test("a task added while the wave advises starts at once, the wave still advising", async () => {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runGateStep } from "./flaky-rerun.ts";
 import { type CommandResult, runCommand } from "./run.ts";
-import { type SlotPool, slotCounts, slotPool, slotWaiting, takeSlot } from "./test-slots.ts";
+import { freeSlots, type SlotPool, slotCounts, slotPool, slotWaiting, takeSlot } from "./test-slots.ts";
 import { procStart } from "./lock.ts";
 import { until } from "./core-test-kit.ts";
 
@@ -22,6 +22,15 @@ function pool(count: number, extra: Partial<SlotPool> = {}): SlotPool {
 const OK: CommandResult = { exitCode: 0, killed: false, timedOut: false, durationMs: 1, stdout: "", stdoutTruncated: false, output: "" };
 
 describe("test slots", () => {
+  test("freeSlots counts the slots nobody holds", async () => {
+    const slots = pool(2);
+    expect(await freeSlots(slots)).toBe(2);
+    const release = await takeSlot(slots);
+    expect(await freeSlots(slots)).toBe(1);
+    await release!();
+    expect(await freeSlots(slots)).toBe(2);
+  });
+
   test("K+1 gate runs: one waits, shown as waiting, and runs when a slot frees", async () => {
     const slots = pool(2);
     const started: number[] = [];

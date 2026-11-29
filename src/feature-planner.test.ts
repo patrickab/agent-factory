@@ -1,0 +1,218 @@
+/** Late declaration of a plan's waves from its execution plan (`feature-planner.ts`), over the fixture of `core-test-kit.ts`. */
+import { describe, expect } from "bun:test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { callAction } from "./core.ts";
+import { caseDir, caseTests, expectError, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
+import { readExecutionPlan, type PlannedState } from "./execution-plan.ts";
+import { writeFakeMemoryStore } from "./fake-memory-store.ts";
+import { advancePlan, planSettled } from "./feature-planner.ts";
+import { lockFile, lockHeld, unlockFile } from "./lock.ts";
+import { readPlanFile } from "./plan-file.ts";
+import { appendPlannerEvent, plannerDir, plannerLockPath, readPlannerLog } from "./planner.ts";
+import { stopWaveRunners } from "./wave-poke.ts";
+import { appendWaveEvent, type WaveView } from "./waves.ts";
+
+useCoreFixture();
+const test = caseTests();
+
+type Plan = { repo: string; store: string; branch: string; worktree: string };
+type Arranged = { waves: PlannedState[]; declared: string[]; failed: unknown[] };
+type WaveWithRequests = Omit<WaveView, "tasks"> & { tasks: (WaveView["tasks"][number] & { request: string })[] };
+
+async function startedPlan(): Promise<Plan> {
+  writeFakeMemoryStore(join(caseDir, "bin"));
+  mkdirSync(join(caseDir, "stores"));
+  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+  const repo = makeRepo();
+  await callAction("repos.add", {}, { cwd: repo });
+  const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as Omit<Plan, "repo">;
+  return { repo, ...plan };
+}
+
+const writtenTask = (key: string) => ({ key, title: `feat: Task ${key}`, request: `do ${key} as written` });
+const entry = (tag: string, goals: string[], extra: Record<string, unknown> = {}) => ({ tag, title: `feat: Wave ${tag}`, goals, scope: `scope of ${tag}`, after: [], reading: [], tasks: [], advised: true, ...extra });
+
+async function writeGoals(plan: Plan, goals: unknown[]): Promise<void> {
+  await callAction("plans.write", { plan: plan.store, goals }, { cwd: plan.repo });
+}
+const arrange = async (plan: Plan, waves: unknown[]) => (await callAction("plans.arrange", { plan: plan.store, waves }, { cwd: plan.repo })) as Arranged;
+const planWaves = async (plan: Plan) => ((await callAction("waves.list", {})) as { waves: WaveView[] }).waves.filter((wave) => wave.plan === plan.store);
+const waveTagged = async (plan: Plan, tag: string) => (await planWaves(plan)).find((wave) => wave.tag === tag);
+const plannerEnds = async (plan: Plan) => (await readPlannerLog(plan.store)).filter((event) => event.kind === "end");
+const getWave = async (id: string) => ((await callAction("waves.get", { id })) as { wave: WaveWithRequests }).wave;
+
+/** Goals `a` (a written task `t1`) and `b`; `m1/one` declared as the tasks of `a`, `m1/two` after it planned. */
+async function arrangedPlan(): Promise<{ plan: Plan; first: Arranged }> {
+  const plan = await startedPlan();
+  await writeGoals(plan, [
+    { id: "a", title: "Goal a", requirements: ["REQ-A"], tasks: [writtenTask("t1")] },
+    { id: "b", title: "Goal b", requirements: ["REQ-B"] },
+  ]);
+  const first = await arrange(plan, [entry("m1/one", ["a"], { tasks: ["t1"], advised: false }), entry("m1/two", ["b"], { after: ["m1/one"], scope: "SCOPE-TWO" })]);
+  return { plan, first };
+}
+
+describe("plans.arrange", () => {
+  test("declares the entries that wait for nothing, and the rest once what they wait for merged", async () => {
+    const { plan, first } = await arrangedPlan();
+    try {
+      expect(first.declared).toEqual(["m1/one"]);
+      expect(first.waves.find((wave) => wave.tag === "m1/two")).toMatchObject({ state: "planned", waits: ["m1/one"] });
+      const one = await getWave((await waveTagged(plan, "m1/one"))!.id);
+      expect([one.goals, one.goal, one.tasks.map((task) => [task.key, task.request])]).toEqual([["a"], undefined, [["t1", "do t1 as written"]]]);
+      expect(await waveTagged(plan, "m1/two")).toBeUndefined();
+
+      await stopWaveRunners(one.id);
+      await appendWaveEvent(one.id, { kind: "stage", stage: "merged", reason: null });
+      expect((await advancePlan(plan.store, {})).declared).toEqual(["m1/two"]);
+      const two = await getWave((await waveTagged(plan, "m1/two"))!.id);
+      expect(two.goals).toEqual(["b"]);
+      expect([two.goal?.includes("SCOPE-TWO"), two.goal?.includes("REQ-B"), two.goal?.includes("REQ-A")]).toEqual([true, true, false]);
+      expect((await advancePlan(plan.store, {})).declared).toEqual([]);
+    } finally {
+      await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+    }
+  });
+
+  test("regroups only what has no wave yet; an invalid list or a store that is no plan changes nothing", async () => {
+    const { plan } = await arrangedPlan();
+    try {
+      const regrouped = await arrange(plan, [entry("m2/other", ["b"])]);
+      expect(regrouped.declared).toEqual(["m2/other"]);
+      expect((await readExecutionPlan(plan.store))?.waves.map((wave) => wave.tag)).toEqual(["m1/one", "m2/other"]);
+
+      const before = await readExecutionPlan(plan.store);
+      await expectError(arrange(plan, [entry("m1/one", ["a"])]), "invalid");
+      expect(await readExecutionPlan(plan.store)).toEqual(before);
+      await expectError(callAction("plans.arrange", { plan: "nobody/none", waves: [] }, { cwd: plan.repo }), "not_found");
+      expect((await planWaves(plan)).map((wave) => wave.tag).sort()).toEqual(["m1/one", "m2/other"]);
+    } finally {
+      await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+    }
+  });
+});
+
+describe("plans.arrange without waves", () => {
+  test("gives the planner a turn at once, also after a failed one; refused while its runner lives", async () => {
+    const plan = await startedPlan();
+    await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
+    const lock = plannerLockPath(plannerDir(plan.store));
+    await until(async () => (await plannerEnds(plan)).length === 1 && !(await lockHeld(lock)), 30_000);
+    expect((await plannerEnds(plan))[0]?.state).toBe("failed");
+
+    await lockFile(lock, "held by the test");
+    try {
+      await expectError(callAction("plans.arrange", { plan: plan.store }, { cwd: plan.repo }), "refused");
+    } finally {
+      await unlockFile(lock);
+    }
+    const asked = (await callAction("plans.arrange", { plan: plan.store }, { cwd: plan.repo })) as { planner: boolean };
+    expect(asked.planner).toBe(true);
+    await until(async () => (await plannerEnds(plan)).length === 2, 30_000);
+    expect((await readPlannerLog(plan.store)).findLast((event) => event.kind === "turn")).toMatchObject({ cause: { kind: "asked" } });
+  });
+});
+
+test("planSettled: not while a turn is due, after a failed turn or while an entry is planned; once the planner is done and every entry has a wave, and for a plan without a plan file", async () => {
+  const plan = await startedPlan();
+  const lock = plannerLockPath(plannerDir(plan.store));
+  await lockFile(lock, "held by the test");
+  const turnEnded = async (state: "done" | "failed") => {
+    const id = crypto.randomUUID();
+    const planFileAt = (await readPlanFile(plan.store))?.at ?? "";
+    await appendPlannerEvent(plan.store, { kind: "turn", id, cause: { kind: "asked" }, planFileAt, origin: null });
+    await appendPlannerEvent(plan.store, { kind: "end", id, state });
+  };
+  try {
+    await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"], tasks: [writtenTask("t1")] }]);
+    expect(await planSettled(plan.store)).toBe(false);
+    await turnEnded("failed");
+    expect(await planSettled(plan.store)).toBe(false);
+    await turnEnded("done");
+    await arrange(plan, [entry("m1/one", ["a"], { tasks: ["t1"], advised: false }), entry("m1/two", ["a"], { after: ["m1/one"] })]);
+    expect(await planSettled(plan.store)).toBe(false);
+    await arrange(plan, []);
+    expect(await planSettled(plan.store)).toBe(true);
+    const bare = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: plan.repo })) as { store: string };
+    expect(await planSettled(bare.store)).toBe(true);
+  } finally {
+    await unlockFile(lock);
+    await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+  }
+});
+
+test("a plan runs from its plan file to its landing: the planner plans, the waves run, the ended milestone gets a turn", async () => {
+  process.env.FAKE_PI_START_END = "done";
+  const plan = await startedPlan();
+  writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
+  git(plan.worktree, "add", "planned.txt");
+  git(plan.worktree, "commit", "-qm", "feat: planned");
+  const taskWaves = [entry("m1/one", ["a"], { tasks: ["t1"], advised: false }), entry("m1/two", ["a"], { tasks: ["t2"], advised: false, after: ["m1/one"] })];
+  process.env.FAKE_PLAN = JSON.stringify([taskWaves, []]);
+  await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"], tasks: [writtenTask("t1"), writtenTask("t2")] }]);
+  const isMerged = async (tag: string) => (await waveTagged(plan, tag))?.stage === "merged";
+  await until(() => isMerged("m1/one"), 60_000);
+  await until(() => isMerged("m1/two"), 60_000);
+  await until(() => git(plan.repo, "rev-parse", "HEAD") === git(plan.repo, "rev-parse", plan.branch), 60_000);
+  const milestoneTurn = (await readPlannerLog(plan.store)).find((event) => event.kind === "turn" && event.cause.kind === "milestone");
+  expect(milestoneTurn).toBeDefined();
+  expect(await plannerEnds(plan)).toContainEqual(expect.objectContaining({ id: milestoneTurn?.id, state: "done" }));
+}, 120_000);
+
+describe("plans.write and the started waves of a changed goal", () => {
+  type Written = { changed: boolean; changes: unknown[]; waves: { tag: string; updated: boolean; why?: string }[] };
+  const goalA = (requirement: string) => ({ id: "a", title: "Goal a", requirements: [requirement] });
+  const goalB = (requirement: string) => ({ id: "b", title: "Goal b", requirements: [requirement] });
+  const write = async (plan: Plan, goals: unknown[]) => (await callAction("plans.write", { plan: plan.store, goals }, { cwd: plan.repo })) as Written;
+
+  /** Goals `a` and `b`; the advised wave `m1/one` serving `a`, declared from the execution plan and moved to `stage`. */
+  async function startedWave(stage: WaveView["stage"]): Promise<{ plan: Plan; id: string }> {
+    const plan = await startedPlan();
+    await writeGoals(plan, [goalA("REQ-A1"), goalB("REQ-B1")]);
+    await arrange(plan, [entry("m1/one", ["a"])]);
+    const { id } = (await waveTagged(plan, "m1/one"))!;
+    await stopWaveRunners(id);
+    await appendWaveEvent(id, { kind: "stage", stage, reason: null });
+    return { plan, id };
+  }
+  const stopAll = async (plan: Plan) => Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+
+  test("an advised wave gets the new text and returns to advising; a hand-declared one keeps its own", async () => {
+    const { plan, id } = await startedWave("building");
+    try {
+      await callAction("waves.start", { repo: plan.repo, tag: "hand/w", title: "feat: Hand", plan: plan.store, goals: ["a"], goal: "HAND-GOAL", request: "HAND-REQUEST" }, { cwd: plan.repo });
+      const hand = (await waveTagged(plan, "hand/w"))!;
+      await stopWaveRunners(hand.id);
+      const written = await write(plan, [goalA("REQ-A2"), goalB("REQ-B1")]);
+      expect(written.waves).toEqual([{ tag: "m1/one", updated: true }]);
+      const one = await getWave(id);
+      expect([one.goal?.includes("REQ-A2"), one.goal?.includes("REQ-A1"), one.request.includes("REQ-A2"), one.request.includes("REQ-A1"), one.stage]).toEqual([true, false, true, false, "advising"]);
+      expect((await getWave(hand.id)).goal).toBe("HAND-GOAL");
+    } finally {
+      await stopAll(plan);
+    }
+  });
+
+  const cases: { name: string; stage: WaveView["stage"]; goals: unknown[]; expected: "why" | "absent" }[] = [
+    { name: "reviewing", stage: "reviewing", goals: [goalA("REQ-A2"), goalB("REQ-B1")], expected: "why" },
+    { name: "merged", stage: "merged", goals: [goalA("REQ-A2"), goalB("REQ-B1")], expected: "absent" },
+    { name: "goal removed", stage: "building", goals: [goalB("REQ-B1")], expected: "why" },
+    { name: "only b changed", stage: "building", goals: [goalA("REQ-A1"), goalB("REQ-B2")], expected: "absent" },
+  ];
+  for (const { name, stage, goals, expected } of cases) {
+    test(`a wave left as it is: ${name}`, async () => {
+      const { plan, id } = await startedWave(stage);
+      try {
+        const before = await getWave(id);
+        const written = await write(plan, goals);
+        if (expected === "absent") expect(written.waves, name).toEqual([]);
+        else expect(written.waves, name).toMatchObject([{ tag: "m1/one", updated: false, why: expect.any(String) }]);
+        const after = await getWave(id);
+        expect([after.goal, after.request], name).toEqual([before.goal, before.request]);
+      } finally {
+        await stopAll(plan);
+      }
+    });
+  }
+});
