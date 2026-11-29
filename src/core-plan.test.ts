@@ -1,6 +1,6 @@
 /** An adjustable plan (`core-plan.ts`): `tasks.update` and `waves.update`, over `core-test-kit.ts`. */
 import { describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { callFactoryTool } from "./factory-tool.ts";
@@ -9,7 +9,7 @@ import { caseDir, expectError, fakeRecord, makeRepo, RUN, runnerHolding, until, 
 import { writeTask } from "./tasks.ts";
 import type { FactoryErrorCode } from "./util.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, readWave, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, readWave, type WaveStage, type WaveView } from "./waves.ts";
 
 useCoreFixture();
 
@@ -126,5 +126,80 @@ describe("handOver", () => {
     const { request } = (await readWave(id)).fold.tasks.find((task) => task.key === "to") ?? {};
     expect(request).toStartWith("do to\n\n");
     expect(request).toContain("keep the old name");
+  });
+});
+
+describe("waves.update with a goal", () => {
+  type WaveUpdated = { wave: WaveView; changed: boolean };
+  const updateWave = async (params: Record<string, unknown>) => (await callAction("waves.update", params)) as WaveUpdated;
+  let count = 0;
+
+  /** An advised wave written directly (goal `G0`, or none), started unless `after` names a wave. */
+  async function advisedWave(goal: string | undefined, after?: string[]): Promise<string> {
+    count += 1;
+    const id = `51000000-${RUN}-4000-8000-${String(count).padStart(12, "0")}`;
+    const repo = makeRepo(true, `repo-goal-${count}`);
+    await createWave({ id, repo, tag: `plan/goal${count}`, plan: null, title: "feat: Wave", request: "review it", branch: `main-goal-${count}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, goal, after });
+    return id;
+  }
+
+  /** Runs `call` while a stand-in runner holds the wave, so the poke starts nothing. */
+  async function held<T>(id: string, call: () => Promise<T>): Promise<T> {
+    const end = await fakeRunner(id);
+    try {
+      return await call();
+    } finally {
+      await end();
+      rmSync(join(caseDir, "runner-end"), { force: true });
+    }
+  }
+
+  const events = async (id: string) => (await readWave(id)).events;
+
+  test("a started wave returns to advising; a reviewing or closed one refuses", async () => {
+    const returning: WaveStage[] = ["building", "rejected", "blocked", "waiting_approve"];
+    for (const stage of returning) {
+      const id = await advisedWave("G0");
+      await appendWaveEvent(id, { kind: "stage", stage, reason: stage === "blocked" ? "infra" : null });
+      const result = await held(id, () => updateWave({ id, goal: "G1" }));
+      expect(result.changed).toBe(true);
+      expect(result.wave).toMatchObject({ goal: "G1", stage: "advising" });
+      expect((await events(id)).slice(-2)).toMatchObject([{ kind: "update", goal: "G1" }, { kind: "stage", stage: "advising" }]);
+    }
+
+    const advising = await advisedWave("G0");
+    const result = await held(advising, () => updateWave({ id: advising, goal: "G1" }));
+    expect(result.changed).toBe(true);
+    expect(result.wave.goal).toBe("G1");
+    expect((await events(advising)).filter((event) => event.kind === "stage")).toEqual([]);
+
+    const closing: WaveStage[] = ["reviewing", "merging", "merged", "cancelled"];
+    for (const stage of closing) {
+      const id = await advisedWave("G0");
+      await appendWaveEvent(id, { kind: "stage", stage, reason: null });
+      const before = await events(id);
+      await expectError(updateWave({ id, goal: "G1" }), "refused");
+      await expectError(updateWave({ id, goal: "G1", title: "feat: Other" }), "refused");
+      expect(await events(id)).toEqual(before);
+    }
+  });
+
+  test("a wave with tasks refuses, a queued one keeps its stage, the same goal changes nothing", async () => {
+    const withTasks = await advisedWave(undefined);
+    const before = await events(withTasks);
+    await expectError(updateWave({ id: withTasks, goal: "G1" }), "refused");
+    expect(await events(withTasks)).toEqual(before);
+
+    const queued = await advisedWave("G0", [withTasks]);
+    const result = await held(queued, () => updateWave({ id: queued, goal: "G1" }));
+    expect(result.changed).toBe(true);
+    expect(result.wave).toMatchObject({ goal: "G1", stage: "queued" });
+
+    const same = await advisedWave("G0");
+    const sameBefore = await events(same);
+    expect((await updateWave({ id: same, goal: "G0" })).changed).toBe(false);
+    expect(await events(same)).toEqual(sameBefore);
+
+    await expectError(updateWave({ id: same, goal: "" }), "invalid");
   });
 });

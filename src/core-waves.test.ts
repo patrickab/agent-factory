@@ -7,7 +7,8 @@ import { waveCard } from "./cards.ts";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
-import { caseDigits, caseDir, caseSerial, caseTests, expectError, failure, fakeRecord, git, makeRepo, prompts, RUN, runnerEnded, runnerHolding, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { caseDigits, caseDir, caseSerial, caseTests, expectError, failure, fakeRecord, git, makeRepo, noted, prompts, RUN, runnerEnded, runnerHolding, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { turnSubject } from "./advisor.ts";
 import { sessionWave, startWaveTasks } from "./core-waves.ts";
 import { failingProof, proofsDir, proofView } from "./gates-prove.ts";
 import { stopRunners } from "./launch.ts";
@@ -104,6 +105,75 @@ describe("waves", () => {
       delete process.env.FAKE_REVIEW_SLEEP;
       await stopWaveRunners(wave.id);
     }
+  });
+
+  /** An advised wave on `GOAL-ONE` whose first turn added the task `a` (held running): the wave builds. The caller stops its runners. */
+  async function buildingAdvisedWave(): Promise<WaveView> {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "3000", FAKE_ADVICE: "advised", FAKE_PI_HOLD: "1" });
+    const repo = await registeredRepo();
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
+    await callAction("waves.add", { id: wave.id, tasks: [spec("a")] });
+    await until(async () => (await getWave(wave.id)).stage === "building", 20_000);
+    return wave;
+  }
+
+  const advisorCalls = () => noted<{ prompt: string; tools: string }>("reviewed").filter((call) => call.tools.includes("advice_done"));
+  const briefFile = (prompt: string) => (/its brief is in (\S+),/.exec(prompt) as RegExpExecArray)[1] as string;
+  const briefOf = (prompt: string) => readFileSync(briefFile(prompt), "utf8");
+  const advisingEvents = async (id: string) =>
+    (await readWave(id)).events.filter((event) => event.kind === "update" || event.kind === "advised" || event.kind === "stage").map((event) => (event.kind === "stage" ? `stage ${event.stage}` : `${event.kind} ${event.goal}`));
+  const advisedOn = async (id: string, goal: string) => (await advisingEvents(id)).includes(`advised ${goal}`);
+  const endAdvisedWave = async (id: string) => {
+    for (const name of ["FAKE_REVIEW_SLEEP", "FAKE_ADVICE", "FAKE_PI_HOLD"]) delete process.env[name];
+    await stopWaveRunners(id);
+  };
+
+  test("a changed goal gets an advisor turn, told the goal before and the tasks, before the wave reviews", async () => {
+    const wave = await buildingAdvisedWave();
+    try {
+      await callAction("waves.update", { id: wave.id, goal: "GOAL-TWO" });
+      expect((await getWave(wave.id)).stage).toBe("advising");
+      await until(() => advisorCalls().length === 2, 20_000);
+      const brief = briefOf(advisorCalls()[1]?.prompt as string);
+      for (const text of ["GOAL-TWO", "GOAL-ONE", "- a "]) expect(brief).toContain(text);
+      await until(() => advisedOn(wave.id, "GOAL-TWO"), 20_000);
+      const events = await advisingEvents(wave.id);
+      const sinceUpdate = events.slice(events.indexOf("update GOAL-TWO"));
+      expect(sinceUpdate.slice(0, sinceUpdate.indexOf("advised GOAL-TWO"))).not.toContain("stage reviewing");
+    } finally {
+      await endAdvisedWave(wave.id);
+    }
+  }, 60_000);
+
+  test("a goal changed while its turn runs gets a turn of its own", async () => {
+    const wave = await buildingAdvisedWave();
+    try {
+      await callAction("waves.update", { id: wave.id, goal: "GOAL-TWO" });
+      const brief = briefFile(advisorCalls()[0]?.prompt as string);
+      await until(() => readFileSync(brief, "utf8").includes("GOAL-TWO"), 20_000);
+      await callAction("waves.update", { id: wave.id, goal: "GOAL-THREE" });
+      await until(() => advisedOn(wave.id, "GOAL-THREE"), 30_000);
+      const events = await advisingEvents(wave.id);
+      const afterTwo = events.slice(events.indexOf("advised GOAL-TWO"));
+      expect(afterTwo[1]).toBe("stage advising");
+      expect(afterTwo.indexOf("advised GOAL-THREE")).toBeGreaterThan(1);
+      const lastBrief = readFileSync(brief, "utf8");
+      for (const text of ["GOAL-THREE", "GOAL-TWO"]) expect(lastBrief).toContain(text);
+    } finally {
+      await endAdvisedWave(wave.id);
+    }
+  }, 60_000);
+
+  test("turnSubject answers the wave of a first and a goal-change turn, and the task of a coder's question", () => {
+    const cases: [string, ReturnType<typeof turnSubject>][] = [
+      ["A wave needs your advice: its brief is in /advisor/wave-1234abcd.md, read it with the read tool.", { waveIdPrefix: "1234abcd" }],
+      ["The goal of wave plan/w1 changed: its brief is in /advisor/wave-1234abcd.md, read it with the read tool.", { waveIdPrefix: "1234abcd" }],
+      ["The coder of task a (feat: A) of wave plan/w1 asks, and waits for your answer:\n\nWhich?\n\nAnswer from the code.", { task: "a", question: "Which?" }],
+    ];
+    for (const [prompt, subject] of cases) expect(turnSubject(prompt)).toEqual(subject);
   });
 
   test("plans.report lists the waves of the plan with their tasks", async () => {

@@ -35,8 +35,13 @@ export const PLAN = feature({
       (params) => (params.id === undefined ? waveCause(params.wave) : taskCause(params.id)),
     ),
     "waves.update": spec(
-      "Change a wave's title or its reviewer's instructions (request) before it is merged or cancelled; a review that runs keeps the text it started with. Answers {wave, changed}",
-      { id: WAVE_ID, title: { type: "string" }, request: { type: "string", description: "The reviewer's instructions for the wave's whole diff" } },
+      "Change a wave's title or its reviewer's instructions (request) before it is merged or cancelled; a review that runs keeps the text it started with. With goal an advised wave returns to its advisor, who writes or changes the tasks before the wave reviews; refused once it is reviewing, merging, merged or cancelled (declare a new wave) and for a wave declared with tasks. Answers {wave, changed}",
+      {
+        id: WAVE_ID,
+        title: { type: "string" },
+        request: { type: "string", description: "The reviewer's instructions for the wave's whole diff" },
+        goal: { type: "string", description: "An advised wave's requirements and constraints, whole; the plan's advisor takes a turn on what changed" },
+      },
       ["id"],
       true,
       (params, result: { wave: WaveView; changed: boolean }) =>
@@ -44,7 +49,10 @@ export const PLAN = feature({
           waveCard(result.wave, ""),
           result.changed ? `updated wave ${result.wave.tag}` : `wave ${result.wave.tag}: nothing changed`,
           typeof params.request === "string" ? params.request : undefined,
-          typeof params.title === "string" ? [{ label: "title", text: params.title }] : [],
+          [
+            ...(typeof params.title === "string" ? [{ label: "title", text: params.title }] : []),
+            ...(typeof params.goal === "string" ? [{ label: "goal", text: "changed: the advisor takes a turn" }] : []),
+          ],
         ),
       (params) => waveCause(params.id),
     ),

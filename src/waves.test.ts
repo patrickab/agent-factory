@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
-import { activeStages, allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
+import { activeStages, advisedGoal, allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
 import type { State } from "./state.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -83,6 +83,36 @@ describe("wave records", () => {
 });
 
 describe("foldWave", () => {
+
+  test("a goal update clears the advice until a turn on that goal ends; advisedGoal names the last turn's goal", async () => {
+    const readGoalWave = async (events: WaveEvent[]) => {
+      const id = `${String(waves++).padStart(8, "0")}-0000-4000-8000-000000000000`;
+      await createWave(declaration(id, { goal: "G0" }));
+      await appendWaveEvents(id, events);
+      return readWave(id);
+    };
+    const advisedG0: WaveEvent = { at: "t1", kind: "advised", summary: "s0", goal: "G0" };
+    const toG1: WaveEvent = { at: "t2", kind: "update", goal: "G1" };
+    const cases: [WaveEvent[], [string | undefined, string | null, string | null]][] = [
+      [[], ["G0", null, null]],
+      [[{ at: "t1", kind: "advised", summary: "s0" }], ["G0", "s0", "G0"]],
+      [[advisedG0, toG1], ["G1", null, "G0"]],
+      [[advisedG0, toG1, { at: "t3", kind: "advised", summary: "s1", goal: "G1" }], ["G1", "s1", "G1"]],
+      [[advisedG0, toG1, { at: "t3", kind: "update", goal: "G2" }, { at: "t4", kind: "advised", summary: "s1", goal: "G1" }], ["G2", null, "G1"]],
+    ];
+    for (const [events, expected] of cases) {
+      const file = await readGoalWave(events);
+      expect([file.fold.goal, file.fold.advice, advisedGoal(file)]).toEqual(expected);
+    }
+    const updated = await readGoalWave([toG1, { at: "t3", kind: "update", title: "T" }]);
+    expect(updated.fold.updates.map((update) => update.fields)).toEqual([["goal"], ["title"]]);
+  });
+
+  test("returning to advising ends the review: tasks may merge again", async () => {
+    const reviewed: WaveEvent[] = [{ at: "t1", kind: "stage", stage: "reviewing", reason: null }, { at: "t2", kind: "stage", stage: "rejected", reason: null }];
+    expect((await read(reviewed)).reviewBegan).toBe(true);
+    expect((await read([...reviewed, { at: "t3", kind: "stage", stage: "advising", reason: null }])).reviewBegan).toBe(false);
+  });
 
   test("tasks and task: specs in order, ids once started; unknown keys and repeated keys change nothing", async () => {
     const fold = await read([

@@ -40,6 +40,7 @@ import { listWaves } from "./waves.ts";
  * - `json` else (a reviewer): notes `reviewing <key>`, sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the
  *   verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`; the last one repeats) and notes the call (`reviewed`) with
  *   its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first writes that file, as a reviewer that edits
+ * - `$FAKE_ADVICE`: a `json` call with `advice_done` among its tools (an advisor) ends with that summary, no verdict
  */
 const FAKE_PI = `#!/usr/bin/env bun
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -94,7 +95,9 @@ if (option("--mode") === "json") {
   const findings = verdict === "reject" ? [{ file: "x.txt", line: 1, severity: "major", text: "x is wrong" }, { file: "x.txt", line: null, severity: "minor", text: "style" }] : [];
   note("reviewed", { key, prompt, tools: option("--tools"), diff: env.FACTORY_REVIEW_DIFF ? readFileSync(env.FACTORY_REVIEW_DIFF, "utf8") : null, base: env.FACTORY_BASE, start, end: Date.now() });
   emit({ type: "session", id });
-  emit({ type: "tool_execution_end", toolName: "submit_verdict", isError: false, result: { details: { findings } } });
+  const isAdvising = env.FAKE_ADVICE !== undefined && option("--tools").includes("advice_done");
+  if (isAdvising) emit({ type: "tool_execution_end", toolName: "advice_done", isError: false, result: { details: { summary: env.FAKE_ADVICE } } });
+  else emit({ type: "tool_execution_end", toolName: "submit_verdict", isError: false, result: { details: { findings } } });
   emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
   process.exit(0);
 }

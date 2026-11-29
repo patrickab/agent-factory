@@ -4,6 +4,7 @@
  * - Launched like the reviewer (`runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
  *   switched by `ADVISOR_PLAN_ENV`; a worktree it changed is put back and its turn is void
  * - Its turn ends with `advice_done {summary}`; the wave runner (`wave-runner.ts`) moves the stage
+ * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks
  * - A coder's question in an advised wave is a turn too (`answerQuestion`): it goes before the waves waiting for one;
  *   its last message is the answer, unless it passed the question on with `ask_supervisor`
  * - So is a ruling (`ruleOn`) on a task blocked after its rounds or on the wave's rejection: it rules with its tools
@@ -81,8 +82,11 @@ function adviceSummary(stdout: string): string | null {
   return summary;
 }
 
-/** The turn's brief: the goal, the plan's wave descriptions, the map listing with stale facts marked. */
-async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string): Promise<string> {
+/** A wave's goal changed after a finished turn: the goal that turn was given and the wave's tasks now. */
+export type GoalChange = { before: string; tasks: { key: string; title: string; state: string }[] };
+
+/** The turn's brief: the goal (with a `change`, the goal before and the tasks), the plan's wave descriptions, the map listing with stale facts marked. */
+async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string, change: GoalChange | undefined): Promise<string> {
   const descriptions = await ls(fold.plan, "plan", worktree);
   const texts = descriptions === null ? [] : await read(fold.plan, descriptions.facts, worktree);
   const waves = texts.filter((text) => text !== null).join("\n\n");
@@ -90,6 +94,23 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
   const listing = map === null ? "" : await markStaleFacts(map.text, fold.plan, worktree, fold.base);
   const changed = await changedReads(await advisorReads(advisorDir(fold.plan)), worktree, fold.target);
   const changedFiles = [...new Set(changed.map((read) => read.path))].map((path) => `- ${path}`).join("\n");
+  const changeSections =
+    change === undefined
+      ? []
+      : [
+          "## The goal before (your last finished turn was given it)",
+          "",
+          change.before,
+          "",
+          "## The wave's tasks",
+          "",
+          change.tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`).join("\n") || "(none)",
+          "",
+        ];
+  const instruction =
+    change === undefined
+      ? `Write the wave's contracts and tasks, then end the turn with ${ADVICE_TOOL}.`
+      : `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ADVICE_TOOL}.`;
   return [
     `# Wave ${fold.tag}: ${fold.title}`,
     "",
@@ -99,6 +120,7 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
     "",
     fold.goal,
     "",
+    ...changeSections,
     "## The plan's waves",
     "",
     waves || "(none described)",
@@ -111,7 +133,7 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
     "",
     changedFiles || "(none)",
     "",
-    `Write the wave's contracts and tasks, then end the turn with ${ADVICE_TOOL}.`,
+    instruction,
   ].join("\n");
 }
 
@@ -154,19 +176,20 @@ async function advisorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktr
   }
 }
 
-/** One advising turn of the plan's advisor for the wave `fold`, reading `worktree`. Null when cut short. */
-export async function runAdvisor(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, deps: TurnDeps): Promise<AdvisorRun | null> {
+/** One advising turn of the plan's advisor for the wave `fold`, reading `worktree`; `change` for a goal-change turn. Null when cut short. */
+export async function runAdvisor(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, deps: TurnDeps, change?: GoalChange): Promise<AdvisorRun | null> {
   const dir = advisorDir(fold.plan);
   await mkdir(dir, { recursive: true });
   const briefFile = join(dir, `wave-${fold.id.slice(0, WAVE_BRIEF_ID_LENGTH)}.md`);
-  await writeFile(briefFile, await advisingBrief(fold, worktree));
-  const prompt = `A wave needs your advice: its brief is in ${briefFile}, read it with the read tool.`;
+  await writeFile(briefFile, await advisingBrief(fold, worktree, change));
+  const opening = change === undefined ? "A wave needs your advice" : `The goal of wave ${fold.tag} changed`;
+  const prompt = `${opening}: its brief is in ${briefFile}, read it with the read tool.`;
   const run = await advisorTurn(exec, fold, worktree, { prompt, mark: null, questionTask: null }, deps);
   return run === null ? null : { summary: adviceSummary(run.stdout), edited: run.edited };
 }
 
 const WAVE_BRIEF_ID_LENGTH = 8;
-const WAVE_PROMPT = /^A wave needs your advice: its brief is in \S*wave-([0-9a-f-]+)\.md/;
+const WAVE_PROMPT = /^(?:A wave needs your advice|The goal of wave \S+ changed): its brief is in \S*wave-([0-9a-f-]+)\.md/;
 const QUESTION_PROMPT = /^The coder of task (\S+) \([^)]*\) of wave \S+ asks, and waits for your answer:\n\n([\s\S]*)\n\nAnswer from the code/;
 
 /** What the advisor's turn started by `prompt` works on: a wave (the start of its id) or a coder's question; null for neither. */

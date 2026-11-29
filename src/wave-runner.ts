@@ -8,7 +8,7 @@
  */
 import { existsSync, realpathSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
-import { answerQuestion, ruleOn, runAdvisor } from "./advisor.ts";
+import { answerQuestion, ruleOn, runAdvisor, type GoalChange } from "./advisor.ts";
 import { withoutPaths } from "./agent-view.ts";
 import { loadTaskFiles, type FactoryConfig } from "./config.ts";
 import { oneLine } from "./core-shared.ts";
@@ -35,6 +35,7 @@ import {
   awaitsRuling,
   isAdvisorsRejection,
   isRoundsBlock,
+  advisedGoal,
   readWave,
   readyForReview,
   validateTaskSpecs,
@@ -42,6 +43,7 @@ import {
   stuckKeys,
   listWaves,
   waveFinal,
+  waveTaskState,
   type NewWaveEvent,
   type WaveDeclaration,
   type WaveFold,
@@ -565,11 +567,17 @@ async function step(id: string): Promise<Next> {
 }
 
 /**
- * `advising`: one turn of the plan's advisor on the wave's goal. It builds once the advisor called `advice_done` with
- * the wave holding a task; else it is blocked (`waves.retry` runs the turn again).
+ * `advising`: one turn of the plan's advisor on the wave's goal, after its coders' open questions. A goal changed after
+ * a finished turn is told the goal before and the tasks. It builds once the advisor called `advice_done` with the wave
+ * holding a task, stays advising when the goal changed during the turn; else it is blocked (`waves.retry` runs it again).
  */
 async function advise(fold: WaveFold): Promise<Next> {
   const { id } = fold;
+  if (fold.tasks.length > 0) {
+    const { views } = await waveTaskViews(fold);
+    if (await answerQuestions(fold, views)) return "again";
+  }
+  const change = await goalChange(fold);
   let worktree: string;
   try {
     worktree = await ensureWorktree(fold);
@@ -579,7 +587,7 @@ async function advise(fold: WaveFold): Promise<Next> {
   }
   let isAdvising = true;
   const launching = launchWhileAdvising(id, () => isAdvising);
-  const run = await runAdvisor(runner.run, { ...fold, plan: fold.plan as string }, worktree, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(id, text) }).finally(() => {
+  const run = await runAdvisor(runner.run, { ...fold, plan: fold.plan as string }, worktree, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(id, text) }, change).finally(() => {
     isAdvising = false;
   });
   await launching;
@@ -590,11 +598,23 @@ async function advise(fold: WaveFold): Promise<Next> {
   if (run.edited.length > 0) choose = blocked("changed its worktree");
   else if (run.summary === null) choose = blocked("ended without advice_done");
   else {
-    const advised: NewWaveEvent[] = [{ kind: "advised", summary: run.summary }];
-    choose = (now) => (now.tasks.length === 0 ? blocked("added no task")(now) : choice("building", null, null, advised)(now));
+    const advised: NewWaveEvent[] = [{ kind: "advised", summary: run.summary, goal: fold.goal }];
+    choose = (now) => {
+      if (now.goal !== fold.goal) return choice("advising", null, null, advised)(now);
+      return now.tasks.length === 0 ? blocked("added no task")(now) : choice("building", null, null, advised)(now);
+    };
   }
   await moveStage(fold, "advising", choose);
   return "again";
+}
+
+/** The goal the advisor's last finished turn was given and the wave's tasks; undefined before a first finished turn. */
+async function goalChange(fold: WaveFold): Promise<GoalChange | undefined> {
+  const before = advisedGoal(await readWave(fold.id));
+  if (before === null) return undefined;
+  const { states } = await waveTaskViews(fold);
+  const tasks = fold.tasks.map((task) => ({ key: task.key, title: task.title, state: waveTaskState(task, states) }));
+  return { before, tasks };
 }
 
 /** Starts the tasks the advisor adds (`add_task` pokes the wave) while its turn lasts; a failed launch is left to `build`. */

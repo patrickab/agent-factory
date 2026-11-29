@@ -159,8 +159,8 @@ export type WaveEvent =
   | { at: string; kind: "stage"; stage: WaveStage; reason: WaveReason | null; detail?: string }
   /** A queued wave starts: its branch is on the target's tip `base`, it builds. */
   | { at: string; kind: "start"; base: string }
-  /** The advisor ended its turn with `advice_done`. */
-  | { at: string; kind: "advised"; summary: string }
+  /** The advisor ended a turn with `advice_done`. `goal`: the goal that turn was given (absent in an older log: the declared goal). */
+  | { at: string; kind: "advised"; summary: string; goal?: string }
   | ({ kind: "gate"; commit?: string } & WaveGate)
   | ({ kind: "review" } & WaveReview)
   | ({ kind: "task_review" } & WaveTaskReview)
@@ -175,9 +175,9 @@ export type WaveEvent =
   | { at: string; kind: "contract"; name: string; paths: string[]; changes?: ContractChange[]; done: string[]; by?: string }
   /**
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
-   * the wave's title and request.
+   * the wave's title and request; `goal` (without `key`): the new goal of an advised wave, whole.
    */
-  | { at: string; kind: "update"; key?: string; title?: string; request?: string; after?: string[]; model?: Tier }
+  | { at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; after?: string[]; model?: Tier }
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
   | { at: string; kind: "launch"; key: string }
   | ({ kind: "conflict" } & WaveConflict)
@@ -271,11 +271,11 @@ export interface WaveFold extends WaveDeclaration {
   taskReviews: WaveTaskReview[];
   /** How many tasks the wave's reviewer added (`start_fix`). */
   fixes: number;
-  /** The advisor's `advice_done` summary, null before it. */
+  /** The advisor's `advice_done` summary, null before a finished turn on the current goal. */
   advice: string | null;
   /**
    * Whether the wave's review began since it last built (invariant 2): from then on nothing may reach its branch until
-   * `waves.add` makes it build again. A wave blocked or cancelled while it built (a launch failed) has not begun one,
+   * `waves.add` makes it build again or a goal update makes it advise again. A wave blocked or cancelled while it built (a launch failed) has not begun one,
    * so the merges of its tasks still running land.
    */
   reviewBegan: boolean;
@@ -481,7 +481,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         fold.stage = event.stage;
         fold.reason = event.stage === "blocked" ? event.reason : null;
         fold.detail = event.detail ?? null;
-        if (event.stage === "building") fold.reviewBegan = false;
+        if (event.stage === "building" || event.stage === "advising") fold.reviewBegan = false;
         else if (!WAVE_STAGES[event.stage].keepsReview) fold.reviewBegan = true;
         // A launch the runner did not record ended with it (failed, stopped): the task is plainly pending again.
         for (const task of fold.tasks) delete task.launching;
@@ -495,7 +495,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         fold.detail = null;
         break;
       case "advised":
-        fold.advice = event.summary;
+        if (event.goal === undefined || event.goal === fold.goal) fold.advice = event.summary;
         break;
       case "gate": {
         const { kind: _kind, commit, ...gate } = event;
@@ -547,12 +547,24 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
   return fold;
 }
 
+/** The goal the advisor's last finished turn was given, null before any. */
+export function advisedGoal(file: Pick<WaveFile, "declaration" | "events">): string | null {
+  const lastAdvised = file.events.findLast((event) => event.kind === "advised");
+  if (lastAdvised === undefined) return null;
+  return lastAdvised.goal ?? file.declaration.goal ?? null;
+}
+
 /** Applies an `update` event: to the task `key`, else to the wave. */
 function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }>): void {
   const fields: string[] = [];
   if (event.key === undefined) {
     if (event.title !== undefined) fields.push("title");
     if (event.request !== undefined) fields.push("request");
+    if (event.goal !== undefined) {
+      fields.push("goal");
+      fold.goal = event.goal;
+      fold.advice = null;
+    }
     fold.title = event.title ?? fold.title;
     fold.request = event.request ?? fold.request;
   } else {

@@ -1,6 +1,7 @@
 /**
  * An adjustable plan: `tasks.update` and `waves.update`, and the wave runner's side of a task's launch (`launchSpec`).
  * - Every change is an `update` event in the wave's log, checked and appended under its log lock
+ * - A changed goal returns a started advised wave to `advising`: its advisor takes a turn before it reviews
  * - Only a pending task changes; a started one (or one being launched) gets its change with `tasks.message`
  */
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
@@ -13,7 +14,7 @@ import { readTask } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { FactoryError, short } from "./util.ts";
 import { liveWaveRunners, pokeWave } from "./wave-poke.ts";
-import { appendWaveEvents, checkTaskGraph, readWave, startsTasks, waveFinal, type FoldedTask, type NewWaveEvent } from "./waves.ts";
+import { appendWaveEvents, checkTaskGraph, readWave, startsTasks, waveClosed, waveFinal, type FoldedTask, type NewWaveEvent } from "./waves.ts";
 
 /**
  * The runner is about to launch the pending task `key`: records a `launch` event and resolves with its spec as folded
@@ -33,7 +34,7 @@ export async function launchSpec(id: string, key: string, after: readonly string
   return spec;
 }
 
-function textParam(action: string, params: Params, key: "title" | "request"): string | undefined {
+function textParam(action: string, params: Params, key: "title" | "request" | "goal"): string | undefined {
   if (params[key] === undefined) return undefined;
   const value = nonEmpty(params[key]);
   if (value === undefined || value.trim() === "") throw new FactoryError("invalid", `${action}: ${key} must not be empty`);
@@ -94,19 +95,31 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
   return { wave: (await lookWave(waveId)).view, key, changed: appended !== null };
 }
 
-async function updateWave(params: Params): Promise<unknown> {
+async function updateWave(params: Params, env?: RunnerEnv): Promise<unknown> {
   const title = textParam("waves.update", params, "title");
   const request = textParam("waves.update", params, "request");
-  if (title === undefined && request === undefined) throw new FactoryError("invalid", "waves.update needs title or request");
+  const goal = textParam("waves.update", params, "goal");
+  if (title === undefined && request === undefined && goal === undefined) throw new FactoryError("invalid", "waves.update needs title, request or goal");
   const { id } = (await findWave(params.id)).declaration;
+  let goalChanged = false;
   const appended = await appendWaveEvents(id, (fold) => {
     if (waveFinal(fold.stage)) throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage}, it cannot change`);
+    if (goal !== undefined && fold.goal === undefined) throw new FactoryError("refused", `wave ${short(id)} was declared with tasks and has no advisor: add tasks with waves.add`);
+    if (goal !== undefined && (waveClosed(fold.stage) || fold.stage === "reviewing")) {
+      throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage}, its goal cannot change: declare a new wave for the requirement (waves.start with a goal)`);
+    }
     const event: NewWaveEvent = { kind: "update" };
     if (title !== undefined && title !== fold.title) event.title = title;
     if (request !== undefined && request !== fold.request) event.request = request;
-    return Object.keys(event).length > 1 ? [event] : null;
+    if (goal !== undefined && goal !== fold.goal) event.goal = goal;
+    if (Object.keys(event).length === 1) return null;
+    goalChanged = event.goal !== undefined;
+    const returnsToAdvisor = goalChanged && fold.started && fold.stage !== "advising";
+    return returnsToAdvisor ? [event, { kind: "stage", stage: "advising", reason: null }] : [event];
   });
   if (appended !== null) await writeWaveDescription(id);
+  // A wave that rested has no runner: the poke starts the advisor's turn; a failed poke is left to the next one.
+  if (goalChanged) await pokeWave(id, env).catch(() => undefined);
   return { wave: (await lookWave(id)).view, changed: appended !== null };
 }
 
@@ -143,5 +156,5 @@ export async function handOver(waveId: string, fromTaskId: string, key: string, 
 
 export const PLAN_HANDLERS = {
   "tasks.update": (params, { env }) => updateTask(params, env),
-  "waves.update": (params) => updateWave(params),
+  "waves.update": (params, { env }) => updateWave(params, env),
 } satisfies Record<string, Handler>;
