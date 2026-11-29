@@ -32,7 +32,7 @@ import { runCommand, type Timeout } from "./run.ts";
 import { lastReviewerWrite, taskReviewsDir } from "./review.ts";
 import { requireModels } from "./models.ts";
 import { checkSettings, factoryHome, loadSettings, resolveSettings } from "./settings.ts";
-import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type ReviewData, type Settings, type Snapshot, type Spent, type State } from "./state.ts";
+import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type NoteData, type ReviewData, type Settings, type Snapshot, type Spent, type State } from "./state.ts";
 import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
@@ -94,6 +94,8 @@ export interface TaskView {
   review: { round: number; status: string; approved: boolean; findings: Finding[] } | null;
   /** The minor findings of every review (`factory-review`), oldest first: stored, they never start a round. */
   minors: MinorFinding[];
+  /** The coder's contract change requests and risks (`factory_note`), oldest first: open points. */
+  notes: NoteData[];
   /** The commit the last successful merge landed, null before one. */
   merged: string | null;
   /** The last merge's `MergeData.stashConflicts`. */
@@ -260,6 +262,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
     failure: last?.state === "blocked" ? last.failure : null,
     review: snapshot?.review ?? null,
     minors: snapshot?.minors ?? [],
+    notes: snapshot?.notes ?? [],
     merged: snapshot?.mergedCommit ?? null,
     ...(snapshot?.stashConflicts ? { stashConflicts: snapshot.stashConflicts } : {}),
     mergedFiles: snapshot?.mergedFiles,

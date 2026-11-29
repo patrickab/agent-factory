@@ -6,6 +6,7 @@
  * - An open notice that needs an answer is sent again as a one-line reminder (`REMINDER_MINUTES`), and at a
  *   notifier's first look whatever the time: a session that restarted or lost it in a compaction gets it back
  * - A look's notices start one turn at most: only its last message starts one, when any of them needs an answer
+ * - Work of this origin found interrupted is retried once (`retryInterrupted`); a second interruption is reported
  * - Peer notes (`peerNotices`), one line each, never start a turn: what other sessions' work did on the repositories
  *   of this session's open work, the repository settings another session set (keys changed since the last look), and
  *   a new commit of the factory checkout this plugin was loaded from
@@ -13,15 +14,17 @@
 import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { noticeInputs } from "../core.ts";
+import { callAction, noticeInputs } from "../core.ts";
 import { isFinal } from "../state.ts";
 import { claimNotices, readDelivered, type Sending } from "../notified.ts";
-import { openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice } from "../notify.ts";
+import { notice as buildNotice, openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice, type NoticeWave } from "../notify.ts";
+import { card } from "../cards.ts";
 import { callerKey, scoutDirs, scoutsDir, scoutView, type ScoutView } from "../scouts.ts";
 import { proofsDir, proofsOf } from "../gates-prove.ts";
 import { settingsPath } from "../settings.ts";
 import { tasksDir } from "../tasks.ts";
-import { ifMissing, isRecord } from "../util.ts";
+import type { TaskView } from "../core-tasks.ts";
+import { ifMissing, isRecord, short } from "../util.ts";
 import { waveFinal, type WaveView } from "../waves.ts";
 import { wavePath, wavesDir } from "../wave-poke.ts";
 
@@ -185,6 +188,32 @@ export function startNotifier(options: NotifierOptions): Notifier {
     }
   };
 
+  /** Retries each interrupted wave and task not retried before (claimed once by its key) and tells the session; true when one was retried. */
+  const retryInterrupted = async (tasks: readonly TaskView[], waves: readonly NoticeWave[]): Promise<boolean> => {
+    const interruptedWaves = waves.filter((wave) => wave.view.interrupted);
+    // `waves.retry` retries the interrupted tasks of its wave.
+    const waveIds = new Set(interruptedWaves.map((wave) => wave.view.id));
+    const interruptedTasks = tasks.filter((task) => task.interrupted && !(task.wave !== null && waveIds.has(task.wave)));
+    const retries = [
+      ...interruptedWaves.map((wave) => ({ action: "waves.retry", id: wave.view.id, name: `wave ${wave.view.tag}` })),
+      ...interruptedTasks.map((task) => ({ action: "tasks.retry", id: task.id, name: `task ${short(task.id)}` })),
+    ];
+    const claimed = await claimNotices(retries.map((retry) => ({ ...buildNotice(`retry:${retry.id}`, origin, `${retry.name} was interrupted; retried once`, () => card("action", "quiet", `${retry.name} was interrupted; retried once`)), retry })));
+    let isRetried = false;
+    for (const { retry, ...notice } of claimed) {
+      // A failed retry is not tried again: its interruption is reported by this look.
+      try {
+        await callAction(retry.action, { id: retry.id }, { origin });
+      } catch (error) {
+        options.onError?.(error);
+        continue;
+      }
+      send(notice.text, notice, false);
+      isRetried = true;
+    }
+    return isRetried;
+  };
+
   const once = async () => {
     if (stopped || options.isTaskSession()) return;
     const skip = new Set<string>();
@@ -202,6 +231,10 @@ export function startNotifier(options: NotifierOptions): Notifier {
       sessionPaths.set(task.id, task.sessionPath);
       // A session dir watched from now on: what was written to it during this read is read by the next look.
       if (watchDir(dirname(task.sessionPath), (name) => name === null || [...sessionIds].some((id) => basename(String(name)).includes(id)))) again = true;
+    }
+    if (await retryInterrupted(tasks, waves)) {
+      again = true; // the retried work is read afresh
+      return;
     }
     const proofs = await proofsOf(origin);
     const delivered = await readDelivered();

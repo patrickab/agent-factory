@@ -297,6 +297,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
     ...fold.tasks.flatMap((task) => (views.get(task.key)?.minors ?? []).map((minor) => ({ ...minor, task: task.key }))),
     ...fold.reviews.flatMap((review) => minorFindings(review.round, review.findings)),
   ];
+  const notes = fold.tasks.flatMap((task) => (views.get(task.key)?.notes ?? []).map((note) => ({ ...note, task: task.key })));
   // The wave's own scouts (its reviewer's), then its tasks' (in their usage already).
   usage = addUsage(usage, await scoutUsage({ kind: "wave", id: fold.id }));
   // The predicates of the wave actions' own checks, as one list for clients.
@@ -315,7 +316,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const attention = interrupted || stuck || waveAttention(fold.stage);
   const time = waveTime(full, [...spents.values()], interrupted, new Date().toISOString());
   const silentSince = running ? await reviewerSilentSince(full, [...views.values()]) : null;
-  return { view: { ...fold, reviews, minors, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) }, events: file.events };
+  return { view: { ...fold, reviews, minors, notes, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) }, events: file.events };
 }
 
 /** `WaveView.silentSince` of a wave whose runner lives; `tasks`: its tasks' views. */

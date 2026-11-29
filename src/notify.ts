@@ -115,7 +115,11 @@ function contractNotices({ view, events }: NoticeWave, origin: string): Notice[]
 function reviewerNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   return events.flatMap((entry, index): Notice[] => {
     if (entry.kind === "note") {
-      const { text, taskId } = entry as { kind: "note"; text: string; taskId: string | null };
+      const { text, taskId, to } = entry as { kind: "note"; text: string; taskId: string | null; to?: string };
+      if (to !== undefined) {
+        const title = `task ${short(taskId ?? "")} of wave ${view.tag} hands over to task ${to}, which has ended: route it`;
+        return [notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text }))];
+      }
       const title = `the reviewer of wave ${view.tag} notes${taskId === null ? "" : ` (reviewing task ${short(taskId)})`}`;
       return [notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "quiet", title, { tag: view.tag, id: short(view.id), text }))];
     }

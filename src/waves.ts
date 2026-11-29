@@ -10,7 +10,7 @@
 import { mkdir, open, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { MODEL_SIZES, type ModelSize, type StoredSettings } from "./settings.ts";
-import { closeSpan, isFactoryTurn, isFinal, isResting, type Finding, type MergeData, type MinorFinding, type Spent, type State } from "./state.ts";
+import { closeSpan, isFactoryTurn, isFinal, isResting, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
 import type { SlotName } from "./test-slots.ts";
 import { withLock } from "./lock.ts";
 import type { Timeout } from "./run.ts";
@@ -150,8 +150,11 @@ export type WaveEvent =
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
   | { at: string; kind: "launch"; key: string }
   | ({ kind: "conflict" } & WaveConflict)
-  /** The wave's reviewer told the supervisor `text` (`notify_supervisor`), while reviewing the task `taskId` (null: none). */
-  | { at: string; kind: "note"; text: string; taskId: string | null }
+  /**
+   * The wave's reviewer told the supervisor `text` (`notify_supervisor`), while reviewing the task `taskId` (null: none);
+   * with `to`: the coder of `taskId` handed `text` over to the done or cancelled task `to` (`factory_note`).
+   */
+  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string }
   /** A step of its runner ran into a limit (`timedOut`). */
   | ({ at: string; kind: "timeout" } & Timeout);
 
@@ -258,6 +261,8 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
    * they never reject.
    */
   minors: MinorFinding[];
+  /** Its tasks' contract change requests and risks (`factory_note`, `task`: the author's key), oldest first per task: open points. */
+  notes: (NoteData & { task: string })[];
   gates: WaveGate[];
   merge: WaveMerge | null;
   /** What `tasks.update` and `waves.update` changed, oldest first. */

@@ -98,7 +98,7 @@ scenario("S6 a cancelled conflict task restores the wave's branch, the wave bloc
   const held = new Promise<void>((resolve) => (release = resolve));
   const results: string[] = [];
   scenario(
-    "S9 a wave runner stopped mid-review: interrupted, one notice, attention; waves.retry lands it once; no resumed review sees an earlier review's tool output",
+    "S9 a wave runner stopped mid-review: the notifier retries it once, which lands it; no resumed review sees an earlier review's tool output",
     ({ role, prompt }) => (role === "reviewer" ? [{ name: "read_diff", args: {} }] : prompt.includes("WRITE b.txt") ? [write("b.txt", "DIFF-SECRET\n")] : undefined),
     async (c) => {
       await c.act("repos.add");
@@ -106,16 +106,14 @@ scenario("S6 a cancelled conflict task restores the wave's branch, the wave bloc
       const { wave } = await c.act("waves.start", { tag: "s9", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
       await c.until(() => results.length > 0);
       await terminate(wave.id);
-      const waited = await c.act("tasks.wait", { wave: wave.id, timeoutMs: 30_000 });
-      expect(waited.attention).toEqual([wave.id]);
+      // The notifier retries the interrupted wave itself, once.
       await c.until(() => c.notices.length > 0);
       release();
-      await c.act("waves.retry", { id: wave.id });
       await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
       expect((await c.act("waves.get", { id: wave.id })).wave.stage).toBe("merged");
       expect([c.git("rev-parse", "main~1"), c.git("show", "main:b.txt")]).toEqual([before, "DIFF-SECRET"]);
       await c.until(() => c.notices.length > 1);
-      expect(events(c.notices)).toEqual([`wave:${wave.id}:interrupted`, `wave:${wave.id}:merged`]);
+      expect(events(c.notices)).toEqual([`retry:${wave.id}`, `wave:${wave.id}:merged`]);
       // The review cut short, its retry, the fit pass: each resumes the session with the earlier tool results (read_diff;
       // read_diff and submit_verdict), never their text.
       expect(results.every((result) => result.includes("DIFF-SECRET"))).toBe(true);

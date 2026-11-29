@@ -23,12 +23,14 @@ import { errorText, FactoryError, isBusy, outputTail } from "./util.ts";
 import { clearPoke, lockWave, waveLockPath, wavePokePath } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
 import { approveRestingTask, type TaskView } from "./core-tasks.ts";
+import { loadSettings, resolveSettings } from "./settings.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
 import {
   allCancelled,
   appendWaveEvents,
   readWave,
   readyForReview,
+  validateTaskSpecs,
   waveRests,
   stuckKeys,
   type NewWaveEvent,
@@ -532,6 +534,7 @@ async function build(fold: WaveFold): Promise<Next> {
   if (undone !== null) return move("blocked", "conflict", undone);
   if (allCancelled(fold, states)) return move("cancelled", null);
   if (readyForReview(fold, states)) {
+    if (await addMinorsFix(fold, views)) return "again";
     await move("reviewing", null);
     return "again";
   }
@@ -562,6 +565,24 @@ async function build(fold: WaveFold): Promise<Next> {
   const written = await appendWaveEvents(id, (now) => (now.stage === "building" && now.detail !== detail ? [{ kind: "stage", stage: "building", reason: null, detail }] : null));
   log(id, `${detail}${written === null ? "" : " (recorded)"}; resting`);
   return "rest";
+}
+
+const MINORS_FIX_KEY = "minors";
+
+/**
+ * Once per wave, before its review: one small-model `fix:` task with the minor findings its tasks' reviews kept,
+ * unless the repository's `fixMinors` is off. Answers whether it added the task.
+ */
+async function addMinorsFix(fold: WaveFold, views: ReadonlyMap<string, TaskView>): Promise<boolean> {
+  const isAdded = fold.tasks.some((task) => task.key === MINORS_FIX_KEY);
+  if (isAdded || !resolveSettings([await loadSettings(fold.repo)], "").fixMinors) return false;
+  const minors = fold.tasks.flatMap((task) => views.get(task.key)?.minors ?? []);
+  if (minors.length === 0) return false;
+  const list = minors.map((minor) => `- ${minor.file}${minor.line === null ? "" : `:${minor.line}`}: ${minor.text}`).join("\n");
+  const request = `The wave's reviews kept these minor findings. Fix the valid ones; name each one you skip and why.\n\n${list}`;
+  const tasks = validateTaskSpecs([{ key: MINORS_FIX_KEY, title: `fix: the minor findings of ${fold.tag}`, request, model: "small" }], fold.tasks);
+  const written = await appendWaveEvents(fold.id, (now) => (now.stage === "building" && !now.tasks.some((task) => task.key === MINORS_FIX_KEY) ? [{ kind: "tasks", tasks }] : null));
+  return written !== null;
 }
 
 /**

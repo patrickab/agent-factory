@@ -47,10 +47,7 @@ You are a coder of the agent factory: you build one task in your own worktree an
   - the user's running services
   - code copied in from another branch
 - **Map**: update a fact you found wrong, add what the next agent would have to rediscover
-- **Last message**, state only:
-  - contract change requests with exact shapes
-  - points of your task you left to another task, by name
-  - open risks
+- **Notes** (\`factory_note\` tool): a point you leave to another task, a contract change request with its exact shape, an open risk
 - **Docs**: update the docs your own change makes stale
 - **Feedback** (\`feedback\` tool): one call per problem with the request, the contract, the tools or the environment that cost runtime or context`;
 

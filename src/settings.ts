@@ -40,6 +40,11 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
     default: false,
     scopes: ["repo", "wave"],
   },
+  fixMinors: {
+    schema: { type: "boolean", description: "Once every task of a wave is done, add one small-model fix: task for the minor findings its reviews kept" },
+    default: true,
+    scopes: ["repo"],
+  },
   extensions: {
     schema: {
       type: "array",
@@ -53,7 +58,7 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
 
 export type SizeModels = Partial<Record<ModelSize | "reviewer", string>>;
 /** Settings as stored or given: every key optional, `branch` absent = the repository's default branch. */
-export type StoredSettings = Partial<Omit<Settings, "models">> & { models?: SizeModels; preview?: boolean; squash?: boolean; extensions?: string[] };
+export type StoredSettings = Partial<Omit<Settings, "models">> & { models?: SizeModels; preview?: boolean; squash?: boolean; fixMinors?: boolean; extensions?: string[] };
 export type ResolvedSettings = Required<Omit<StoredSettings, "extensions">> & Pick<StoredSettings, "extensions">;
 
 /** The table's schemas of `scope`, for an action's parameters. */

@@ -190,6 +190,19 @@ describe("the extension delivers notices", () => {
   });
 });
 
+describe("interrupted work", () => {
+  test("a task found interrupted is retried once; it is reported meanwhile and after", async () => {
+    await taskOf(1, "sess-A", "running");
+    const errors: unknown[] = [];
+    const notifier = startNotifier({ origin: "sess-A", send: () => undefined, isTaskSession: () => false, factoryCheckout: scratch, onError: (error) => errors.push(error) });
+    stops.push(() => notifier.stop());
+    await notifier.look();
+    await notifier.look();
+    // No `pi` to start: the one retry fails, and is not repeated.
+    expect(errors).toHaveLength(1);
+  });
+});
+
 describe("gate proofs", () => {
   test("an interrupted proof that later ends is reported again with its result; another origin's proof is not reported", async () => {
     const own = proofOf(1, "sess-A");

@@ -138,6 +138,13 @@ export interface QuestionData {
   text: string;
 }
 
+/** A coder's note (`factory_note`); `task`: the wave task a handover goes to. */
+export interface NoteData {
+  kind: "handover" | "contract_change" | "risk";
+  text: string;
+  task?: string;
+}
+
 export interface StateData {
   state: State;
   round: number;
@@ -161,7 +168,7 @@ export function spentUntil(snapshot: Snapshot, interrupted: boolean, now: string
 }
 
 /** The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise it with every change of Snapshot. */
-export const SNAPSHOT_VERSION = 3;
+export const SNAPSHOT_VERSION = 4;
 
 /** What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. */
 export interface Snapshot {
@@ -202,6 +209,8 @@ export interface Snapshot {
   question?: string;
   /** The wall time spent so far (`Spent`). */
   spent: Spent<State | "gates">;
+  /** The coder's notes (`factory_note`), oldest first; absent before the first. */
+  notes?: NoteData[];
   /** The limits its steps ran into (`factory-timeout`), oldest first; absent before the first. */
   timeouts?: Timeout[];
 }
@@ -226,6 +235,7 @@ export interface EntryData {
   "factory-commit-message": CommitMessage;
   "factory-question": QuestionData;
   "factory-timeout": Timeout;
+  "factory-note": NoteData;
 }
 
 export type EntryType = keyof EntryData;
@@ -299,6 +309,7 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
     snapshot && { ...snapshot, state, round, reason, at, mergeIntent: null, question: state === "waiting_answer" ? snapshot.question : undefined, spent: closeSpan(snapshot.spent, snapshot.state, at) },
   "factory-commit-message": (snapshot, commitMessage) => snapshot && { ...snapshot, commitMessage },
   "factory-question": (snapshot, { text }) => snapshot && { ...snapshot, question: text },
+  "factory-note": (snapshot, note) => snapshot && { ...snapshot, notes: [...(snapshot.notes ?? []), note] },
   "factory-timeout": (snapshot, timeout) => snapshot && { ...snapshot, timeouts: [...(snapshot.timeouts ?? []), timeout] },
 };
 

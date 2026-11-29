@@ -43,6 +43,9 @@ Invariants every step keeps:
   and whether `factory.yaml` changed), a change of the repository's settings (the keys), a `contracts.apply` of
   another session on a contract its waves list, and another session's wave blocked by `infra`. Every session also
   hears once per new commit when the factory checkout its plugin loaded from moved on: reload the session
+- Work of a session found interrupted (a running state, no runner: a host restart, a killed runner) is retried once by
+  that session's notifier (`tasks.retry`, `waves.retry`), which tells the session in a quiet line. A second
+  interruption of the same task or wave is reported as an interrupted notice, for the supervisor to decide
 - An agent at work that writes nothing for 20 minutes is a notice that needs an answer (`silentSince` of `tasks.get`
   and `waves.get`): a running coder while its turn is open (a tool call or model request hangs), a task's or wave's
   reviewer once it wrote in its step. Gates, hooks and merges run after the coder's turn ended and before the reviewer
@@ -85,6 +88,8 @@ A wave with a `plan` has a description in its store: `plan/<tag>.md`, the wave's
 
 A wave starts only on a target tip known green: one with a passed or flaky gate proof, or one a wave's merge produced (its `merge_gates` ran); a repository without `merge_gates` is always known green. On any other tip `waves.start` starts the proof itself (or reuses a running one) and the wave is `queued` until it ends, like a wave waits for its predecessor; the proof's runner pokes it. A failing proof blocks the wave (`gates`) with the failing step's output. The proof's flaky test names reach the reviewer with the gate results (`baseProof` in `src/gates-prove.ts`). A tip produced by a merge of a task outside a wave is not recognised and gets a proof.
 
+A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. A `handover` names `task`, the key of another task of its wave: appended to that task's request while it is pending, sent as a message while it runs or rests, and told to the supervisor as an attention notice (a `note` event with `to`) once it is `done` or `cancelled` (`handOver` in `src/core-plan.ts`). A `contract_change` request and a `risk` are kept with the task (`factory-note` entries, `TaskView.notes`) and listed with the wave's tasks' keys in `waves.get` (`notes`) and its card, the merged report included, as open points like minor findings.
+
 1. `waves.start {repo, tag, title, request, tasks, after?, plan?, contracts?, overrides?}` cuts the wave's branch off
    the target and pokes the wave's runner (`src/wave-runner.ts`), one process per wave, no Pi session. With `after`
    naming other waves it is `queued` and starts by itself once they are `merged`
@@ -92,13 +97,17 @@ A wave starts only on a target tip known green: one with a passed or flaky gate 
    then `task_gates`). Every task's passed round is judged by the wave's reviewer first (one resumed session per
    wave): blocker and major findings start the task's next round, minor ones are only kept. A later round whose
    change has the patch id of an approved one (rebased, or gates fixed with no change) takes that approval unreviewed
-3. `reviewing`, once every task is `done` or `cancelled`: a review worktree on the wave's branch, the rebase onto the
+3. Once every task is `done` or `cancelled` and their reviews kept minor findings, the runner adds one task
+   `fix: the minor findings of <tag>` (key `minors`, small model) with their list (file, line, text): it fixes the
+   valid ones and names those it skips. Once per wave, so its own minor findings start no other; the repository
+   setting `fixMinors: false` switches it off (`addMinorsFix` in `src/wave-runner.ts`)
+4. `reviewing`, once every task is `done` or `cancelled`: a review worktree on the wave's branch, the rebase onto the
    target (every commit kept), `merge_gates` once, then the reviewer on how the tasks fit. Its findings become a `fix:`
    task (the wave builds again); with no fix left (at most three per wave), the wave is `rejected`
-4. `merging` (after `waves.approve` with `merge: review`): the merge queue fast-forwards the target, `merge_gates`
+5. `merging` (after `waves.approve` with `merge: review`): the merge queue fast-forwards the target, `merge_gates`
    again only when the target moved. With the repository setting `squash` the wave lands as one commit, its task
    commits kept under `refs/factory/waves/<tag>-<id 8>`
-5. A rebase conflict adds a task `fix: resolve the conflict ...` (at most two per wave); anything else that stops it
+6. A rebase conflict adds a task `fix: resolve the conflict ...` (at most two per wave); anything else that stops it
    rests `blocked` with a `reason` (`conflict`, `gates`, `dirty`, `infra`, `review_failed`) and nothing is deleted
 
 The supervisor's loop:
@@ -130,7 +139,7 @@ The supervisor's loop:
 - **MCP** (`src/mcp.ts`): stdio, one tool `factory` with the Pi tool's name, description and schema
   (`src/factory-tool.ts`), `{action, ...params}`; the answer is the agent's text
 - **Pi extension** (`src/pi/`): the tools `factory` (answer: the agent's text, `details {result, card}`), `scout`,
-  and in task sessions `feedback` and `factory_ask_supervisor`. In a task's own session the
+  and in task sessions `feedback`, `factory_ask_supervisor` and `factory_note`. In a task's own session the
   `factory` tool (and the MCP server a runner starts) offers only the actions with `mutates: false`. Notices arrive
   in the origin session as `factory-notice` messages with `details {key, card}`. Commands: `/factory init` (a draft
   `factory.yaml`), `/factory models [add|remove|set ...]`, `/factory waves` (the widget's rows: all open, all closed, the default), `/factory show <task id>` (a task's brief, final message and messages), and in a
@@ -139,7 +148,7 @@ The supervisor's loop:
   `-merge-intent`, `-merge`, `-state`, `-commit-message`, `-question`
 - **Settings** (`settings.get`/`settings.set`, the table `SETTINGS` in `src/settings.ts`): `branch`, `merge`
   (`auto` | `review`), `maxRounds`, `review`, `models` (`big`, `small`, `reviewer`), `preview` (stored for clients),
-  `squash`, `extensions` (a coder's Pi loads only the factory's plugin and the listed sources, no skills, prompt templates or themes; MCP, codemode and tool search only as `builtin:<name>`; an `npm:` source installed for the user, under `<agent dir>/npm/node_modules`, loads from there instead of being installed at every start). Tasks and waves take some as `overrides`. A model must be on the factory models list
+  `squash`, `fixMinors`, `extensions` (a coder's Pi loads only the factory's plugin and the listed sources, no skills, prompt templates or themes; MCP, codemode and tool search only as `builtin:<name>`; an `npm:` source installed for the user, under `<agent dir>/npm/node_modules`, loads from there instead of being installed at every start). Tasks and waves take some as `overrides`. A model must be on the factory models list
   (`models.get`/`models.set`); `defaults.yaml` names the default `small` and `big`
 - **Environment**: `PI_CODING_AGENT_DIR` (the agent dir, default `~/.pi/agent`), `MEMORY_STORE_ROOT` (default
   `~/.pi/memory_store`), `FACTORY_TEST_JOBS`, and the sizes of the three

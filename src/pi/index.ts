@@ -15,6 +15,7 @@ import { registerCardRenderers } from "./cards-tui.ts";
 import type { WaveView } from "../waves.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { retitleSessionTask, sessionWave } from "../core.ts";
+import { handOver } from "../core-plan.ts";
 import { DONE_REFUSAL, refusesDone } from "../launch.ts";
 import { snapshotTree } from "../git.ts";
 import { modelsCommand } from "../models.ts";
@@ -32,6 +33,7 @@ import {
   newTaskSession,
   openRun,
   pipelineSteps,
+  record,
   resumeAnswered,
   resumeTask,
   retryTask,
@@ -108,7 +110,7 @@ export default function (pi: ExtensionAPI) {
     taskRecord ??= sessionTask(ctx.sessionManager.getSessionId()).catch(() => undefined);
     return taskRecord;
   };
-  /** `feedback` and `factory_ask_supervisor` exist in task sessions only: registered once the session holds a task. */
+  /** `feedback`, `factory_ask_supervisor` and `factory_note` exist in task sessions only: registered once the session holds a task. */
   const registerTaskTools = () => {
     if (taskTools || !session.snapshot) return;
     taskTools = true;
@@ -146,6 +148,42 @@ export default function (pi: ExtensionAPI) {
         if (ctx.hasPendingMessages()) return fail("a message is queued for you: read it first, then ask if the question still stands");
         askSupervisor(deps(ctx), session.snapshot, question);
         return { ...toolText("Question recorded. Stop now: the answer arrives as the next message.", { question }), terminate: true };
+      },
+    });
+    pi.registerTool({
+      name: "factory_note",
+      label: "Note",
+      description:
+        'Leave a note, your turn goes on. "handover": a point of your task for the wave\'s task `task` (its key): it reaches that task whatever its state. "contract_change": a contract change you request, with its exact shape. "risk": an open risk. Contract changes and risks reach the supervisor with the wave\'s report.',
+      promptSnippet: "Hand a point to another task of the wave, request a contract change or name a risk",
+      parameters: {
+        type: "object",
+        required: ["kind", "text"],
+        properties: {
+          kind: { type: "string", enum: ["handover", "contract_change", "risk"] },
+          text: { type: "string", description: "The note, self-contained: its reader has not seen your work" },
+          task: { type: "string", description: "handover only: the key of the wave's task it goes to" },
+        },
+      } as never,
+      async execute(_toolCallId, params: unknown, _signal, _onUpdate, ctx) {
+        const fail = (text: string) => toolError(`factory_note: ${text}`);
+        if (session.snapshot === undefined) return fail("only the coder of a task may note");
+        const { kind, text, task } = isRecord(params) ? params : {};
+        if (typeof text !== "string" || text.trim() === "") return fail("text must not be empty");
+        if (kind !== "handover") {
+          if (kind !== "contract_change" && kind !== "risk") return fail('kind must be "handover", "contract_change" or "risk"');
+          if (task !== undefined) return fail("task names the receiver of a handover only: leave it out");
+          record(deps(ctx), "factory-note", { kind, text });
+          return toolText("Noted: the supervisor gets it with the wave's report.", { kind, text });
+        }
+        if (typeof task !== "string" || task.trim() === "") return fail("a handover needs task: the key of the wave's task it goes to");
+        const taskRecord = await sessionRecord(ctx);
+        if (taskRecord?.wave == null) return fail("this task belongs to no wave: name the point in your last message");
+        try {
+          return toolText(`Handed over: ${await handOver(taskRecord.wave, taskRecord.id, task.trim(), text)}.`, { kind, text, task });
+        } catch (error) {
+          return fail(errorText(error));
+        }
       },
     });
   };

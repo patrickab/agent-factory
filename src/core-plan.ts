@@ -4,7 +4,7 @@
  * - Only a pending task changes; a started one (or one being launched) gets its change with `tasks.message`
  */
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
-import { findTask, pendingWaveTask, taskView } from "./core-tasks.ts";
+import { findTask, pendingWaveTask, TASK_HANDLERS, taskView } from "./core-tasks.ts";
 import { findWave, lookWave, writeWaveDescription } from "./core-waves.ts";
 import type { RunnerEnv } from "./launch.ts";
 import { requireModels } from "./models.ts";
@@ -104,6 +104,37 @@ async function updateWave(params: Params): Promise<unknown> {
   });
   if (appended !== null) await writeWaveDescription(id);
   return { wave: (await lookWave(id)).view, changed: appended !== null };
+}
+
+/**
+ * A coder's handover (`factory_note`) from its task `fromTaskId` to the task `key` of the same wave: appended to its
+ * request while pending, sent as a message while it lives, told to the supervisor (a `note` event) once it ended.
+ */
+export async function handOver(waveId: string, fromTaskId: string, key: string, text: string): Promise<string> {
+  const read = async () => (await readWave(waveId)).fold.tasks;
+  const tasks = await read();
+  const from = tasks.find((task) => task.taskId === fromTaskId)?.key ?? short(fromTaskId);
+  const target = tasks.find((task) => task.key === key && key !== from);
+  if (target === undefined) throw new FactoryError("invalid", `wave ${short(waveId)} has no other task ${key}: name one of ${tasks.map((task) => task.key).filter((other) => other !== from).join(", ")}`);
+  const handover = `Handover from task ${from}: ${text}`;
+  let taskId = target.taskId;
+  if (taskId === null) {
+    try {
+      await updateTask({ id: target.id, request: `${target.request}\n\n${handover}` });
+      return `appended to the request of the pending task ${key}`;
+    } catch (error) {
+      // Refused because it started meanwhile: it gets the handover as a started task.
+      taskId = (await read()).find((task) => task.key === key)?.taskId ?? null;
+      if (taskId === null) throw error;
+    }
+  }
+  const { state } = await taskView(await findTask(taskId));
+  if (state === "done" || state === "cancelled") {
+    await appendWaveEvents(waveId, [{ kind: "note", text: handover, taskId: fromTaskId, to: key }]);
+    return `task ${key} is ${state}: told the supervisor`;
+  }
+  await TASK_HANDLERS["tasks.message"]({ id: taskId, text: handover }, { cwd: undefined, signal: undefined, env: undefined, origin: undefined });
+  return `sent to task ${key} as a message`;
 }
 
 export const PLAN_HANDLERS = {

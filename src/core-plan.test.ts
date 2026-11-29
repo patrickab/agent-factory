@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
-import { launchSpec } from "./core-plan.ts";
+import { handOver, launchSpec } from "./core-plan.ts";
 import { caseDir, expectError, fakeRecord, makeRepo, RUN, runnerHolding, until, useCoreFixture } from "./core-test-kit.ts";
 import { writeTask } from "./tasks.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
@@ -75,5 +75,15 @@ describe("waves.update", () => {
     expect(wave.updates).toEqual([{ at: expect.any(String), key: null, fields: ["title", "request"] }]);
     expect(((await callAction("waves.update", { id, title: "feat: Wave two" })) as { changed: boolean }).changed).toBe(false);
     expect((await readWave(id)).declaration.request).toBe("review it");
+  });
+});
+
+describe("handOver", () => {
+  test("a handover to a pending task of the wave is appended to its request", async () => {
+    const { id, ids } = await writtenWave(5, [spec("from"), spec("to")], ["from"]);
+    await handOver(id, ids.get("from") as string, "to", "keep the old name");
+    const { request } = (await readWave(id)).fold.tasks.find((task) => task.key === "to") ?? {};
+    expect(request).toStartWith("do to\n\n");
+    expect(request).toContain("keep the old name");
   });
 });

@@ -47,8 +47,8 @@ test("defaults < stored < overrides, models merged per name; a task's coder runs
   const stored: StoredSettings = { branch: "develop", merge: "review", maxRounds: 4, squash: true, models: { small: "s/small", big: "s/big", reviewer: "s/reviewer" } };
   const overrides: StoredSettings = { maxRounds: 9, review: true, squash: false, models: { reviewer: "o/reviewer" } };
   const models = { small: "s/small", big: "s/big", reviewer: "o/reviewer" };
-  expect(resolveSettings([stored, overrides], "main")).toEqual({ branch: "develop", merge: "review", maxRounds: 9, review: true, preview: false, squash: false, models });
-  expect(resolveSettings([{ preview: true }], "main")).toEqual({ branch: "main", merge: "auto", maxRounds: 2, review: false, preview: true, squash: false, models: {} });
+  expect(resolveSettings([stored, overrides], "main")).toEqual({ branch: "develop", merge: "review", maxRounds: 9, review: true, preview: false, squash: false, fixMinors: true, models });
+  expect(resolveSettings([{ preview: true }], "main")).toEqual({ branch: "main", merge: "auto", maxRounds: 2, review: false, preview: true, squash: false, fixMinors: true, models: {} });
   expect([taskModels(models, "small"), taskModels(models), taskModels({ big: "s/big" }, "small"), taskModels({})]).toEqual([
     { coder: "s/small", reviewer: "o/reviewer" },
     { coder: "s/big", reviewer: "o/reviewer" },

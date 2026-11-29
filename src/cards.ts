@@ -212,7 +212,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
       })),
       next(view.actions),
     ],
-    findings: findingsOf(last?.findings ?? [], view.minors),
+    findings: [...findingsOf(last?.findings ?? [], view.minors), ...view.notes.map((note) => ({ severity: "minor" as const, text: `${note.kind}: ${note.text} (task ${note.task})` }))],
     text: [multiline ? fenced(view.detail) : undefined, failedGate && (fenced(tail(failedGate.log ?? "")) ?? "no output")].filter(Boolean).join("\n\n"),
   });
 }
