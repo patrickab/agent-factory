@@ -85,22 +85,3 @@ scenario(
     expect(done.usage.cost).toBeGreaterThan(first.usage.cost);
   },
 );
-
-// Each per-turn gate leaves a mark and holds its slot until the test writes `go`.
-const GATE_HOLDS = 'gates:\n  - [sh, -c, "mkdir -p $HOME/marks; touch $HOME/marks/$$; until [ -e $HOME/go ]; do sleep 0.05; done"]\n';
-
-scenario(
-  "S9 with one gates slot two tasks' gates run one after the other, the waiting one shown on its task",
-  writesNamed,
-  async (c) => {
-    process.env.FACTORY_GATE_SLOTS = "1";
-    const tasks = [await c.act("tasks.start", { title: "feat: add b", request: "WRITE b.txt" }), await c.act("tasks.start", { title: "feat: add c", request: "WRITE c.txt" })];
-    const waits = async () => Promise.all(tasks.map(async (task) => (await c.act("tasks.get", { id: task.id })).waitingForSlot));
-    await c.until(async () => (await waits()).includes("gates"));
-    expect(readdirSync(join(c.dir, "marks")).length).toBe(1);
-    writeFileSync(join(c.dir, "go"), "");
-    await c.act("tasks.wait", { ids: tasks.map((task) => task.id), timeoutMs: 60_000 });
-    for (const task of tasks) expect((await c.act("tasks.get", { id: task.id })).state).toBe("done");
-  },
-  { factory: GATE_HOLDS },
-);

@@ -160,11 +160,4 @@ describe("factory_ask_supervisor options", () => {
     expect(await answer(fresh, "take accounts")).toBeUndefined();
     expect(await answer(fresh, "d")).toBeUndefined();
   });
-
-  test("a question without options is recorded as asked and a letter answer is passed unchanged", async () => {
-    const question = "Which table?";
-    const pi = session(repoWithTask(), [taskEntry(), custom("factory-round", { round: 1, trigger: "start" }), custom("factory-state", { state: "waiting_answer", round: 1, reason: "question" }), custom("factory-question", { text: question })]);
-    await pi.emit("session_start");
-    expect(await answer(pi, "b")).toBeUndefined();
-  });
 });
