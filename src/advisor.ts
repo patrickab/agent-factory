@@ -248,7 +248,7 @@ async function advisorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktr
       const contractNotes = contractChanges.map((event) => contractNote(event.name, event.changes ?? []));
       const contractSection = contractChanges.length === 0 ? [] : ["", "## Contract changes (not told before)", "", ...contractNotes];
       const prompt = [turn.prompt, ...messageSection, ...contractSection].join("\n");
-      const env = { PI_CACHE_RETENTION: "long", [ADVISOR_PLAN_ENV]: fold.plan, [ADVISOR_WAVE_ENV]: fold.id, [ADVISOR_WORKTREE_ENV]: worktree, [AGENT_HELD_ENV]: "1", ...(turn.questionTask === null ? {} : { [ADVISOR_QUESTION_TASK_ENV]: turn.questionTask }) };
+      const env = { PI_CACHE_RETENTION: "short", [ADVISOR_PLAN_ENV]: fold.plan, [ADVISOR_WAVE_ENV]: fold.id, [ADVISOR_WORKTREE_ENV]: worktree, [AGENT_HELD_ENV]: "1", ...(turn.questionTask === null ? {} : { [ADVISOR_QUESTION_TASK_ENV]: turn.questionTask }) };
       const model = roleModel(resolveSettings([fold.overrides], ""), "advisor");
       const launch = { cwd: dir, worktree, dir, sessionId: ADVISOR_SESSION_ID, tools: ADVISOR_TOOLS, model, thinking: TURN_THINKING[turn.kind], rolePrompt: undefined, prompt, env, log: deps.log };
       const { child, edited } = await runRoleChild(exec, "advisor", launch);
