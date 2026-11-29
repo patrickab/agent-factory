@@ -213,7 +213,7 @@ export async function squashCommit(exec: Exec, root: string, head: string, onto:
   return commit;
 }
 
-const ACCEPTANCE_TEST = /(^|\/)(test_acceptance_[^/]*|[^/]*\.acceptance\.[^/]*|acceptance\.test\.[^/]*)$/;
+const ACCEPTANCE_TEST = /(^|\/)(test_acceptance_[^/]*|[^/]*\.acceptance\.[^/]*|acceptance\.(test|spec)\.[^/]*)$/;
 
 /** Commit the removal of the acceptance test files `onto..HEAD` added (they prove the wave, they do not stay); the new HEAD. */
 async function deleteAcceptanceTests(exec: Exec, root: string, onto: string): Promise<string> {

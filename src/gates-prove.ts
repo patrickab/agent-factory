@@ -169,10 +169,11 @@ export async function baseProof(repo: string, branch: string, commit: string, or
   return startProof(repo, branch, commit, origin, env);
 }
 
-/** The failing proof of `commit` in `repo`, if one ended. */
+/** The latest failing proof of `commit` in `repo`, if one ended. */
 export async function failingProof(repo: string, commit: string): Promise<ProofView | undefined> {
   const views = await Promise.all((await proofIds()).map((id) => proofView(id).catch(() => undefined)));
-  return views.find((view) => view?.repo === repo && view.commit === commit && view.state === "failing");
+  const failing = views.filter((view): view is ProofView => view?.repo === repo && view.commit === commit && view.state === "failing");
+  return failing.sort((first, second) => first.createdAt.localeCompare(second.createdAt)).at(-1);
 }
 
 export const PROOF_HANDLERS = {

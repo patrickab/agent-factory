@@ -27,8 +27,8 @@ export type WaveStage = "queued" | "advising" | "building" | "reviewing" | "reje
 export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed";
 
 /**
- * `key` unique in the wave, `[A-Za-z0-9._-]+`; `after` = keys of the same wave; `model`: which of the wave's two models
- * this task's coder runs with, absent: the last of the wave's `roles.coder`. Resolved against the wave's stored settings when the task starts.
+ * `key` unique in the wave, `[A-Za-z0-9._-]+`; `after` = keys of the same wave; `model`: which tier
+ * this task's coder runs on, absent: the last of the wave's `roles.coder`. Resolved against the wave's stored settings when the task starts.
  */
 export type WaveTaskSpec = { key: string; title: string; request: string; after?: string[]; model?: Tier; files?: string[] };
 
@@ -194,6 +194,12 @@ const ADVISOR_RULINGS = 2;
 export function awaitsRuling(events: readonly WaveEvent[], key: string | null, since: string): boolean {
   const rulings = events.filter((event) => event.kind === "ruling" && event.key === key);
   return rulings.length < ADVISOR_RULINGS && !rulings.some((ruling) => ruling.at >= since);
+}
+
+/** Whether a rejected advised wave still awaits its advisor's ruling on the rejection. */
+export function isAdvisorsRejection(stage: WaveStage, isAdvised: boolean, events: readonly WaveEvent[]): boolean {
+  const rejectedAt = events.findLast((event) => event.kind === "stage")?.at ?? "";
+  return stage === "rejected" && isAdvised && awaitsRuling(events, null, rejectedAt);
 }
 
 /** A wave task's block its advisor rules on: its rounds used up (`max_rounds: <gates or review>`), its runner gone. */

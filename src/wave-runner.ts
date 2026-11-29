@@ -32,6 +32,7 @@ import {
   allCancelled,
   appendWaveEvents,
   awaitsRuling,
+  isAdvisorsRejection,
   isRoundsBlock,
   readWave,
   readyForReview,
@@ -496,7 +497,10 @@ async function merge(fold: WaveFold): Promise<Chooser> {
       // The ref and the count from git: the commits the target's new tip stands for.
       const squashed = squash ? await landedSquash(fold).catch(() => null) : null;
       const { stashConflicts, files, config } = result.merge;
-      const subjects = squashed?.subjects ?? (await git(runner.cleanup, root, ["log", "--reverse", "--format=%s", `${range.from}..${range.to}`]).catch(() => "")).split("\n").filter(Boolean);
+      const subjects = squashed?.subjects ?? (await git(runner.cleanup, root, ["log", "--reverse", "--format=%s", `${range.from}..${range.to}`]).catch((error) => {
+        log(fold.id, `git log of the merged subjects failed: ${errorText(error)}`);
+        return "";
+      })).split("\n").filter(Boolean);
       return landed({ ...(squashed ?? range), subjects, files, config, ...(stashConflicts ? { stashConflicts } : {}) }, gate);
     }
     case "conflict":
@@ -512,14 +516,30 @@ async function merge(fold: WaveFold): Promise<Chooser> {
 
 /** The plan's last wave ended with a merge: `plans.finish` lands the plan; its answer or failure reaches the supervisor as a note (the milestone notice shows the answer). */
 async function landFinishedPlan(fold: WaveFold): Promise<void> {
+  // Waves ending together would all read the logs before one writes its note: one landing at a time, in this process.
+  const previous = landings.get(fold.plan ?? "") ?? Promise.resolve();
+  const current = previous.then(() => landPlanOnce(fold));
+  landings.set(fold.plan ?? "", current);
+  await current;
+}
+
+const landings = new Map<string, Promise<void>>();
+
+async function landPlanOnce(fold: WaveFold): Promise<void> {
   // A plan store without `run/plan.md` (a bare contracts store) has nothing to land.
   if (fold.plan === null || (await planBranch(fold.plan)) === undefined) return;
   const waves = (await listWaves(fold.repo)).filter((wave) => wave.declaration.plan === fold.plan);
   const isPlanEnded = waves.every((wave) => waveFinal(wave.fold.stage)) && waves.some((wave) => wave.fold.stage === "merged");
-  if (!isPlanEnded) return;
+  // Once per plan end: a landing note newer than the last wave's end means it ran; an older one belongs to an earlier end.
+  const events = waves.flatMap((wave) => wave.events);
+  const endedAt = events.filter((event) => event.kind === "stage" && waveFinal(event.stage)).reduce((latest, event) => (event.at > latest ? event.at : latest), "");
+  const isLandingNoted = events.some((event) => event.kind === "note" && (event.by === "plan" || event.by === "plan_failed") && event.at >= endedAt);
+  if (!isPlanEnded || isLandingNoted) return;
   try {
     const { result } = await callFactoryTool({ action: "plans.finish", plan: fold.plan }, false, { origin: fold.origin ?? undefined });
-    await noteToSupervisor(fold.id, `plan ${fold.plan} landed: ${JSON.stringify(result)}`, null, "plan");
+    const { target, commit, keptWorktrees } = result as { target: string; commit: string; keptWorktrees: string[] };
+    const kept = keptWorktrees.length === 0 ? "" : `; worktrees kept: ${keptWorktrees.join(", ")}`;
+    await noteToSupervisor(fold.id, `plan ${fold.plan} landed on ${target} at ${commit}${kept}`, null, "plan");
   } catch (error) {
     await noteToSupervisor(fold.id, `plans.finish of ${fold.plan} did not land: ${errorText(error)}`, null, "plan_failed");
   }
@@ -536,8 +556,7 @@ async function step(id: string): Promise<Next> {
   if (fold.stage === "merged") {
     for (const failure of await pokeQueuedAfter(id, process.env)) log(id, `poking a queued wave failed: ${failure}`);
   }
-  const rejectedAt = events.findLast((event) => event.kind === "stage")?.at ?? "";
-  if (fold.stage === "rejected" && fold.goal !== undefined && awaitsRuling(events, null, rejectedAt)) {
+  if (isAdvisorsRejection(fold.stage, fold.goal !== undefined, events)) {
     const findings = (fold.reviews.at(-1)?.findings ?? []).map(findingLine);
     await rule(fold, null, [fold.detail ?? "", ...findings].join("\n"));
     return "again";

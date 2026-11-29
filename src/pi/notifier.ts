@@ -232,6 +232,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
       // A session dir watched from now on: what was written to it during this read is read by the next look.
       if (watchDir(dirname(task.sessionPath), (name) => name === null || [...sessionIds].some((id) => basename(String(name)).includes(id)))) again = true;
     }
+    // Every look, not only the first: work interrupted while this session runs is retried too (once per key, claimed).
     if (await retryInterrupted(tasks, waves)) {
       again = true; // the retried work is read afresh
       return;

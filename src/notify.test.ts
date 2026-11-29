@@ -98,3 +98,9 @@ test("a merged wave's notice lists its commit subjects and starts a turn only wh
   const oneSegment = pendingNotices([], [wave({ stage: "merged", tag: "m1" }), wave({ stage: "reviewing", tag: "m2" })]);
   expect(oneSegment[0].startsTurn).toBeUndefined();
 });
+
+test("a milestone whose last open wave is cancelled after the others merged wakes the supervisor", () => {
+  const merged = wave({ stage: "merged", tag: "p/m1/w1" });
+  const cancelled = wave({ stage: "cancelled", tag: "p/m1/w2", id: "c".repeat(WAVE_ID.length) });
+  expect(pendingNotices([], [merged, cancelled]).some((notice) => notice.startsTurn === true && notice.key.includes(cancelled.view.id))).toBe(true);
+});

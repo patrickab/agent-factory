@@ -12,7 +12,7 @@ import { waveNeedsAttention } from "./core-wait.ts";
 import { FEATURES } from "./features.ts";
 import { isFinal } from "./state.ts";
 import { dollars, short } from "./util.ts";
-import { awaitsRuling, isRoundsBlock, waveFinal, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
+import { awaitsRuling, isAdvisorsRejection, isRoundsBlock, waveFinal, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
 
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
@@ -72,14 +72,16 @@ export function waveNotice({ view, events }: NoticeWave, origin: string, interru
     // Not the stage event's index: the core may judge it stuck before its `queued` event saying why lands.
     [event, n, what] = ["never", view.after.join(","), "can never start"];
   } else {
-    const said = WAVE_STAGE_EVENTS[view.stage];
+    // A cancel is said only when it ends a milestone: the supervisor cancelled it and knows.
+    const endsMilestoneByCancel = view.stage === "cancelled" && endedMilestone.length > 0;
+    const said = endsMilestoneByCancel ? "was cancelled" : WAVE_STAGE_EVENTS[view.stage];
     if (said === undefined) return null;
     [event, n, what] = [view.stage, events.findLastIndex((entry) => entry.kind === "stage"), said];
   }
   // Its interrupted tasks are named here, not in notices of their own (`pendingNotices`): `waves.retry` retries them.
   const named = interruptedTasks.map((task) => `${view.tasks.find((entry) => entry.taskId === task.id)?.key ?? "a task"} (${short(task.id)})`);
   const title = `wave ${view.tag} ${what}`;
-  const tone = event === "merged" ? "quiet" : "attention";
+  const tone = event === "merged" || event === "cancelled" ? "quiet" : "attention";
   const subjects = view.merge?.subjects ?? [];
   return notice(`wave:${view.id}:${event}:${n}`, origin, title, () => {
     const built = waveCard(view, title, tone);
@@ -169,15 +171,14 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     const { view } = wave;
     if (view.origin === null) continue;
     const interruptedTasks = view.interrupted ? tasks.filter((task) => task.wave === view.id && task.interrupted && !task.running) : [];
-    // A merge is information; the merge that ends its milestone (the waves of the session under the same tag prefix) tells the supervisor.
+    // A merge or cancel is information; the one that ends its milestone (the waves of the session under the same tag prefix) tells the supervisor.
     const milestone = waves.map((other) => other.view).filter((other) => other.origin === view.origin && other.repo === view.repo && other.tag.startsWith(tagPrefix(view.tag)));
-    const endsMilestone = view.stage === "merged" && milestone.every((other) => waveFinal(other.stage));
+    // A milestone with nothing merged was given up by the supervisor itself: nobody to wake.
+    const endsMilestone = waveFinal(view.stage) && milestone.every((other) => waveFinal(other.stage)) && milestone.some((other) => other.stage === "merged");
     const notice = waveNotice(wave, view.origin, interruptedTasks, endsMilestone ? milestone : []);
     // A rejection of an advised wave goes to its advisor first (`wave-runner.ts`).
-    const events = wave.events as readonly WaveEvent[];
-    const rejectedAt = events.findLast((entry) => entry.kind === "stage")?.at ?? "";
-    const isAdvisorsRejection = view.stage === "rejected" && advisedWaves.has(view.id) && awaitsRuling(events, null, rejectedAt);
-    if (notice !== null && !isAdvisorsRejection) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(endsMilestone ? { startsTurn: true as const } : {}) });
+    const awaitsAdvisor = isAdvisorsRejection(view.stage, advisedWaves.has(view.id), wave.events as readonly WaveEvent[]);
+    if (notice !== null && !awaitsAdvisor) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(endsMilestone ? { startsTurn: true as const } : {}) });
     notices.push(...contractNotices(wave, view.origin), ...reviewerNotices(wave, view.origin));
     const silent = silenceNotice(`wave:${view.id}`, view.silentSince, view.origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));
     if (silent !== null) notices.push(silent);

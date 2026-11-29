@@ -36,8 +36,10 @@ async function readPlan(store: string): Promise<Plan | undefined> {
   if (!memoryStoreOnPath() || (await ls(store)) === null) return undefined;
   const [text] = await read(store, [PLAN_DOC]);
   const field = (name: string) => text?.match(new RegExp(`^${name}: (.+)$`, "m"))?.[1];
-  const [repo, branch, worktree, target] = [field("repository"), field("branch"), field("worktree"), field("target")];
-  if (repo === undefined || branch === undefined || worktree === undefined || target === undefined) return undefined;
+  const [repo, branch, worktree] = [field("repository"), field("branch"), field("worktree")];
+  if (repo === undefined || branch === undefined || worktree === undefined) return undefined;
+  // A plan started before run/plan.md recorded its target lands on the repository's branch.
+  const target = field("target") ?? (await targetOf(repo, undefined, { config: false }));
   return { store, repo, branch, worktree, target };
 }
 
@@ -82,12 +84,13 @@ const finishPlan: Handler = async (params, { env, origin }) => {
 
   const target = await targetOf(plan.repo, plan.target);
   const tip = await git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
-  const failed = await failingProof(plan.repo, tip);
-  if (failed?.failing) throw new FactoryError("failed", `plans.finish: the proof of ${plan.branch} failed at ${failed.failing.step}: ${failed.failing.tail} (full output ${failed.failing.log})`);
   const proofId = await baseProof(plan.repo, plan.branch, tip, origin ?? null, env ?? process.env);
-  // A failing proof of the tip was refused above: baseProof answers a running one (maybe just started), or one that passed.
+  // baseProof answers a passed proof of the tip or a running one; a failed one is never reused, so a new proof runs.
   if (proofId !== null && (await proofView(proofId)).state === "running") {
-    throw new FactoryError("refused", `plans.finish: proof ${proofId.slice(0, 8)} of ${plan.branch} runs; call plans.finish again once it passed`);
+    const failed = (await failingProof(plan.repo, tip))?.failing;
+    const running = `proof ${proofId.slice(0, 8)} of ${plan.branch} runs; call plans.finish again once it passed`;
+    if (failed) throw new FactoryError("failed", `plans.finish: the last proof of ${plan.branch} failed at ${failed.step}: ${failed.tail} (full output ${failed.log}); ${running}`);
+    throw new FactoryError("refused", `plans.finish: ${running}`);
   }
 
   const { config } = await loadTaskFiles(runCommand, plan.worktree, tip);
@@ -168,7 +171,7 @@ export const PLANS = feature({
         }),
     ),
     "plans.finish": spec(
-      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Proves the central tip green (refused while the proof runs or fails), lands the central branch on the plan's target branch (rebase onto a moved target, autostash of a dirty checkout) and removes the review worktrees of the plan's waves; the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, keptWorktrees}",
+      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Proves the central tip green (refused while the proof runs; a failed proof is answered with its gate and log and proven again), lands the central branch on the plan's target branch (rebase onto a moved target, autostash of a dirty checkout) and removes the review worktrees of the plan's waves; the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, keptWorktrees}",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       true,

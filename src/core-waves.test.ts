@@ -8,6 +8,7 @@ import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDigits, caseDir, caseSerial, caseTests, expectError, failure, fakeRecord, git, makeRepo, prompts, RUN, runnerEnded, runnerHolding, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { sessionWave, startWaveTasks } from "./core-waves.ts";
+import { failingProof } from "./gates-prove.ts";
 import { stopRunners } from "./launch.ts";
 import { lastFactoryState, sessionFilePath } from "./runner.ts";
 import { listTasks, taskLockPath, writeTask, type TaskRecord } from "./tasks.ts";
@@ -147,6 +148,27 @@ describe("waves", () => {
     expect(git(repo, "ls-tree", "--name-only", "HEAD", "planned.txt")).toBe("");
   });
 
+  test("plans.finish on a tip whose proof failed proves it again and lands once the gates pass", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    const green = join(caseDir, "green");
+    writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [test, -f, ${green}]\n`);
+    git(repo, "commit", "-qam", "feat: gated");
+    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; branch: string; worktree: string };
+    writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
+    git(plan.worktree, "add", "planned.txt");
+    git(plan.worktree, "commit", "-qm", "feat: planned");
+    const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo });
+    await expectError(finish(), "refused");
+    await until(async () => (await failingProof(repo, git(repo, "rev-parse", plan.branch))) !== undefined, 60_000);
+    writeFileSync(green, "");
+    await expectError(finish(), "failed");
+    await until(() => finish().then(() => true, () => false), 60_000);
+    expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
+  });
+
   test("a task with after starts once its predecessor is done (its runner pokes the wave); a wave without changes ends merged", async () => {
     // The wave runner never polls in this test: only the pokes of the tasks' runners move it on.
     process.env.FACTORY_WAVE_POLL_MS = "600000";
@@ -201,6 +223,29 @@ describe("waves", () => {
     await appendWaveEvent(wave.id, { kind: "stage", stage: "merged", reason: null });
     await expectError(callAction("waves.add", { id: wave.id, tasks: [spec("late")] }), "refused");
     await expectError(callAction("waves.add", { id: "ffffffff", tasks: [spec("late")] }), "not_found");
+  }, 30_000);
+
+  test("a task may name a file a done task of the wave named", async () => {
+    process.env.FAKE_PI_START_END = "done";
+    const repo = await registeredRepo();
+    const wave = await startWave(repo, [{ ...spec("a"), files: ["src/x.ts"] }]);
+    await until(async () => taskOf(await getWave(wave.id), "a").state === "done", 20_000);
+    await callAction("waves.add", { id: wave.id, tasks: [{ ...spec("b"), files: ["src/x.ts"] }] });
+    expect(taskOf(await getWave(wave.id), "b").after).toEqual([]);
+    await stopWaveRunners(wave.id);
+  }, 30_000);
+
+  test("waves.add with replaces cancels the replaced blocked task and every after points at the new one", async () => {
+    process.env.FAKE_PI_START_END = "blocked";
+    const repo = await registeredRepo();
+    const wave = await startWave(repo, [spec("a"), spec("c", ["a"])]);
+    await until(async () => taskOf(await getWave(wave.id), "a").state === "blocked", 20_000);
+    await stopWaveRunners(wave.id);
+    delete process.env.FAKE_PI_START_END;
+    await callAction("waves.add", { id: wave.id, tasks: [{ ...spec("b"), replaces: "a" }] });
+    expect(taskOf(await getWave(wave.id), "c").after).toEqual(["b"]);
+    await until(async () => taskOf(await getWave(wave.id), "a").state === "cancelled", 20_000);
+    await stopWaveRunners(wave.id);
   }, 30_000);
 
   /** A wave whose two tasks run held; then its runner and theirs are stopped: the wave and both tasks interrupted. */

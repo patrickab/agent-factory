@@ -75,7 +75,7 @@ function stubStaleReads(pi: ExtensionAPI, worktree: string, target: string): voi
   pi.on("tool_result", async (event) => {
     if (event.toolName !== "read" || event.isError) return undefined;
     const path = relative(worktree, resolve(dir, String((event.input as { path?: unknown }).path)));
-    await recordRead(dir, { toolCallId: event.toolCallId, path, commit: await git(runCommand, worktree, ["rev-parse", "HEAD"]) });
+    await recordRead(dir, { toolCallId: event.toolCallId, path, commit: await git(runCommand, worktree, ["rev-parse", target]) });
     return undefined;
   });
   let stubs: Promise<Map<string, string>> | undefined;
@@ -169,8 +169,6 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
     async execute(_toolCallId, params: unknown) {
       try {
         await rulingCall(ids.wave, { action: "waves.add", id: ids.wave, tasks: [params] });
-        const replaced = isRecord(params) ? nonEmptyString(params.replaces) : undefined;
-        if (replaced !== undefined) await rulingCall(ids.wave, { action: "tasks.cancel", id: await waveTaskId(ids.wave, replaced) });
         return toolText("Task added; it starts once what it waits for is done. Go on with the next.");
       } catch (error) {
         return failed(error);
@@ -248,7 +246,7 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
   pi.registerTool({
     name: FIX_TOOL,
     label: "Start fix",
-    description: `Add a \`fix:\` task to the wave: a coder writes the change, you review it like every task. You never edit code yourself. At most ${REVIEWER_FIX_CAP} per wave; after that tell the supervisor with ${NOTIFY_TOOL}. The task runs on the small model; pass model "big" only for a fix that needs design (a new interface, a change across modules), not for a bounded edit.`,
+    description: `Add a \`fix:\` task to the wave: a coder writes the change, you review it like every task. You never edit code yourself. At most ${REVIEWER_FIX_CAP} per wave; after that tell the supervisor with ${NOTIFY_TOOL}. The task runs on the last tier of roles.coder unless you pass a lighter model; pass a heavier one only for a fix that needs design (a new interface, a change across modules), not for a bounded edit.`,
     promptSnippet: "Start a fix: task in the wave for a coder",
     parameters: {
       type: "object",
