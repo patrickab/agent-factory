@@ -21,7 +21,7 @@ import type { State } from "./state.ts";
 import { cents, FactoryError, short } from "./util.ts";
 import { listWaves, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
 import { plannedStates, readExecutionPlan, type ExecutionPlan, type PlannedState, type PlannedTask } from "./execution-plan.ts";
-import { goalMarkdown, readPlanFile, writePlanFile, type Goal, type PlanChange, type PlanFile } from "./plan-file.ts";
+import { changesMarkdown, flushPlanFile, goalMarkdown, pendingChanges, readPlanFile, writePlanFile, type Goal, type PlanChange, type PlanFile } from "./plan-file.ts";
 import { advancePlan } from "./feature-planner.ts";
 
 const PLAN_DOC = "run/plan.md";
@@ -227,14 +227,34 @@ export function goalRow(goal: { id: string; title: string } & GoalState, stages:
   return { label: goal.id, text: `${goal.title}: $${goal.cost}${waves.length > 0 ? `, ${waves.join(", ")}` : ""}` };
 }
 
-/** Stores `goals` as the plan file's new version and answers what changed against the last one. */
-const writePlan: Handler = async (params, { env, origin }) => {
+/** The plan of the store `params.plan`; `not_found` when the store is no plan. */
+async function requirePlan(action: string, params: Record<string, unknown>): Promise<Plan> {
   const store = nonEmpty(params.plan);
   const plan = store === undefined ? undefined : await readPlan(store);
-  if (plan === undefined) throw new FactoryError("not_found", `plans.write: ${store ?? "(none)"} is no plan store with ${PLAN_DOC}; give the store plans.start answered`);
-  const { file, changed, changes } = await writePlanFile(plan.store, params.goals);
-  if (changed) await advancePlan(plan.store, { env, origin });
+  if (plan === undefined) throw new FactoryError("not_found", `${action}: ${store ?? "(none)"} is no plan store with ${PLAN_DOC}; give the store plans.start answered`);
+  return plan;
+}
+
+/** Stores `goals` as the plan file's new version (applied, or pending without advancing the plan) and answers what changed. */
+const writePlan: Handler = async (params, { env, origin }) => {
+  const plan = await requirePlan("plans.write", params);
+  const isPending = params.pending === true;
+  const { file, changed, changes } = await writePlanFile(plan.store, params.goals, isPending);
+  if (changed && !isPending) await advancePlan(plan.store, { env, origin });
   return { store: plan.store, at: file.at, goals: file.goals.map((goal) => goal.id), changed, changes };
+};
+
+const showPending: Handler = async (params) => {
+  const plan = await requirePlan("plans.pending", params);
+  return { store: plan.store, changes: await pendingChanges(plan.store) };
+};
+
+/** Applies the pending changes as one version, then advances the plan as after a write. */
+const flushPlan: Handler = async (params, { env, origin }) => {
+  const plan = await requirePlan("plans.flush", params);
+  const { file, changed, changes } = await flushPlanFile(plan.store);
+  if (changed) await advancePlan(plan.store, { env, origin });
+  return { store: plan.store, at: file?.at ?? null, goals: file?.goals.map((goal) => goal.id) ?? [], changed, changes };
 };
 
 const BULLETS: Schema = { type: "array", items: { type: "string", minLength: 1 } };
@@ -313,17 +333,42 @@ export const PLANS = feature({
       },
     ),
     "plans.write": spec(
-      "Write the plan file: the whole list of the plan's goals in order (never a part), each with id, title, today, requirements, constraints and the tasks you wrote yourself. Every write is kept as a version; goals equal to the last version store nothing. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[]}: per added, changed or removed goal the whole goal before and after (null: absent). A write changes no started wave: the planner plans the difference as a follow-up wave; then waves that can start are declared",
-      { plan: { type: "string", description: "The plan's store, as plans.start answered" }, goals: { type: "array", items: GOAL, description: "The whole plan file, goals in order" } },
+      "Write the plan file: the whole list of the plan's goals in order (never a part), each with id, title, today, requirements, constraints and the tasks you wrote yourself. Every write is kept as a version; goals equal to the last version store nothing. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[]}: per added, changed or removed goal the whole goal before and after (null: absent). A write changes no started wave: the planner plans the difference as a follow-up wave; then waves that can start are declared. pending: true buffers the write instead: goals stay the whole list as it shall be once flushed, nothing starts, and at, goals and changes are the pending version's (changes: every pending change against the applied goals). A write without pending is refused while changes are pending. Pending changes are applied by plans.flush, and by the factory itself before a planner turn and before it declares a wave serving a goal with a pending change",
+      {
+        plan: { type: "string", description: "The plan's store, as plans.start answered" },
+        goals: { type: "array", items: GOAL, description: "The whole plan file, goals in order" },
+        pending: { type: "boolean", description: "Buffer the write as pending changes: no planner turn, no wave declared" },
+      },
       ["plan", "goals"],
       true,
-      (_params, written: { store: string; changed: boolean; changes: PlanChange[] }) =>
-        card("action", "quiet", `wrote the plan file of ${written.store}`, {
+      (params, written: { store: string; changed: boolean; changes: PlanChange[] }) =>
+        card("action", "quiet", `${params.pending === true ? "stored pending changes to" : "wrote"} the plan file of ${written.store}`, {
           rows: written.changes.length > 0 ? written.changes.map(changeRow) : [{ label: "changes", text: written.changed ? "goals reordered" : "none" }],
+        }),
+    ),
+    "plans.pending": spec(
+      "The pending changes of the plan file, read-only: per goal a buffered plans.write with pending: true changes, the whole goal before and after (null: absent), against the applied goals. Answers {store, changes: {goal, old, new}[]}; [] when nothing is pending",
+      { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
+      ["plan"],
+      false,
+      (_params, pending: { store: string; changes: PlanChange[] }) =>
+        card("action", "quiet", `pending changes of ${pending.store}`, {
+          rows: pending.changes.length > 0 ? pending.changes.map(changeRow) : [{ label: "changes", text: "none" }],
+          text: changesMarkdown(pending.changes),
+        }),
+    ),
+    "plans.flush": spec(
+      "Apply the pending changes of the plan file as one new version, then advance the plan as after a plans.write: waves that can start are declared and the planner gets one turn on the change. Nothing pending: changed false, nothing starts. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[]}: the applied version after the flush (at null and goals [] without one) and the changes it applied",
+      { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
+      ["plan"],
+      true,
+      (_params, flushed: { store: string; changed: boolean; changes: PlanChange[] }) =>
+        card("action", "quiet", `flushed the pending changes of ${flushed.store}`, {
+          rows: flushed.changes.length > 0 ? flushed.changes.map(changeRow) : [{ label: "changes", text: "none" }],
         }),
     ),
   },
   get handlers(): Handlers {
-    return { "plans.get": getPlan, "plans.write": writePlan, "plans.start": startPlan, "plans.finish": finishPlan };
+    return { "plans.get": getPlan, "plans.write": writePlan, "plans.pending": showPending, "plans.flush": flushPlan, "plans.start": startPlan, "plans.finish": finishPlan };
   },
 });

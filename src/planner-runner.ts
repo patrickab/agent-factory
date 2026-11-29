@@ -1,7 +1,8 @@
 /**
  * `bun planner-runner.ts <the planner's directory> <origin> <"asked" or "">`: the planner's detached runner
  * (`startPlanner` spawns it, holding its lock).
- * - Runs a turn while one is due (`plannerDue`; the first one `asked` when nothing is), each followed by
+ * - Runs a turn while one is due (`plannerDue`; the first one `asked` when nothing is), flushing the plan file's
+ *   pending changes before each so the turn plans them; each turn is followed by
  *   `declarePlanned` and its `end`: `done` with what could not be declared, else `failed` with why, which ends the loop
  * - Then gives up its lock and looks once more, so a trigger that came while it lived is not lost; it takes the lock
  *   again for it unless another runner did
@@ -12,7 +13,7 @@ import { callFactoryTool } from "./factory-tool.ts";
 import { declarePlanned, rewriteStaleMap } from "./feature-planner.ts";
 import { readPlan } from "./feature-plans.ts";
 import { lockFile, unlockFile } from "./lock.ts";
-import { readPlanFile } from "./plan-file.ts";
+import { flushPlanFile, readPlanFile } from "./plan-file.ts";
 import { appendPlannerEvent, plannerDue, plannerLockPath, runPlannerTurn, type PlannerCause } from "./planner.ts";
 import { runCommand } from "./run.ts";
 import { errorText, isBusy } from "./util.ts";
@@ -55,12 +56,20 @@ async function pokeLanding(store: string): Promise<void> {
   await pokeWave(newest.declaration.id);
 }
 
+/** The cause of the next turn, null: none; a due turn first flushes the pending plan-file changes. */
+async function nextCause(store: string, isAsked: boolean): Promise<PlannerCause | null> {
+  const due = (await plannerDue(store)) ?? (isAsked ? { kind: "asked" as const } : null);
+  if (due === null) return null;
+  const { changed } = await flushPlanFile(store);
+  return changed ? await plannerDue(store) : due;
+}
+
 async function plan(store: string, lock: string, origin: string | null, asked: boolean): Promise<void> {
-  let cause = (await plannerDue(store)) ?? (asked ? { kind: "asked" as const } : null);
+  let cause = await nextCause(store, asked);
   for (;;) {
-    while (cause !== null && (await takeTurn(store, origin, cause))) cause = await plannerDue(store);
+    while (cause !== null && (await takeTurn(store, origin, cause))) cause = await nextCause(store, false);
     await unlockFile(lock);
-    cause = await plannerDue(store);
+    cause = await nextCause(store, false);
     if (cause === null) return pokeLanding(store);
     try {
       await lockFile(lock, `the planner of ${store} is busy`);

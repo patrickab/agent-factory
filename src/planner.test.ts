@@ -9,7 +9,7 @@ import { pendingNotices } from "./notify.ts";
 import { caseDir, caseTests, git, makeRepo, noted, until, useCoreFixture } from "./core-test-kit.ts";
 import { readExecutionPlan } from "./execution-plan.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
-import { lockFile, unlockFile } from "./lock.ts";
+import { lockFile, lockHeld, unlockFile } from "./lock.ts";
 import { readPlan } from "./feature-plans.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { appendScoutEvent, scoutDir, scoutDirs, scoutView, writeScoutDeclaration } from "./scouts.ts";
@@ -158,6 +158,67 @@ describe("startPlanner", () => {
   });
 });
 
+describe("pending changes", () => {
+  const writePending = (plan: Plan, requirement: string) =>
+    callAction("plans.write", { plan: plan.store, goals: [{ id: "a", title: "Goal a", requirements: [requirement] }], pending: true }, { cwd: plan.repo });
+  const pendingOf = async (plan: Plan) => ((await callAction("plans.pending", { plan: plan.store }, { cwd: plan.repo })) as { changes: unknown[] }).changes;
+  const briefOf = (plan: Plan, turn: TurnEvent) => readFileSync(join(plannerDir(plan.store), turn.id, "brief.md"), "utf8");
+  const goalA = (requirement: string) => ({ id: "a", title: "Goal a", requirements: [requirement] });
+
+  test("an asked turn flushes them first and plans them", async () => {
+    const plan = await startedPlan();
+    await writePending(plan, "REQ-FLUSHED");
+    await plannedTurn(plan);
+    const turn = (await turns(plan)).at(-1) as TurnEvent;
+    const planFile = await readPlanFile(plan.store);
+    expect(turn.cause).toEqual({ kind: "plan_file", changes: [{ goal: "a", old: goalA("REQ-A"), new: goalA("REQ-FLUSHED") }] });
+    expect([turn.planFileAt, planFile!.goals[0]!.requirements]).toEqual([planFile!.at, ["REQ-FLUSHED"]]);
+    const brief = briefOf(plan, turn);
+    expect([brief.includes("REQ-FLUSHED"), brief.includes("REQ-A")]).toEqual([true, true]);
+    expect(await pendingOf(plan)).toEqual([]);
+  });
+
+  test("a flush at a milestone's end gives one milestone turn with the changes", async () => {
+    const plan = await startedPlan();
+    const lastTurnAt = Date.parse((await turns(plan)).at(-1)!.at);
+    await waveAt(plan, "m1/a", [{ stage: "merged", at: new Date(lastTurnAt + 1).toISOString() }]);
+    await writePending(plan, "REQ-FLUSHED");
+    await plannedTurn(plan);
+    const planTurns = await turns(plan);
+    expect(planTurns).toHaveLength(2);
+    const turn = planTurns[1]!;
+    expect(turn.cause).toMatchObject({ kind: "milestone", changes: [{ goal: "a", old: goalA("REQ-A"), new: goalA("REQ-FLUSHED") }] });
+    expect(briefOf(plan, turn).includes("REQ-FLUSHED")).toBe(true);
+    expect(await pendingOf(plan)).toEqual([]);
+    expect(await plannerDue(plan.store)).toBeNull();
+  });
+
+  test("cost no planner turn until flushed, then one turn on all of them", async () => {
+    const plan = await emptyPlan();
+    const lock = plannerLockPath(plannerDir(plan.store));
+    await writeGoals(plan, [goal("a")]);
+    await until(async () => (await ends(plan)).length === 1 && !(await lockHeld(lock)), 30_000);
+
+    const write = (goals: unknown[]) => callAction("plans.write", { plan: plan.store, goals, pending: true }, { cwd: plan.repo });
+    const editedA = goal("a", ["a works faster"]);
+    await write([editedA]);
+    await write([editedA, goal("b")]);
+    expect([(await turns(plan)).length, await lockHeld(lock), await plannerDue(plan.store)]).toEqual([1, false, null]);
+
+    await callAction("plans.flush", { plan: plan.store }, { cwd: plan.repo });
+    await until(async () => (await ends(plan)).length === 2 && !(await lockHeld(lock)), 30_000);
+    const flushed = await turns(plan);
+    expect(flushed).toHaveLength(2);
+    expect(flushed[1]!.cause).toEqual({
+      kind: "plan_file",
+      changes: [
+        { goal: "a", old: goal("a"), new: editedA },
+        { goal: "b", old: null, new: goal("b") },
+      ],
+    });
+  });
+});
+
 describe("plannerDue", () => {
   const PAST = "2000-01-01T00:00:00.000Z";
   const FUTURE = "2999-01-01T00:00:00.000Z";
@@ -202,7 +263,30 @@ describe("plannerDue", () => {
       },
       { kind: "plan_file", changes: [{ goal: "a", old: goal("a"), new: goal("a", ["a works faster"]) }] },
     ],
-    ["a milestone ended after the turn", withMilestone([{ stage: "cancelled", at: FUTURE }]), { kind: "milestone", milestones: [{ prefix: "m1/", waves: [{ tag: "m1/a", stage: "merged" }, { tag: "m1/b", stage: "cancelled" }] }] }],
+    ["a milestone ended after the turn", withMilestone([{ stage: "cancelled", at: FUTURE }]), { kind: "milestone", milestones: [{ prefix: "m1/", waves: [{ tag: "m1/a", stage: "merged" }, { tag: "m1/b", stage: "cancelled" }] }], changes: [] }],
+    [
+      "a turn read the plan file, then a pending write changed a",
+      async (plan) => {
+        await writeGoals(plan, [goal("a")]);
+        await turnRead(plan);
+        await callAction("plans.write", { plan: plan.store, goals: [goal("a", ["a works faster"])], pending: true }, { cwd: plan.repo });
+      },
+      null,
+    ],
+    [
+      "a write changed a and a milestone ended after the turn",
+      async (plan) => {
+        await writeGoals(plan, [goal("a")]);
+        await turnRead(plan);
+        await writeGoals(plan, [goal("a", ["a works faster"])]);
+        await waveAt(plan, "m1/a", [{ stage: "merged", at: FUTURE }]);
+      },
+      {
+        kind: "milestone",
+        milestones: [{ prefix: "m1/", waves: [{ tag: "m1/a", stage: "merged" }] }],
+        changes: [{ goal: "a", old: goal("a"), new: goal("a", ["a works faster"]) }],
+      },
+    ],
     [
       "two milestones ended after the turn",
       async (plan) => {
@@ -217,6 +301,7 @@ describe("plannerDue", () => {
           { prefix: "m1/", waves: [{ tag: "m1/a", stage: "merged" }] },
           { prefix: "m2/", waves: [{ tag: "m2/a", stage: "merged" }] },
         ]),
+        changes: [],
       },
     ],
     ["a wave of the milestone builds", withMilestone([{ stage: "building", at: FUTURE }]), null],

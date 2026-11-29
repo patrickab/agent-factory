@@ -127,6 +127,36 @@ describe("plans.arrange", () => {
     }
   });
 
+  const pendingCases = [
+    { name: "a pending change of the declared wave's goal is flushed whole before it is declared", goalB: "REQ-B-NEW", isFlushed: true },
+    { name: "a pending change of another goal stays pending", goalB: "REQ-B", isFlushed: false },
+  ];
+  for (const { name, goalB, isFlushed } of pendingCases) test(name, async () => {
+    const { plan, releasePlanner } = await arrangedPlan();
+    try {
+      const one = (await waveTagged(plan, "m1/one"))!;
+      await stopWaveRunners(one.id);
+      await appendWaveEvent(one.id, { kind: "stage", stage: "merged", reason: null });
+      const pendingGoals = [
+        { id: "a", title: "Goal a renamed", requirements: ["REQ-A"], tasks: [writtenTask("t1")] },
+        { id: "b", title: "Goal b", requirements: [goalB] },
+      ];
+      await callAction("plans.write", { plan: plan.store, goals: pendingGoals, pending: true }, { cwd: plan.repo });
+
+      expect((await advancePlan(plan.store, {})).declared).toEqual(["m1/two"]);
+      const two = await getWave((await waveTagged(plan, "m1/two"))!.id);
+      const pending = (await callAction("plans.pending", { plan: plan.store })) as { changes: { goal: string }[] };
+      const state = (await callAction("plans.get", { plan: plan.store })) as { goals: { id: string; title: string; requirements: string[] }[] };
+      const [goalA, goalBState] = state.goals;
+      expect([two.goal?.includes(goalB), two.goal?.includes("REQ-B-NEW") === isFlushed]).toEqual([true, true]);
+      expect(pending.changes.map((change) => change.goal)).toEqual(isFlushed ? [] : ["a"]);
+      expect([goalA.title, goalBState.requirements]).toEqual([isFlushed ? "Goal a renamed" : "Goal a", [goalB]]);
+    } finally {
+      await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+      await releasePlanner();
+    }
+  });
+
   test("declares an entry without an orchestrator with its written and planned tasks", async () => {
     const plan = await startedPlan();
     const releasePlanner = await holdPlanner(plan);

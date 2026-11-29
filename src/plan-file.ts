@@ -1,6 +1,7 @@
 /**
  * The plan file: the goals a plan serves, one JSON line per version in `<memoryStoreRoot()>/<store>/run/plan-file.jsonl`,
- * oldest first; the last line is the plan file. Versions are only appended, so what an edit changed is the difference
+ * oldest first. A version marked `pending` is buffered: the plan file is the last version without the mark, the pending
+ * one is the last line when marked and different. Versions are only appended, so what an edit changed is the difference
  * of two versions. This module is the only reader and writer; the goals are stored as `plans.write` received them.
  */
 import { appendFile, mkdir } from "node:fs/promises";
@@ -20,34 +21,89 @@ export type WrittenTask = { key: string; title: string; after?: string[]; model?
 /** One goal: what the user asked for, as bullets. `today`: what exists today and why the goal matters. */
 export type Goal = { id: string; title: string; today?: string[]; requirements: string[]; constraints?: string[]; tasks?: WrittenTask[] };
 /** One version of the plan file: `at` when it was written (ISO), `goals` in the supervisor's order. */
-export type PlanFile = { at: string; goals: Goal[] };
+export type PlanFile = { at: string; goals: Goal[]; pending?: true };
 /** What an edit changed in one goal, the whole goal before and after. `old` null: the goal was added. `new` null: it was removed. */
 export type PlanChange = { goal: string; old: Goal | null; new: Goal | null };
 
 const planFilePath = (store: string) => join(memoryStoreRoot(), store, "run", "plan-file.jsonl");
 
-/** The plan file of `store` (its last version), null when none was written. */
-export async function readPlanFile(store: string): Promise<PlanFile | null> {
-  return (await readJsonl<PlanFile>(planFilePath(store))).at(-1) ?? null;
+/** The versions of `store` read once: the applied version, the pending one (when its goals differ) and the changes between them. */
+async function readVersions(store: string) {
+  const versions = await readJsonl<PlanFile>(planFilePath(store));
+  const applied = versions.findLast((version) => version.pending !== true) ?? null;
+  const last = versions.at(-1) ?? null;
+  const isPending = last !== null && last.pending === true && !Bun.deepEquals(last.goals, applied?.goals ?? []);
+  const pending = isPending ? last : null;
+  const changes = pending === null ? [] : goalChanges(applied?.goals ?? [], pending.goals);
+  return { versions, applied, last, pending, changes };
 }
 
-/** Checks `goals` and appends them as a new version, unless they equal the last one. `changes`: against the version before. */
-export async function writePlanFile(store: string, goals: unknown): Promise<{ file: PlanFile; changed: boolean; changes: PlanChange[] }> {
-  const checked = checkGoals(goals);
-  const last = await readPlanFile(store);
-  if (last !== null && Bun.deepEquals(last.goals, checked)) return { file: last, changed: false, changes: [] };
-  const file = { at: new Date().toISOString(), goals: checked };
+async function appendVersion(store: string, file: PlanFile): Promise<void> {
   const path = planFilePath(store);
   await mkdir(dirname(path), { recursive: true });
   await appendFile(path, `${JSON.stringify(file)}\n`);
-  return { file, changed: true, changes: goalChanges(last?.goals ?? [], checked) };
 }
 
-/** The changes between the version written at `since` (none: an empty plan file) and the last one. */
+/** The plan file of `store` (its applied version), null when none was applied. */
+export async function readPlanFile(store: string): Promise<PlanFile | null> {
+  return (await readVersions(store)).applied;
+}
+
+/**
+ * Checks `goals` and appends them as a new version, unless they equal the version they are compared with.
+ * - applied (`isPending` false): refused while changes are pending; `changes` against the applied version before
+ * - pending: compared with the last version; `changes` are all pending changes after the write
+ */
+export async function writePlanFile(store: string, goals: unknown, isPending = false): Promise<{ file: PlanFile; changed: boolean; changes: PlanChange[] }> {
+  const checked = checkGoals(goals);
+  const { applied, last, changes: pending } = await readVersions(store);
+  if (isPending) {
+    if (last !== null && Bun.deepEquals(last.goals, checked)) return { file: last, changed: false, changes: pending };
+    const file: PlanFile = { at: new Date().toISOString(), goals: checked, pending: true };
+    await appendVersion(store, file);
+    return { file, changed: true, changes: goalChanges(applied?.goals ?? [], checked) };
+  }
+  if (pending.length > 0) {
+    const ids = pending.map((change) => change.goal).join(", ");
+    throw new FactoryError("refused", `plans.write: changes to the goals ${ids} are pending; write with pending: true, or plans.flush first`);
+  }
+  if (applied !== null && Bun.deepEquals(applied.goals, checked)) return { file: applied, changed: false, changes: [] };
+  const file: PlanFile = { at: new Date().toISOString(), goals: checked };
+  await appendVersion(store, file);
+  return { file, changed: true, changes: goalChanges(applied?.goals ?? [], checked) };
+}
+
+/** The pending changes against the applied version; [] when nothing is pending. */
+export async function pendingChanges(store: string): Promise<PlanChange[]> {
+  return (await readVersions(store)).changes;
+}
+
+/** Applies the pending version as one new applied version. Starts nothing: its callers advance the plan. */
+export async function flushPlanFile(store: string): Promise<{ file: PlanFile | null; changed: boolean; changes: PlanChange[] }> {
+  const { applied, pending, changes } = await readVersions(store);
+  if (pending === null) return { file: applied, changed: false, changes: [] };
+  const file: PlanFile = { at: new Date().toISOString(), goals: pending.goals };
+  await appendVersion(store, file);
+  return { file, changed: true, changes };
+}
+
+/** The changes between the version written at `since` (none: an empty plan file) and the applied one. */
 export async function planFileChanges(store: string, since: string): Promise<PlanChange[]> {
-  const versions = await readJsonl<PlanFile>(planFilePath(store));
+  const { versions, applied } = await readVersions(store);
   const before = versions.find((version) => version.at === since)?.goals ?? [];
-  return goalChanges(before, versions.at(-1)?.goals ?? []);
+  return goalChanges(before, applied?.goals ?? []);
+}
+
+/** Per change its heading, then the goal before and after as markdown; "" for no change. */
+export function changesMarkdown(changes: PlanChange[]): string {
+  return changes
+    .flatMap((change) => {
+      const how = change.old === null ? "added" : change.new === null ? "removed" : "changed";
+      const before = change.old === null ? [] : ["Before:", "", goalMarkdown(change.old), ""];
+      const after = change.new === null ? [] : ["After:", "", goalMarkdown(change.new), ""];
+      return [`### Goal ${change.goal}: ${how}`, "", ...before, ...after];
+    })
+    .join("\n");
 }
 
 /** Throws unless every id of `ids` is a goal of `store`'s plan file; `action` starts the error's text. */

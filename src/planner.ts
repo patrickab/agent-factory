@@ -14,7 +14,7 @@ import { freeSlotLine, scoutsSection } from "./orchestrator.ts";
 import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
 import { lockFile, startRunner } from "./lock.ts";
-import { goalMarkdown, planFileChanges, readPlanFile, type PlanChange } from "./plan-file.ts";
+import { changesMarkdown, planFileChanges, readPlanFile, type PlanChange } from "./plan-file.ts";
 import { runRoleChild } from "./review.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { mapListing, mapStore, readMap } from "./repo-map.ts";
@@ -33,7 +33,7 @@ const PLANNER_RUNNER_PATH = join(import.meta.dirname, "planner-runner.ts");
 
 export type PlannerCause =
   | { kind: "plan_file"; changes: PlanChange[] }
-  | { kind: "milestone"; milestones: { prefix: string; waves: { tag: string; stage: WaveStage }[] }[] }
+  | { kind: "milestone"; milestones: { prefix: string; waves: { tag: string; stage: WaveStage }[] }[]; changes: PlanChange[] }
   | { kind: "asked" };
 export type PlannerTurnState = "running" | "done" | "failed" | "interrupted";
 export type PlannerEvent =
@@ -74,15 +74,15 @@ function milestoneEndedAt(waves: WaveFile[]): string | null {
   return finalAts.sort().at(-1) ?? null;
 }
 
-/** Every milestone of the plan's waves that ended after `since`, as one cause; null when none did. */
-async function endedMilestones(store: string, since: string): Promise<PlannerCause | null> {
+/** Every milestone of the plan's waves that ended after `since`. */
+async function endedMilestones(store: string, since: string): Promise<Extract<PlannerCause, { kind: "milestone" }>["milestones"]> {
   const planWaves = (await listWaves()).filter((wave) => wave.declaration.plan === store);
   const milestones = [...Map.groupBy(planWaves, (wave) => tagPrefix(wave.declaration.tag))].flatMap(([prefix, waves]) => {
     const endedAt = milestoneEndedAt(waves);
     if (endedAt === null || endedAt <= since) return [];
     return [{ prefix, waves: waves.map((wave) => ({ tag: wave.declaration.tag, stage: wave.fold.stage })) }];
   });
-  return milestones.length === 0 ? null : { kind: "milestone", milestones };
+  return milestones;
 }
 
 /** The cause of the turn the planner is due, from state against its last turn (whatever its state); null: none. */
@@ -91,8 +91,12 @@ export async function plannerDue(store: string): Promise<PlannerCause | null> {
   if (file === null) return null;
   const lastTurn = (await readPlannerLog(store)).findLast((event) => event.kind === "turn");
   if (lastTurn === undefined) return { kind: "plan_file", changes: await planFileChanges(store, "") };
-  if (file.at > lastTurn.planFileAt) return { kind: "plan_file", changes: await planFileChanges(store, lastTurn.planFileAt) };
-  return endedMilestones(store, lastTurn.at);
+  const isFileChanged = file.at > lastTurn.planFileAt;
+  const changes = isFileChanged ? await planFileChanges(store, lastTurn.planFileAt) : [];
+  // A milestone wins over plan_file: its turn must still run rewriteStaleMap, and it carries the changes.
+  const milestones = await endedMilestones(store, lastTurn.at);
+  if (milestones.length > 0) return { kind: "milestone", milestones, changes };
+  return isFileChanged ? { kind: "plan_file", changes } : null;
 }
 
 /** Starts the planner's runner unless one lives; true when it started. `asked`: its first turn runs whatever is due. */
@@ -118,14 +122,14 @@ function causeSection(cause: PlannerCause, changedFiles: string[] = []): string[
       "Scouts were sent for map facts they made stale, if any; they are listed under the plan's scouts.",
     ];
     const ended = cause.milestones.flatMap((milestone) => [`The milestone ${milestone.prefix} ended:`, ...milestone.waves.map((wave) => `- ${wave.tag}: ${wave.stage}`), ""]);
-    return [...ended, ...changed];
+    return [...ended, ...changesLines(cause.changes), ...changed];
   }
-  return cause.changes.flatMap((change) => {
-    const how = change.old === null ? "added" : change.new === null ? "removed" : "changed";
-    const before = change.old === null ? [] : ["Before:", "", goalMarkdown(change.old), ""];
-    const after = change.new === null ? [] : ["After:", "", goalMarkdown(change.new), ""];
-    return [`### Goal ${change.goal}: ${how}`, "", ...before, ...after];
-  });
+  return changesLines(cause.changes);
+}
+
+function changesLines(changes: PlanChange[]): string[] {
+  const markdown = changesMarkdown(changes);
+  return markdown === "" ? [] : markdown.split("\n");
 }
 
 async function mapSection(repo: string, worktree: string): Promise<string[]> {

@@ -21,7 +21,7 @@ import { runCommand } from "./run.ts";
 import { withLock } from "./lock.ts";
 import { PLAN_HANDLERS } from "./core-plan.ts";
 import { readExecutionPlan } from "./execution-plan.ts";
-import { goalMarkdown, readPlanFile, type PlanFile, type WrittenTask } from "./plan-file.ts";
+import { flushPlanFile, goalMarkdown, pendingChanges, readPlanFile, type PlanFile, type WrittenTask } from "./plan-file.ts";
 import { plannerDue, readPlannerLog, startPlanner } from "./planner.ts";
 import { factoryHome, TIERS } from "./settings.ts";
 import { TASK_BODY_PROPERTIES } from "./task-shape.ts";
@@ -134,10 +134,13 @@ export async function declarePlanned(store: string, context: PlanContext): Promi
   const lock = join(factoryHome(), "locks", `plan-advance-${store.replaceAll("/", "-")}`);
   return withLock(lock, `plan ${store} is being advanced`, Infinity, async () => {
     const result: Declared = { declared: [], failed: [] };
+    const startable = (await plannedStates(store)).filter((entry) => entry.state === "planned" && entry.waits.length === 0);
+    const pendingGoals = new Set((await pendingChanges(store)).map((change) => change.goal));
+    const isStartingChangedGoal = startable.some((entry) => entry.goals.some((goal) => pendingGoals.has(goal)));
+    if (isStartingChangedGoal) await flushPlanFile(store);
     const plan = await readPlan(store);
     const file = await readPlanFile(store);
     if (plan === undefined || file === null) return result;
-    const startable = (await plannedStates(store)).filter((entry) => entry.state === "planned" && entry.waits.length === 0);
     for (const entry of startable) {
       const goalText = waveGoalText(entry, file);
       const tasks = waveTasks(entry, file);
