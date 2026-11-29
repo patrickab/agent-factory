@@ -169,10 +169,13 @@ export interface Snapshot {
   state: State;
   round: number;
   /**
-   * First round of the current run. `start`, `message` and `retry` each open a run with a fresh `maxRounds` budget, so
-   * does a `conflict` round opened on a task at rest (in place of the `message` or `retry` round).
+   * First round of the current run charged against `maxRounds`. `start`, `message` and `retry` each open a run with a
+   * fresh budget, so does a `conflict` round opened on a task at rest (in place of the `message` or `retry` round). A
+   * conflict round is never charged: the conflict came from work merged first, not from the task's code.
    */
   runFirstRound: number;
+  /** The conflict rounds in a row up to the current round; at `CONFLICT_TASKS` the next conflict blocks the task. */
+  conflictRounds: number;
   reason: string;
   /** The timestamp of the last `factory-state` entry, null before one. */
   at: string | null;
@@ -265,11 +268,13 @@ function failedGateText(gate: GateData): string | null {
 }
 
 const REDUCERS: { [K in EntryType]: Reducer<K> } = {
-  "factory-task": (_snapshot, task, at) => ({ task, state: "running", round: 0, runFirstRound: 1, reason: "", at: null, mergeIntent: null, failure: null, review: null, minors: [], flaky: [], mergedCommit: null, commitMessage: null, spent: { since: at, ms: {} } }),
+  "factory-task": (_snapshot, task, at) => ({ task, state: "running", round: 0, runFirstRound: 1, conflictRounds: 0, reason: "", at: null, mergeIntent: null, failure: null, review: null, minors: [], flaky: [], mergedCommit: null, commitMessage: null, spent: { since: at, ms: {} } }),
   "factory-round": (snapshot, { round, trigger }) => {
     if (!snapshot) return undefined;
-    const opensRun = RUN_TRIGGERS.includes(trigger) || (trigger === "conflict" && snapshot.state !== "running" && snapshot.state !== "merging");
-    return { ...snapshot, round, runFirstRound: opensRun ? round : snapshot.runFirstRound, failure: null };
+    const isConflict = trigger === "conflict";
+    const opensRun = RUN_TRIGGERS.includes(trigger) || (isConflict && snapshot.state !== "running" && snapshot.state !== "merging");
+    const runFirstRound = opensRun ? round : snapshot.runFirstRound;
+    return { ...snapshot, round, runFirstRound: isConflict ? runFirstRound + 1 : runFirstRound, conflictRounds: isConflict ? snapshot.conflictRounds + 1 : 0, failure: null };
   },
   "factory-gate": (snapshot, gate) => {
     if (!snapshot) return undefined;
@@ -375,6 +380,9 @@ export function stateDraft(state: State, round: number, reason: string): CustomE
 export function feedbackDraft(round: number, trigger: Trigger, content: string): FeedbackDraft {
   return { type: "custom_message", customType: FEEDBACK_TYPE, content, display: true, details: { round, trigger } };
 }
+
+/** How many conflict rounds in a row a task gets, and conflict tasks (`conflict-<n>`) a wave; the next conflict blocks it. */
+export const CONFLICT_TASKS = 2;
 
 /** Exit code of a hook or gate whose environment is broken (missing packages, tools, services): not the coder's to fix. */
 export const INFRA_EXIT = 75;

@@ -41,11 +41,14 @@ describe("review per task", () => {
     expect((await readWave(WAVE())).fold.stage).toBe("merged");
   });
 
-  test("the supervisor's messages to the task are in its review prompt", async () => {
+  test("the supervisor's messages to the task and the test files its gate passed are in its review prompt", async () => {
     await eachWave(["a"]);
     appendFileSync(sessionPath("a"), `${JSON.stringify({ type: "message", message: { role: "user", content: "add a.txt" } })}\n${JSON.stringify({ type: "message", message: { role: "user", content: "also name it loudly" } })}\n`);
+    const gate = { round: 1, phase: "gates", argv: ["bun", "scripts/changed-tests.ts"], exitCode: 0, killed: false, durationMs: 4000, outputTail: "ok src/a.test.ts 3.9s" };
+    appendFileSync(sessionPath("a"), `${JSON.stringify({ type: "custom", customType: "factory-gate", data: gate })}\n`);
     expect(await runWave(WAVE())).toBe(0);
     expect(taskCalls()[0]!.prompt).toContain("also name it loudly");
+    expect(taskCalls()[0]!.prompt).toContain("ok src/a.test.ts");
     expect(taskCalls()[0]!.prompt).not.toContain("### Message 2");
   });
 
@@ -98,7 +101,7 @@ describe("review per task", () => {
     writeFileSync(join(dir, `2026-01-01T00-00-00-000Z_${WAVE()}.jsonl`), lines.map((line) => JSON.stringify(line)).join("\n") + "\n");
     // b's verdict was recorded, its hand-over never happened.
     const b = (await readWave(WAVE())).events.find((event) => event.kind === "task" && event.key === "b") as { taskId: string };
-    await appendWaveEvent(WAVE(), { kind: "task_review", key: "b", taskId: b.taskId, round: 1, tree: "t", base: "b", contracts: null, sessionId: WAVE(), model: null, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 1 });
+    await appendWaveEvent(WAVE(), { kind: "task_review", key: "b", taskId: b.taskId, round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: WAVE(), model: null, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 1 });
     expect(await runWave(WAVE())).toBe(0);
     expect(taskCalls().map((call) => call.key)).toEqual(["a"]);
     expect(handed()).toHaveLength(2);
@@ -119,7 +122,7 @@ describe("read_diff", () => {
   test("a verdict whose hand-overs all fail blocks the wave (infra) once; waves.retry hands the recorded verdict over again", async () => {
     await eachWave(["a"]);
     const taskId = (await tasksById()).values().next().value!.id;
-    await appendWaveEvent(WAVE(), { kind: "task_review", key: "a", taskId, round: 1, tree: "t", base: "b", contracts: null, sessionId: "s", model: null, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 0 });
+    await appendWaveEvent(WAVE(), { kind: "task_review", key: "a", taskId, round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: "s", model: null, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 0 });
     process.env.FAKE_PI_EXIT = "1";
     // A runner that has not released the task's lock: `busy` is no try used up, however often it comes.
     await lockTask(taskId);

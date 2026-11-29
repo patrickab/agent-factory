@@ -103,6 +103,25 @@ await takeSlot(${JSON.stringify(slots)}); console.log("held"); await Bun.sleep(6
     expect(existsSync(live)).toBe(true);
   });
 
+  test("a gate that asks after a waiting agent run is served first", async () => {
+    const slots = pool(1);
+    const holder = (await takeSlot(slots))!;
+    const served: string[] = [];
+    const agent = takeSlot(slots).then(async (release) => {
+      served.push("agent");
+      await release!();
+    });
+    await until(() => slotWaiting([process.pid], slots.dir));
+    const gate = runGateStep(["gate"], async () => {
+      served.push("gate");
+      return OK;
+    }, () => false, slots);
+    await until(async () => (await Array.fromAsync(new Bun.Glob("*-gate").scan(join(slots.dir, "waiting")))).length === 1);
+    await holder();
+    await Promise.all([agent, gate]);
+    expect(served).toEqual(["gate", "agent"]);
+  });
+
   test("a waiter that died does not block the queue", async () => {
     const slots = pool(1);
     const dead = Bun.spawn(["true"]);

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { callAction } from "./core.ts";
-import type { TaskView, TimelineEntry } from "./core-tasks.ts";
+import { summarize, type TaskView, type TimelineEntry } from "./core-tasks.ts";
 import { caseDir, expectError, failure, fakeRecord, git, ID_1, ID_2, makeRepo, noted, prompts, recordOf, restingTask, runnerEnded, runnerHolding, startTask, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { stopRunners, taskInboxPath } from "./launch.ts";
 import { lastFactoryState, takeInboxLine } from "./runner.ts";
@@ -350,5 +350,16 @@ describe("waiting_answer", () => {
     appendFileSync(path, `${JSON.stringify({ type: "custom", customType: "factory-state", timestamp: "t4", data: { state: "blocked", round: 1, reason: "gates" } })}\n`);
     const answered = (await callAction("tasks.get", { id: ID_1 })) as TaskView;
     expect([answered.state, answered.question]).toEqual(["blocked", null]);
+  });
+});
+
+describe("turn end", () => {
+  const assistantEnd = { type: "message", timestamp: "t1", message: { role: "assistant", content: [], stopReason: "stop" } };
+  test.each([
+    ["plain end", [assistantEnd]],
+    ["end then compaction", [assistantEnd, { type: "compaction", timestamp: "t2" }]],
+    ["end then custom entry", [assistantEnd, { type: "custom", customType: "factory-timeout", timestamp: "t2" }]],
+  ])("%s", (_name, entries) => {
+    expect(summarize(entries).turnEnded).toBe("t1");
   });
 });

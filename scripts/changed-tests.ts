@@ -2,7 +2,8 @@
 /**
  * The test gate (`task_gates`, `merge_gates`): runs the test files a change reaches, one `bun test` process per file,
  * several at once. The change starts at `$FACTORY_BASE`, else at the merge base with the default branch; `--all`, or
- * no base, runs every test file.
+ * no base, runs every test file. `$FACTORY_TESTS` (space-separated files) runs exactly those that exist: the factory's
+ * check whether a failure is the base's.
  * - Reached: a changed test, the test next to a changed source, every test that imports a changed file (transitively)
  * - A failed file runs once more alone and passes as flaky; every rerun file is named in the gate helper's trailer
  *   (the output's last line), so the helper does not run the whole step again
@@ -10,6 +11,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { rerunsTrailer } from "../src/flaky-rerun.ts";
+import { CommandRunner } from "../src/run.ts";
 
 const SOURCE = /\.(ts|tsx|mts|js|mjs)$/;
 const TEST = /\.test\.(ts|tsx|mts|js|mjs)$/;
@@ -93,27 +95,25 @@ export function jobCount(env: Record<string, string | undefined>, cores: number)
   return Number.isInteger(asked) && asked > 0 ? asked : cores;
 }
 
-export interface FileResult { file: string; passed: boolean; output: string; seconds: number }
+/** `leftProcess`: a process the file's run left behind still held its output when the run exited. */
+export interface FileResult { file: string; passed: boolean; output: string; seconds: number; leftProcess: boolean }
 
 /**
  * Runs `files`, one `bun test` process per file, `jobs` at once and at low priority, the larger files first.
  * A file that fails is run once more alone after the others: passing then, it passes and is named flaky (a test that
  * only fails beside others is a timing problem, not a broken change).
+ * A file's run ends when its `bun test` exits, not when a process it left behind lets go of the output.
  */
-export async function runFiles(root: string, files: string[], jobs: number, env: Record<string, string | undefined>): Promise<{ results: FileResult[]; flaky: string[] }> {
+export async function runFiles(root: string, files: string[], jobs: number): Promise<{ results: FileResult[]; flaky: string[] }> {
   const size = (file: string) => readFileSync(join(root, file)).length;
   const queue = [...files].sort((a, b) => size(b) - size(a));
-  const children = new Set<ReturnType<typeof Bun.spawn>>();
-  const stop = () => { for (const child of children) child.kill(); process.exit(130); };
+  const runner = new CommandRunner();
+  const stop = () => { runner.cancel(); process.exit(130); };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   const runOne = async (file: string): Promise<FileResult> => {
-    const started = Date.now();
-    const child = Bun.spawn(["nice", "-n", "10", "bun", "test", `./${file}`], { cwd: root, env, stdout: "pipe", stderr: "pipe" });
-    children.add(child);
-    const [out, err, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-    children.delete(child);
-    return { file, passed: code === 0, output: out + err, seconds: (Date.now() - started) / 1000 };
+    const run = await runner.run(["nice", "-n", "10", "bun", "test", `./${file}`], { cwd: root });
+    return { file, passed: run.exitCode === 0, output: run.output, seconds: run.durationMs / 1000, leftProcess: run.pipesLeftOpen === true };
   };
   const results: FileResult[] = [];
   const worker = async () => {
@@ -142,7 +142,8 @@ if (import.meta.main) {
   const everything = process.argv.includes("--all");
   const base = everything ? null : process.env.FACTORY_BASE || defaultBase(root);
   // No base (no default branch to compare with): everything runs, the safe side.
-  const tests = base ? changedTests(root, base) : allTests(root);
+  const named = process.env.FACTORY_TESTS?.split(" ").filter((file) => file !== "" && existsSync(join(root, file)));
+  const tests = named ?? (base ? changedTests(root, base) : allTests(root));
   if (tests.length === 0) {
     console.log(`changed-tests: the change since ${base?.slice(0, 12)} reaches no test`);
     process.exit(0);
@@ -150,13 +151,16 @@ if (import.meta.main) {
   const jobs = jobCount(process.env, navigator.hardwareConcurrency);
   console.log(`changed-tests: ${tests.length} test file(s)${base ? ` reached since ${base.slice(0, 12)}` : " (all)"}, ${jobs} at once`);
   // The tests run without FACTORY_BASE: it is this gate's input, and tests that check a command's environment would see it.
-  const { FACTORY_BASE: _base, ...env } = process.env;
+  delete process.env.FACTORY_BASE;
+  delete process.env.FACTORY_TESTS;
   const started = Date.now();
-  const { results, flaky } = await runFiles(root, tests, jobs, env);
+  const { results, flaky } = await runFiles(root, tests, jobs);
   const failed = results.filter((result) => !result.passed);
   for (const result of failed) console.log(`\n== ${result.file}: failed\n${result.output.trimEnd()}`);
   for (const result of results.filter((entry) => entry.passed)) console.log(`ok ${result.file} ${result.seconds.toFixed(1)}s${flaky.includes(result.file) ? " (flaky: failed beside the others, passed alone)" : ""}`);
   console.log(`changed-tests: ${results.length - failed.length} passed, ${failed.length} failed in ${((Date.now() - started) / 1000).toFixed(0)}s${failed.length > 0 ? `: ${failed.map((result) => result.file).join(" ")}` : ""}`);
+  const leaking = results.filter((result) => result.leftProcess).map((result) => result.file);
+  if (leaking.length > 0) console.log(`changed-tests: left a process holding the output: ${leaking.join(" ")}`);
   // The last line: the gate helper reads its trailer there only.
   const trailer = gateMarks(results, flaky);
   if (trailer !== null) console.log(trailer);

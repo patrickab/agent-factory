@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_PROTECTED, loadTaskFiles, parseFactoryConfig, protectedPaths } from "./config.ts";
+import { initDraft } from "./draft.ts";
 import { CommandRunner } from "./run.ts";
 
 describe("parseFactoryConfig", () => {
@@ -31,6 +32,16 @@ describe("parseFactoryConfig", () => {
   test("rejects a document, hooks, an argv list or protected of the wrong shape", () => {
     for (const raw of [["not a mapping"], { hooks: [] }, { gates: [[]] }, { protected: "factory.yaml" }]) expect(() => parseFactoryConfig(raw)).toThrow();
   });
+});
+
+test("the draft for a repository without factory.yaml names the three gate stages in order, each commented", () => {
+  const dir = mkdtempSync(join(tmpdir(), "draft-"));
+  const lines = initDraft(dir).text.split("\n");
+  rmSync(dir, { recursive: true });
+  const stageLines = ["gates", "task_gates", "merge_gates"].map((stage) => lines.indexOf(`${stage}: []`));
+  expect(stageLines).not.toContain(-1);
+  expect(stageLines).toEqual([...stageLines].sort((a, b) => a - b));
+  for (const line of stageLines) expect(lines[line - 1]).toStartWith("#");
 });
 
 describe("loadTaskFiles", () => {

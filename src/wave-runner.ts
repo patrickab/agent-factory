@@ -15,13 +15,15 @@ import { abortLeftoverRebase, dropPackageSnapshots, git, removeUntracked, taskBa
 import { runGateStep } from "./flaky-rerun.ts";
 import { runAfterCreate } from "./launch.ts";
 import { mergeTask, rebaseWorktree, type SquashLanding } from "./merge.ts";
-import { CONFLICT_TASKS, conflictTask, pokeQueuedAfter, REVIEWER_FIX_CAP, reviewerFixEvents, startQueuedWave, startWaveTasks, undoConflictBranch, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
+import { conflictTask, isRedOnBase, pokeQueuedAfter, REVIEWER_FIX_CAP, reviewerFixEvents, startQueuedWave, startWaveTasks, undoConflictBranch, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
 import { fitFix, reviewFit, reviewNext, type ReviewEachDeps } from "./review-each.ts";
 import { CommandRunner, recordTimeoutsIn, type CommandResult } from "./run.ts";
-import { INFRA_EXIT, passed, type GateData, type Task } from "./state.ts";
+import { CONFLICT_TASKS, INFRA_EXIT, gateData, passed, type GateData, type Task } from "./state.ts";
 import { errorText, FactoryError, isBusy, outputTail } from "./util.ts";
 import { clearPoke, lockWave, waveLockPath, wavePokePath } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
+import { approveRestingTask, type TaskView } from "./core-tasks.ts";
+import { tasksById, type TaskRecord } from "./tasks.ts";
 import {
   allCancelled,
   appendWaveEvents,
@@ -328,7 +330,7 @@ async function review(fold: WaveFold): Promise<Chooser | null> {
     const round = fold.reviews.length + 1;
     log(id, `review round ${round}`);
     // The wave's reviewer session, which judged each task, passes once on how they fit together.
-    const fit = await reviewFit(fold, { root, round, diff }, { ...reviewEachDeps, log: (text) => log(id, text) });
+    const fit = await reviewFit(fold, { root, round, diff, gates: gates.map((run) => gateData(round, "merge_gates", run.argv, run.result, run.flaky)) }, { ...reviewEachDeps, log: (text) => log(id, text) });
     // Cut short: the step runs again (or the stage moved on, or the runner stops).
     if (fit === null) return null;
     const { sessionId, model, verdict, status, findings, usage, wallMs } = fit;
@@ -523,7 +525,7 @@ async function step(id: string): Promise<Next> {
  */
 async function build(fold: WaveFold): Promise<Next> {
   const { id } = fold;
-  const { states } = await waveTaskViews(fold);
+  const { states, views } = await waveTaskViews(fold);
   // A cancelled or removed conflict task left the branch on the target's tip: back to its own, and blocked.
   const undone = await undoConflictBranch(fold, states);
   const move = async (to: WaveStage, reason: WaveReason | null, detail: string | null = null) => ((await moveStage(fold, "building", choice(to, reason, detail))) === null ? "again" : "rest");
@@ -551,12 +553,35 @@ async function build(fold: WaveFold): Promise<Next> {
   const next = await reviewNext(fold, states, { ...reviewEachDeps, env, log: (text) => log(id, text) });
   if (typeof next === "string") return move("blocked", "infra", next);
   if (next) return "again";
+  const baseRed = await mergeOnGreenBase(fold, views);
+  if (baseRed === "approved") return "wait";
+  if (baseRed !== null) return move("blocked", "infra", baseRed);
   const stuck = stuckKeys(fold, states);
   if (stuck.length === 0) return "wait";
   const detail = `${stuck.length === 1 ? "task" : "tasks"} ${stuck.join(", ")} can never start (a task waited for was cancelled or removed) and no task runs: waves.add (which drops them) or waves.cancel`;
   const written = await appendWaveEvents(id, (now) => (now.stage === "building" && now.detail !== detail ? [{ kind: "stage", stage: "building", reason: null, detail }] : null));
   log(id, `${detail}${written === null ? "" : " (recorded)"}; resting`);
   return "rest";
+}
+
+/**
+ * The tasks resting with a red base (`BASE_RED`): each merges again (`tasks.approve`) once a task merged into the
+ * branch after it rested (`waves.retry` approves them itself). Answers `approved`, else the detail to block the wave
+ * with once no task runs, else null.
+ */
+async function mergeOnGreenBase(fold: WaveFold, views: Map<string, TaskView>): Promise<"approved" | string | null> {
+  const tasks = [...views.entries()];
+  const redOnBase = tasks.filter(([, view]) => isRedOnBase(view));
+  if (redOnBase.length === 0) return null;
+  const lastMerge = tasks.flatMap(([, view]) => (view.state === "done" && view.at !== null ? [view.at] : [])).sort().at(-1) ?? "";
+  const greenAgain = redOnBase.filter(([, view]) => (view.at ?? "") < lastMerge);
+  if (greenAgain.length > 0) {
+    const records = await tasksById();
+    for (const [key, view] of greenAgain) await approveRestingTask(records.get(view.id) as TaskRecord).catch((error: unknown) => log(fold.id, `merging ${key} again failed: ${errorText(error)}`));
+    return "approved";
+  }
+  if (tasks.some(([, view]) => view.running)) return null;
+  return `${redOnBase.map(([key, view]) => `task ${key}: ${view.reason}`).join("; ")}; waves.retry runs their merge gates again`;
 }
 
 /** The review queue's process-wide part (`review-each.ts`). */

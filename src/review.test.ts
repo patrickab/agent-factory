@@ -98,6 +98,7 @@ describe("runReview", () => {
       root,
       round: 2,
       task,
+      gates: [],
       followUps,
       diff: { base: "tree", paths: ["src/cart.js"], patch },
       model: "anthropic/claude-haiku-5-5",

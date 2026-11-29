@@ -11,15 +11,15 @@ import { oneLine } from "./core-shared.ts";
 import { loadTaskFiles } from "./config.ts";
 import { readFile } from "node:fs/promises";
 import { readContract, stampOf, type ContractFacts } from "./contracts.ts";
-import { git, snapshotTree, treeDiff, type TaskDiff } from "./git.ts";
+import { changeId, git, snapshotTree, treeDiff, type TaskDiff } from "./git.ts";
 import { liveRunners, messageTask, type RunnerEnv } from "./launch.ts";
-import { reviewerSession, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "./review.ts";
+import { gatesSection, reviewerSession, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "./review.ts";
 import type { Exec } from "./run.ts";
 import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
 import { lastFactoryState, sessionEntries, sessionFilePath } from "./runner.ts";
-import { approvedFrom, followUpMessages, rejectingLines, type Finding, type ReviewData, type ReviewStatus } from "./state.ts";
+import { approvedFrom, followUpMessages, type GateData, rejectingLines, type Finding, type ReviewData, type ReviewStatus } from "./state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
-import { errorText, isBusy } from "./util.ts";
+import { errorText, isBusy, NO_USAGE } from "./util.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveFold, type TaskStates, type WaveTaskReview } from "./waves.ts";
 
@@ -89,7 +89,10 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
 }
 
-/** Runs the reviewer on the task `key` in its `round` and answers the `task_review` event; null when cut short. */
+/**
+ * Runs the reviewer on the task `key` in its `round` and answers the `task_review` event; null when cut short. A
+ * change an earlier round's review approved (same patch id, e.g. only rebased) is approved again without a reviewer.
+ */
 async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round: number, deps: ReviewEachDeps): Promise<NewWaveEvent | null> {
   const spec = fold.tasks.find((task) => task.key === key);
   if (spec === undefined) return null;
@@ -97,11 +100,23 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const worktree = record.worktree;
   const base = await git(exec, worktree, ["merge-base", "HEAD", `refs/heads/${fold.branch}`]);
   const tree = await snapshotTree(exec, worktree);
-  const previous = fold.taskReviews.filter((review) => review.taskId === record.id && review.round < round).at(-1);
+  const change = await changeId(exec, worktree, base, tree);
+  const reviews = fold.taskReviews.filter((review) => review.taskId === record.id && review.round < round);
+  const approved = reviews.find((review) => review.verdict === "approved" && review.change === change);
+  if (approved !== undefined) {
+    deps.log(`task ${key} round ${round}: its change is the one approved in round ${approved.round}`);
+    const { contracts, sessionId, model, status, findings } = approved;
+    return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts, sessionId, model, verdict: "approved", status, findings, usage: NO_USAGE, wallMs: 0 };
+  }
+  const previous = reviews.at(-1);
   const since = previous !== undefined && previous.base === base ? previous : null;
   const diff = await treeDiff(exec, worktree, since?.tree ?? base, tree);
   const contracts = await contractsSection(fold);
-  const followUps = followUpMessages((await sessionEntries(await sessionFilePath(record.sessionDir, record.sessionId))) as { type: string }[]);
+  const entries = (await sessionEntries(await sessionFilePath(record.sessionDir, record.sessionId))) as { type: string; customType?: string; data?: GateData }[];
+  const followUps = followUpMessages(entries);
+  // The gates of the task's last gated round: the state under review passed them.
+  const gates = entries.filter((entry) => entry.customType === "factory-gate").map((entry) => entry.data!);
+  const lastGates = gates.filter((gate) => gate.round === gates.at(-1)?.round);
   const prompt = [
     `Review task ${key} "${spec.title}", round ${round}, of the wave "${fold.title}" (it merges into ${fold.branch}).`,
     `Its worktree is ${worktree}: read its files there by absolute path. read_diff shows ${since === null ? "its whole change against its base" : `what changed since the tree you judged in its round ${since.round}`}; it is the only diff you get.`,
@@ -113,19 +128,20 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
     spec.request,
     ...(followUps.length === 0 ? [] : ["", "## The supervisor's messages to the task (part of the task: they win over the request where they differ)", "", ...followUps.flatMap((text, index) => [`### Message ${index + 1}`, "", text, ""])]),
     ...contracts.lines,
+    ...gatesSection(lastGates),
   ].join("\n");
   deps.log(`review of task ${key}, round ${round}`);
   const run = await runWaveReviewer(fold, prompt, { diff, diffName: `${key}-round-${round}`, worktree, base }, record.id, deps);
   if (run === null) return null;
   const { sessionId, model, verdict, status, findings, usage, wallMs } = run;
-  return { kind: "task_review", key, taskId: record.id, round, tree, base, contracts: contracts.hash, sessionId, model, verdict, status, findings, usage, wallMs };
+  return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts: contracts.hash, sessionId, model, verdict, status, findings, usage, wallMs };
 }
 
 /**
  * The end of a wave's review: one pass of the wave's reviewer session on how its tasks fit together, the wave's
  * whole change (`diff`, against the target) behind `read_diff`. Null when cut short.
  */
-export async function reviewFit(fold: WaveFold, input: { root: string; round: number; diff: TaskDiff }, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
+export async function reviewFit(fold: WaveFold, input: { root: string; round: number; diff: TaskDiff; gates: GateData[] }, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
   const contracts = await contractsSection(fold);
   const prompt = [
     `Review how the tasks of the wave "${fold.title}" fit together (wave review round ${input.round}): every task is done and merged into ${fold.branch}, the wave is rebased onto ${fold.target} and its merge_gates passed.`,
@@ -141,6 +157,7 @@ export async function reviewFit(fold: WaveFold, input: { root: string; round: nu
     "",
     fold.request,
     ...contracts.lines,
+    ...gatesSection(input.gates),
   ].join("\n");
   deps.log(`fit pass, wave review round ${input.round}`);
   return runWaveReviewer(fold, prompt, { diff: input.diff, diffName: `wave-round-${input.round}`, worktree: input.root, base: input.diff.base }, null, deps);

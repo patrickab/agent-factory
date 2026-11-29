@@ -24,20 +24,24 @@ export function rerunsTrailer(flaky: readonly string[], reran: readonly string[]
   return flaky.length === 0 && reran.length === 0 ? null : `${RERUNS_MARK}${JSON.stringify({ flaky, reran })}`;
 }
 
-/** What the output's last line, its trailer (`rerunsTrailer`), says the step reran: `flaky` (passed then), `reran` whether it reran anything. */
-export function innerReruns(output: string): { flaky: string[]; reran: boolean } {
+/**
+ * What the output's last line, its trailer (`rerunsTrailer`), says the step reran: `flaky` (passed then), `failing`
+ * (failed again), `reran` whether it reran anything.
+ */
+export function innerReruns(output: string): { flaky: string[]; failing: string[]; reran: boolean } {
   const last = output.trimEnd().split("\n").at(-1)?.trim() ?? "";
-  if (!last.startsWith(RERUNS_MARK)) return { flaky: [], reran: false };
+  if (!last.startsWith(RERUNS_MARK)) return { flaky: [], failing: [], reran: false };
   let parsed: unknown;
   try {
     parsed = JSON.parse(last.slice(RERUNS_MARK.length));
   } catch {
-    return { flaky: [], reran: false };
+    return { flaky: [], failing: [], reran: false };
   }
   const names = (value: unknown) => (Array.isArray(value) ? value.filter((name): name is string => typeof name === "string" && name.trim() !== "").map((name) => name.trim()) : []);
   const record = typeof parsed === "object" && parsed !== null ? (parsed as Record<string, unknown>) : {};
   const flaky = [...new Set(names(record.flaky))].slice(0, MAX_NAMES);
-  return { flaky, reran: flaky.length > 0 || names(record.reran).length > 0 };
+  const failing = [...new Set(names(record.reran))].slice(0, MAX_NAMES);
+  return { flaky, failing, reran: flaky.length > 0 || failing.length > 0 };
 }
 
 /** At most this many names are recorded for one step. */

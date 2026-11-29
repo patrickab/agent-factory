@@ -11,14 +11,15 @@ import { waveContracts } from "./core-contracts.ts";
 import { launchSpec } from "./core-plan.ts";
 import { byId, nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { defaultSmallModel, wantedModels } from "./core-settings.ts";
-import { cancelTask, droppedWork, refusal, retryRestingTask, taskLook, taskView, withTaskLock, type TaskView } from "./core-tasks.ts";
+import { approveRestingTask, cancelTask, droppedWork, refusal, retryRestingTask, taskLook, taskView, withTaskLock, type TaskView } from "./core-tasks.ts";
 import { dropPackageSnapshots, git, mergeTrees, worktreeChanges } from "./git.ts";
 import { deleteTask, launchTask, localBranchExists, type RunnerEnv, targetOf, worktreePath } from "./launch.ts";
 import type { NoticeWave } from "./notify.ts";
 import { runCommand } from "./run.ts";
 import { requireModels } from "./models.ts";
+import { BASE_RED } from "./pipeline.ts";
 import { checkSettings, loadSettings, registeredRepos, resolveSettings, type ModelSize, type StoredSettings } from "./settings.ts";
-import { isFinal, minorFindings, type MinorFinding, type Spent, type State } from "./state.ts";
+import { CONFLICT_TASKS, isFinal, minorFindings, type MinorFinding, type Spent, type State } from "./state.ts";
 import { listTasks, sessionTask, tagInGroup, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
 import { addUsage, cents, errorText, FactoryError, isBusy, short, type Usage } from "./util.ts";
 import {
@@ -416,8 +417,11 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
   return settled.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
 }
 
-/** How many conflict tasks (`conflict-<n>`) a wave gets; the next conflict blocks it. */
-export const CONFLICT_TASKS = 2;
+/** The task waits because its merge gate failed on its base too (`BASE_RED`). */
+export function isRedOnBase(task: TaskView): boolean {
+  return task.state === "waiting_approve" && task.reason?.startsWith(BASE_RED) === true;
+}
+
 /** How many commit subjects of each side a conflict task's request names. */
 const SUBJECTS_SHOWN = 20;
 
@@ -644,16 +648,18 @@ export const WAVE_HANDLERS = {
       if (!file.fold.started) to = "queued";
       await moveWave(id, "blocked", to, "retry needs blocked or interrupted");
     }
-    // Its tasks a dead runner left running (`interrupted`) run again through `tasks.retry`'s internals; a refusal is
-    // named in the answer and keeps no other from its retry.
+    // Its tasks a dead runner left running (`interrupted`) run again through `tasks.retry`'s internals, those waiting
+    // on a red base (`BASE_RED`) merge again through `tasks.approve`'s; a refusal is named in the answer and keeps no
+    // other from its retry.
     const records = await tasksById();
     const { views } = await waveTaskViews(file.fold, { records });
     const outcomes = await Promise.all(
       [...views.values()]
-        .filter((task) => task.interrupted)
+        .filter((task) => task.interrupted || isRedOnBase(task))
         .map(async (task) => {
           try {
-            await retryRestingTask(records.get(task.id) as TaskRecord, env);
+            const record = records.get(task.id) as TaskRecord;
+            await (task.interrupted ? retryRestingTask(record, env) : approveRestingTask(record, env));
             return { id: task.id, why: null };
           } catch (error) {
             return { id: task.id, why: oneLine(errorText(error)) };

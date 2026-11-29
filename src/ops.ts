@@ -4,12 +4,17 @@
  * state, invalid payload, not a worktree) as `{ ok: false }` and never throws for it; showing it is the caller's job.
  */
 import { existsSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { commitMessageFallback, isConventionalTitle } from "./commitmsg.ts";
 import { loadTaskFiles, type TaskFiles } from "./config.ts";
 import { initDraft } from "./draft.ts";
+import { innerReruns, runGateStep } from "./flaky-rerun.ts";
+import { runAfterCreate } from "./launch.ts";
 import {
   abortLeftoverRebase,
+  dropPackageSnapshots,
   git,
   LOCKFILES,
   nulList,
@@ -199,7 +204,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
     config: () => taskFilesNow.config,
     runCommand: (argv, env) => runner.run(argv, { cwd: root, ...(env ? { env } : {}) }),
     diff: async () => treeDiff(runner.run, root, await taskBase(runner.run, root, task), await snapshotTree(runner.run, root)),
-    review: (round, diff) =>
+    review: (round, diff, gates) =>
       runReview({
         exec: runner.run,
         root,
@@ -207,6 +212,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
         task,
         followUps: deps.followUps(),
         diff,
+        gates,
         model: task.settings.models.reviewer ?? deps.sessionModel(),
         rolePrompt: taskFilesNow.prompts.reviewer,
         reviewsDir: taskReviewsDir(deps.sessionId()),
@@ -227,11 +233,35 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       const gates = wave !== null ? { gates: [...config.gates, ...config.task_gates], baseEnv: true } : {};
       return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
     },
+    failingOnBase: async (argv, output) => ((await deps.wave()) === null ? [] : failingOnBase(runner, root, task, argv, output, taskFilesNow.config.hooks.after_create)),
     openRebase: () => rebaseInProgress(runner.run, root),
     // A follow-up run on a done task is a commit of its own: the task title already named the first one.
     askCommitMessage: () => !isConventionalTitle(task.title) || session.snapshot?.mergedCommit != null,
     inWave: async () => (await deps.wave()) !== null,
   };
+}
+
+/**
+ * The files among a failed gate's `failing` ones (its trailer, `innerReruns`) that fail on the task's base too: the
+ * gate runs once more, `FACTORY_TESTS` naming them, in a detached worktree of the base (`after_create` run, removed after).
+ */
+async function failingOnBase(runner: CommandRunner, root: string, task: Task, argv: string[], output: string, afterCreate: string[][]): Promise<string[]> {
+  const { failing } = innerReruns(output);
+  if (failing.length === 0) return [];
+  const base = await taskBase(runner.cleanup, root, task);
+  const path = await mkdtemp(join(tmpdir(), "factory-base-"));
+  try {
+    await git(runner.cleanup, root, ["worktree", "add", "--quiet", "--detach", path, base]);
+    await runAfterCreate(runner.run, path, afterCreate);
+    const env = { FACTORY_BASE: base, FACTORY_TESTS: failing.join(" ") };
+    const { result } = await runGateStep(argv, (slot) => runner.run(argv, { cwd: path, env: { ...slot, ...env } }), () => runner.cancelled);
+    const failingOnBase = innerReruns(result.output).failing;
+    return failing.filter((file) => failingOnBase.includes(file));
+  } finally {
+    await dropPackageSnapshots(runner.cleanup, path);
+    await runner.cleanup(["git", "worktree", "remove", "--force", "--force", path], { cwd: root });
+    await rm(path, { recursive: true, force: true });
+  }
 }
 
 /**

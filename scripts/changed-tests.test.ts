@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { allTests, changedTests, reachedTests, runFiles } from "./changed-tests.ts";
@@ -109,9 +109,17 @@ describe("running the reached files", () => {
   git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base");
 
   test("a failing file fails with its output, a file that passes alone on its second run is flaky", async () => {
-    const { results, flaky } = await runFiles(root, ["ok.test.ts", "bad.test.ts", "once.test.ts"], 2, process.env);
+    const { results, flaky } = await runFiles(root, ["ok.test.ts", "bad.test.ts", "once.test.ts"], 2);
     expect(results.map((result) => [result.file, result.passed])).toEqual([["bad.test.ts", false], ["ok.test.ts", true], ["once.test.ts", true]]);
     expect(results[0].output).toContain("bad");
     expect(flaky).toEqual(["once.test.ts"]);
+  });
+
+  test("a file that leaves a process holding its output ends when bun test exits and is named", async () => {
+    write("leak.test.ts", 'import { test } from "bun:test";\nimport { writeFileSync } from "node:fs";\ntest("leak", () => { const sleep = Bun.spawn(["sleep", "30"], { stdout: "inherit", stderr: "inherit" }); sleep.unref(); writeFileSync("sleep.pid", String(sleep.pid)); });\n');
+    const [result] = (await runFiles(root, ["leak.test.ts"], 1)).results;
+    process.kill(Number(readFileSync(join(root, "sleep.pid"), "utf8")), "SIGKILL");
+    expect(result).toMatchObject({ passed: true, leftProcess: true });
+    expect(result.seconds).toBeLessThan(10);
   });
 });

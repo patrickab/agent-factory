@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "./config.ts";
-import { reviewedDrafts, runMerge, runRound, type PipelineSteps } from "./pipeline.ts";
+import { BASE_RED, reviewedDrafts, runMerge, runRound, type PipelineSteps } from "./pipeline.ts";
 import type { CommandResult } from "./run.ts";
-import { type Draft, type MergeData, type ReviewData, type ReviewStatus, type Settings, type Snapshot } from "./state.ts";
+import { CONFLICT_TASKS, type Draft, type MergeData, type ReviewData, type ReviewStatus, type Settings, type Snapshot } from "./state.ts";
 
 const config: FactoryConfig = {
   hooks: { after_create: [], after_merge: [] },
@@ -25,6 +25,7 @@ function snapshotOf(settings: Partial<Settings> = {}, round = 1, runFirstRound =
     state: "running",
     round,
     runFirstRound,
+    conflictRounds: 0,
     reason: "start",
     at: null,
     mergeIntent: null,
@@ -72,6 +73,7 @@ function fakeSteps(overrides: Partial<PipelineSteps> = {}): PipelineSteps & { ca
       calls.push("merge");
       return { gates: [], result: { kind: "merged", merge: merged } };
     },
+    failingOnBase: async () => [],
     openRebase: async () => null,
     askCommitMessage: () => false,
     inWave: async () => false,
@@ -252,18 +254,27 @@ describe("runMerge", () => {
     expect(lastState(entries)).toEqual({ state: "blocked", round: 1, reason: "merge_failed" });
   });
 
-  test("a rebase conflict merges nothing and opens a conflict round within the budget, then blocks with max_rounds: conflict", async () => {
+  test("a rebase conflict merges nothing and opens a conflict round outside the budget, then blocks after CONFLICT_TASKS in a row", async () => {
     const conflicting = fakeSteps({ merge: async () => ({ gates: [], result: { kind: "conflict", files: ["notes.txt"] } }) });
-    const entries = await runMerge(merging({ maxRounds: 3 }, 2, 1), config, conflicting);
+    const entries = await runMerge(merging({ maxRounds: 1 }, 2, 1), config, conflicting);
     expect(kinds(entries)).toEqual(["factory-round", "custom_message", "factory-state"]);
     expect(entries[0]).toMatchObject({ data: { round: 3, trigger: "conflict" } });
     expect(entries[1]).toMatchObject({ details: { round: 2, trigger: "conflict" } });
     expect((entries[1] as { content: string }).content).toContain("notes.txt");
     expect(lastState(entries)).toEqual({ state: "running", round: 3, reason: "conflict" });
 
-    const last = await runMerge(merging({ maxRounds: 3 }, 3, 1), config, conflicting);
+    const last = await runMerge({ ...merging({ maxRounds: 1 }, 3, 1), conflictRounds: CONFLICT_TASKS }, config, conflicting);
     expect(kinds(last)).toEqual(["custom_message", "factory-state"]);
-    expect(lastState(last)).toEqual({ state: "blocked", round: 3, reason: "max_rounds: conflict" });
+    expect(lastState(last)?.state).toBe("blocked");
+    expect(lastState(last)?.reason).toStartWith("conflict");
+  });
+
+  test("a merge gate whose failing tests fail on the base too charges no round: the task waits, naming them", async () => {
+    const failedGate = { argv: ["test"], result: commandResult(1, "FAILED a.test.ts") };
+    const steps = fakeSteps({ merge: async () => ({ gates: [], result: { kind: "gate_failed", gate: failedGate } }), failingOnBase: async () => ["a.test.ts"] });
+    const entries = await runMerge(merging({ maxRounds: 1 }, 1, 1), config, steps);
+    expect(kinds(entries)).toEqual(["factory-state"]);
+    expect(lastState(entries)).toEqual({ state: "waiting_approve", round: 1, reason: `${BASE_RED}a.test.ts` });
   });
 
   test("a merge gate that fails on the rebased branch goes back to the coder as a gates round, nothing merged", async () => {

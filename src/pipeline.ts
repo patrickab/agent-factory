@@ -4,6 +4,8 @@
  * - A rebase conflict becomes a `conflict` round, a merge gate failing on the rebased branch a `gates` round
  * - A hook or gate that exits `INFRA_EXIT` (75, EX_TEMPFAIL) says the environment is broken, not the change: the task
  *   ends `blocked` without feedback to the coder
+ * - A merge gate whose failing tests fail on the task's base too is the base's failure: the task rests
+ *   `waiting_approve`, `base is red: <files>`, uncharged; an approve runs its merge again
  */
 import { COMMIT_MESSAGE_PROMPT, commitMessageFallback, parseCommitMessage } from "./commitmsg.ts";
 import { protectedPaths, type FactoryConfig } from "./config.ts";
@@ -15,9 +17,11 @@ import type { CommandResult } from "./run.ts";
 import {
   commandFeedback,
   conflictFeedback,
+  CONFLICT_TASKS,
   customDraft,
   feedbackDraft,
   gateData,
+  type GateData,
   INFRA_EXIT,
   passed,
   protectedFeedback,
@@ -44,8 +48,10 @@ export interface PipelineSteps {
   /** `env`: added to the command's environment (a gate's test slot). */
   runCommand(argv: string[], env?: Record<string, string>): Promise<CommandResult>;
   diff(): Promise<TaskDiff>;
-  review(round: number, diff: TaskDiff): Promise<ReviewData>;
+  review(round: number, diff: TaskDiff, gates: GateData[]): Promise<ReviewData>;
   merge(config: FactoryConfig): Promise<MergeOutcome>;
+  /** The failing test files of a failed merge gate (`argv`, its `output`) that fail on the task's base too; a wave's task only. */
+  failingOnBase(argv: string[], output: string): Promise<string[]>;
   /** The conflicting files of a rebase in progress in the task's worktree, null when none is. */
   openRebase(): Promise<string[] | null>;
   /** True when a passed round asks the coder for the commit message before it ends. */
@@ -56,6 +62,9 @@ export interface PipelineSteps {
    */
   inWave(): Promise<boolean>;
 }
+
+/** The reason of a task whose merge gate failed on tests that fail on its base too (`failingOnBase`). */
+export const BASE_RED = "base is red: ";
 
 export interface RoundResult {
   entries: Draft[];
@@ -94,12 +103,16 @@ export function messageRoundDrafts(round: number): Draft[] {
 
 /**
  * A problem found in the snapshot's round: the next coder round, its feedback and `running` (a round in progress is
- * `running` already), or the feedback and `blocked`, `max_rounds: <trigger>`, when the run used up its `maxRounds`.
+ * `running` already), or the feedback and `blocked`: `max_rounds: <trigger>` when the run used up its `maxRounds`,
+ * `conflict: ...` after `CONFLICT_TASKS` conflict rounds in a row (they are not charged against `maxRounds`).
  */
 function nextRound(snapshot: Snapshot, trigger: Trigger, text: string): RoundResult {
   const { round } = snapshot;
   const feedback = feedbackDraft(round, trigger, text);
-  if (roundsUsed(snapshot) >= snapshot.task.settings.maxRounds) return { entries: [feedback, stateDraft("blocked", round, `max_rounds: ${trigger}`)], continue: false };
+  const block = (reason: string): RoundResult => ({ entries: [feedback, stateDraft("blocked", round, reason)], continue: false });
+  if (trigger === "conflict") {
+    if (snapshot.conflictRounds >= CONFLICT_TASKS) return block(`conflict: its ${CONFLICT_TASKS} conflict rounds are used up`);
+  } else if (roundsUsed(snapshot) >= snapshot.task.settings.maxRounds) return block(`max_rounds: ${trigger}`);
   const running = snapshot.state === "running" ? [] : [stateDraft("running", round + 1, trigger)];
   return { entries: [customDraft("factory-round", { round: round + 1, trigger }), feedback, ...running], continue: true };
 }
@@ -120,6 +133,8 @@ export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps:
       const { argv, result: gate } = result.gate;
       if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];
       if (gate.exitCode === INFRA_EXIT && !gate.killed) return [...drafts, stateDraft("blocked", round, `infra: ${lastLine(gate.output)}`)];
+      const redOnBase = await steps.failingOnBase(argv, gate.output);
+      if (redOnBase.length > 0) return [...drafts, stateDraft("waiting_approve", round, `${BASE_RED}${redOnBase.join(" ")}`)];
       return problem("gates", `After the rebase onto ${snapshot.task.mainBranch}: ${commandFeedback(round, argv, gate)}`);
     }
     case "dirty":
@@ -158,11 +173,14 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     const config = steps.config();
     const conflicts = await steps.openRebase();
     if (conflicts) return problem("conflict", conflictFeedback(round, task.mainBranch, conflicts, true));
+    const gates: GateData[] = [];
     for (const argv of config.gates) {
       steps.status(`round ${round}: gates ${argv.join(" ")}`);
       // A failed gate runs once more before it counts (`runGateStep`). Each run waits for a slot of the gates queue.
       const { result, flaky } = await runGateStep(argv, (env) => steps.runCommand(argv, env), steps.cancelled, slotPool("gates"));
-      drafts.push(customDraft("factory-gate", gateData(round, "gates", argv, result, flaky)));
+      const gate = gateData(round, "gates", argv, result, flaky);
+      gates.push(gate);
+      drafts.push(customDraft("factory-gate", gate));
       if (steps.cancelled()) return end("cancelled", "cancelled");
       if (result.exitCode === INFRA_EXIT && !result.killed) return end("blocked", `infra: ${lastLine(result.output)}`);
       if (!passed(result)) return problem("gates", commandFeedback(round, argv, result));
@@ -178,7 +196,7 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     const byWave = await steps.inWave();
     if (task.settings.review && !byWave) {
       steps.status(`round ${round}: review`);
-      const review = await steps.review(round, diff);
+      const review = await steps.review(round, diff, gates);
       drafts.push(customDraft("factory-review", review));
       if (steps.cancelled() || review.status === "aborted") return end("cancelled", "cancelled");
       if (review.status === "ok" && !review.approved) return problem("review", reviewFeedback(round, review.findings));

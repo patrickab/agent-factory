@@ -13,6 +13,7 @@ export function initDraft(root: string): { text: string; source: string } {
   const template = readFileSync(TEMPLATE_PATH, "utf-8");
   if (!existsSync(join(root, GATES_SCRIPT))) return { text: template, source: "" };
   const base = ["bash", GATES_SCRIPT, "--changed", "--reuse"];
-  const filled = fill(fill(template, "gates", [...base, "lint", "types"]), "merge_gates", base);
+  const withGates = fill(template, "gates", [...base, "lint", "types"]);
+  const filled = fill(fill(withGates, "task_gates", base), "merge_gates", ["bash", GATES_SCRIPT]);
   return { text: `# Drafted from ${GATES_SCRIPT}. Review it, then commit it.\n${filled}`, source: GATES_SCRIPT };
 }

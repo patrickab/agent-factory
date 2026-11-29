@@ -1,6 +1,8 @@
 /** Waves that land, end to end (`scenario-kit.ts`): real git, runners and `pi`; the model scripted. Outcome only. */
 import { expect } from "bun:test";
-import { events, scenario, verdict, writesNamed, type ToolCall } from "./scenario-kit.ts";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { bash, events, scenario, verdict, write, writesNamed, type ToolCall } from "./scenario-kit.ts";
 
 scenario(
   "S4 a wave of two chained tasks squashes onto the target, a parallel wave lands on top",
@@ -88,4 +90,83 @@ scenario(
   },
   {},
   120_000,
+);
+
+const taskReviewCalls = (c: { calls: { role: string; prompt: string }[] }) => c.calls.filter((call) => call.role === "reviewer" && call.prompt.startsWith("Review task")).length;
+/** Fails the first two runs in each worktree (a run and its rerun): every task's first merge gets a `gates` round. */
+const TASK_GATE_FAILS_ONCE = `task_gates:\n  - [sh, -c, 'f="$HOME/gate-$(basename "$PWD")"; n=$(cat "$f" 2>/dev/null || echo 0); echo $((n+1)) > "$f"; test "$n" -ge 2']\n`;
+
+scenario(
+  "S6 an approved task whose round changed nothing (gates failed, rebased onto the moved wave branch) merges unreviewed",
+  writesNamed,
+  async (c) => {
+    await c.act("repos.add");
+    const { wave } = await c.act("waves.start", {
+      tag: "s6",
+      title: "wave",
+      request: "review",
+      tasks: [
+        { key: "x", title: "feat: add b", request: "WRITE b.txt" },
+        { key: "y", title: "feat: add c", request: "WRITE c.txt" },
+      ],
+    });
+    const waited = await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
+    expect(waited.attention).toEqual([]);
+    expect((await c.act("waves.get", { id: wave.id })).wave.stage).toBe("merged");
+    for (const file of ["b.txt", "c.txt"]) expect(c.git("show", `main:${file}`)).toBe(file);
+    expect(taskReviewCalls(c)).toBe(2);
+  },
+  { factory: TASK_GATE_FAILS_ONCE },
+);
+
+/** Fails, naming `red.test.ts` failed alone too (`changed-tests.ts`'s trailer), until `$HOME/green` exists: in the task's worktree and on its base. */
+const TASK_GATE_RED_ON_BASE = `task_gates:\n  - [sh, -c, 'echo "gate-reruns: {\\"flaky\\": [], \\"reran\\": [\\"red.test.ts\\"]}"; test -f "$HOME/green"']\n`;
+
+scenario(
+  "S6 a task whose merge gate fails on a test that fails on its base too is not charged: the wave blocks naming it, a retry merges",
+  writesNamed,
+  async (c) => {
+    await c.act("repos.add");
+    const { wave } = await c.act("waves.start", { tag: "s6", title: "wave", request: "review", overrides: { maxRounds: 1 }, tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
+    expect((await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 })).attention).toContain(wave.id);
+    const blocked = (await c.act("waves.get", { id: wave.id })).wave;
+    expect([blocked.stage, blocked.reason]).toEqual(["blocked", "infra"]);
+    expect(blocked.detail).toContain("red.test.ts");
+    const task = await c.act("tasks.get", { id: blocked.tasks[0].taskId });
+    expect([task.state, task.round]).toEqual(["waiting_approve", 1]);
+
+    writeFileSync(join(c.dir, "green"), "");
+    await c.act("waves.retry", { id: wave.id });
+    expect((await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 })).attention).toEqual([]);
+    expect((await c.act("waves.get", { id: wave.id })).wave.stage).toBe("merged");
+    expect(c.git("show", "main:b.txt")).toBe("b.txt");
+  },
+  { factory: TASK_GATE_RED_ON_BASE },
+);
+
+scenario(
+  "S6 a task whose conflict resolution changed its diff is reviewed again",
+  ({ role, prompt }) => {
+    if (role === "reviewer") return verdict();
+    const branch = prompt.match(/git rebase (refs\/heads\/\S+)`/)?.[1];
+    if (branch !== undefined) return [bash(`git rebase ${branch}; printf 'x\\ny\\n' > b.txt; git add b.txt; GIT_EDITOR=true git rebase --continue`)];
+    const [, path, content] = prompt.match(/PUT (\S+) (\S+)/) ?? [];
+    return path === undefined ? undefined : [write(path, `${content}\n`)];
+  },
+  async (c) => {
+    await c.act("repos.add");
+    const { wave } = await c.act("waves.start", {
+      tag: "s6",
+      title: "wave",
+      request: "review",
+      tasks: [
+        { key: "x", title: "feat: b is x", request: "PUT b.txt x" },
+        { key: "y", title: "feat: b is y", request: "PUT b.txt y" },
+      ],
+    });
+    const waited = await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
+    expect(waited.attention).toEqual([]);
+    expect(c.git("show", "main:b.txt")).toBe("x\ny");
+    expect(taskReviewCalls(c)).toBe(3);
+  },
 );

@@ -7,7 +7,8 @@
  * - agent: every coder, wave reviewer and scout
  * - A slot is a lock file held by a `flock` child while its stdin is open: a holder that dies frees its slot
  * - A taker leaves a marker in `waiting/` until it holds a slot; the oldest live marker takes the next free slot, so
- *   takers run in the order they asked. A marker whose process died (`procAlive`) is removed
+ *   takers run in the order they asked, except that a factory gate run (`withSlot`, marker ending in `-gate`) goes
+ *   before an agent's `factory slot` run. A marker whose process died (`procAlive`) is removed
  */
 import { constants, totalmem } from "node:os";
 import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
@@ -79,8 +80,8 @@ async function tryLock(path: string): Promise<(() => Promise<void>) | null> {
   };
 }
 
-/** Takes a free slot once no older taker waits: its release, or null when `stop()` ended the wait. */
-export async function takeSlot(pool: SlotPool, stop: () => boolean = () => false): Promise<(() => Promise<void>) | null> {
+/** Takes a free slot once no taker before it waits (`isGate` goes before agent runs): its release, or null when `stop()` ended the wait. */
+export async function takeSlot(pool: SlotPool, stop: () => boolean = () => false, isGate = false): Promise<(() => Promise<void>) | null> {
   const waiting = join(pool.dir, "waiting");
   await mkdir(waiting, { recursive: true });
   // Written only once a first look found no slot: a taker that never waits never shows as waiting.
@@ -96,7 +97,7 @@ export async function takeSlot(pool: SlotPool, stop: () => boolean = () => false
       }
       if (stop()) return null;
       if (marker === null) {
-        marker = `${process.pid}-${(await procStart(process.pid)) ?? "0"}-${process.ppid}-${crypto.randomUUID()}`;
+        marker = `${process.pid}-${(await procStart(process.pid)) ?? "0"}-${process.ppid}-${crypto.randomUUID()}${isGate ? GATE_SUFFIX : ""}`;
         await writeFile(join(waiting, marker), "", "utf8");
       } else await Bun.sleep(pool.pollMs);
     }
@@ -105,17 +106,19 @@ export async function takeSlot(pool: SlotPool, stop: () => boolean = () => false
   }
 }
 
-/** The markers in `waiting` whose process lives, oldest first; the others are removed. */
+const GATE_SUFFIX = "-gate";
+
+/** The markers in `waiting` whose process lives, gates first, then oldest first; the others are removed. */
 async function liveMarkers(waiting: string): Promise<string[]> {
-  const live: { name: string; at: number }[] = [];
+  const live: { name: string; at: number; isGate: boolean }[] = [];
   for (const name of await readdir(waiting).catch(() => [] as string[])) {
     const [pid = "", start = ""] = name.split("-");
     const at = await stat(join(waiting, name)).then((file) => file.mtimeMs, () => null);
     if (at === null) continue;
-    if (await procAlive(Number(pid), start)) live.push({ name, at });
+    if (await procAlive(Number(pid), start)) live.push({ name, at, isGate: name.endsWith(GATE_SUFFIX) });
     else await rm(join(waiting, name), { force: true });
   }
-  return live.sort((a, b) => a.at - b.at || a.name.localeCompare(b.name)).map((marker) => marker.name);
+  return live.sort((a, b) => Number(b.isGate) - Number(a.isGate) || a.at - b.at || a.name.localeCompare(b.name)).map((marker) => marker.name);
 }
 
 const KILLED: CommandResult = { exitCode: null, killed: true, timedOut: false, durationMs: 0, stdout: "", stdoutTruncated: false, output: "" };
@@ -123,7 +126,7 @@ const KILLED: CommandResult = { exitCode: null, killed: true, timedOut: false, d
 /** Runs `run` holding a slot, with the pool's `env` for its command; a wait that `stop()` ends answers as a killed command. */
 export async function withSlot(pool: SlotPool, stop: () => boolean, run: (env: Record<string, string>) => Promise<CommandResult>): Promise<CommandResult> {
   if (pool.held) return run({});
-  const release = await takeSlot(pool, stop);
+  const release = await takeSlot(pool, stop, true);
   if (release === null) return { ...KILLED };
   try {
     return await run(pool.env);

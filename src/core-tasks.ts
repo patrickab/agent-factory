@@ -162,12 +162,12 @@ interface SessionSummary {
   /** Coder messages and reviews. */
   usage: Usage | null;
   lastMessage: string | null;
-  /** When the coder's turn ended (its last entry is a finished assistant message), null while it is open. */
+  /** When the coder's turn ended (its last message is a finished assistant message; compaction and custom entries after it do not reopen the turn), null while it is open. */
   turnEnded: string | null;
 }
 
 /** The plugin's reducer (`rebuild`), and what no custom entry holds: usage and the coder's last message (not its answer to the commit message ask). */
-function summarize(entries: Record<string, unknown>[]): SessionSummary {
+export function summarize(entries: Record<string, unknown>[]): SessionSummary {
   let usage: Usage | null = null;
   let lastMessage: string | null = null;
   let answeringCommitAsk = false;
@@ -183,9 +183,10 @@ function summarize(entries: Record<string, unknown>[]): SessionSummary {
     if (text !== "" && !answeringCommitAsk) lastMessage = text;
     usage = addUsage(usage, piUsage(message.usage));
   }
-  const last = entries.at(-1);
-  const turnEnded = last?.type === "message" && isRecord(last.message) && last.message.role === "assistant" && last.message.stopReason !== "toolUse";
-  return { snapshot: rebuild(entries), usage, lastMessage, turnEnded: turnEnded ? String(last.timestamp) : null };
+  const lastMessageEntry = entries.findLast((entry) => entry.type === "message");
+  const lastMessageRecord = lastMessageEntry?.message as Record<string, unknown> | undefined;
+  const isTurnEnded = lastMessageRecord?.role === "assistant" && lastMessageRecord.stopReason !== "toolUse";
+  return { snapshot: rebuild(entries), usage, lastMessage, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
 }
 
 /** Where the summary of the session file `sessionPath` is kept once its task finished: `cache/sessions/<file name>.json`. */
@@ -489,6 +490,19 @@ async function requireNoOpenWaveBranch(repo: string, target: string): Promise<vo
 }
 
 /**
+ * `tasks.approve` but the poke of its wave: the checks, `/factory approve` to its session and the wait until its
+ * runner wrote `merging`, so a wait right after it does not see the task resting still.
+ */
+export async function approveRestingTask(record: TaskRecord, env?: RunnerEnv): Promise<void> {
+  const statesBefore = await withTaskLock(record, (view) => requireAction(record, view, "tasks.approve"), async () => {
+    const { count } = await readFactoryStates(record.sessionDir, record.sessionId);
+    await sendToRestingTask(record, "/factory approve", env);
+    return count;
+  });
+  await requireRunnerStarted(record, statesBefore);
+}
+
+/**
  * After a task of a wave runs again (`tasks.retry`, `tasks.message`, `tasks.approve`): a runner that rested sees it run,
  * so a stuck wave is not taken for interrupted meanwhile. Best effort: the task's action has happened already, and a
  * failed poke leaves only what `waves.retry` sets right.
@@ -555,7 +569,7 @@ export const TASK_HANDLERS = {
 
   "tasks.approve": async (params, { env }) => {
     const record = await findTask(params.id);
-    await withTaskLock(record, (view) => requireAction(record, view, "tasks.approve"), () => sendToRestingTask(record, "/factory approve", env));
+    await approveRestingTask(record, env);
     await pokeWaveOf(record, env);
     return taskView(record);
   },

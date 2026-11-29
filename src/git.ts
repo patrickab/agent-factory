@@ -16,6 +16,8 @@ import { outputTail } from "./util.ts";
 const GIT_STDOUT_MAX_CHARS = 4_000_000;
 /** What a diff keeps of its patch. The review caps it again, far lower. */
 const PATCH_KEEP_CHARS = 1_000_000;
+/** `git patch-id` prints the id (40 hex), a space and a commit id. */
+const PATCH_ID_CHARS = 40;
 
 /** Lockfiles: their bodies are noise in a review and go last in a patch. A change to one makes a merge run `hooks.after_merge`. */
 export const LOCKFILES = ["uv.lock", "package-lock.json", "bun.lock", "bun.lockb"];
@@ -185,6 +187,17 @@ export async function treeDiff(exec: Exec, root: string, base: string, tree: str
   const source = await patchOf([".", ...LOCKFILES.map((name) => `:(exclude,glob)**/${name}`)]);
   const locks = await patchOf(LOCKFILES.map((name) => `:(glob)**/${name}`));
   return { base, paths, patch: source + locks };
+}
+
+/**
+ * The patch id of `tree` against `base` (`git patch-id --stable`): the same for the same change whatever `base` is,
+ * so a rebase without conflict keeps it.
+ */
+export async function changeId(exec: Exec, root: string, base: string, tree: string): Promise<string> {
+  const script = 'git diff --no-color --no-ext-diff --full-index "$1" "$2" | git patch-id --stable';
+  const result = await exec(["sh", "-c", script, "sh", base, tree], { cwd: root, maxStdoutChars: PATCH_ID_CHARS });
+  if (result.exitCode !== 0 || result.killed) throw new Error(`git patch-id: ${outputTail(result.output)}`);
+  return result.stdout;
 }
 
 export interface FileCounts {

@@ -59,6 +59,12 @@ Invariants every step keeps:
    the task and every step as `factory-*` session entries: the task's truth
 3. After each coder turn: `gates`, the protected-path check and, with `review` on, the reviewer. A problem goes back
    to the coder as the next round; out of rounds the task is `blocked`
+   - A conflict with the target is no fault of the task's code: its round is not charged against `maxRounds`; after
+     2 conflict rounds in a row (`CONFLICT_TASKS`, the wave's bound too) the next conflict blocks it, reason `conflict`
+   - A wave task's merge gate (`gates`, `task_gates`) that fails runs the files that failed alone too (the gate's
+     `gate-reruns` trailer) once more on the task's base, `FACTORY_TESTS` naming them. Failing there too, the failure
+     is the base's: the task waits uncharged in `waiting_approve`, `base is red: <files>`, and once nothing else runs the
+     wave blocks `infra` naming them. A later merge into the wave's branch, or `waves.retry`, merges the task again
 4. A passed round is squashed into one commit (its message: a conventional title, else one the coder is asked for, its subject then becoming the task's title),
    rebased onto the target and merged through the merge queue (`merge_gates`, fast-forward), or waits in
    `waiting_approve` with `merge: review`
@@ -76,7 +82,8 @@ Invariants every step keeps:
    naming other waves it is `queued` and starts by itself once they are `merged`
 2. `building`: the runner starts every task whose `after` are `done`; each merges into the wave's branch (`gates`,
    then `task_gates`). Every task's passed round is judged by the wave's reviewer first (one resumed session per
-   wave): blocker and major findings start the task's next round, minor ones are only kept
+   wave): blocker and major findings start the task's next round, minor ones are only kept. A later round whose
+   change has the patch id of an approved one (rebased, or gates fixed with no change) takes that approval unreviewed
 3. `reviewing`, once every task is `done` or `cancelled`: a review worktree on the wave's branch, the rebase onto the
    target (every commit kept), `merge_gates` once, then the reviewer on how the tasks fit. Its findings become a `fix:`
    task (the wave builds again); with no fix left (at most three per wave), the wave is `rejected`
@@ -131,7 +138,8 @@ The supervisor's loop:
   - `FACTORY_GATE_SLOTS`: the `gates` step after a coder's turn (one `tsc` takes about 1 GB), default 3 per 16 GB
     of memory rounded, at least 1 (16 GB: 3, 32 GB: 6, 64 GB: 12)
   - `FACTORY_SLOTS`: test runs (the other gate commands and `factory slot -- <cmd>`), default 1; a run gets
-    `FACTORY_TEST_JOBS` = cores / size, so one run uses every core
+    `FACTORY_TEST_JOBS` = cores / size, so one run uses every core. A waiting gate run
+    (task, wave or proof) is served before a waiting `factory slot` run of an agent; a running one is never interrupted
 
 ## `factory.yaml`
 
@@ -141,9 +149,9 @@ Read from a commit of the target branch, never from the coder's tree. Example: `
 |---|---|
 | `hooks.after_create` | argv lists run in every worktree the factory makes (install packages here); one launch at a time per repository |
 | `hooks.after_merge` | run in the main checkout after a merge that changed a lockfile |
-| `gates` | fast checks, after every coder turn |
-| `task_gates` | the tests a wave's task reaches, at its merge into the wave's branch; env `FACTORY_BASE` = the commit its change sits on |
-| `merge_gates` | the full suite before a merge into the target (default: `gates`); `gates.prove` runs them on a branch |
+| `gates` | fast checks only (types, lint), after every coder turn |
+| `task_gates` | only the tests a wave's task reaches, at its merge into the wave's branch; env `FACTORY_BASE` = the commit its change sits on |
+| `merge_gates` | every check and the whole suite(s), only here, before a merge into the target (default: `gates`); `gates.prove` runs them on a branch |
 | `protected` | globs the coder must not change (default `factory.yaml`, `.factory/**`) |
 | `preview` | read by clients only |
 

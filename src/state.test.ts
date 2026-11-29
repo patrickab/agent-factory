@@ -39,7 +39,7 @@ describe("rebuild", () => {
       custom("factory-merge", { ok: true, commit: "def", error: null, depsSynced: false }),
       custom("factory-state", { state: "done", round: 1, reason: "merged" }),
     ]);
-    expect(done).toEqual({ task, state: "done", round: 1, runFirstRound: 1, reason: "merged", at: "t", mergeIntent: null, failure: null, review: null, minors: [], flaky: [], mergedCommit: "def", commitMessage: null, spent: expect.any(Object) });
+    expect(done).toEqual({ task, state: "done", round: 1, runFirstRound: 1, conflictRounds: 0, reason: "merged", at: "t", mergeIntent: null, failure: null, review: null, minors: [], flaky: [], mergedCommit: "def", commitMessage: null, spent: expect.any(Object) });
   });
 
   test("message and retry open a run with a fresh round budget", () => {
@@ -52,11 +52,14 @@ describe("rebuild", () => {
     expect(snapshot).toMatchObject({ round: 5, runFirstRound: 5 });
   });
 
-  test("a conflict round opens a run on a task at rest, inside a run or a merge it spends the run's budget", () => {
+  test("a conflict round spends none of the run's budget and counts the conflict rounds in a row", () => {
     const run = rebuild([custom("factory-task", task), custom("factory-round", { round: 1, trigger: "start" })])!;
-    expect(applyEntry({ ...run, state: "blocked" }, "factory-round", { round: 2, trigger: "conflict" })).toMatchObject({ runFirstRound: 2 });
-    expect(applyEntry({ ...run, state: "merging" }, "factory-round", { round: 2, trigger: "conflict" })).toMatchObject({ runFirstRound: 1 });
-    expect(applyEntry(run, "factory-round", { round: 2, trigger: "conflict" })).toMatchObject({ runFirstRound: 1 });
+    for (const state of ["blocked", "merging", "running"] as const) {
+      const conflicted = applyEntry({ ...run, state }, "factory-round", { round: 2, trigger: "conflict" })!;
+      expect(roundsUsed(conflicted)).toBe(state === "blocked" ? 0 : 1);
+      expect(applyEntry(conflicted, "factory-round", { round: 3, trigger: "conflict" })).toMatchObject({ conflictRounds: 2 });
+      expect(applyEntry(conflicted, "factory-round", { round: 3, trigger: "gates" })).toMatchObject({ conflictRounds: 0 });
+    }
   });
 
   test("the minor findings of every review are kept with their round, oldest first", () => {

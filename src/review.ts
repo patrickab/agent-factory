@@ -10,7 +10,7 @@ import { git, nulList, snapshotTree, type TaskDiff } from "./git.ts";
 import { agentPrompt } from "./prompts.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
-import { approvedFrom, type Finding, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
+import { approvedFrom, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
 import { addUsage, jsonLines, NO_USAGE, piUsage, type Usage } from "./util.ts";
 
 export const VERDICT_TOOL = "submit_verdict";
@@ -222,11 +222,24 @@ export interface ReviewInput {
   /** The user's messages to the task after its request (`followUpMessages`): part of the task. */
   followUps: string[];
   diff: TaskDiff;
+  /** The gates this round passed before the review. */
+  gates: GateData[];
   model: string | null;
   rolePrompt: string | undefined;
   /** Holds this task's reviewer sessions, request and diff files. */
   reviewsDir: string;
   cancelled: () => boolean;
+}
+
+/**
+ * The prompt lines on the gates the reviewed state passed (each step's command, time and output tail, which names a
+ * test step's files): the reviewer reads them instead of running them again.
+ */
+export function gatesSection(gates: GateData[]): string[] {
+  if (gates.length === 0) return [];
+  const steps = gates.flatMap((gate) => [`### ${gate.argv.join(" ")}: passed in ${Math.round(gate.durationMs / 1000)}s`, "", "```", gate.outputTail.trim(), "```", ""]);
+  const once = "The tests above are not to be run again: your shell is for the code before the change, a search, or one test file to probe a suspected defect, through `factory slot -- <command>`, once.";
+  return ["", "## The gates this state passed", "", ...steps, once];
 }
 
 /** A task's own review (outside a wave): a fresh reviewer on the task's request and its diff. */
@@ -242,7 +255,8 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
   const prompt =
     `Review the change of a task. The task is in ${requestFile}: read it with the read tool; read_diff shows its diff. Its worktree is the current directory. ` +
     `Look at the surrounding code where the diff alone is not enough, then finish with ${VERDICT_TOOL}. ` +
-    `Follow-up messages from the user in the task file are part of the task: a change one of them asks for is on-request.`;
+    `Follow-up messages from the user in the task file are part of the task: a change one of them asks for is on-request.` +
+    gatesSection(input.gates).join("\n");
   const tools = `read,grep,find,ls,bash,read_diff,${VERDICT_TOOL}`;
   const launch = { cwd: input.root, worktree: input.root, base: input.diff.base, dir: reviewsDir, tools, model, rolePrompt: input.rolePrompt, prompt, diff: input.diff, diffName: `round-${round}` };
   // A task outside a wave: its Pi's stderr is the task's log.

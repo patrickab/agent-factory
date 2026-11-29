@@ -75,21 +75,23 @@ function fileStamp(path: string): string | null {
   return stat === undefined ? null : `${stat.size}:${stat.mtimeMs}`;
 }
 
-/** The commit checked out in `root`, from its files alone (no git process per look); null without a `.git`. */
-function checkoutHead(root: string): string | null {
-  let gitDir = join(root, ".git");
-  const stat = statSync(gitDir, { throwIfNoEntry: false });
-  if (stat === undefined) return null;
-  // A worktree's `.git` is a file naming its git dir; its branches live in the common dir.
-  if (stat.isFile()) gitDir = resolve(root, readFileSync(gitDir, "utf8").trim().slice("gitdir: ".length));
-  const head = readFileSync(join(gitDir, "HEAD"), "utf8").trim();
-  if (!head.startsWith("ref: ")) return head;
-  const ref = head.slice("ref: ".length);
-  const commondir = join(gitDir, "commondir");
-  const common = existsSync(commondir) ? resolve(gitDir, readFileSync(commondir, "utf8").trim()) : gitDir;
-  if (existsSync(join(common, ref))) return readFileSync(join(common, ref), "utf8").trim();
-  const packed = readFileSync(join(common, "packed-refs"), "utf8").split("\n").find((line) => line.endsWith(` ${ref}`));
-  return packed?.split(" ")[0] ?? null;
+/** The commit checked out in `root`, from its files alone (no git process per look); null when it cannot be read. */
+export function checkoutHead(root: string): string | null {
+  try {
+    let gitDir = join(root, ".git");
+    // A worktree's `.git` is a file naming its git dir; its branches live in the common dir.
+    if (statSync(gitDir).isFile()) gitDir = resolve(root, readFileSync(gitDir, "utf8").trim().slice("gitdir: ".length));
+    const head = readFileSync(join(gitDir, "HEAD"), "utf8").trim();
+    if (!head.startsWith("ref: ")) return head;
+    const ref = head.slice("ref: ".length);
+    const commondir = join(gitDir, "commondir");
+    const common = existsSync(commondir) ? resolve(gitDir, readFileSync(commondir, "utf8").trim()) : gitDir;
+    if (existsSync(join(common, ref))) return readFileSync(join(common, ref), "utf8").trim();
+    const packed = readFileSync(join(common, "packed-refs"), "utf8").split("\n").find((line) => line.endsWith(` ${ref}`));
+    return packed?.split(" ")[0] ?? null;
+  } catch {
+    return null; // no note about the factory beats a notifier that cannot look
+  }
 }
 
 export function startNotifier(options: NotifierOptions): Notifier {

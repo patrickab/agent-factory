@@ -104,9 +104,10 @@ export type WaveReview = {
 /**
  * One review of a task of a wave (`review-each.ts`): `key`/`taskId` the task, `round` the task's round
  * judged, `tree` the worktree's tree it judged on `base` (the next review's diff starts there while the base stays),
- * `contracts` the hash of the contracts' text in its prompt (null: none).
+ * `contracts` the hash of the contracts' text in its prompt (null: none), `change` the patch id of `tree` against
+ * `base`: a later round with the same change takes an approval over unreviewed.
  */
-export type WaveTaskReview = WaveReview & { key: string; taskId: string; tree: string; base: string; contracts: string | null };
+export type WaveTaskReview = WaveReview & { key: string; taskId: string; tree: string; base: string; change: string; contracts: string | null };
 /** `flaky`: the failing test names (else the commands) of the steps that failed and then passed on their rerun; absent when none. */
 export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean; wallMs: number; log: string | null; flaky?: string[] };
 /**
