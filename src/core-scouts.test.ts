@@ -1,11 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { changedReads } from "./advisor.ts";
 import { callAction, type TaskView } from "./core.ts";
-import { caseDir, expectError, fakeRecord, git, ID_1, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { caseDir, expectError, fakeRecord, git, ID_1, ID_2, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { factSources, isFactStale, mapWrite, markStaleFacts } from "./scout-map.ts";
-import { cancelScout, cancelScouts, readScout, scoutDirs, scoutLockPath, scoutView, type ScoutView } from "./scouts.ts";
+import { cancelScout, cancelScouts, planScouts, readScout, scoutDirs, scoutLockPath, scoutView, type ScoutView } from "./scouts.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { ls } from "./store.ts";
 import { signalRunner } from "./spawn.ts";
@@ -93,19 +92,6 @@ describe("scouts.start", () => {
     expect(marked.filter((line) => line.endsWith("[stale]")).map((line) => line.split(" ")[1])).toEqual(["map/old"]);
   });
 
-  test("an advisor's read is stale when its file changed on the target since, or its commit is unknown", async () => {
-    const repo = makeRepo();
-    const first = git(repo, "rev-parse", "HEAD");
-    writeFileSync(join(repo, "a.txt"), "changed\n");
-    git(repo, "commit", "--quiet", "-am", "second");
-    const reads = [
-      { toolCallId: "changed", path: "a.txt", commit: first },
-      { toolCallId: "unchanged", path: "factory.yaml", commit: first },
-      { toolCallId: "unknown", path: "factory.yaml", commit: "0".repeat(40) },
-    ];
-    expect((await changedReads(reads, repo, "main")).map((read) => read.toolCallId)).toEqual(["changed", "unknown"]);
-  });
-
   test("a scout without a store, or with one memory-store does not know, is refused", async () => {
     const repo = makeRepo();
     await expectError(callAction("scouts.start", { concern: "a" }, { cwd: repo }), "refused");
@@ -157,5 +143,69 @@ describe("scouting cost", () => {
     await cancelScouts({ kind: "task", id: ID_1 });
     const cancelled = ((await callAction("scouts.get", { id: second.id })) as { scout: ScoutView }).scout;
     expect(cancelled).toMatchObject({ state: "cancelled", running: false });
+  });
+});
+
+type StartAnswer = { scout: ScoutView; timedOut: boolean; joined: boolean };
+
+/** Two tasks of plan STORE in worktrees of one repository. */
+async function twoPlanTasks(): Promise<{ repo: string; first: string; second: string }> {
+  const repo = makeRepo();
+  createStore();
+  const worktrees: string[] = [];
+  for (const id of [ID_1, ID_2]) {
+    const record = { ...fakeRecord(id, repo), plan: STORE };
+    git(repo, "worktree", "add", "--quiet", "-b", record.branch, record.worktree);
+    await writeTask(record);
+    worktrees.push(record.worktree);
+  }
+  return { repo, first: worktrees[0], second: worktrees[1] };
+}
+
+const start = async (params: object, cwd: string, origin?: string) => (await callAction("scouts.start", params, { cwd, origin })) as StartAnswer;
+const dirOf = async (id: string) => (await scoutDirs()).find((dir) => dir.endsWith(id)) as string;
+
+describe("shared scouts of a plan", () => {
+  test("a running scout's concern is joined by another caller of the plan, not by others", async () => {
+    const { repo, first, second } = await twoPlanTasks();
+    scoutPlan({ hold: true });
+    const own = await start({ concern: "How  the map\nis written", questions: ["where?"] }, first);
+    expect(own.joined).toBe(false);
+    await until(async () => (await scoutView(await dirOf(own.scout.id))).state === "running");
+
+    const joined = await start({ concern: "how the map is written", questions: ["when?"] }, second);
+    expect(joined).toMatchObject({ joined: true, scout: { id: own.scout.id, caller: { kind: "task", id: ID_1 }, questions: ["where?"] } });
+    expect(await scoutDirs()).toHaveLength(1);
+
+    const other = await start({ concern: "another concern" }, second);
+    expect(other.joined).toBe(false);
+    expect(await scoutDirs()).toHaveLength(2);
+
+    const session = await start({ concern: "how the map is written", store: STORE }, repo, "session-1");
+    expect(session.joined).toBe(false);
+
+    // The session's scout of the same store runs too and would be joined.
+    await cancelScout(await dirOf(session.scout.id));
+    await cancelScout(await dirOf(own.scout.id));
+    const after = await start({ concern: "how the map is written" }, second);
+    expect(after.joined).toBe(false);
+    expect(after.scout.id).not.toBe(own.scout.id);
+  });
+
+  test("planScouts lists the store's scouts oldest first, with their state and report", async () => {
+    const { repo, first, second } = await twoPlanTasks();
+    writeStore(storeRoot(), "other/store", { memories: {}, docs: {}, dirs: ["plan"] });
+    const reported = await start({ concern: "a", questions: ["q1"], wait: true }, first);
+    scoutPlan({ hold: true });
+    const held = await start({ concern: "b", questions: ["q2"] }, second);
+    await until(async () => (await scoutView(await dirOf(held.scout.id))).state === "running");
+    await start({ concern: "c", store: "other/store" }, repo, "session-1");
+
+    const listed = await planScouts(STORE);
+    expect(listed).toMatchObject([
+      { id: reported.scout.id, caller: { kind: "task", id: ID_1 }, concern: "a", questions: ["q1"], state: "done" },
+      { id: held.scout.id, caller: { kind: "task", id: ID_2 }, concern: "b", questions: ["q2"], state: "running", reportPath: null },
+    ]);
+    expect(listed[0].reportPath).not.toBeNull();
   });
 });

@@ -248,7 +248,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("factory", {
-    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) or advisor [plan] (what it wrote and answered) | task: start <json> | approve | retry | cancel",
+    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) or advisor [wave id] (what it wrote and answered) | task: start <json> | approve | retry | cancel",
     handler: async (args, ctx) => {
       const [verb = ""] = args.trim().split(/\s+/, 1);
       if (verb === "models") {

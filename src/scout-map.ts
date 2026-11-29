@@ -62,20 +62,29 @@ export async function changedPaths(cwd: string, commit: string, tip: string): Pr
   return new Set(result.stdout.split("\n").filter((line) => line !== ""));
 }
 
-/** The `memory-store ls` text of `map/` with every stale fact's line marked `[stale]`. */
-export async function markStaleFacts(listing: string, store: string, cwd: string, tip: string): Promise<string> {
+/** The `memory-store ls` text of `map/` with every stale fact's line marked `[stale]`; `withCitedFiles`: each fact's cited files on a line below it. */
+export async function markStaleFacts(listing: string, store: string, cwd: string, tip: string, withCitedFiles = false): Promise<string> {
   const lines = listing.split("\n");
   const paths = lines.flatMap((line) => listedPath(line) ?? []);
   const texts = await read(store, paths, cwd);
   const changedByCommit = new Map<string, Set<string> | null>();
   const stalePaths = new Set<string>();
+  const citedFiles = new Map<string, string[]>();
   for (const [index, text] of texts.entries()) {
     const sources = text === null ? null : factSources(text);
     if (sources === null) continue;
+    citedFiles.set(paths[index], sources.files);
     if (!changedByCommit.has(sources.commit)) changedByCommit.set(sources.commit, await changedPaths(cwd, sources.commit, tip));
     if (isFactStale(sources.files, sources.commit, tip, changedByCommit.get(sources.commit) ?? null)) stalePaths.add(paths[index]);
   }
-  return lines.map((line) => (stalePaths.has(listedPath(line) ?? "") ? `${line} [stale]` : line)).join("\n");
+  return lines
+    .map((line) => {
+      const path = listedPath(line) ?? "";
+      const marked = stalePaths.has(path) ? `${line} [stale]` : line;
+      const files = citedFiles.get(path) ?? [];
+      return withCitedFiles && files.length > 0 ? `${marked}\n    cites: ${files.join(", ")}` : marked;
+    })
+    .join("\n");
 }
 
 export interface MapWrite {

@@ -1,11 +1,15 @@
 /** The advisor's turns (`advisor.ts`) with the kit's fake `pi` as the child: the messages they are given and the brief. */
 import { expect } from "bun:test";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { answerQuestion, runAdvisor, turnSubject, type GoalChange } from "./advisor.ts";
+import { ADVISOR_TURN_LOCK, advisorDir, answerQuestion, runAdvisor, turnSubject, type GoalChange } from "./advisor.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
-import { writeFakeMemoryStore } from "./fake-memory-store.ts";
+import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { lockFile } from "./lock.ts";
 import { runCommand } from "./run.ts";
+import { memoryStoreRoot } from "./store.ts";
+import { callAction } from "./core.ts";
+import { planScouts } from "./scouts.ts";
 import { appendWaveEvent, createWave, readWave, type NewWaveEvent, type WaveEvent } from "./waves.ts";
 
 useCoreFixture();
@@ -13,22 +17,24 @@ useCoreFixture();
 const test = caseTests();
 const deps = { cancelled: () => false, signal: new AbortController().signal, log: () => {} };
 
-/** A wave of a plan with goal `goal` and `events` in its log; its worktree a fresh repo. */
-async function adviseableWave(goal: string, events: NewWaveEvent[]) {
+/** A wave of the plan `plan` (default: its own) with goal `goal` and `events` in its log; its worktree a fresh repo. */
+async function adviseableWave(goal: string, events: NewWaveEvent[], plan?: string) {
   writeFakeMemoryStore(join(caseDir, "bin"));
-  mkdirSync(join(caseDir, "stores"));
+  mkdirSync(join(caseDir, "stores"), { recursive: true });
   Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ADVICE: "advised" });
-  const repo = makeRepo();
   const id = crypto.randomUUID();
+  const repo = makeRepo(true, `repo-${id}`);
   const base = git(repo, "rev-parse", "main");
-  await createWave({ id, repo, tag: "plan/w1", plan: `plan-${id}`, title: "feat: w", request: "r", goal, branch: "main-plan-w1", target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {} });
+  const store = plan ?? `plan-${id}`;
+  writeStore(join(caseDir, "stores"), store, { memories: {}, docs: {} });
+  await createWave({ id, repo, tag: "plan/w1", plan: store, title: "feat: w", request: "r", goal, branch: "main-plan-w1", target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {} });
   for (const event of events) await appendWaveEvent(id, event);
   return { id, repo };
 }
 
-async function advise(id: string, repo: string, change?: GoalChange) {
+async function advise(id: string, repo: string, change?: GoalChange, planDocument: string | null = null) {
   const { fold } = await readWave(id);
-  return runAdvisor(runCommand, { ...fold, plan: fold.plan as string }, repo, deps, change);
+  return runAdvisor(runCommand, { ...fold, plan: fold.plan as string }, repo, planDocument, deps, change);
 }
 
 const lastPrompt = () => noted<{ prompt: string }>("reviewed").at(-1)?.prompt as string;
@@ -42,7 +48,7 @@ test("messages reach the next turn once, with the question they answer", async (
   await advise(id, repo);
   const prompt = lastPrompt();
   for (const text of ["ANSWER-1", "QUESTION-1"]) expect(prompt).toContain(text);
-  expect(turnSubject(prompt)).toEqual({ waveIdPrefix: id.slice(0, 8) });
+  expect(turnSubject(prompt)).toBe("advising");
   expect((await readWave(id)).events.at(-1)).toMatchObject({ kind: "told", count: 1 });
   await advise(id, repo);
   expect(lastPrompt()).not.toContain("ANSWER-1");
@@ -57,6 +63,35 @@ test("a failed turn tells its messages again", async () => {
   delete process.env.FAKE_PI_EXIT;
   await advise(id, repo);
   expect(lastPrompt()).toContain("ANSWER-2");
+}, 30_000);
+
+/** A wave whose log holds a change by another wave's advisor (`FACT-OTHER`) and one by its own (`FACT-OWN`). */
+async function waveWithContractChanges() {
+  const change = (text: string) => [{ path: "run/contract/api/fact", old: null, new: text }];
+  const wave = await adviseableWave("GOAL", []);
+  await appendWaveEvent(wave.id, { kind: "contract", name: "api", paths: ["run/contract/api/fact"], changes: change("FACT-OTHER"), done: [], advisor: "other-wave" });
+  await appendWaveEvent(wave.id, { kind: "contract", name: "api", paths: ["run/contract/api/fact"], changes: change("FACT-OWN"), done: [], advisor: wave.id });
+  return wave;
+}
+
+test("contract changes of others reach the next turn once, its own never", async () => {
+  const { id, repo } = await waveWithContractChanges();
+  await advise(id, repo);
+  expect(lastPrompt()).toContain("FACT-OTHER");
+  expect(lastPrompt()).not.toContain("FACT-OWN");
+  expect((await toldEvents(id)).at(-1)).toMatchObject({ contracts: 1 });
+  const { fold } = await readWave(id);
+  await answerQuestion(runCommand, { ...fold, plan: fold.plan as string }, repo, { id: "task-1", key: "a", question: "Which?" }, deps);
+  for (const text of ["FACT-OTHER", "FACT-OWN"]) expect(lastPrompt()).not.toContain(text);
+}, 30_000);
+
+test("a failed turn tells its contract changes again", async () => {
+  const { id, repo } = await waveWithContractChanges();
+  process.env.FAKE_PI_EXIT = "1";
+  await advise(id, repo);
+  delete process.env.FAKE_PI_EXIT;
+  await advise(id, repo);
+  expect(lastPrompt()).toContain("FACT-OTHER");
 }, 30_000);
 
 test("a question turn is given the messages too", async () => {
@@ -75,8 +110,43 @@ test("the brief of a turn after held tasks holds why and the wave's tasks, the g
   ]);
   await advise(id, repo, { before: "GOAL-A", tasks: [{ key: "a", title: "feat: A", state: "done" }] });
   const prompt = lastPrompt();
-  expect(turnSubject(prompt)).toEqual({ waveIdPrefix: id.slice(0, 8) });
+  expect(turnSubject(prompt)).toBe("advising");
   const brief = readFileSync((/its brief is in (\S+),/.exec(prompt) as RegExpExecArray)[1] as string, "utf8");
   for (const text of ["DETAIL-WHY", "- a "]) expect(brief).toContain(text);
   expect(brief.split("GOAL-A")).toHaveLength(2);
+}, 30_000);
+
+test("each wave of a plan has its own advisor session and brief, none in the plan's store", async () => {
+  const a = await adviseableWave("GOAL-A", [], "plan-shared");
+  const b = await adviseableWave("GOAL-B", [], "plan-shared");
+  await advise(a.id, a.repo);
+  const { fold } = await readWave(a.id);
+  await answerQuestion(runCommand, { ...fold, plan: "plan-shared" }, a.repo, { id: "task-1", key: "a", question: "Which?" }, deps);
+  await advise(b.id, b.repo);
+  for (const id of [a.id, b.id]) {
+    const files = readdirSync(advisorDir(id));
+    expect(files.filter((name) => name.endsWith(".jsonl"))).toHaveLength(1);
+    expect(files).toContain("brief.md");
+  }
+  expect(existsSync(join(memoryStoreRoot(), "plan-shared", "run", "advisor"))).toBe(false);
+}, 30_000);
+
+test("a wave's advising turn does not wait for another wave's running turn", async () => {
+  const a = await adviseableWave("GOAL-A", [], "plan-shared");
+  const b = await adviseableWave("GOAL-B", [], "plan-shared");
+  await lockFile(join(advisorDir(a.id), ADVISOR_TURN_LOCK), "a turn of A runs");
+  expect(await advise(b.id, b.repo)).toMatchObject({ summary: "advised" });
+}, 30_000);
+
+test("the brief holds the plan document, the listed contracts' facts, the other contracts, the map's cited files and the plan's scouts", async () => {
+  const store = `plan-${crypto.randomUUID()}`;
+  const { id, repo } = await adviseableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], done: [] }], store);
+  const head = git(repo, "rev-parse", "HEAD");
+  const memories = { "run/contract/api/f": ["FACT-TEXT"], "map/a": [`src/a.ts:1 holds a\n(explored at ${head})`] };
+  writeStore(join(caseDir, "stores"), store, { memories, docs: { "run/contract/OTHER-CONTRACT.md": "other" } });
+  await callAction("scouts.start", { concern: "CONCERN-X", store, wait: true }, { cwd: repo, origin: "session-1" });
+  const [finished] = await planScouts(store);
+  await advise(id, repo, undefined, "PLAN-DOC");
+  const brief = readFileSync(join(advisorDir(id), "brief.md"), "utf8");
+  for (const text of ["PLAN-DOC", "FACT-TEXT", "OTHER-CONTRACT", "wave-plan-w1", "src/a.ts", "CONCERN-X", finished.reportPath as string]) expect(brief).toContain(text);
 }, 30_000);

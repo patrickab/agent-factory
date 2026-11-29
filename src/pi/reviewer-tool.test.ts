@@ -102,7 +102,7 @@ describe("reviewer tools", () => {
     writeStore(root, "plan-map", { memories: {}, docs: {}, dirs: ["run", "map"] });
     const repo = makeRepo();
     const commit = (await Bun.$`git -C ${repo} rev-parse HEAD`.text()).trim();
-    const env = { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_STORE_ROOT: root, FACTORY_ADVISOR_PLAN: "plan-map", FACTORY_ADVISOR_WAVE: crypto.randomUUID(), FACTORY_ADVISOR_WORKTREE: repo, FACTORY_ADVISOR_TARGET: "main" };
+    const env = { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_STORE_ROOT: root, FACTORY_ADVISOR_PLAN: "plan-map", FACTORY_ADVISOR_WAVE: crypto.randomUUID(), FACTORY_ADVISOR_WORKTREE: repo };
     const saved = { ...process.env };
     Object.assign(process.env, env);
     try {
@@ -121,9 +121,71 @@ describe("reviewer tools", () => {
     }
   });
 
+  /** Runs `body` with the advisor's tools of a new wave tagged `team/w@1` of the plan `plan-adv`, the store behind the fake `memory-store`. */
+  async function withAdvisedWave(body: (tools: Map<string, { execute: Execute }>, root: string, id: string) => Promise<void>): Promise<void> {
+    const bin = join(caseDir, "adv-bin");
+    const root = join(caseDir, "adv-stores");
+    writeFakeMemoryStore(bin);
+    writeStore(root, "plan-adv", { memories: {}, docs: {}, dirs: ["run"] });
+    const id = crypto.randomUUID();
+    await createWave({ id, repo: makeRepo(), tag: "team/w@1", plan: "plan-adv", title: "wave", request: "r", branch: "main-adv", target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
+    const env = { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_STORE_ROOT: root, FACTORY_ADVISOR_PLAN: "plan-adv", FACTORY_ADVISOR_WAVE: id, FACTORY_ADVISOR_WORKTREE: caseDir };
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try {
+      const registered = new Map<string, { execute: Execute }>();
+      defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
+      await body(registered, root, id);
+    } finally {
+      for (const key of Object.keys(env)) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    }
+  }
+
+  const contractPaths = (root: string, name: string) => Object.keys(readStore(root, "plan-adv").memories).filter((path) => path.startsWith(`run/contract/${name}`));
+  const waveContracts = async (id: string) => (await readWave(id)).fold.contracts;
+
+  test("advice_done stores the decisions with their reasons in the wave's own contract before it ends the turn", async () => {
+    await withAdvisedWave(async (registered, root, id) => {
+      const adviceDone = registered.get("advice_done");
+      const invalid = [{ summary: "s" }, { summary: "s", decisions: [] }, { summary: "s", decisions: [{ decision: "d", reason: "" }] }];
+      for (const params of invalid) {
+        const result = (await call(adviceDone, params)) as { isError?: boolean; terminate?: boolean };
+        expect([result.isError, result.terminate]).toEqual([true, undefined]);
+      }
+      expect(contractPaths(root, "wave-team-w-1")).toEqual([]);
+      const decisions = [
+        { decision: "parser owns tokens", reason: "one home per enum" },
+        { decision: "no cache", reason: "files change often" },
+      ];
+      const done = (await call(adviceDone, { summary: "s", decisions })) as { isError?: boolean; terminate?: boolean };
+      expect([done.isError, done.terminate]).toEqual([undefined, true]);
+      const stored = readStore(root, "plan-adv").memories["run/contract/wave-team-w-1/decisions"]!;
+      expect(stored).toHaveLength(1);
+      for (const text of ["parser owns tokens", "one home per enum", "no cache", "files change often"]) expect(stored[0]).toContain(text);
+      expect(await waveContracts(id)).toContain("wave-team-w-1");
+      await call(adviceDone, { summary: "s", decisions: [decisions[0]] });
+      expect(readStore(root, "plan-adv").memories["run/contract/wave-team-w-1/decisions"]).toHaveLength(2);
+    });
+  });
+
+  test("the advisor's contract_write refuses write_doc and creates a directory contract with add that the wave lists", async () => {
+    await withAdvisedWave(async (registered, root, id) => {
+      const contractWrite = registered.get("contract_write");
+      expect((await call(contractWrite, { name: "shared", op: { op: "write_doc", text: "t" } })).isError).toBe(true);
+      expect(contractPaths(root, "shared")).toEqual([]);
+      const added = await call(contractWrite, { name: "shared", op: { op: "add", path: "shape", description: "the shape", text: "t" } });
+      expect(added.isError).toBeUndefined();
+      expect(contractPaths(root, "shared")).toEqual(["run/contract/shared/shape"]);
+      expect(await waveContracts(id)).toContain("shared");
+    });
+  });
+
   test("the advisor's add_task calls of one block run in order: a task may wait for one added just before it", async () => {
     const { id, release } = await heldWave();
-    const env = { FACTORY_ADVISOR_PLAN: "plan-order", FACTORY_ADVISOR_WAVE: id, FACTORY_ADVISOR_WORKTREE: caseDir, FACTORY_ADVISOR_TARGET: "main" };
+    const env = { FACTORY_ADVISOR_PLAN: "plan-order", FACTORY_ADVISOR_WAVE: id, FACTORY_ADVISOR_WORKTREE: caseDir };
     const saved = { ...process.env };
     Object.assign(process.env, env);
     try {
@@ -152,7 +214,7 @@ describe("reviewer tools", () => {
       await createWave({ id, repo, tag, plan: plans[index], title: "wave", request: "r", branch: `main-rt-a${index}`, target: "main", base: "abc", origin: ORIGIN, createdAt: new Date().toISOString(), overrides: {} });
       await lockFile(waveLockPath(id), "held by the test");
     }
-    const env = { FACTORY_ADVISOR_PLAN: "plan-adv", FACTORY_ADVISOR_WAVE: ids[0], FACTORY_ADVISOR_WORKTREE: caseDir, FACTORY_ADVISOR_TARGET: "main" };
+    const env = { FACTORY_ADVISOR_PLAN: "plan-adv", FACTORY_ADVISOR_WAVE: ids[0], FACTORY_ADVISOR_WORKTREE: caseDir };
     const saved = { ...process.env };
     Object.assign(process.env, env);
     const registered = new Map<string, { execute: Execute }>();
@@ -218,7 +280,7 @@ describe("reviewer tools", () => {
   });
 
   test("the advisor's child is offered every tool its extension registers", () => {
-    const env = { FACTORY_ADVISOR_PLAN: "plan-adv", FACTORY_ADVISOR_WAVE: crypto.randomUUID(), FACTORY_ADVISOR_WORKTREE: caseDir, FACTORY_ADVISOR_TARGET: "main" };
+    const env = { FACTORY_ADVISOR_PLAN: "plan-adv", FACTORY_ADVISOR_WAVE: crypto.randomUUID(), FACTORY_ADVISOR_WORKTREE: caseDir };
     const saved = { ...process.env };
     Object.assign(process.env, env);
     const registered: string[] = [];

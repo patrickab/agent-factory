@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
-import { activeStages, advisedGoal, allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, fileHolders, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, untoldMessages, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
+import { activeStages, advisedGoal, allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, fileHolders, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, untoldContractChanges, untoldMessages, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
 import type { State } from "./state.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -351,6 +351,21 @@ describe("held tasks, messages and a changed order", () => {
       [[question("coder's", "task-1"), message("M1")], [{ text: "M1", question: null }]],
     ];
     for (const [events, untold] of cases) expect(untoldMessages(events)).toEqual(untold);
+  });
+
+  test("untoldContractChanges: the changes after those told, never the wave's own writes", () => {
+    const changes = [{ path: "run/contract/api/x", old: null, new: "x" }];
+    const contract = (name: string, author: { by?: string; advisor?: string } = {}, withChanges = true): WaveEvent => ({ at: "t", kind: "contract", name, paths: [], done: [], ...(withChanges ? { changes } : {}), ...author });
+    const told = (count: number, contracts?: number): WaveEvent => ({ at: "t", kind: "told", count, ...(contracts === undefined ? {} : { contracts }) });
+    const cases: [WaveEvent[], string[]][] = [
+      [[], []],
+      [[contract("other", { advisor: "w2" }), contract("session", { by: "s1" }), contract("nobody")], ["other", "session", "nobody"]],
+      [[contract("own", { advisor: "w1" })], []],
+      [[contract("bare", {}, false)], []],
+      [[contract("first"), told(0, 1), contract("later")], ["later"]],
+      [[contract("first"), told(1)], ["first"]],
+    ];
+    for (const [events, untold] of cases) expect(untoldContractChanges(events, "w1").map((event) => (event.kind === "contract" ? event.name : ""))).toEqual(untold);
   });
 
   test("fileHolders: the waves sharing a path, each once", () => {

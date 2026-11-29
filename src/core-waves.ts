@@ -8,7 +8,7 @@
 import { existsSync } from "node:fs";
 import { readdir, realpath, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { ADVISOR_QUESTIONS_DIR, ADVISOR_SESSION_ID, ADVISOR_TURN_LOCK, advisorDir, turnSubject } from "./advisor.ts";
+import { ADVISOR_SESSION_ID, ADVISOR_TURN_LOCK, advisorDir, turnSubject } from "./advisor.ts";
 import { sessionEntries } from "./runner.ts";
 import { baseProof, proofNeedsAttention, proofRests, proofView } from "./gates-prove.ts";
 import { waveContracts } from "./core-contracts.ts";
@@ -23,7 +23,6 @@ import { deleteTask, launchTask, localBranchExists, type RunnerEnv, targetOf, wo
 import type { NoticeWave } from "./notify.ts";
 import { runCommand } from "./run.ts";
 import { requireModels } from "./models.ts";
-import { apply, memoryStoreOnPath } from "./store.ts";
 import { BASE_RED } from "./pipeline.ts";
 import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleModel, type Tier, type StoredSettings } from "./settings.ts";
 import { CONFLICT_TASKS, isFinal, messageText, minorFindings, type MinorFinding, type Spent, type State } from "./state.ts";
@@ -337,12 +336,14 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const notes = fold.tasks.flatMap((task) => (views.get(task.key)?.notes ?? []).map((note) => ({ ...note, task: task.key })));
   // The wave's own scouts (its reviewer's), then its tasks' (in their usage already).
   usage = addUsage(usage, await scoutUsage({ kind: "wave", id: fold.id }));
-  const advisorUsage = await advisorUsageOfWave(full);
+  const advisorDirOfWave = advisorDir(fold.id);
+  const advisorSession = await reviewerSession(advisorDirOfWave, ADVISOR_SESSION_ID);
+  const { usage: advisorUsage } = await sessionSummary(advisorSession);
   usage = addUsage(usage, advisorUsage);
   const scouts = await waveScouts(fold.id);
   const scouting = scouts.some((scout) => scout.state === "running");
-  const advisorSubject = fold.stage === "advising" && fold.plan !== null ? await advisorTurnSubject(fold.plan) : null;
-  const advising = advisorSubject !== null && "waveIdPrefix" in advisorSubject && fold.id.startsWith(advisorSubject.waveIdPrefix);
+  const isAdvisingStage = fold.stage === "advising" && advisorSession !== null;
+  const advising = isAdvisingStage && (await runningTurnSubject(advisorDirOfWave, advisorTurns(await sessionEntries(advisorSession)))) === "advising";
   const stages = activeStages({ stage: fold.stage, tasks: tasks.map((task) => task.state), scouting, advising });
   // The predicates of the wave actions' own checks, as one list for clients.
   const allowed: Record<WaveActionName, boolean> = {
@@ -403,90 +404,64 @@ function advisorTurns(entries: Record<string, unknown>[]): AdvisorTurn[] {
   return turns;
 }
 
-// A question's and a ruling's prompt name the wave by tag: "of wave <tag> asks", "of wave <tag> is blocked", "Wave <tag> was rejected".
-const WAVE_TAG_IN_PROMPT = /\b[Ww]ave (\S+) (?:asks|is|was) /;
-
-/** Whether the advisor's turn begun by `prompt` served the wave `fold`: advising it, a question of its coders, a ruling on it. */
-function turnServes(prompt: string, fold: WaveFold): boolean {
-  const subject = turnSubject(prompt);
-  if (subject !== null && "waveIdPrefix" in subject) return fold.id.startsWith(subject.waveIdPrefix);
-  return WAVE_TAG_IN_PROMPT.exec(prompt)?.[1] === fold.tag;
-}
-
-/** The unrounded usage of the advisor's turns that served the wave `fold`, null outside a plan or without any. */
-async function advisorUsageOfWave(fold: WaveFold): Promise<Usage | null> {
-  if (fold.plan === null) return null;
-  const sessionPath = await reviewerSession(advisorDir(fold.plan), ADVISOR_SESSION_ID);
-  if (sessionPath === null) return null;
-  const served = advisorTurns(await sessionEntries(sessionPath)).filter((turn) => turnServes(turn.prompt, fold));
-  return served.reduce<Usage | null>((total, turn) => addUsage(total, turn.usage), null);
-}
-
-/** The unrounded usage of `plan`'s advisor session, null before its first turn. */
-export async function advisorSessionUsage(plan: string): Promise<Usage | null> {
-  return (await sessionSummary(await reviewerSession(advisorDir(plan), ADVISOR_SESSION_ID))).usage;
-}
-
-/** What the running turn of `plan`'s advisor works on (`turnSubject`), null while none runs. */
-async function advisorTurnSubject(plan: string): Promise<ReturnType<typeof turnSubject>> {
-  const dir = advisorDir(plan);
+/** The running turn's subject (`turnSubject`) of the advisor in `dir`, null while none runs; `turns`: its session's. */
+async function runningTurnSubject(dir: string, turns: AdvisorTurn[]): Promise<ReturnType<typeof turnSubject>> {
   if (!(await lockHeld(join(dir, ADVISOR_TURN_LOCK)))) return null;
-  const turn = advisorTurns(await sessionEntries((await reviewerSession(dir, ADVISOR_SESSION_ID)) ?? undefined)).at(-1);
+  const turn = turns.at(-1);
   return turn === undefined ? null : turnSubject(turn.prompt);
 }
 
 /**
- * A plan's advisor as clients see it: a row above the plan's waves, and as its detail what it wrote, in order of
- * writing. `usage.cost` in cents; `context`: the tokens its session holds now; `time`: its turns' wall time in ms.
+ * A wave's advisor as clients see it: a row under its wave's row, and as its detail what it wrote, in order of
+ * writing. `context`: the tokens its session holds now.
  */
 export interface AdvisorView {
+  /** The wave it advises: id, tag, plan store. */
+  wave: string;
+  tag: string;
   plan: string;
   tier: Tier;
+  /** `cost` in cents. */
   usage: Usage | null;
   context: number | null;
+  /** Its turns' wall time in ms. */
   time: number;
-  /** What its running turn works on: a wave's tag or a task's key; null while idle. */
-  doing: { wave: string } | { task: string } | null;
-  waiting: { waves: number; questions: number };
+  /** What its running turn does: advising the wave, a ruling, or answering the coder of the task `task` (its key); null while no turn runs. */
+  doing: "advising" | "ruling" | { task: string } | null;
   contracts: { name: string; op: unknown }[];
   tasks: { key: string; title: string }[];
   questions: { task: string; question: string; answer: string }[];
 }
 
-/** The advisors of the plans of `views`, those before their first turn left out. */
-async function advisorViews(views: readonly { plan: string | null }[], all: readonly WaveFile[]): Promise<AdvisorView[]> {
-  const plans = [...new Set(views.flatMap((view) => (view.plan === null ? [] : [view.plan])))];
-  return (await Promise.all(plans.map((plan) => advisorView(plan, all)))).filter((advisor) => advisor !== null);
+/** The advisors of the waves `views`, those before their first turn left out; `all`: every wave, read already. */
+async function advisorViews(views: readonly { id: string }[], all: readonly WaveFile[]): Promise<AdvisorView[]> {
+  const files = all.filter((file) => views.some((view) => view.id === file.declaration.id));
+  return (await Promise.all(files.map((file) => advisorView(file)))).filter((advisor) => advisor !== null);
 }
 
-/** The advisor of `plan`, null before its first turn; `waves`: every wave, read already. */
-async function advisorView(plan: string, waves: readonly WaveFile[]): Promise<AdvisorView | null> {
-  const dir = advisorDir(plan);
+/** The advisor of `wave`, null before its first turn. */
+async function advisorView(wave: WaveFile): Promise<AdvisorView | null> {
+  const { id, tag, plan } = wave.declaration;
+  const dir = advisorDir(id);
   const sessionPath = await reviewerSession(dir, ADVISOR_SESSION_ID);
-  if (sessionPath === null) return null;
+  if (sessionPath === null || plan === null) return null;
   const turns = advisorTurns(await sessionEntries(sessionPath));
   const { usage, context } = await sessionSummary(sessionPath);
-  const planWaves = waves.filter((file) => file.declaration.plan === plan);
-  if (planWaves[0] === undefined) return null;
-  const subject = (await lockHeld(join(dir, ADVISOR_TURN_LOCK))) ? turnSubject(turns.at(-1)?.prompt ?? "") : null;
-  const advisedWave = subject !== null && "waveIdPrefix" in subject ? planWaves.find((file) => file.declaration.id.startsWith(subject.waveIdPrefix)) : undefined;
-  const doing = subject === null ? null : "task" in subject ? { task: subject.task } : advisedWave ? { wave: advisedWave.declaration.tag } : null;
-  const questionMarks = await readdir(join(dir, ADVISOR_QUESTIONS_DIR)).catch(() => [] as string[]);
-  const heldMarks = (await Promise.all(questionMarks.map((name) => lockHeld(join(dir, ADVISOR_QUESTIONS_DIR, name))))).filter(Boolean).length;
-  const advisingWaves = planWaves.filter((file) => file.fold.stage === "advising" && file !== advisedWave).length;
+  const subject = await runningTurnSubject(dir, turns);
   const calls = turns.flatMap((turn) => turn.calls);
   const questions = turns.flatMap((turn) => {
     const asked = turnSubject(turn.prompt);
-    return asked !== null && "task" in asked ? [{ task: asked.task, question: asked.question, answer: turn.answer }] : [];
+    return asked !== null && typeof asked === "object" ? [{ task: asked.task, question: asked.question, answer: turn.answer }] : [];
   });
   return {
+    wave: id,
+    tag,
     plan,
-    tier: await advisorTier(advisedWave ?? planWaves[0]),
+    tier: await advisorTier(wave),
     usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
     context,
     time: turns.reduce((total, turn) => total + Date.parse(turn.last) - Date.parse(turn.began), 0),
-    doing,
-    waiting: { waves: advisingWaves, questions: heldMarks - (doing !== null && "task" in doing ? 1 : 0) },
+    doing: subject !== null && typeof subject === "object" ? { task: subject.task } : subject,
     contracts: calls.filter((call) => call.name === "contract_write").map((call) => ({ name: String(call.arguments.name), op: call.arguments.op })),
     tasks: calls.filter((call) => call.name === "add_task").map((call) => ({ key: String(call.arguments.key), title: String(call.arguments.title) })),
     questions,
@@ -511,7 +486,7 @@ async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<s
  * What notifications (`notify.ts`) judge for the Pi session `origin`: the views of the tasks it started and of the
  * waves it declared, a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
  * not even those (the notifier's finished, delivered ones). `peers`: the other sessions' work on the repositories of
- * its own, the tasks in `skip.peers` (final when read before) left out. `advisors`: those of its read waves' plans.
+ * its own, the tasks in `skip.peers` (final when read before) left out. `advisors`: those of its read waves.
  */
 export async function noticeInputs(
   origin: string,
@@ -703,18 +678,6 @@ async function leaveMarkers(worktree: string, conflict: WaveConflict): Promise<v
   await git(runCommand, worktree, ["reset", "-q"]);
 }
 
-/** Writes `plan/<tag>.md` into the wave's plan store: its title, then one line per task; skipped without a plan or memory-store. */
-export async function writeWaveDescription(id: string): Promise<void> {
-  // Written under the wave's log lock from the fold read there (appending nothing): a writer with an older fold
-  // cannot overwrite the description of a newer one.
-  await appendWaveEvents(id, async ({ plan, tag, title, goal, tasks }) => {
-    if (plan === null || !memoryStoreOnPath()) return null;
-    const lines = [title, ...(goal === undefined ? [] : [goal]), ...tasks.filter((task) => !task.dropped).map((task) => `- ${task.key}: ${task.title}`)];
-    await apply(plan, [{ op: "write_doc", path: `plan/${tag}.md`, text: lines.join("\n") }]);
-    return null;
-  });
-}
-
 /**
  * The tasks the new `specs` replace (the advisor's `add_task` with `replaces`), by the old key the new one: each old
  * one a task of the wave not done, which `waves.add` cancels. Throws a `FactoryError` `refused`.
@@ -809,7 +772,6 @@ export const WAVE_HANDLERS = {
     try {
       await createWave(declaration);
       if (specs.length > 0) await appendWaveEvent(declaration.id, { kind: "tasks", tasks: specs });
-      await writeWaveDescription(declaration.id);
       await pokeWaveRunner(declaration.id, env);
     } catch (error) {
       await undoWaveStart(declaration).catch(() => undefined);
@@ -857,7 +819,6 @@ export const WAVE_HANDLERS = {
       if ((await taskView(record)).state === "cancelled") continue;
       await cancelTask(record, env);
     }
-    await writeWaveDescription(id);
     await pokeWaveRunner(id, env);
     return { wave: (await lookWave(id)).view };
   },

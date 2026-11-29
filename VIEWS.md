@@ -87,7 +87,7 @@ counts), text. Readable is the default; **Alt+V** toggles every factory card of 
 a session that declared waves, a widget above the editor (`src/session-widget.ts`) shows them as a tree: the header
 (the cost of all of them, the workers running, the active ones, the cards to rule on: the latest attention notice per
 task, wave, scout or proof that no decision answered), then the tags nested (`plugin/m1/w1`: track, milestone, wave)
-down to each wave's tasks (a wave that names goals shows them as a fact on its row; the tree is not regrouped by goal), every row with its mark, cost, time, a task's model size and facts (its state only when it needs the supervisor),
+down to each wave's tasks (a wave that names goals shows them as a fact on its row; the tree is not regrouped by goal; a wave's advisor is the first row under it: what it does, cost, context, time, tier, and `/factory show advisor <wave id>` shows what it wrote), every row with its mark, cost, time, a task's model size and facts (its state only when it needs the supervisor),
 lined up in columns.
 What is finished stands under one closed row per group. A click on a started task's row, or `/factory show <task id>`,
 shows the task (`src/task-detail.ts`): its brief, its final message once it is finished, then what was said to and by its

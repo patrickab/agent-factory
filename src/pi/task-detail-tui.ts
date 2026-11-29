@@ -18,14 +18,14 @@ const CHROME_ROWS = 4;
 
 type Shown = { id: string; title: string; text: string };
 
-/** `advisor [plan]`: the advisor of `plan`, or the only one of the open waves' plans. */
+/** `advisor [wave id]`: the advisor of the wave (id or unique prefix), or the only one among the open waves. */
 async function loadAdvisor(id: string): Promise<Shown> {
-  const plan = id.slice("advisor".length).trim();
+  const wave = id.slice("advisor".length).trim();
   const { advisors } = (await callAction("waves.list", { open: true })) as { advisors: AdvisorView[] };
-  const matching = advisors.filter((advisor) => plan === "" || advisor.plan === plan);
+  const matching = advisors.filter((advisor) => advisor.wave.startsWith(wave));
   const [advisor] = matching;
-  if (advisor === undefined || matching.length > 1) throw new Error(`no single advisor${plan === "" ? "" : ` of plan ${plan}`} among the open waves' plans (${advisors.map((each) => each.plan).join(", ") || "none"})`);
-  return { id, title: `Advisor of ${advisor.plan}`, text: advisorDetail(advisor) };
+  if (advisor === undefined || matching.length > 1) throw new Error(`no single advisor${wave === "" ? "" : ` of wave ${wave}`} among the open waves (${advisors.map((each) => each.wave.slice(0, 8)).join(", ") || "none"})`);
+  return { id, title: `Advisor of wave ${advisor.tag}`, text: advisorDetail(advisor) };
 }
 
 async function load(id: string): Promise<Shown> {

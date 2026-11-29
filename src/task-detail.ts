@@ -5,7 +5,7 @@
  * - Brief: the request of the `factory-task` entry
  * - Messages, oldest first: every message sent to the coder but the request (`→`), its questions to the supervisor and
  *   the message that ended each of its turns (`←`), each failed gate and each rejecting review (`→`)
- * - A plan's advisor (`advisorDetail`, an `AdvisorView`) in the same view: the contracts it wrote, the tasks it wrote,
+ * - A wave's advisor (`advisorDetail`, an `AdvisorView`) in the same view: the contracts it wrote, the tasks it wrote,
  *   its questions with their answers, each in order of writing
  */
 import type { TaskView, TimelineEntry } from "./core-tasks.ts";
@@ -71,7 +71,7 @@ export function taskDetail(view: TaskView, entries: readonly TimelineEntry[]): s
 export function advisorDetail(view: AdvisorView): string {
   const section = (title: string, items: string[]) => [`## ${title}`, items.length > 0 ? items.join("\n\n") : "_none_"];
   return [
-    `# Advisor of ${view.plan}`,
+    `# Advisor of wave ${view.tag}`,
     [view.tier, ...(view.usage ? [dollars(view.usage.cost)] : [])].join(" · "),
     ...section("Contracts", view.contracts.map((contract) => `**${contract.name}**\n\n\`\`\`\n${JSON.stringify(contract.op, null, 2)}\n\`\`\``)),
     ...section("Tasks", view.tasks.map((task) => `- **${task.key}** ${task.title}`)),

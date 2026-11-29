@@ -25,7 +25,7 @@ export const SCOUT_REPORT_TYPE = "factory-scout";
 export const SCOUT_TOOL_DESCRIPTION = [
   "Send a read-only scout into your working directory: it answers a concern (and questions) from the map of the memory store, explores where the map is not current, writes what it learns there and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY.",
   "wait: true returns the report (after 15 minutes at the latest with what it wrote so far); wait: false returns its id at once and the report follows: to a coder as a message before its turn ends, to a supervisor as a factory report.",
-  "At most four of yours run at once, more queue. A task's or wave's plan is the store; elsewhere pass store.",
+  "At most four of yours run at once, more queue. A task's or wave's plan is the store; elsewhere pass store. A concern a scout of the plan is working on is joined: you get that scout's report.",
 ].join(" ");
 
 const POLL_MS = 1_000;
@@ -41,7 +41,7 @@ export interface ScoutToolOptions {
 
 export interface ScoutTracker {
   /** One scout call, `{concern, questions?, wait?, store?, repo?}`: the answer as text and the full view. */
-  call(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext): Promise<{ text: string; result: { scout: ScoutView; timedOut: boolean } }>;
+  call(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext): Promise<{ text: string; result: { scout: ScoutView; timedOut: boolean; joined: boolean } }>;
   /** Waits until every scout owed to the coder ended (or `stop` says so) and answers their reports, each once. */
   held(stop: () => boolean): Promise<ScoutReportDraft[]>;
   /** The scouts a supervisor's call waits for now: the notifier leaves them to the call. */
@@ -61,7 +61,7 @@ export function scoutReportText(scout: ScoutView): string {
 }
 
 /** The agent's text of a `scouts.start` answer. */
-const answerText = (scout: ScoutView, timedOut: boolean) => actionView("scouts.start", {}, { scout, timedOut }).text;
+const answerText = (scout: ScoutView, timedOut: boolean, joined: boolean) => actionView("scouts.start", {}, { scout, timedOut, joined }).text;
 
 export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
   /** The coder's scouts whose report it has not had. */
@@ -89,11 +89,11 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
         origin: ctx.sessionManager.getSessionId(),
         signal,
       });
-      const { scout } = started.result as { scout: ScoutView };
+      const { scout, joined } = started.result as { scout: ScoutView; joined: boolean };
       const holds = coder && (options.holds?.() ?? true);
       const later = holds ? "its report arrives as a message before your turn ends" : coder ? "read its report with scouts.get" : "its report arrives as a factory report";
       if (holds) owed.set(scout.id, scout);
-      if (!isRecord(params) || params.wait !== true) return { text: `${answerText(scout, false)}\n${later}`, result: { scout, timedOut: false } };
+      if (!isRecord(params) || params.wait !== true) return { text: `${answerText(scout, false, joined)}\n${later}`, result: { scout, timedOut: false, joined } };
       if (!coder) waiting.add(scout.id);
       let view: ScoutView;
       try {
@@ -101,13 +101,13 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
       } finally {
         waiting.delete(scout.id);
       }
-      if (!scoutEnded(view)) return { text: `${answerText(view, true)}\n${later}`, result: { scout: view, timedOut: true } };
+      if (!scoutEnded(view)) return { text: `${answerText(view, true, joined)}\n${later}`, result: { scout: view, timedOut: true, joined } };
       if (coder) owed.delete(view.id);
       // The notifier may have claimed it before this call waited for it: then it was delivered there.
       else if ((await claimNotices([{ key: scoutNoticeKey(view.id), origin: ctx.sessionManager.getSessionId(), text: "" }])).length === 0) {
-        return { text: `scout ${short(view.id)} ${view.state}: its report arrived as a factory report`, result: { scout: view, timedOut: false } };
+        return { text: `scout ${short(view.id)} ${view.state}: its report arrived as a factory report`, result: { scout: view, timedOut: false, joined } };
       }
-      return { text: answerText(view, false), result: { scout: view, timedOut: false } };
+      return { text: answerText(view, false, joined), result: { scout: view, timedOut: false, joined } };
     },
 
     async held(stop) {
@@ -156,7 +156,7 @@ export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, revie
     async execute(_toolCallId, params: unknown, signal, _onUpdate, ctx) {
       try {
         const { text, result } = await tracker.call(await variant.params(params), signal, ctx);
-        if (result.timedOut && variant.late !== undefined) return toolText(`${answerText(result.scout, true)}\n${variant.late}`, result);
+        if (result.timedOut && variant.late !== undefined) return toolText(`${answerText(result.scout, true, result.joined)}\n${variant.late}`, result);
         return toolText(text, result);
       } catch (error) {
         return toolError(toolFailureLine(error));

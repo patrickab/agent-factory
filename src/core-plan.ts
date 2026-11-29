@@ -7,7 +7,7 @@
  */
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { findTask, pendingWaveTask, TASK_HANDLERS, taskView } from "./core-tasks.ts";
-import { findWave, goalIds, lookWave, resolveAfter, unorderedOpenWaves, writeWaveDescription } from "./core-waves.ts";
+import { findWave, goalIds, lookWave, resolveAfter, unorderedOpenWaves } from "./core-waves.ts";
 import type { RunnerEnv } from "./launch.ts";
 import { requireModels } from "./models.ts";
 import { requireGoals } from "./plan-file.ts";
@@ -91,7 +91,6 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
     return Object.keys(event).length > 2 ? [event] : null;
   });
   // A new `after` may let it start now; a failed poke is left to the next one.
-  if (appended !== null) await writeWaveDescription(waveId);
   if (appended !== null) await pokeWave(waveId, env).catch(() => undefined);
   return { wave: (await lookWave(waveId)).view, key, changed: appended !== null };
 }
@@ -140,7 +139,6 @@ async function updateWave(params: Params, env?: RunnerEnv, why?: string): Promis
     const returnsToAdvisor = event.goal !== undefined && !isOrderChanged && fold.started && fold.stage !== "advising";
     return returnsToAdvisor ? [event, { kind: "stage", stage: "advising", reason: null }] : [event];
   });
-  if (appended !== null) await writeWaveDescription(id);
   // A wave that rested has no runner: the poke starts the advisor's turn or the queued wave; a failed poke is left to the next one.
   if (poke) await pokeWave(id, env).catch(() => undefined);
   return { wave: (await lookWave(id)).view, changed: appended !== null };

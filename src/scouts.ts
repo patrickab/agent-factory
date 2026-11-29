@@ -237,3 +237,21 @@ export class ScoutOutput {
     return usage !== null;
   }
 }
+
+/** A scout of a plan's store, whoever started it. */
+export type PlanScout = { id: string; caller: ScoutCaller; concern: string; questions: string[]; state: ScoutState | "interrupted"; written: string[]; reportPath: string | null };
+
+/** Every scout of `store`, oldest first. */
+export async function planScouts(store: string): Promise<PlanScout[]> {
+  const views = await Promise.all((await scoutDirs()).map((dir) => scoutView(dir)));
+  const ofStore = views.filter((scout) => scout.store === store).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  return ofStore.map(({ id, caller, concern, questions, state, interrupted, written, reportPath }) => ({
+    id,
+    caller,
+    concern,
+    questions,
+    state: interrupted ? "interrupted" : state,
+    written,
+    reportPath,
+  }));
+}

@@ -2,6 +2,7 @@
  * The core's scout actions (`scouts.*`) over `scouts.ts`.
  * - `scouts.start`: the caller is the task whose worktree holds `cwd`, else the wave whose review worktree holds it,
  *   else the calling session. The store is the caller's `plan`, else the `store` param
+ * - A caller with a plan joins a queued or running scout of the plan on the same concern instead of starting one
  * - The scout runs on its role's model: the wave's settings, else the repository's
  */
 import { realpathSync } from "node:fs";
@@ -9,10 +10,11 @@ import { resolve, sep } from "node:path";
 import { ADVISOR_PLAN_ENV, ADVISOR_WAVE_ENV } from "./advisor.ts";
 import { ls, memoryStoreOnPath } from "./store.ts";
 import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from "./core-shared.ts";
+import type { RunnerEnv } from "./launch.ts";
 import { waveReviewWorktree } from "./core-waves.ts";
 import { git } from "./git.ts";
 import { runCommand } from "./run.ts";
-import { cancelScouts, scoutDirs, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutView } from "./scouts.ts";
+import { cancelScouts, planScouts, scoutDir, scoutDirs, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutView } from "./scouts.ts";
 import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import { listTasks } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
@@ -68,6 +70,16 @@ async function waitForScout(dir: string, signal: AbortSignal | undefined): Promi
   }
 }
 
+/** A concern compared as the plan's scouts are joined: trimmed, whitespace runs as one space, case ignored. */
+const concernKey = (concern: string) => concern.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** The dir of a queued or running scout of `store` on the same concern, null without one. */
+async function runningScoutOn(store: string, concern: string): Promise<string | null> {
+  const key = concernKey(concern);
+  const scout = (await planScouts(store)).find((planScout) => (planScout.state === "queued" || planScout.state === "running") && concernKey(planScout.concern) === key);
+  return scout === undefined ? null : scoutDir(scout.caller, scout.id);
+}
+
 async function scoutDirOf(id: unknown): Promise<string> {
   return byId(await scoutDirs(), (dir) => dir.split("/").at(-1) ?? "", id, "scout");
 }
@@ -86,20 +98,29 @@ export const SCOUT_HANDLERS = {
     if (store === undefined) {
       throw new FactoryError("refused", `a scout needs a memory store: ${caller.kind === "session" ? "pass store" : `the ${caller.kind} has no plan, pass store`}`);
     }
-    await requireStore(store, dir);
-    const commit = await git(runCommand, dir, ["rev-parse", "HEAD"]).catch(() => {
-      throw new FactoryError("refused", `${dir} has no commit to stamp the map's facts with`);
-    });
-    const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, commit, model: await scoutModel(repo, wave), createdAt: new Date().toISOString() };
-    let scoutDir: string;
-    try {
-      scoutDir = await startScout(declaration, env);
-    } catch (error) {
-      throw new FactoryError("failed", `the scout did not start (${errorText(error)})`);
-    }
-    if (params.wait !== true) return { scout: await scoutView(scoutDir), timedOut: false };
-    return waitForScout(scoutDir, signal);
+    const joinedDir = plan === null ? null : await runningScoutOn(store, concern);
+    const joined = joinedDir !== null;
+    const scoutDir = joinedDir ?? (await startOwnScout({ caller, repo, dir, concern, questions, store, wave }, env));
+    if (params.wait !== true) return { scout: await scoutView(scoutDir), timedOut: false, joined };
+    return { ...(await waitForScout(scoutDir, signal)), joined };
   },
 
   "scouts.get": async (params) => ({ scout: await scoutView(await scoutDirOf(params.id)) }),
 } satisfies Record<string, Handler>;
+
+/** Starts a scout of the caller's own and answers its directory. */
+async function startOwnScout(
+  { caller, repo, dir, concern, questions, store, wave }: { caller: ScoutCaller; repo: string; dir: string; concern: string; questions: string[]; store: string; wave: string | null },
+  env: RunnerEnv | undefined,
+): Promise<string> {
+  await requireStore(store, dir);
+  const commit = await git(runCommand, dir, ["rev-parse", "HEAD"]).catch(() => {
+    throw new FactoryError("refused", `${dir} has no commit to stamp the map's facts with`);
+  });
+  const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, commit, model: await scoutModel(repo, wave), createdAt: new Date().toISOString() };
+  try {
+    return await startScout(declaration, env);
+  } catch (error) {
+    throw new FactoryError("failed", `the scout did not start (${errorText(error)})`);
+  }
+}

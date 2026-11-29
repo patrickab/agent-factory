@@ -8,7 +8,7 @@ import { card } from "./cards.ts";
 import { loadTaskFiles } from "./config.ts";
 import { nonEmpty, primaryOf, type CallContext, type Handler } from "./core-shared.ts";
 import { findTask, TASK_HANDLERS, taskLook, type TimelineEntry } from "./core-tasks.ts";
-import { advisorSessionUsage, lookWave, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
+import { lookWave, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
 import { waveFeedback } from "./feedback.ts";
 import { feature, REPO, spec, WAVE_TASK_ITEM, type Handlers, type Schema } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
@@ -64,7 +64,7 @@ const startPlan: Handler = async (params, { cwd }) => {
   const target = await targetOf(repo, nonEmpty(params.target));
   const worktree = await createWorktree(runCommand, repo, branch, target);
   try {
-    await create(store, ["map", "plan", "run"]);
+    await create(store, ["map", "run"]);
     await apply(store, [{ op: "write_doc", path: PLAN_DOC, text: `repository: ${repo}\nbranch: ${branch}\nworktree: ${worktree}\ntarget: ${target}\n` }]);
   } catch (error) {
     // Leave no branch behind: a retry would be refused because it exists.
@@ -226,19 +226,18 @@ const reportPlan: Handler = async (params) => {
       );
       const flaky = [...new Set([...view.gates.flatMap((gate) => gate.flaky ?? []), ...tasks.flatMap((task) => task.flaky)])];
       const feedback = (await waveFeedback(declaration.plan, declaration.id)).length;
-      const advisorShare = advisorUsage?.cost ?? 0;
-      return { tag: declaration.tag, goals: servedGoals(declaration.goals, file), stage: view.stage, cost: view.usage?.cost ?? 0, advisorShare, timeMs: view.time, rejections, timeouts: view.timeouts.length, flaky, feedback, tasks };
+      const advisorCost = advisorUsage?.cost ?? 0;
+      return { tag: declaration.tag, goals: servedGoals(declaration.goals, file), stage: view.stage, cost: view.usage?.cost ?? 0, advisorCost, timeMs: view.time, rejections, timeouts: view.timeouts.length, flaky, feedback, tasks };
     }),
   );
-  // The advisor's session is one line of its own; its turns' shares already sit in the waves' costs.
-  const advisor = cents((await advisorSessionUsage(plan.store))?.cost ?? 0);
-  const wavesWithoutAdvisor = reports.reduce((sum, wave) => sum + wave.cost - wave.advisorShare, 0);
-  const waveReports = reports.map(({ advisorShare: _share, ...wave }) => wave);
+  // Each wave's cost holds its own advisor session; `advisor` names their sum.
+  const advisor = cents(reports.reduce((sum, wave) => sum + wave.advisorCost, 0));
+  const waveReports = reports.map(({ advisorCost: _advisorCost, ...wave }) => wave);
   const points = await planPoints(plan.store);
   const open = points.filter((point) => point.state === "open");
   return {
     store: plan.store,
-    cost: cents(wavesWithoutAdvisor + advisor),
+    cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, 0)),
     advisor: { cost: advisor },
     goals: (file?.goals ?? []).map((goal) => ({ id: goal.id, title: goal.title, ...goalState(goal, waveReports) })),
     waves: waveReports,
@@ -293,7 +292,7 @@ export const PLANS = feature({
   name: "plans",
   actions: {
     "plans.start": spec(
-      "Start a plan: the memory store <repository's dir name>/<name> (map, plan, run), the central branch off the target branch and its worktree, recorded in the store's run/plan.md. waves.start with this plan targets the central branch. Refused when the store or the branch exists. Answers {store, repo, branch, worktree}",
+      "Start a plan: the memory store <repository's dir name>/<name> (map, run), the central branch off the target branch and its worktree, recorded in the store's run/plan.md. waves.start with this plan targets the central branch. Refused when the store or the branch exists. Answers {store, repo, branch, worktree}",
       { repo: REPO, name: { type: "string", description: "The plan's name: the store's last segment and the default branch" }, branch: { type: "string", description: "The central branch. Default: name" }, target: { type: "string", description: "The repository's branch the plan branches off and lands on. Default: the branch of the repository's settings" } },
       ["repo", "name"],
       true,

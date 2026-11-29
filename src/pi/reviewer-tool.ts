@@ -8,20 +8,20 @@
  *   (`registerReviewerTools`): the factory plugin is not loaded here
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
  * - The plan's advisor (`ADVISOR_PLAN_ENV`, `advisor.ts`) gets the same guard, `scout`, `feedback`, `contract_write`, `map_write`,
- *   `add_task`, `retry_task`, `order_wave`, `ask_supervisor` and `advice_done` instead; its earlier tool results stay in its context, except
- *   stale reads (`advisor.ts`): stubs fixed at the turn's first request, so they stay identical through the turn
+ *   `add_task`, `retry_task`, `order_wave`, `ask_supervisor` and `advice_done` instead; its earlier tool results stay in its context
  */
 import { TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
-import { relative, resolve } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { findWave, noteToSupervisor, REVIEWER_FIX_CAP, startReviewerFix, WAVE_HANDLERS, waveReviewWorktree, wavesHolding } from "../core-waves.ts";
 import { orderWave } from "../core-plan.ts";
 import { appendWaveEvents, readWave, validateTaskSpecs } from "../waves.ts";
-import { writeWaveContract } from "../core-contracts.ts";
+import { waveContractName, writeWaveContract } from "../core-contracts.ts";
+import { CONTRACT_DIR } from "../contracts.ts";
+import { facts } from "../store.ts";
 import { mapWrite } from "../scout-map.ts";
 import { MAP_WRITE_PARAMETERS } from "./scout-map-write.ts";
-import { ADVICE_TOOL, ADVISOR_PLAN_ENV, ADVISOR_QUESTION_TASK_ENV, ADVISOR_TARGET_ENV, ADVISOR_WAVE_ENV, ADVISOR_WORKTREE_ENV, advisorReads, changedReads, recordRead } from "../advisor.ts";
+import { ADVICE_TOOL, ADVISOR_PLAN_ENV, ADVISOR_QUESTION_TASK_ENV, ADVISOR_WAVE_ENV, ADVISOR_WORKTREE_ENV } from "../advisor.ts";
 import { git } from "../git.ts";
 import { runCommand } from "../run.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
@@ -73,30 +73,6 @@ function stubToolResults(pi: ExtensionAPI, stubOf: (message: { toolCallId: strin
   });
 }
 
-/** Records the advisor's reads and stubs the stale ones: superseded by a later read, or changed on the target since. */
-function stubStaleReads(pi: ExtensionAPI, worktree: string, target: string): void {
-  const dir = process.cwd();
-  pi.on("tool_result", async (event) => {
-    if (event.toolName !== "read" || event.isError) return undefined;
-    const path = relative(worktree, resolve(dir, String((event.input as { path?: unknown }).path)));
-    await recordRead(dir, { toolCallId: event.toolCallId, path, commit: await git(runCommand, worktree, ["rev-parse", target]) });
-    return undefined;
-  });
-  let stubs: Promise<Map<string, string>> | undefined;
-  const turnStubs = async () => {
-    const reads = await advisorReads(dir);
-    const changed = new Set((await changedReads(reads, worktree, target)).map((read) => read.toolCallId));
-    const lastReadOf = new Map(reads.map((read) => [read.path, read.toolCallId]));
-    const stubByCall = new Map<string, string>();
-    for (const read of reads) {
-      if (changed.has(read.toolCallId)) stubByCall.set(read.toolCallId, `read of ${read.path}: the file changed on the target since, read it again`);
-      else if (lastReadOf.get(read.path) !== read.toolCallId) stubByCall.set(read.toolCallId, `read of ${read.path}: superseded by a later read`);
-    }
-    return stubByCall;
-  };
-  stubToolResults(pi, async (message) => (await (stubs ??= turnStubs())).get(message.toolCallId));
-}
-
 /** An action of the advisor as the wave's session would take it: a ruling it settles is recorded as its decision. */
 async function rulingCall(wave: string, params: Record<string, unknown>): Promise<void> {
   const { origin } = (await findWave(wave)).declaration;
@@ -120,40 +96,73 @@ function inBlockOrder(): <T>(write: () => Promise<T>) => Promise<T> {
   };
 }
 
+/** The `- <decision>\n  Why: <reason>` entries of `advice_done`, or undefined when any is missing or empty. */
+function decisionEntries(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const entries = raw.map((item) => {
+    const decision = nonEmptyString(isRecord(item) ? item.decision : undefined);
+    const reason = nonEmptyString(isRecord(item) ? item.reason : undefined);
+    return decision === undefined || reason === undefined ? undefined : `- ${decision}\n  Why: ${reason}`;
+  });
+  return entries.every((entry) => entry !== undefined) ? (entries as string[]) : undefined;
+}
+
 /** The plan's advisor's tools; `advice_done` ends its turn. */
 function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: string }): void {
   const serialized = inBlockOrder();
   registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), { repo: async () => waveReviewWorktree((await findWave(ids.wave)).declaration) });
-  stubStaleReads(pi, String(process.env[ADVISOR_WORKTREE_ENV]), String(process.env[ADVISOR_TARGET_ENV]));
   registerFeedbackTool(pi, { role: "advisor", context: async () => ({ task: null, wave: ids.wave, plan: ids.plan }) });
   pi.registerTool({
     name: ADVICE_TOOL,
     label: "Advice done",
-    description: "End your advising turn once the wave's contracts and tasks are written: the wave then builds. Call it exactly once, as your last action; also when add_task held tasks or order_wave queued the wave.",
-    promptSnippet: "End the advising turn with a summary",
-    parameters: { type: "object", required: ["summary"], properties: { summary: { type: "string", description: "What the wave builds and why, short" } } } as never,
-    async execute(_toolCallId, params: unknown) {
+    description: "End your advising turn once the wave's contracts and tasks are written: the wave then builds. Call it exactly once, as your last action; also when add_task held tasks or order_wave queued the wave. It needs the wave's decisions, each with its reason: they are stored as a fact of the wave's own contract, for the wave's coders, its reviewer and the next advising session.",
+    promptSnippet: "End the advising turn with a summary and the wave's decisions",
+    parameters: {
+      type: "object",
+      required: ["summary", "decisions"],
+      properties: {
+        summary: { type: "string", description: "What the wave builds and why, short" },
+        decisions: {
+          type: "array",
+          minItems: 1,
+          description: "The wave's decisions, each with the reason a later reader needs not to undo it",
+          items: { type: "object", required: ["decision", "reason"], properties: { decision: { type: "string" }, reason: { type: "string" } } },
+        },
+      },
+    } as never,
+    execute: (_toolCallId, params: unknown) => serialized(async () => {
       const summary = nonEmptyString(isRecord(params) ? params.summary : undefined);
       if (summary === undefined) return toolError(`${ADVICE_TOOL}: summary must not be empty`);
+      const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined);
+      if (decisions === undefined) return toolError(`${ADVICE_TOOL}: decisions must list at least one {decision, reason}, both non-empty`);
+      try {
+        const name = waveContractName((await findWave(ids.wave)).declaration.tag);
+        const isNewFact = (await facts(ids.plan, `${CONTRACT_DIR}/${name}/decisions`)).length === 0;
+        const description = isNewFact ? { description: "The wave's decisions and their reasons" } : {};
+        await writeWaveContract(ids.wave, ids.plan, name, { op: "add", path: "decisions", ...description, text: decisions.join("\n") });
+      } catch (error) {
+        return failed(error);
+      }
       return { ...toolText("Advice recorded.", { summary }), terminate: true };
-    },
+    }),
   });
   pi.registerTool({
     name: "contract_write",
     label: "Contract write",
-    description: "One memory-store op on a contract of the plan (created when new): add, update or retire a fact of a contract directory, or write_doc for a one-document contract. The wave's tasks work by the contract from then on; running tasks that list it get the change.",
+    description: "One memory-store op on a contract of the plan (created when new): add, update or retire one fact of a contract directory. The wave's tasks work by the contract from then on; running tasks that list it get the change.",
     promptSnippet: "Write a contract of the plan",
     parameters: {
       type: "object",
       required: ["name", "op"],
       properties: {
         name: { type: "string", description: "The contract's name (A-Z a-z 0-9 . _ -)" },
-        op: { type: "object", description: "{op: add | update | retire | write_doc, path?, description?, text?}: path is the fact inside the contract; a one-document contract takes write_doc only" },
+        op: { type: "object", description: "{op: add | update | retire, path, description?, text?}: path is the fact inside the contract" },
       },
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
       const name = nonEmptyString(isRecord(params) ? params.name : undefined);
       if (name === undefined) return toolError("contract_write: name must not be empty");
+      if (isRecord(params) && isRecord(params.op) && params.op.op === "write_doc") return toolError("contract_write: write_doc is refused; add, update or retire one fact of the contract instead");
       try {
         const result = await writeWaveContract(ids.wave, ids.plan, name, isRecord(params) ? params.op : undefined);
         return toolText(`Contract ${name} written; the wave works by it.`, result);

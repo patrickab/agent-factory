@@ -12,6 +12,13 @@ export function scoutEndTitle(scout: ScoutView): string {
   return `scout ${short(scout.id)} ${scout.interrupted ? "was interrupted" : scout.state === "done" ? "reported" : scout.state}`;
 }
 
+function startTitle({ scout, timedOut, joined }: { scout: ScoutView; timedOut: boolean; joined: boolean }): string {
+  const id = short(scout.id);
+  const outcome = scout.report !== null ? `scout ${id} reported` : timedOut ? `scout ${id}: the wait ended before the report` : `started scout ${id}`;
+  if (!joined) return outcome;
+  return `joined scout ${id}: it runs already, started by ${[scout.caller.kind, scout.caller.id === null ? null : short(scout.caller.id)].filter((part) => part !== null).join(" ")}; your questions are not asked, it answers its own below${scout.report !== null || timedOut ? ` (${outcome})` : ""}`;
+}
+
 function scoutNotice(scout: ScoutView): Notice | null {
   if (scout.caller.kind !== "session" || scout.caller.id === null) return null;
   const ended = FINAL_SCOUT_STATES.includes(scout.state);
@@ -24,7 +31,7 @@ export const SCOUTS = feature({
   name: "scouts",
   actions: {
     "scouts.start": spec(
-      "Start a scout: a read-only pi child on the project's small model in the caller's working directory that answers a concern from the map (memory-store map/ of the task's or wave's plan, else store), explores where the map is not current, writes what it learns there and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY. At most four of a caller run, more queue. Answers {scout, timedOut}",
+      "Start a scout: a read-only pi child on the project's small model in the caller's working directory that answers a concern from the map (memory-store map/ of the task's or wave's plan, else store), explores where the map is not current, writes what it learns there and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY. At most four of a caller run, more queue. A concern a scout of the plan is working on is joined: the answer is that scout. Answers {scout, timedOut, joined}",
       {
         concern: { type: "string", description: "What the scout finds out" },
         questions: { type: "array", items: { type: "string" }, description: "Questions the report answers" },
@@ -34,8 +41,7 @@ export const SCOUTS = feature({
       },
       ["concern"],
       true,
-      (_params, result: { scout: ScoutView; timedOut: boolean }) =>
-        scoutCard(result.scout, result.scout.report !== null ? `scout ${short(result.scout.id)} reported` : result.timedOut ? `scout ${short(result.scout.id)}: the wait ended before the report` : `started scout ${short(result.scout.id)}`),
+      (_params, result: { scout: ScoutView; timedOut: boolean; joined: boolean }) => scoutCard(result.scout, startTitle(result)),
     ),
     "scouts.get": spec(
       "One scout: caller, concern, state, usage, report, the map paths it wrote. Answers {scout}",

@@ -173,8 +173,9 @@ export type WaveEvent =
    * `contracts.apply` changed the contract `name` (its facts `paths`); `changes`: the changed parts, absent on an event
    * of an older log. `done`: the wave's done tasks, reported to the supervisor (none for a change that only adds).
    * `by`: the Pi session that applied it (absent: none did).
+   * `advisor`: the id of the wave whose advisor wrote the change (never told to that advisor).
    */
-  | { at: string; kind: "contract"; name: string; paths: string[]; changes?: ContractChange[]; done: string[]; by?: string }
+  | { at: string; kind: "contract"; name: string; paths: string[]; changes?: ContractChange[]; done: string[]; by?: string; advisor?: string }
   /**
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
    * the wave's title and request; `goal` (without `key`): the new goal of an advised wave, whole. `after` without `key`:
@@ -184,8 +185,8 @@ export type WaveEvent =
   | { at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; goals?: string[]; after?: string[]; model?: Tier; why?: string }
   /** The supervisor's word to the wave's advisor (`waves.message`): an answer to its question, or unasked. */
   | { at: string; kind: "message"; text: string }
-  /** A turn of the advisor on the wave was given `count` messages it had not been told. */
-  | { at: string; kind: "told"; count: number }
+  /** A turn of the advisor on the wave was given `count` messages it had not been told, and `contracts` contract events (absent: none). */
+  | { at: string; kind: "told"; count: number; contracts?: number }
   /** The advisor's `add_task` did not add the task `key`: the open waves `by` (ids) hold its files. */
   | { at: string; kind: "held"; key: string; by: string[] }
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
@@ -588,6 +589,15 @@ export function untoldMessages(events: readonly WaveEvent[]): { text: string; qu
     question = null;
   }
   return messages.slice(told);
+}
+
+/** The contract changes no turn of the wave's advisor was told yet; never its own writes. */
+export function untoldContractChanges(events: readonly WaveEvent[], waveId: string): Extract<WaveEvent, { kind: "contract" }>[] {
+  const told = events.reduce((sum, event) => sum + (event.kind === "told" ? (event.contracts ?? 0) : 0), 0);
+  const changes = events.filter(
+    (event): event is Extract<WaveEvent, { kind: "contract" }> => event.kind === "contract" && event.changes !== undefined && event.advisor !== waveId,
+  );
+  return changes.slice(told);
 }
 
 /** Applies an `update` event: to the task `key`, else to the wave. */

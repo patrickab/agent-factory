@@ -8,9 +8,8 @@
  *   scout or proof replaced and no later decision answered
  * - Workers: the tasks in `running` and the waves a reviewer runs for
  * - Nesting follows the tags: `plugin/m1/w1` is wave `w1` in group `m1` in group `plugin` (track, milestone, wave). A
- *   group that holds one thing is not drawn: its name joins the label below it. Under a wave: why it needs the
+ *   group that holds one thing is not drawn: its name joins the label below it. Under a wave: its advisor (`AdvisorView`, what it does now) first, then why it needs the
  *   supervisor, then its tasks in declared order, then its scouts (`WaveView.scouts`)
- * - Above the waves: the advisor of each plan (`AdvisorView`), what it does now and what waits for it
  * - Order in a group: what needs the supervisor first (`WaveView.attention`, or building with tasks that can never start), then oldest first; what is finished (`merged`,
  *   `cancelled`, a group of only those) stands under one `<n> finished` row, newest first
  * - Open by default: groups, and waves that are neither queued nor finished. `toggled` flips single rows (a click),
@@ -19,7 +18,7 @@
  *   ` · `. The rows with a mark line up in columns (`widgetColumns`) from the cost to the title. The mark says the state:
  *   a row names it only when it needs the supervisor; `?` is a task's open question. Only the title gives way to the width.
  * - A wave's facts carry its active stages (`WaveView.stages`)
- * - A started task's row carries its id (`task`, the advisor's `advisor <plan>`): a click on it shows the task (`pi/task-detail.ts`). Tag and title go through the agent view's `scrub` (no paths, no long ids)
+ * - A started task's row carries its id (`task`, the advisor's `advisor <wave id>`): a click on it shows the task (`pi/task-detail.ts`). Tag and title go through the agent view's `scrub` (no paths, no long ids)
  */
 import type { ScoutState } from "./scouts.ts";
 import { scrub } from "./agent-view.ts";
@@ -159,12 +158,10 @@ function contextSize(tokens: number | null): string {
   return tokens === null ? "" : `${Math.round(tokens / 1000)}k`;
 }
 
-/** What an advisor does now, then what waits for it. */
+/** What an advisor does now. */
 function advisorText(advisor: AdvisorView): string {
-  const doing = advisor.doing === null ? "idle" : "wave" in advisor.doing ? `advising ${advisor.doing.wave}` : `answering ${advisor.doing.task}`;
-  const { waves, questions } = advisor.waiting;
-  const waiting = [...(waves > 0 ? [count(waves, "wave")] : []), ...(questions > 0 ? [count(questions, "question")] : [])];
-  return waiting.length === 0 ? doing : `${doing} · waiting: ${waiting.join(", ")}`;
+  if (advisor.doing === null) return "idle";
+  return typeof advisor.doing === "object" ? `answering ${advisor.doing.task}` : advisor.doing;
 }
 
 function totalCost(views: readonly WaveView[]): number | null {
@@ -262,13 +259,10 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, advisors =
       ...toRule,
     ]),
   );
-  for (const advisor of advisors) {
-    rows.push({ id: null, lead: "", open: null, mark: advisor.doing === null ? "waiting" : "working", cost: money(advisor.usage?.cost ?? null), context: contextSize(advisor.context), time: duration(advisor.time), model: advisor.tier, task: `advisor ${advisor.plan}`, label: { text: "advisor", tone: "text" }, title: oneLine(advisorText(advisor)), facts: [] });
-  }
-
   const wave = (item: Item, view: WaveView, lead: string, below: string) => {
     const why = needsYou(view) ? oneLine(view.detail ?? view.reason ?? "") : "";
-    const id = why === "" && view.tasks.length === 0 ? null : item.id;
+    const advisor = advisors.find((candidate) => candidate.wave === view.id);
+    const id = why === "" && view.tasks.length === 0 && advisor === undefined ? null : item.id;
     const open = id === null ? null : isOpen(id, !finished(view) && view.stage !== "queued");
     const mark = waveMark(view);
     const busyHere = workers(view);
@@ -319,6 +313,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, advisors =
       lines.push({ mark, cost: money(scout.usage?.cost ?? null), context: contextSize(scout.context), time: "", model: "", task: null, label: { text: "scout", tone: "text" }, title: oneLine(scout.concern), facts: fact(mark === "attention" ? scout.state : "", "warning") });
     }
     if (why !== "") lines.unshift({ mark: null, cost: "", context: "", time: "", model: "", task: null, label: { text: why, tone: "warning" }, title: "", facts: [] });
+    if (advisor !== undefined) lines.unshift({ mark: advisor.doing === null ? "waiting" : "working", cost: money(advisor.usage?.cost ?? null), context: contextSize(advisor.context), time: duration(advisor.time), model: advisor.tier, task: `advisor ${advisor.wave}`, label: { text: "advisor", tone: "text" }, title: oneLine(advisorText(advisor)), facts: [] });
     lines.forEach((line, index) => rows.push({ ...line, id: null, open: null, lead: `${below}${index === lines.length - 1 ? "└─ " : "├─ "}` }));
   };
 

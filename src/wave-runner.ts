@@ -566,8 +566,19 @@ async function step(id: string): Promise<Next> {
   return "again";
 }
 
+/** The wave's plan as one document (`plans.get`'s card text); null for a store without a plan record. */
+async function wavePlanDocument(fold: WaveFold): Promise<string | null> {
+  try {
+    const { card } = await callFactoryTool({ action: "plans.get", plan: fold.plan }, false, { origin: fold.origin ?? undefined });
+    return card.text as string;
+  } catch (error) {
+    if (error instanceof FactoryError && error.code === "not_found") return null;
+    throw error;
+  }
+}
+
 /**
- * `advising`: one turn of the plan's advisor on the wave's goal, after its coders' open questions. A goal changed after
+ * `advising`: one turn of the wave's own advisor on its goal, after its coders' open questions. A goal changed after
  * a finished turn is told the goal before and the tasks. It builds once the advisor called `advice_done` with the wave
  * holding a task or held ones (`held`), stays advising when the goal changed during the turn; else it is blocked
  * (`waves.retry` runs it again).
@@ -586,9 +597,10 @@ async function advise(fold: WaveFold): Promise<Next> {
     await moveStage(fold, "advising", choice("blocked", "infra", `the advisor's worktree: ${oneLine(errorText(error))}; waves.retry`));
     return "again";
   }
+  const planDocument = await wavePlanDocument(fold);
   let isAdvising = true;
   const launching = launchWhileAdvising(id, () => isAdvising);
-  const run = await runAdvisor(runner.run, { ...fold, plan: fold.plan as string }, worktree, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(id, text) }, change).finally(() => {
+  const run = await runAdvisor(runner.run, { ...fold, plan: fold.plan as string }, worktree, planDocument, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(id, text) }, change).finally(() => {
     isAdvising = false;
   });
   await launching;

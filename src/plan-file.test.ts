@@ -98,14 +98,14 @@ describe("the plan by goal", () => {
     ]);
   }
 
-  function advisorTurnServing(store: string, waveId: string, cost: number): void {
+  function advisorTurnServing(waveId: string, cost: number): void {
     const timestamp = new Date().toISOString();
     const turn = [
-      { type: "message", timestamp, message: { role: "user", content: [{ type: "text", text: `A wave needs your advice: its brief is in /x/wave-${waveId.slice(0, 8)}.md, read it` }] } },
+      { type: "message", timestamp, message: { role: "user", content: [{ type: "text", text: "A wave needs your advice: its brief is in /x/brief.md, read it" }] } },
       { type: "message", timestamp, message: { role: "assistant", content: [{ type: "text", text: "done" }], usage: { input: 1, output: 1, cost: { total: cost } } } },
     ];
-    mkdirSync(advisorDir(store), { recursive: true });
-    writeFileSync(join(advisorDir(store), `0_${ADVISOR_SESSION_ID}.jsonl`), turn.map((entry) => JSON.stringify(entry)).join("\n"));
+    mkdirSync(advisorDir(waveId), { recursive: true });
+    writeFileSync(join(advisorDir(waveId), `0_${ADVISOR_SESSION_ID}.jsonl`), turn.map((entry) => JSON.stringify(entry)).join("\n"));
   }
 
   type WaveState = { tag: string; goals: string[]; cost: number; tasks: { key: string; state: string; commit: string | null; files: string[] }[] };
@@ -120,7 +120,7 @@ describe("the plan by goal", () => {
     await mergedTask(one.id, "merged", one.taskIds[1], plan.repo, "c0ffee1234567890");
     const two = await plannedWave(plan, 2, ["a", "b"], [{ key: "t" }]);
     const three = await plannedWave(plan, 3, [], [{ key: "u" }]);
-    advisorTurnServing(plan.store, two.id, 1.5);
+    advisorTurnServing(two.id, 1.5);
 
     const state = (await callAction("plans.get", { plan: plan.store }, { cwd: plan.repo })) as PlanState;
     expect(state.goals.map(({ id, requirements, cost, waves }) => ({ id, requirements, cost, waves }))).toEqual([

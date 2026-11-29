@@ -3,12 +3,12 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { contractChanges, contractCheck, contractsForLaunch, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
-import { waveContracts } from "./core-contracts.ts";
+import { waveContracts, writeWaveContract } from "./core-contracts.ts";
 import { callAction } from "./core.ts";
 import { caseDir, expectError, fakeRecord, makeRepo, prompts, RUN, scratch, testPath, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
-import { appendWaveEvent, createWave, readWave, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, readWave, untoldContractChanges, type WaveView } from "./waves.ts";
 
 useCoreFixture();
 
@@ -42,14 +42,6 @@ describe("waves.start contracts", () => {
     process.env.PATH = testPath;
     const { wave } = (await start(repo, { plan: STORE })) as { wave: WaveView };
     expect("contracts" in wave).toBe(false);
-  });
-
-  test("a wave with a plan writes its description into the store, kept current by tasks.update", async () => {
-    const repo = await registeredRepo();
-    const { wave } = (await start(repo, { plan: STORE })) as { wave: WaveView };
-    expect(readStore(storeRoot, STORE).docs["plan/team/w1.md"]).toBe("feat: Wave\n- a: feat: Task a");
-    await callAction("tasks.update", { id: wave.tasks[0].id, title: "feat: Renamed" });
-    expect(readStore(storeRoot, STORE).docs["plan/team/w1.md"]).toBe("feat: Wave\n- a: feat: Renamed");
   });
 
   test("a contract listed twice is listed once, core first even when named after another", async () => {
@@ -188,6 +180,22 @@ describe("the runner's check", () => {
     await writeTask(record);
     process.env.PATH = testPath;
     expect(await contractCheck(record.sessionId)).toBeNull();
+  });
+});
+
+describe("an advisor's contract write", () => {
+  test("reaches the other waves listing the contract, never the writer's own advisor", async () => {
+    const repo = makeRepo();
+    const [writer, other] = ["0000000000a1", "0000000000b2"].map((suffix) => `cafe0000-${RUN}-4000-8000-${suffix}`);
+    for (const [id, tag] of [[writer, "team/wa"], [other, "team/wb"]]) {
+      await createWave({ id, repo, tag, plan: STORE, title: "w", request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base: "abc", origin: "session-0", createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, contracts: ["api"] });
+    }
+    await writeWaveContract(writer, STORE, "api", { op: "add", path: "limits", description: "limits", text: "100 per minute" });
+
+    const otherEvents = (await readWave(other)).events;
+    expect(otherEvents.findLast((event) => event.kind === "contract")).toMatchObject({ name: "api", advisor: writer, changes: [{ path: "run/contract/api/limits", old: null }] });
+    expect(untoldContractChanges(otherEvents, other)).toHaveLength(1);
+    expect(untoldContractChanges((await readWave(writer)).events, writer)).toEqual([]);
   });
 });
 

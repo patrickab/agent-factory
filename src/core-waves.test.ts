@@ -9,7 +9,7 @@ import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDigits, caseDir, caseSerial, caseTests, expectError, failure, fakeRecord, git, makeRepo, noted, prompts, RUN, runnerEnded, runnerHolding, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { turnSubject } from "./advisor.ts";
-import { sessionWave, startWaveTasks } from "./core-waves.ts";
+import { sessionWave, startWaveTasks, type AdvisorView } from "./core-waves.ts";
 import { failingProof, proofsDir, proofView } from "./gates-prove.ts";
 import { stopRunners } from "./launch.ts";
 import { lastFactoryState, sessionFilePath } from "./runner.ts";
@@ -216,10 +216,12 @@ describe("waves", () => {
     }
   }, 60_000);
 
-  test("turnSubject answers the wave of a first and a goal-change turn, and the task of a coder's question", () => {
+  test("turnSubject answers advising for a first and a goal-change turn, ruling for a ruling, and the task of a coder's question", () => {
     const cases: [string, ReturnType<typeof turnSubject>][] = [
-      ["A wave needs your advice: its brief is in /advisor/wave-1234abcd.md, read it with the read tool.", { waveIdPrefix: "1234abcd" }],
-      ["The goal of wave plan/w1 changed: its brief is in /advisor/wave-1234abcd.md, read it with the read tool.", { waveIdPrefix: "1234abcd" }],
+      ["A wave needs your advice: its brief is in /advisor/brief.md, read it with the read tool.", "advising"],
+      ["The goal of wave plan/w1 changed: its brief is in /advisor/brief.md, read it with the read tool.", "advising"],
+      ["Task a (1234) of wave plan/w1 is blocked after its rounds; rule on it:\n\nwhy", "ruling"],
+      ["Wave plan/w1 was rejected after its fix tasks; rule on it:\n\nwhy", "ruling"],
       ["The coder of task a (feat: A) of wave plan/w1 asks, and waits for your answer:\n\nWhich?\n\nAnswer from the code.", { task: "a", question: "Which?" }],
     ];
     for (const [prompt, subject] of cases) expect(turnSubject(prompt)).toEqual(subject);
@@ -260,7 +262,22 @@ describe("waves", () => {
     expect((await getWave(wave.id)).goals).toEqual(["a", "b"]);
   });
 
-  test("plans.report adds each advisor turn to the wave it served and the whole session to the plan's total", async () => {
+  test("the brief of a plan's advised wave holds the plan file's goals with their requirements and the goals it serves", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ADVICE: "advised" });
+    const repo = await registeredRepo();
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    await callAction("plans.write", { plan: store, goals: [{ id: "goal-marker", title: "Goal", requirements: ["REQ-MARKER"] }] }, { cwd: repo });
+    const wave = await startWave(repo, undefined, { goal: "GOAL", plan: store, goals: ["goal-marker"] });
+    await until(async () => (await getWave(wave.id)).stage !== "advising", 20_000);
+    const brief = readFileSync(join(advisorDir(wave.id), "brief.md"), "utf8");
+    for (const text of ["REQ-MARKER", "goal-marker"]) expect(brief).toContain(text);
+    delete process.env.FAKE_ADVICE;
+    await stopWaveRunners(wave.id);
+  });
+
+  test("plans.report adds each wave's advisor session to its cost and their sum as the advisor's", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
@@ -272,12 +289,43 @@ describe("waves", () => {
       { type: "message", timestamp: new Date().toISOString(), message: { role: "user", content: [{ type: "text", text: prompt }] } },
       { type: "message", timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: "done" }], usage: { input: 1, output: 1, cost: { total: cost } } } },
     ];
-    const advisorSession = [...turn(`A wave needs your advice: its brief is in /x/wave-${first.id.slice(0, 8)}.md, read it`, 1.5), ...turn(`Wave ${second.tag} was rejected after its fix tasks; rule on it:`, 0.25)];
-    mkdirSync(advisorDir(plan.store), { recursive: true });
-    writeFileSync(join(advisorDir(plan.store), `0_${ADVISOR_SESSION_ID}.jsonl`), advisorSession.map((entry) => JSON.stringify(entry)).join("\n"));
+    const sessions: [string, object[]][] = [
+      [first.id, turn("A wave needs your advice: its brief is in /x/brief.md, read it", 1.5)],
+      [second.id, turn(`Wave ${second.tag} was rejected after its fix tasks; rule on it:`, 0.25)],
+    ];
+    for (const [id, entries] of sessions) {
+      mkdirSync(advisorDir(id), { recursive: true });
+      writeFileSync(join(advisorDir(id), `0_${ADVISOR_SESSION_ID}.jsonl`), entries.map((entry) => JSON.stringify(entry)).join("\n"));
+    }
     const report = (await callAction("plans.report", { plan: plan.store }, { cwd: repo })) as { cost: number; advisor: { cost: number }; waves: { tag: string; cost: number }[] };
     const costOf = (tag: string) => report.waves.find((wave) => wave.tag === tag)?.cost;
     expect([costOf(first.tag), costOf(second.tag), report.advisor.cost, report.cost]).toEqual([1.5, 0.25, 1.75, 1.75]);
+  });
+
+  test("waves.list answers the advisor of an advised wave with what it wrote, none for a wave declared with tasks", async () => {
+    const repo = makeRepo();
+    const declare = async (n: number, goal: string | undefined) => {
+      const id = waveId(7, n);
+      await createWave({ id, repo, tag: `plan/w${n}`, plan: "plan-store", ...(goal === undefined ? {} : { goal }), title: "feat: w", request: "r", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
+      return id;
+    };
+    const advised = await declare(1, "GOAL");
+    const withTasks = await declare(2, undefined);
+    await appendWaveEvent(withTasks, { kind: "tasks", tasks: [{ key: "t", title: "feat: T", request: "r", after: [], id: taskId(1) }] });
+    const timestamp = new Date().toISOString();
+    const calls = [
+      { type: "toolCall", name: "contract_write", arguments: { name: "api", op: { fact: "f" } } },
+      { type: "toolCall", name: "add_task", arguments: { key: "k", title: "feat: K" } },
+    ];
+    const session = [
+      { type: "message", timestamp, message: { role: "user", content: [{ type: "text", text: "A wave needs your advice: its brief is in /x/brief.md, read it" }] } },
+      { type: "message", timestamp, message: { role: "assistant", content: calls, usage: { input: 1, output: 1, cost: { total: 0.5 } } } },
+    ];
+    mkdirSync(advisorDir(advised), { recursive: true });
+    writeFileSync(join(advisorDir(advised), `0_${ADVISOR_SESSION_ID}.jsonl`), session.map((entry) => JSON.stringify(entry)).join("\n"));
+    const { advisors } = (await callAction("waves.list", {}, { cwd: repo })) as { advisors: AdvisorView[] };
+    expect(advisors).toHaveLength(1);
+    expect(advisors[0]).toMatchObject({ wave: advised, tag: "plan/w1", usage: { cost: 0.5 }, doing: null, contracts: [{ name: "api" }], tasks: [{ key: "k" }] });
   });
 
   test("plans.finish lands the central branch on the repository's branch, rebased onto a moved target", async () => {
