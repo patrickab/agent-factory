@@ -6,7 +6,7 @@
  *   notice covers it
  */
 import type { ContractChange } from "./contracts.ts";
-import { card, contractCard, present, taskCard, unreachableTasks, waveCard, type FactoryCard } from "./cards.ts";
+import { card, contractCard, notice, present, taskCard, unreachableTasks, waveCard, type FactoryCard } from "./cards.ts";
 import type { TaskView } from "./core.ts";
 import { needsAttention } from "./core-tasks.ts";
 import { waveNeedsAttention } from "./core-wait.ts";
@@ -23,12 +23,6 @@ export type Notice = { key: string; origin: string; text: string; card: FactoryC
 
 /** A wave as notifications judge it: its view and the kinds of its log's events. */
 export type NoticeWave = { view: WaveView; events: readonly { kind: string }[] };
-
-/** The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`. */
-export function notice(key: string, origin: string, title: string, build: () => FactoryCard): Notice {
-  const { card, text } = present(build, title);
-  return { key, origin, text: `factory: ${text}`, card, needsAnswer: false };
-}
 
 const TASK_EVENTS: Record<string, string> = {
   waiting_answer: "a coder asks",

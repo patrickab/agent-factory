@@ -8,6 +8,7 @@
  */
 import { plural, scrub } from "./agent-view.ts";
 import type { ContractChange } from "./contracts.ts";
+import type { Notice } from "./notify.ts";
 import type { TaskView } from "./core-tasks.ts";
 import type { ProofView } from "./gates-prove.ts";
 import { timeoutText, type Timeout } from "./run.ts";
@@ -324,4 +325,10 @@ export function present(build: () => FactoryCard | FactoryCard[], fallback: stri
   } catch {
     return { card: card("action", "quiet", fallback), text: fallback };
   }
+}
+
+/** The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`. */
+export function notice(key: string, origin: string, title: string, build: () => FactoryCard): Notice {
+  const { card, text } = present(build, title);
+  return { key, origin, text: `factory: ${text}`, card, needsAnswer: false };
 }

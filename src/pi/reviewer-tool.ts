@@ -103,15 +103,16 @@ function inBlockOrder(): <T>(write: () => Promise<T>) => Promise<T> {
   };
 }
 
-/** The `- <decision>\n  Why: <reason>` entries of `orchestration_done`, or undefined when any is missing or empty. */
-function decisionEntries(raw: unknown): string[] | undefined {
-  if (!Array.isArray(raw) || raw.length === 0) return undefined;
-  const entries = raw.map((item) => {
+/** The `- <decision>\n  Why: <reason>` entries of `orchestration_done`; throws naming the first incomplete one. */
+function decisionEntries(raw: unknown): string[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error(`${ORCHESTRATION_DONE_TOOL}: decisions must list at least one {decision, reason}, both non-empty`);
+  return raw.map((item, index) => {
     const decision = nonEmptyString(isRecord(item) ? item.decision : undefined);
     const reason = nonEmptyString(isRecord(item) ? item.reason : undefined);
-    return decision === undefined || reason === undefined ? undefined : `- ${decision}\n  Why: ${reason}`;
+    const missing = [decision === undefined ? "decision" : "", reason === undefined ? "reason" : ""].filter(Boolean);
+    if (missing.length > 0) throw new Error(`${ORCHESTRATION_DONE_TOOL}: decision ${index + 1} lacks a non-empty ${missing.join(" and ")}`);
+    return `- ${decision}\n  Why: ${reason}`;
   });
-  return entries.every((entry) => entry !== undefined) ? (entries as string[]) : undefined;
 }
 
 /** The plan's orchestrator's tools; `orchestration_done` ends its turn. */
@@ -140,9 +141,8 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     execute: (_toolCallId, params: unknown) => serialized(async () => {
       const summary = nonEmptyString(isRecord(params) ? params.summary : undefined);
       if (summary === undefined) return toolError(`${ORCHESTRATION_DONE_TOOL}: summary must not be empty`);
-      const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined);
-      if (decisions === undefined) return toolError(`${ORCHESTRATION_DONE_TOOL}: decisions must list at least one {decision, reason}, both non-empty`);
       try {
+        const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined);
         const name = waveContractName((await findWave(ids.wave)).declaration.tag);
         const isNewFact = (await facts(ids.plan, `${CONTRACT_DIR}/${name}/decisions`)).length === 0;
         const description = isNewFact ? { description: "The wave's decisions and their reasons" } : {};

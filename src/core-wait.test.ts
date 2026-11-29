@@ -41,11 +41,10 @@ describe("tasks.wait", () => {
   test("returns when one task blocks while another has not finished", async () => {
     await waitTask(ID_1, "w");
     const blocking = await waitTask(ID_2, "w");
-    setTimeout(() => {
-      writeSession(blocking, [TASK_ENTRY, stateEntry("blocked")]);
-      writeFileSync(runnerEnd(ID_2), "");
-    }, 300);
-    const result = await wait({ tag: "w", timeoutMs: 10_000 });
+    const waiting = wait({ tag: "w" });
+    writeSession(blocking, [TASK_ENTRY, stateEntry("blocked")]);
+    writeFileSync(runnerEnd(ID_2), "");
+    const result = await waiting;
     expect(result.attention).toEqual([ID_2]);
     expect(result.timedOut).toBe(false);
     expect(result.tasks.map((view) => [view.id, view.state])).toEqual([
@@ -70,7 +69,7 @@ describe("tasks.wait", () => {
 
   test("an interrupted task (a running state, no runner) rests and needs attention", async () => {
     await waitTask(ID_1, "w", "running");
-    const result = await wait({ ids: [ID_1], timeoutMs: 5_000 });
+    const result = await wait({ ids: [ID_1] });
     expect([result.attention, result.timedOut, result.tasks[0].interrupted]).toEqual([[ID_1], false, true]);
   });
 });

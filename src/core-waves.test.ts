@@ -93,7 +93,7 @@ describe("waves", () => {
   test("a wave started with a goal and tasks orchestrates with its tasks", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "120000" });
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate() });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-WITH-TASKS", plan: store });
@@ -101,7 +101,6 @@ describe("waves", () => {
       const started = await getWave(wave.id);
       expect([started.stage, started.goal, started.tasks.map((task) => task.key)]).toEqual(["orchestrating", "GOAL-WITH-TASKS", ["a"]]);
     } finally {
-      delete process.env.FAKE_REVIEW_SLEEP;
       await stopWaveRunners(wave.id);
     }
   });
@@ -109,32 +108,37 @@ describe("waves", () => {
   test("a task added while the wave orchestrates starts at once, the wave still orchestrating", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "120000" });
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate() });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, undefined, { goal: "deliver a thing", plan: store });
     try {
       await callAction("waves.add", { id: wave.id, tasks: [spec("a")] });
-      await until(async () => taskOf(await getWave(wave.id), "a").taskId !== null, 10_000);
+      await until(async () => taskOf(await getWave(wave.id), "a").taskId !== null);
       expect((await getWave(wave.id)).stage).toBe("orchestrating");
     } finally {
-      delete process.env.FAKE_REVIEW_SLEEP;
       await stopWaveRunners(wave.id);
     }
   });
 
-  /** An orchestrated wave on `GOAL-ONE` whose first turn added the task `a` (held running): the wave builds. The caller stops its runners. */
+  /** An orchestrated wave on `GOAL-ONE` whose first turn added the task `a` (held running): the wave builds, the orchestrator's gate stays open. The caller stops its runners. */
   async function buildingOrchestratedWave(): Promise<WaveView> {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "3000", FAKE_ORCHESTRATION: "orchestrated", FAKE_PI_HOLD: "1" });
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate(), FAKE_ORCHESTRATION: "orchestrated", FAKE_PI_HOLD: "1" });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
     await callAction("waves.add", { id: wave.id, tasks: [spec("a")] });
-    await until(async () => (await getWave(wave.id)).stage === "building", 20_000);
+    releaseOrchestrator();
+    await until(async () => (await getWave(wave.id)).stage === "building", 60_000);
     return wave;
   }
+
+  /** The fake orchestrator's marker file: each turn holds until it exists (`FAKE_REVIEW_GATE`). */
+  const reviewGate = () => join(caseDir, "orchestrator-gate");
+  const releaseOrchestrator = () => writeFileSync(reviewGate(), "");
+  const holdOrchestrator = () => rmSync(reviewGate(), { force: true });
 
   const orchestratorCalls = () => noted<{ prompt: string; tools: string }>("reviewed").filter((call) => call.tools.includes("orchestration_done"));
   const briefFile = (prompt: string) => (/its brief is in (\S+),/.exec(prompt) as RegExpExecArray)[1] as string;
@@ -143,7 +147,7 @@ describe("waves", () => {
     (await readWave(id)).events.filter((event) => event.kind === "update" || event.kind === "orchestrated" || event.kind === "stage").map((event) => (event.kind === "stage" ? `stage ${event.stage}` : `${event.kind} ${event.goal}`));
   const orchestratedOn = async (id: string, goal: string) => (await orchestratingEvents(id)).includes(`orchestrated ${goal}`);
   const endOrchestratedWave = async (id: string) => {
-    for (const name of ["FAKE_REVIEW_SLEEP", "FAKE_ORCHESTRATION", "FAKE_PI_HOLD"]) delete process.env[name];
+    releaseOrchestrator();
     await stopWaveRunners(id);
   };
 
@@ -152,10 +156,10 @@ describe("waves", () => {
     try {
       await callAction("waves.update", { id: wave.id, goal: "GOAL-TWO" });
       expect((await getWave(wave.id)).stage).toBe("orchestrating");
-      await until(() => orchestratorCalls().length === 2, 20_000);
+      await until(() => orchestratorCalls().length === 2, 60_000);
       const brief = briefOf(orchestratorCalls()[1]?.prompt as string);
       for (const text of ["GOAL-TWO", "GOAL-ONE", "- a "]) expect(brief).toContain(text);
-      await until(() => orchestratedOn(wave.id, "GOAL-TWO"), 20_000);
+      await until(() => orchestratedOn(wave.id, "GOAL-TWO"), 60_000);
       const events = await orchestratingEvents(wave.id);
       const sinceUpdate = events.slice(events.indexOf("update GOAL-TWO"));
       expect(sinceUpdate.slice(0, sinceUpdate.indexOf("orchestrated GOAL-TWO"))).not.toContain("stage reviewing");
@@ -167,11 +171,13 @@ describe("waves", () => {
   test("a goal changed while its turn runs gets a turn of its own", async () => {
     const wave = await buildingOrchestratedWave();
     try {
+      holdOrchestrator();
       await callAction("waves.update", { id: wave.id, goal: "GOAL-TWO" });
       const brief = briefFile(orchestratorCalls()[0]?.prompt as string);
-      await until(() => readFileSync(brief, "utf8").includes("GOAL-TWO"), 20_000);
+      await until(() => readFileSync(brief, "utf8").includes("GOAL-TWO"), 60_000);
       await callAction("waves.update", { id: wave.id, goal: "GOAL-THREE" });
-      await until(() => orchestratedOn(wave.id, "GOAL-THREE"), 30_000);
+      releaseOrchestrator();
+      await until(() => orchestratedOn(wave.id, "GOAL-THREE"), 60_000);
       const events = await orchestratingEvents(wave.id);
       const afterTwo = events.slice(events.indexOf("orchestrated GOAL-TWO"));
       expect(afterTwo[1]).toBe("stage orchestrating");
@@ -196,12 +202,12 @@ describe("waves", () => {
       const holder = await holdingWave(wave);
       await appendWaveEvent(wave.id, { kind: "held", key: "x", by: [holder] });
       await appendWaveEvent(holder, { kind: "stage", stage: "merged", reason: null });
-      await until(() => orchestratorCalls().length === 2, 20_000);
+      await until(() => orchestratorCalls().length === 2, 60_000);
       const brief = briefOf(orchestratorCalls()[1]?.prompt as string);
       for (const text of ["hold/h1", "- a "]) expect(brief).toContain(text);
       const returned = (await readWave(wave.id)).events.find((event) => event.kind === "stage" && event.stage === "orchestrating" && event.detail?.includes("hold/h1"));
       expect(returned).toBeDefined();
-      await until(async () => (await orchestratingEvents(wave.id)).slice(-2).join() === "orchestrated GOAL-ONE,stage building", 20_000);
+      await until(async () => (await orchestratingEvents(wave.id)).slice(-2).join() === "orchestrated GOAL-ONE,stage building", 60_000);
       expect((await getWave(wave.id)).heldBy).toEqual([]);
     } finally {
       await endOrchestratedWave(wave.id);
@@ -211,22 +217,23 @@ describe("waves", () => {
   test("a turn that added no task but held one builds, and orchestrates again once its holder is cancelled", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "3000", FAKE_ORCHESTRATION: "orchestrated" });
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate(), FAKE_ORCHESTRATION: "orchestrated" });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
     try {
       const holder = await holdingWave(wave);
-      await until(() => orchestratorCalls().length === 1, 20_000);
+      await until(() => noted("reviewing").length === 1, 60_000);
       await appendWaveEvent(wave.id, { kind: "held", key: "x", by: [holder] });
-      await until(() => orchestratedOn(wave.id, "GOAL-ONE"), 20_000);
+      releaseOrchestrator();
+      await until(() => orchestratedOn(wave.id, "GOAL-ONE"), 60_000);
       expect(await getWave(wave.id)).toMatchObject({ stage: "building", heldBy: [holder], tasks: [] });
       await appendWaveEvent(holder, { kind: "stage", stage: "cancelled", reason: null });
       const orchestratedAgain = async () => {
         const events = await orchestratingEvents(wave.id);
         return events.slice(events.indexOf("orchestrated GOAL-ONE")).includes("stage orchestrating");
       };
-      await until(orchestratedAgain, 20_000);
+      await until(orchestratedAgain, 60_000);
     } finally {
       await endOrchestratedWave(wave.id);
     }
@@ -286,10 +293,9 @@ describe("waves", () => {
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     await callAction("plans.write", { plan: store, goals: [{ id: "goal-marker", title: "Goal", requirements: ["REQ-MARKER"] }] }, { cwd: repo });
     const wave = await startWave(repo, undefined, { goal: "GOAL", plan: store, goals: ["goal-marker"] });
-    await until(async () => (await getWave(wave.id)).stage !== "orchestrating", 20_000);
+    await until(async () => (await getWave(wave.id)).stage !== "orchestrating");
     const brief = readFileSync(join(orchestratorHome(wave.id).dir, "brief.md"), "utf8");
     for (const text of ["REQ-MARKER", "goal-marker"]) expect(brief).toContain(text);
-    delete process.env.FAKE_ORCHESTRATION;
     await stopWaveRunners(wave.id);
   });
 
@@ -389,10 +395,10 @@ describe("waves", () => {
     git(plan.worktree, "commit", "-qm", "feat: planned");
     const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo });
     await expectError(finish(), "refused");
-    await until(async () => (await failingProof(repo, git(repo, "rev-parse", plan.branch))) !== undefined, 60_000);
+    await until(async () => (await failingProof(repo, git(repo, "rev-parse", plan.branch))) !== undefined);
     writeFileSync(green, "");
     await expectError(finish(), "failed");
-    await until(() => finish().then(() => true, () => false), 60_000);
+    await until(() => finish().then(() => true, () => false));
     expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
   });
 
@@ -411,7 +417,7 @@ describe("waves", () => {
     const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo }) as Promise<{ alreadyLanded: boolean }>;
     await expectError(finish(), "refused");
     const proofIds = () => readdirSync(proofsDir()).filter((name) => name.endsWith(".jsonl")).map((name) => name.slice(0, -".jsonl".length));
-    await until(async () => (await Promise.all(proofIds().map(proofView))).every((proof) => proof.state === "passed"), 60_000);
+    await until(async () => (await Promise.all(proofIds().map(proofView))).every((proof) => proof.state === "passed"));
     const landings = await Promise.all([finish(), finish()]);
     expect(landings.map((landing) => landing.alreadyLanded).sort()).toEqual([false, true]);
     expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
@@ -426,31 +432,31 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const wave = await startWave(repo, [spec("a"), spec("b", ["a"])]);
     expect(taskOf(wave, "b").state).toBe("pending");
-    await until(async () => taskOf(await getWave(wave.id), "b").taskId !== null, 20_000);
+    await until(async () => taskOf(await getWave(wave.id), "b").taskId !== null);
     const a = await recordById(taskOf(await getWave(wave.id), "a").taskId);
     expect(await stateOf(a)).toBe("done");
     const b = await recordById(taskOf(await getWave(wave.id), "b").taskId);
     expect(b.wave).toBe(wave.id);
     // Nothing differs from the target: no review, no merge, the wave rests merged and its runner ends.
-    await until(async () => (await getWave(wave.id)).stage === "merged", 20_000);
+    await until(async () => (await getWave(wave.id)).stage === "merged");
     await until(async () => (await liveWaveRunners(wave.id)).length === 0);
     const done = await getWave(wave.id);
     expect([done.counts, done.merge, done.running, done.interrupted]).toEqual([{ total: 2, done: 2 }, null, false, false]);
-  }, 30_000);
+  });
 
   test("a task whose pi exits before it answers blocks the wave (infra) and stays pending; waves.retry with a working pi starts it", async () => {
     process.env.FAKE_PI_EXIT = "1";
     const repo = await registeredRepo();
     const wave = await startWave(repo, [spec("a")]);
-    await until(async () => (await getWave(wave.id)).stage === "blocked", 20_000);
+    await until(async () => (await getWave(wave.id)).stage === "blocked");
     await until(async () => (await liveWaveRunners(wave.id)).length === 0);
     const blocked = await getWave(wave.id);
     expect([blocked.reason, taskOf(blocked, "a").state, taskOf(blocked, "a").taskId, await listTasks()]).toEqual(["infra", "pending", null, []]);
     delete process.env.FAKE_PI_EXIT;
     await callAction("waves.retry", { id: wave.id });
-    await until(async () => taskOf(await getWave(wave.id), "a").taskId !== null, 20_000);
+    await until(async () => taskOf(await getWave(wave.id), "a").taskId !== null);
     expect(await stateOf(await recordById(taskOf(await getWave(wave.id), "a").taskId))).toBeDefined();
-  }, 30_000);
+  });
 
   test("waves.add to a rejected wave returns it to building; after may name existing keys", async () => {
     const repo = await registeredRepo();
@@ -473,30 +479,30 @@ describe("waves", () => {
     await appendWaveEvent(wave.id, { kind: "stage", stage: "merged", reason: null });
     await expectError(callAction("waves.add", { id: wave.id, tasks: [spec("late")] }), "refused");
     await expectError(callAction("waves.add", { id: "ffffffff", tasks: [spec("late")] }), "not_found");
-  }, 30_000);
+  });
 
   test("a task may name a file a done task of the wave named", async () => {
     process.env.FAKE_PI_START_END = "done";
     const repo = await registeredRepo();
     const wave = await startWave(repo, [{ ...spec("a"), files: ["src/x.ts"] }]);
-    await until(async () => taskOf(await getWave(wave.id), "a").state === "done", 20_000);
+    await until(async () => taskOf(await getWave(wave.id), "a").state === "done");
     await callAction("waves.add", { id: wave.id, tasks: [{ ...spec("b"), files: ["src/x.ts"] }] });
     expect(taskOf(await getWave(wave.id), "b").after).toEqual([]);
     await stopWaveRunners(wave.id);
-  }, 30_000);
+  });
 
   test("waves.add with replaces cancels the replaced blocked task and every after points at the new one", async () => {
     process.env.FAKE_PI_START_END = "blocked";
     const repo = await registeredRepo();
     const wave = await startWave(repo, [spec("a"), spec("c", ["a"])]);
-    await until(async () => taskOf(await getWave(wave.id), "a").state === "blocked", 20_000);
+    await until(async () => taskOf(await getWave(wave.id), "a").state === "blocked");
     await stopWaveRunners(wave.id);
     delete process.env.FAKE_PI_START_END;
     await callAction("waves.add", { id: wave.id, tasks: [{ ...spec("b"), replaces: "a" }] });
     expect(taskOf(await getWave(wave.id), "c").after).toEqual(["b"]);
-    await until(async () => taskOf(await getWave(wave.id), "a").state === "cancelled", 20_000);
+    await until(async () => taskOf(await getWave(wave.id), "a").state === "cancelled");
     await stopWaveRunners(wave.id);
-  }, 30_000);
+  });
 
   /** A wave whose two tasks run held; then its runner and theirs are stopped: the wave and both tasks interrupted. */
   async function interruptedWave(repo: string): Promise<{ wave: WaveView; a: TaskRecord; c: TaskRecord }> {
@@ -524,7 +530,7 @@ describe("waves", () => {
     expect(answer.refused).toEqual([{ id: c.id, why: expect.any(String) }]);
     expect(prompts().filter((line) => line === "/factory retry")).toHaveLength(1);
     await until(async () => (await lastFactoryState(a.sessionDir, a.sessionId))?.reason === "gates");
-  }, 30_000);
+  });
 
   test("a task whose runner died before its first state, its wave's runner gone: both interrupted, waves.retry starts it again", async () => {
     const repo = await registeredRepo();
@@ -543,7 +549,7 @@ describe("waves", () => {
     expect(((await callAction("waves.retry", { id: wave.id })) as { retried: string[] }).retried).toEqual([record.id]);
     await until(async () => (await stateOf(record)) !== undefined);
     expect(prompts().filter((line) => line === record.start)).toHaveLength(2);
-  }, 30_000);
+  });
 
   test("a wave's small task runs its coder on the small model, its neighbour and the reviewer on the big one", async () => {
     const repo = await registeredRepo();
@@ -653,7 +659,7 @@ describe("waves", () => {
     const record = await recordById(task.taskId);
     const startPayload = JSON.parse(record.start.slice("/factory start ".length)) as { request: string };
     expect(startPayload.request).toBe(task.request as string);
-  }, 30_000);
+  });
 
   test("a record of the wave no task event names (its runner died after the launch) is adopted, not launched again", async () => {
     const repo = makeRepo();
@@ -680,12 +686,12 @@ describe("waves", () => {
     const gate = join(caseDir, "gate");
     process.env.FAKE_PI_GATE = gate;
     const starting = startWaveTasks(id);
-    await until(() => prompts().length === 3, 20_000);
+    await until(() => prompts().length === 3);
     expect((await readWave(id)).fold.tasks.map((task) => task.taskId)).toEqual([null, null, null]);
     writeFileSync(gate, "");
     expect(await starting).toEqual(["a", "b", "c"]);
     expect((await readWave(id)).fold.tasks.every((task) => task.taskId !== null)).toBe(true);
-  }, 30_000);
+  });
 
   test("a stopping runner starts no further task: the launch in progress is undone, nothing of it is left", async () => {
     const repo = makeRepo();
@@ -700,8 +706,8 @@ describe("waves", () => {
     expect(await startWaveTasks(id, undefined, stopped.signal)).toEqual([]);
     // Stopped while the first launch runs its after_create hook: the hook is killed, its worktree and branch removed.
     const stopping = new AbortController();
+    // Any firing time stops the launch: the abort fires long before the 5 s hook could end, before it or while it runs.
     setTimeout(() => stopping.abort(), 500);
-    // Within the test's timeout: the hook would run 5 s.
     expect(await startWaveTasks(id, undefined, stopping.signal)).toEqual([]);
     expect(await listTasks()).toEqual([]);
     expect(git(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
@@ -780,11 +786,11 @@ describe("waves", () => {
       git(repo, "merge", "--quiet", "--no-edit", declaration.branch);
       await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
       await pokeWave(id);
-      await until(async () => (await liveWaveRunners(id)).length === 0);
+      await until(async () => (await liveWaveRunners(id)).length === 0, 40_000);
     }
 
     const restsQueued = async (id: string) => {
-      await until(async () => (await liveWaveRunners(id)).length === 0);
+      await until(async () => (await liveWaveRunners(id)).length === 0, 40_000);
       return getWave(id);
     };
 
@@ -801,7 +807,7 @@ describe("waves", () => {
       expect((await getWave(p1)).actions).not.toContain("waves.remove");
       await expectError(callAction("waves.remove", { id: p1 }), "refused");
       await merge(repo, p1);
-      await until(async () => taskOf(await getWave(queued.id), "a").taskId !== null, 20_000);
+      await until(async () => taskOf(await getWave(queued.id), "a").taskId !== null, 40_000);
       const started = await getWave(queued.id);
       const main = git(repo, "rev-parse", "main");
       const file = await readWave(queued.id);
@@ -830,7 +836,7 @@ describe("waves", () => {
       await pokeWave(queued.id);
       await restsQueued(queued.id);
       expect((await readWave(queued.id)).events).toHaveLength(recorded);
-      expect(((await callAction("tasks.wait", { wave: queued.id, timeoutMs: 1000 })) as { attention: string[] }).attention).toEqual([queued.id]);
+      expect(((await callAction("tasks.wait", { wave: queued.id })) as { attention: string[] }).attention).toEqual([queued.id]);
       // A cancelled wave is no name for a new one; the queued one is cancelled and removed (its branch too), then the named one.
       await expectError(startWave(repo, [spec("x")], { tag: "factory/w4", after: [p1] }), "invalid");
       await expectError(callAction("waves.remove", { id: p1 }), "refused");
@@ -853,7 +859,7 @@ describe("waves", () => {
       await callAction("waves.cancel", { id: queued.id });
       expect(await callAction("waves.remove", { id: queued.id })).toEqual({ removed: queued.id });
       expect(git(repo, "rev-parse", "main-factory-w3")).toBe(tip);
-    }, 30_000);
+    });
 
     const listedWaves = async (repo: string) => ((await callAction("waves.list", {}, { cwd: repo })) as { waves: WaveView[] }).waves;
 
@@ -868,7 +874,7 @@ describe("waves", () => {
       expect((await listedWaves(repo)).map((wave) => wave.id)).toEqual(expect.arrayContaining([cancelled.id, again.id]));
       await callAction("waves.remove", { id: cancelled.id });
       expect(git(repo, "rev-parse", "main-factory-w3")).toBe(git(repo, "rev-parse", "main"));
-    }, 30_000);
+    });
 
     test("waves.start under a cancelled wave's tag keeps the commits of its branch under a renamed branch", async () => {
       const repo = await registeredRepo();
@@ -884,7 +890,7 @@ describe("waves", () => {
       await startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] });
       expect(git(repo, "rev-parse", "main-factory-w3")).toBe(git(repo, "rev-parse", "main"));
       expect(git(repo, "rev-parse", `main-factory-w3-${cancelled.id.slice(0, 8)}`)).toBe(work);
-    }, 30_000);
+    });
 
     test("waves.start under the tag of an open wave is refused", async () => {
       const repo = await registeredRepo();
@@ -892,7 +898,7 @@ describe("waves", () => {
       await startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] });
       await expectError(startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] }), "refused");
       expect((await listedWaves(repo)).filter((wave) => wave.tag === "factory/w3")).toHaveLength(1);
-    }, 30_000);
+    });
 
     test("queued with every named wave merged and no runner (one died before it poked): interrupted, attention in tasks.wait, waves.retry starts it", async () => {
       const repo = await registeredRepo();
@@ -905,11 +911,11 @@ describe("waves", () => {
       await appendWaveEvent(p1, { kind: "stage", stage: "merged", reason: null });
       const stalled = await getWave(id);
       expect([stalled.stage, stalled.interrupted, stalled.actions.includes("waves.retry")]).toEqual(["queued", true, true]);
-      expect(((await callAction("tasks.wait", { wave: id, timeoutMs: 1000 })) as { attention: string[]; timedOut: boolean })).toMatchObject({ attention: [id], timedOut: false });
+      expect(((await callAction("tasks.wait", { wave: id })) as { attention: string[]; timedOut: boolean })).toMatchObject({ attention: [id], timedOut: false });
       await callAction("waves.retry", { id });
-      await until(async () => taskOf(await getWave(id), "a").taskId !== null, 20_000);
+      await until(async () => taskOf(await getWave(id), "a").taskId !== null);
       expect(git(repo, "show", "main-factory-w3:1.txt")).toBe("1");
-    }, 30_000);
+    });
 
   });
 });
@@ -977,8 +983,10 @@ describe("waiting on waves and the wave actions", () => {
       [taskId(1), taskId(2)],
       [[WAVE(), "reviewing", true]],
     ]);
-    setTimeout(() => void appendWaveEvent(WAVE(), { kind: "stage", stage: "merged", reason: null }).then(stop), 300);
-    const merged = await wait({ wave: WAVE(), timeoutMs: 10_000 });
+    const waiting = wait({ wave: WAVE() });
+    await appendWaveEvent(WAVE(), { kind: "stage", stage: "merged", reason: null });
+    await stop();
+    const merged = await waiting;
     expect([merged.timedOut, merged.attention, merged.waves[0].stage]).toEqual([false, [], "merged"]);
   });
 
@@ -990,11 +998,10 @@ describe("waiting on waves and the wave actions", () => {
     const taskRunner = await runnerHolding(taskLockPath(asking.id), asking.sessionId, { ...process.env, FAKE_RUNNER_END: taskEnd });
     const quiet = await wait({ wave: WAVE(), timeoutMs: 1_000 });
     expect([quiet.timedOut, quiet.attention]).toEqual([true, []]);
-    setTimeout(() => {
-      writeSession(asking, [TASK_ENTRY, stateEntry("waiting_answer")]);
-      writeFileSync(taskEnd, "");
-    }, 300);
-    const asked = await wait({ wave: WAVE(), timeoutMs: 10_000 });
+    const waiting = wait({ wave: WAVE() });
+    writeSession(asking, [TASK_ENTRY, stateEntry("waiting_answer")]);
+    writeFileSync(taskEnd, "");
+    const asked = await waiting;
     await taskRunner.exited;
     expect([asked.timedOut, asked.attention, asked.waves[0].stage]).toEqual([false, [taskId(2)], "building"]);
     await stop();
@@ -1012,7 +1019,7 @@ describe("waiting on waves and the wave actions", () => {
     const unnamed = await wait({ wave: WAVE(), timeoutMs: 1_000 });
     expect([unnamed.timedOut, unnamed.attention, (await getWave()).tasks[0].state]).toEqual([true, [], "pending"]);
     await appendWaveEvent(WAVE(), { kind: "task", key: "a", taskId: asking.id, sessionId: asking.sessionId });
-    expect((await wait({ wave: WAVE(), timeoutMs: 10_000 })).attention).toEqual([taskId(1)]);
+    expect((await wait({ wave: WAVE() })).attention).toEqual([taskId(1)]);
     await stop();
   });
 
@@ -1103,23 +1110,23 @@ describe("waiting on waves and the wave actions", () => {
     const plan = `plan-${crypto.randomUUID()}`;
     mkdirSync(join(String(process.env.MEMORY_STORE_ROOT), plan), { recursive: true });
     const started = ((await callAction("waves.start", { tag: "factory/w1", title: "feat: w", request: "r", plan, tasks: [spec("a"), spec("b")] }, { cwd: repo })) as { wave: WaveView }).wave;
-    await until(async () => (await getWave(started.id)).tasks.every((task) => task.taskId !== null));
+    await until(async () => (await getWave(started.id)).tasks.every((task) => task.taskId !== null), 60_000);
     const records = (await listTasks()).filter((record) => record.wave === started.id);
-    for (const record of records) await until(async () => (await stateOf(record)) === "running");
+    for (const record of records) await until(async () => (await stateOf(record)) === "running", 60_000);
     expect((await getWave(started.id)).running).toBe(true);
     await expectError(callAction("waves.remove", { id: started.id }), "refused");
     const cancelled = ((await callAction("waves.cancel", { id: started.id })) as { wave: WaveView }).wave;
     expect(cancelled.stage).toBe("cancelled");
     for (const record of records) {
-      await until(async () => (await stateOf(record)) === "cancelled");
-      await until(() => runnerEnded(record));
+      await until(async () => (await stateOf(record)) === "cancelled", 60_000);
+      await until(() => runnerEnded(record), 60_000);
     }
     expect((await getWave(started.id)).tasks.map((task) => task.state)).toEqual(["cancelled", "cancelled"]);
     expect(git(repo, "branch", "--list", started.branch)).toBe(started.branch);
     await expectError(callAction("waves.cancel", { id: started.id }), "refused");
     await expectError(callAction("waves.add", { id: started.id, tasks: [spec("c")] }), "refused");
     // The cancelled tasks' runners poke the wave: a runner that looks sees it rest and starts nothing.
-    await until(async () => (await liveWaveRunners(started.id)).length === 0);
+    await until(async () => (await liveWaveRunners(started.id)).length === 0, 60_000);
     const rested = await getWave(started.id);
     expect([rested.running, rested.actions]).toEqual([false, ["waves.remove"]]);
     expect((await listTasks()).filter((record) => record.wave === started.id)).toHaveLength(2);

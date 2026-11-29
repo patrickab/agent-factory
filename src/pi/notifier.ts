@@ -18,8 +18,8 @@ import { callAction, noticeInputs, type OrchestratorView, type PlannerView } fro
 import { plannerNoticeItems } from "../feature-planner.ts";
 import { isFinal } from "../state.ts";
 import { claimNotices, readDelivered, type Sending } from "../notified.ts";
-import { notice as buildNotice, openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice, type NoticeWave } from "../notify.ts";
-import { card } from "../cards.ts";
+import { openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice, type NoticeWave } from "../notify.ts";
+import { card, notice as buildNotice } from "../cards.ts";
 import { callerKey, scoutDirs, scoutsDir, scoutView, type ScoutView } from "../scouts.ts";
 import { proofsDir, proofsOf } from "../gates-prove.ts";
 import { settingsPath } from "../settings.ts";

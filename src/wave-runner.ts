@@ -522,7 +522,7 @@ async function merge(fold: WaveFold): Promise<Chooser> {
   }
 }
 
-/** Declares the plan's entries this wave's end lets start; a failed declaration reaches the supervisor once, as a note on this wave. */
+/** Declares the plan's entries this wave's end lets start (no `env`: a runner has no caller's environment, its waves start with its own); a failed declaration reaches the supervisor once, as a note on this wave. */
 async function advanceFinishedWavesPlan(fold: WaveFold, events: readonly WaveEvent[]): Promise<void> {
   if (fold.plan === null) return;
   const { failed } = await advancePlan(fold.plan, { origin: fold.origin ?? undefined });
@@ -610,6 +610,13 @@ async function orchestrate(fold: WaveFold): Promise<Next> {
     if (await answerQuestions(fold, views)) return "again";
   }
   const situation = await orchestratingSituation(fold);
+  let planDocument: string | null;
+  try {
+    planDocument = await wavePlanDocument(fold);
+  } catch (error) {
+    await moveStage(fold, "orchestrating", choice("blocked", "infra", `the plan's document: ${oneLine(errorText(error))}; waves.retry`));
+    return "again";
+  }
   let worktree: string;
   try {
     worktree = await ensureWorktree(fold);
@@ -617,7 +624,6 @@ async function orchestrate(fold: WaveFold): Promise<Next> {
     await moveStage(fold, "orchestrating", choice("blocked", "infra", `the orchestrator's worktree: ${oneLine(errorText(error))}; waves.retry`));
     return "again";
   }
-  const planDocument = await wavePlanDocument(fold);
   let isOrchestrating = true;
   const launching = launchWhileOrchestrating(id, () => isOrchestrating);
   const run = await runOrchestrator(runner.run, { ...fold, plan: fold.plan as string }, worktree, planDocument, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(id, text) }, situation).finally(() => {

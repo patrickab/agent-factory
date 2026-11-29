@@ -21,7 +21,7 @@ scenario(
       ],
     });
     const { wave: b } = await c.act("waves.start", { tag: "s4/b", title: "feat: wave b", request: "review", tasks: [{ key: "z", title: "feat: add d", request: "WRITE d.txt" }] });
-    const waited = await c.act("tasks.wait", { tag: "s4", timeoutMs: 60_000 });
+    const waited = await c.wait({ tag: "s4" });
     expect([waited.timedOut, waited.attention]).toEqual([false, []]);
     const [doneA, doneB] = [(await c.act("waves.get", { id: a.id })).wave, (await c.act("waves.get", { id: b.id })).wave];
     expect([doneA.stage, doneB.stage]).toEqual(["merged", "merged"]);
@@ -58,14 +58,16 @@ scenario(
   async (c) => {
     await c.act("repos.add");
     const { wave } = await c.act("waves.start", { tag: "s5", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
-    const waited = await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
-    expect(waited.attention).toEqual([]);
+    const waited = await c.wait({ wave: wave.id });
+    expect([waited.timedOut, waited.attention]).toEqual([false, []]);
     const merged = (await c.act("waves.get", { id: wave.id })).wave;
     expect([merged.stage, merged.tasks.length]).toEqual(["merged", 2]);
     for (const file of ["b.txt", "e.txt"]) expect(c.git("show", `main:${file}`)).toBe(file);
     await c.until(() => events(c.notices).includes(`wave:${wave.id}:merged`));
     expect(events(c.notices)).toEqual([`wave:${wave.id}:fix`, `wave:${wave.id}:merged`]);
   },
+  {},
+  120_000,
 );
 
 scenario(
@@ -81,8 +83,8 @@ scenario(
   async (c) => {
     await c.act("repos.add");
     const { wave } = await c.act("waves.start", { tag: "s5", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
-    const waited = await c.act("tasks.wait", { wave: wave.id, timeoutMs: 90_000 });
-    expect(waited.attention).toEqual([wave.id]);
+    const waited = await c.wait({ wave: wave.id });
+    expect([waited.timedOut, waited.attention]).toEqual([false, [wave.id]]);
     const rejected = (await c.act("waves.get", { id: wave.id })).wave;
     expect([rejected.stage, rejected.tasks.length]).toEqual(["rejected", 4]);
     expect(c.git("rev-list", "--count", "main")).toBe("1");
@@ -111,13 +113,14 @@ scenario(
         { key: "y", title: "feat: add c", request: "WRITE c.txt" },
       ],
     });
-    const waited = await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
-    expect(waited.attention).toEqual([]);
+    const waited = await c.wait({ wave: wave.id });
+    expect([waited.timedOut, waited.attention]).toEqual([false, []]);
     expect((await c.act("waves.get", { id: wave.id })).wave.stage).toBe("merged");
     for (const file of ["b.txt", "c.txt"]) expect(c.git("show", `main:${file}`)).toBe(file);
     expect(taskReviewCalls(c)).toBe(2);
   },
   { factory: TASK_GATE_FAILS_ONCE },
+  120_000,
 );
 
 /** Fails, naming `red.test.ts` failed alone too (`changed-tests.ts`'s trailer), until `$HOME/green` exists: in the task's worktree and on its base. */
@@ -129,7 +132,9 @@ scenario(
   async (c) => {
     await c.act("repos.add");
     const { wave } = await c.act("waves.start", { tag: "s6", title: "feat: wave", request: "review", overrides: { maxRounds: 1 }, tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
-    expect((await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 })).attention).toContain(wave.id);
+    const blockedWait = await c.wait({ wave: wave.id });
+    expect(blockedWait.timedOut).toBe(false);
+    expect(blockedWait.attention).toContain(wave.id);
     const blocked = (await c.act("waves.get", { id: wave.id })).wave;
     expect([blocked.stage, blocked.reason]).toEqual(["blocked", "infra"]);
     expect(blocked.detail).toContain("red.test.ts");
@@ -138,11 +143,13 @@ scenario(
 
     writeFileSync(join(c.dir, "green"), "");
     await c.act("waves.retry", { id: wave.id });
-    expect((await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 })).attention).toEqual([]);
+    const mergedWait = await c.wait({ wave: wave.id });
+    expect([mergedWait.timedOut, mergedWait.attention]).toEqual([false, []]);
     expect((await c.act("waves.get", { id: wave.id })).wave.stage).toBe("merged");
     expect(c.git("show", "main:b.txt")).toBe("b.txt");
   },
   { factory: TASK_GATE_RED_ON_BASE },
+  120_000,
 );
 
 scenario(
@@ -165,11 +172,13 @@ scenario(
         { key: "y", title: "feat: b is y", request: "PUT b.txt y" },
       ],
     });
-    const waited = await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
-    expect(waited.attention).toEqual([]);
+    const waited = await c.wait({ wave: wave.id });
+    expect([waited.timedOut, waited.attention]).toEqual([false, []]);
     expect(c.git("show", "main:b.txt")).toBe("x\ny");
     expect(taskReviewCalls(c)).toBe(3);
   },
+  {},
+  120_000,
 );
 
 scenario(
@@ -186,7 +195,7 @@ scenario(
   async (c) => {
     await c.act("repos.add");
     const { wave } = await c.act("waves.start", { tag: "s13", title: "feat: wave", request: "review", plan: "plan", tasks: [{ key: "a", title: "feat: add b", request: "WRITE b.txt" }] });
-    await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
+    expect((await c.wait({ wave: wave.id })).timedOut).toBe(false);
     const done = (await c.act("waves.get", { id: wave.id })).wave;
     expect(done.stage).toBe("merged");
     const points = await planPoints("plan");

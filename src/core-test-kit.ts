@@ -37,7 +37,8 @@ import { listWaves } from "./waves.ts";
  *   `FAKE_PI_START_END`: the state a start rests in (default `waiting_approve`)
  * - `json` with `map_write` and without `orchestration_done` (a scout's child): loads its extension, writes `$FAKE_SCOUT.writes`, then holds (`hold`)
  *   or ends with `report`; each assistant message costs `$FAKE_SCOUT.cost`
- * - `json` else (a reviewer): notes `reviewing <key>`, sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the
+ * - `json` else (a reviewer): notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
+ *   sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the
  *   verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`; the last one repeats) and notes the call (`reviewed`) with
  *   its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first writes that file, as a reviewer that edits
  * - `$FAKE_ORCHESTRATION`: a `json` call with `orchestration_done` among its tools (an orchestrator) ends with that summary, no verdict
@@ -106,6 +107,7 @@ if (option("--mode") === "json") {
   const prompt = args.at(-1);
   const key = (/Review task (\\S+)/.exec(prompt) ?? [, "wave"])[1];
   note("reviewing", key);
+  while (env.FAKE_REVIEW_GATE && !existsSync(env.FAKE_REVIEW_GATE)) await sleep(20);
   const start = Date.now();
   if (env.FAKE_REVIEW_SLEEP) await sleep(Number(env.FAKE_REVIEW_SLEEP));
   if (env.FAKE_REVIEW_WRITE) writeFileSync(env.FAKE_REVIEW_WRITE, "edited by the reviewer\\n");
@@ -348,7 +350,7 @@ export function makeRepo(withConfig = true, name = "repo"): string {
   return repo;
 }
 
-export async function until(check: () => boolean | Promise<boolean>, timeoutMs = 10_000): Promise<void> {
+export async function until(check: () => boolean | Promise<boolean>, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!(await check())) {
     if (Date.now() > deadline) throw new Error("timed out waiting");

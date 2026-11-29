@@ -322,7 +322,7 @@ export async function answerQuestion(exec: Exec, fold: WaveFold & { plan: string
 }
 
 /**
- * The orchestrator's ruling turn on the block of `task` (null: the wave's rejection), `detail` what blocked it; 
+ * The orchestrator's ruling turn on the block of `task` (null: the wave's rejection), `detail` what blocked it.
  * Answers whether it ran, false when cut short.
  */
 export async function ruleOn(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, task: { id: string; key: string } | null, detail: string, deps: TurnDeps): Promise<boolean> {

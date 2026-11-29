@@ -35,6 +35,14 @@ async function startedPlan(): Promise<Plan> {
 const writtenTask = (key: string) => ({ key, title: `feat: Task ${key}`, request: `do ${key} as written` });
 const entry = (tag: string, goals: string[], extra: Record<string, unknown> = {}) => ({ tag, title: `feat: Wave ${tag}`, goals, scope: `scope of ${tag}`, after: [], reading: [], tasks: [], orchestrated: true, ...extra });
 
+/** Hold the planner's lock so that no write or arrange starts a planner runner; answers its release. */
+async function holdPlanner(plan: Plan): Promise<() => Promise<void>> {
+  const lock = plannerLockPath(plannerDir(plan.store));
+  mkdirSync(plannerDir(plan.store), { recursive: true });
+  await lockFile(lock, "held by the test");
+  return () => unlockFile(lock);
+}
+
 async function writeGoals(plan: Plan, goals: unknown[]): Promise<void> {
   await callAction("plans.write", { plan: plan.store, goals }, { cwd: plan.repo });
 }
@@ -45,19 +53,20 @@ const plannerEnds = async (plan: Plan) => (await readPlannerLog(plan.store)).fil
 const getWave = async (id: string) => ((await callAction("waves.get", { id })) as { wave: WaveWithRequests }).wave;
 
 /** Goals `a` (a written task `t1`) and `b`; `m1/one` declared as the tasks of `a`, `m1/two` after it planned. */
-async function arrangedPlan(): Promise<{ plan: Plan; first: Arranged }> {
+async function arrangedPlan(): Promise<{ plan: Plan; first: Arranged; releasePlanner: () => Promise<void> }> {
   const plan = await startedPlan();
+  const releasePlanner = await holdPlanner(plan);
   await writeGoals(plan, [
     { id: "a", title: "Goal a", requirements: ["REQ-A"], tasks: [writtenTask("t1")] },
     { id: "b", title: "Goal b", requirements: ["REQ-B"] },
   ]);
   const first = await arrange(plan, [entry("m1/one", ["a"], { tasks: ["t1"], orchestrated: false }), entry("m1/two", ["b"], { after: ["m1/one"], scope: "SCOPE-TWO", thinking: "low" })]);
-  return { plan, first };
+  return { plan, first, releasePlanner };
 }
 
 describe("plans.arrange", () => {
   test("declares the entries that wait for nothing, and the rest once what they wait for merged", async () => {
-    const { plan, first } = await arrangedPlan();
+    const { plan, first, releasePlanner } = await arrangedPlan();
     try {
       expect(first.declared).toEqual(["m1/one"]);
       expect(first.waves.find((wave) => wave.tag === "m1/two")).toMatchObject({ state: "planned", waits: ["m1/one"] });
@@ -75,11 +84,13 @@ describe("plans.arrange", () => {
       expect((await advancePlan(plan.store, {})).declared).toEqual([]);
     } finally {
       await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+      await releasePlanner();
     }
   });
 
   test("declares an entry without an orchestrator with its written and planned tasks", async () => {
     const plan = await startedPlan();
+    const releasePlanner = await holdPlanner(plan);
     await writeGoals(plan, [
       { id: "a", title: "Goal a", requirements: ["REQ-A"], tasks: [writtenTask("t1")] },
       { id: "b", title: "Goal b", requirements: ["REQ-B"] },
@@ -94,11 +105,12 @@ describe("plans.arrange", () => {
       expect(p1.request).toContain("CHANGE-P1");
     } finally {
       await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+      await releasePlanner();
     }
   });
 
   test("regroups only what has no wave yet; an invalid list or a store that is no plan changes nothing", async () => {
-    const { plan } = await arrangedPlan();
+    const { plan, releasePlanner } = await arrangedPlan();
     try {
       const regrouped = await arrange(plan, [entry("m2/other", ["b"])]);
       expect(regrouped.declared).toEqual(["m2/other"]);
@@ -111,27 +123,36 @@ describe("plans.arrange", () => {
       expect((await planWaves(plan)).map((wave) => wave.tag).sort()).toEqual(["m1/one", "m2/other"]);
     } finally {
       await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+      await releasePlanner();
     }
   });
 });
 
 describe("plans.arrange without waves", () => {
+  test("is invalid for a plan without a plan file and starts no planner", async () => {
+    const plan = await startedPlan();
+    await expectError(callAction("plans.arrange", { plan: plan.store }, { cwd: plan.repo }), "invalid");
+    expect(await readPlannerLog(plan.store)).toEqual([]);
+    expect(await lockHeld(plannerLockPath(plannerDir(plan.store)))).toBe(false);
+  });
+
   test("gives the planner a turn at once, also after a failed one; refused while its runner lives", async () => {
     const plan = await startedPlan();
-    await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
     const lock = plannerLockPath(plannerDir(plan.store));
-    await until(async () => (await plannerEnds(plan)).length === 1 && !(await lockHeld(lock)), 30_000);
-    expect((await plannerEnds(plan))[0]?.state).toBe("failed");
-
-    await lockFile(lock, "held by the test");
+    const releasePlanner = await holdPlanner(plan);
     try {
+      await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
+      const id = crypto.randomUUID();
+      const planFileAt = (await readPlanFile(plan.store))!.at;
+      await appendPlannerEvent(plan.store, { kind: "turn", id, cause: { kind: "asked" }, planFileAt, origin: null });
+      await appendPlannerEvent(plan.store, { kind: "end", id, state: "failed", error: "recorded by the test" });
       await expectError(callAction("plans.arrange", { plan: plan.store }, { cwd: plan.repo }), "refused");
     } finally {
-      await unlockFile(lock);
+      await releasePlanner();
     }
     const asked = (await callAction("plans.arrange", { plan: plan.store }, { cwd: plan.repo })) as { planner: boolean };
     expect(asked.planner).toBe(true);
-    await until(async () => (await plannerEnds(plan)).length === 2, 30_000);
+    await until(async () => (await plannerEnds(plan)).length === 2 && !(await lockHeld(lock)), 30_000);
     expect((await readPlannerLog(plan.store)).findLast((event) => event.kind === "turn")).toMatchObject({ cause: { kind: "asked" } });
   });
 });
@@ -164,6 +185,7 @@ test("planSettled: not while a turn is due, after a failed turn or while an entr
   }
 });
 
+const LANDING_MS = 120_000;
 test("a plan runs from its plan file to its landing: the planner plans, the waves run, the ended milestone gets a turn", async () => {
   process.env.FAKE_PI_START_END = "done";
   const plan = await startedPlan();
@@ -174,13 +196,13 @@ test("a plan runs from its plan file to its landing: the planner plans, the wave
   process.env.FAKE_PLAN = JSON.stringify([taskWaves, []]);
   await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"], tasks: [writtenTask("t1"), writtenTask("t2")] }]);
   const isMerged = async (tag: string) => (await waveTagged(plan, tag))?.stage === "merged";
-  await until(() => isMerged("m1/one"), 60_000);
-  await until(() => isMerged("m1/two"), 60_000);
-  await until(() => git(plan.repo, "rev-parse", "HEAD") === git(plan.repo, "rev-parse", plan.branch), 60_000);
+  await until(() => isMerged("m1/one"), LANDING_MS);
+  await until(() => isMerged("m1/two"), LANDING_MS);
+  await until(() => git(plan.repo, "rev-parse", "HEAD") === git(plan.repo, "rev-parse", plan.branch), LANDING_MS);
   const milestoneTurn = (await readPlannerLog(plan.store)).find((event) => event.kind === "turn" && event.cause.kind === "milestone");
   expect(milestoneTurn).toBeDefined();
   expect(await plannerEnds(plan)).toContainEqual(expect.objectContaining({ id: milestoneTurn?.id, state: "done" }));
-}, 120_000);
+}, LANDING_MS);
 
 describe("plans.write and the started waves of a changed goal", () => {
   type Written = { changed: boolean; changes: unknown[]; waves: { tag: string; updated: boolean; why?: string }[] };
@@ -189,19 +211,26 @@ describe("plans.write and the started waves of a changed goal", () => {
   const write = async (plan: Plan, goals: unknown[]) => (await callAction("plans.write", { plan: plan.store, goals }, { cwd: plan.repo })) as Written;
 
   /** Goals `a` and `b`; the orchestrated wave `m1/one` serving `a`, declared from the execution plan and moved to `stage`. */
-  async function startedWave(stage: WaveView["stage"]): Promise<{ plan: Plan; id: string }> {
+  async function startedWave(stage: WaveView["stage"]): Promise<{ plan: Plan; id: string; releasePlanner: () => Promise<void> }> {
     const plan = await startedPlan();
+    const releasePlanner = await holdPlanner(plan);
     await writeGoals(plan, [goalA("REQ-A1"), goalB("REQ-B1")]);
     await arrange(plan, [entry("m1/one", ["a"])]);
     const { id } = (await waveTagged(plan, "m1/one"))!;
     await stopWaveRunners(id);
+    const task = { key: "w1", title: "feat: Task w1", request: "do w1", after: [], id: crypto.randomUUID() };
+    await appendWaveEvent(id, { kind: "tasks", tasks: [task] });
+    await appendWaveEvent(id, { kind: "orchestrated", summary: "s", goal: (await getWave(id)).goal! });
     await appendWaveEvent(id, { kind: "stage", stage, reason: null });
-    return { plan, id };
+    return { plan, id, releasePlanner };
   }
-  const stopAll = async (plan: Plan) => Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+  const stopAll = async (plan: Plan, releasePlanner: () => Promise<void>) => {
+    await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+    await releasePlanner();
+  };
 
   test("an orchestrated wave gets the new text and returns to orchestrating; a hand-declared one keeps its own", async () => {
-    const { plan, id } = await startedWave("building");
+    const { plan, id, releasePlanner } = await startedWave("building");
     try {
       await callAction("waves.start", { repo: plan.repo, tag: "hand/w", title: "feat: Hand", plan: plan.store, goals: ["a"], goal: "HAND-GOAL", request: "HAND-REQUEST" }, { cwd: plan.repo });
       const hand = (await waveTagged(plan, "hand/w"))!;
@@ -210,9 +239,10 @@ describe("plans.write and the started waves of a changed goal", () => {
       expect(written.waves).toEqual([{ tag: "m1/one", updated: true }]);
       const one = await getWave(id);
       expect([one.goal?.includes("REQ-A2"), one.goal?.includes("REQ-A1"), one.request.includes("REQ-A2"), one.request.includes("REQ-A1"), one.stage]).toEqual([true, false, true, false, "orchestrating"]);
+      expect(one.tasks.map((task) => task.key)).toEqual(["w1"]);
       expect((await getWave(hand.id)).goal).toBe("HAND-GOAL");
     } finally {
-      await stopAll(plan);
+      await stopAll(plan, releasePlanner);
     }
   });
 
@@ -224,7 +254,7 @@ describe("plans.write and the started waves of a changed goal", () => {
   ];
   for (const { name, stage, goals, expected } of cases) {
     test(`a wave left as it is: ${name}`, async () => {
-      const { plan, id } = await startedWave(stage);
+      const { plan, id, releasePlanner } = await startedWave(stage);
       try {
         const before = await getWave(id);
         const written = await write(plan, goals);
@@ -233,7 +263,7 @@ describe("plans.write and the started waves of a changed goal", () => {
         const after = await getWave(id);
         expect([after.goal, after.request], name).toEqual([before.goal, before.request]);
       } finally {
-        await stopAll(plan);
+        await stopAll(plan, releasePlanner);
       }
     });
   }

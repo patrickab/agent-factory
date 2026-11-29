@@ -5,7 +5,7 @@
  * Its notices tell a turn's origin how the turn ended: the execution plan, or why it planned nothing.
  */
 import { join } from "node:path";
-import { card, present, type FactoryCard } from "./cards.ts";
+import { card, notice, type FactoryCard } from "./cards.ts";
 import { nonEmpty } from "./core-shared.ts";
 import { WAVE_HANDLERS, type PlannerView } from "./core-waves.ts";
 import type { Notice } from "./notify.ts";
@@ -214,6 +214,7 @@ async function arrange(params: Record<string, unknown>, { env, origin }: PlanCon
 
 /** `plans.arrange` without waves: the planner takes a turn now. */
 async function askPlanner(store: string, context: PlanContext): Promise<ArrangeResult> {
+  if ((await readPlanFile(store)) === null) throw new FactoryError("invalid", `plans.arrange: the plan ${store} has no plan file; write it with plans.write first`);
   if (!(await startPlanner(store, context, true))) throw new FactoryError("refused", `plans.arrange: the planner of ${store} is taking a turn; it looks again for what is due when it ends`);
   const plan = await readExecutionPlan(store);
   return { store, at: plan?.at ?? null, by: plan?.by ?? null, waves: await plannedStates(store), changed: false, declared: [], failed: [], planner: true };
@@ -226,12 +227,6 @@ export async function plannerNoticeItems(planners: readonly PlannerView[]): Prom
   return Promise.all(planners.map(async (planner) => ({ planner, planned: await plannedStates(planner.plan) })));
 }
 
-/** `notify.ts`'s `notice`: importing it would load `features.ts` before this module's `PLANNER` exists. */
-function plannerTurnNotice(key: string, origin: string, title: string, build: () => FactoryCard): Notice {
-  const { card: built, text } = present(build, title);
-  return { key, origin, text: `factory: ${text}`, card: built, needsAnswer: false };
-}
-
 /** The notice of the planner's latest turn once it ended: quiet with the waves not started, else attention with why. */
 function plannerNotice({ planner, planned }: PlannerNoticeItem): Notice | null {
   const turn = planner.turns.at(-1)!;
@@ -241,12 +236,12 @@ function plannerNotice({ planner, planned }: PlannerNoticeItem): Notice | null {
   if (isPlanned) {
     const title = `planner of ${planner.plan}: execution plan`;
     const rows = planned.filter((entry) => entry.state === "planned").map(plannedRow);
-    return plannerTurnNotice(key, turn.origin, title, () => card("action", "quiet", title, { rows: rows.length === 0 ? [{ label: "waves", text: "none left to start" }] : rows }));
+    return notice(key, turn.origin, title, () => card("action", "quiet", title, { rows: rows.length === 0 ? [{ label: "waves", text: "none left to start" }] : rows }));
   }
   const title = `planner of ${planner.plan}: turn ${turn.state === "done" ? "could not declare every wave" : turn.state}`;
   const why = turn.error ?? (turn.state === "interrupted" ? "its runner ended without finishing the turn" : "");
   const rows = [...turn.undeclared.map((entry) => ({ label: entry.tag, text: `not declared: ${entry.error}` })), { label: "next", text: "plans.arrange" }];
-  return { ...plannerTurnNotice(key, turn.origin, title, () => card("action", "attention", title, { text: why, rows })), needsAnswer: true };
+  return { ...notice(key, turn.origin, title, () => card("action", "attention", title, { text: why, rows })), needsAnswer: true };
 }
 
 function plannedRow(entry: PlannedState) {
@@ -267,7 +262,7 @@ export const PLANNER = feature({
   name: "planner",
   actions: {
     "plans.arrange": spec(
-      "Set the order and grouping of the plan's waves not started. Without waves the planner takes a turn now (refused while it takes one). With waves: they replace every entry of the execution plan that has no wave yet (a started wave is kept and never named). An entry without an orchestrator may hold tasks written here (with change and tests) beside written-task keys; a string keeps a task the entry already holds. The factory declares an entry's wave once every wave it comes after is merged; entries that wait for nothing are declared now. Invalid when an entry breaks a rule (unknown goal or task, a task placed twice or nowhere, a cycle, a started tag); nothing changes then. Answers {store, at, by, waves (the execution plan with each entry's state, wave and waits), changed, declared (tags), failed {tag, error}[], planner}",
+      "Set the order and grouping of the plan's waves not started. Without waves the planner takes a turn now (refused while it takes one; invalid without a plan file). With waves: they replace every entry of the execution plan that has no wave yet (a started wave is kept and never named). An entry without an orchestrator may hold tasks written here (with change and tests) beside written-task keys; a string keeps a task the entry already holds. The factory declares an entry's wave once every wave it comes after is merged; entries that wait for nothing are declared now. Invalid when an entry breaks a rule (unknown goal or task, a task placed twice or nowhere, a cycle, a started tag); nothing changes then. Answers {store, at, by, waves (the execution plan with each entry's state, wave and waits), changed, declared (tags), failed {tag, error}[], planner}",
       {
         plan: { type: "string", description: "The plan's store, as plans.start answered" },
         waves: { type: "array", items: PLANNED_WAVE, description: "The waves not started, in order, whole; absent: the planner plans them" },

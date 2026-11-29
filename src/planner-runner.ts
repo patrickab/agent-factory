@@ -20,10 +20,6 @@ import { pokeWave } from "./wave-poke.ts";
 import { listWaves, waveFinal } from "./waves.ts";
 
 async function runTurn(store: string, origin: string | null, turn: string, cause: PlannerCause): Promise<string | null> {
-  const planFile = await readPlanFile(store);
-  if (planFile === null) throw new Error(`the plan ${store} has no plan file`);
-  // The turn first: a turn that fails is recorded against its cause and not run again for it.
-  await appendPlannerEvent(store, { kind: "turn", id: turn, cause, planFileAt: planFile.at, origin });
   const plan = await readPlan(store);
   if (plan === undefined) throw new Error(`the store ${store} has no plan record`);
   const context = { origin: origin ?? undefined, env: process.env };
@@ -40,6 +36,10 @@ async function runTurn(store: string, origin: string | null, turn: string, cause
 /** One turn and its `end`; true when it ended `done`. */
 async function takeTurn(store: string, origin: string | null, cause: PlannerCause): Promise<boolean> {
   const turn = crypto.randomUUID();
+  const planFile = await readPlanFile(store);
+  if (planFile === null) throw new Error(`the plan ${store} has no plan file`);
+  // The turn first: a turn that fails is recorded against its cause and not run again for it; every `end` follows its `turn`.
+  await appendPlannerEvent(store, { kind: "turn", id: turn, cause, planFileAt: planFile.at, origin });
   const error = await runTurn(store, origin, turn, cause).catch((thrown: unknown) => errorText(thrown));
   if (error === null) return true;
   console.error(`planner turn ${turn}: ${error}`);

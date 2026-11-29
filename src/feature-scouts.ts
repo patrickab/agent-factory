@@ -1,9 +1,9 @@
 /** Scouts: read-only pi children that answer a concern from their repository's map (`core-scouts.ts`). */
-import { scoutCard } from "./cards.ts";
+import { notice, scoutCard } from "./cards.ts";
 import { SCOUT_HANDLERS } from "./core-scouts.ts";
 import { feature, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
-import { notice, scoutNoticeKey, type Notice } from "./notify.ts";
+import { scoutNoticeKey, type Notice } from "./notify.ts";
 import { FINAL_SCOUT_STATES, type ScoutView } from "./scouts.ts";
 import { short } from "./util.ts";
 
@@ -16,7 +16,8 @@ function startTitle({ scout, timedOut, joined }: { scout: ScoutView; timedOut: b
   const id = short(scout.id);
   const outcome = scout.report !== null ? `scout ${id} reported` : timedOut ? `scout ${id}: the wait ended before the report` : `started scout ${id}`;
   if (!joined) return outcome;
-  return `joined scout ${id}: it runs already, started by ${[scout.caller.kind, scout.caller.id === null ? null : short(scout.caller.id)].filter((part) => part !== null).join(" ")}; your questions are not asked, it answers its own below${scout.report !== null || timedOut ? ` (${outcome})` : ""}`;
+  const starter = scout.caller.id === null ? scout.caller.kind : `${scout.caller.kind} ${short(scout.caller.id)}`;
+  return `joined scout ${id}: it runs already, started by ${starter}; your questions are not asked, it answers its own below${scout.report !== null || timedOut ? ` (${outcome})` : ""}`;
 }
 
 function scoutNotice(scout: ScoutView): Notice | null {

@@ -33,7 +33,7 @@ const PLANNER_RUNNER_PATH = join(import.meta.dirname, "planner-runner.ts");
 
 export type PlannerCause =
   | { kind: "plan_file"; changes: PlanChange[] }
-  | { kind: "milestone"; prefix: string; waves: { tag: string; stage: WaveStage }[] }
+  | { kind: "milestone"; milestones: { prefix: string; waves: { tag: string; stage: WaveStage }[] }[] }
   | { kind: "asked" };
 export type PlannerTurnState = "running" | "done" | "failed" | "interrupted";
 export type PlannerEvent =
@@ -74,16 +74,15 @@ function milestoneEndedAt(waves: WaveFile[]): string | null {
   return finalAts.sort().at(-1) ?? null;
 }
 
-/** The milestone of the plan's waves that ended after `since`, null when none did. */
-async function endedMilestone(store: string, since: string): Promise<PlannerCause | null> {
+/** Every milestone of the plan's waves that ended after `since`, as one cause; null when none did. */
+async function endedMilestones(store: string, since: string): Promise<PlannerCause | null> {
   const planWaves = (await listWaves()).filter((wave) => wave.declaration.plan === store);
-  const milestones = Map.groupBy(planWaves, (wave) => tagPrefix(wave.declaration.tag));
-  for (const [prefix, waves] of milestones) {
+  const milestones = [...Map.groupBy(planWaves, (wave) => tagPrefix(wave.declaration.tag))].flatMap(([prefix, waves]) => {
     const endedAt = milestoneEndedAt(waves);
-    if (endedAt === null || endedAt <= since) continue;
-    return { kind: "milestone", prefix, waves: waves.map((wave) => ({ tag: wave.declaration.tag, stage: wave.fold.stage })) };
-  }
-  return null;
+    if (endedAt === null || endedAt <= since) return [];
+    return [{ prefix, waves: waves.map((wave) => ({ tag: wave.declaration.tag, stage: wave.fold.stage })) }];
+  });
+  return milestones.length === 0 ? null : { kind: "milestone", milestones };
 }
 
 /** The cause of the turn the planner is due, from state against its last turn (whatever its state); null: none. */
@@ -93,7 +92,7 @@ export async function plannerDue(store: string): Promise<PlannerCause | null> {
   const lastTurn = (await readPlannerLog(store)).findLast((event) => event.kind === "turn");
   if (lastTurn === undefined) return { kind: "plan_file", changes: await planFileChanges(store, "") };
   if (file.at > lastTurn.planFileAt) return { kind: "plan_file", changes: await planFileChanges(store, lastTurn.planFileAt) };
-  return endedMilestone(store, lastTurn.at);
+  return endedMilestones(store, lastTurn.at);
 }
 
 /** Starts the planner's runner unless one lives; true when it started. `asked`: its first turn runs whatever is due. */
@@ -118,7 +117,8 @@ function causeSection(cause: PlannerCause, changedFiles: string[] = []): string[
       `The plan's branch changed these files since it left its target: ${changedFiles.join(", ")}.`,
       "Scouts were sent for map facts they made stale, if any; they are listed under the plan's scouts.",
     ];
-    return [`The milestone ${cause.prefix} ended:`, ...cause.waves.map((wave) => `- ${wave.tag}: ${wave.stage}`), "", ...changed];
+    const ended = cause.milestones.flatMap((milestone) => [`The milestone ${milestone.prefix} ended:`, ...milestone.waves.map((wave) => `- ${wave.tag}: ${wave.stage}`), ""]);
+    return [...ended, ...changed];
   }
   return cause.changes.flatMap((change) => {
     const how = change.old === null ? "added" : change.new === null ? "removed" : "changed";

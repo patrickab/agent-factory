@@ -1,9 +1,9 @@
 /** Gate proofs: a branch's merge_gates proven in the background (`gates-prove.ts`). */
-import { proofCard } from "./cards.ts";
+import { notice, proofCard } from "./cards.ts";
 import { feature, REPO, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
 import { PROOF_HANDLERS, type ProofView } from "./gates-prove.ts";
-import { notice, type Notice } from "./notify.ts";
+import type { Notice } from "./notify.ts";
 
 /** An ended or interrupted proof of a Pi session: key `proof:<id>:<event>`. */
 function proofNotices(proofs: readonly ProofView[]): Notice[] {

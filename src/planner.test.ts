@@ -43,13 +43,26 @@ const writeGoals = (plan: Plan, goals: unknown[], origin?: string) => callAction
 /** A started plan with goal `a` (requirement `REQ-A`), a stale fact `map/area/topic` in its repository's map, and the planner's first turn (started by the write) ended. */
 async function startedPlan(name = "repo"): Promise<Plan> {
   const plan = await emptyPlan(name);
-  await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
+  const lock = plannerLockPath(plannerDir(plan.store));
+  mkdirSync(plannerDir(plan.store), { recursive: true });
+  await lockFile(lock, "held by the test");
+  try {
+    await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
+    const id = crypto.randomUUID();
+    const planFileAt = (await readPlanFile(plan.store))!.at;
+    await appendPlannerEvent(plan.store, { kind: "turn", id, cause: { kind: "asked" }, planFileAt, origin: null });
+    await appendPlannerEvent(plan.store, { kind: "end", id, state: "failed", error: "recorded by the test" });
+  } finally {
+    await unlockFile(lock);
+  }
   const mapStore = basename(plan.repo);
   const data = readStore(storeRoot(), mapStore);
   writeStore(storeRoot(), mapStore, { ...data, dirs: ["map"], memories: { ...data.memories, "map/area/topic": ["How the area works\n(explored at 0000000)"] } });
-  await until(async () => (await ends(plan)).length === 1, 30_000);
   return plan;
 }
+
+/** Timeout of a test that runs two real planner turns, and the budget of its waits. */
+const TWO_TURNS_MS = 60_000;
 
 const entry = (tag: string, goals: string[]) => ({ tag, title: `feat: Wave ${tag}`, goals, scope: `scope of ${tag}`, after: [], reading: [], tasks: [], orchestrated: true });
 const planWaves = async (plan: Plan) => ((await callAction("waves.list", {})) as { waves: WaveView[] }).waves.filter((wave) => wave.plan === plan.store);
@@ -58,9 +71,9 @@ const turns = async (plan: Plan) => (await readPlannerLog(plan.store)).filter((e
 const sessionFiles = (dir: string) => readdirSync(dir).filter((name) => name.endsWith(".jsonl"));
 
 /** Starts the planner and waits for the `end` of its turn number `count` after the plan's first. */
-async function plannedTurn(plan: Plan, count = 1): Promise<EndEvent> {
+async function plannedTurn(plan: Plan, count = 1, budgetMs = 30_000): Promise<EndEvent> {
   expect(await startPlanner(plan.store, { origin: "session-0" }, true)).toBe(true);
-  await until(async () => (await ends(plan)).length === count + 1, 30_000);
+  await until(async () => (await ends(plan)).length === count + 1, budgetMs);
   return (await ends(plan)).at(-1) as EndEvent;
 }
 
@@ -88,7 +101,7 @@ describe("startPlanner", () => {
       const brief = readFileSync(join(turnDir, "brief.md"), "utf8");
       const mapLine = brief.split("\n").find((line) => line.startsWith("- map/area/topic"));
       expect([brief.includes("REQ-A"), mapLine?.includes("[stale")]).toEqual([true, true]);
-      expect(noted<{ cacheRetention: string }>("planning").map((call) => call.cacheRetention)).toEqual(["short", "short"]);
+      expect(noted<{ cacheRetention: string }>("planning").map((call) => call.cacheRetention)).toEqual(["short"]);
       expect(git(plan.repo, "worktree", "list")).not.toContain("planner-");
     } finally {
       await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
@@ -99,31 +112,27 @@ describe("startPlanner", () => {
     const plan = await startedPlan();
     await plannedTurn(plan);
     await plannedTurn(plan, 2);
-    const ids = (await turns(plan)).map((turn) => turn.id);
-    expect(new Set(ids).size).toBe(3);
+    const ids = (await turns(plan)).slice(1).map((turn) => turn.id);
+    expect(new Set(ids).size).toBe(2);
     for (const id of ids) expect(sessionFiles(join(plannerDir(plan.store), id))).toHaveLength(1);
   });
 
-  test("a turn that stores no plan fails and declares nothing", async () => {
-    const cases: Record<string, string | undefined>[] = [
-      { FAKE_PLAN: JSON.stringify([entry("m1/one", ["nope"])]) },
-      { FAKE_PLAN: undefined },
-      { FAKE_PLAN: JSON.stringify([entry("m1/one", ["a"])]), FAKE_PI_EXIT: "1" },
-    ];
-    for (const [index, env] of cases.entries()) {
-      const plan = await startedPlan(`repo-${index}`);
-      for (const [name, value] of Object.entries(env)) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
+  const failingTurns: [name: string, env: Record<string, string>][] = [
+    ["a plan for an unknown goal", { FAKE_PLAN: JSON.stringify([entry("m1/one", ["nope"])]) }],
+    ["no plan stored", {}],
+    ["pi exits with an error", { FAKE_PLAN: JSON.stringify([entry("m1/one", ["a"])]), FAKE_PI_EXIT: "1" }],
+  ];
+  for (const [name, env] of failingTurns) {
+    test(`a turn that stores no plan fails and declares nothing: ${name}`, async () => {
+      const plan = await startedPlan();
+      Object.assign(process.env, env);
       const end = await plannedTurn(plan);
       expect(end.state).toBe("failed");
       expect(end.error).toBeTruthy();
       expect(await readExecutionPlan(plan.store)).toBeNull();
       expect(await planWaves(plan)).toEqual([]);
-      delete process.env.FAKE_PI_EXIT;
-    }
-  });
+    });
+  }
 
   test("answers false while a runner lives", async () => {
     const plan = await startedPlan();
@@ -183,7 +192,23 @@ describe("plannerDue", () => {
       },
       { kind: "plan_file", changes: [{ goal: "a", old: goal("a"), new: goal("a", ["a works faster"]) }] },
     ],
-    ["a milestone ended after the turn", withMilestone([{ stage: "cancelled", at: FUTURE }]), { kind: "milestone", prefix: "m1/", waves: [{ tag: "m1/a", stage: "merged" }, { tag: "m1/b", stage: "cancelled" }] }],
+    ["a milestone ended after the turn", withMilestone([{ stage: "cancelled", at: FUTURE }]), { kind: "milestone", milestones: [{ prefix: "m1/", waves: [{ tag: "m1/a", stage: "merged" }, { tag: "m1/b", stage: "cancelled" }] }] }],
+    [
+      "two milestones ended after the turn",
+      async (plan) => {
+        await writeGoals(plan, [goal("a")]);
+        await turnRead(plan);
+        await waveAt(plan, "m1/a", [{ stage: "merged", at: FUTURE }]);
+        await waveAt(plan, "m2/a", [{ stage: "merged", at: FUTURE }]);
+      },
+      {
+        kind: "milestone",
+        milestones: expect.arrayContaining([
+          { prefix: "m1/", waves: [{ tag: "m1/a", stage: "merged" }] },
+          { prefix: "m2/", waves: [{ tag: "m2/a", stage: "merged" }] },
+        ]),
+      },
+    ],
     ["a wave of the milestone builds", withMilestone([{ stage: "building", at: FUTURE }]), null],
     ["the milestone's waves final, none merged", withMilestone([{ stage: "cancelled", at: FUTURE }], "cancelled"), null],
     ["the milestone ended before the turn", withMilestone([{ stage: "cancelled", at: PAST }], "merged", PAST), null],
@@ -217,18 +242,18 @@ test("plans.write starts the planner with what changed, and a later write gives 
   process.env.FAKE_PLAN = JSON.stringify([entry("m1/one", ["a"])]);
   try {
     await writeGoals(plan, [goal("a")], "session-0");
-    await until(async () => (await ends(plan)).length === 1, 30_000);
+    await until(async () => (await ends(plan)).length === 1, TWO_TURNS_MS);
     const [first] = await turns(plan);
     expect(first).toMatchObject({ cause: { kind: "plan_file", changes: [{ goal: "a", old: null, new: goal("a") }] }, origin: "session-0" });
     expect((await planWaves(plan)).map((wave) => [wave.tag, wave.origin])).toEqual([["m1/one", "session-0"]]);
 
     await writeGoals(plan, [goal("a", ["a works faster"])], "session-0");
-    await until(async () => (await ends(plan)).length === 2, 30_000);
+    await until(async () => (await ends(plan)).length === 2, TWO_TURNS_MS);
     expect((await turns(plan))[1]?.cause).toEqual({ kind: "plan_file", changes: [{ goal: "a", old: goal("a"), new: goal("a", ["a works faster"]) }] });
   } finally {
     await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
   }
-});
+}, TWO_TURNS_MS);
 
 describe("the planner in the views", () => {
   /** A plan whose first turn, started by a write of `session-0`, ended; `fakePlan`: the turn's `$FAKE_PLAN`, none: it fails. */
@@ -293,11 +318,11 @@ test("a milestone's turn scouts the map files its plan made stale before its bri
   git(worktree, "commit", "--quiet", "-am", "change a");
   writeStore(storeRoot(), basename(plan.repo), { memories: { "map/x/touched": [`a.txt:1 holds a\n(explored at ${explored})`] }, docs: {}, dirs: ["map"] });
   await writeGoals(plan, [goal("a")]);
-  await until(async () => (await ends(plan)).length === 1, 30_000);
+  await until(async () => (await ends(plan)).length === 1, TWO_TURNS_MS);
   expect(await scoutDirs()).toEqual([]);
 
   await waveAt(plan, "m1/a", [{ stage: "merged", at: new Date().toISOString() }]);
-  const end = await plannedTurn(plan);
+  const end = await plannedTurn(plan, 1, TWO_TURNS_MS);
   const turn = (await turns(plan)).at(-1) as TurnEvent;
   expect(turn.cause.kind).toBe("milestone");
   const [scoutDir, ...others] = await scoutDirs();
@@ -306,4 +331,4 @@ test("a milestone's turn scouts the map files its plan made stale before its bri
   const stateEvents = readFileSync(join(scoutDir as string, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((event) => event.kind === "state");
   expect(stateEvents.at(-1).at <= end.at).toBe(true);
   expect(readFileSync(join(plannerDir(plan.store), turn.id, "brief.md"), "utf8")).toContain("a.txt");
-});
+}, TWO_TURNS_MS);

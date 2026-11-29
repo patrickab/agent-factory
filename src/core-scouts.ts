@@ -15,8 +15,9 @@ import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from 
 import type { RunnerEnv } from "./launch.ts";
 import { waveReviewWorktree } from "./core-waves.ts";
 import { git } from "./git.ts";
+import { lockHeld } from "./lock.ts";
 import { runCommand } from "./run.ts";
-import { cancelScouts, scoutDirs, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutView } from "./scouts.ts";
+import { cancelScouts, readScout, scoutDirs, scoutLockPath, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutView } from "./scouts.ts";
 import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import { listTasks } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
@@ -81,9 +82,10 @@ const concernKey = (concern: string) => concern.trim().replace(/\s+/g, " ").toLo
 async function runningScoutOn(store: string, concern: string): Promise<string | null> {
   const key = concernKey(concern);
   for (const dir of await scoutDirs()) {
-    const scout = await scoutView(dir).catch(() => undefined);
-    const isActive = scout !== undefined && !scout.interrupted && (scout.state === "queued" || scout.state === "running");
-    if (isActive && scout.store === store && concernKey(scout.concern) === key) return dir;
+    const scout = await readScout(dir).catch(() => undefined);
+    if (scout === undefined || scout.declaration.store !== store || concernKey(scout.declaration.concern) !== key) continue;
+    const isActiveState = scout.fold.state === "queued" || scout.fold.state === "running";
+    if (isActiveState && (await lockHeld(scoutLockPath(dir)))) return dir;
   }
   return null;
 }

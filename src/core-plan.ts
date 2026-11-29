@@ -131,7 +131,10 @@ function changedBody(task: FoldedTask, given: BodyFields): BodyFields {
 const TAKES_CHANGED_REQUEST = new Set(["orchestrating", "building"]);
 const TASK_STATES_PAST_CHANGE = new Set(["done", "cancelled", "merging"]);
 
-/** A started task's new body: its coder is sent the changed parts of its rendering, then the `update` event stores it. */
+/**
+ * A started task's new body: its coder is sent the changed parts of its rendering, then the `update` event stores it.
+ * Told implies stored: every refusal comes before the message, so a refused update told the coder nothing.
+ */
 async function changeStartedBody(record: TaskRecord, waveId: string, given: BodyFields, env?: RunnerEnv): Promise<unknown> {
   const { fold } = await readWave(waveId);
   const task = fold.tasks.find((candidate) => candidate.taskId === record.id);
@@ -147,12 +150,11 @@ async function changeStartedBody(record: TaskRecord, waveId: string, given: Body
   const changes = contractChanges(new Map([["request", before]]), new Map([["request", request]]));
   if (changes.length === 0) return { wave: (await lookWave(waveId)).view, key, changed: false, told: false };
   await messageTask(record, changesNote("Your task's request changed, follow the new text of the parts below (the rest of it holds):", changes), env);
+  // Computed under the lock from the task as the log holds it now: once the coder was told, the store never refuses.
   await appendWaveEvents(waveId, (current) => {
-    const currentTask = current.tasks.find((candidate) => candidate.key === key);
-    if (!TAKES_CHANGED_REQUEST.has(current.stage) || currentTask === undefined || taskMarkdown(currentTask) !== before) {
-      throw new FactoryError("refused", `task ${key} of wave ${short(waveId)} changed while its request was being updated: read it again and retry`);
-    }
-    return [{ kind: "update", key, ...bodyChanges }];
+    const currentTask = current.tasks.find((candidate) => candidate.key === key)!;
+    const fields = changedBody(currentTask, given);
+    return Object.keys(fields).length > 0 ? [{ kind: "update", key, ...fields }] : null;
   });
   return { wave: (await lookWave(waveId)).view, key, changed: true, told: true, request };
 }

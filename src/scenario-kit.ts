@@ -3,7 +3,8 @@
  * the real plugin; only the model is faked, by a local OpenAI-compatible server that answers from the scenario's script.
  *
  * - `scenario(name, script, body)`: a `test` whose body gets a `Case`: its dir, a repo, `act` (= `callAction` with the
- *   repo as cwd and the case's origin), `until` (the notifier looks before each check), the notices its origin got, the model calls seen. The environment
+ *   repo as cwd and the case's origin), `until` (the notifier looks before each check) and `wait` (`tasks.wait`), both
+ *   until the scenario's deadline (its timeout less `CLEANUP_MARGIN_MS`), the notices its origin got, the model calls seen. The environment
  *   (`PI_CODING_AGENT_DIR`, `HOME`, git identity, `PI_OFFLINE`) is the case's while the body runs, restored after; its
  *   runners are stopped and the server closed
  * - The model: a request that ends on a tool result asks `Setup.afterTool`, else is answered "done" (the turn ends); any
@@ -47,8 +48,19 @@ export interface Case {
   notices: Notice[];
   act(action: string, params?: Record<string, unknown>): Promise<any>;
   git(...args: string[]): string;
+  /** Waits on `check` until `timeoutMs`, else until the scenario's deadline. */
   until(check: () => boolean | Promise<boolean>, timeoutMs?: number): Promise<void>;
+  /** `tasks.wait` with `params`, until the scenario's deadline. */
+  wait(params: Record<string, unknown>): Promise<any>;
 }
+
+/**
+ * Time a scenario keeps after its last wait for its cleanup: `stopAll` gives each live runner up to 10 s to end after
+ * SIGTERM (`stopProcesses`), then `removeHome` deletes the case's dir.
+ */
+const CLEANUP_MARGIN_MS = 15_000;
+/** The least `timeoutMs` `tasks.wait` takes (`WAIT_TIMEOUT_MS`). */
+const MIN_WAIT_MS = 1000;
 
 const ROOT = join(import.meta.dirname, "..");
 /**
@@ -132,11 +144,16 @@ export interface Setup {
   afterTool?: Script;
 }
 
-/** A test that runs `body` in a case of its own with the model answering from `script`; its timeout lies above a 60 s `tasks.wait`. */
+/**
+ * A test that runs `body` in a case of its own with the model answering from `script`. Its waits end by its deadline,
+ * `timeoutMs` less `CLEANUP_MARGIN_MS` after its start, so the cleanup runs before the test's timeout cuts it off.
+ */
 export function scenario(name: string, script: Script, body: (c: Case) => Promise<void>, setup: Setup = {}, timeoutMs = 90_000): void {
   test(
     name,
     async () => {
+      const deadline = Date.now() + timeoutMs - CLEANUP_MARGIN_MS;
+      const timeLeftMs = () => Math.max(MIN_WAIT_MS, Math.round(deadline - Date.now()));
       const saved = { ...process.env };
       const dir = realpathSync(mkdtempSync(join(tmpdir(), "factory-scenario-")));
       const calls: ModelCall[] = [];
@@ -180,6 +197,7 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
       await saveSettings(repo, { models: { small: "fake/m", big: "fake/m", huge: "fake/m" } });
       const origin = crypto.randomUUID();
       const notifier = startNotifier({ origin, send: (_text, notice) => notices.push(notice), isTaskSession: () => false, factoryCheckout: dir });
+      const act = (action: string, params: Record<string, unknown> = {}) => callAction(action, params, { cwd: repo, origin });
       try {
         await body({
           dir,
@@ -187,10 +205,10 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
           origin,
           calls,
           notices,
-          act: (action, params = {}) => callAction(action, params, { cwd: repo, origin }),
+          act,
           git: (...args) => git(repo, ...args),
-          // Real runners and `pi` beside other test runs: as long as the scenario's `tasks.wait`, below its own timeout.
-          until: (check, ms = 60_000) => until(() => notifier.look().then(check), ms),
+          until: (check, ms = timeLeftMs()) => until(() => notifier.look().then(check), ms),
+          wait: (params) => act("tasks.wait", { ...params, timeoutMs: timeLeftMs() }),
         });
       } finally {
         notifier.stop();
