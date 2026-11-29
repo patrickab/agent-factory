@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { caseDir, git, makeRepo, runnerEnded, scratch, testPath, until, useCoreFixture } from "./core-test-kit.ts";
@@ -18,7 +18,7 @@ async function runnersEnded(): Promise<void> {
  * A fake `agent-worktree`, first on PATH, that puts worktrees under `<scratch>/fake-worktrees`, never under
  * `~/git/worktrees`. `remove` deletes the branch checked out, as the real one does.
  */
-function withAgentWorktree(): void {
+function withAgentWorktree(clonesPackages = false): void {
   const bin = join(caseDir, "aw-bin");
   mkdirSync(bin);
   writeFileSync(
@@ -32,6 +32,7 @@ case "$1" in
     [ "$5" = "--background" ] || { echo "missing --background" >&2; exit 2; }
     mkdir -p "$root"
     git worktree add --quiet -b "$name" "$root/$name" "$base" >&2
+    ${clonesPackages ? 'echo node_modules > "$(git -C "$root/$name" rev-parse --absolute-git-dir)/agent-worktree.packages"' : ""}
     echo "setting up"
     echo "$root/$name"
     ;;
@@ -112,6 +113,17 @@ describe("launchTask", () => {
     const [starts, ends] = [times("a", "start"), times("a", "end")];
     expect(starts[1]! >= ends[0]!).toBe(true);
     expect(times("b", "start")[0]! < ends[0]!).toBe(true);
+    await runnersEnded();
+  });
+
+  test("hooks.after_create runs unless agent-worktree marked the cloned packages as matching", async () => {
+    for (const clonesPackages of [false, true]) {
+      withAgentWorktree(clonesPackages);
+      const repo = repoWith('hooks:\n  after_create:\n    - ["touch", "installed"]\n', `repo-${clonesPackages}`);
+      const record = await launchTask({ repo, title: "T", request: "r" });
+      expect(existsSync(join(record.worktree, "installed"))).toBe(!clonesPackages);
+      rmSync(join(caseDir, "aw-bin"), { recursive: true });
+    }
     await runnersEnded();
   });
 

@@ -137,6 +137,17 @@ export async function runAfterCreate(exec: Exec, worktree: string, hooks?: strin
   }
 }
 
+/**
+ * `agent-worktree` writes `agent-worktree.packages` in the worktree's git dir once the packages it cloned match the
+ * worktree's lockfiles: then `after_create` (which installs them) has nothing to do and is skipped.
+ */
+async function afterCreateUnlessPackaged(exec: Exec, worktree: string, id: string): Promise<void> {
+  const gitDir = (await git(exec, worktree, ["rev-parse", "--absolute-git-dir"])).trim();
+  if (!existsSync(join(gitDir, "agent-worktree.packages"))) return runAfterCreate(exec, worktree);
+  await mkdir(tasksDir(), { recursive: true });
+  await appendFile(taskLogPath(id), "hooks.after_create skipped: agent-worktree cloned packages matching the lockfiles\n");
+}
+
 export interface LaunchInput {
   /** A path in the repository; the task records its primary checkout. */
   repo: string;
@@ -196,7 +207,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
     let record: TaskRecord | undefined;
     try {
       // Package managers race on their shared cache: one repository's hooks run one launch at a time.
-      await withLock(join(factoryHome(), "locks", `${repoDirName(repo)}.hooks`), "hooks are busy", Infinity, () => runAfterCreate(commands.run, worktree), input.signal);
+      await withLock(join(factoryHome(), "locks", `${repoDirName(repo)}.hooks`), "hooks are busy", Infinity, () => afterCreateUnlessPackaged(commands.run, worktree, id), input.signal);
       if (aborted()) throw new Error("the start was aborted");
       await input.beforeRecord?.(settings.branch, worktree);
       record = {
