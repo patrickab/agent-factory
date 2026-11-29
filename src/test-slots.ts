@@ -47,7 +47,7 @@ function positive(text: string | undefined): number | null {
 /** Each queue's size: its environment override when a positive integer, else its default. */
 export function slotCounts(env: Env, cores: number, memoryBytes: number): Record<SlotName, number> {
   return {
-    test: positive(env.FACTORY_SLOTS) ?? 1,
+    test: positive(env.FACTORY_SLOTS) ?? Math.max(1, Math.floor(cores / 4) - 1),
     gates: positive(env.FACTORY_GATE_SLOTS) ?? Math.max(1, Math.round((3 * memoryBytes) / (16 * 2 ** 30))),
     agent: positive(env.FACTORY_AGENTS) ?? Math.max(2, Math.floor(0.8 * cores)),
   };

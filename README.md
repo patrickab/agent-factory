@@ -219,8 +219,8 @@ The supervisor's loop:
   - `FACTORY_AGENTS`: coders, wave reviewers and scouts running at once, default 0.8 per core, at least 2 (8 cores: 6)
   - `FACTORY_GATE_SLOTS`: the `gates` step after a coder's turn (one `tsc` takes about 1 GB), default 3 per 16 GB
     of memory rounded, at least 1 (16 GB: 3, 32 GB: 6, 64 GB: 12)
-  - `FACTORY_SLOTS`: test runs (the other gate commands and `factory slot -- <cmd>`), default 1; a run gets
-    `FACTORY_TEST_JOBS` = cores / size, so one run uses every core. A waiting gate run
+  - `FACTORY_SLOTS`: test runs (the other gate commands and `factory slot -- <cmd>`), default cores / 4 - 1 (at least 1); a run gets
+    `FACTORY_TEST_JOBS` = cores / size, so the runs together use every core. A waiting gate run
     (task, wave or proof) is served before a waiting `factory slot` run of an agent; a running one is never interrupted
 
 ## `factory.yaml`
