@@ -48,7 +48,7 @@ A wave that names goals (`goals` of `waves.start`, `waves.update`) shows them in
 
 A goal wave whose orchestrator could not add tasks because open waves hold their files shows the row `orchestration waits` (the holders' short ids). The orchestrator's question is a notice naming `waves.message`; the orchestrator queuing a wave after others (`order_wave`) is a quiet notice with its reason.
 
-The planner has two notices, both to the session that caused its turn: a turn that ended `done` tells the execution plan quietly (per entry not started: tag, title, goals, what it comes after, `tasks only` when not orchestrated, the first line of its scope); a turn that `failed` or is `interrupted`, or an entry that could not be declared, is an attention notice with the error and `next: plans.arrange`.
+The planner has two notices, both to the session that caused its turn: a turn that ended `done` tells the execution plan quietly (per entry not started: tag, title, goals, what it comes after, its tasks by key, `tasks only` when not orchestrated, `thinking <level>` when set, the first line of its scope); a turn that `failed` or is `interrupted`, or an entry that could not be declared, is an attention notice with the error and `next: plans.arrange`.
 
 ## The card
 
@@ -89,7 +89,7 @@ counts), text. Readable is the default; **Alt+V** toggles every factory card of 
 a session that declared waves, a widget above the editor (`src/session-widget.ts`) shows them as a tree: the header
 (the cost of all of them, the workers running, the active ones, the cards to rule on: the latest attention notice per
 task, wave, scout or proof that no decision answered), then the tags nested (`plugin/m1/w1`: track, milestone, wave)
-down to each wave's tasks (a wave that names goals shows them as a fact on its row; the tree is not regrouped by goal; a wave's orchestrator is the first row under it: what it does, cost, context, time, tier, and `/factory show orchestrator <wave id>` shows what it wrote; a plan's planner is a row `planner` above the waves, with the plan's name, cost, context, time, tier and what its turn does or how its last one ended, shown as soon as the session has a planner), every row with its mark, cost, time, a task's model size and facts (its state only when it needs the supervisor),
+down to each wave's tasks (a wave that names goals shows them as a fact on its row; the tree is not regrouped by goal; a wave's orchestrator is the first row under it: what it does, cost, context, time, tier, output tokens so far, and `/factory show orchestrator <wave id>` shows what it wrote; a plan's planner is a row `planner` above the waves, with the plan's name, cost, context, time, tier and what its turn does or how its last one ended, shown as soon as the session has a planner), every row with its mark, cost, time, a task's model size and facts (its state only when it needs the supervisor),
 lined up in columns.
 What is finished stands under one closed row per group. A click on a started task's row, or `/factory show <task id>`,
 shows the task (`src/task-detail.ts`): its brief, its final message once it is finished, then what was said to and by its

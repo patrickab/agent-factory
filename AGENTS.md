@@ -33,9 +33,9 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. Open w
 
 ### Parallel work
 - Tasks and waves run in parallel by default, also on the same files. Order comes only from `after`
-- Shared interfaces are settled in contracts before work starts; contracts are edited by the supervisor only, and the
-  factory tells every affected running task the changed fact
-- A plan is declared whole and stays correctable (`tasks.update`, `waves.update`, `waves.add`, `contracts.apply`)
+- Shared interfaces are settled in contracts before work starts; a wave's orchestrator writes contract facts and the
+  supervisor changes them (`contracts.apply`), and the factory tells every affected running task the changed fact
+- A plan is declared whole and stays correctable (`plans.write`, `plans.arrange`, `tasks.update`, `waves.update`, `waves.add`, `contracts.apply`)
 - New features register themselves from their own module. A shared table that every feature edits is a conflict
   between every pair of parallel waves
 - Docs are written once per wave by one task, from the code as built
@@ -106,3 +106,6 @@ model or the network.
     scout states and caller kinds: `ScoutState`, `ScoutCallerKind` in `src/scouts.ts`
   - model roles: `MODEL_ROLES` in `src/settings.ts`; planner turn states and causes: `PlannerTurnState`,
     `PlannerCause` in `src/planner.ts`
+  - test kinds: `TEST_KINDS` in `src/task-shape.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
+  - thinking levels: `THINKING_LEVELS` in `src/waves.ts`; level per orchestrator turn: `TURN_THINKING` in
+    `src/orchestrator.ts`
