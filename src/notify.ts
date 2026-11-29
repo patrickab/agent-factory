@@ -67,9 +67,10 @@ export function waveNotice({ view, events }: NoticeWave, origin: string, interru
     // Not the stage event's index: the core may judge it stuck before its `queued` event saying why lands.
     [event, n, what] = ["never", view.after.join(","), "can never start"];
   } else {
-    // A cancel is said only when it ends a milestone: the supervisor cancelled it and knows.
-    const endsMilestoneByCancel = view.stage === "cancelled" && endedMilestone.length > 0;
-    const said = endsMilestoneByCancel ? "was cancelled" : WAVE_STAGE_EVENTS[view.stage];
+    // A cancel is said when it ends a milestone, or carries a detail because the factory cancelled it.
+    // A cancel by the supervisor writes no detail and stays unsaid.
+    const isSaidCancel = view.stage === "cancelled" && (endedMilestone.length > 0 || view.detail !== null);
+    const said = isSaidCancel ? "was cancelled" : WAVE_STAGE_EVENTS[view.stage];
     if (said === undefined) return null;
     [event, n, what] = [view.stage, events.findLastIndex((entry) => entry.kind === "stage"), said];
   }

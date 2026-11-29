@@ -25,6 +25,7 @@ import {
   taskBase,
   worktreeChanges,
 } from "./git.ts";
+import { STACK_SUBJECT } from "./launch.ts";
 import { joinQueue, leaveQueue, queueAhead } from "./queue.ts";
 import { timedOut, type CommandResult, type Exec } from "./run.ts";
 import { gateData, passed, type GateData, type MergeData, type MergeIntentData, type Task } from "./state.ts";
@@ -205,6 +206,12 @@ async function commitWorktree(exec: Exec, root: string, message: string, protect
   return git(exec, root, ["rev-parse", "HEAD"]);
 }
 
+/** The subjects a squash lists: `onto..head` oldest first, without merges and stack commits (a conflict task's replaced head sits on one). */
+export async function squashSubjects(exec: Exec, root: string, onto: string, head: string): Promise<string[]> {
+  const log = await git(exec, root, ["log", "--reverse", "--no-merges", "--format=%s", `${onto}..${head}`]);
+  return log.split("\n").filter((subject) => subject !== "" && !subject.startsWith(STACK_SUBJECT));
+}
+
 /**
  * The commit a squash lands for the gated `head` rebased onto `onto` (`MergeInput.squash`): `ref` set to `head`, then
  * one commit of `head`'s tree on `onto`. `head` itself when it is one commit on `onto` or `onto` (then no ref is set).
@@ -216,8 +223,7 @@ export async function squashCommit(exec: Exec, root: string, head: string, onto:
   const parents = [...squash.replaced, head].flatMap((tip) => ["-p", tip]);
   const kept = squash.replaced.length === 0 ? head : await git(exec, root, ["commit-tree", "--no-gpg-sign", `${head}^{tree}`, ...parents, "-m", `factory: the commits of ${squash.ref}`]);
   await git(exec, root, ["update-ref", "-m", "factory: the wave's commits", squash.ref, kept]);
-  const log = await git(exec, root, ["log", "--reverse", "--no-merges", "--format=%s", `${onto}..${kept}`]);
-  const subjects = log.split("\n");
+  const subjects = await squashSubjects(exec, root, onto, kept);
   if (kept === head && subjects.length === 1) return head;
   const commit = await git(exec, root, ["commit-tree", "--no-gpg-sign", `${head}^{tree}`, "-p", onto, "-m", squash.message(subjects)]);
   const [landing, gated] = await Promise.all([git(exec, root, ["rev-parse", `${commit}^{tree}`]), git(exec, root, ["rev-parse", `${head}^{tree}`])]);

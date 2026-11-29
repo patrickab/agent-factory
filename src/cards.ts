@@ -197,6 +197,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
       ...row("interrupted", view.interrupted && `${view.stage}, no runner lives`),
       ...row("why", [view.reason, multiline ? null : view.detail].filter((part) => part !== null).join(": ")),
       ...row("waits for", view.stage === "queued" && view.after.map(short).join(", ")),
+      ...row("stacked on", view.stackedOn.map(short).join(", ")),
       ...row("can never start", view.stage === "building" && unreachableTasks(view.tasks).join(", ")),
       ...row("tasks", view.tasks.map((task) => `${task.key} ${task.interrupted ? "interrupted" : task.state} (${short(task.id)})`).join(", ")),
       ...row("scouts", view.scouts.map((scout) => `${scout.concern} ${scout.state}${scout.usage === null ? "" : ` ${dollars(scout.usage.cost)}`}`).join(", ")),

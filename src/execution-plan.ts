@@ -11,6 +11,7 @@ import { readPlanFile, type WrittenTask } from "./plan-file.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { isTaskTag } from "./tasks.ts";
 import { FactoryError, isRecord, readJsonl } from "./util.ts";
+import { wavePassedReview } from "./waves.ts";
 import type { Tier } from "./settings.ts";
 import type { StructuredBody } from "./task-shape.ts";
 import {
@@ -71,7 +72,7 @@ export type ExecutionPlan = {
   by: "planner" | "supervisor";
   waves: PlannedWave[];
 };
-/** An entry and where it stands. `state`: "planned" before its wave is declared, then the stage of the newest wave of the plan with its tag. `wave`: that wave's id. `waits`: its `after` tags whose wave is not merged. */
+/** An entry and where it stands. `state`: "planned" before its wave is declared, then the stage of the newest wave of the plan with its tag. `wave`: that wave's id. `waits`: its `after` tags whose newest wave has not passed its review (`wavePassedReview`). */
 export type PlannedState = PlannedWave & {
   state: WaveStage | "planned";
   wave: string | null;
@@ -111,9 +112,10 @@ export async function plannedStates(store: string): Promise<PlannedState[]> {
   const newest = newestWaveByTag(await planWaves(store));
   return plan.waves.map((entry) => {
     const wave = newest.get(entry.tag);
-    const waits = entry.after.filter(
-      (tag) => newest.get(tag)?.fold.stage !== "merged",
-    );
+    const waits = entry.after.filter((tag) => {
+      const stage = newest.get(tag)?.fold.stage;
+      return stage === undefined || !wavePassedReview(stage);
+    });
     return {
       ...entry,
       state: wave?.fold.stage ?? "planned",

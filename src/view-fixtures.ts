@@ -78,6 +78,7 @@ export function wave(over: Partial<WaveView> = {}): WaveView {
     createdAt: "2025-01-02T10:00:00.000Z",
     stage: "building",
     stages: ["building"],
+    stackedOn: [],
     scouts: [],
     reason: null,
     detail: null,

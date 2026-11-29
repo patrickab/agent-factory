@@ -1,7 +1,8 @@
 /**
- * From the execution plan (`execution-plan.ts`) to waves: an entry gets its wave when every wave it comes after is
- * merged (`declarePlanned`), through `waves.start` called directly. `plans.arrange` is the supervisor's write of the
- * execution plan; a wave's runner advances the plan on every step of a final wave and lands it only once settled.
+ * From the execution plan (`execution-plan.ts`) to waves: an entry gets its wave when every wave it comes after has
+ * passed its review (`declarePlanned`), through `waves.start` called directly. `plans.arrange` is the supervisor's write
+ * of the execution plan; a wave's runner advances the plan on every step of a merging or final wave and lands it only
+ * once settled.
  * Its notices tell a turn's origin how the turn ended: the execution plan, or why it planned nothing.
  */
 import { join } from "node:path";
@@ -118,7 +119,7 @@ export async function rewriteStaleMap(plan: Plan, env: RunnerEnv): Promise<strin
   return changedFiles;
 }
 
-/** Declares every entry that can start, in the plan's order, under the plan's advance lock. Idempotent; nothing without an execution plan. */
+/** Declares every entry whose `after` waves all passed their review (it starts stacked on those not merged), in the plan's order, under the plan's advance lock. Idempotent; nothing without an execution plan. */
 export async function declarePlanned(store: string, context: PlanContext): Promise<Declared> {
   const lock = join(factoryHome(), "locks", `plan-advance-${store.replaceAll("/", "-")}`);
   return withLock(lock, `plan ${store} is being advanced`, Infinity, async () => {

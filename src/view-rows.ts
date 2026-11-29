@@ -264,6 +264,7 @@ function treeRows(tags: ReadonlyMap<string, string>, now: number) {
     const facts = [
       (view.goals ?? []).join(", "),
       isQueued && view.after.length > 0 ? `after ${view.after.map((id) => oneLine(tags.get(id) ?? id.slice(0, 8))).join(", ")}` : "",
+      view.stackedOn.length > 0 ? `stacked on ${view.stackedOn.map((id) => oneLine(tags.get(id) ?? id.slice(0, 8))).join(", ")}` : "",
       slotWait(view.waitingForSlot),
       rejections > 0 ? `${rejections} rejections` : "",
     ].filter((fact) => fact !== "");

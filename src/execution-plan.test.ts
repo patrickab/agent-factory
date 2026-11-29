@@ -220,7 +220,7 @@ describe("the execution plan", () => {
     );
   });
 
-  for (const stage of ["merged", "building"] as const)
+  for (const stage of ["merged", "merging", "building"] as const)
     test(`started entries are kept first and unchanged (wave ${stage})`, async () => {
       const plan = await plannedGoals();
       await writeExecutionPlan(plan.store, [one, two], "planner");
@@ -238,7 +238,7 @@ describe("the execution plan", () => {
           ...three,
           state: "planned",
           wave: null,
-          waits: stage === "merged" ? [] : ["m1/one"],
+          waits: stage === "building" ? ["m1/one"] : [],
         },
       ]);
       await expectError(

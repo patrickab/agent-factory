@@ -41,17 +41,17 @@ export type WaveTaskEntry = { key: string; title: string; after: string[]; model
  * One row per stage: `rests`: no runner drives it (`queued` too: a merge of a wave it waits for pokes it,
  * `queuedWaves`); `final`: nothing leaves it; `attention`: it waits for the supervisor (`interrupted` and stuck too:
  * `WaveView.attention`); `closed`: it takes no more tasks (`merging` too: its rebased branch is in the merge queue);
- * `keepsReview`: entering it does not begin the review.
+ * `keepsReview`: entering it does not begin the review; `passedReview`: its suites passed and its reviewer approved.
  */
-const WAVE_STAGES: Record<WaveStage, { rests: boolean; final?: true; attention?: true; closed?: true; keepsReview?: true }> = {
+const WAVE_STAGES: Record<WaveStage, { rests: boolean; final?: true; attention?: true; closed?: true; keepsReview?: true; passedReview?: true }> = {
   queued: { rests: true, keepsReview: true },
   orchestrating: { rests: false, keepsReview: true },
   building: { rests: false, keepsReview: true },
   reviewing: { rests: false },
   rejected: { rests: true, attention: true },
-  merging: { rests: false, closed: true },
+  merging: { rests: false, closed: true, passedReview: true },
   waiting_approve: { rests: true, attention: true },
-  merged: { rests: true, final: true, closed: true },
+  merged: { rests: true, final: true, closed: true, passedReview: true },
   blocked: { rests: true, attention: true, keepsReview: true },
   cancelled: { rests: true, final: true, closed: true, keepsReview: true },
 };
@@ -79,6 +79,8 @@ export function activeStages(facts: StageFacts): string[] {
 export const waveFinal = (stage: WaveStage): boolean => WAVE_STAGES[stage].final === true;
 export const waveAttention = (stage: WaveStage): boolean => WAVE_STAGES[stage].attention === true;
 export const waveClosed = (stage: WaveStage): boolean => WAVE_STAGES[stage].closed === true;
+/** A wave that passed its review: a wave after it may start on its change (`afterLook`). */
+export const wavePassedReview = (stage: WaveStage): boolean => WAVE_STAGES[stage].passedReview === true;
 
 /** A milestone's tag prefix: the tag up to and including its last `/`; a one-segment tag: "". */
 export function tagPrefix(tag: string): string {
@@ -110,7 +112,7 @@ export function isThinkingLevel(value: unknown): value is ThinkingLevel {
 /**
  * Line 1 of a wave's file. `base`: the commit the wave branched from; `origin`: the declaring Pi session's id. `after`:
  * the ids of the waves it waits for (absent: none); such a wave, or one with a `proof`, is declared `queued`, its branch cut at the target's
- * tip: its `start` event moves it to the target's tip then, its new `base`.
+ * tip: its `start` event moves it to the target's tip or to a stack commit of the waves it is stacked on, its new `base`.
  */
 export interface WaveDeclaration {
   id: string;
@@ -178,7 +180,7 @@ export type WaveEvent =
   | { at: string; kind: "tasks"; tasks: WaveTaskEntry[]; dropped?: string[]; by?: "reviewer" }
   | { at: string; kind: "task"; key: string; taskId: string; sessionId: string }
   | { at: string; kind: "stage"; stage: WaveStage; reason: WaveReason | null; detail?: string }
-  /** A queued wave starts: its branch is on the target's tip `base`, it builds. */
+  /** A queued wave starts: its branch is on `base`, the target's tip or a stack commit on it (`startQueuedWave`), it builds. */
   | { at: string; kind: "start"; base: string }
   /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given (absent in an older log: the declared goal). */
   | { at: string; kind: "orchestrated"; summary: string; goal?: string }
@@ -335,8 +337,10 @@ export type ScoutRow = { id: string; concern: string; state: ScoutState | "inter
 
 /** A wave as every client sees it (the contract's shape); the core builds it from the fold and the tasks. */
 export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | "base" | "contracts"> {
-  /** The ids of the waves it waits for (`queued` until every one is `merged`), `[]` when none. */
+  /** The ids of the waves it waits for (`queued` until every one passed its review), `[]` when none. */
   after: string[];
+  /** A started wave not final: the waves of `after` not merged, whose change its branch was started on (`afterLook`); else []. */
+  stackedOn: string[];
   stage: WaveStage;
   /** Every stage active now (`activeStages`), several at once possible; `stage` is the stored one. */
   stages: string[];
@@ -349,7 +353,7 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   interrupted: boolean;
   /**
    * It builds with tasks that can never start while nothing else moves it (`stuckKeys`), or it is queued after a wave
-   * that was cancelled or removed (`queueLook`). A stuck wave rests (its runner does too); it is not interrupted.
+   * that was cancelled or removed (`afterLook`). A stuck wave rests (its runner does too); it is not interrupted.
    */
   stuck: boolean;
   /** It waits for the supervisor: interrupted, stuck, or in one of `waveAttention`, whatever `running` says. */

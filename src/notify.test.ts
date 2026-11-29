@@ -122,6 +122,12 @@ test("a milestone whose last open wave is cancelled after the others merged wake
   expect(pendingNotices([], [merged, cancelled]).some((notice) => notice.startsTurn === true && notice.key.includes(cancelled.view.id))).toBe(true);
 });
 
+test("a cancelled wave with a detail is said, one without is not", () => {
+  const withDetail = wave({ stage: "cancelled", tag: "p/a", detail: "a wave it is stacked on was cancelled", id: "d".repeat(WAVE_ID.length) });
+  const without = wave({ stage: "cancelled", tag: "p/b", id: "e".repeat(WAVE_ID.length) });
+  expect(keys(pendingNotices([], [withDetail, without]))).toEqual([`wave:${withDetail.view.id}:cancelled:1`]);
+});
+
 test("a contract event with done tasks is one notice naming each changed part with its old and new text; an addition alone or none says nothing", () => {
   const changes = [
     { path: "core.md", section: "Design", old: "before", new: "after" },

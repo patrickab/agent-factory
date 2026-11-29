@@ -13,14 +13,14 @@ import { answerQuestion, ruleOn, runOrchestrator, type OrchestratingSituation } 
 import { withoutPaths } from "./agent-view.ts";
 import { loadTaskFiles, type FactoryConfig } from "./config.ts";
 import { oneLine } from "./core-shared.ts";
-import { abortLeftoverRebase, dropPackageSnapshots, git, removeUntracked, taskBase, treeDiff, worktreeChanges } from "./git.ts";
+import { abortLeftoverRebase, dropPackageSnapshots, git, removeUntracked, stackBase, taskBase, treeDiff, worktreeChanges } from "./git.ts";
 import { failingTests, innerReruns, runGateStep } from "./flaky-rerun.ts";
 import { planBranch } from "./feature-plans.ts";
 import { writePlanReport } from "./feature-report.ts";
 import { advancePlan, planSettled } from "./feature-planner.ts";
 import { runAfterCreate } from "./launch.ts";
-import { mergeTask, rebaseWorktree, type SquashLanding } from "./merge.ts";
-import { conflictTask, isRedOnBase, lookWave, noteToSupervisor, pokeQueuedAfter, REVIEWER_FIX_CAP, reviewerFixEvents, startQueuedWave, startWaveTasks, undoConflictBranch, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
+import { mergeTask, rebaseWorktree, squashSubjects, type SquashLanding } from "./merge.ts";
+import { afterLook, cancelWaveWork, conflictTask, isRedOnBase, lookWave, noteToSupervisor, pokeQueuedAfter, REVIEWER_FIX_CAP, reviewerFixEvents, startQueuedWave, startWaveTasks, undoConflictBranch, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
 import { MINORS_TASK, minorPointId, recordWavePoints } from "./feature-points.ts";
 import { fitFix, reviewFit, reviewNext, type ReviewEachDeps } from "./review-each.ts";
 import { CommandRunner, recordTimeoutsIn, type CommandResult } from "./run.ts";
@@ -333,7 +333,7 @@ async function review(fold: WaveFold): Promise<Chooser | null> {
     const { config } = await targetConfig(fold, root);
     // The gates and the reviewer see the committed tree only: anything else in the worktree is somebody's work.
     if (await worktreeChanges(runner.run, root, true)) return choice("blocked", "dirty", await dirtyDetail(root));
-    const conflicts = await rebaseWorktree(runner.run, runner.cleanup, root, task.mainBranch);
+    const conflicts = await rebaseWorktree(runner.run, runner.cleanup, root, task.mainBranch, await stackBase(runner.run, root, task));
     if (conflicts) return conflicted(fold, "review", conflicts);
     // The rebase brings the target's .gitignore: a file it stopped ignoring is no gate output.
     if (await worktreeChanges(runner.run, root, true)) return choice("blocked", "dirty", await dirtyDetail(root));
@@ -453,8 +453,7 @@ async function landedSquash(fold: WaveFold): Promise<SquashLanded | null> {
   const to = await git(exec, fold.repo, ["rev-parse", `refs/heads/${fold.target}^{commit}`]);
   const from = await verify(`${to}^`);
   if (from === null) return null;
-  const log = await git(exec, fold.repo, ["log", "--reverse", "--no-merges", "--format=%s", `${from}..${head}`]);
-  const subjects = log === "" ? [] : log.split("\n");
+  const subjects = await squashSubjects(exec, fold.repo, from, head);
   if (to !== head) {
     const [tip, kept] = await Promise.all([git(exec, fold.repo, ["rev-parse", `${to}^{tree}`]), git(exec, fold.repo, ["rev-parse", `${head}^{tree}`])]);
     // A wave of one commit lands as that commit.
@@ -548,7 +547,7 @@ async function merge(fold: WaveFold): Promise<Chooser> {
 }
 
 /** Declares the plan's entries this wave's end lets start (no `env`: a runner has no caller's environment, its waves start with its own); a failed declaration reaches the supervisor once, as a note on this wave. */
-async function advanceFinishedWavesPlan(fold: WaveFold, events: readonly WaveEvent[]): Promise<void> {
+async function advanceWavesPlan(fold: WaveFold, events: readonly WaveEvent[]): Promise<void> {
   if (fold.plan === null) return;
   const { failed } = await advancePlan(fold.plan, { origin: fold.origin ?? undefined });
   for (const { tag, error } of failed) {
@@ -583,18 +582,24 @@ async function landFinishedPlan(fold: WaveFold): Promise<void> {
 }
 
 /**
- * One look at the wave and the step its stage asks for. `queued`: starts when every wave it waits for is merged
- * (`startQueuedWave`), else rests until one of them pokes it. `merged`: pokes the queued waves that wait for it.
+ * One look at the wave and the step its stage asks for. `queued`: starts when every wave it waits for has passed
+ * its review (`startQueuedWave`), else rests until one of them pokes it. `merging` and final: pokes the waves that
+ * came after it and advances its plan (before the merge, so they start stacked on it); a final one also lands its plan.
  */
 async function step(id: string): Promise<Next> {
   const { fold, events } = await readWave(id);
   if (fold.stage === "queued") return (await startQueuedWave(id)) ? "again" : "rest";
-  if (waveFinal(fold.stage)) {
-    await advanceFinishedWavesPlan(fold, events);
-    await landFinishedPlan(fold);
-  }
-  if (fold.stage === "merged") {
+  if (fold.stage === "merging" || waveFinal(fold.stage)) {
     for (const failure of await pokeQueuedAfter(id, process.env)) log(id, `poking a queued wave failed: ${failure}`);
+    await advanceWavesPlan(fold, events);
+  }
+  if (waveFinal(fold.stage)) await landFinishedPlan(fold);
+  if (fold.started && !waveFinal(fold.stage)) {
+    const { never } = await afterLook(fold);
+    if (never !== null) {
+      await cancelStranded(fold, never);
+      return "again";
+    }
   }
   if (awaitsWaveRuling(fold.stage, fold.goal !== undefined, events)) {
     const findings = (fold.reviews.at(-1)?.findings ?? []).map(findingLine);
@@ -744,8 +749,15 @@ async function build(fold: WaveFold): Promise<Next> {
   }
   if (readyForReview(fold, states)) {
     if (await addMinorsFix(fold, views)) return "again";
-    await move("reviewing", null);
-    return "again";
+    const { stackedOn } = await afterLook(fold);
+    if (stackedOn.length === 0) {
+      await move("reviewing", null);
+      return "again";
+    }
+    const holdDetail = `its tasks are done; it reviews once the waves it is stacked on merged: ${stackedOn.map(short).join(", ")}`;
+    const held = await appendWaveEvents(id, (now) => (now.stage === "building" && now.detail !== holdDetail ? [{ kind: "stage", stage: "building", reason: null, detail: holdDetail }] : null));
+    if (held !== null) log(id, holdDetail);
+    return "wait";
   }
   const env = process.env;
   try {
@@ -777,6 +789,14 @@ async function build(fold: WaveFold): Promise<Next> {
   const written = await appendWaveEvents(id, (now) => (now.stage === "building" && now.detail !== detail ? [{ kind: "stage", stage: "building", reason: null, detail }] : null));
   log(id, `${detail}${written === null ? "" : " (recorded)"}; resting`);
   return "rest";
+}
+
+/** Cancels a wave stacked on a cancelled wave: its work first, so a runner dying in between repeats the step. */
+async function cancelStranded(fold: WaveFold, never: string): Promise<void> {
+  const failures = await cancelWaveWork(fold.id, process.env);
+  for (const failure of failures) log(fold.id, `cancelling the wave's work failed: ${failure}`);
+  const detail = failures.length === 0 ? never : `${never}; the clean-up failed: ${failures.join("; ")}`;
+  await moveStage(fold, fold.stage, choice("cancelled", null, detail));
 }
 
 /**

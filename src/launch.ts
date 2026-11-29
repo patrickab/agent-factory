@@ -161,6 +161,9 @@ async function firstMessagePrefix(contractsPart: string | undefined, repo: strin
   return [contractsPart, mapPart, "## Your task"].filter((part) => part !== undefined).join("\n\n");
 }
 
+/** Start of every stack commit's subject. */
+export const STACK_SUBJECT = "factory: stack";
+
 /**
  * One commit on the tip of `branch` holding every reviewed change (`base` commit -> `tree`) merged in, in order, each
  * by a three-way merge from its `base`; null at the first conflict. Touches no worktree and no ref.
@@ -173,7 +176,7 @@ export async function stackCommit(exec: Exec, repo: string, branch: string, chan
     if (merged.conflicts.length > 0) return null;
     stacked = merged.tree;
   }
-  return await git(exec, repo, ["commit-tree", "--no-gpg-sign", stacked, "-p", tip, "-m", `factory: stack of ${changes.length} reviewed changes`]);
+  return await git(exec, repo, ["commit-tree", "--no-gpg-sign", stacked, "-p", tip, "-m", `${STACK_SUBJECT} of ${changes.length} reviewed changes`]);
 }
 
 export interface LaunchInput {

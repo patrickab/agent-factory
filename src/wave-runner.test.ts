@@ -11,9 +11,9 @@ import { expectError, git, noted, runnerHolding, until } from "./core-test-kit.t
 import { liveWaveRunners, pokeWave, waveLockPath, wavePokePath, waveReviewsDir } from "./wave-poke.ts";
 import { listTasks, writeTask } from "./tasks.ts";
 import { runWave } from "./wave-runner.ts";
-import { startWaveTasks } from "./core-waves.ts";
+import { startQueuedWave, startWaveTasks } from "./core-waves.ts";
 import { BRANCH, caseDir, commit, getWave, holding, reviewWorktree, setState, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
-import { appendWaveEvent, readWave, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, readWave, type WaveView } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
 import { memoryStoreRoot } from "./store.ts";
 
@@ -219,6 +219,68 @@ describe("the wave runner", () => {
     expect([(await getWave()).running, (await getWave()).interrupted]).toEqual([true, false]);
   });
 
+});
+
+describe("a wave stacked on a wave not merged", () => {
+  /**
+   * The wave started on the stack commit of a predecessor at `merging` whose branch changes p.txt to `reviewed`,
+   * then its own commits (b.txt, c.txt) on top; its tasks rest in `state`. Answers the repo, the predecessor and the stack commit.
+   */
+  async function stackedWave(state: string): Promise<{ repo: string; predecessor: string; stack: string }> {
+    const repo = await waveRepo(undefined, state);
+    git(repo, "branch", "--force", BRANCH, "main");
+    const predecessor = crypto.randomUUID();
+    const base = git(repo, "rev-parse", "main");
+    git(repo, "checkout", "--quiet", "-b", "main-factory-p0");
+    commit(repo, "p.txt", "reviewed\n", "feat: p");
+    git(repo, "checkout", "--quiet", "main");
+    await createWave({ id: predecessor, repo, tag: "factory/p0", plan: null, title: "feat: wave p0", request: "r", branch: "main-factory-p0", target: "main", base, origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await appendWaveEvent(predecessor, { kind: "stage", stage: "merging", reason: null });
+    await appendWaveEvent(WAVE(), { kind: "update", after: [predecessor] });
+    expect(await startQueuedWave(WAVE())).toBe(true);
+    const stack = git(repo, "rev-parse", BRANCH);
+    const work = join(caseDir, "work-stacked");
+    git(repo, "worktree", "add", "--quiet", work, BRANCH);
+    commit(work, "b.txt", "b\n", "feat: add b");
+    commit(work, "c.txt", "c\n", "feat: add c");
+    git(repo, "worktree", "remove", work);
+    return { repo, predecessor, stack };
+  }
+
+  const heldDetail = async () => (await timeline()).find((event) => event.kind === "stage" && event.stage === "building" && event.detail !== undefined);
+
+  test("it reviews only after its predecessor landed, then lands only its own commits onto the landed change", async () => {
+    const { repo, predecessor, stack } = await stackedWave("done");
+    const running = runWave(WAVE());
+    await until(async () => (await heldDetail()) !== undefined, 20_000);
+    expect((await timeline()).some((event) => event.stage === "reviewing")).toBe(false);
+    expect((await getWave()).stage).toBe("building");
+    const landed = commit(repo, "p.txt", "landed\n", "feat: p landed");
+    await appendWaveEvent(predecessor, { kind: "stage", stage: "merged", reason: null });
+    await pokeWave(WAVE());
+    await running;
+    expect((await getWave()).stage).toBe("merged");
+    expect(git(repo, "log", "--format=%s", "main").split("\n")).toEqual(["feat: add c", "feat: add b", "feat: p landed", "init"]);
+    expect(git(repo, "rev-list", "main").split("\n")).not.toContain(stack);
+    expect(git(repo, "show", "main:p.txt")).toBe("landed");
+    expect(git(repo, "diff", "--name-only", landed, "main").split("\n")).toEqual(["b.txt", "c.txt"]);
+  }, 40_000);
+
+  test("a rejected predecessor keeps it building; a cancelled one cancels it and its unfinished task", async () => {
+    const { repo, predecessor } = await stackedWave("done");
+    const b = taskRecord(repo, "b", 2);
+    git(repo, "worktree", "add", "--quiet", "-b", b.branch, b.worktree, BRANCH);
+    await appendWaveEvent(predecessor, { kind: "stage", stage: "rejected", reason: null });
+    const running = runWave(WAVE());
+    await until(async () => (await heldDetail()) !== undefined, 20_000);
+    expect((await getWave()).stage).toBe("building");
+    setState("b", "running");
+    await callAction("waves.cancel", { id: predecessor });
+    await running;
+    const wave = await getWave();
+    expect([wave.stage, wave.detail === null]).toEqual(["cancelled", false]);
+    expect(wave.tasks.find((task) => task.key === "b")?.state).toBe("cancelled");
+  }, 40_000);
 });
 
 describe("a wave never waits silently (invariant 8)", () => {

@@ -9,7 +9,7 @@ import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDigits, caseDir, caseSerial, caseTests, expectError, failure, fakeRecord, git, makeRepo, noted, prompts, RUN, runnerEnded, runnerHolding, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { turnSubject } from "./orchestrator.ts";
-import { lookWave, sessionAgents, sessionWave, startWaveTasks, type OrchestratorView } from "./core-waves.ts";
+import { conflictTask, lookWave, sessionAgents, sessionWave, startWaveTasks, type OrchestratorView } from "./core-waves.ts";
 import { appendPlannerEvent } from "./planner.ts";
 import type { AgentTable, FactoryTree } from "./view-rows.ts";
 import { appendScoutEvent, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
@@ -839,6 +839,33 @@ describe("waves", () => {
     expect(prompts()).toEqual([]);
   });
 
+  test("the conflict task of a wave on a stack commit merges from the stack commit: the predecessor's landed form stays", async () => {
+    const repo = makeRepo();
+    const commit = (file: string, content: string, subject: string) => {
+      writeFileSync(join(repo, file), content);
+      git(repo, "add", "-A");
+      git(repo, "commit", "--quiet", "-m", subject);
+      return git(repo, "rev-parse", "HEAD");
+    };
+    git(repo, "checkout", "--quiet", "-b", "main-factory-w9");
+    const stack = commit("f.txt", "reviewed\n", "factory: stack");
+    commit("g.txt", "wave\n", "feat: the wave's g");
+    git(repo, "checkout", "--quiet", "main");
+    commit("f.txt", "landed\n", "feat: the predecessor's f");
+    commit("g.txt", "main\n", "feat: main's g");
+    const id = waveId(2, 7);
+    await createWave({ id, repo, tag: "factory/w9", plan: null, title: "feat: w", request: "r", branch: "main-factory-w9", target: "main", base: stack, origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await appendWaveEvent(id, { kind: "tasks", tasks: [] });
+    const conflict = await conflictTask((await readWave(id)).fold, "review", []);
+    if (conflict === null) throw new Error("no conflict task");
+    for (const event of conflict.events) await appendWaveEvent(id, event);
+    expect(conflict.events[0]).toMatchObject({ kind: "conflict", files: ["g.txt"] });
+    expect(await startWaveTasks(id)).toEqual([conflict.key]);
+    const record = await recordById(taskOf(await getWave(id), conflict.key).taskId);
+    expect(readFileSync(join(record.worktree, "f.txt"), "utf8")).toBe("landed\n");
+    expect(readFileSync(join(record.worktree, "g.txt"), "utf8")).toContain("<<<<<<<");
+  });
+
   test("the startable tasks launch together: every Pi started before any launch ended", async () => {
     const repo = makeRepo();
     git(repo, "branch", "main-factory-w9");
@@ -978,6 +1005,46 @@ describe("waves", () => {
       expect(git(repo, "show", "main-factory-w3:1.txt")).toBe("1");
       const record = await recordById(taskOf(started, "a").taskId);
       expect(git(record.worktree, "show", "HEAD:1.txt")).toBe("1");
+    }, 40_000);
+
+    test("it starts on a stack commit of a predecessor at merging; stackedOn names it until it merged", async () => {
+      const repo = await registeredRepo();
+      const p1 = await predecessor(repo, "factory/p1", 1);
+      await appendWaveEvent(p1, { kind: "stage", stage: "merging", reason: null });
+      const declared = await startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] });
+      await until(async () => taskOf(await getWave(declared.id), "a").taskId !== null, 40_000);
+      const tip = git(repo, "rev-parse", "refs/heads/main-factory-w3");
+      expect(git(repo, "rev-list", "--parents", "-n", "1", tip).split(" ").slice(1)).toEqual([git(repo, "rev-parse", "main")]);
+      expect(git(repo, "show", `${tip}:1.txt`)).toBe("1");
+      expect((await readWave(declared.id)).fold.base).toBe(tip);
+      expect((await getWave(declared.id)).stackedOn).toEqual([p1]);
+      const record = await recordById(taskOf(await getWave(declared.id), "a").taskId);
+      expect(git(record.worktree, "show", "HEAD:1.txt")).toBe("1");
+      await expectError(callAction("waves.remove", { id: p1 }), "refused");
+      await appendWaveEvent(p1, { kind: "stage", stage: "building", reason: null });
+      expect((await getWave(declared.id)).stackedOn).toEqual([p1]);
+      await merge(repo, p1);
+      expect((await getWave(declared.id)).stackedOn).toEqual([]);
+    }, 40_000);
+
+    test("a stack that conflicts with the target rests silently until the predecessor merged, then it starts on the target's tip", async () => {
+      const repo = await registeredRepo();
+      const p1 = await predecessor(repo, "factory/p1", 1);
+      writeFileSync(join(repo, "1.txt"), "main\n");
+      git(repo, "add", "-A");
+      git(repo, "commit", "--quiet", "-m", "feat: main's 1");
+      await appendWaveEvent(p1, { kind: "stage", stage: "merging", reason: null });
+      const declared = await startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] });
+      const declaredEvents = (await readWave(declared.id)).events.length;
+      const waiting = await restsQueued(declared.id);
+      expect([waiting.stage, waiting.attention, waiting.stuck]).toEqual(["queued", false, false]);
+      expect((await readWave(declared.id)).events.length).toBe(declaredEvents);
+      git(repo, "merge", "--quiet", "--no-edit", "-X", "theirs", "main-factory-p1");
+      await appendWaveEvent(p1, { kind: "stage", stage: "merged", reason: null });
+      await pokeWave(p1);
+      await until(async () => (await getWave(declared.id)).stage !== "queued", 40_000);
+      const started = await getWave(declared.id);
+      expect([(await readWave(declared.id)).fold.base, started.stackedOn]).toEqual([git(repo, "rev-parse", "main"), []]);
     }, 40_000);
 
     test("a rejected predecessor keeps it queued (waves.add takes tasks and keeps it so); a cancelled one: it can never start", async () => {

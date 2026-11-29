@@ -115,22 +115,22 @@ type TaskBaseInput = Pick<Task, "mainBranch" | "baseSha">;
  * The stack commit the task started on (`baseSha`): set while HEAD still descends from it and it is not on the target,
  * i.e. it holds predecessors' changes that are not the task's. Null otherwise, also once rebased off it or pruned.
  */
-export async function stackBase(exec: Exec, root: string, task: TaskBaseInput): Promise<string | null> {
+export async function stackBase(exec: Exec, root: string, task: TaskBaseInput, head = "HEAD"): Promise<string | null> {
   if (!task.baseSha) return null;
   // A stack commit a rebase left behind is unreachable and may be pruned.
   const isCommit = (await exec(["git", "cat-file", "-e", `${task.baseSha}^{commit}`], { cwd: root })).exitCode === 0;
   if (!isCommit) return null;
   const isOnTarget = await isAncestor(exec, root, task.baseSha, `refs/heads/${task.mainBranch}`);
   if (isOnTarget) return null;
-  return (await isAncestor(exec, root, task.baseSha, "HEAD")) ? task.baseSha : null;
+  return (await isAncestor(exec, root, task.baseSha, head)) ? task.baseSha : null;
 }
 
 /**
  * The commit the task's own change sits on: its stack commit, else the merge base of HEAD and its target branch. What
  * is in it is not the task's. The diff is taken against it, and `factory.yaml` and the role prompts are read from it.
  */
-export async function taskBase(exec: Exec, root: string, task: TaskBaseInput): Promise<string> {
-  return (await stackBase(exec, root, task)) ?? git(exec, root, ["merge-base", "HEAD", `refs/heads/${task.mainBranch}`]);
+export async function taskBase(exec: Exec, root: string, task: TaskBaseInput, head = "HEAD"): Promise<string> {
+  return (await stackBase(exec, root, task, head)) ?? git(exec, root, ["merge-base", head, `refs/heads/${task.mainBranch}`]);
 }
 
 /** Whether the target branch holds commits the task branch does not build on yet. */

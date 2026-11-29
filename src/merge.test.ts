@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "./config.ts";
 import { abortLeftoverRebase, snapshotTree, taskBase, taskGit, treeDiff } from "./git.ts";
-import { MERGE_ATTEMPTS, mergeTask, rebaseWorktree, type MergeInput, type MergeOutcome } from "./merge.ts";
+import { STACK_SUBJECT } from "./launch.ts";
+import { MERGE_ATTEMPTS, mergeTask, rebaseWorktree, squashCommit, type MergeInput, type MergeOutcome } from "./merge.ts";
 import { joinQueue, leaveQueue } from "./queue.ts";
 import { caseSerial, caseTests, restoreEnv, until } from "./core-test-kit.ts";
 import { CommandRunner, type Exec } from "./run.ts";
@@ -181,6 +182,30 @@ describe("mergeTask", () => {
     const outcome = await mergeTask({ ...input(worktree, task, noGates), asIs: true, squash: { ref, message: () => "squashed", replaced: [] } });
     expect(mergeData(outcome).ok).toBe(true);
     expect([gitIn(repo(), "rev-parse", "main"), gitIn(repo(), "rev-parse", ref)]).toEqual([tip, tip]);
+  });
+
+  test("squashCommit lists the task commits of a replaced tip, never its stack commit", async () => {
+    const onto = gitIn(repo(), "rev-parse", "main");
+    const commit = (file: string, subject: string) => {
+      writeFileSync(join(repo(), file), `${file}\n`);
+      gitIn(repo(), "add", "-A");
+      gitIn(repo(), "commit", "--quiet", "-m", subject);
+    };
+    gitIn(repo(), "checkout", "--quiet", "--detach", "main");
+    commit("stack.txt", `${STACK_SUBJECT} of 1 reviewed changes`);
+    commit("a.txt", "feat: a");
+    commit("b.txt", "feat: b");
+    const replaced = gitIn(repo(), "rev-parse", "HEAD");
+    gitIn(repo(), "reset", "--quiet", "--hard", onto);
+    commit("c.txt", "fix: resolve the conflict");
+    const head = gitIn(repo(), "rev-parse", "HEAD");
+    gitIn(repo(), "checkout", "--quiet", "main");
+
+    let subjects: string[] = [];
+    const message = (listed: string[]) => ((subjects = listed), "squashed");
+    const commitSha = await squashCommit(runner.run, repo(), head, onto, { ref: "refs/factory/waves/stack", message, replaced: [replaced] });
+    expect([...subjects].sort()).toEqual(["feat: a", "feat: b", "fix: resolve the conflict"]);
+    expect(gitIn(repo(), "rev-parse", `${commitSha}^{tree}`)).toBe(gitIn(repo(), "rev-parse", `${head}^{tree}`));
   });
 
   test("a merge removes the named acceptance tests the branch added, nothing else", async () => {

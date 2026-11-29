@@ -13,7 +13,9 @@ import { lockFile, lockHeld, unlockFile } from "./lock.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { appendPlannerEvent, plannerDir, plannerLockPath, readPlannerLog } from "./planner.ts";
 import { stopWaveRunners } from "./wave-poke.ts";
-import { appendWaveEvent, type WaveView } from "./waves.ts";
+import { appendWaveEvent, readWave, type WaveView } from "./waves.ts";
+import { joinQueue, leaveQueue } from "./queue.ts";
+import { runWave } from "./wave-runner.ts";
 
 useCoreFixture();
 const test = caseTests();
@@ -65,6 +67,43 @@ async function arrangedPlan(): Promise<{ plan: Plan; first: Arranged; releasePla
 }
 
 describe("plans.arrange", () => {
+  test("declares an entry once the wave it comes after is merging", async () => {
+    const { plan, releasePlanner } = await arrangedPlan();
+    try {
+      const one = (await waveTagged(plan, "m1/one"))!;
+      await stopWaveRunners(one.id);
+      await appendWaveEvent(one.id, { kind: "stage", stage: "merging", reason: null });
+      expect((await advancePlan(plan.store, {})).declared).toEqual(["m1/two"]);
+      expect((await waveTagged(plan, "m1/two"))?.after).toEqual([one.id]);
+    } finally {
+      await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+      await releasePlanner();
+    }
+  });
+
+  test("a merging wave's runner starts the next entry's wave before its merge", async () => {
+    const { plan, releasePlanner } = await arrangedPlan();
+    const ahead = await joinQueue(join(plan.repo, ".git"));
+    try {
+      const one = (await waveTagged(plan, "m1/one"))!;
+      await stopWaveRunners(one.id);
+      await appendWaveEvent(one.id, { kind: "stage", stage: "merging", reason: null });
+      const running = runWave(one.id);
+      const isTwoStarted = async () => {
+        const two = await waveTagged(plan, "m1/two");
+        return two !== undefined && (await readWave(two.id)).events.some((event) => event.kind === "start");
+      };
+      await until(isTwoStarted);
+      expect((await readWave(one.id)).fold.stage).toBe("merging");
+      await leaveQueue(ahead);
+      expect(await running).toBe(0);
+    } finally {
+      await leaveQueue(ahead);
+      await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+      await releasePlanner();
+    }
+  });
+
   test("declares the entries that wait for nothing, and the rest once what they wait for merged", async () => {
     const { plan, first, releasePlanner } = await arrangedPlan();
     try {
