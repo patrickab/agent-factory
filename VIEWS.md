@@ -42,6 +42,8 @@ wave factory/w1  id 3f2a91c0  rejected  1/3 done  $18.40
   next: waves.add, waves.cancel
 ```
 
+A merged wave with a plan shows no findings but two rows: `minors` (fixed, left) and `open points` (of the wave, in the plan).
+
 ## The card
 
 ```ts

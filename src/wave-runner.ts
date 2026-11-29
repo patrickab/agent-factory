@@ -17,7 +17,8 @@ import { runGateStep } from "./flaky-rerun.ts";
 import { planBranch } from "./feature-plans.ts";
 import { runAfterCreate } from "./launch.ts";
 import { mergeTask, rebaseWorktree, type SquashLanding } from "./merge.ts";
-import { conflictTask, isRedOnBase, noteToSupervisor, pokeQueuedAfter, REVIEWER_FIX_CAP, reviewerFixEvents, startQueuedWave, startWaveTasks, undoConflictBranch, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
+import { conflictTask, isRedOnBase, lookWave, noteToSupervisor, pokeQueuedAfter, REVIEWER_FIX_CAP, reviewerFixEvents, startQueuedWave, startWaveTasks, undoConflictBranch, waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
+import { MINORS_TASK, minorPointId, recordWavePoints } from "./feature-points.ts";
 import { fitFix, reviewFit, reviewNext, type ReviewEachDeps } from "./review-each.ts";
 import { CommandRunner, recordTimeoutsIn, type CommandResult } from "./run.ts";
 import { CONFLICT_TASKS, INFRA_EXIT, gateData, passed, type Finding, type GateData, type Task } from "./state.ts";
@@ -448,11 +449,11 @@ async function merge(fold: WaveFold): Promise<Chooser> {
   const { id } = fold;
   const task = waveTask(fold);
   const squash = fold.overrides.squash === true;
-  /** The end of a landing: the branch gone (`squash`), the `merge` event. */
+  /** The end of a landing: the branch gone (`squash`), the `merge` event, the wave's points on its plan's list. */
   const landed = async (merge: Omit<WaveMerge, "at">, gate: NewWaveEvent[]) => {
     if (squash) await dropBranch(fold);
     // The target moved: that is recorded even when the runner stops, the merge is not run twice.
-    return choice("merged", null, null, [...gate, { kind: "merge", ...merge }]);
+    return choice("merged", null, null, [...gate, { kind: "merge", ...merge }, ...(await pointsEvents(fold))]);
   };
   // A runner that died after the target moved: the landing is finished, never made twice.
   if (squash) {
@@ -708,21 +709,32 @@ async function rule(fold: WaveFold, task: { id: string; key: string } | null, de
   if (ran) await appendWaveEvents(fold.id, [{ kind: "ruling", key: task?.key ?? null }]);
 }
 
-const MINORS_FIX_KEY = "minors";
+/** A wave with a plan: its points appended to the plan's list and their counts; a failure only reported, never stops the landing. */
+async function pointsEvents(fold: WaveFold): Promise<NewWaveEvent[]> {
+  if (fold.plan === null) return [];
+  try {
+    const { view, events } = await lookWave(fold.id);
+    return [{ kind: "points", ...(await recordWavePoints(view, events)) }];
+  } catch (error) {
+    log(fold.id, `recording the wave's points failed: ${errorText(error)}`);
+    await noteToSupervisor(fold.id, `The wave's points did not reach the list of plan ${fold.plan}: ${errorText(error)}`, null);
+    return [];
+  }
+}
 
 /**
  * Once per wave, before its review: one small-model `fix:` task with the minor findings its tasks' reviews kept,
  * unless the repository's `fixMinors` is off. Answers whether it added the task.
  */
 async function addMinorsFix(fold: WaveFold, views: ReadonlyMap<string, TaskView>): Promise<boolean> {
-  const isAdded = fold.tasks.some((task) => task.key === MINORS_FIX_KEY);
+  const isAdded = fold.tasks.some((task) => task.key === MINORS_TASK);
   if (isAdded || !resolveSettings([await loadSettings(fold.repo)], "").fixMinors) return false;
-  const minors = fold.tasks.flatMap((task) => views.get(task.key)?.minors ?? []);
+  const minors = fold.tasks.flatMap((task) => (views.get(task.key)?.minors ?? []).map((minor) => ({ minor, id: minorPointId(fold.id, task.key, minor) })));
   if (minors.length === 0) return false;
-  const list = minors.map((minor) => `- ${minor.file}${minor.line === null ? "" : `:${minor.line}`}: ${minor.text}`).join("\n");
-  const request = `The wave's reviews kept these minor findings. Fix the valid ones; name each one you skip and why.\n\n${list}`;
-  const tasks = validateTaskSpecs([{ key: MINORS_FIX_KEY, title: `fix: the minor findings of ${fold.tag}`, request, model: "small" }], fold.tasks);
-  const written = await appendWaveEvents(fold.id, (now) => (now.stage === "building" && !now.tasks.some((task) => task.key === MINORS_FIX_KEY) ? [{ kind: "tasks", tasks }] : null));
+  const list = minors.map(({ minor, id }) => `- [${id}] ${minor.file}${minor.line === null ? "" : `:${minor.line}`}: ${minor.text}`).join("\n");
+  const request = `The wave's reviews kept these minor findings. Fix the valid ones. For each one you do not fix, call \`factory_note\` with \`kind: "left"\`, its id (in brackets) as \`point\` and why as \`text\`.\n\n${list}`;
+  const tasks = validateTaskSpecs([{ key: MINORS_TASK, title: `fix: the minor findings of ${fold.tag}`, request, model: "small" }], fold.tasks);
+  const written = await appendWaveEvents(fold.id, (now) => (now.stage === "building" && !now.tasks.some((task) => task.key === MINORS_TASK) ? [{ kind: "tasks", tasks }] : null));
   return written !== null;
 }
 

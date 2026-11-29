@@ -21,6 +21,7 @@ import { factoryHome } from "./settings.ts";
 import { apply, create, ls, memoryStoreOnPath, read } from "./store.ts";
 import { cents, FactoryError } from "./util.ts";
 import { listWaves, readWave, waveFinal } from "./waves.ts";
+import { planPoints, pointRow, type Point } from "./feature-points.ts";
 
 const PLAN_DOC = "run/plan.md";
 
@@ -154,7 +155,15 @@ const reportPlan: Handler = async (params) => {
   const advisor = cents((await advisorSessionUsage(plan.store))?.cost ?? 0);
   const wavesWithoutAdvisor = reports.reduce((sum, wave) => sum + wave.cost - wave.advisorShare, 0);
   const waveReports = reports.map(({ advisorShare: _share, ...wave }) => wave);
-  return { store: plan.store, cost: cents(wavesWithoutAdvisor + advisor), advisor: { cost: advisor }, waves: waveReports };
+  const points = await planPoints(plan.store);
+  const open = points.filter((point) => point.state === "open");
+  return {
+    store: plan.store,
+    cost: cents(wavesWithoutAdvisor + advisor),
+    advisor: { cost: advisor },
+    waves: waveReports,
+    points: { open, closed: points.length - open.length },
+  };
 };
 
 function landingFailure(result: Exclude<MergeResult, { kind: "merged" }>): string {
@@ -200,12 +209,22 @@ export const PLANS = feature({
         }),
     ),
     "plans.report": spec(
-      "Read-only numbers of a plan for the retro, per wave and task: cost (the advisor's turns in the waves they served), rounds, time per stage, questions asked, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries. Answers {store, cost (the plan's total), advisor {cost}, waves}",
+      "Read-only numbers of a plan for the retro, per wave and task: cost (the advisor's turns in the waves they served), rounds, time per stage, questions asked, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries; and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total), advisor {cost}, waves, points {open, closed}}",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       false,
-      (_params, report: { store: string; cost: number; advisor: { cost: number }; waves: { tag: string; cost: number; tasks: unknown[] }[] }) =>
-        card("action", "quiet", `report of plan ${report.store}: $${report.cost}`, { rows: [{ label: "advisor", text: `$${report.advisor.cost}` }, ...report.waves.map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` }))] }),
+      (
+        _params,
+        report: { store: string; cost: number; advisor: { cost: number }; waves: { tag: string; cost: number; tasks: unknown[] }[]; points: { open: Point[]; closed: number } },
+      ) =>
+        card("action", "quiet", `report of plan ${report.store}: $${report.cost}`, {
+          rows: [
+            { label: "advisor", text: `$${report.advisor.cost}` },
+            ...report.waves.map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` })),
+            ...report.points.open.map(pointRow),
+            ...(report.points.closed === 0 ? [] : [{ label: "closed points", text: String(report.points.closed) }]),
+          ],
+        }),
     ),
   },
   get handlers(): Handlers {

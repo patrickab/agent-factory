@@ -88,6 +88,9 @@ export function waveNotice({ view, events }: NoticeWave, origin: string, interru
     const built = waveCard(view, title, tone);
     if (event === "merged") built.rows = [...(built.rows ?? []), ...subjects.map((subject) => ({ label: "commit", text: subject }))];
     const milestoneRows = endedMilestone.map((wave) => ({ label: wave.tag, text: [wave.stage, dollars(wave.usage?.cost ?? 0), ...(wave.merge?.subjects ?? [])].join(" · ") }));
+    const waveSummaries = endedMilestone.flatMap((wave) => (wave.points === null ? [] : [wave.points]));
+    const milestoneOpenPoints = waveSummaries.reduce((sum, summary) => sum + summary.open, 0);
+    if (waveSummaries.length > 0) milestoneRows.push({ label: "open points", text: `${milestoneOpenPoints} left open by the milestone's waves` });
     const landing = (events as readonly { kind: string; text?: string; by?: string }[]).filter((entry) => entry.kind === "note" && entry.by === "plan");
     milestoneRows.push(...landing.map((entry) => ({ label: "plan", text: entry.text ?? "" })));
     if (milestoneRows.length > 0) built.rows = [...(built.rows ?? []), ...milestoneRows];

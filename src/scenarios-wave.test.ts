@@ -2,6 +2,7 @@
 import { expect } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { planPoints } from "./feature-points.ts";
 import { bash, events, scenario, verdict, write, writesNamed, type ToolCall } from "./scenario-kit.ts";
 
 scenario(
@@ -169,4 +170,32 @@ scenario(
     expect(c.git("show", "main:b.txt")).toBe("x\ny");
     expect(taskReviewCalls(c)).toBe(3);
   },
+);
+
+scenario(
+  "S13 a merged wave's points go onto its plan's list: the minors task's fixed ones closed, its left one open",
+  (call) => {
+    if (call.role === "reviewer") {
+      const isFirstReview = !call.prompt.includes("MINOR-ONE") && call.prompt.includes("b.txt");
+      return isFirstReview ? verdict({ file: "b.txt", severity: "minor", text: "MINOR-ONE" }, { file: "b.txt", severity: "minor", text: "MINOR-TWO" }) : verdict();
+    }
+    if (!call.prompt.includes("MINOR-ONE")) return writesNamed(call);
+    const left = call.prompt.match(/\[(\w+)\][^\n]*MINOR-TWO/)?.[1];
+    return [write("m.txt", "m\n"), { name: "factory_note", args: { kind: "left", point: left, text: "LEFT-WHY" } }];
+  },
+  async (c) => {
+    await c.act("repos.add");
+    const { wave } = await c.act("waves.start", { tag: "s13", title: "feat: wave", request: "review", plan: "plan", tasks: [{ key: "a", title: "feat: add b", request: "WRITE b.txt" }] });
+    await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
+    const done = (await c.act("waves.get", { id: wave.id })).wave;
+    expect(done.stage).toBe("merged");
+    const points = await planPoints("plan");
+    const pointOf = (text: string) => points.find((point) => point.text === text);
+    expect([pointOf("MINOR-ONE"), pointOf("MINOR-TWO")].map((point) => [point?.state, point?.why, point?.wave, point?.task])).toEqual([
+      ["closed", null, "s13", "a"],
+      ["open", "LEFT-WHY", "s13", "a"],
+    ]);
+    expect(done.points).toEqual({ fixed: 1, left: 1, open: 1, planOpen: 1 });
+  },
+  { store: { memories: {}, docs: {} } },
 );

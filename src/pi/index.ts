@@ -156,25 +156,33 @@ export default function (pi: ExtensionAPI) {
       name: "factory_note",
       label: "Note",
       description:
-        'Leave a note, your turn goes on. "handover": a point of your task for the wave\'s task `task` (its key): it reaches that task whatever its state. "contract_change": a contract change you request, with its exact shape. "risk": an open risk. Contract changes and risks reach the supervisor with the wave\'s report.',
+        'Leave a note, your turn goes on. "handover": a point of your task for the wave\'s task `task` (its key): it reaches that task whatever its state. "contract_change": a contract change you request, with its exact shape. "risk": an open risk. "left": a point your request lists by its id in brackets that you do not fix, with why in text. Contract changes and risks reach the supervisor with the wave\'s report.',
       promptSnippet: "Hand a point to another task of the wave, request a contract change or name a risk",
       parameters: {
         type: "object",
         required: ["kind", "text"],
         properties: {
-          kind: { type: "string", enum: ["handover", "contract_change", "risk"] },
+          kind: { type: "string", enum: ["handover", "contract_change", "risk", "left"] },
           text: { type: "string", description: "The note, self-contained: its reader has not seen your work" },
           task: { type: "string", description: "handover only: the key of the wave's task it goes to" },
+          point: { type: "string", description: "left only: the id in brackets of the listed point you do not fix" },
         },
       } as never,
       async execute(_toolCallId, params: unknown, _signal, _onUpdate, ctx) {
         const fail = (text: string) => toolError(`factory_note: ${text}`);
         if (session.snapshot === undefined) return fail("only the coder of a task may note");
-        const { kind, text, task } = isRecord(params) ? params : {};
+        const { kind, text, task, point } = isRecord(params) ? params : {};
         if (typeof text !== "string" || text.trim() === "") return fail("text must not be empty");
+        if (point !== undefined && kind !== "left") return fail("point names a listed point of a left note only: leave it out");
         if (kind !== "handover") {
-          if (kind !== "contract_change" && kind !== "risk") return fail('kind must be "handover", "contract_change" or "risk"');
+          if (kind !== "contract_change" && kind !== "risk" && kind !== "left") return fail('kind must be "handover", "contract_change", "risk" or "left"');
           if (task !== undefined) return fail("task names the receiver of a handover only: leave it out");
+          if (kind === "left") {
+            if (typeof point !== "string" || point.trim() === "") return fail("a left note needs point: the id of the listed point you leave");
+            if (!session.snapshot.task.request.includes(`[${point}]`)) return fail(`your request lists no point [${point}]`);
+            record(deps(ctx), "factory-note", { kind, text, point });
+            return toolText(`Noted: point ${point} stays open with your reason.`, { kind, text, point });
+          }
           record(deps(ctx), "factory-note", { kind, text });
           return toolText("Noted: the supervisor gets it with the wave's report.", { kind, text });
         }

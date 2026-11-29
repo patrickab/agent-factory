@@ -12,6 +12,7 @@ import { DECISIONS } from "./feature-decisions.ts";
 import { GATES } from "./feature-gates.ts";
 import { PLAN } from "./feature-plan.ts";
 import { PLANS } from "./feature-plans.ts";
+import { POINTS } from "./feature-points.ts";
 import { SCOUTS } from "./feature-scouts.ts";
 
 export const FEATURES = [
@@ -25,5 +26,6 @@ export const FEATURES = [
   GATES,
   PLAN,
   PLANS,
+  POINTS,
   SCOUTS,
 ] as const;

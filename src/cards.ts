@@ -213,9 +213,11 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
         label: `feedback ${entry.kind}`,
         text: [`${entry.role}, ${entry.task === null ? "the wave" : `task ${short(entry.task)}`}: ${entry.what}`, entry.cost && `cost: ${entry.cost}`, entry.suggestion && `suggestion: ${entry.suggestion}`].filter(Boolean).join(" · "),
       })),
+      ...row("minors", view.points !== null && view.points.fixed + view.points.left > 0 && `fixed ${view.points.fixed}, left ${view.points.left}`),
+      ...row("open points", view.points !== null && `${view.points.open} of this wave, ${view.points.planOpen} in the plan: plans.report lists them`),
       next(view.actions),
     ],
-    findings: [...findingsOf(last?.findings ?? [], view.minors), ...view.notes.map((note) => ({ severity: "minor" as const, text: `${note.kind}: ${note.text} (task ${note.task})` }))],
+    findings: view.points !== null ? [] : [...findingsOf(last?.findings ?? [], view.minors), ...view.notes.map((note) => ({ severity: "minor" as const, text: `${note.kind}: ${note.text} (task ${note.task})` }))],
     text: [multiline ? fenced(view.detail) : undefined, failedGate && (fenced(tail(failedGate.log ?? "")) ?? "no output")].filter(Boolean).join("\n\n"),
   });
 }

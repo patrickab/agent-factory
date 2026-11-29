@@ -20,6 +20,7 @@ import { requireConventionalTitle } from "./commitmsg.ts";
 import { errorText, FactoryError, ifMissing, isRecord, jsonLines, type Usage } from "./util.ts";
 import { isWaveId, waveDir, waveHome, waveLockPath, waveLogLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
 import type { FeedbackEntry } from "./feedback.ts";
+import type { PointsSummary } from "./feature-points.ts";
 
 /** How long an append waits for the log lock before the wave counts as busy. */
 const LOG_LOCK_WAIT_MS = 10_000;
@@ -164,6 +165,8 @@ export type WaveEvent =
   | ({ kind: "review" } & WaveReview)
   | ({ kind: "task_review" } & WaveTaskReview)
   | ({ kind: "merge" } & WaveMerge)
+  /** The counts of the wave's points, written with its merge once they are on the plan's list. */
+  | ({ at: string; kind: "points" } & PointsSummary)
   /**
    * `contracts.apply` changed the contract `name` (its facts `paths`); `changes`: the changed parts, absent on an event
    * of an older log. `done`: the wave's done tasks, reported to the supervisor (none for a change that only adds).
@@ -259,6 +262,7 @@ export interface WaveFold extends WaveDeclaration {
   reviews: WaveReview[];
   gates: WaveGate[];
   merge: WaveMerge | null;
+  points: PointsSummary | null;
   /** The `update` events, oldest first. */
   updates: WaveUpdate[];
   /** The `conflict` events, oldest first. */
@@ -325,6 +329,7 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   notes: (NoteData & { task: string })[];
   gates: WaveGate[];
   merge: WaveMerge | null;
+  points: PointsSummary | null;
   /** What `tasks.update` and `waves.update` changed, oldest first. */
   updates: WaveUpdate[];
   usage: Usage | null;
@@ -439,7 +444,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
   const queued = after.length > 0 || declaration.proof !== undefined;
   const firstStage: WaveStage = declaration.goal === undefined ? "building" : "advising";
   const stage: WaveStage = queued ? "queued" : firstStage;
-  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, advice: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
+  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, points: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, advice: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
   for (const event of events) {
     switch (event.kind) {
       case "tasks":
@@ -506,6 +511,11 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
       case "merge": {
         const { kind: _kind, ...merge } = event;
         fold.merge = merge;
+        break;
+      }
+      case "points": {
+        const { kind: _kind, at: _at, ...points } = event;
+        fold.points = points;
         break;
       }
       case "contract":

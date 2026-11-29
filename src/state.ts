@@ -140,9 +140,11 @@ export interface QuestionData {
 
 /** A coder's note (`factory_note`); `task`: the wave task a handover goes to. */
 export interface NoteData {
-  kind: "handover" | "contract_change" | "risk";
+  kind: "handover" | "contract_change" | "risk" | "left";
   text: string;
   task?: string;
+  /** `left` only: the id of the listed point the task does not fix. */
+  point?: string;
 }
 
 export interface StateData {

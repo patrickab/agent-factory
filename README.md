@@ -18,7 +18,8 @@ The views (what agents read, what people see): `VIEWS.md`. Every action's parame
 | **wave** | Declared tasks on the branch `<target>-<tag with / as ->`, started in the order of their `after`, then reviewed and merged by the wave's runner |
 | **tag** | Path segments (`plugin/m1/w1`) grouping tasks and waves; filters match the tag or its prefix + `/` |
 | **plan** | A memory-store store a wave works by: its contracts, its map for scouts, its feedback and the wave's home |
-| **contract** | Facts the tasks of a wave work by (`<plan>/run/contract/<name>/<fact>` or `<plan>/run/contract/<name>.md`); only the supervisor changes them (`contracts.apply`), the factory tells the affected tasks. A direct edit of the store is caught before the affected task's next coder turn and reported for the done tasks of the waves listing the contract, as `contracts.apply` reports them |
+| **point** | Something a reviewer or coder noted that no round acted on (a minor finding, a `risk` or `contract_change` note, a handover to an ended task), with an id, a kind and a state `open` or `closed`. A plan's list is its memory `<plan>/run/points`, appended by the factory only when a wave with a plan merges, and it outlives `waves.remove`; `points.close {plan, ids, drop?}` closes points or, with `drop: true`, removes them (`src/feature-points.ts`) |
+| **contract** | Facts the tasks of a wave work by (`<plan>/run/contract/<name>/<fact>` or `<plan>/run/contract/<name>.md`); only the supervisor changes them (`contracts.apply`), the factory tells the affected tasks a change as its changed parts (the fact's heading, its old and its new text). A direct edit of the store is caught before the affected task's next coder turn and reported for the done tasks of the waves listing the contract, as `contracts.apply` reports them |
 | **scout** | A read-only `pi` child that answers a concern from the plan's `map/` and writes what it learns there |
 | **rest** | No runner lives and the task waits (`waiting_approve`, `waiting_answer`, `blocked`), ended (`done`, `cancelled`; a message runs a `done` task outside a wave again) or was interrupted |
 | **attention** | A rest that needs the supervisor: a question, a block, a rejection, waiting for approve, an interruption, tasks that can never start |
@@ -37,7 +38,7 @@ Invariants every step keeps:
   `tasks.wait` calls needing attention) is sent again as a one-line reminder while its state holds: 10, 30, then every
   60 minutes after its last sending, and whole when the origin's session starts. A look's notices start one turn at
   most, with the last of them, and only when one needs an answer
-- A merged wave's notice lists the subjects of its commits and starts no turn. The supervisor is woken when a milestone ends: the merge after which every wave of the session under the same tag prefix (the tag without its last segment; a one-segment tag: every wave of the session in that repository) is merged or cancelled. That notice lists the milestone's waves with state, cost and commits
+- A merged wave's notice lists the subjects of its commits, counts what the minors task fixed and left and the open points instead of listing the findings, and starts no turn. The supervisor is woken when a milestone ends: the merge after which every wave of the session under the same tag prefix (the tag without its last segment; a one-segment tag: every wave of the session in that repository) is merged or cancelled. That notice lists the milestone's waves with state, cost and commits, and the open points they left
 - Sessions on one repository hear of each other through peer notes: one line each, read with the next message, never
   a turn, once per event and session, never to the session that caused it. A session with an open wave or task on the
   repository hears of another session's merge into a branch its work targets (`<branch> moved: <title> (<n> files)`,
@@ -93,7 +94,7 @@ A wave task may name the files it changes: `files`, repository paths, a director
 
 A plan lands by itself: when the last wave of a plan ends (`src/wave-runner.ts`) and at least one merged, the runner calls `plans.finish` (never pushed). A refusal or failure reaches the supervisor as a note of that wave; `plans.finish` can run again after later waves and lands what is new.
 
-`plans.report {plan}` is the read-only numbers for the retro: per wave its stage, cost, wall time by stage, rejections (task, round and the files their findings cite), timeouts, flaky test names and the count of feedback entries; per task its cost, rounds, time by state, questions asked, timeouts and flaky names. It computes them from what `waves.get` and `tasks.get` read and stores nothing (`src/feature-plans.ts`).
+`plans.report {plan}` is the read-only numbers for the retro: per wave its stage, cost, wall time by stage, rejections (task, round and the files their findings cite), timeouts, flaky test names and the count of feedback entries; per task its cost, rounds, time by state, questions asked, timeouts and flaky names. It lists the plan's open points (one row each) and counts the closed ones (`points {open, closed}`). It computes them from what `waves.get` and `tasks.get` read and stores nothing (`src/feature-plans.ts`).
 
 A wave with a `plan` has a description in its store: `plan/<tag>.md`, the wave's title as the first line, its goal (if any), then one line per task (`- key: title`). `waves.start` writes it, `waves.add`, `waves.update` and `tasks.update` keep it current. Without memory-store on PATH it is skipped (a wave listing `contracts` is refused there instead).
 
@@ -113,7 +114,7 @@ The Pi plugin renders these shapes. In the waves widget (`src/session-widget.ts`
 
 A wave starts only on a target tip known green: one with a passed or flaky gate proof, or one a wave's merge produced (its `merge_gates` ran); a repository without `merge_gates` is always known green. On any other tip `waves.start` starts the proof itself (or reuses a running one) and the wave is `queued` until it ends, like a wave waits for its predecessor; the proof's runner pokes it. A failing proof blocks the wave (`gates`) with the failing step's output. The proof's flaky test names reach the reviewer with the gate results (`baseProof` in `src/gates-prove.ts`). A tip produced by a merge of a task outside a wave is not recognised and gets a proof.
 
-A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. A `handover` names `task`, the key of another task of its wave: appended to that task's request while it is pending, sent as a message while it runs or rests, and told to the supervisor as an attention notice (a `note` event with `to`) once it is `done` or `cancelled` (`handOver` in `src/core-plan.ts`). A `contract_change` request and a `risk` are kept with the task (`factory-note` entries, `TaskView.notes`) and listed with the wave's tasks' keys in `waves.get` (`notes`) and its card, the merged report included, as open points like minor findings.
+A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. A `handover` names `task`, the key of another task of its wave: appended to that task's request while it is pending, sent as a message while it runs or rests, and told to the supervisor as an attention notice (a `note` event with `to`) once it is `done` or `cancelled` (`handOver` in `src/core-plan.ts`). A `left` note (`point`, `text`) is the minors task's: it names a listed finding it does not fix and why; at the merge that finding stays `open` with the reason. A `contract_change` request and a `risk` are kept with the task (`factory-note` entries, `TaskView.notes`) and listed with the wave's tasks' keys in `waves.get` (`notes`) and its card, the merged report included, as open points.
 
 1. `waves.start {repo, tag, title, request, tasks, after?, plan?, contracts?, overrides?}` cuts the wave's branch off
    the target and pokes the wave's runner (`src/wave-runner.ts`), one process per wave, no Pi session. With `after`
@@ -123,8 +124,8 @@ A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. 
    wave): blocker and major findings start the task's next round, minor ones are only kept. A later round whose
    change has the patch id of an approved one (rebased, or gates fixed with no change) takes that approval unreviewed
 3. Once every task is `done` or `cancelled` and their reviews kept minor findings, the runner adds one task
-   `fix: the minor findings of <tag>` (key `minors`, small model) with their list (file, line, text): it fixes the
-   valid ones and names those it skips. Once per wave, so its own minor findings start no other; the repository
+   `fix: the minor findings of <tag>` (key `minors`, small model) with their list (`- [<point id>] <file>[:<line>]: <text>`): it fixes the
+   valid ones and names each it skips with `factory_note {kind: "left", point, text}`. At the merge the fixed ones go onto the plan's list as `closed`, the left ones as `open`. Once per wave, so its own minor findings start no other; the repository
    setting `fixMinors: false` switches it off (`addMinorsFix` in `src/wave-runner.ts`)
 4. `reviewing`, once every task is `done` or `cancelled`: a review worktree on the wave's branch, the rebase onto the
    target (every commit kept), `merge_gates` once, then the reviewer on how the tasks fit. Its findings become a `fix:`

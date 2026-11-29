@@ -127,3 +127,31 @@ test("a contract event with done tasks is one notice naming each changed part wi
   const [oldNotice] = pendingNotices([], [wave({}, [older])]);
   expect(oldNotice.card.rows?.[0].text).toContain("extra.md");
 });
+
+test("a merged wave with points shows its minors and open points instead of findings; its milestone sums the open points", () => {
+  const merge = { at: "t", from: "a", to: "b", subjects: [] };
+  const minors = [{ round: 1, file: "src/a.ts", line: 3, text: "rename x" }];
+  const notes = [{ kind: "risk" as const, text: "slow path", task: "core" }];
+  const label = (notice: { card: { rows?: { label: string }[] } }) => notice.card.rows?.map((row) => row.label) ?? [];
+  const text = (notice: { card: { rows?: { label: string; text: string }[] } }, name: string) => notice.card.rows?.find((row) => row.label === name)?.text ?? "";
+  const cases: [Partial<WaveView>, { findings: number; minors: string[] | null; open: string[] | null }][] = [
+    [{ points: { fixed: 2, left: 1, open: 3, planOpen: 7 } }, { findings: 0, minors: ["2", "1"], open: ["3", "7"] }],
+    [{ points: null }, { findings: 2, minors: null, open: null }],
+    [{ points: { fixed: 0, left: 0, open: 1, planOpen: 1 } }, { findings: 0, minors: null, open: ["1"] }],
+  ];
+  for (const [over, expected] of cases) {
+    const [notice] = pendingNotices([], [wave({ stage: "merged", tag: "p/m1/w1", merge, minors, notes, ...over })]);
+    expect(notice.card.findings?.length ?? 0).toBe(expected.findings);
+    for (const [name, numbers] of [["minors", expected.minors], ["open points", expected.open]] as const) {
+      expect(label(notice).includes(name)).toBe(numbers !== null);
+      for (const number of numbers ?? []) expect(text(notice, name)).toContain(number);
+    }
+  }
+
+  const first = wave({ id: "wave-one", stage: "merged", tag: "p/m1/w1", merge, points: { fixed: 0, left: 0, open: 2, planOpen: 2 } });
+  const second = wave({ id: "wave-two", stage: "merged", tag: "p/m1/w2", merge, points: { fixed: 0, left: 0, open: 3, planOpen: 5 } });
+  const ending = pendingNotices([], [first, second]).find((notice) => notice.startsTurn === true);
+  const labels = label(ending!);
+  expect(labels.lastIndexOf("open points")).toBeGreaterThan(labels.indexOf("p/m1/w2"));
+  expect(ending!.card.rows?.findLast((row) => row.label === "open points")?.text).toContain("5");
+});

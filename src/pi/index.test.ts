@@ -451,3 +451,30 @@ test("an ordinary task still commits its untracked files, a gate's output too, a
   expect(gitIn(repo, "ls-tree", "--name-only", "main").split("\n")).toEqual(expect.arrayContaining(["gate-output.txt", "task.txt"]));
   expect(gitIn(worktree, "status", "--porcelain")).toBe("");
 });
+
+describe("factory_note kind left", () => {
+  const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false, models: {} };
+
+  test("is recorded for a point the request lists and refused otherwise", async () => {
+    const worktree = addTaskWorktree();
+    const baseSha = gitIn(repo, "rev-parse", "HEAD");
+    const request = "Fix the findings:\n- [1a2b3c4d] src/a.ts:3: text";
+    const pi = session(worktree, [
+      { customType: "factory-task", data: { title: "T", request, settings, branch: "task", mainBranch: "main", baseSha } },
+      { customType: "factory-round", data: { round: 1, trigger: "start" } },
+    ]);
+    await pi.emit("session_start");
+    const cases = [
+      [{ kind: "left", point: "1a2b3c4d", text: "why" }, [{ kind: "left", text: "why", point: "1a2b3c4d" }]],
+      [{ kind: "left", point: "ffffffff", text: "why" }, []],
+      [{ kind: "left", text: "why" }, []],
+      [{ kind: "risk", point: "1a2b3c4d", text: "r" }, []],
+    ] as [Record<string, string>, object[]][];
+    for (const [params, entries] of cases) {
+      const before = pi.of("factory-note").length;
+      const result = await pi.tool("factory_note", params);
+      expect(Boolean(result.isError)).toBe(entries.length === 0);
+      expect(pi.of("factory-note").slice(before)).toEqual(entries);
+    }
+  });
+});
