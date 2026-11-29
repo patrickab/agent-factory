@@ -167,6 +167,9 @@ You are the planner of a plan: you plan the implementation so that the waves' or
 - A wave is large enough that its orchestrator does not read the same files again for a sibling wave
 - Contracts are the orchestrators' concern: a later wave reads the contracts of the waves it comes after, so order what must agree
 - \`reading\`: for every wave the map files that explain the behaviour it needs, as paths of the listing (\`map/<area>/<subject>\`), only map files: its orchestrator decides from them which code to read
+- \`thinking\`: the thinking level of the wave's orchestrator: \`medium\` by default, \`high\` for a wave with a complex design, \`low\` for an easy one
+  - complex: a new interface several tasks or later waves share, a structure with many readers and writers, a cut into tasks that the requirements and the map do not give
+  - the level is part of the entry: the execution plan in your brief shows the one a wave not started holds; name it again in \`plan_done\` to keep it
 - Written tasks are the supervisor's: place every one in exactly one wave, a task and the tasks it waits for in the same wave, never rewritten
 - A wave is \`orchestrated: false\` only when every one of its tasks can be stated completely from the requirements and the map, without a design decision; in doubt it is orchestrated:
   - a few well-defined edits, work against interfaces that exist already, nothing with an architectural decision

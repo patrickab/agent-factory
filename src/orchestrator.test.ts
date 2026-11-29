@@ -2,7 +2,7 @@
 import { expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
+import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { waveDir } from "./wave-poke.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
@@ -14,7 +14,7 @@ import { writePlanFile } from "./plan-file.ts";
 import { callAction } from "./core.ts";
 import { planScouts } from "./scouts.ts";
 import { sendScout, waitForScout } from "./core-scouts.ts";
-import { appendWaveEvent, createWave, readWave, type NewWaveEvent, type WaveEvent } from "./waves.ts";
+import { appendWaveEvent, createWave, readWave, type NewWaveEvent, type ThinkingLevel, type WaveEvent } from "./waves.ts";
 
 useCoreFixture();
 
@@ -22,7 +22,7 @@ const test = caseTests();
 const deps = { cancelled: () => false, signal: new AbortController().signal, log: () => {} };
 
 /** A wave of the plan `plan` (default: its own) with goal `goal`, `events` in its log, declared `after` those waves; its worktree a fresh repo. */
-async function orchestrateableWave(goal: string, events: NewWaveEvent[], plan?: string, after?: string[]) {
+async function orchestrateableWave(goal: string, events: NewWaveEvent[], plan?: string, after?: string[], thinking?: ThinkingLevel) {
   writeFakeMemoryStore(join(caseDir, "bin"));
   mkdirSync(join(caseDir, "stores"), { recursive: true });
   Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated" });
@@ -31,7 +31,7 @@ async function orchestrateableWave(goal: string, events: NewWaveEvent[], plan?: 
   const base = git(repo, "rev-parse", "main");
   const store = plan ?? `plan-${id}`;
   writeStore(join(caseDir, "stores"), store, { memories: {}, docs: {} });
-  await createWave({ id, repo, tag: "plan/w1", plan: store, title: "feat: w", request: "r", goal, branch: "main-plan-w1", target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {}, ...(after === undefined ? {} : { after }) });
+  await createWave({ id, repo, tag: "plan/w1", plan: store, title: "feat: w", request: "r", goal, branch: "main-plan-w1", target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {}, ...(after === undefined ? {} : { after }), ...(thinking === undefined ? {} : { thinking }) });
   for (const event of events) await appendWaveEvent(id, event);
   return { id, repo };
 }
@@ -216,3 +216,30 @@ test("a wave whose orchestrator began before the rename keeps its advisor direct
     expect(orchestratorHome(id)).toEqual({ dir: join(waveDir(id), name), sessionId: name });
   }
 });
+
+test("each kind of turn runs at the level its wave's level gives it", async () => {
+  const cases: [ThinkingLevel | undefined, string[]][] = [
+    ["low", ["low", "low", "low", "high"]],
+    ["high", ["high", "medium", "medium", "high"]],
+    [undefined, ["medium", "medium", "medium", "high"]],
+  ];
+  const lastThinking = () => {
+    const argv = noted<string[]>("argv").at(-1) as string[];
+    return argv[argv.indexOf("--thinking") + 1];
+  };
+  for (const [thinking, expected] of cases) {
+    const { id, repo } = await orchestrateableWave("GOAL", [], undefined, undefined, thinking);
+    const { fold } = await readWave(id);
+    const planned = { ...fold, plan: fold.plan as string };
+    const levels: string[] = [];
+    await orchestrate(id, repo);
+    levels.push(lastThinking());
+    await answerQuestion(runCommand, planned, repo, { id: "task-1", key: "a", question: "Which?" }, deps);
+    levels.push(lastThinking());
+    await ruleOn(runCommand, planned, repo, { id: "task-1", key: "a" }, "blocked", deps);
+    levels.push(lastThinking());
+    await ruleOn(runCommand, planned, repo, null, "rejected", deps);
+    levels.push(lastThinking());
+    expect(levels).toEqual(expected);
+  }
+}, 60_000);

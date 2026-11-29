@@ -26,7 +26,7 @@ import { factoryHome, TIERS } from "./settings.ts";
 import { TASK_BODY_PROPERTIES } from "./task-shape.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { errorText, FactoryError } from "./util.ts";
-import { listWaves, waveFinal } from "./waves.ts";
+import { listWaves, THINKING_LEVELS, waveFinal } from "./waves.ts";
 
 type PlanContext = { origin?: string; env?: RunnerEnv };
 type Declared = { declared: string[]; failed: { tag: string; error: string }[] };
@@ -69,6 +69,11 @@ export const PLANNED_WAVE: Schema = {
         "Its tasks in order. A string: the key of a written task of the plan file (placed as it is) or of a task this entry already holds. An object: a task written here, only in a wave without an orchestrator",
     },
     orchestrated: { type: "boolean", description: "false: obvious work without an orchestrator, the wave is its tasks (written tasks by key and tasks written here); true: task keys only" },
+    thinking: {
+      type: "string",
+      enum: [...THINKING_LEVELS],
+      description: "The thinking level of the wave's orchestrator; absent: medium. high for a complex design, low for an easy one",
+    },
   },
 };
 
@@ -135,6 +140,7 @@ export async function declarePlanned(store: string, context: PlanContext): Promi
         request: goalText,
         ...(entry.orchestrated ? { goal: goalText } : {}),
         ...(tasks.length > 0 ? { tasks } : {}),
+        ...(entry.thinking === undefined ? {} : { thinking: entry.thinking }),
       };
       try {
         await WAVE_HANDLERS["waves.start"](params, { cwd: plan.repo, signal: undefined, env: context.env, origin: context.origin });
@@ -253,7 +259,8 @@ function entryRow(entry: PlannedState) {
   const after = entry.after.length === 0 ? "" : `, after ${entry.after.join(", ")}`;
   const tasks = entry.tasks.length === 0 ? "" : `, tasks ${entry.tasks.map(plannedTaskKey).join(", ")}`;
   const tasksOnly = entry.orchestrated ? "" : ", tasks only";
-  return { label: entry.tag, text: `${entry.title}; goals ${entry.goals.join(", ")}${after}${tasks}${tasksOnly}` };
+  const thinking = entry.thinking === undefined ? "" : `, thinking ${entry.thinking}`;
+  return { label: entry.tag, text: `${entry.title}; goals ${entry.goals.join(", ")}${after}${tasks}${tasksOnly}${thinking}` };
 }
 
 export const PLANNER = feature({

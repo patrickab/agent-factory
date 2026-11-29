@@ -213,6 +213,7 @@ function plannedMarkdown(entry: PlannedState): string[] {
     `- goals: ${entry.goals.join(", ")}`,
     `- after: ${list(entry.after)}${entry.waits.length === 0 ? "" : `, waits for ${entry.waits.join(", ")}`}`,
     `- orchestrator: ${entry.orchestrated ? "yes" : "no, tasks only"}`,
+    ...(entry.thinking === undefined ? [] : [`- thinking: ${entry.thinking}`]),
     entry.tasks.length === 0 ? "- tasks: none" : "- tasks:",
     ...entry.tasks.map(plannedTaskLine),
     `- reading: ${list(entry.reading)}`,

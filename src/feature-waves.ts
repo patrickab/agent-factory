@@ -7,7 +7,7 @@ import { waveCause } from "./decisions.ts";
 import { feature, REPO, spec, TAG, WAVE_ID, WAVE_TASK_ITEM } from "./feature.ts";
 import { schemaOf } from "./settings.ts";
 import type { Handlers } from "./feature.ts";
-import { waveFinal, type WaveView } from "./waves.ts";
+import { THINKING_LEVELS, waveFinal, type WaveView } from "./waves.ts";
 import { dollars, short } from "./util.ts";
 
 export const WAVES = feature({
@@ -28,6 +28,7 @@ export const WAVES = feature({
         },
         goal: { type: "string", description: "Instead of or beside tasks: the requirements and constraints, no steps, order or split. The orchestrator decides the tasks (beyond those given) and their order; a requirement that needs another wave first it tells the supervisor with ask_supervisor. The wave starts orchestrating: the wave's orchestrator reads the code and writes its contracts and tasks. Needs plan" },
         goals: { type: "array", items: { type: "string" }, description: "The ids of the plan file's goals the wave serves (plans.write), with tasks or a goal; a link only. Needs plan; refused when the plan has no plan file, invalid for an id it lacks" },
+        thinking: { type: "string", enum: [...THINKING_LEVELS], description: "The thinking level of the wave's orchestrator when it orchestrates the wave (low, medium, high); absent: medium" },
         plan: { type: "string", description: "The memory_store path of the plan the wave works from" },
         after: {
           type: "array",

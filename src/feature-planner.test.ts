@@ -51,7 +51,7 @@ async function arrangedPlan(): Promise<{ plan: Plan; first: Arranged }> {
     { id: "a", title: "Goal a", requirements: ["REQ-A"], tasks: [writtenTask("t1")] },
     { id: "b", title: "Goal b", requirements: ["REQ-B"] },
   ]);
-  const first = await arrange(plan, [entry("m1/one", ["a"], { tasks: ["t1"], orchestrated: false }), entry("m1/two", ["b"], { after: ["m1/one"], scope: "SCOPE-TWO" })]);
+  const first = await arrange(plan, [entry("m1/one", ["a"], { tasks: ["t1"], orchestrated: false }), entry("m1/two", ["b"], { after: ["m1/one"], scope: "SCOPE-TWO", thinking: "low" })]);
   return { plan, first };
 }
 
@@ -63,13 +63,14 @@ describe("plans.arrange", () => {
       expect(first.waves.find((wave) => wave.tag === "m1/two")).toMatchObject({ state: "planned", waits: ["m1/one"] });
       const one = await getWave((await waveTagged(plan, "m1/one"))!.id);
       expect([one.goals, one.goal, one.tasks.map((task) => [task.key, task.request])]).toEqual([["a"], undefined, [["t1", "do t1 as written"]]]);
+      expect("thinking" in one).toBe(false);
       expect(await waveTagged(plan, "m1/two")).toBeUndefined();
 
       await stopWaveRunners(one.id);
       await appendWaveEvent(one.id, { kind: "stage", stage: "merged", reason: null });
       expect((await advancePlan(plan.store, {})).declared).toEqual(["m1/two"]);
       const two = await getWave((await waveTagged(plan, "m1/two"))!.id);
-      expect(two.goals).toEqual(["b"]);
+      expect([two.goals, two.thinking]).toEqual([["b"], "low"]);
       expect([two.goal?.includes("SCOPE-TWO"), two.goal?.includes("REQ-B"), two.goal?.includes("REQ-A")]).toEqual([true, true, false]);
       expect((await advancePlan(plan.store, {})).declared).toEqual([]);
     } finally {

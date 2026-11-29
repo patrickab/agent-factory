@@ -11,6 +11,7 @@ import { agentPrompt } from "./prompts.ts";
 import { runCommand, type CommandResult, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
+import type { ThinkingLevel } from "./waves.ts";
 import { addUsage, jsonLines, NO_USAGE, piUsage, type Usage } from "./util.ts";
 
 export const VERDICT_TOOL = "submit_verdict";
@@ -160,7 +161,7 @@ export interface RoleLaunch {
   /** `provider/model` for the child, null for its own default. */
   model: string | null;
   /** Pi's thinking level; absent: its default. */
-  thinking?: "high" | "medium";
+  thinking?: ThinkingLevel;
   /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
   prompt: string;

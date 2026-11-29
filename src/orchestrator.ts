@@ -36,7 +36,7 @@ import { CONTRACT_DIR, contractNote, readContract } from "./contracts.ts";
 import { jsonLines, short } from "./util.ts";
 import { resolveSettings, roleModel } from "./settings.ts";
 import { waveDir } from "./wave-poke.ts";
-import { appendWaveEvent, readWave, untoldContractChanges, untoldMessages, type WaveFold } from "./waves.ts";
+import { appendWaveEvent, readWave, untoldContractChanges, untoldMessages, DEFAULT_THINKING, THINKING_LEVELS, type ThinkingLevel, type WaveFold } from "./waves.ts";
 
 export const ORCHESTRATION_DONE_TOOL = "orchestration_done";
 export const ORCHESTRATOR_PLAN_ENV = "FACTORY_ORCHESTRATOR_PLAN";
@@ -222,8 +222,19 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: s
   ].join("\n");
 }
 
-/** The thinking level of each kind of orchestrator turn: orchestrating a wave is worth more thought than an answer or a block. */
-const TURN_THINKING = { orchestrate: "high", answer: "medium", rule_on_block: "medium", rule_on_rejection: "high" } as const;
+/** The lower of two thinking levels, by the order of `THINKING_LEVELS`. */
+const lowerLevel = (a: ThinkingLevel, b: ThinkingLevel): ThinkingLevel => (THINKING_LEVELS.indexOf(a) <= THINKING_LEVELS.indexOf(b) ? a : b);
+
+/**
+ * The thinking level of each kind of orchestrator turn, from its wave's level: orchestrating takes the wave's level,
+ * an answer or a block ruling at most `medium`, a rejection ruling always `high`.
+ */
+const TURN_THINKING = {
+  orchestrate: (wave: ThinkingLevel) => wave,
+  answer: (wave: ThinkingLevel) => lowerLevel("medium", wave),
+  rule_on_block: (wave: ThinkingLevel) => lowerLevel("medium", wave),
+  rule_on_rejection: (_wave: ThinkingLevel): ThinkingLevel => "high",
+} satisfies Record<string, (wave: ThinkingLevel) => ThinkingLevel>;
 type TurnKind = keyof typeof TURN_THINKING;
 
 type TurnDeps = { cancelled: () => boolean; signal: AbortSignal; log: (text: string) => void };
@@ -246,7 +257,7 @@ async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, w
       const prompt = [turn.prompt, ...messageSection, ...contractSection].join("\n");
       const env = { PI_CACHE_RETENTION: "short", [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: worktree, [AGENT_HELD_ENV]: "1", ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
       const model = roleModel(resolveSettings([fold.overrides], ""), "orchestrator");
-      const launch = { cwd: dir, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, model, thinking: TURN_THINKING[turn.kind], rolePrompt: undefined, prompt, env, log: deps.log };
+      const launch = { cwd: dir, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, model, thinking: TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING), rolePrompt: undefined, prompt, env, log: deps.log };
       const { child, edited } = await runRoleChild(exec, "orchestrator", launch);
       if (child.killed || deps.cancelled()) return null;
       const isToldAnything = messages.length > 0 || contractChanges.length > 0;

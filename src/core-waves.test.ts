@@ -569,6 +569,7 @@ describe("waves", () => {
     await expectError(start({ title: "add a thing" }), "invalid");
     await expectError(start({ plan: "" }), "invalid");
     await expectError(start({ tasks: [] }), "invalid");
+    await expectError(start({ thinking: "max" }), "invalid");
     await expectError(start({ overrides: { maxRounds: 0 } }), "invalid");
     await expectError(start({ overrides: { models: { big: "x/y" } } }), "refused");
     await expectError(start({ overrides: { branch: "nope" } }), "not_found");
@@ -581,6 +582,18 @@ describe("waves", () => {
     expect(await listWaves()).toEqual([]);
     expect(await listTasks()).toEqual([]);
     await expectError(callAction("waves.get", { id: "nothing" }), "not_found");
+  });
+
+  test("a wave stores the thinking level it is declared with", async () => {
+    const repo = await registeredRepo();
+    const low = await startWave(repo, [spec("a")], { tag: `${TAG}-low`, thinking: "low" });
+    const unset = await startWave(repo, [spec("a")], { tag: `${TAG}-unset` });
+    try {
+      expect((await getWave(low.id)).thinking).toBe("low");
+      expect("thinking" in (await getWave(unset.id))).toBe(false);
+    } finally {
+      await Promise.all([stopWaveRunners(low.id), stopWaveRunners(unset.id)]);
+    }
   });
 
   test("waves.list {origin}: the waves a session declared; {open: true}: those not merged or cancelled; both with repo and tag", async () => {

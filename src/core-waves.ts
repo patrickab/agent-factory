@@ -53,6 +53,7 @@ import {
   waveTaskState,
   waveTime,
   activeStages,
+  isThinkingLevel,
   type NewWaveEvent,
   type ScoutRow,
   type WaveEvent,
@@ -832,6 +833,7 @@ export const WAVE_HANDLERS = {
     if (goal !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: a wave with a goal needs a plan");
     const goals = goalIds("waves.start", params.goals);
     if (goals !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: goals need a plan");
+    if (params.thinking !== undefined && !isThinkingLevel(params.thinking)) throw new FactoryError("invalid", "waves.start: thinking must be one of low, medium, high");
     const specs = params.tasks === undefined ? [] : validateTaskSpecs(params.tasks);
     if (goals !== undefined && goals.length > 0) await requireGoals("waves.start", params.plan as string, goals);
     const contracts = await waveContracts(params.plan as string | undefined, params.contracts as string[] | undefined);
@@ -869,6 +871,7 @@ export const WAVE_HANDLERS = {
       request,
       ...(goal === undefined ? {} : { goal }),
       ...(goals === undefined || goals.length === 0 ? {} : { goals }),
+      ...(params.thinking === undefined ? {} : { thinking: params.thinking }),
       branch,
       target,
       base,

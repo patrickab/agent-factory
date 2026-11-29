@@ -105,6 +105,18 @@ describe("the execution plan", () => {
     ).toMatchObject({ changed: false, plan: written.plan });
   });
 
+  test("a thinking level is stored with its entry, an entry without one stays as it was", async () => {
+    const { store } = await plannedGoals();
+    const leveled = { ...one, thinking: "low" as const };
+    await writeExecutionPlan(store, [leveled, two], "planner");
+    const [first, second] = (await readExecutionPlan(store))!.waves;
+    expect(first!.thinking).toBe("low");
+    expect("thinking" in second!).toBe(false);
+    expect(
+      await writeExecutionPlan(store, [leveled, two], "planner"),
+    ).toMatchObject({ changed: false });
+  });
+
   test("an invalid list stores nothing; a valid reading list is stored", async () => {
     const { store } = await plannedGoals();
     const before = (await writeExecutionPlan(store, [one, two], "planner"))
@@ -127,6 +139,7 @@ describe("the execution plan", () => {
       [entry("m1/one")],
       [t1In({}), entry("m1/two", { goals: ["a"], tasks: ["t1"] })],
       [entry("m1/one", { orchestrated: false })],
+      [t1In({ thinking: "max" as PlannedWave["thinking"] })],
     ];
     for (const waves of invalid) {
       await expectError(writeExecutionPlan(store, waves, "planner"), "invalid");

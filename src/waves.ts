@@ -97,6 +97,16 @@ export function milestoneEnded(stages: readonly WaveStage[]): boolean {
  */
 export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds" | "merge" | "review" | "squash">;
 
+/** The thinking levels of a wave's orchestrator, lowest first. */
+export const THINKING_LEVELS = ["low", "medium", "high"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+/** The level of a wave whose declaration names none. */
+export const DEFAULT_THINKING: ThinkingLevel = "medium";
+
+export function isThinkingLevel(value: unknown): value is ThinkingLevel {
+  return THINKING_LEVELS.includes(value as ThinkingLevel);
+}
+
 /**
  * Line 1 of a wave's file. `base`: the commit the wave branched from; `origin`: the declaring Pi session's id. `after`:
  * the ids of the waves it waits for (absent: none); such a wave, or one with a `proof`, is declared `queued`, its branch cut at the target's
@@ -112,6 +122,8 @@ export interface WaveDeclaration {
   request: string;
   /** The requirements and constraints, no steps: the wave starts `orchestrating`; its orchestrator alone decides the tasks and their order (a requirement needing another wave first goes to the supervisor with `ask_supervisor`). */
   goal?: string;
+  /** Its orchestrator's thinking level when it orchestrates the wave; absent: `DEFAULT_THINKING`. */
+  thinking?: ThinkingLevel;
   /** The goal ids of the plan's plan file the wave serves; absent: none. */
   goals?: string[];
   branch: string;

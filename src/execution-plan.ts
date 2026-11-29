@@ -15,8 +15,10 @@ import type { Tier } from "./settings.ts";
 import type { StructuredBody } from "./task-shape.ts";
 import {
   checkFileOverlaps,
+  isThinkingLevel,
   listWaves,
   validateTaskSpecs,
+  type ThinkingLevel,
   type WaveFile,
   type WaveStage,
 } from "./waves.ts";
@@ -61,6 +63,8 @@ export type PlannedWave = {
   tasks: (string | PlannedTask)[];
   /** false: obvious work without an orchestrator, the wave is its tasks. true: strings only, its orchestrator writes the rest. */
   orchestrated: boolean;
+  /** Its orchestrator's thinking level when it orchestrates the wave; absent: the default (`DEFAULT_THINKING`). */
+  thinking?: ThinkingLevel;
 };
 export type ExecutionPlan = {
   at: string;
@@ -230,6 +234,8 @@ function checkShapes(
       );
     if (typeof entry.orchestrated !== "boolean")
       throw invalid("orchestrated must be a boolean");
+    if (entry.thinking !== undefined && !isThinkingLevel(entry.thinking))
+      throw invalid("thinking must be one of low, medium, high");
     const hasObjectTask = entry.tasks.some((task) => typeof task !== "string");
     if (entry.orchestrated && hasObjectTask)
       throw invalid("a wave with an orchestrator holds task keys only, its orchestrator writes its tasks");
@@ -243,8 +249,11 @@ function checkShapes(
         (typeof task === "string" && held.find((stored) => stored.key === task)) ||
         (task as string | PlannedTask),
     );
-    const { title, goals, scope, after, reading, orchestrated } = entry;
-    return { tag, title, goals, scope, after, reading, tasks, orchestrated };
+    const { title, goals, scope, after, reading, orchestrated, thinking } = entry;
+    return {
+      tag, title, goals, scope, after, reading, tasks, orchestrated,
+      ...(thinking === undefined ? {} : { thinking }),
+    };
   });
 }
 
