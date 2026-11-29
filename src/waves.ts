@@ -8,6 +8,7 @@
  *   compare-and-append. A line cut short by a crash is skipped when read; the next append starts a line of its own
  */
 import type { ScoutState } from "./scouts.ts";
+import type { ContractChange } from "./contracts.ts";
 import { mkdir, open, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { TIERS, type Tier, type StoredSettings } from "./settings.ts";
@@ -164,10 +165,11 @@ export type WaveEvent =
   | ({ kind: "task_review" } & WaveTaskReview)
   | ({ kind: "merge" } & WaveMerge)
   /**
-   * `contracts.apply` changed the contract `name` (its facts `paths`); `done`: the wave's done tasks, reported to the
-   * supervisor. `by`: the Pi session that applied it (absent: none did).
+   * `contracts.apply` changed the contract `name` (its facts `paths`); `changes`: the changed parts, absent on an event
+   * of an older log. `done`: the wave's done tasks, reported to the supervisor (none for a change that only adds).
+   * `by`: the Pi session that applied it (absent: none did).
    */
-  | { at: string; kind: "contract"; name: string; paths: string[]; done: string[]; by?: string }
+  | { at: string; kind: "contract"; name: string; paths: string[]; changes?: ContractChange[]; done: string[]; by?: string }
   /**
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
    * the wave's title and request.

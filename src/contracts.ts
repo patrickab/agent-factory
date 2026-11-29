@@ -4,6 +4,8 @@
  * - A task's record keeps a stamp (sha256) per fact; `contractCheck` before a coder turn notes every fact whose hash
  *   differs (a direct edit of the store) besides the notes `contracts.apply` left, and reports it for the done tasks
  *   of the waves listing the contract like `contracts.apply` does (`reportContractChange`)
+ * - `contractChanges` finds the changed parts by a line diff of each fact's text; a coder's note holds only those.
+ *   A change that only adds reports no done tasks, so it makes no supervisor notice
  * - `withContractsLock` around an apply and every check, so a change is announced once
  * - Imports only Bun, `node:` and plain plugin modules: the task runner loads it
  */
@@ -82,21 +84,97 @@ export async function contractsForLaunch(store: string, names: readonly string[]
   return { prefix: contractsPrefix(store, contracts), stamps: Object.fromEntries([...contracts.entries()].map(([name, facts]) => [name, stampOf(facts)])) };
 }
 
-/** One fact's change: its old text (undefined: not known, null: none) and its new one (null: gone). */
-export type FactChange = { path: string; old: string | null | undefined; new: string | null };
+/** One changed part of a contract: a whole fact or document, or the lines of it that differ. */
+export type ContractChange = {
+  /** The fact's or document's path in the store. */
+  path: string;
+  /** The markdown heading the part stands under, without its `#` marks; absent when no heading stands above it. */
+  section?: string;
+  /** The text replaced. null: none, the part is an addition. undefined: not known (a direct edit of the store). */
+  old: string | null | undefined;
+  /** The new text. null: the part is gone. */
+  new: string | null;
+};
 
-export function contractNote(name: string, changes: readonly FactChange[]): string {
-  const facts = changes.map((change) => {
-    const old = change.old === undefined ? "(not known: the store was edited directly)" : (change.old ?? "(none)");
-    return `- fact ${change.path}\n  old: ${old}\n  new: ${change.new ?? "(retired)"}`;
+export function contractNote(name: string, changes: readonly ContractChange[]): string {
+  const parts = changes.map((change) => {
+    const where = change.section === undefined ? change.path : `${change.path} (under "${change.section}")`;
+    const old = change.old === undefined ? "(not known: the store was edited directly)" : (change.old ?? "(none, added)");
+    return `- ${where}\n  old:\n${indent(old)}\n  new:\n${indent(change.new ?? "(removed)")}`;
   });
-  return [`Your contract ${name} changed, re-read the facts below and follow the new text:`, ...facts].join("\n");
+  return [`Your contract ${name} changed, follow the new text of the parts below (the rest is unchanged):`, ...parts].join("\n");
 }
 
-/** The facts whose text differs between `before` and `after`. */
-export function factChanges(before: ContractFacts, after: ContractFacts): FactChange[] {
+function indent(text: string): string {
+  return text.split("\n").map((line) => `    ${line}`).join("\n");
+}
+
+const HEADING = /^#{1,6} (.+)$/;
+
+/** The parts that differ between `before` and `after`: whole facts added or gone, else runs of a line diff. */
+export function contractChanges(before: ContractFacts, after: ContractFacts): ContractChange[] {
   const paths = [...new Set([...before.keys(), ...after.keys()])].sort();
-  return paths.filter((path) => before.get(path) !== after.get(path)).map((path) => ({ path, old: before.get(path) ?? null, new: after.get(path) ?? null }));
+  return paths.flatMap((path): ContractChange[] => {
+    const old = before.get(path);
+    const now = after.get(path);
+    if (old === now) return [];
+    if (old === undefined || now === undefined) return [{ path, old: old ?? null, new: now ?? null }];
+    return lineChanges(path, old.split("\n"), now.split("\n"));
+  });
+}
+
+/** One change per run of adjacent removed and inserted lines of an LCS line diff. */
+function lineChanges(path: string, oldLines: string[], newLines: string[]): ContractChange[] {
+  // common[i][j]: length of the LCS of oldLines[i..] and newLines[j..]
+  const common = Array.from({ length: oldLines.length + 1 }, () => new Array<number>(newLines.length + 1).fill(0));
+  for (let i = oldLines.length - 1; i >= 0; i--) {
+    for (let j = newLines.length - 1; j >= 0; j--) {
+      common[i]![j] = oldLines[i] === newLines[j] ? common[i + 1]![j + 1]! + 1 : Math.max(common[i + 1]![j]!, common[i]![j + 1]!);
+    }
+  }
+  const changes: ContractChange[] = [];
+  let removed: string[] = [];
+  let inserted: string[] = [];
+  let runStart = 0;
+  const flush = (): void => {
+    if (removed.length + inserted.length > 0) {
+      const firstText = inserted.findIndex((line) => line.trim() !== "");
+      const section = sectionAt(newLines, runStart + Math.max(firstText, 0), firstText >= 0);
+      changes.push({ path, ...(section === undefined ? {} : { section }), old: removed.length === 0 ? null : removed.join("\n"), new: inserted.length === 0 ? null : inserted.join("\n") });
+    }
+    removed = [];
+    inserted = [];
+  };
+  let i = 0;
+  let j = 0;
+  while (i < oldLines.length || j < newLines.length) {
+    if (i < oldLines.length && j < newLines.length && oldLines[i] === newLines[j]) {
+      flush();
+      i++;
+      j++;
+      runStart = j;
+    } else if (j < newLines.length && (i === oldLines.length || common[i]![j + 1]! >= common[i + 1]![j]!)) {
+      inserted.push(newLines[j++]!);
+    } else {
+      removed.push(oldLines[i++]!);
+    }
+  }
+  flush();
+  return changes;
+}
+
+/** The last heading at or above line `index` of `lines` (`inclusive`), or above it. */
+function sectionAt(lines: string[], index: number, inclusive: boolean): string | undefined {
+  for (let k = inclusive ? index : index - 1; k >= 0; k--) {
+    const heading = HEADING.exec(lines[k] ?? "");
+    if (heading !== null) return heading[1]!.trim();
+  }
+  return undefined;
+}
+
+/** Whether every change only adds text (a change whose old text is not known is no addition). */
+export function onlyAdds(changes: readonly ContractChange[]): boolean {
+  return changes.every((change) => change.old === null);
 }
 
 /** Runs `act` holding the contracts lock (waits for another holder up to `LOCK_WAIT_MS`). */
@@ -108,17 +186,19 @@ type Listed = { wave: string; tag: string; key: string; task: string };
 
 /**
  * Logs a changed contract on every open wave of `store` listing it and sorts their started tasks: `done` ones are
- * reported, another one not cancelled goes to `tell` (true: notified, false: kept).
+ * reported unless the change only adds, another one not cancelled goes to `tell` (true: notified, false: kept).
  */
 export async function reportContractChange(
   store: string,
   name: string,
-  paths: string[],
+  changes: ContractChange[],
   by: string | undefined,
   tell: (record: TaskRecord, state: string) => Promise<boolean>,
 ): Promise<{ notified: Listed[]; kept: Listed[]; done: Listed[] }> {
   const answer = { notified: [] as Listed[], kept: [] as Listed[], done: [] as Listed[] };
   const records = await tasksById();
+  const paths = [...new Set(changes.map((change) => change.path))].sort();
+  const reportsDone = !onlyAdds(changes);
   for (const file of await listWaves()) {
     const fold = file.fold;
     if (fold.plan !== store || !(fold.contracts ?? []).includes(name) || fold.stage === "merged" || fold.stage === "cancelled") continue;
@@ -130,13 +210,14 @@ export async function reportContractChange(
       const state = (await lastFactoryState(record.sessionDir, record.sessionId))?.state;
       const listed = { wave: fold.id, tag: fold.tag, key: task.key, task: record.id };
       if (state === "done") {
+        if (!reportsDone) continue;
         done.push(task.key);
         answer.done.push(listed);
       } else if (state !== undefined && state !== "cancelled") {
         answer[(await tell(record, state)) ? "notified" : "kept"].push(listed);
       }
     }
-    await appendWaveEvent(fold.id, { kind: "contract", name, paths, done, ...(by === undefined ? {} : { by }) });
+    await appendWaveEvent(fold.id, { kind: "contract", name, paths, changes, done, ...(by === undefined ? {} : { by }) });
   }
   return answer;
 }
@@ -159,12 +240,12 @@ export async function contractCheck(sessionId: string): Promise<string | null> {
         const now = stampOf(facts);
         if (now.hash === stamp.hash) continue;
         const paths = [...new Set([...Object.keys(stamp.facts), ...Object.keys(now.facts)])].sort();
-        const changes = paths.filter((path) => stamp.facts[path] !== now.facts[path]).map((path) => ({ path, old: undefined, new: facts.get(path) ?? null }));
+        const changes: ContractChange[] = paths.filter((path) => stamp.facts[path] !== now.facts[path]).map((path) => ({ path, old: undefined, new: facts.get(path) ?? null }));
         notes.push(contractNote(name, changes));
         stamps[name] = now;
         const note = notes[notes.length - 1] as string;
         // The other started tasks get the new stamp and the note now, so the edit is reported once, not once per task.
-        await reportContractChange(record.plan, name, changes.map((change) => change.path), undefined, async (other) => {
+        await reportContractChange(record.plan, name, changes, undefined, async (other) => {
           if (other.id === record.id) return false;
           const fresh = await readTask(other.id);
           await writeTask({ ...fresh, contracts: { ...(fresh.contracts ?? {}), [name]: now }, contractNotes: [...(fresh.contractNotes ?? []), note] });

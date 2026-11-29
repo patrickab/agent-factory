@@ -104,3 +104,26 @@ test("a milestone whose last open wave is cancelled after the others merged wake
   const cancelled = wave({ stage: "cancelled", tag: "p/m1/w2", id: "c".repeat(WAVE_ID.length) });
   expect(pendingNotices([], [merged, cancelled]).some((notice) => notice.startsTurn === true && notice.key.includes(cancelled.view.id))).toBe(true);
 });
+
+test("a contract event with done tasks is one notice naming each changed part with its old and new text; an addition alone or none says nothing", () => {
+  const changes = [
+    { path: "core.md", section: "Design", old: "before", new: "after" },
+    { path: "extra.md", old: null, new: "added text" },
+  ];
+  const [notice] = pendingNotices([], [wave({}, [{ kind: "tasks" }, { kind: "contract", name: "core", paths: ["core.md", "extra.md"], changes, done: ["a"] } as { kind: string }])]);
+  expect(notice.key).toBe(`wave:${WAVE_ID}:contract:1`);
+  const rows = notice.card.rows ?? [];
+  expect(rows.slice(0, 5).map((row) => row.label)).toEqual(["changed", "old", "new", "added", "new"]);
+  expect(rows[0].text).toContain("core.md");
+  expect(rows[0].text).toContain("Design");
+  expect(rows.slice(1, 3).map((row) => row.text)).toEqual(["before", "after"]);
+  expect(rows[4].text).toBe("added text");
+  expect(rows[5]).toEqual({ label: "done tasks", text: "a" });
+
+  const none = { kind: "contract", name: "core", paths: ["core.md"], changes, done: [] };
+  expect(pendingNotices([], [wave({}, [none])])).toEqual([]);
+
+  const older = { kind: "contract", name: "core", paths: ["core.md", "extra.md"], done: ["a"] };
+  const [oldNotice] = pendingNotices([], [wave({}, [older])]);
+  expect(oldNotice.card.rows?.[0].text).toContain("extra.md");
+});

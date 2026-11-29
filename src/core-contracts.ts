@@ -2,9 +2,9 @@
  * The core's contract actions (`contracts.apply`) and the check of `waves.start`'s `contracts`.
  * - `contracts.apply`: one memory-store op on one fact, under the contracts lock. A running task of a wave listing the
  *   contract gets the follow-up at once, another started one on its record for its next turn; its stamp is stored
- *   either way, so `contractCheck` says it once. Pending tasks read the contract at their launch
+ *   either way, so `contractCheck` says it once. The answer and the wave's event name the changed parts (`contractChanges`). Pending tasks read the contract at their launch
  */
-import { contractKind, contractNote, CONTRACT_DIR, factChanges, isContractName, readContract, reportContractChange, stampOf, withContractsLock } from "./contracts.ts";
+import { contractKind, type ContractChange, contractNote, CONTRACT_DIR, contractChanges, isContractName, readContract, reportContractChange, stampOf, withContractsLock } from "./contracts.ts";
 import { apply, memoryStoreOnPath } from "./store.ts";
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { messageTask } from "./launch.ts";
@@ -60,7 +60,7 @@ async function storeOp(store: string, name: string, raw: unknown, creates: boole
   return { ...raw, path };
 }
 
-async function applyContract(params: Params, by: string | undefined, creates = false): Promise<{ changed: string[] }> {
+async function applyContract(params: Params, by: string | undefined, creates = false): Promise<{ changed: string[]; changes: ContractChange[] }> {
   const store = nonEmpty(params.store);
   const name = nonEmpty(params.name);
   if (store === undefined) throw new FactoryError("invalid", "contracts.apply needs store, the memory-store of the contract");
@@ -71,13 +71,13 @@ async function applyContract(params: Params, by: string | undefined, creates = f
     const before = await readContract(store, name);
     await apply(store, [op]);
     const after = await readContract(store, name);
-    const changes = factChanges(before, after);
-    const changed = changes.map((change) => change.path);
-    if (changes.length === 0) return { store, name, changed, notified: [], kept: [], done: [] };
+    const changes = contractChanges(before, after);
+    const changed = [...new Set(changes.map((change) => change.path))].sort();
+    if (changes.length === 0) return { store, name, changed, changes, notified: [], kept: [], done: [] };
     const note = contractNote(name, changes);
     const stamp = stampOf(after);
-    const reported = await reportContractChange(store, name, changed, by, (record, state) => notifyTask(record, name, stamp, note, state === "running"));
-    return { store, name, changed, ...reported };
+    const reported = await reportContractChange(store, name, changes, by, (record, state) => notifyTask(record, name, stamp, note, state === "running"));
+    return { store, name, changed, changes, ...reported };
   });
 }
 
@@ -104,7 +104,7 @@ async function notifyTask(found: TaskRecord, name: string, stamp: ReturnType<typ
 /** The advisor's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on. */
 export async function writeWaveContract(waveId: string, plan: string, name: string, op: unknown): Promise<unknown> {
   const result = await applyContract({ store: plan, name, op }, undefined, true);
-  await appendWaveEvents(waveId, (fold) => ((fold.contracts ?? []).includes(name) ? null : [{ kind: "contract", name, paths: result.changed, done: [] }]));
+  await appendWaveEvents(waveId, (fold) => ((fold.contracts ?? []).includes(name) ? null : [{ kind: "contract", name, paths: result.changed, changes: result.changes, done: [] }]));
   return result;
 }
 

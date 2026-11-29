@@ -7,6 +7,7 @@
  * - Cost is in cents. A card has no undefined field and no empty list: it survives a JSON round trip unchanged
  */
 import { plural, scrub } from "./agent-view.ts";
+import type { ContractChange } from "./contracts.ts";
 import type { TaskView } from "./core-tasks.ts";
 import type { ProofView } from "./gates-prove.ts";
 import { timeoutText, type Timeout } from "./run.ts";
@@ -254,12 +255,23 @@ export function proofCard(proof: ProofView, title: string, tone: CardTone = "qui
   });
 }
 
-/** `contracts.apply` changed a contract the wave's done tasks worked by. */
-export function contractCard(view: WaveView, name: string, paths: readonly string[], done: readonly string[]): FactoryCard {
+/** The row naming a changed part: added, removed or changed, by path and section. */
+export function changeRow(change: ContractChange): CardRow {
+  const label = change.old === null ? "added" : change.new === null ? "removed" : "changed";
+  return { label, text: change.section === undefined ? change.path : `${change.path} · ${change.section}` };
+}
+
+const UNKNOWN_OLD_TEXT = "not known: the store was edited directly";
+
+/** `contracts.apply` changed a contract the wave's done tasks worked by; an event of an older log has `paths` only. */
+export function contractCard(view: WaveView, name: string, changes: readonly ContractChange[] | undefined, paths: readonly string[], done: readonly string[]): FactoryCard {
+  const changeRows = changes === undefined
+    ? row("changed", paths.join(", "))
+    : changes.flatMap((change) => [changeRow(change), ...row("old", change.old === undefined ? UNKNOWN_OLD_TEXT : change.old ?? undefined), ...row("new", change.new ?? undefined)]);
   return card("contract", "quiet", `contract ${name} changed`, {
     tag: view.tag,
     id: short(view.id),
-    rows: [...row("changed", paths.join(", ")), ...row("done tasks", done.join(", ")), { label: "next", text: "the done tasks may need a follow-up task" }],
+    rows: [...changeRows, ...row("done tasks", done.join(", ")), { label: "next", text: "the done tasks may need a follow-up task" }],
   });
 }
 

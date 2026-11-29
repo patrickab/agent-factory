@@ -5,6 +5,7 @@
  * - A wave's task notifies only while its wave builds; past `building`, and while the wave is interrupted, the wave's
  *   notice covers it
  */
+import type { ContractChange } from "./contracts.ts";
 import { card, contractCard, present, taskCard, unreachableTasks, waveCard, type FactoryCard } from "./cards.ts";
 import type { TaskView } from "./core.ts";
 import { needsAttention } from "./core-tasks.ts";
@@ -113,9 +114,9 @@ function silenceNotice(id: string, silentSince: string | null, origin: string, w
 function contractNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   return events.flatMap((entry, index) => {
     if (entry.kind !== "contract") return [];
-    const { name, paths, done } = entry as { kind: "contract"; name: string; paths: string[]; done: string[] };
+    const { name, paths, changes, done } = entry as { kind: "contract"; name: string; paths: string[]; changes?: ContractChange[]; done: string[] };
     if (done.length === 0) return [];
-    return [notice(`wave:${view.id}:contract:${index}`, origin, `contract ${name} changed`, () => contractCard(view, name, paths, done))];
+    return [notice(`wave:${view.id}:contract:${index}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, paths, done))];
   });
 }
 

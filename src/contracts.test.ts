@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { contractCheck, contractsForLaunch, readContract, stampOf } from "./contracts.ts";
+import { contractChanges, contractCheck, contractsForLaunch, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
 import { waveContracts } from "./core-contracts.ts";
 import { callAction } from "./core.ts";
 import { caseDir, expectError, fakeRecord, makeRepo, prompts, RUN, scratch, testPath, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
@@ -188,5 +188,76 @@ describe("the runner's check", () => {
     await writeTask(record);
     process.env.PATH = testPath;
     expect(await contractCheck(record.sessionId)).toBeNull();
+  });
+});
+
+describe("the changed parts of a contract", () => {
+  const DOC = "run/contract/one.md";
+  const TWO_SECTIONS = "# First\nalpha\nbeta\n\n## Second\ngamma\ndelta";
+  const doc = (text: string): ContractFacts => new Map([[DOC, text]]);
+
+  test.each<[string, ContractFacts, ContractFacts, Partial<ContractChange>[]]>([
+    ["a fact added", new Map(), new Map([["run/contract/api/a", "x"]]), [{ path: "run/contract/api/a", old: null, new: "x" }]],
+    ["a fact gone", new Map([["run/contract/api/a", "x"]]), new Map(), [{ path: "run/contract/api/a", old: "x", new: null }]],
+    ["one line changed", doc(TWO_SECTIONS), doc(TWO_SECTIONS.replace("delta", "DELTA")), [{ path: DOC, section: "Second", old: "delta", new: "DELTA" }]],
+    [
+      "a line and a section appended",
+      doc(TWO_SECTIONS),
+      doc(`${TWO_SECTIONS.replace("beta", "beta\nadded")}\n\n## Third\nepsilon`),
+      [{ path: DOC, section: "First", old: null, new: "added" }, { path: DOC, section: "Third", old: null }],
+    ],
+    [
+      "a line changed under each heading",
+      doc(TWO_SECTIONS),
+      doc(TWO_SECTIONS.replace("alpha", "ALPHA").replace("gamma", "GAMMA")),
+      [{ path: DOC, section: "First", old: "alpha", new: "ALPHA" }, { path: DOC, section: "Second", old: "gamma", new: "GAMMA" }],
+    ],
+    ["a line removed without a heading", doc("one\ntwo\nthree"), doc("one\nthree"), [{ path: DOC, old: "two", new: null }]],
+  ])("%s", (_name, before, after, expected) => {
+    const changes = contractChanges(before, after);
+    expect(changes).toMatchObject(expected);
+    expect(changes).toHaveLength(expected.length);
+    if (expected.every((change) => change.old === null)) expect(onlyAdds(changes)).toBe(true);
+    if (!expected.some((change) => "section" in change)) expect(changes.every((change) => !("section" in change))).toBe(true);
+  });
+
+  test("an addition lists no done task, a change of existing text does; a started task gets only the changed part", async () => {
+    const repo = await registeredRepo();
+    const text = "# Rules\nkeep it small\nno fallbacks\n\n## Shapes\nanswer is ok\nerrors are codes";
+    await callAction("contracts.apply", { store: STORE, name: "one", op: { op: "write_doc", text } });
+    const wave = `cafe0000-${RUN}-4000-8000-00000000000f`;
+    const doneId = `abc90000-${RUN}-4000-8000-000000000009`;
+    await createWave({ id: wave, repo, tag: "team/w6", plan: STORE, title: "w", request: "r", branch: "main-team-w6", target: "main", base: "abc", origin: "session-0", createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, contracts: ["one"] });
+    await appendWaveEvent(wave, { kind: "tasks", tasks: [{ key: "a", title: "Task a", request: "do a", after: [], id: doneId }, { key: "b", title: "Task b", request: "do b", after: [], id: ID_4 }] });
+    await appendWaveEvent(wave, { kind: "task", key: "a", taskId: doneId, sessionId: `session-${doneId}` });
+    await appendWaveEvent(wave, { kind: "task", key: "b", taskId: ID_4, sessionId: `session-${ID_4}` });
+    const doneRecord: TaskRecord = { ...fakeRecord(doneId, repo), plan: STORE, wave };
+    await writeTask(doneRecord);
+    writeSession(doneRecord, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "done", round: 1, reason: "r" } }]);
+    const blocked: TaskRecord = { ...fakeRecord(ID_4, repo), plan: STORE, wave, contracts: { one: stampOf(await readContract(STORE, "one")) } };
+    await writeTask(blocked);
+    writeSession(blocked, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "blocked", round: 1, reason: "gates" } }]);
+    type Answer = { done: { key: string }[]; changes: ContractChange[] };
+    const lastEvent = async () => (await readWave(wave)).events.filter((event) => event.kind === "contract").at(-1) as { done: string[]; changes: ContractChange[] };
+
+    const appended = `${text}\n\n## Limits\nat most ten parts`;
+    const added = (await callAction("contracts.apply", { store: STORE, name: "one", op: { op: "write_doc", text: appended } })) as Answer;
+    expect([added.done, onlyAdds(added.changes), added.changes.length > 0]).toEqual([[], true, true]);
+    expect(await lastEvent()).toMatchObject({ done: [], changes: added.changes });
+    const addedNotes = (await readTask(ID_4)).contractNotes ?? [];
+    expect(addedNotes).toHaveLength(1);
+    expect([addedNotes[0]?.includes("at most ten parts"), addedNotes[0]?.includes("keep it small")]).toEqual([true, false]);
+    expect((await readTask(ID_4)).contracts?.one).toEqual(stampOf(await readContract(STORE, "one")));
+
+    const changed = (await callAction("contracts.apply", { store: STORE, name: "one", op: { op: "write_doc", text: appended.replace("answer is ok", "answer is ok or raced") } })) as Answer;
+    expect(changed.done.map((task) => task.key)).toEqual(["a"]);
+    expect((await lastEvent()).done).toEqual(["a"]);
+    const note = (await readTask(ID_4)).contractNotes?.at(-1) ?? "";
+    expect(["answer is ok", "answer is ok or raced", "Shapes"].every((part) => note.includes(part))).toBe(true);
+    expect(note.includes("keep it small")).toBe(false);
+    // The stamps were stored: the check finds no direct edit, so it logs no further event.
+    const eventCount = (await readWave(wave)).events.length;
+    await contractCheck(blocked.sessionId);
+    expect((await readWave(wave)).events.length).toBe(eventCount);
   });
 });

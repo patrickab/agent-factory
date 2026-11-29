@@ -64,7 +64,10 @@ interface FactoryCard {
 No field is undefined and no list empty: a card survives JSON unchanged. A notice carries `details {key, card}`, a
 `factory` tool result `details {result, card}` (none on an error).
 
-- **Kinds**: `task`, `wave`, `scout`, `proof` (a gate proof), `contract` (a contract change that reached done tasks),
+- **Kinds**: `task`, `wave`, `scout`, `proof` (a gate proof), `contract` (a contract change that reached done
+  tasks: per changed part a row `added`, `changed` or `removed` with its path and heading, its `old` and `new`
+  text, then the done tasks; a change that only adds reaches no done task and makes no card; a started task's
+  follow-up holds the same parts),
   `decision` (a supervisor's action that settles something: `answers` names the notice it settles, read from state
   when the action runs; logged per origin, `decisions.list`), `action` (any other result: lists, settings, models)
 - **Tones**: `attention` for what needs a ruling (a question, blocked, rejected, waiting for approve, interrupted,
