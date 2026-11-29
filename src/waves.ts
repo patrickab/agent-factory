@@ -41,17 +41,18 @@ export type WaveTaskEntry = { key: string; title: string; after: string[]; model
  * One row per stage: `rests`: no runner drives it (`queued` too: a merge of a wave it waits for pokes it,
  * `queuedWaves`); `final`: nothing leaves it; `attention`: it waits for the supervisor (`interrupted` and stuck too:
  * `WaveView.attention`); `closed`: it takes no more tasks (`merging` too: its rebased branch is in the merge queue);
- * `keepsReview`: entering it does not begin the review; `passedReview`: its suites passed and its reviewer approved.
+ * `keepsReview`: entering it does not begin the review; `tasksMerged`: all its tasks are reviewed and merged into its branch,
+ * so a wave after it may start on its change (suites and reviewer may still change it).
  */
-const WAVE_STAGES: Record<WaveStage, { rests: boolean; final?: true; attention?: true; closed?: true; keepsReview?: true; passedReview?: true }> = {
+const WAVE_STAGES: Record<WaveStage, { rests: boolean; final?: true; attention?: true; closed?: true; keepsReview?: true; tasksMerged?: true }> = {
   queued: { rests: true, keepsReview: true },
   orchestrating: { rests: false, keepsReview: true },
   building: { rests: false, keepsReview: true },
-  reviewing: { rests: false },
+  reviewing: { rests: false, tasksMerged: true },
   rejected: { rests: true, attention: true },
-  merging: { rests: false, closed: true, passedReview: true },
-  waiting_approve: { rests: true, attention: true },
-  merged: { rests: true, final: true, closed: true, passedReview: true },
+  merging: { rests: false, closed: true, tasksMerged: true },
+  waiting_approve: { rests: true, attention: true, tasksMerged: true },
+  merged: { rests: true, final: true, closed: true, tasksMerged: true },
   blocked: { rests: true, attention: true, keepsReview: true },
   cancelled: { rests: true, final: true, closed: true, keepsReview: true },
 };
@@ -79,8 +80,8 @@ export function activeStages(facts: StageFacts): string[] {
 export const waveFinal = (stage: WaveStage): boolean => WAVE_STAGES[stage].final === true;
 export const waveAttention = (stage: WaveStage): boolean => WAVE_STAGES[stage].attention === true;
 export const waveClosed = (stage: WaveStage): boolean => WAVE_STAGES[stage].closed === true;
-/** A wave that passed its review: a wave after it may start on its change (`afterLook`). */
-export const wavePassedReview = (stage: WaveStage): boolean => WAVE_STAGES[stage].passedReview === true;
+/** A wave whose tasks are all merged into its branch: a wave after it may start on its change (`afterLook`). */
+export const waveTasksMerged = (stage: WaveStage): boolean => WAVE_STAGES[stage].tasksMerged === true;
 
 /** A milestone's tag prefix: the tag up to and including its last `/`; a one-segment tag: "". */
 export function tagPrefix(tag: string): string {

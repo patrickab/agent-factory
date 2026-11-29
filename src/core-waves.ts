@@ -42,7 +42,7 @@ import {
   waveRests,
   waveAttention,
   waveFinal,
-  wavePassedReview,
+  waveTasksMerged,
   waveClosed,
   passedReview,
   stackOf,
@@ -311,7 +311,7 @@ export async function afterLook(fold: WaveFold, all?: readonly WaveFile[]): Prom
       return { waiting, stackedOn, never };
     }
     if (named.stage === "merged") continue;
-    if (fold.started || wavePassedReview(named.stage)) stackedOn.push(id);
+    if (fold.started || waveTasksMerged(named.stage)) stackedOn.push(id);
     else waiting.push(id);
   }
   return { waiting, stackedOn, never: null };

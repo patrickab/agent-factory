@@ -220,7 +220,7 @@ describe("the execution plan", () => {
     );
   });
 
-  for (const stage of ["merged", "merging", "building"] as const)
+  for (const stage of ["merged", "merging", "reviewing", "building"] as const)
     test(`started entries are kept first and unchanged (wave ${stage})`, async () => {
       const plan = await plannedGoals();
       await writeExecutionPlan(plan.store, [one, two], "planner");

@@ -3,7 +3,7 @@ import { appendFileSync, mkdtempSync, readFileSync, writeFileSync, realpathSync,
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
-import { activeStages, orchestratedGoal, allCancelled, passedReview, stackOf, strandedKeys, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, fileHolders, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, untoldContractChanges, untoldMessages, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
+import { waveTasksMerged, activeStages, orchestratedGoal, allCancelled, passedReview, stackOf, strandedKeys, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, fileHolders, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, untoldContractChanges, untoldMessages, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold, type WaveStage } from "./waves.ts";
 import type { State } from "./state.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -499,6 +499,10 @@ describe("held tasks, messages and a changed order", () => {
       [["src/a.ts", "lib/"], [wave("w1", ["lib/x.ts"]), wave("w2", ["docs/"]), wave("w3", undefined, ["src/a.ts"])], ["w1", "w3"]],
     ];
     for (const [files, others, holders] of cases) expect(fileHolders(files, others)).toEqual(holders);
+  });
+
+  test("waveTasksMerged: reviewing starts a wave after it, building does not", () => {
+    expect(["building", "reviewing", "waiting_approve", "merging", "merged"].map((stage) => waveTasksMerged(stage as WaveStage))).toEqual([false, true, true, true, true]);
   });
 
 });

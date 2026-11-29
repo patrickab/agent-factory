@@ -51,6 +51,7 @@ import {
   type TaskStates,
   listWaves,
   waveFinal,
+  waveTasksMerged,
   waveTaskState,
   type NewWaveEvent,
   type WaveEvent,
@@ -582,14 +583,14 @@ async function landFinishedPlan(fold: WaveFold): Promise<void> {
 }
 
 /**
- * One look at the wave and the step its stage asks for. `queued`: starts when every wave it waits for has passed
- * its review (`startQueuedWave`), else rests until one of them pokes it. `merging` and final: pokes the waves that
+ * One look at the wave and the step its stage asks for. `queued`: starts when every wave it waits for has merged
+ * its tasks (`startQueuedWave`), else rests until one of them pokes it. Tasks merged or final: pokes the waves that
  * came after it and advances its plan (before the merge, so they start stacked on it); a final one also lands its plan.
  */
 async function step(id: string): Promise<Next> {
   const { fold, events } = await readWave(id);
   if (fold.stage === "queued") return (await startQueuedWave(id)) ? "again" : "rest";
-  if (fold.stage === "merging" || waveFinal(fold.stage)) {
+  if (waveTasksMerged(fold.stage) || waveFinal(fold.stage)) {
     for (const failure of await pokeQueuedAfter(id, process.env)) log(id, `poking a queued wave failed: ${failure}`);
     await advanceWavesPlan(fold, events);
   }

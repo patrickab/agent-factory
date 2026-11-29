@@ -1007,10 +1007,10 @@ describe("waves", () => {
       expect(git(record.worktree, "show", "HEAD:1.txt")).toBe("1");
     }, 40_000);
 
-    test("it starts on a stack commit of a predecessor at merging; stackedOn names it until it merged", async () => {
+    test("it starts on a stack commit of a predecessor at reviewing; stackedOn names it until it merged", async () => {
       const repo = await registeredRepo();
       const p1 = await predecessor(repo, "factory/p1", 1);
-      await appendWaveEvent(p1, { kind: "stage", stage: "merging", reason: null });
+      await appendWaveEvent(p1, { kind: "stage", stage: "reviewing", reason: null });
       const declared = await startWave(repo, [spec("a")], { tag: "factory/w3", after: ["factory/p1"] });
       await until(async () => taskOf(await getWave(declared.id), "a").taskId !== null, 40_000);
       const tip = git(repo, "rev-parse", "refs/heads/main-factory-w3");
