@@ -14,8 +14,9 @@
  *   `cancelled`, a group of only those) stands under one `<n> finished` row, newest first
  * - Open by default: groups, and waves that are neither queued nor finished. `toggled` flips single rows (a click),
  *   `depth` opens (`all`) or closes (`none`) every row instead
- * - A row: tree lines, `▸`/`▾` when it has rows below, mark, cost, time, label, title, then its facts joined by ` · `.
- *   The mark says the state: a row names it only when it needs the supervisor. Only the title gives way to the width.
+ * - A row: tree lines, `▸`/`▾` when it has rows below, mark, cost, time, model, label, title, then its facts joined by
+ *   ` · `. The rows with a mark line up in columns (`widgetColumns`) from the cost to the title. The mark says the state:
+ *   a row names it only when it needs the supervisor. Only the title gives way to the width.
  * - A started task's row carries its id (`task`): a click on it shows the task (`pi/task-detail.ts`). Tag and title go through the agent view's `scrub` (no paths, no long ids)
  */
 import { scrub } from "./agent-view.ts";
@@ -35,9 +36,10 @@ export interface WidgetRow {
   lead: string;
   open: boolean | null;
   mark: WidgetMark | null;
-  /** Right after the mark: what it cost and how long it took, "" when unknown. */
+  /** Right after the mark: what it cost, how long it took and a task's model size, "" when unknown. */
   cost: string;
   time: string;
+  model: string;
   /** The task a click shows, null for every other row and a task not started. */
   task: string | null;
   label: WidgetSpan;
@@ -222,7 +224,7 @@ function fact(text: string, tone: WidgetTone = "dim"): WidgetSpan[] {
 /** The rows of the widget, top to bottom; none when there is nothing to show. */
 export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "default", toggled }: SessionWidgetOptions = {}): WidgetRow[] {
   const toRule = fact(rulings > 0 ? `${count(rulings, "card")} to rule on` : "", "warning");
-  const header = (facts: WidgetSpan[]): WidgetRow => ({ id: waves.length === 0 ? null : HEADER_ROW, lead: "", open: null, mark: null, cost: "", time: "", task: null, label: { text: "Factory", tone: "title" }, title: "", facts });
+  const header = (facts: WidgetSpan[]): WidgetRow => ({ id: waves.length === 0 ? null : HEADER_ROW, lead: "", open: null, mark: null, cost: "", time: "", model: "", task: null, label: { text: "Factory", tone: "title" }, title: "", facts });
   if (waves.length === 0) return toRule.length === 0 ? [] : [header(toRule)];
 
   const rows: WidgetRow[] = [];
@@ -254,6 +256,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
       mark,
       cost: money(view.usage?.cost ?? null),
       time: duration(view.time.total),
+      model: "",
       task: null,
       label: { text: scrub(item.label), tone: "text" },
       title: oneLine(view.title),
@@ -273,17 +276,17 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
         mark: taskState,
         cost: money(task.usage?.cost ?? null),
         time: duration(task.time),
+        model: task.model ?? "big",
         task: task.taskId,
         label: { text: scrub(task.key), tone: taskState === "done" || taskState === "waiting" ? "muted" : "text" },
         title: oneLine(task.title),
         facts: [
           ...fact(taskState === "attention" ? (task.interrupted ? "interrupted" : task.state.replace(/_/g, " ")) : "", "warning"),
           ...fact(task.state === "pending" && task.after.length > 0 ? `after ${task.after.join(", ")}` : ""),
-          ...fact(task.model === "small" ? "small" : ""),
         ],
       };
     });
-    if (why !== "") lines.unshift({ mark: null, cost: "", time: "", task: null, label: { text: why, tone: "warning" }, title: "", facts: [] });
+    if (why !== "") lines.unshift({ mark: null, cost: "", time: "", model: "", task: null, label: { text: why, tone: "warning" }, title: "", facts: [] });
     lines.forEach((line, index) => rows.push({ ...line, id: null, open: null, lead: `${below}${index === lines.length - 1 ? "└─ " : "├─ "}` }));
   };
 
@@ -309,6 +312,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
         mark,
         cost: money(totalCost(inside)),
         time: "",
+        model: "",
         task: null,
         label: { text: scrub(item.label), tone: "title" },
         title: "",
@@ -320,7 +324,7 @@ export function widgetRows(waves: readonly WaveView[], { rulings = 0, depth = "d
     const inside = rest.flatMap(wavesOf);
     const id = `finished:${path}`;
     const open = isOpen(id, false);
-    rows.push({ id, lead: `${indent}└─ `, open, mark: null, cost: money(totalCost(inside)), time: "", task: null, label: { text: `${inside.length} finished`, tone: "muted" }, title: "", facts: [] });
+    rows.push({ id, lead: `${indent}└─ `, open, mark: null, cost: money(totalCost(inside)), time: "", model: "", task: null, label: { text: `${inside.length} finished`, tone: "muted" }, title: "", facts: [] });
     if (open) level(rest, `${indent}   `, false, `${id}/`);
   };
   level(tree(waves), "", true, "");
@@ -342,20 +346,66 @@ const SPINNER: readonly string[] = (() => {
 /** Milliseconds a frame of `SPINNER` stays. */
 export const SPINNER_FRAME_MS = 60;
 
-/** A row as a line no wider than `width` (counted per code point), its parts coloured by `paint`. */
-export function rowLine(row: WidgetRow, width: number, paint: (tone: WidgetTone, text: string) => string = (_tone, text) => text, frame = 0): string {
-  const twisty = row.open === null ? "" : row.open ? "▾ " : "▸ ";
+/** The widths, in columns, the rows with a mark are padded to: they line up from the cost to the title. */
+export interface WidgetColumns {
+  /** Tree lines, twisty and mark. */
+  lead: number;
+  cost: number;
+  time: number;
+  model: number;
+  label: number;
+}
+
+const NO_COLUMNS: WidgetColumns = { lead: 0, cost: 0, time: 0, model: 0, label: 0 };
+/** Between two columns. */
+const GAP = "  ";
+
+function twistyOf(row: WidgetRow): string {
+  return row.open === null ? "" : row.open ? "▾ " : "▸ ";
+}
+
+/** The widest of each column over the rows with a mark. */
+export function widgetColumns(rows: readonly WidgetRow[]): WidgetColumns {
+  const marked = rows.filter((row) => row.mark !== null);
+  const widest = (part: (row: WidgetRow) => string) => marked.reduce((most, row) => Math.max(most, columns(part(row))), 0);
+  return {
+    lead: widest((row) => `${row.lead}${twistyOf(row)}  `),
+    cost: widest((row) => row.cost),
+    time: widest((row) => row.time),
+    model: widest((row) => row.model),
+    label: widest((row) => row.label.text),
+  };
+}
+
+/**
+ * A row as a line no wider than `width` (counted per code point), its parts coloured by `paint`. A row with a mark is
+ * padded to `layout` (`widgetColumns` of every row shown).
+ */
+export function rowLine(row: WidgetRow, width: number, paint: (tone: WidgetTone, text: string) => string = (_tone, text) => text, frame = 0, layout: WidgetColumns = NO_COLUMNS): string {
+  const isAligned = row.mark !== null;
+  const tree = `${row.lead}${twistyOf(row)}`;
   const mark = row.mark === null ? "" : `${row.mark === "working" ? SPINNER[frame % SPINNER.length] : MARKS[row.mark]} `;
+  const markCell = isAligned ? mark.padEnd(mark.length + layout.lead - columns(tree + mark)) : mark;
+  // cost and time right-aligned, the model left-aligned; a column empty in every row is left out,
+  const cellSpecs = [
+    { text: row.cost, column: layout.cost, tone: "cost", isNumber: true },
+    { text: row.time, column: layout.time, tone: "dim", isNumber: true },
+    { text: row.model, column: layout.model, tone: "dim", isNumber: false },
+  ] as const;
+  // a row without a mark (`<n> finished`) keeps its own widths
+  const cells = cellSpecs
+    .map((spec) => ({ ...spec, column: isAligned ? spec.column : columns(spec.text) }))
+    .filter((spec) => spec.column > 0)
+    .map((spec) => ({ text: spec.isNumber ? spec.text.padStart(spec.column) : spec.text.padEnd(spec.column), tone: spec.tone }));
+  const fixed = columns(tree + markCell) + cells.reduce((sum, cell) => sum + columns(cell.text) + GAP.length, 0);
+  if (fixed >= width) return paint("dim", truncate(tree + mark, width));
   const facts = row.facts.map((span) => ` · ${span.text}`).join("");
-  // `$2.76 · 13m · ` between the mark and the label
-  const spent = [row.cost, row.time].filter((part) => part !== "");
-  const fixed = columns(row.lead) + columns(twisty) + columns(mark) + spent.reduce((sum, part) => sum + columns(part) + 3, 0);
-  if (fixed >= width) return paint("dim", truncate(row.lead + twisty + mark, width));
   // Label and facts stay whole while they fit; then the facts go from the right, then the label.
   const label = truncate(row.label.text, width - fixed);
-  const room = width - fixed - columns(label);
-  const title = row.title === "" ? "" : truncate(row.title, room - 2 - columns(facts));
-  let left = room - (title === "" ? 0 : 2 + columns(title));
+  const labelCell = isAligned && row.title !== "" ? label.padEnd(label.length + Math.min(layout.label, width - fixed) - columns(label)) : label;
+  const room = width - fixed - columns(labelCell);
+  const title = row.title === "" ? "" : truncate(row.title, room - GAP.length - columns(facts));
+  let left = room - (title === "" ? 0 : GAP.length + columns(title));
   const shown: string[] = [];
   for (const span of row.facts) {
     const text = truncate(span.text, left - 3);
@@ -364,11 +414,11 @@ export function rowLine(row: WidgetRow, width: number, paint: (tone: WidgetTone,
     left -= 3 + columns(text);
   }
   return [
-    paint("dim", row.lead + twisty),
-    row.mark === null ? "" : paint(MARK_TONE[row.mark], mark),
-    ...spent.map((part) => paint(part === row.cost ? "cost" : "dim", part) + paint("dim", " · ")),
-    paint(row.label.tone, label),
-    title === "" ? "" : `  ${paint(row.mark === "done" || row.mark === "cancelled" || row.mark === "waiting" ? "dim" : "muted", title)}`,
+    paint("dim", tree),
+    row.mark === null ? "" : paint(MARK_TONE[row.mark], markCell),
+    ...cells.map((cell) => paint(cell.tone, cell.text) + GAP),
+    paint(row.label.tone, labelCell),
+    title === "" ? "" : `${GAP}${paint(row.mark === "done" || row.mark === "cancelled" || row.mark === "waiting" ? "dim" : "muted", title)}`,
     ...shown,
   ].join("");
 }

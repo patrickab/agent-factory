@@ -1,45 +1,89 @@
 /**
- * A task shown over the terminal UI: `taskDetail`'s markdown in a window that scrolls. Opened by a click on a task's
- * row of the waves widget and by `/factory show <id>`; Esc or q closes it.
+ * A task shown over the terminal UI: `taskDetail`'s markdown in a framed window that scrolls. Opened by a click on a
+ * task's row of the waves widget and by `/factory show <id>`.
+ *
+ * - Keys: j or ↑ up, k or ↓ down, PgUp PgDn, Home End; h and l the previous and next task of `ids`; Esc or q closes
  */
-import { getMarkdownTheme, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { getMarkdownTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { callAction, type TaskView, type TimelineEntry } from "../core.ts";
 import { taskDetail } from "../task-detail.ts";
 
 /** The part of the terminal's height the window takes. */
-const HEIGHT = 0.8;
+const HEIGHT = 0.85;
+/** Columns between the frame and the text. */
+const PADDING = 2;
+/** Frame, padding line above and below, the footer. */
+const CHROME_ROWS = 4;
 
-/** Reads task `id` (or a unique prefix) and shows it; resolves once the window is closed. */
-export async function showTask(ctx: ExtensionContext, id: string): Promise<void> {
+type Shown = { id: string; title: string; text: string };
+
+async function load(id: string): Promise<Shown> {
   const view = (await callAction("tasks.get", { id })) as TaskView;
   const { entries } = (await callAction("tasks.timeline", { id: view.id })) as { entries: TimelineEntry[] };
-  const text = taskDetail(view, entries);
+  return { id: view.id, title: view.title, text: taskDetail(view, entries) };
+}
+
+/** `lines` inside a rounded frame `width` wide, `title` in its top edge and `footer` in its bottom one. */
+function framed(theme: Theme, lines: readonly string[], width: number, title: string, footer: string): string[] {
+  const inner = width - 2;
+  const edge = (left: string, text: string, right: string) => {
+    const label = text === "" ? "" : truncateToWidth(` ${text} `, inner - 2);
+    return theme.fg("accent", `${left}─`) + theme.fg("text", theme.bold(label)) + theme.fg("accent", `${"─".repeat(Math.max(0, inner - 1 - visibleWidth(label)))}${right}`);
+  };
+  const side = theme.fg("accent", "│");
+  const body = lines.map((line) => {
+    const cut = truncateToWidth(line, inner - 2 * PADDING);
+    return `${side}${" ".repeat(PADDING)}${cut}${" ".repeat(Math.max(0, inner - 2 * PADDING - visibleWidth(cut)))}${" ".repeat(PADDING)}${side}`;
+  });
+  const blank = `${side}${" ".repeat(inner)}${side}`;
+  return [edge("╭", title, "╮"), blank, ...body, blank, edge("╰", "", "╯"), theme.fg("dim", truncateToWidth(` ${footer}`, width))];
+}
+
+/** Shows task `id` (or a unique prefix); h and l step through `ids`. Resolves once the window is closed. */
+export async function showTask(ctx: ExtensionContext, id: string, ids: readonly string[] = []): Promise<void> {
+  const first = await load(id);
   await ctx.ui.custom<void>(
     (tui, theme, _keybindings, done) => {
-      const body = new Markdown(text, 1, 0, getMarkdownTheme());
+      let shown = first;
+      let body = new Markdown(shown.text, 0, 0, getMarkdownTheme());
       let top = 0;
       let last = 0;
-      const page = () => Math.max(4, Math.floor(tui.terminal.rows * HEIGHT) - 2);
+      const page = () => Math.max(4, Math.floor(tui.terminal.rows * HEIGHT) - CHROME_ROWS);
       const scroll = (lines: number) => {
         top = Math.max(0, Math.min(last, top + lines));
         tui.requestRender();
       };
+      const step = (by: number) => {
+        const at = ids.indexOf(shown.id);
+        const next = ids[at + by];
+        if (at < 0 || next === undefined) return;
+        load(next)
+          .then((loaded) => {
+            shown = loaded;
+            body = new Markdown(shown.text, 0, 0, getMarkdownTheme());
+            top = 0;
+            tui.requestRender();
+          })
+          .catch((error: unknown) => ctx.ui.notify(`factory: ${error instanceof Error ? error.message : String(error)}`, "error"));
+      };
       return {
         render(width: number) {
-          const lines = body.render(width);
+          const lines = body.render(width - 2 - 2 * PADDING);
           last = Math.max(0, lines.length - page());
           top = Math.min(top, last);
-          const shown = lines.slice(top, top + page());
-          const place = `${top + 1}-${top + shown.length}/${lines.length}`;
-          // Every line as wide as the window: nothing of what lies under it shows through.
-          const full = (line: string) => line + " ".repeat(Math.max(0, width - visibleWidth(line)));
-          return [theme.fg("accent", "─".repeat(width)), ...shown, theme.fg("dim", truncateToWidth(` ↑↓ PgUp PgDn · Esc closes · ${place}`, width))].map((line) => full(truncateToWidth(line, width)));
+          const visible = lines.slice(top, top + page());
+          const at = ids.indexOf(shown.id);
+          const place = at < 0 ? "" : ` · task ${at + 1}/${ids.length}`;
+          const footer = `j k scroll · h l task · Esc closes · ${top + 1}-${top + visible.length}/${lines.length}${place}`;
+          return framed(theme, visible, width, shown.title, footer);
         },
         handleInput(data: string) {
           if (matchesKey(data, "escape") || data === "q") done();
-          else if (matchesKey(data, "up")) scroll(-1);
-          else if (matchesKey(data, "down")) scroll(1);
+          else if (data === "j" || matchesKey(data, "up")) scroll(-1);
+          else if (data === "k" || matchesKey(data, "down")) scroll(1);
+          else if (data === "h") step(-1);
+          else if (data === "l") step(1);
           else if (matchesKey(data, "pageUp")) scroll(-page());
           else if (matchesKey(data, "pageDown") || matchesKey(data, "space")) scroll(page());
           else if (matchesKey(data, "home")) scroll(-last);

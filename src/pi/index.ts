@@ -9,7 +9,7 @@
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
-import { cardsToRule, HEADER_ROW, rowLine, SPINNER_FRAME_MS, widgetRows, type WidgetDepth, type WidgetRow, type WidgetTone } from "../session-widget.ts";
+import { cardsToRule, HEADER_ROW, rowLine, SPINNER_FRAME_MS, widgetColumns, widgetRows, type WidgetDepth, type WidgetRow, type WidgetTone } from "../session-widget.ts";
 import { showTask } from "./task-detail-tui.ts";
 import { registerCardRenderers } from "./cards-tui.ts";
 import type { WaveView } from "../waves.ts";
@@ -255,13 +255,15 @@ export default function (pi: ExtensionAPI) {
           shown = rows();
           const frame = Math.floor(Date.now() / SPINNER_FRAME_MS);
           // rowLine counts code points; a wide character takes two columns, so pi-tui cuts every line to the width.
-          return shown.map((row) => truncateToWidth(rowLine(row, width, paint, frame), width));
+          const layout = widgetColumns(shown);
+          return shown.map((row) => truncateToWidth(rowLine(row, width, paint, frame, layout), width));
         },
         // A click opens or closes its row, shows a started task's; one on the header goes through the depths (fullscreen mode only).
         handleMouse(event: { type: string; button: string; y: number }) {
           const row = event.type === "click" && event.button === "left" ? shown[event.y] : undefined;
           const id = row?.id;
-          if (row?.task) void showTask(ctx, row.task).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
+          const tasks = shown.flatMap((each) => (each.task ? [each.task] : []));
+          if (row?.task) void showTask(ctx, row.task, tasks).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
           if (id === undefined || id === null) return row?.task ? { handled: true } : undefined;
           if (id === HEADER_ROW) nextDepth();
           else if (!widget.toggled.delete(id)) widget.toggled.add(id);
