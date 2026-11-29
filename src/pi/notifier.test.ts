@@ -323,7 +323,8 @@ describe("an agent at work that writes nothing", () => {
   /** A running task of sess-A held by a live runner (a process naming its session id), its session ending in `last`, written 21 minutes ago. */
   async function silentTask(last: object): Promise<string> {
     const { record, file } = await taskOf(1, "sess-A", "running");
-    const runner = Bun.spawn(["sh", "-c", "sleep 600; :", record.sessionId]);
+    // One process and no inherited output: a `sleep` child would outlive the kill and hold the test run's pipe open.
+    const runner = Bun.spawn(["sh", "-c", "read _", record.sessionId], { stdin: "pipe", stdout: "ignore", stderr: "ignore" });
     stops.push(() => runner.kill());
     writeFileSync(taskLockPath(record.id), `${runner.pid} 0\n`);
     appendFileSync(file, `${JSON.stringify({ type: "message", timestamp: "2026-01-01T00:02:00.000Z", message: { role: "assistant", content: [], ...last } })}\n`);
