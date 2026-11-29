@@ -97,6 +97,8 @@ model or the network.
     in `src/state.ts`
   - wave stages, resting, final and attention stages, block reasons, log events: `WaveStage`, `RESTING_WAVE_STAGES`,
     `WAVE_FINAL_STAGES`, `WAVE_ATTENTION_STAGES`, `WaveReason`, `WaveEvent` in `src/waves.ts`
+  - the tree's row kinds, types and marks: `TreeRowKind`, `TreeRowType`, `TreeMark` in `src/view-rows.ts`; the agents
+    table's columns: `AGENT_COLUMNS` in `src/session-widget.ts`
   - actions and the decisions they record: each feature's `actions` (`decides`) in `src/feature-<name>.ts`, listed
     by `src/features.ts`
   - settings: `SETTINGS` in `src/settings.ts`; `factory.yaml` keys: `KNOWN_KEYS` in `src/config.ts`

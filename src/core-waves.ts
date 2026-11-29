@@ -23,7 +23,6 @@ import { coderModels } from "./core-settings.ts";
 import { approveRestingTask, cancelTask, droppedWork, findTask, refusal, retryRestingTask, sessionSummary, taskLook, taskView, withTaskLock, type ReviewTotal, type SessionSummary, type TaskView } from "./core-tasks.ts";
 import { dropPackageSnapshots, git, mergeTrees, worktreeChanges } from "./git.ts";
 import { deleteTask, launchTask, localBranchExists, type RunnerEnv, stackCommit, targetOf, worktreePath } from "./launch.ts";
-import type { NoticeWave } from "./notify.ts";
 import { runCommand } from "./run.ts";
 import { requireModels } from "./models.ts";
 import { BASE_RED } from "./pipeline.ts";
@@ -827,13 +826,14 @@ export async function sessionCost(origin: string): Promise<SessionCost> {
  * What notifications (`notify.ts`) judge for the Pi session `origin`: the views of the tasks it started and of the
  * waves it declared, a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
  * not even those (the notifier's finished, delivered ones). `peers`: the other sessions' work on the repositories of
- * its own, the tasks in `skip.peers` (final when read before) left out. `orchestrators`: those of its read waves.
- * `planners`: those with a turn of `origin`, also before their plan has a wave.
+ * its own, the tasks in `skip.peers` (final when read before) left out. `planners`: those with a turn of `origin`,
+ * also before their plan has a wave. `planned`: the planned entries of the plans of its waves and planners.
+ * `others`: its agents outside its waves (`sessionAgents`).
  */
 export async function noticeInputs(
   origin: string,
   skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string>; peers?: ReadonlySet<string> } = {},
-): Promise<{ tasks: TaskView[]; waves: NoticeWave[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; orchestrators: OrchestratorView[]; planners: PlannerView[] }> {
+): Promise<{ tasks: TaskView[]; waves: WaveLook[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; planners: PlannerView[]; planned: PlannedRow[]; others: AgentRow[] }> {
   const allRecords = await listTasks();
   const all = await listWaves();
   const repos = new Set([...allRecords.filter((record) => record.origin === origin).map((record) => record.repo), ...all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration.repo)]);
@@ -844,7 +844,10 @@ export async function noticeInputs(
   const waves = await Promise.all(files.map((file) => lookWave(file.declaration.id, all)));
   const peers = { tasks: await Promise.all(peerRecords.map((record) => taskView(record))), waves: all.filter((file) => file.declaration.origin !== origin && repos.has(file.declaration.repo)) };
   const planners = (await plannerViews()).filter((planner) => planner.turns.some((turn) => turn.origin === origin));
-  return { tasks, waves, peers, orchestrators: orchestratorViews(waves), planners };
+  const ownPlans = all.flatMap((file) => (file.declaration.origin === origin && file.declaration.plan !== null ? [file.declaration.plan] : []));
+  const plans = [...new Set([...ownPlans, ...planners.map((planner) => planner.plan)])];
+  const planned = (await Promise.all(plans.map(plannedRows))).flat();
+  return { tasks, waves, peers, planners, planned, others: await sessionAgents(origin) };
 }
 
 /**

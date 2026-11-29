@@ -381,8 +381,11 @@ function plannerRow(planner: PlannerView): TreeRow {
   };
 }
 
+/** What `factoryTree` is built from. */
+export type TreeInput = { waves: readonly TreeWave[]; planners: readonly PlannerView[]; planned: readonly PlannedRow[]; others: readonly AgentRow[] };
+
 /** `others`: the agents outside the waves and planners (`sessionAgents`). `now`: ISO time, the end of everything still open. */
-export function factoryTree(input: { waves: readonly TreeWave[]; planners: readonly PlannerView[]; planned: readonly PlannedRow[]; others: readonly AgentRow[] }, now: string): FactoryTree {
+export function factoryTree(input: TreeInput, now: string): FactoryTree {
   const { waves, planners, planned, others } = input;
   const nowMs = Date.parse(now);
   const tags = new Map(waves.map(({ view }) => [view.id, view.tag]));

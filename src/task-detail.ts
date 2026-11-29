@@ -5,11 +5,17 @@
  * - Brief: the request of the `factory-task` entry
  * - Messages, oldest first: every message sent to the coder but the request (`→`), its questions to the supervisor and
  *   the message that ended each of its turns (`←`), each failed gate and each rejecting review (`→`)
- * - A wave's orchestrator (`orchestratorDetail`, an `OrchestratorView`) in the same view: the contracts it wrote, the tasks it wrote,
+ * - `name`: the name of the row that opened it, in full, first on the facts line (a grid cuts long names)
+ * - A wave's orchestrator (`orchestratorDetail`, an `OrchestratorView`): the contracts it wrote, the tasks it wrote,
  *   its questions with their answers, each in order of writing
+ * - A wave's reviewer (`reviewerDetail`): its task reviews and the wave's own passes, oldest first, with their findings
+ * - A plan's planner (`plannerDetail`): its execution plan, each entry as `plans.get` writes it
  */
 import type { TaskView, TimelineEntry } from "./core-tasks.ts";
 import type { OrchestratorView } from "./core-waves.ts";
+import type { ExecutionPlan, PlannedState } from "./execution-plan.ts";
+import { plannedMarkdown } from "./feature-plans.ts";
+import type { WaveReview, WaveTaskReview, WaveView } from "./waves.ts";
 import { isFinal, type Finding } from "./state.ts";
 import { dollars, kiloTokens } from "./util.ts";
 
@@ -23,6 +29,14 @@ function clock(at: string): string {
 
 function field<T>(data: object, key: string): T | undefined {
   return (data as Record<string, T | undefined>)[key];
+}
+
+function findingLine(finding: Finding): string {
+  return `- ${finding.severity} \`${finding.file}${finding.line === null ? "" : `:${finding.line}`}\` ${finding.text}`;
+}
+
+function section(title: string, items: string[]): string[] {
+  return [`## ${title}`, items.length > 0 ? items.join("\n\n") : "_none_"];
 }
 
 /** The messages section's blocks: heading line, then text. */
@@ -45,16 +59,16 @@ function messages(entries: readonly TimelineEntry[]): string[] {
       block(entry, `→ gate failed: \`${(field<string[]>(entry.data, "argv") ?? []).join(" ")}\``, `\`\`\`\n${tail}\n\`\`\``);
     } else if (entry.kind === "review" && field<boolean>(entry.data, "approved") === false) {
       const findings = field<Finding[]>(entry.data, "findings") ?? [];
-      block(entry, "→ review rejected", findings.map((finding) => `- ${finding.severity} \`${finding.file}${finding.line === null ? "" : `:${finding.line}`}\` ${finding.text}`).join("\n"));
+      block(entry, "→ review rejected", findings.map(findingLine).join("\n"));
     }
   });
   return blocks;
 }
 
-export function taskDetail(view: TaskView, entries: readonly TimelineEntry[]): string {
+export function taskDetail(view: TaskView, entries: readonly TimelineEntry[], name?: string): string {
   const task = entries.find((entry) => entry.kind === "task");
   const state = view.interrupted ? "interrupted" : (view.state ?? "starting").replace(/_/g, " ");
-  const facts = [state, ...(view.round ? [`round ${view.round}`] : []), ...(view.usage ? [dollars(view.usage.cost)] : []), view.tag];
+  const facts = [...(name === undefined ? [] : [name]), state, ...(view.round ? [`round ${view.round}`] : []), ...(view.usage ? [dollars(view.usage.cost)] : []), view.tag];
   const said = messages(entries);
   return [
     `# ${view.title}`,
@@ -69,7 +83,6 @@ export function taskDetail(view: TaskView, entries: readonly TimelineEntry[]): s
 }
 
 export function orchestratorDetail(view: OrchestratorView): string {
-  const section = (title: string, items: string[]) => [`## ${title}`, items.length > 0 ? items.join("\n\n") : "_none_"];
   return [
     `# Orchestrator of wave ${view.tag}`,
     [view.tier, ...(view.usage ? [dollars(view.usage.cost), `${kiloTokens(view.usage.output)} out`] : [])].join(" · "),
@@ -77,4 +90,26 @@ export function orchestratorDetail(view: OrchestratorView): string {
     ...section("Tasks", view.tasks.map((task) => `- **${task.key}** ${task.title}`)),
     ...section("Questions", view.questions.map((asked) => `**← task ${asked.task} asks**\n\n${asked.question.trim()}\n\n**→ answer**\n\n${asked.answer.trim() || "_none yet_"}`)),
   ].join("\n\n");
+}
+
+function reviewBlock(review: WaveReview, who: string): string {
+  const findings = review.findings.map(findingLine);
+  return [`**${who}round ${review.round} · ${review.verdict}**${clock(review.at)}`, ...(findings.length > 0 ? [findings.join("\n")] : [])].join("\n\n");
+}
+
+export function reviewerDetail(wave: Pick<WaveView, "tag" | "reviews"> & { taskReviews: readonly WaveTaskReview[] }): string {
+  const all = [...wave.taskReviews, ...wave.reviews];
+  const cost = all.reduce((total, review) => total + review.usage.cost, 0);
+  return [
+    `# Reviewer of wave ${wave.tag}`,
+    `${all.length} reviews · ${dollars(cost)}`,
+    ...section("Task reviews", wave.taskReviews.map((review) => reviewBlock(review, `${review.key} · `))),
+    ...section("Wave reviews", wave.reviews.map((review) => reviewBlock(review, ""))),
+  ].join("\n\n");
+}
+
+export function plannerDetail(store: string, execution: { at: string; by: ExecutionPlan["by"]; waves: PlannedState[] } | null): string {
+  const heading = `# Planner of ${store}`;
+  if (execution === null) return [heading, "_no execution plan yet_"].join("\n\n");
+  return [heading, `execution plan written by the ${execution.by}${clock(execution.at)}`, execution.waves.flatMap(plannedMarkdown).join("\n")].join("\n\n");
 }

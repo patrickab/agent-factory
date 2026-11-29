@@ -1,13 +1,17 @@
 /**
- * A task shown over the terminal UI: `taskDetail`'s markdown in a framed window that scrolls. Opened by a click on a
- * task's row of the waves widget and by `/factory show <id>`; `orchestrator [plan]` shows a plan's orchestrator (`orchestratorDetail`).
+ * A detail over the terminal UI, in a framed window that scrolls: a task (`taskDetail`), a wave's orchestrator
+ * (`orchestratorDetail`) or reviewer (`reviewerDetail`), a plan's planner (`plannerDetail`). Opened by a click on a
+ * row of the waves widget (`TreeRow.detail`) and by `/factory show` (`detailTarget`). Reads with existing actions only.
  *
- * - Keys: j or ↑ up, k or ↓ down, PgUp PgDn, Home End; h and l the previous and next task of `ids`; Esc or q closes
+ * - Keys: j or ↑ up, k or ↓ down, PgUp PgDn, Home End; h and l the previous and next of `targets`; Esc or q closes
  */
 import { getMarkdownTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { callAction, type OrchestratorView, type TaskView, type TimelineEntry } from "../core.ts";
-import { orchestratorDetail, taskDetail } from "../task-detail.ts";
+import type { ExecutionPlan, PlannedState } from "../execution-plan.ts";
+import { orchestratorDetail, plannerDetail, reviewerDetail, taskDetail } from "../task-detail.ts";
+import type { TreeRow } from "../view-rows.ts";
+import type { WaveTaskReview, WaveView } from "../waves.ts";
 
 /** The part of the terminal's height the window takes. */
 const HEIGHT = 0.85;
@@ -16,23 +20,61 @@ const PADDING = 2;
 /** Frame, padding line above and below, the footer. */
 const CHROME_ROWS = 4;
 
-type Shown = { id: string; title: string; text: string };
+/** What a detail window shows. `name`: the name of the row that opened it, in full; absent when no row did (`/factory show`). */
+export type DetailTarget = NonNullable<TreeRow["detail"]> & { name?: string };
 
-/** `orchestrator [wave id]`: the orchestrator of the wave (id or unique prefix), or the only one among the open waves. */
-async function loadOrchestrator(id: string): Promise<Shown> {
-  const wave = id.slice("orchestrator".length).trim();
-  const { orchestrators } = (await callAction("waves.list", { open: true })) as { orchestrators: OrchestratorView[] };
-  const matching = orchestrators.filter((orchestrator) => orchestrator.wave.startsWith(wave));
-  const [orchestrator] = matching;
-  if (orchestrator === undefined || matching.length > 1) throw new Error(`no single orchestrator${wave === "" ? "" : ` of wave ${wave}`} among the open waves (${orchestrators.map((each) => each.wave.slice(0, 8)).join(", ") || "none"})`);
-  return { id, title: `Orchestrator of wave ${orchestrator.tag}`, text: orchestratorDetail(orchestrator) };
+type Shown = { title: string; text: string };
+
+type WaveDetail = Pick<WaveView, "id" | "tag" | "reviews"> & { taskReviews: WaveTaskReview[] };
+
+/** The target `/factory show <text>` names: `<task id>`, `orchestrator [wave id]`, `reviewer <wave id>`, `planner <plan store>`. */
+export function detailTarget(text: string): DetailTarget {
+  const [word = "", ...rest] = text.trim().split(/\s+/);
+  const id = rest.join(" ");
+  if (word === "orchestrator" || word === "reviewer" || word === "planner") return { kind: word, id };
+  return { kind: "task", id: word };
 }
 
-async function load(id: string): Promise<Shown> {
-  if (id === "orchestrator" || id.startsWith("orchestrator ")) return loadOrchestrator(id);
+async function readWave(id: string): Promise<WaveDetail> {
+  return ((await callAction("waves.get", { id })) as { wave: WaveDetail }).wave;
+}
+
+/** With a wave id: that wave's orchestrator, finished or not. Without: the only one among the open waves. */
+async function loadOrchestrator(id: string): Promise<Shown> {
+  if (id !== "") {
+    const wave = await readWave(id);
+    const { orchestrators } = (await callAction("waves.list", { tag: wave.tag })) as { orchestrators: OrchestratorView[] };
+    const orchestrator = orchestrators.find((each) => each.wave === wave.id);
+    if (orchestrator === undefined) throw new Error(`wave ${wave.tag} (${wave.id.slice(0, 8)}) has no orchestrator`);
+    return { title: `Orchestrator of wave ${orchestrator.tag}`, text: orchestratorDetail(orchestrator) };
+  }
+  const { orchestrators } = (await callAction("waves.list", { open: true })) as { orchestrators: OrchestratorView[] };
+  const [orchestrator] = orchestrators;
+  if (orchestrator === undefined || orchestrators.length > 1) throw new Error(`no single orchestrator among the open waves (${orchestrators.map((each) => each.wave.slice(0, 8)).join(", ") || "none"})`);
+  return { title: `Orchestrator of wave ${orchestrator.tag}`, text: orchestratorDetail(orchestrator) };
+}
+
+async function loadReviewer(id: string): Promise<Shown> {
+  const wave = await readWave(id);
+  return { title: `Reviewer of wave ${wave.tag}`, text: reviewerDetail(wave) };
+}
+
+async function loadPlanner(store: string): Promise<Shown> {
+  const { execution } = (await callAction("plans.get", { plan: store })) as { execution: { at: string; by: ExecutionPlan["by"]; waves: PlannedState[] } | null };
+  return { title: `Planner of ${store}`, text: plannerDetail(store, execution) };
+}
+
+async function loadTask(id: string, name?: string): Promise<Shown> {
   const view = (await callAction("tasks.get", { id })) as TaskView;
   const { entries } = (await callAction("tasks.timeline", { id: view.id })) as { entries: TimelineEntry[] };
-  return { id: view.id, title: view.title, text: taskDetail(view, entries) };
+  return { title: view.title, text: taskDetail(view, entries, name) };
+}
+
+function load(target: DetailTarget): Promise<Shown> {
+  if (target.kind === "orchestrator") return loadOrchestrator(target.id);
+  if (target.kind === "reviewer") return loadReviewer(target.id);
+  if (target.kind === "planner") return loadPlanner(target.id);
+  return loadTask(target.id, target.name);
 }
 
 /** `lines` inside a rounded frame `width` wide, `title` in its top edge and `footer` in its bottom one. */
@@ -51,12 +93,13 @@ function framed(theme: Theme, lines: readonly string[], width: number, title: st
   return [edge("╭", title, "╮"), blank, ...body, blank, edge("╰", "", "╯"), theme.fg("dim", truncateToWidth(` ${footer}`, width))];
 }
 
-/** Shows task `id` (or a unique prefix); h and l step through `ids`. Resolves once the window is closed. */
-export async function showTask(ctx: ExtensionContext, id: string, ids: readonly string[] = []): Promise<void> {
-  const first = await load(id);
+/** Shows `target`; h and l step through `targets` (the rows the widget draws that have a detail, in their order). Resolves once the window is closed. */
+export async function showDetail(ctx: ExtensionContext, target: DetailTarget, targets: readonly DetailTarget[] = []): Promise<void> {
+  const first = await load(target);
   await ctx.ui.custom<void>(
     (tui, theme, _keybindings, done) => {
       let shown = first;
+      let at = targets.findIndex((each) => each.kind === target.kind && each.id === target.id);
       let body = new Markdown(shown.text, 0, 0, getMarkdownTheme());
       let top = 0;
       let last = 0;
@@ -66,12 +109,12 @@ export async function showTask(ctx: ExtensionContext, id: string, ids: readonly 
         tui.requestRender();
       };
       const step = (by: number) => {
-        const at = ids.indexOf(shown.id);
-        const next = ids[at + by];
+        const next = targets[at + by];
         if (at < 0 || next === undefined) return;
         load(next)
           .then((loaded) => {
             shown = loaded;
+            at += by;
             body = new Markdown(shown.text, 0, 0, getMarkdownTheme());
             top = 0;
             tui.requestRender();
@@ -84,9 +127,8 @@ export async function showTask(ctx: ExtensionContext, id: string, ids: readonly 
           last = Math.max(0, lines.length - page());
           top = Math.min(top, last);
           const visible = lines.slice(top, top + page());
-          const at = ids.indexOf(shown.id);
-          const place = at < 0 ? "" : ` · task ${at + 1}/${ids.length}`;
-          const footer = `j k scroll · h l task · Esc closes · ${top + 1}-${top + visible.length}/${lines.length}${place}`;
+          const place = at < 0 ? "" : ` · ${at + 1}/${targets.length}`;
+          const footer = `j k scroll · h l previous next · Esc closes · ${top + 1}-${top + visible.length}/${lines.length}${place}`;
           return framed(theme, visible, width, shown.title, footer);
         },
         handleInput(data: string) {

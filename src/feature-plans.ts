@@ -203,7 +203,7 @@ function plannedTaskLine(task: string | PlannedTask): string {
   return `  - ${task.key}: ${task.title}${files}`;
 }
 
-function plannedMarkdown(entry: PlannedState): string[] {
+export function plannedMarkdown(entry: PlannedState): string[] {
   const where = entry.wave === null ? entry.state : `${entry.state} (${entry.wave})`;
   const list = (items: string[]) => (items.length === 0 ? "none" : items.join(", "));
   return [

@@ -8,13 +8,13 @@
  */
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth } from "@earendil-works/pi-tui";
-import { cardsToRule, HEADER_ROW, rowLine, SPINNER_FRAME_MS, widgetColumns, widgetRows, type WidgetDepth, type WidgetRow, type WidgetTone } from "../session-widget.ts";
-import { showTask } from "./task-detail-tui.ts";
+import { truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { agentTable, factoryTree, type TreeInput } from "../view-rows.ts";
+import { cardsToRule, clicked, dragged, initialWidgetState, MIN_WIDGET_LINES, scrolled, SPINNER_FRAME_MS, widgetLines, windowed, type WidgetCanvas, type WidgetLine, type WidgetState, type WidgetTone, type WidgetView } from "../session-widget.ts";
+import { detailTarget, showDetail, type DetailTarget } from "./task-detail-tui.ts";
 import { registerCardRenderers } from "./cards-tui.ts";
-import type { WaveView } from "../waves.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
-import { retitleSessionTask, sessionWave, type OrchestratorView, type PlannerView } from "../core.ts";
+import { retitleSessionTask, sessionWave } from "../core.ts";
 import { handOver } from "../core-plan.ts";
 import { DONE_REFUSAL, refusesDone } from "../launch.ts";
 import { snapshotTree } from "../git.ts";
@@ -61,6 +61,10 @@ import { sessionTask, type TaskRecord } from "../tasks.ts";
 const ROLE_SECTION = "factory_role";
 /** Key of the widget above the editor that lists the session's waves. */
 const WAVES_WIDGET = "factory-waves";
+/** Terminal rows the widget never takes by dragging: left to Pi's editor and transcript. */
+const ROWS_LEFT_TO_PI = 8;
+/** The tree input before any wave, planner or agent exists. */
+const EMPTY_TREE_INPUT: TreeInput = { waves: [], planners: [], planned: [], others: [] };
 
 /** The text of the last assistant message of a session branch, empty when there is none. */
 function lastAssistantText(entries: Iterable<{ type: string }>): string {
@@ -251,7 +255,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("factory", {
-    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) or orchestrator [wave id] (what it wrote and answered) | task: start <json> | approve | retry | cancel",
+    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) | show orchestrator [wave id] (what it wrote and answered) | show reviewer <wave id> (its reviews and findings) | show planner <plan store> (its execution plan) | task: start <json> | approve | retry | cancel",
     handler: async (args, ctx) => {
       const [verb = ""] = args.trim().split(/\s+/, 1);
       if (verb === "models") {
@@ -259,11 +263,11 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       if (verb === "show") {
-        await showTask(ctx, args.trim().slice(verb.length).trim()).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
+        await showDetail(ctx, detailTarget(args.trim().slice(verb.length))).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
         return;
       }
       if (verb === "waves") {
-        nextDepth();
+        widget.state = clicked(widget.state, { kind: "depth" });
         showWidget();
         return;
       }
@@ -274,15 +278,12 @@ export default function (pi: ExtensionAPI) {
   });
 
   /**
-   * The session's waves widget: the views of the notifier's last look, the context of the session it shows in, which
-   * rows the user opened or closed, and the timer that turns the marks of what is working.
+   * The session's waves widget: the notifier's last look, the context of the session it shows in, what the user set
+   * by mouse, and the timer that turns the marks of what is working.
    */
-  const widget: { waves: WaveView[]; orchestrators: OrchestratorView[]; planners: PlannerView[]; depth: WidgetDepth; toggled: Set<string>; ctx: ExtensionContext | undefined; spin: ReturnType<typeof setInterval> | undefined } = {
-    waves: [],
-    orchestrators: [],
-    planners: [],
-    depth: "default",
-    toggled: new Set(),
+  const widget: { input: TreeInput; state: WidgetState; ctx: ExtensionContext | undefined; spin: ReturnType<typeof setInterval> | undefined } = {
+    input: EMPTY_TREE_INPUT,
+    state: initialWidgetState(),
     ctx: undefined,
     spin: undefined,
   };
@@ -295,45 +296,67 @@ export default function (pi: ExtensionAPI) {
     const { ctx } = widget;
     if (ctx === undefined) return;
     const rulings = cardsToRule(ctx.sessionManager.getBranch());
-    const rows = () => widgetRows(widget.waves, { rulings, orchestrators: widget.orchestrators, planners: widget.planners, depth: widget.depth, toggled: widget.toggled });
-    if (rows().length === 0) return hideWidget();
+    // Built at every render: the times of what is open run on between two looks.
+    const view = (): WidgetView => {
+      const { input } = widget;
+      return { tree: factoryTree(input, new Date().toISOString()), agents: agentTable(input.waves, input.planners, input.others), rulings };
+    };
+    const allLines = (canvas: WidgetCanvas) => widgetLines(view(), widget.state, canvas);
+    if (allLines({ width: 0, frame: 0, paint: (_tone, text) => text }).length === 0) return hideWidget();
     clearInterval(widget.spin);
     widget.spin = undefined;
     ctx.ui.setWidget(WAVES_WIDGET, (tui, theme) => {
       const paint = (tone: WidgetTone, text: string) => (tone === "title" ? theme.fg("accent", theme.bold(text)) : theme.fg(tone === "cost" ? "warning" : tone, text));
-      let shown: WidgetRow[] = [];
-      // One timer, of the newest component: it redraws only while a row shows the mark of something working.
+      let total = 0;
+      let drawn: WidgetLine[] = [];
+      let drag: { lines: number; screenY: number } | undefined;
+      // One timer, of the newest component: it redraws only while a drawn line shows the mark of something working.
       clearInterval(widget.spin);
       widget.spin = setInterval(() => {
-        if (shown.some((row) => row.mark === "working")) tui.requestRender();
+        if (drawn.some((line) => line.isWorking)) tui.requestRender();
       }, SPINNER_FRAME_MS);
       widget.spin.unref?.();
+      const openDetail = (target: DetailTarget) => {
+        const targets = drawn.flatMap((line) => line.clicks.flatMap(({ click }) => (click.kind === "detail" ? [{ ...click.detail, name: click.name }] : [])));
+        void showDetail(ctx, target, targets).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
+      };
       return {
         render(width: number) {
-          shown = rows();
-          const frame = Math.floor(Date.now() / SPINNER_FRAME_MS);
-          // rowLine counts code points; a wide character takes two columns, so pi-tui cuts every line to the width.
-          const layout = widgetColumns(shown);
-          return shown.map((row) => truncateToWidth(rowLine(row, width, paint, frame, layout), width));
+          const lines = allLines({ width, frame: Math.floor(Date.now() / SPINNER_FRAME_MS), paint });
+          total = lines.length;
+          drawn = windowed(lines, widget.state);
+          // The module counts code points; a wide character takes two columns, so pi-tui cuts every line to the width.
+          return drawn.map((line) => truncateToWidth(line.text, width));
         },
-        // A click opens or closes its row, shows a started task's; one on the header goes through the depths (fullscreen mode only).
-        handleMouse(event: { type: string; button: string; y: number }) {
-          const row = event.type === "click" && event.button === "left" ? shown[event.y] : undefined;
-          const id = row?.id;
-          const tasks = shown.flatMap((each) => (each.task ? [each.task] : []));
-          if (row?.task) void showTask(ctx, row.task, tasks).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
-          if (id === undefined || id === null) return row?.task ? { handled: true } : undefined;
-          if (id === HEADER_ROW) nextDepth();
-          else if (!widget.toggled.delete(id)) widget.toggled.add(id);
+        // Fullscreen mode only: Pi routes no mouse event otherwise.
+        handleMouse(event: TuiMouseEvent) {
+          if (event.type === "wheel") {
+            widget.state = scrolled(widget.state, event.wheelDelta ?? 0, total);
+            return { handled: true, render: true };
+          }
+          if (event.button !== "left" && event.type !== "drag") return undefined;
+          if (event.type === "press" && event.y === 0) {
+            drag = { lines: drawn.length, screenY: event.screenY };
+            return { handled: true, capture: true };
+          }
+          if (event.type === "drag" && drag !== undefined) {
+            const maxLines = Math.max(MIN_WIDGET_LINES, tui.terminal.rows - ROWS_LEFT_TO_PI);
+            widget.state = dragged(widget.state, drag, event.screenY, maxLines);
+            return { handled: true, render: true };
+          }
+          if (event.type === "release") drag = undefined;
+          if (event.type !== "click") return undefined;
+          drag = undefined;
+          const range = drawn[event.y]?.clicks.find(({ from, to }) => event.x >= from && event.x < to);
+          if (range === undefined) return undefined;
+          const { click } = range;
+          if (click.kind === "detail") openDetail({ ...click.detail, name: click.name });
+          else widget.state = clicked(widget.state, click);
           return { handled: true, render: true };
         },
         invalidate: () => undefined,
       };
     });
-  };
-  const nextDepth = () => {
-    widget.depth = widget.depth === "default" ? "all" : widget.depth === "all" ? "none" : "default";
-    widget.toggled.clear();
   };
   // A decision taken in a turn settles a card: the count follows without waiting for the notifier's next look.
   pi.on("turn_end", () => showWidget());
@@ -344,11 +367,8 @@ export default function (pi: ExtensionAPI) {
     notifier = undefined;
     hideWidget();
     widget.ctx = undefined;
-    widget.waves = [];
-    widget.orchestrators = [];
-    widget.planners = [];
-    widget.depth = "default";
-    widget.toggled.clear();
+    widget.input = EMPTY_TREE_INPUT;
+    widget.state = initialWidgetState();
     // A runner's Pi is a task's own session from the start; a session that gets its task later is checked per look.
     if (process.env[TASK_SESSION_ENV] !== "1") {
       const taskSession = () => session.snapshot !== undefined || isTaskSession(ctx.sessionManager.getBranch());
@@ -367,10 +387,8 @@ export default function (pi: ExtensionAPI) {
           }
           return task;
         },
-        onWaves: (waves, orchestrators, planners) => {
-          widget.orchestrators = orchestrators;
-          widget.planners = planners;
-          widget.waves = waves;
+        onWaves: (input) => {
+          widget.input = input;
           showWidget();
         },
       });

@@ -86,14 +86,39 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
 Notices (`factory-notice`) and the `factory` tool's calls and results are drawn as cards (`src/pi/cards-tui.ts`):
 icon `◆`, title (toned when it needs a ruling), tag, state, cost, progress, rows, findings by severity (collapsed to
 counts), text. Readable is the default; **Alt+V** toggles every factory card of the session to the agent's text. In
-a session that declared waves, a widget above the editor (`src/session-widget.ts`) shows them as a tree: the header
-(the cost of all of them, the workers running, the active ones, the cards to rule on: the latest attention notice per
-task, wave, scout or proof that no decision answered), then the tags nested (`plugin/m1/w1`: track, milestone, wave)
-down to each wave's tasks (a wave that names goals shows them as a fact on its row; the tree is not regrouped by goal; a wave's orchestrator is the first row under it: what it does, cost, context, time, tier, output tokens so far, and `/factory show orchestrator <wave id>` shows what it wrote; a plan's planner is a row `planner` above the waves, with the plan's name, cost, context, time, tier and what its turn does or how its last one ended, shown as soon as the session has a planner), every row with its mark, cost, time, a task's model size and facts (its state only when it needs the supervisor),
-lined up in columns.
-What is finished stands under one closed row per group. A click on a started task's row, or `/factory show <task id>`,
-shows the task (`src/task-detail.ts`): its brief, its final message once it is finished, then what was said to and by its
-coder in order (messages, questions, the message that ended each turn, failed gates, rejecting reviews) in a frame. j and k scroll up and down, h and l step to the previous and next task of the widget,
-Esc closes it.
-A click opens or closes a row (fullscreen mode); one on the header, or `/factory waves`, opens all, closes all, then
-returns to the default.
+a session that declared waves, a widget above the editor (`src/session-widget.ts`) draws the tree and the agents table
+that `waves.list` also answers (one view model, `src/view-rows.ts`).
+
+**Grid**
+- One grid for the header line and every tree row, two spaces between cells, in this order:
+  `tree marks | time | context | tier | type | name | description | cost | status`
+- Tree marks: tree lines, `▾`/`▸` on a row with rows, then the mark (working: spinner, `✓` done, `✗` cancelled, `!` attention, `?` question, `○` waiting)
+- A row with a count (`3/7 tasks`: the header, groups) shows it over context and tier together; other rows show context (`<n>k`) and tier
+- Type: the agent's role, or `plan`, `milestone`, `wave`
+- Name: cut at the 90th percentile of the names drawn, with `…`; the full name is in the row's detail
+- Description: text, time of day, facts (a wave's goals, a task's state only when it needs the supervisor), joined by ` · `; cut first when the canvas is narrow, cost and status stay whole
+- Header: time, count, `<k> cards to rule on`, cost and time per task, total cost, `<n> active`
+
+**Rows**
+- The planner: a `planner` row above the waves of its plan, shown as soon as the session has one
+- A wave: its orchestrator row first, a `reviewer` row, then its tasks; scouts under their tasks; both agent rows also under finished waves
+- Planned waves of a plan are dim
+- What is finished stands under `Finished` rows, closed by default
+
+**Agents section**
+- Right under the header: `Agents`, `<n> agents`, closed by default
+- Open: a head, one line per agent, a foot line per type
+- Columns: started, time, type, tier, wave, cost, context, cache, status
+- A click on a column name sorts by it; again flips ▲/▼; the foot is never sorted
+
+**Mouse** (fullscreen mode only; Pi routes none otherwise)
+- Click on a row with rows opens or closes it; on a row with a detail opens it; on the header cycles the depth (default, all, none; `/factory waves` is the keyboard path); on `Agents` opens or closes it
+- Drag the header line to set the widget's height; the wheel scrolls the lines below the header
+
+**Details** (`src/task-detail.ts`, window `src/pi/task-detail-tui.ts`)
+- `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | planner <plan store>`, or a click on the row
+- Task: brief, final message, then what was said to and by the coder in order (messages, questions, turn ends, failed gates, rejecting reviews); its facts line starts with the full name when opened from a row
+- Orchestrator: contracts, tasks and questions with answers it wrote
+- Reviewer: task reviews and wave reviews with findings
+- Planner: its execution plan
+- j and k scroll, h and l step through the rows of the widget that have a detail, Esc closes

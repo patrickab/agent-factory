@@ -1,69 +1,24 @@
 /**
- * The waves a Pi session declared, as the tree of the widget above its editor (`pi/index.ts`). Pure: no I/O, no
- * colours (`rowLine` takes the surface's `paint`), no clock (`frame` is passed in).
+ * The session's widget above its editor (`pi/index.ts`). Pure: no I/O, no colours (the canvas's `paint`), no clock
+ * (`frame` is passed in).
  *
- * - Header: `Factory · <cost of all waves> · <n> workers · <n> active[ · <k> cards to rule on]`; with
- *   no active wave `<n> finished` instead of the active count. No waves, no planner and no card to rule on: no rows (the widget goes)
  * - Cards to rule on (`cardsToRule`): the session's attention notices that no later notice of the same task, wave,
  *   scout or proof replaced and no later decision answered
- * - Workers: the tasks in `running` and the waves a reviewer runs for
- * - Nesting follows the tags: `plugin/m1/w1` is wave `w1` in group `m1` in group `plugin` (track, milestone, wave). A
- *   group that holds one thing is not drawn: its name joins the label below it. Under a wave: its orchestrator (`OrchestratorView`, what it does now, its output tokens so far as a fact) first, then why it needs the
- *   supervisor, then its tasks in declared order, then its scouts (`WaveView.scouts`)
- * - Planners (`PlannerView`): one row each between the header and the waves, also without a wave: what its turn plans
- *   for, or how its last turn ended
- * - Order in a group: what needs the supervisor first (`WaveView.attention`, or building with tasks that can never start), then oldest first; what is finished (`merged`,
- *   `cancelled`, a group of only those) stands under one `<n> finished` row, newest first
- * - Open by default: groups, and waves that are neither queued nor finished. `toggled` flips single rows (a click),
- *   `depth` opens (`all`) or closes (`none`) every row instead
- * - A row: tree lines, `▸`/`▾` when it has rows below, mark, cost, context (`<n>k` tokens), time, tier, label, title, then its facts joined by
- *   ` · `. The rows with a mark line up in columns (`widgetColumns`) from the cost to the title. The mark says the state:
- *   a row names it only when it needs the supervisor; `?` is a task's open question. Only the title gives way to the width.
- * - A wave's facts carry its active stages (`WaveView.stages`)
- * - A started task's row carries its id (`task`, the orchestrator's `orchestrator <wave id>`): a click on it shows the task (`pi/task-detail.ts`). Tag and title go through the agent view's `scrub` (no paths, no long ids)
+ *
+ * `widgetLines` and `clicked`: draw the `FactoryTree` and `AgentTable` of `view-rows.ts` on one grid
+ * (`tree marks | time | context | tier | type | name | description | cost | status`), building no row itself. They
+ * provide painted lines with their click ranges; `WidgetState` holds what the user set by mouse. Below the header
+ * line stands the `Agents` section (closed by default): the session's agents in columns of their own
+ * (`AGENT_COLUMNS`), sorted by the clicked column, with a foot line per type.
+ *
+ * The height (`windowed`, `scrolled`, `dragged`): Pi sets none, so the surface draws a window of the lines.
  */
-import type { ScoutState } from "./scouts.ts";
-import { scrub } from "./agent-view.ts";
-import { slotWait, unreachableTasks } from "./cards.ts";
 import { dollars, kiloTokens } from "./util.ts";
-import type { OrchestratorView, PlannerView } from "./core-waves.ts";
-import { waveFinal, type WaveView } from "./waves.ts";
+import type { AgentTable, FactoryTree, TreeRow } from "./view-rows.ts";
 
 export type WidgetTone = "title" | "text" | "muted" | "dim" | "accent" | "success" | "warning" | "error" | "cost";
-export type WidgetMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
-export type WidgetSpan = { text: string; tone: WidgetTone };
+type WidgetMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
 export type WidgetDepth = "default" | "all" | "none";
-
-/** One line of the widget. `id`: what a click toggles (`HEADER_ROW`: the depth), null for a row with nothing below. */
-export interface WidgetRow {
-  id: string | null;
-  /** The tree lines before the row. */
-  lead: string;
-  open: boolean | null;
-  mark: WidgetMark | null;
-  /** Right after the mark: what it cost, how long it took and a task's model size, "" when unknown. */
-  cost: string;
-  context: string;
-  time: string;
-  model: string;
-  /** The task a click shows, null for every other row and a task not started. */
-  task: string | null;
-  label: WidgetSpan;
-  title: string;
-  facts: WidgetSpan[];
-}
-
-export interface SessionWidgetOptions {
-  /** The count of cards waiting for a ruling (`cardsToRule`). */
-  rulings?: number;
-  orchestrators?: readonly OrchestratorView[];
-  planners?: readonly PlannerView[];
-  depth?: WidgetDepth;
-  /** The ids of the rows whose open state is the opposite of what `depth` gives them. */
-  toggled?: ReadonlySet<string>;
-}
-
-export const HEADER_ROW = "#factory";
 
 /** The subject of a notice key: `task:<id>`, `wave:<id>`, `scout:<id>`, `proof:<id>`. */
 function subject(key: string): string {
@@ -103,82 +58,9 @@ export function cardsToRule(branch: Iterable<unknown>): number {
   return [...open.values()].filter(Boolean).length;
 }
 
-const ATTENTION_TASK_STATES: readonly string[] = ["blocked", "waiting_approve"];
 const ELLIPSIS = "…";
 
-/** `WaveView.stuck`, or building with tasks that can never start even while another task still runs: the user sees it early. */
-function stuck(view: WaveView): boolean {
-  return view.stuck || (view.stage === "building" && unreachableTasks(view.tasks).length > 0);
-}
-
-function needsYou(view: WaveView): boolean {
-  return view.attention || stuck(view);
-}
-
-function finished(view: WaveView): boolean {
-  return waveFinal(view.stage);
-}
-
-function state(view: WaveView): string {
-  if (view.interrupted) return "interrupted";
-  if (stuck(view)) return "stuck";
-  return view.stage;
-}
-
-function waveMark(view: WaveView): WidgetMark {
-  if (view.stage === "merged") return "done";
-  if (view.stage === "cancelled") return "cancelled";
-  if (needsYou(view)) return "attention";
-  return view.stage === "queued" ? "waiting" : "working";
-}
-
-function taskMark(task: WaveView["tasks"][number]): WidgetMark {
-  const taskState = task.state;
-  if (task.interrupted) return "attention";
-  if (taskState === "done") return "done";
-  if (taskState === "cancelled") return "cancelled";
-  if (taskState === "pending") return "waiting";
-  if (taskState === "waiting_answer") return "question";
-  return ATTENTION_TASK_STATES.includes(taskState) ? "attention" : "working";
-}
-
-/** A scout's mark by its state; `failed` and `interrupted` need the supervisor. */
-const SCOUT_MARKS: Record<ScoutState | "interrupted", WidgetMark> = { queued: "waiting", running: "working", done: "done", cancelled: "cancelled", failed: "attention", interrupted: "attention" };
-
 const MARK_TONE: Record<WidgetMark, WidgetTone> = { working: "accent", done: "success", cancelled: "dim", attention: "warning", question: "warning", waiting: "dim" };
-
-/** The tasks a coder runs for, and the wave itself while its reviewer runs. */
-function workers(view: WaveView): number {
-  return view.tasks.filter((task) => task.state === "running").length + Number(view.running && view.stage === "reviewing");
-}
-
-function money(cost: number | null): string {
-  return cost === null ? "" : dollars(cost);
-}
-
-/** The tokens a session holds now, as `<n>k`. */
-function contextSize(tokens: number | null): string {
-  return tokens === null ? "" : kiloTokens(tokens);
-}
-
-/** What an orchestrator does now. */
-function orchestratorText(orchestrator: OrchestratorView): string {
-  if (orchestrator.doing === null) return "idle";
-  return typeof orchestrator.doing === "object" ? `answering ${orchestrator.doing.task}` : orchestrator.doing;
-}
-
-/** What the planner's running turn plans for, else how its last turn ended. */
-function plannerText(planner: PlannerView): string {
-  if (planner.doing !== null) return `planning (${planner.doing.replace("_", " ")})`;
-  const last = planner.turns.at(-1)!;
-  if (last.state === "done" && last.undeclared.length > 0) return `planned, ${count(last.undeclared.length, "wave")} not declared`;
-  return last.state === "done" ? "planned" : `${last.state}${last.error === null ? "" : `: ${last.error}`}`;
-}
-
-function totalCost(views: readonly WaveView[]): number | null {
-  const costs = views.flatMap((view) => (view.usage === null ? [] : [view.usage.cost]));
-  return costs.length === 0 ? null : costs.reduce((sum, cost) => sum + cost, 0);
-}
 
 function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
@@ -203,193 +85,6 @@ function truncate(text: string, width: number): string {
   return chars.length <= width ? text : `${chars.slice(0, width - 1).join("")}${ELLIPSIS}`;
 }
 
-function oneLine(text: string): string {
-  return scrub(text.replace(/\s+/g, " ").trim());
-}
-
-/** A wave, or a group of them under one tag segment. */
-type Item = { label: string; id: string; view?: WaveView; items: Item[] };
-type Group = { waves: WaveView[]; groups: Map<string, Group> };
-
-function itemsOf(group: Group, path: string): Item[] {
-  const items: Item[] = group.waves.map((view) => ({ label: view.tag.split("/").at(-1) ?? view.tag, id: `wave:${view.id}`, view, items: [] }));
-  for (const [name, child] of group.groups) {
-    const below = itemsOf(child, `${path}${name}/`);
-    const [only] = below;
-    if (below.length === 1 && only !== undefined) items.push({ ...only, label: `${name}/${only.label}` });
-    else items.push({ label: name, id: `group:${path}${name}`, items: below });
-  }
-  return items;
-}
-
-function tree(waves: readonly WaveView[]): Item[] {
-  const root: Group = { waves: [], groups: new Map() };
-  for (const view of waves) {
-    let group = root;
-    for (const name of view.tag.split("/").slice(0, -1)) {
-      const next = group.groups.get(name) ?? { waves: [], groups: new Map() };
-      group.groups.set(name, next);
-      group = next;
-    }
-    group.waves.push(view);
-  }
-  return itemsOf(root, "");
-}
-
-function wavesOf(item: Item): WaveView[] {
-  return item.view !== undefined ? [item.view] : item.items.flatMap(wavesOf);
-}
-
-function oldest(item: Item): string {
-  return wavesOf(item).reduce((least, view) => (view.createdAt < least ? view.createdAt : least), "\uffff");
-}
-
-function newest(item: Item): string {
-  return wavesOf(item).reduce((most, view) => (view.createdAt > most ? view.createdAt : most), "");
-}
-
-function fact(text: string, tone: WidgetTone = "dim"): WidgetSpan[] {
-  return text === "" ? [] : [{ text, tone }];
-}
-
-/** The rows of the widget, top to bottom; none when there is nothing to show. */
-export function widgetRows(waves: readonly WaveView[], { rulings = 0, orchestrators = [], planners = [], depth = "default", toggled }: SessionWidgetOptions = {}): WidgetRow[] {
-  const toRule = fact(rulings > 0 ? `${count(rulings, "card")} to rule on` : "", "warning");
-  const header = (facts: WidgetSpan[]): WidgetRow => ({ id: waves.length === 0 ? null : HEADER_ROW, lead: "", open: null, mark: null, cost: "", context: "", time: "", model: "", task: null, label: { text: "Factory", tone: "title" }, title: "", facts });
-  const plannerRows = planners.map((planner, index): WidgetRow => {
-    const isLast = index === planners.length - 1 && waves.length === 0;
-    const last = planner.turns.at(-1)!;
-    const hasFailed = planner.doing === null && (last.state !== "done" || last.undeclared.length > 0);
-    return {
-      id: null,
-      lead: isLast ? "└─ " : "├─ ",
-      open: null,
-      mark: planner.doing === null ? "waiting" : "working",
-      cost: money(planner.usage?.cost ?? null),
-      context: contextSize(planner.context),
-      time: duration(planner.time),
-      model: planner.tier,
-      task: null,
-      label: { text: "planner", tone: "text" },
-      title: oneLine(scrub(planner.plan)),
-      facts: fact(oneLine(plannerText(planner)), hasFailed ? "warning" : "dim"),
-    };
-  });
-  if (waves.length === 0) return toRule.length === 0 && plannerRows.length === 0 ? [] : [header(toRule), ...plannerRows];
-
-  const rows: WidgetRow[] = [];
-  const isOpen = (id: string, byDefault: boolean) => (depth === "all" ? true : depth === "none" ? false : byDefault) !== (toggled?.has(id) ?? false);
-  const active = waves.filter((view) => !finished(view));
-  const busy = waves.reduce((sum, view) => sum + workers(view), 0);
-  rows.push(
-    header([
-      ...fact(money(totalCost(waves)), "cost"),
-      ...fact(busy > 0 ? count(busy, "worker") : "", "accent"),
-      ...fact(active.length > 0 ? `${active.length} active` : `${waves.length} finished`),
-      ...toRule,
-    ]),
-    ...plannerRows,
-  );
-  const wave = (item: Item, view: WaveView, lead: string, below: string) => {
-    const why = needsYou(view) ? oneLine(view.detail ?? view.reason ?? "") : "";
-    const orchestrator = orchestrators.find((candidate) => candidate.wave === view.id);
-    const id = why === "" && view.tasks.length === 0 && orchestrator === undefined ? null : item.id;
-    const open = id === null ? null : isOpen(id, !finished(view) && view.stage !== "queued");
-    const mark = waveMark(view);
-    const busyHere = workers(view);
-    const rejections = view.reviews.filter((review) => review.verdict === "rejected").length;
-    rows.push({
-      id,
-      lead,
-      open,
-      mark,
-      cost: money(view.usage?.cost ?? null),
-      context: "",
-      time: duration(view.time.total),
-      model: "",
-      task: null,
-      label: { text: scrub(item.label), tone: "text" },
-      title: oneLine(view.title),
-      facts: [
-        ...fact(`${view.counts.done}/${view.counts.total} tasks`),
-        ...fact(view.stages.join(", "), "accent"),
-        ...fact((view.goals ?? []).join(", ")),
-        ...fact(mark === "attention" ? state(view) : "", "warning"),
-        ...fact(view.stage === "queued" && view.after.length > 0 ? `after ${view.after.map((id) => scrub(waves.find((other) => other.id === id)?.tag ?? id.slice(0, 8))).join(", ")}` : ""),
-        ...fact(slotWait(view.waitingForSlot)),
-        ...fact(busyHere > 0 ? count(busyHere, "worker") : "", "accent"),
-        ...fact(rejections > 0 ? count(rejections, "rejection") : ""),
-      ],
-    });
-    if (open !== true) return;
-    const lines: Omit<WidgetRow, "lead" | "id" | "open">[] = view.tasks.map((task) => {
-      const taskState = taskMark(task);
-      return {
-        mark: taskState,
-        cost: money(task.usage?.cost ?? null),
-        context: contextSize(task.context),
-        time: duration(task.time),
-        model: task.model ?? "default",
-        task: task.taskId,
-        label: { text: scrub(task.key), tone: taskState === "done" || taskState === "waiting" ? "muted" : "text" },
-        title: oneLine(task.title),
-        facts: [
-          ...fact(taskState === "attention" ? (task.interrupted ? "interrupted" : task.state.replace(/_/g, " ")) : "", "warning"),
-          ...fact(task.state === "pending" && task.after.length > 0 ? `after ${task.after.join(", ")}` : ""),
-        ],
-      };
-    });
-    for (const scout of view.scouts) {
-      const mark = SCOUT_MARKS[scout.state];
-      lines.push({ mark, cost: money(scout.usage?.cost ?? null), context: contextSize(scout.context), time: "", model: "", task: null, label: { text: "scout", tone: "text" }, title: oneLine(scout.concern), facts: fact(mark === "attention" ? scout.state : "", "warning") });
-    }
-    if (why !== "") lines.unshift({ mark: null, cost: "", context: "", time: "", model: "", task: null, label: { text: why, tone: "warning" }, title: "", facts: [] });
-    if (orchestrator !== undefined) lines.unshift({ mark: orchestrator.doing === null ? "waiting" : "working", cost: money(orchestrator.usage?.cost ?? null), context: contextSize(orchestrator.context), time: duration(orchestrator.time), model: orchestrator.tier, task: `orchestrator ${orchestrator.wave}`, label: { text: "orchestrator", tone: "text" }, title: oneLine(orchestratorText(orchestrator)), facts: fact(orchestrator.usage === null ? "" : `${kiloTokens(orchestrator.usage.output)} out`) });
-    lines.forEach((line, index) => rows.push({ ...line, id: null, open: null, lead: `${below}${index === lines.length - 1 ? "└─ " : "├─ "}` }));
-  };
-
-  /** `fold`: what is finished goes under one `<n> finished` row. */
-  const level = (items: readonly Item[], indent: string, fold: boolean, path: string) => {
-    const done = (item: Item) => wavesOf(item).every(finished);
-    const urgent = (item: Item) => Number(wavesOf(item).some(needsYou));
-    const shown = items.filter((item) => !fold || !done(item)).sort((a, b) => (fold ? urgent(b) - urgent(a) || oldest(a).localeCompare(oldest(b)) : newest(b).localeCompare(newest(a))));
-    const rest = fold ? items.filter(done) : [];
-    shown.forEach((item, index) => {
-      const last = index === shown.length - 1 && rest.length === 0;
-      const lead = `${indent}${last ? "└─ " : "├─ "}`;
-      const below = `${indent}${last ? "   " : "│  "}`;
-      if (item.view !== undefined) return wave(item, item.view, lead, below);
-      const inside = wavesOf(item);
-      const open = isOpen(item.id, true);
-      const busyHere = inside.reduce((sum, view) => sum + workers(view), 0);
-      const mark: WidgetMark = inside.some(needsYou) ? "attention" : inside.every(finished) ? "done" : inside.every((view) => finished(view) || view.stage === "queued") ? "waiting" : "working";
-      rows.push({
-        id: item.id,
-        lead,
-        open,
-        mark,
-        cost: money(totalCost(inside)),
-        context: "",
-        time: "",
-        model: "",
-        task: null,
-        label: { text: scrub(item.label), tone: "title" },
-        title: "",
-        facts: [...fact(`${inside.filter(finished).length}/${inside.length} waves`), ...fact(busyHere > 0 ? count(busyHere, "worker") : "", "accent")],
-      });
-      if (open) level(item.items, below, fold, `${item.id}/`);
-    });
-    if (rest.length === 0) return;
-    const inside = rest.flatMap(wavesOf);
-    const id = `finished:${path}`;
-    const open = isOpen(id, false);
-    rows.push({ id, lead: `${indent}└─ `, open, mark: null, cost: money(totalCost(inside)), context: "", time: "", model: "", task: null, label: { text: `${inside.length} finished`, tone: "muted" }, title: "", facts: [] });
-    if (open) level(rest, `${indent}   `, false, `${id}/`);
-  };
-  level(tree(waves), "", true, "");
-  return rows;
-}
-
 /** The marks; `working` is drawn as `SPINNER[frame]`. */
 const MARKS: Record<Exclude<WidgetMark, "working">, string> = { done: "✓", cancelled: "✗", attention: "!", question: "?", waiting: "○" };
 
@@ -405,82 +100,383 @@ const SPINNER: readonly string[] = (() => {
 /** Milliseconds a frame of `SPINNER` stays. */
 export const SPINNER_FRAME_MS = 60;
 
-/** The widths, in columns, the rows with a mark are padded to: they line up from the cost to the title. */
-export interface WidgetColumns {
-  /** Tree lines, twisty and mark. */
-  lead: number;
-  cost: number;
-  context: number;
-  time: number;
-  model: number;
-  label: number;
-}
-
-const NO_COLUMNS: WidgetColumns = { lead: 0, cost: 0, context: 0, time: 0, model: 0, label: 0 };
-/** Between two columns. */
+/** Between two cells. */
 const GAP = "  ";
 
-function twistyOf(row: WidgetRow): string {
-  return row.open === null ? "" : row.open ? "▾ " : "▸ ";
+/** The agents table's columns in the order drawn. The one home of this enumeration. */
+export const AGENT_COLUMNS = ["started", "time", "type", "tier", "wave", "cost", "context", "cacheHit", "status"] as const;
+export type AgentColumn = (typeof AGENT_COLUMNS)[number];
+/** The id of the `Agents` section's row in `WidgetState.toggled`. */
+export const AGENTS_ROW = "#agents";
+
+/** What the user set by mouse; the surface keeps one per Pi session. */
+export interface WidgetState {
+  depth: WidgetDepth;
+  /** Ids of the rows whose open state is the opposite of what `depth` and the row's own `open` give. */
+  toggled: ReadonlySet<string>;
+  sort: { column: AgentColumn; descending: boolean };
+  /** The most lines drawn; null: all of them. */
+  height: number | null;
+  /** Lines scrolled away below the first line while `height` cuts the widget. */
+  scroll: number;
 }
 
-/** The widest of each column over the rows with a mark. */
-export function widgetColumns(rows: readonly WidgetRow[]): WidgetColumns {
-  const marked = rows.filter((row) => row.mark !== null);
-  const widest = (part: (row: WidgetRow) => string) => marked.reduce((most, row) => Math.max(most, columns(part(row))), 0);
+/** Depth `default`, nothing toggled, sorted by `started` ascending, height null, scroll 0. */
+export function initialWidgetState(): WidgetState {
+  return { depth: "default", toggled: new Set(), sort: { column: "started", descending: false }, height: null, scroll: 0 };
+}
+
+export type WidgetClick =
+  | { kind: "depth" }
+  | { kind: "toggle"; id: string }
+  /** `name`: the row's name in full, also when the line shows it cut. */
+  | { kind: "detail"; detail: NonNullable<TreeRow["detail"]>; name: string }
+  | { kind: "sort"; column: AgentColumn };
+
+export interface WidgetLine {
+  /** Painted; its visible text is no wider than the canvas (counted per code point). */
+  text: string;
+  /** It draws the mark of something working: the surface redraws while one line has it. */
+  isWorking: boolean;
+  /** What a click does, by column of the visible text: 0-based, `to` exclusive. A column in no range does nothing. */
+  clicks: { from: number; to: number; click: WidgetClick }[];
+}
+export interface WidgetView {
+  tree: FactoryTree;
+  agents: AgentTable;
+  /** `cardsToRule` of the session. */
+  rulings: number;
+}
+export interface WidgetCanvas {
+  width: number;
+  /** Which frame of the spinner. */
+  frame: number;
+  paint: (tone: WidgetTone, text: string) => string;
+}
+
+const NEXT_DEPTH: Record<WidgetDepth, WidgetDepth> = { default: "all", all: "none", none: "default" };
+
+/** The state after `click`; a `detail` click leaves it as it is. */
+export function clicked(state: WidgetState, click: WidgetClick): WidgetState {
+  switch (click.kind) {
+    case "depth":
+      return { ...state, depth: NEXT_DEPTH[state.depth], toggled: new Set() };
+    case "toggle": {
+      const toggled = new Set(state.toggled);
+      if (!toggled.delete(click.id)) toggled.add(click.id);
+      return { ...state, toggled };
+    }
+    case "sort": {
+      const descending = state.sort.column === click.column && !state.sort.descending;
+      return { ...state, sort: { column: click.column, descending } };
+    }
+    case "detail":
+      return state;
+  }
+}
+
+function isRowOpen(state: WidgetState, id: string, open: boolean): boolean {
+  const byDepth = state.depth === "all" ? true : state.depth === "none" ? false : open;
+  return byDepth !== state.toggled.has(id);
+}
+
+type Segment = { tone: WidgetTone; text: string };
+
+/** The cells of one line before the widths are known. */
+interface GridLine {
+  marks: Segment[];
+  time: string;
+  context: string;
+  tier: string;
+  count: string | null;
+  type: string;
+  name: string;
+  nameTone: WidgetTone;
+  description: Segment[];
+  cost: string;
+  status: Segment;
+  isDim: boolean;
+  isWorking: boolean;
+  click: WidgetClick | null;
+}
+
+/** The narrowest the name column gets on a narrow canvas. */
+const MIN_NAME_WIDTH = 8;
+const NAME_PERCENTILE = 0.9;
+const FACT_SEPARATOR = " · ";
+const HEADER_NAME = "Factory";
+
+function timeText(ms: number | null): string {
+  if (ms === null) return "";
+  return duration(ms) || "0s";
+}
+
+function clockTime(iso: string): string {
+  const date = new Date(iso);
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+function countText(count: { done: number; total: number; of: string }): string {
+  return `${count.done}/${count.total} ${count.of}`;
+}
+
+function statusTone(mark: TreeRow["mark"]): WidgetTone {
+  if (mark === "attention" || mark === "question") return "warning";
+  return mark === "working" ? "accent" : "dim";
+}
+
+/** The head text of a column: `cacheHit` reads `cache`. */
+const columnTitle = (column: AgentColumn): string => (column === "cacheHit" ? "cache" : column);
+
+function headerLine(view: WidgetView): GridLine {
+  const header = view.tree.header;
+  const description: Segment[] = [];
+  if (view.rulings > 0) description.push({ tone: "warning", text: `${view.rulings} cards to rule on` });
+  if (header.costPerTask !== null) description.push({ tone: "muted", text: `${dollars(header.costPerTask)}/task` });
+  if (header.timePerTask !== null) description.push({ tone: "muted", text: `${timeText(header.timePerTask)}/task` });
+  const joined = description.flatMap((segment, index) => (index === 0 ? [segment] : [{ tone: "muted" as const, text: FACT_SEPARATOR }, segment]));
   return {
-    lead: widest((row) => `${row.lead}${twistyOf(row)}  `),
-    cost: widest((row) => row.cost),
-    context: widest((row) => row.context),
-    time: widest((row) => row.time),
-    model: widest((row) => row.model),
-    label: widest((row) => row.label.text),
+    marks: [],
+    time: timeText(header.time),
+    context: "",
+    tier: "",
+    count: countText(header.count),
+    type: "plan",
+    name: HEADER_NAME,
+    nameTone: "title",
+    description: joined,
+    cost: dollars(header.cost),
+    status: { tone: "dim", text: `${header.active} active` },
+    isDim: false,
+    isWorking: false,
+    click: { kind: "depth" },
   };
 }
 
-/**
- * A row as a line no wider than `width` (counted per code point), its parts coloured by `paint`. A row with a mark is
- * padded to `layout` (`widgetColumns` of every row shown).
- */
-export function rowLine(row: WidgetRow, width: number, paint: (tone: WidgetTone, text: string) => string = (_tone, text) => text, frame = 0, layout: WidgetColumns = NO_COLUMNS): string {
-  const isAligned = row.mark !== null;
-  const tree = `${row.lead}${twistyOf(row)}`;
-  const mark = row.mark === null ? "" : `${row.mark === "working" ? SPINNER[frame % SPINNER.length] : MARKS[row.mark]} `;
-  const markCell = isAligned ? mark.padEnd(mark.length + layout.lead - columns(tree + mark)) : mark;
-  // cost, context and time right-aligned, the model left-aligned; a column empty in every row is left out,
-  const cellSpecs = [
-    { text: row.cost, column: layout.cost, tone: "cost", isNumber: true },
-    { text: row.context, column: layout.context, tone: "dim", isNumber: true },
-    { text: row.time, column: layout.time, tone: "dim", isNumber: true },
-    { text: row.model, column: layout.model, tone: "dim", isNumber: false },
-  ] as const;
-  // a row without a mark (`<n> finished`) keeps its own widths
-  const cells = cellSpecs
-    .map((spec) => ({ ...spec, column: isAligned ? spec.column : columns(spec.text) }))
-    .filter((spec) => spec.column > 0)
-    .map((spec) => ({ text: spec.isNumber ? spec.text.padStart(spec.column) : spec.text.padEnd(spec.column), tone: spec.tone }));
-  const fixed = columns(tree + markCell) + cells.reduce((sum, cell) => sum + columns(cell.text) + GAP.length, 0);
-  if (fixed >= width) return paint("dim", truncate(tree + mark, width));
-  const facts = row.facts.map((span) => ` · ${span.text}`).join("");
-  // Label and facts stay whole while they fit; then the facts go from the right, then the label.
-  const label = truncate(row.label.text, width - fixed);
-  const labelCell = isAligned && row.title !== "" ? label.padEnd(label.length + Math.min(layout.label, width - fixed) - columns(label)) : label;
-  const room = width - fixed - columns(labelCell);
-  const title = row.title === "" ? "" : truncate(row.title, room - GAP.length - columns(facts));
-  let left = room - (title === "" ? 0 : GAP.length + columns(title));
-  const shown: string[] = [];
-  for (const span of row.facts) {
-    const text = truncate(span.text, left - 3);
-    if (text === "") break;
-    shown.push(paint("dim", " · ") + paint(span.tone, text));
-    left -= 3 + columns(text);
+function rowLineOf(row: TreeRow, lead: string, isOpen: boolean | null, frame: number): GridLine {
+  const twisty = isOpen === null ? "" : isOpen ? "▾ " : "▸ ";
+  const marks: Segment[] = [{ tone: "dim", text: `${lead}${twisty}` }];
+  if (row.mark !== null) marks.push({ tone: MARK_TONE[row.mark], text: row.mark === "working" ? SPINNER[frame % SPINNER.length]! : MARKS[row.mark] });
+  const descriptionText = [row.description, row.at === null ? "" : clockTime(row.at), ...row.facts].filter((part) => part !== "").join(FACT_SEPARATOR);
+  const click: WidgetClick | null = isOpen !== null ? { kind: "toggle", id: row.id } : row.detail !== null ? { kind: "detail", detail: row.detail, name: row.name } : null;
+  return {
+    marks,
+    time: timeText(row.time),
+    context: row.context === null ? "" : kiloTokens(row.context),
+    tier: row.tier ?? "",
+    count: row.count === null ? null : countText(row.count),
+    type: row.type ?? "",
+    name: row.name,
+    nameTone: row.kind === "milestone" ? "title" : row.kind === "finished" ? "muted" : "text",
+    description: descriptionText === "" ? [] : [{ tone: row.kind === "why" ? "warning" : "muted", text: descriptionText }],
+    cost: row.cost === null ? "" : dollars(row.cost),
+    status: { tone: statusTone(row.mark), text: row.status },
+    isDim: row.kind === "planned",
+    isWorking: row.mark === "working",
+    click,
+  };
+}
+
+/** The header and the rows the open state shows, depth-first. */
+function gridLines(view: WidgetView, state: WidgetState, frame: number): GridLine[] {
+  const lines: GridLine[] = [headerLine(view)];
+  const walk = (rows: readonly TreeRow[], indent: string, isTop: boolean): void => {
+    rows.forEach((row, index) => {
+      const isLast = index === rows.length - 1;
+      const lead = isTop ? "" : `${indent}${isLast ? "└─ " : "├─ "}`;
+      const isOpen = row.rows.length === 0 ? null : isRowOpen(state, row.id, row.open);
+      lines.push(rowLineOf(row, lead, isOpen, frame));
+      if (isOpen) walk(row.rows, isTop ? "" : `${indent}${isLast ? "   " : "│  "}`, false);
+    });
+  };
+  walk(view.tree.rows, "", true);
+  return lines;
+}
+
+/** The name length at the 90th percentile of the non-empty names. */
+function nameColumnWidth(lines: readonly GridLine[]): number {
+  const lengths = lines.map((line) => columns(line.name)).filter((length) => length > 0).sort((a, b) => a - b);
+  return lengths[Math.ceil(NAME_PERCENTILE * lengths.length) - 1] ?? 0;
+}
+
+/** `segments` cut to `width` columns, with `…` as the last column when `withEllipsis` and something was cut. */
+function cutSegments(segments: readonly Segment[], width: number, withEllipsis: boolean): Segment[] {
+  const total = segments.reduce((sum, segment) => sum + columns(segment.text), 0);
+  if (total <= width) return [...segments];
+  let room = width;
+  const cut: Segment[] = [];
+  for (const segment of segments) {
+    if (room <= 0) break;
+    const chars = Array.from(segment.text);
+    cut.push({ tone: segment.tone, text: chars.slice(0, room).join("") });
+    room -= Math.min(room, chars.length);
   }
-  return [
-    paint("dim", tree),
-    row.mark === null ? "" : paint(MARK_TONE[row.mark], markCell),
-    ...cells.map((cell) => paint(cell.tone, cell.text) + GAP),
-    paint(row.label.tone, labelCell),
-    title === "" ? "" : `${GAP}${paint(row.mark === "done" || row.mark === "cancelled" || row.mark === "waiting" ? "dim" : "muted", title)}`,
-    ...shown,
-  ].join("");
+  const last = cut.at(-1);
+  if (withEllipsis && last !== undefined && width > 0) last.text = `${Array.from(last.text).slice(0, -1).join("")}${ELLIPSIS}`;
+  return cut;
+}
+
+function widest(lines: readonly GridLine[], cell: (line: GridLine) => string): number {
+  return lines.reduce((most, line) => Math.max(most, columns(cell(line))), 0);
+}
+
+/** Every line of the widget, top to bottom. None when the tree has no rows, the table has no rows and `rulings` is 0. */
+export function widgetLines(view: WidgetView, state: WidgetState, canvas: WidgetCanvas): WidgetLine[] {
+  const isEmpty = view.tree.rows.length === 0 && view.agents.rows.length === 0 && view.rulings === 0;
+  if (isEmpty) return [];
+  const lines = gridLines(view, state, canvas.frame);
+  const agentLines = agentsSection(view.agents, state, canvas.width);
+  const marksWidth = widest(lines, (line) => line.marks.map((segment) => segment.text).join(""));
+  const timeWidth = widest(lines, (line) => line.time);
+  const contextWidth = widest(lines, (line) => line.context);
+  const countWidth = widest(lines, (line) => line.count ?? "");
+  const tierWidth = Math.max(widest(lines, (line) => line.tier), countWidth - contextWidth - GAP.length);
+  const typeWidth = widest(lines, (line) => line.type);
+  const costWidth = widest(lines, (line) => line.cost);
+  const statusWidth = widest(lines, (line) => line.status.text);
+  const fixedWithoutName = [marksWidth, timeWidth, contextWidth, tierWidth, typeWidth, costWidth, statusWidth].reduce((sum, width) => sum + width + GAP.length, 0);
+  const fullNameWidth = nameColumnWidth(lines);
+  const overflow = fixedWithoutName + fullNameWidth - canvas.width;
+  const nameWidth = overflow > 0 ? Math.min(fullNameWidth, Math.max(MIN_NAME_WIDTH, fullNameWidth - overflow)) : fullNameWidth;
+  // the room between the name and the cost: the description and its gap, down to nothing
+  const descriptionRoom = Math.max(0, canvas.width - fixedWithoutName - nameWidth);
+  const descriptionWidth = Math.max(0, descriptionRoom - GAP.length);
+
+  const drawn = lines.map((line): WidgetLine => {
+    const pad = (text: string, width: number, isRight = false): string => (isRight ? text.padStart(text.length + width - columns(text)) : text.padEnd(text.length + width - columns(text)));
+    const marksText = line.marks.map((segment) => segment.text).join("");
+    const contextAndTier: Segment[] =
+      line.count === null
+        ? [{ tone: "dim", text: pad(line.context, contextWidth, true) }, { tone: "dim", text: GAP }, { tone: "dim", text: pad(line.tier, tierWidth) }]
+        : [{ tone: "dim", text: pad(line.count, contextWidth + GAP.length + tierWidth) }];
+    const description = cutSegments(line.description, descriptionWidth, true);
+    const descriptionLength = description.reduce((sum, segment) => sum + columns(segment.text), 0);
+    const gap: Segment = { tone: "dim", text: GAP };
+    const segments: Segment[] = [
+      ...line.marks,
+      { tone: "dim", text: " ".repeat(marksWidth - columns(marksText)) },
+      gap,
+      { tone: "dim", text: pad(line.time, timeWidth, true) },
+      gap,
+      ...contextAndTier,
+      gap,
+      { tone: "dim", text: pad(line.type, typeWidth) },
+      gap,
+      { tone: line.nameTone, text: pad(truncate(line.name, nameWidth), nameWidth) },
+      { tone: "dim", text: descriptionRoom > GAP.length ? GAP : " ".repeat(descriptionRoom) },
+      ...description,
+      { tone: "dim", text: " ".repeat(descriptionWidth - descriptionLength) },
+      gap,
+      { tone: "cost", text: pad(line.cost, costWidth, true) },
+      gap,
+      { tone: line.status.tone, text: pad(line.status.text, statusWidth) },
+    ];
+    const visible = cutSegments(segments, canvas.width, false);
+    const visibleWidth = visible.reduce((sum, segment) => sum + columns(segment.text), 0);
+    const text = visible.map((segment) => (segment.text === "" ? "" : canvas.paint(line.isDim ? "dim" : segment.tone, segment.text))).join("");
+    const clicks = line.click === null ? [] : [{ from: 0, to: visibleWidth, click: line.click }];
+    return { text, isWorking: line.isWorking, clicks };
+  });
+  const painted = agentLines.map(({ tone, text, isWorking, clicks }) => ({ text: canvas.paint(tone, text), isWorking, clicks }));
+  return [drawn[0]!, ...painted, ...drawn.slice(1)];
+}
+
+type AgentRowData = AgentTable["rows"][number];
+type AgentLine = { tone: WidgetTone; text: string; isWorking: false; clicks: WidgetLine["clicks"] };
+
+const AGENTS_INDENT = "  ";
+const RIGHT_ALIGNED: ReadonlySet<AgentColumn> = new Set(["time", "cost", "context", "cacheHit"]);
+const PERCENT = 100;
+
+function sortValue(row: AgentRowData, column: AgentColumn): string | number | null {
+  if (column === "cost") return row.usage?.cost ?? null;
+  return row[column];
+}
+
+/** `rows` ordered by `sort`: nulls below every value, ties in the data's order, `descending` reverses the whole. */
+function sortedAgents(rows: readonly AgentRowData[], sort: WidgetState["sort"]): AgentRowData[] {
+  const ascending = rows
+    .map((row, index) => ({ row, index, value: sortValue(row, sort.column) }))
+    .sort((a, b) => {
+      if (a.value === b.value) return a.index - b.index;
+      if (a.value === null) return 1;
+      if (b.value === null) return -1;
+      const order = typeof a.value === "number" && typeof b.value === "number" ? a.value - b.value : String(a.value).localeCompare(String(b.value));
+      return order === 0 ? a.index - b.index : order;
+    })
+    .map((entry) => entry.row);
+  return sort.descending ? ascending.reverse() : ascending;
+}
+
+function agentCells(row: AgentRowData): Record<AgentColumn, string> {
+  return {
+    started: clockTime(row.started),
+    time: timeText(row.time),
+    type: row.type,
+    tier: row.tier,
+    wave: row.wave ?? "-",
+    cost: row.usage === null ? "" : dollars(row.usage.cost),
+    context: row.context === null ? "" : kiloTokens(row.context),
+    cacheHit: row.cacheHit === null ? "" : `${Math.round(row.cacheHit * PERCENT)}%`,
+    status: row.status,
+  };
+}
+
+/** The `Agents` section's line and, while open, the table's head, agent and foot lines; unpainted. */
+function agentsSection(table: AgentTable, state: WidgetState, width: number): AgentLine[] {
+  if (table.rows.length === 0) return [];
+  const isOpen = isRowOpen(state, AGENTS_ROW, false);
+  const sectionText = `${isOpen ? "▾ " : "▸ "}Agents${GAP}${count(table.rows.length, "agent")}`;
+  const section: AgentLine = { tone: "title", text: truncate(sectionText, width), isWorking: false, clicks: [{ from: 0, to: Math.min(width, columns(sectionText)), click: { kind: "toggle", id: AGENTS_ROW } }] };
+  if (!isOpen) return [section];
+
+  const arrow = state.sort.descending ? " ▼" : " ▲";
+  const head = Object.fromEntries(AGENT_COLUMNS.map((column) => [column, column === state.sort.column ? `${columnTitle(column)}${arrow}` : columnTitle(column)])) as Record<AgentColumn, string>;
+  const body = sortedAgents(table.rows, state.sort).map(agentCells);
+  const foot = table.foot.map((entry): Record<AgentColumn, string> => ({ started: "", time: timeText(entry.time), type: entry.type, tier: "", wave: "", cost: dollars(entry.cost), context: "", cacheHit: "", status: count(entry.count, "agent") }));
+  const widths = Object.fromEntries(AGENT_COLUMNS.map((column) => [column, Math.max(...[head, ...body, ...foot].map((cells) => columns(cells[column])))])) as Record<AgentColumn, number>;
+  const starts: number[] = [];
+  const lineOf = (cells: Record<AgentColumn, string>): string => {
+    let text = AGENTS_INDENT;
+    AGENT_COLUMNS.forEach((column, index) => {
+      if (index > 0) text += GAP;
+      starts[index] = columns(text);
+      const cell = cells[column];
+      const padding = " ".repeat(widths[column] - columns(cell));
+      text += RIGHT_ALIGNED.has(column) ? padding + cell : cell + padding;
+    });
+    return truncate(text.trimEnd(), width);
+  };
+  const headText = lineOf(head);
+  const headClicks = AGENT_COLUMNS.map((column, index) => ({ from: starts[index]!, to: Math.min(width, starts[index]! + widths[column]), click: { kind: "sort" as const, column } })).filter((range) => range.from < range.to);
+  const plain = (text: string, tone: WidgetTone): AgentLine => ({ tone, text, isWorking: false, clicks: [] });
+  return [section, { ...plain(headText, "muted"), clicks: headClicks }, ...body.map((cells) => plain(lineOf(cells), "text")), ...foot.map((cells) => plain(lineOf(cells), "dim"))];
+}
+
+/** The header line and one more. */
+export const MIN_WIDGET_LINES = 2;
+
+/** Lines the window hides below the first line. */
+function hiddenLines(total: number, height: number): number {
+  return Math.max(0, total - height);
+}
+
+/** The lines drawn: all when `height` is null or holds them; else the first line, then `height - 1` lines from `1 + scroll` on. */
+export function windowed(lines: readonly WidgetLine[], state: Pick<WidgetState, "height" | "scroll">): WidgetLine[] {
+  if (state.height === null || lines.length <= state.height) return [...lines];
+  const scroll = Math.min(state.scroll, hiddenLines(lines.length, state.height));
+  return [lines[0]!, ...lines.slice(1 + scroll, state.height + scroll)];
+}
+
+/** The state after the wheel moved `delta` lines over `total` lines. */
+export function scrolled(state: WidgetState, delta: number, total: number): WidgetState {
+  if (state.height === null) return state;
+  const scroll = Math.min(Math.max(0, state.scroll + delta), hiddenLines(total, state.height));
+  return { ...state, scroll };
+}
+
+/** The state while the upper edge is dragged to the screen row `screenY`; `from` is where the button went down. */
+export function dragged(state: WidgetState, from: { lines: number; screenY: number }, screenY: number, maxLines: number): WidgetState {
+  const height = from.lines + from.screenY - screenY;
+  return { ...state, height: Math.min(Math.max(height, MIN_WIDGET_LINES), maxLines) };
 }

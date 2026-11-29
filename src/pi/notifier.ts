@@ -14,7 +14,9 @@
 import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { callAction, noticeInputs, type OrchestratorView, type PlannerView } from "../core.ts";
+import { callAction, noticeInputs } from "../core.ts";
+import type { WaveLook } from "../core-waves.ts";
+import type { TreeInput } from "../view-rows.ts";
 import { plannerNoticeItems } from "../feature-planner.ts";
 import { isFinal } from "../state.ts";
 import { claimNotices, readDelivered, type Sending } from "../notified.ts";
@@ -26,7 +28,7 @@ import { settingsPath } from "../settings.ts";
 import { tasksDir } from "../tasks.ts";
 import type { TaskView } from "../core-tasks.ts";
 import { ifMissing, isRecord, short } from "../util.ts";
-import { waveFinal, type WaveView } from "../waves.ts";
+import { waveFinal } from "../waves.ts";
 import { wavePath, wavesDir } from "../wave-poke.ts";
 
 export interface NotifierOptions {
@@ -37,8 +39,8 @@ export interface NotifierOptions {
   /** Checked on every look: a session that became a task's own delivers nothing. */
   isTaskSession: () => boolean;
   onError?: (error: unknown) => void;
-  /** After every look: the views of all of this origin's waves, the finished ones not read again included, and the orchestrators of the open ones' plans, the planners with a turn of this origin. */
-  onWaves?: (waves: WaveView[], orchestrators: OrchestratorView[], planners: PlannerView[]) => void;
+  /** After every look: the looks of all of this origin's waves (the finished ones as last read), its planners, planned entries and other agents. */
+  onWaves?: (input: TreeInput) => void;
   /** The factory checkout this plugin was loaded from: its first new commit is told once, later ones are not. */
   factoryCheckout: string;
   /** A scout whose report a tool call is waiting for: the call delivers it. */
@@ -111,8 +113,8 @@ export function startNotifier(options: NotifierOptions): Notifier {
   const finishedTasks = new Map<string, { sessionId: string; path: string; stamp: string | null }>();
   /** The session file of every task of this origin read so far, by id: stamped before the next read. */
   const sessionPaths = new Map<string, string>();
-  /** This origin's waves that are final and delivered, by id: never read again, their view as last read. */
-  const finishedWaves = new Map<string, WaveView>();
+  /** This origin's waves that are final and delivered, by id: never read again, their look as last read. */
+  const finishedWaves = new Map<string, WaveLook>();
   /** This origin's scouts whose report is delivered: never read again. */
   const reportedScouts = new Set<string>();
   const scoutCaller = { kind: "session" as const, id: origin };
@@ -229,7 +231,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     for (const id of finishedWaves.keys()) if (fileStamp(wavePath(id)) === null) finishedWaves.delete(id);
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
     const before = new Map([...sessionPaths].filter(([id]) => !skip.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
-    const { tasks, waves, peers, orchestrators, planners } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
+    const { tasks, waves, peers, planners, planned, others } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
     sessionIds = new Set([...tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
     for (const task of tasks) {
       if (task.sessionPath === null) continue;
@@ -273,8 +275,8 @@ export function startNotifier(options: NotifierOptions): Notifier {
         finishedTasks.set(task.id, { sessionId: task.sessionId, path: seen.path, stamp: seen.stamp });
       }
     }
-    for (const wave of waves) if (waveFinal(wave.view.stage)) finishedWaves.set(wave.view.id, wave.view);
-    if (!stopped) options.onWaves?.([...waves.map((wave) => wave.view).filter((view) => !finishedWaves.has(view.id)), ...finishedWaves.values()], orchestrators, planners);
+    for (const wave of waves) if (waveFinal(wave.view.stage)) finishedWaves.set(wave.view.id, wave);
+    if (!stopped) options.onWaves?.({ waves: [...waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()], planners, planned, others });
   };
 
   const look = (): Promise<void> => {
