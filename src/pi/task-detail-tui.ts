@@ -1,13 +1,13 @@
 /**
  * A task shown over the terminal UI: `taskDetail`'s markdown in a framed window that scrolls. Opened by a click on a
- * task's row of the waves widget and by `/factory show <id>`; `advisor [plan]` shows a plan's advisor (`advisorDetail`).
+ * task's row of the waves widget and by `/factory show <id>`; `orchestrator [plan]` shows a plan's orchestrator (`orchestratorDetail`).
  *
  * - Keys: j or ↑ up, k or ↓ down, PgUp PgDn, Home End; h and l the previous and next task of `ids`; Esc or q closes
  */
 import { getMarkdownTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { callAction, type AdvisorView, type TaskView, type TimelineEntry } from "../core.ts";
-import { advisorDetail, taskDetail } from "../task-detail.ts";
+import { callAction, type OrchestratorView, type TaskView, type TimelineEntry } from "../core.ts";
+import { orchestratorDetail, taskDetail } from "../task-detail.ts";
 
 /** The part of the terminal's height the window takes. */
 const HEIGHT = 0.85;
@@ -18,18 +18,18 @@ const CHROME_ROWS = 4;
 
 type Shown = { id: string; title: string; text: string };
 
-/** `advisor [wave id]`: the advisor of the wave (id or unique prefix), or the only one among the open waves. */
-async function loadAdvisor(id: string): Promise<Shown> {
-  const wave = id.slice("advisor".length).trim();
-  const { advisors } = (await callAction("waves.list", { open: true })) as { advisors: AdvisorView[] };
-  const matching = advisors.filter((advisor) => advisor.wave.startsWith(wave));
-  const [advisor] = matching;
-  if (advisor === undefined || matching.length > 1) throw new Error(`no single advisor${wave === "" ? "" : ` of wave ${wave}`} among the open waves (${advisors.map((each) => each.wave.slice(0, 8)).join(", ") || "none"})`);
-  return { id, title: `Advisor of wave ${advisor.tag}`, text: advisorDetail(advisor) };
+/** `orchestrator [wave id]`: the orchestrator of the wave (id or unique prefix), or the only one among the open waves. */
+async function loadOrchestrator(id: string): Promise<Shown> {
+  const wave = id.slice("orchestrator".length).trim();
+  const { orchestrators } = (await callAction("waves.list", { open: true })) as { orchestrators: OrchestratorView[] };
+  const matching = orchestrators.filter((orchestrator) => orchestrator.wave.startsWith(wave));
+  const [orchestrator] = matching;
+  if (orchestrator === undefined || matching.length > 1) throw new Error(`no single orchestrator${wave === "" ? "" : ` of wave ${wave}`} among the open waves (${orchestrators.map((each) => each.wave.slice(0, 8)).join(", ") || "none"})`);
+  return { id, title: `Orchestrator of wave ${orchestrator.tag}`, text: orchestratorDetail(orchestrator) };
 }
 
 async function load(id: string): Promise<Shown> {
-  if (id === "advisor" || id.startsWith("advisor ")) return loadAdvisor(id);
+  if (id === "orchestrator" || id.startsWith("orchestrator ")) return loadOrchestrator(id);
   const view = (await callAction("tasks.get", { id })) as TaskView;
   const { entries } = (await callAction("tasks.timeline", { id: view.id })) as { entries: TimelineEntry[] };
   return { id: view.id, title: view.title, text: taskDetail(view, entries) };

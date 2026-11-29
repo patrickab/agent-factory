@@ -162,7 +162,7 @@ describe("the planner tells the session whose write started its turn", () => {
       send: (_text, notice) => keys.push(notice.key),
       isTaskSession: () => false,
       factoryCheckout: scratch,
-      onWaves: (_waves, _advisors, viewed) => planners.push(viewed.map((planner) => planner.plan)),
+      onWaves: (_waves, _orchestrators, viewed) => planners.push(viewed.map((planner) => planner.plan)),
     });
     stops.push(() => notifier.stop());
     await notifier.look();

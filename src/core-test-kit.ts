@@ -35,12 +35,12 @@ import { listWaves } from "./waves.ts";
  *   start), `fix` (a file changed in the worktree), else `<state>[:reason]`, after the file `$FAKE_PI_GATE` exists when set.
  *   `FAKE_PI_HOLD=1`: a start runs forever;
  *   `FAKE_PI_START_END`: the state a start rests in (default `waiting_approve`)
- * - `json` with `map_write` and without `advice_done` (a scout's child): loads its extension, writes `$FAKE_SCOUT.writes`, then holds (`hold`)
+ * - `json` with `map_write` and without `orchestration_done` (a scout's child): loads its extension, writes `$FAKE_SCOUT.writes`, then holds (`hold`)
  *   or ends with `report`; each assistant message costs `$FAKE_SCOUT.cost`
  * - `json` else (a reviewer): notes `reviewing <key>`, sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the
  *   verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`; the last one repeats) and notes the call (`reviewed`) with
  *   its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first writes that file, as a reviewer that edits
- * - `$FAKE_ADVICE`: a `json` call with `advice_done` among its tools (an advisor) ends with that summary, no verdict
+ * - `$FAKE_ORCHESTRATION`: a `json` call with `orchestration_done` among its tools (an orchestrator) ends with that summary, no verdict
  * - `json` with `plan_done` among its tools (a planner): notes `planning` with its prompt and `PI_CACHE_RETENTION`;
  *   with `$FAKE_PLAN` (the JSON of `waves`, or an array of such lists: the n-th planner call takes the n-th, the last repeats) it loads its extension and runs the real `plan_done` with it, emitting that
  *   call's `tool_execution_end` with its error flag; without, it ends with no tool call
@@ -69,7 +69,7 @@ mkdirSync(dir, { recursive: true });
 const file = join(dir, readdirSync(dir).find((name) => name.endsWith("_" + id + ".jsonl")) ?? "2026-01-01T00-00-00-000Z_" + id + ".jsonl");
 if (!existsSync(file)) writeFileSync(file, JSON.stringify({ type: "session", version: 3, id, cwd: process.cwd() }) + "\\n");
 
-if (option("--mode") === "json" && option("--tools").includes("map_write") && !option("--tools").includes("advice_done")) {
+if (option("--mode") === "json" && option("--tools").includes("map_write") && !option("--tools").includes("orchestration_done")) {
   const tools = {};
   (await import(option("-e"))).default({ registerTool: (tool) => (tools[tool.name] = tool) });
   const plan = JSON.parse(env.FAKE_SCOUT ?? "{}");
@@ -114,8 +114,8 @@ if (option("--mode") === "json") {
   const findings = verdict === "reject" ? [{ file: "x.txt", line: 1, severity: "major", text: "x is wrong" }, { file: "x.txt", line: null, severity: "minor", text: "style" }] : [];
   note("reviewed", { key, prompt, tools: option("--tools"), diff: env.FACTORY_REVIEW_DIFF ? readFileSync(env.FACTORY_REVIEW_DIFF, "utf8") : null, base: env.FACTORY_BASE, start, end: Date.now() });
   emit({ type: "session", id });
-  const isAdvising = env.FAKE_ADVICE !== undefined && option("--tools").includes("advice_done");
-  if (isAdvising) emit({ type: "tool_execution_end", toolName: "advice_done", isError: false, result: { details: { summary: env.FAKE_ADVICE } } });
+  const isOrchestrating = env.FAKE_ORCHESTRATION !== undefined && option("--tools").includes("orchestration_done");
+  if (isOrchestrating) emit({ type: "tool_execution_end", toolName: "orchestration_done", isError: false, result: { details: { summary: env.FAKE_ORCHESTRATION } } });
   else emit({ type: "tool_execution_end", toolName: "submit_verdict", isError: false, result: { details: { findings } } });
   emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
   process.exit(0);

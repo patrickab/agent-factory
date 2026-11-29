@@ -1,9 +1,9 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, writeFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
-import { activeStages, advisedGoal, allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, fileHolders, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, untoldContractChanges, untoldMessages, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
+import { activeStages, orchestratedGoal, allCancelled, appendWaveEvent, checkFileOverlaps, appendWaveEvents, createWave, fileHolders, readWave, readyForReview, startableKeys, stuckKeys, unreachableKeys, untoldContractChanges, untoldMessages, validateTaskSpecs, waveCounts, waveTaskState, type WaveDeclaration, type WaveEvent, type WaveFold } from "./waves.ts";
 import type { State } from "./state.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -82,36 +82,67 @@ describe("wave records", () => {
 
 });
 
+test("a log written before the rename reads as the same log in today's names", async () => {
+  const at = "2026-01-01T00:00:00.000Z";
+  const wave = (n: number, roles: Record<string, string>, events: Record<string, unknown>[]) => {
+    const id = `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
+    const lines = [{ ...declaration(id), overrides: { roles } }, ...events].map((line) => JSON.stringify(line));
+    return { id, text: `${lines.join("\n")}\n` };
+  };
+  const oldWave = wave(201, { advisor: "big", coder: "small" }, [
+    { at, kind: "stage", stage: "advising", reason: null },
+    { at, kind: "advised", summary: "planned two tasks", goal: "build it" },
+    { at, kind: "note", text: "which file?", taskId: null, by: "advisor" },
+    { at, kind: "contract", name: "c", paths: ["p"], done: [], advisor: ONE },
+  ]);
+  const newWave = wave(202, { coder: "small", orchestrator: "big" }, [
+    { at, kind: "stage", stage: "orchestrating", reason: null },
+    { at, kind: "orchestrated", summary: "planned two tasks", goal: "build it" },
+    { at, kind: "note", text: "which file?", taskId: null, by: "orchestrator" },
+    { at, kind: "contract", name: "c", paths: ["p"], done: [], orchestrator: ONE },
+  ]);
+  for (const { id, text } of [oldWave, newWave]) {
+    await createWave(declaration(id));
+    writeFileSync(wavePath(id), text);
+  }
+  const [oldRead, newRead] = [await readWave(oldWave.id), await readWave(newWave.id)];
+  expect(oldRead.declaration.overrides).toEqual(newRead.declaration.overrides);
+  expect(oldRead.events).toEqual(newRead.events);
+  const withoutIdentity = (fold: WaveFold) => JSON.parse(JSON.stringify(fold).replaceAll(fold.id, "ID"));
+  expect(withoutIdentity(oldRead.fold)).toEqual(withoutIdentity(newRead.fold));
+  expect(readFileSync(wavePath(oldWave.id), "utf8")).toBe(oldWave.text);
+});
+
 describe("foldWave", () => {
 
-  test("a goal update clears the advice until a turn on that goal ends; advisedGoal names the last turn's goal", async () => {
+  test("a goal update clears the orchestration until a turn on that goal ends; orchestratedGoal names the last turn's goal", async () => {
     const readGoalWave = async (events: WaveEvent[]) => {
       const id = `${String(waves++).padStart(8, "0")}-0000-4000-8000-000000000000`;
       await createWave(declaration(id, { goal: "G0" }));
       await appendWaveEvents(id, events);
       return readWave(id);
     };
-    const advisedG0: WaveEvent = { at: "t1", kind: "advised", summary: "s0", goal: "G0" };
+    const orchestratedG0: WaveEvent = { at: "t1", kind: "orchestrated", summary: "s0", goal: "G0" };
     const toG1: WaveEvent = { at: "t2", kind: "update", goal: "G1" };
     const cases: [WaveEvent[], [string | undefined, string | null, string | null]][] = [
       [[], ["G0", null, null]],
-      [[{ at: "t1", kind: "advised", summary: "s0" }], ["G0", "s0", "G0"]],
-      [[advisedG0, toG1], ["G1", null, "G0"]],
-      [[advisedG0, toG1, { at: "t3", kind: "advised", summary: "s1", goal: "G1" }], ["G1", "s1", "G1"]],
-      [[advisedG0, toG1, { at: "t3", kind: "update", goal: "G2" }, { at: "t4", kind: "advised", summary: "s1", goal: "G1" }], ["G2", null, "G1"]],
+      [[{ at: "t1", kind: "orchestrated", summary: "s0" }], ["G0", "s0", "G0"]],
+      [[orchestratedG0, toG1], ["G1", null, "G0"]],
+      [[orchestratedG0, toG1, { at: "t3", kind: "orchestrated", summary: "s1", goal: "G1" }], ["G1", "s1", "G1"]],
+      [[orchestratedG0, toG1, { at: "t3", kind: "update", goal: "G2" }, { at: "t4", kind: "orchestrated", summary: "s1", goal: "G1" }], ["G2", null, "G1"]],
     ];
     for (const [events, expected] of cases) {
       const file = await readGoalWave(events);
-      expect([file.fold.goal, file.fold.advice, advisedGoal(file)]).toEqual(expected);
+      expect([file.fold.goal, file.fold.orchestration, orchestratedGoal(file)]).toEqual(expected);
     }
     const updated = await readGoalWave([toG1, { at: "t3", kind: "update", title: "T" }]);
     expect(updated.fold.updates.map((update) => update.fields)).toEqual([["goal"], ["title"]]);
   });
 
-  test("returning to advising ends the review: tasks may merge again", async () => {
+  test("returning to orchestrating ends the review: tasks may merge again", async () => {
     const reviewed: WaveEvent[] = [{ at: "t1", kind: "stage", stage: "reviewing", reason: null }, { at: "t2", kind: "stage", stage: "rejected", reason: null }];
     expect((await read(reviewed)).reviewBegan).toBe(true);
-    expect((await read([...reviewed, { at: "t3", kind: "stage", stage: "advising", reason: null }])).reviewBegan).toBe(false);
+    expect((await read([...reviewed, { at: "t3", kind: "stage", stage: "orchestrating", reason: null }])).reviewBegan).toBe(false);
   });
 
   test("tasks and task: specs in order, ids once started; unknown keys and repeated keys change nothing", async () => {
@@ -288,16 +319,16 @@ test("checkFileOverlaps refuses overlapping files of unordered tasks, in the wav
   expect(rows.map(refused)).toEqual(rows.map(([, , expected]) => expected));
 });
 
-test("the active stages of a wave come from its stored stage, its tasks, its scouts and its advisor, several at once", () => {
+test("the active stages of a wave come from its stored stage, its tasks, its scouts and its orchestrator, several at once", () => {
   const cases: [Parameters<typeof activeStages>[0], string[]][] = [
-    [{ stage: "queued", tasks: ["pending"], scouting: false, advising: false }, ["queued"]],
-    [{ stage: "advising", tasks: [], scouting: true, advising: true }, ["scouting", "advising"]],
-    [{ stage: "advising", tasks: ["running", "pending"], scouting: false, advising: true }, ["advising", "building"]],
-    [{ stage: "advising", tasks: ["done"], scouting: false, advising: false }, []],
-    [{ stage: "building", tasks: ["waiting_answer"], scouting: true, advising: false }, ["scouting", "building"]],
-    [{ stage: "reviewing", tasks: ["done"], scouting: false, advising: false }, ["reviewing"]],
-    [{ stage: "merging", tasks: ["done"], scouting: false, advising: false }, ["merging"]],
-    [{ stage: "merged", tasks: ["done"], scouting: false, advising: false }, []],
+    [{ stage: "queued", tasks: ["pending"], scouting: false, orchestrating: false }, ["queued"]],
+    [{ stage: "orchestrating", tasks: [], scouting: true, orchestrating: true }, ["scouting", "orchestrating"]],
+    [{ stage: "orchestrating", tasks: ["running", "pending"], scouting: false, orchestrating: true }, ["orchestrating", "building"]],
+    [{ stage: "orchestrating", tasks: ["done"], scouting: false, orchestrating: false }, []],
+    [{ stage: "building", tasks: ["waiting_answer"], scouting: true, orchestrating: false }, ["scouting", "building"]],
+    [{ stage: "reviewing", tasks: ["done"], scouting: false, orchestrating: false }, ["reviewing"]],
+    [{ stage: "merging", tasks: ["done"], scouting: false, orchestrating: false }, ["merging"]],
+    [{ stage: "merged", tasks: ["done"], scouting: false, orchestrating: false }, []],
   ];
   for (const [facts, stages] of cases) expect(activeStages(facts)).toEqual(stages);
 });
@@ -305,14 +336,14 @@ test("the active stages of a wave come from its stored stage, its tasks, its sco
 describe("held tasks, messages and a changed order", () => {
 
   const held = (key: string, by: string[]): WaveEvent => ({ at: "t1", kind: "held", key, by });
-  const stage = (to: "building" | "advising"): WaveEvent => ({ at: "t2", kind: "stage", stage: to, reason: null });
+  const stage = (to: "building" | "orchestrating"): WaveEvent => ({ at: "t2", kind: "stage", stage: to, reason: null });
 
-  test("heldBy collects the holders until the wave advises or queues again", async () => {
+  test("heldBy collects the holders until the wave orchestrates or queues again", async () => {
     const twoHeld = [held("a", ["w1"]), held("b", ["w1", "w2"])];
     const cases: [WaveEvent[], Partial<WaveDeclaration>, string[]][] = [
       [twoHeld, {}, ["w1", "w2"]],
       [[...twoHeld, stage("building")], {}, ["w1", "w2"]],
-      [[...twoHeld, stage("building"), stage("advising")], {}, []],
+      [[...twoHeld, stage("building"), stage("orchestrating")], {}, []],
       [[held("a", ["w1"]), { at: "t2", kind: "update", after: ["w3"] }], {}, []],
       [[held("a", ["w1"]), { at: "t2", kind: "start", base: "b1" }], { after: ["w0"] }, []],
     ];
@@ -326,7 +357,7 @@ describe("held tasks, messages and a changed order", () => {
       expect([queued.stage, queued.started, queued.after]).toEqual(["queued", false, ["w9"]]);
       expect(queued.updates.map((update) => update.fields)).toEqual([["after"]]);
       const started = await read([...events, { at: "t3", kind: "start", base: "b1" }], { goal });
-      expect([started.started, started.stage]).toEqual([true, goal === undefined ? "building" : "advising"]);
+      expect([started.started, started.stage]).toEqual([true, goal === undefined ? "building" : "orchestrating"]);
     }
   });
 
@@ -335,11 +366,11 @@ describe("held tasks, messages and a changed order", () => {
     const base: WaveEvent[] = [{ at: "t1", kind: "tasks", tasks: [spec("a")] }, { at: "t1", kind: "task", key: "a", taskId: "id-a", sessionId: "s-a" }];
     expect(readyForReview(await read(base), done)).toBe(true);
     expect(readyForReview(await read([...base, held("b", ["w1"])]), done)).toBe(false);
-    expect(readyForReview(await read([...base, held("b", ["w1"]), stage("advising"), stage("building")]), done)).toBe(true);
+    expect(readyForReview(await read([...base, held("b", ["w1"]), stage("orchestrating"), stage("building")]), done)).toBe(true);
   });
 
   test("untoldMessages: the messages after those told, each with the question it answers", () => {
-    const question = (text: string, taskId: string | null = null): WaveEvent => ({ at: "t", kind: "note", by: "advisor", taskId, text });
+    const question = (text: string, taskId: string | null = null): WaveEvent => ({ at: "t", kind: "note", by: "orchestrator", taskId, text });
     const message = (text: string): WaveEvent => ({ at: "t", kind: "message", text });
     const told = (count: number): WaveEvent => ({ at: "t", kind: "told", count });
     const cases: [WaveEvent[], { text: string; question: string | null }[]][] = [
@@ -355,12 +386,12 @@ describe("held tasks, messages and a changed order", () => {
 
   test("untoldContractChanges: the changes after those told, never the wave's own writes", () => {
     const changes = [{ path: "run/contract/api/x", old: null, new: "x" }];
-    const contract = (name: string, author: { by?: string; advisor?: string } = {}, withChanges = true): WaveEvent => ({ at: "t", kind: "contract", name, paths: [], done: [], ...(withChanges ? { changes } : {}), ...author });
+    const contract = (name: string, author: { by?: string; orchestrator?: string } = {}, withChanges = true): WaveEvent => ({ at: "t", kind: "contract", name, paths: [], done: [], ...(withChanges ? { changes } : {}), ...author });
     const told = (count: number, contracts?: number): WaveEvent => ({ at: "t", kind: "told", count, ...(contracts === undefined ? {} : { contracts }) });
     const cases: [WaveEvent[], string[]][] = [
       [[], []],
-      [[contract("other", { advisor: "w2" }), contract("session", { by: "s1" }), contract("nobody")], ["other", "session", "nobody"]],
-      [[contract("own", { advisor: "w1" })], []],
+      [[contract("other", { orchestrator: "w2" }), contract("session", { by: "s1" }), contract("nobody")], ["other", "session", "nobody"]],
+      [[contract("own", { orchestrator: "w1" })], []],
       [[contract("bare", {}, false)], []],
       [[contract("first"), told(0, 1), contract("later")], ["later"]],
       [[contract("first"), told(1)], ["first"]],

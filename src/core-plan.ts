@@ -1,9 +1,9 @@
 /**
  * An adjustable plan: `tasks.update` and `waves.update`, and the wave runner's side of a task's launch (`launchSpec`).
  * - Every change is an `update` event in the wave's log, checked and appended under its log lock
- * - A changed goal returns a started advised wave to `advising`: its advisor takes a turn before it reviews
- * - A changed `after` queues a wave none of whose tasks started after other waves (`orderWave`: the advisor's, with why)
- * - A pending task changes whole; a started one only its request, while its wave is advising or building and the task
+ * - A changed goal returns a started orchestrated wave to `orchestrating`: its orchestrator takes a turn before it reviews
+ * - A changed `after` queues a wave none of whose tasks started after other waves (`orderWave`: the orchestrator's, with why)
+ * - A pending task changes whole; a started one only its request, while its wave is orchestrating or building and the task
  *   is neither done, cancelled nor merging: its coder is sent the changed parts first, then the new request is stored
  */
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
@@ -105,7 +105,7 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
 }
 
 /** Waves whose started tasks can still act on a changed request. */
-const TAKES_CHANGED_REQUEST = new Set(["advising", "building"]);
+const TAKES_CHANGED_REQUEST = new Set(["orchestrating", "building"]);
 const TASK_STATES_PAST_CHANGE = new Set(["done", "cancelled", "merging"]);
 
 /** A started task's new request: its coder is sent the changed parts, then the `update` event stores it. */
@@ -152,7 +152,7 @@ async function updateWave(params: Params, env?: RunnerEnv, why?: string): Promis
   let poke = false;
   const appended = await appendWaveEvents(id, async (fold) => {
     if (waveFinal(fold.stage)) throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage}, it cannot change`);
-    if (goal !== undefined && fold.goal === undefined) throw new FactoryError("refused", `wave ${short(id)} was declared with tasks and has no advisor: add tasks with waves.add`);
+    if (goal !== undefined && fold.goal === undefined) throw new FactoryError("refused", `wave ${short(id)} was declared with tasks and has no orchestrator: add tasks with waves.add`);
     if (goal !== undefined && (waveClosed(fold.stage) || fold.stage === "reviewing")) {
       throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage}, its goal cannot change: declare a new wave for the requirement (waves.start with a goal)`);
     }
@@ -172,10 +172,10 @@ async function updateWave(params: Params, env?: RunnerEnv, why?: string): Promis
     if (isOrderChanged && why !== undefined) event.why = why;
     poke = event.goal !== undefined || isOrderChanged;
     // A reordered wave is queued: its first turn after its start gets the goal.
-    const returnsToAdvisor = event.goal !== undefined && !isOrderChanged && fold.started && fold.stage !== "advising";
-    return returnsToAdvisor ? [event, { kind: "stage", stage: "advising", reason: null }] : [event];
+    const returnsToOrchestrator = event.goal !== undefined && !isOrderChanged && fold.started && fold.stage !== "orchestrating";
+    return returnsToOrchestrator ? [event, { kind: "stage", stage: "orchestrating", reason: null }] : [event];
   });
-  // A wave that rested has no runner: the poke starts the advisor's turn or the queued wave; a failed poke is left to the next one.
+  // A wave that rested has no runner: the poke starts the orchestrator's turn or the queued wave; a failed poke is left to the next one.
   if (poke) await pokeWave(id, env).catch(() => undefined);
   return { wave: (await lookWave(id)).view, changed: appended !== null };
 }
@@ -193,7 +193,7 @@ async function startedTaskKeys(waveId: string, tasks: readonly FoldedTask[]): Pr
   return keys;
 }
 
-/** The advisor puts its wave after the waves `names` (tags or ids), for the reason `why`: true when the order changed. */
+/** The orchestrator puts its wave after the waves `names` (tags or ids), for the reason `why`: true when the order changed. */
 export async function orderWave(id: string, names: string[], why: string, env?: RunnerEnv): Promise<boolean> {
   return (await updateWave({ id, after: names }, env, why)).changed;
 }

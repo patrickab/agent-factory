@@ -11,7 +11,7 @@ import type { ScoutState } from "./scouts.ts";
 import type { ContractChange } from "./contracts.ts";
 import { mkdir, open, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { TIERS, type Tier, type StoredSettings } from "./settings.ts";
+import { currentRoles, TIERS, type Tier, type StoredSettings } from "./settings.ts";
 import { closeSpan, isFactoryTurn, isFinal, isResting, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
 import type { SlotName } from "./test-slots.ts";
 import { withLock } from "./lock.ts";
@@ -25,7 +25,7 @@ import type { PointsSummary } from "./feature-points.ts";
 /** How long an append waits for the log lock before the wave counts as busy. */
 const LOG_LOCK_WAIT_MS = 10_000;
 
-export type WaveStage = "queued" | "advising" | "building" | "reviewing" | "rejected" | "merging" | "waiting_approve" | "merged" | "blocked" | "cancelled";
+export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | "rejected" | "merging" | "waiting_approve" | "merged" | "blocked" | "cancelled";
 export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed";
 
 /**
@@ -48,7 +48,7 @@ export type WaveTaskEntry = { key: string; title: string; request: string; after
  */
 const WAVE_STAGES: Record<WaveStage, { rests: boolean; final?: true; attention?: true; closed?: true; keepsReview?: true }> = {
   queued: { rests: true, keepsReview: true },
-  advising: { rests: false, keepsReview: true },
+  orchestrating: { rests: false, keepsReview: true },
   building: { rests: false, keepsReview: true },
   reviewing: { rests: false },
   rejected: { rests: true, attention: true },
@@ -60,18 +60,18 @@ const WAVE_STAGES: Record<WaveStage, { rests: boolean; final?: true; attention?:
 };
 export const waveRests = (stage: WaveStage): boolean => WAVE_STAGES[stage].rests;
 
-/** What the active stages are judged on: the stored stage, its tasks' states, whether its scouts and its advisor work for it. */
-export type StageFacts = { stage: WaveStage; tasks: (State | "pending")[]; scouting: boolean; advising: boolean };
+/** What the active stages are judged on: the stored stage, its tasks' states, whether its scouts and its orchestrator work for it. */
+export type StageFacts = { stage: WaveStage; tasks: (State | "pending")[]; scouting: boolean; orchestrating: boolean };
 
 /**
  * Every stage that can be active at once, in the order a view shows them (`WaveView.stages`): a new one is one entry
- * here. `building` holds beside `advising` while tasks the advisor wrote run or wait to start.
+ * here. `building` holds beside `orchestrating` while tasks the orchestrator wrote run or wait to start.
  */
 const ACTIVE_STAGES: [name: string, isActive: (facts: StageFacts) => boolean][] = [
   ["queued", (facts) => facts.stage === "queued"],
   ["scouting", (facts) => facts.scouting],
-  ["advising", (facts) => facts.advising],
-  ["building", (facts) => facts.stage === "building" || (facts.stage === "advising" && facts.tasks.some((state) => state === "pending" || !isFinal(state)))],
+  ["orchestrating", (facts) => facts.orchestrating],
+  ["building", (facts) => facts.stage === "building" || (facts.stage === "orchestrating" && facts.tasks.some((state) => state === "pending" || !isFinal(state)))],
   ["reviewing", (facts) => facts.stage === "reviewing"],
   ["merging", (facts) => facts.stage === "merging"],
 ];
@@ -113,7 +113,7 @@ export interface WaveDeclaration {
   title: string;
   /** The reviewer's instructions. */
   request: string;
-  /** The requirements and constraints, no steps: the wave starts `advising`; its advisor alone decides the tasks and their order (a requirement needing another wave first goes to the supervisor with `ask_supervisor`). */
+  /** The requirements and constraints, no steps: the wave starts `orchestrating`; its orchestrator alone decides the tasks and their order (a requirement needing another wave first goes to the supervisor with `ask_supervisor`). */
   goal?: string;
   /** The goal ids of the plan's plan file the wave serves; absent: none. */
   goals?: string[];
@@ -171,8 +171,8 @@ export type WaveEvent =
   | { at: string; kind: "stage"; stage: WaveStage; reason: WaveReason | null; detail?: string }
   /** A queued wave starts: its branch is on the target's tip `base`, it builds. */
   | { at: string; kind: "start"; base: string }
-  /** The advisor ended a turn with `advice_done`. `goal`: the goal that turn was given (absent in an older log: the declared goal). */
-  | { at: string; kind: "advised"; summary: string; goal?: string }
+  /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given (absent in an older log: the declared goal). */
+  | { at: string; kind: "orchestrated"; summary: string; goal?: string }
   | ({ kind: "gate"; commit?: string } & WaveGate)
   | ({ kind: "review" } & WaveReview)
   | ({ kind: "task_review" } & WaveTaskReview)
@@ -183,21 +183,21 @@ export type WaveEvent =
    * `contracts.apply` changed the contract `name` (its facts `paths`); `changes`: the changed parts, absent on an event
    * of an older log. `done`: the wave's done tasks, reported to the supervisor (none for a change that only adds).
    * `by`: the Pi session that applied it (absent: none did).
-   * `advisor`: the id of the wave whose advisor wrote the change (never told to that advisor).
+   * `orchestrator`: the id of the wave whose orchestrator wrote the change (never told to that orchestrator).
    */
-  | { at: string; kind: "contract"; name: string; paths: string[]; changes?: ContractChange[]; done: string[]; by?: string; advisor?: string }
+  | { at: string; kind: "contract"; name: string; paths: string[]; changes?: ContractChange[]; done: string[]; by?: string; orchestrator?: string }
   /**
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
-   * the wave's title and request; `goal` (without `key`): the new goal of an advised wave, whole. `after` without `key`:
-   * the ids of the waves it waits for from now on (it is queued again); `why`: the advisor's reason when it ordered
+   * the wave's title and request; `goal` (without `key`): the new goal of an orchestrated wave, whole. `after` without `key`:
+   * the ids of the waves it waits for from now on (it is queued again); `why`: the orchestrator's reason when it ordered
    * the wave (`order_wave`). `goals` without `key`: the goal ids the wave serves from now on.
    */
   | { at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; goals?: string[]; after?: string[]; model?: Tier; why?: string }
-  /** The supervisor's word to the wave's advisor (`waves.message`): an answer to its question, or unasked. */
+  /** The supervisor's word to the wave's orchestrator (`waves.message`): an answer to its question, or unasked. */
   | { at: string; kind: "message"; text: string }
-  /** A turn of the advisor on the wave was given `count` messages it had not been told, and `contracts` contract events (absent: none). */
+  /** A turn of the orchestrator on the wave was given `count` messages it had not been told, and `contracts` contract events (absent: none). */
   | { at: string; kind: "told"; count: number; contracts?: number }
-  /** The advisor's `add_task` did not add the task `key`: the open waves `by` (ids) hold its files. */
+  /** The orchestrator's `add_task` did not add the task `key`: the open waves `by` (ids) hold its files. */
   | { at: string; kind: "held"; key: string; by: string[] }
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
   | { at: string; kind: "launch"; key: string }
@@ -205,30 +205,30 @@ export type WaveEvent =
   /**
    * The wave's reviewer told the supervisor `text` (`notify_supervisor`), while reviewing the task `taskId` (null: none);
    * with `to`: the coder of `taskId` handed `text` over to the done or cancelled task `to` (`factory_note`); `by` the
-   * advisor: its `ask_supervisor`, passing on the question of `taskId`'s coder when not null.
+   * orchestrator: its `ask_supervisor`, passing on the question of `taskId`'s coder when not null.
    */
-  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string; by?: "advisor" | "plan" | "plan_failed" }
-  /** The advisor's ruling turn on the block of task `key` (null: on the wave's rejection) ended. */
+  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed" }
+  /** The orchestrator's ruling turn on the block of task `key` (null: on the wave's rejection) ended. */
   | { at: string; kind: "ruling"; key: string | null }
   /** A step of its runner ran into a limit (`timedOut`). */
   | ({ at: string; kind: "timeout" } & Timeout);
 
-/** The advisor's ruling turns at most on one task's blocks, and on one wave's rejections; then the supervisor rules. */
-const ADVISOR_RULINGS = 2;
+/** The orchestrator's ruling turns at most on one task's blocks, and on one wave's rejections; then the supervisor rules. */
+const ORCHESTRATOR_RULINGS = 2;
 
-/** Whether the advisor of an advised wave rules on the block of task `key` (null: the rejection) since `since`. */
+/** Whether the orchestrator of an orchestrated wave rules on the block of task `key` (null: the rejection) since `since`. */
 export function awaitsRuling(events: readonly WaveEvent[], key: string | null, since: string): boolean {
   const rulings = events.filter((event) => event.kind === "ruling" && event.key === key);
-  return rulings.length < ADVISOR_RULINGS && !rulings.some((ruling) => ruling.at >= since);
+  return rulings.length < ORCHESTRATOR_RULINGS && !rulings.some((ruling) => ruling.at >= since);
 }
 
-/** Whether a rejected advised wave still awaits its advisor's ruling on the rejection. */
-export function isAdvisorsRejection(stage: WaveStage, isAdvised: boolean, events: readonly WaveEvent[]): boolean {
+/** Whether a rejected orchestrated wave still awaits its orchestrator's ruling on the rejection. */
+export function isOrchestratorsRejection(stage: WaveStage, isOrchestrated: boolean, events: readonly WaveEvent[]): boolean {
   const rejectedAt = events.findLast((event) => event.kind === "stage")?.at ?? "";
-  return stage === "rejected" && isAdvised && awaitsRuling(events, null, rejectedAt);
+  return stage === "rejected" && isOrchestrated && awaitsRuling(events, null, rejectedAt);
 }
 
-/** A wave task's block its advisor rules on: its rounds used up (`max_rounds: <gates or review>`), its runner gone. */
+/** A wave task's block its orchestrator rules on: its rounds used up (`max_rounds: <gates or review>`), its runner gone. */
 export function isRoundsBlock(task: { state: State | null; reason: string | null; running: boolean; interrupted: boolean }): boolean {
   return task.state === "blocked" && task.reason?.startsWith("max_rounds") === true && !task.running && !task.interrupted;
 }
@@ -292,11 +292,11 @@ export interface WaveFold extends WaveDeclaration {
   taskReviews: WaveTaskReview[];
   /** How many tasks the wave's reviewer added (`start_fix`). */
   fixes: number;
-  /** The advisor's `advice_done` summary, null before a finished turn on the current goal. */
-  advice: string | null;
+  /** The orchestrator's `orchestration_done` summary, null before a finished turn on the current goal. */
+  orchestration: string | null;
   /**
    * Whether the wave's review began since it last built (invariant 2): from then on nothing may reach its branch until
-   * `waves.add` makes it build again or a goal update makes it advise again. A wave blocked or cancelled while it built (a launch failed) has not begun one,
+   * `waves.add` makes it build again or a goal update makes it orchestrate again. A wave blocked or cancelled while it built (a launch failed) has not begun one,
    * so the merges of its tasks still running land.
    */
   reviewBegan: boolean;
@@ -309,7 +309,7 @@ export interface WaveFold extends WaveDeclaration {
   spent: Spent<WaveStage>;
   /** The `timeout` events, oldest first. */
   timeouts: ({ at: string } & Timeout)[];
-  /** The ids of the waves holding files of tasks the advisor could not add (`held`); emptied once it advises or queues again. */
+  /** The ids of the waves holding files of tasks the orchestrator could not add (`held`); emptied once it orchestrates or queues again. */
   heldBy: string[];
 }
 
@@ -341,7 +341,7 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   waitingForSlot?: SlotName;
   /** `id`: the task's id, a pending one's too (declared with it). `time`: its wall time so far in ms (`spentUntil`), 0 before it started. */
   tasks: { key: string; title: string; after: string[]; model?: Tier; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string }[];
-  /** Its scouts (the reviewer's and the advisor's for it) while one runs or the wave is `advising`, else `[]`: then only in `usage`. */
+  /** Its scouts (the reviewer's and the orchestrator's for it) while one runs or the wave is `orchestrating`, else `[]`: then only in `usage`. */
   scouts: ScoutRow[];
   counts: { total: number; done: number };
   reviews: WaveReview[];
@@ -440,8 +440,20 @@ export async function readWave(id: string): Promise<WaveFile> {
   } catch (error) {
     throw new Error(`${path}: the declaration is no JSON (${errorText(error)})`);
   }
-  const events = jsonLines<WaveEvent>(newline === -1 ? "" : text.slice(newline + 1));
+  const events = jsonLines<WaveEvent>(newline === -1 ? "" : text.slice(newline + 1)).map(currentEvent);
+  if (isRecord(declaration.overrides.roles)) declaration.overrides.roles = currentRoles(declaration.overrides.roles) as StoredSettings["roles"];
   return { declaration, events, fold: foldWave(declaration, events) };
+}
+
+/** `event` in today's names: logs written before the rename say advisor, advising and advised. */
+function currentEvent(event: WaveEvent): WaveEvent {
+  const stored = event as Record<string, unknown>;
+  if (stored.kind === "advised") return { ...stored, kind: "orchestrated" } as WaveEvent;
+  if (stored.kind === "stage" && stored.stage === "advising") return { ...stored, stage: "orchestrating" } as WaveEvent;
+  if (stored.kind === "note" && stored.by === "advisor") return { ...stored, by: "orchestrator" } as WaveEvent;
+  if (stored.kind !== "contract" || stored.advisor === undefined) return event;
+  const { advisor, ...contract } = stored;
+  return { ...contract, orchestrator: advisor } as WaveEvent;
 }
 
 /** Every wave, oldest first; only those of `repo` when given. Entries that are no valid wave (a home deleted by hand) are skipped. */
@@ -463,13 +475,13 @@ export async function removeWave(id: string): Promise<void> {
 
 // ---- the fold ----
 
-/** The wave's state from its declaration and events: a declared wave is `building` (`advising` with a goal), `queued` with `after`. */
+/** The wave's state from its declaration and events: a declared wave is `building` (`orchestrating` with a goal), `queued` with `after`. */
 function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): WaveFold {
   const after = declaration.after ?? [];
   const queued = after.length > 0 || declaration.proof !== undefined;
-  const firstStage: WaveStage = declaration.goal === undefined ? "building" : "advising";
+  const firstStage: WaveStage = declaration.goal === undefined ? "building" : "orchestrating";
   const stage: WaveStage = queued ? "queued" : firstStage;
-  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, points: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, advice: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [], heldBy: [] };
+  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, points: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, orchestration: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [], heldBy: [] };
   for (const event of events) {
     switch (event.kind) {
       case "tasks":
@@ -506,11 +518,11 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         fold.stage = event.stage;
         fold.reason = event.stage === "blocked" ? event.reason : null;
         fold.detail = event.detail ?? null;
-        if (event.stage === "building" || event.stage === "advising") fold.reviewBegan = false;
+        if (event.stage === "building" || event.stage === "orchestrating") fold.reviewBegan = false;
         else if (!WAVE_STAGES[event.stage].keepsReview) fold.reviewBegan = true;
         // A launch the runner did not record ended with it (failed, stopped): the task is plainly pending again.
         for (const task of fold.tasks) delete task.launching;
-        if (event.stage === "advising" || event.stage === "queued") fold.heldBy = [];
+        if (event.stage === "orchestrating" || event.stage === "queued") fold.heldBy = [];
         break;
       case "start":
         fold.spent = closeSpan(fold.spent, fold.stage, event.at);
@@ -521,8 +533,8 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         fold.detail = null;
         fold.heldBy = [];
         break;
-      case "advised":
-        if (event.goal === undefined || event.goal === fold.goal) fold.advice = event.summary;
+      case "orchestrated":
+        if (event.goal === undefined || event.goal === fold.goal) fold.orchestration = event.summary;
         break;
       case "gate": {
         const { kind: _kind, commit, ...gate } = event;
@@ -546,7 +558,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         break;
       }
       case "contract":
-        // A contract the advisor wrote: the wave's tasks work by it from then on.
+        // A contract the orchestrator wrote: the wave's tasks work by it from then on.
         if (!(fold.contracts ?? []).includes(event.name)) fold.contracts = [...(fold.contracts ?? []), event.name];
         break;
       case "held":
@@ -579,20 +591,20 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
   return fold;
 }
 
-/** The goal the advisor's last finished turn was given, null before any. */
-export function advisedGoal(file: Pick<WaveFile, "declaration" | "events">): string | null {
-  const lastAdvised = file.events.findLast((event) => event.kind === "advised");
-  if (lastAdvised === undefined) return null;
-  return lastAdvised.goal ?? file.declaration.goal ?? null;
+/** The goal the orchestrator's last finished turn was given, null before any. */
+export function orchestratedGoal(file: Pick<WaveFile, "declaration" | "events">): string | null {
+  const lastOrchestrated = file.events.findLast((event) => event.kind === "orchestrated");
+  if (lastOrchestrated === undefined) return null;
+  return lastOrchestrated.goal ?? file.declaration.goal ?? null;
 }
 
-/** The supervisor's messages no turn of the advisor was told yet, each with the advisor's question it answers (null: none). */
+/** The supervisor's messages no turn of the orchestrator was told yet, each with the orchestrator's question it answers (null: none). */
 export function untoldMessages(events: readonly WaveEvent[]): { text: string; question: string | null }[] {
   const messages: { text: string; question: string | null }[] = [];
   let told = 0;
   let question: string | null = null;
   for (const event of events) {
-    if (event.kind === "note" && event.by === "advisor" && event.taskId === null) question = event.text;
+    if (event.kind === "note" && event.by === "orchestrator" && event.taskId === null) question = event.text;
     if (event.kind === "told") told += event.count;
     if (event.kind !== "message") continue;
     messages.push({ text: event.text, question });
@@ -601,11 +613,11 @@ export function untoldMessages(events: readonly WaveEvent[]): { text: string; qu
   return messages.slice(told);
 }
 
-/** The contract changes no turn of the wave's advisor was told yet; never its own writes. */
+/** The contract changes no turn of the wave's orchestrator was told yet; never its own writes. */
 export function untoldContractChanges(events: readonly WaveEvent[], waveId: string): Extract<WaveEvent, { kind: "contract" }>[] {
   const told = events.reduce((sum, event) => sum + (event.kind === "told" ? (event.contracts ?? 0) : 0), 0);
   const changes = events.filter(
-    (event): event is Extract<WaveEvent, { kind: "contract" }> => event.kind === "contract" && event.changes !== undefined && event.advisor !== waveId,
+    (event): event is Extract<WaveEvent, { kind: "contract" }> => event.kind === "contract" && event.changes !== undefined && event.orchestrator !== waveId,
   );
   return changes.slice(told);
 }
@@ -619,7 +631,7 @@ function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }
     if (event.goal !== undefined) {
       fields.push("goal");
       fold.goal = event.goal;
-      fold.advice = null;
+      fold.orchestration = null;
     }
     if (event.goals !== undefined) {
       fields.push("goals");
@@ -671,8 +683,8 @@ export function waveTaskState(task: FoldedTask, states: TaskStates): State | "pe
   return states.get(task.key) ?? "running";
 }
 
-/** Whether the wave starts its tasks now: building, or advising (the advisor's tasks start while it writes the next). */
-export const startsTasks = (stage: WaveStage): boolean => stage === "building" || stage === "advising";
+/** Whether the wave starts its tasks now: building, or orchestrating (the orchestrator's tasks start while it writes the next). */
+export const startsTasks = (stage: WaveStage): boolean => stage === "building" || stage === "orchestrating";
 
 /** The keys of tasks not yet started (nor dropped) whose `after` tasks are all `done`, in declaration order. */
 export function startableKeys(fold: WaveFold, states: TaskStates): string[] {

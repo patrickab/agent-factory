@@ -5,11 +5,11 @@
  * - Brief: the request of the `factory-task` entry
  * - Messages, oldest first: every message sent to the coder but the request (`→`), its questions to the supervisor and
  *   the message that ended each of its turns (`←`), each failed gate and each rejecting review (`→`)
- * - A wave's advisor (`advisorDetail`, an `AdvisorView`) in the same view: the contracts it wrote, the tasks it wrote,
+ * - A wave's orchestrator (`orchestratorDetail`, an `OrchestratorView`) in the same view: the contracts it wrote, the tasks it wrote,
  *   its questions with their answers, each in order of writing
  */
 import type { TaskView, TimelineEntry } from "./core-tasks.ts";
-import type { AdvisorView } from "./core-waves.ts";
+import type { OrchestratorView } from "./core-waves.ts";
 import { isFinal, type Finding } from "./state.ts";
 import { dollars } from "./util.ts";
 
@@ -68,10 +68,10 @@ export function taskDetail(view: TaskView, entries: readonly TimelineEntry[]): s
   ].join("\n\n");
 }
 
-export function advisorDetail(view: AdvisorView): string {
+export function orchestratorDetail(view: OrchestratorView): string {
   const section = (title: string, items: string[]) => [`## ${title}`, items.length > 0 ? items.join("\n\n") : "_none_"];
   return [
-    `# Advisor of wave ${view.tag}`,
+    `# Orchestrator of wave ${view.tag}`,
     [view.tier, ...(view.usage ? [dollars(view.usage.cost)] : [])].join(" · "),
     ...section("Contracts", view.contracts.map((contract) => `**${contract.name}**\n\n\`\`\`\n${JSON.stringify(contract.op, null, 2)}\n\`\`\``)),
     ...section("Tasks", view.tasks.map((task) => `- **${task.key}** ${task.title}`)),

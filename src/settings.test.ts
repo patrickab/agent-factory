@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { loadDefaults, loadSettings, resolveSettings, roleModel, saveSettings, type ModelRole, type StoredSettings, type Tier } from "./settings.ts";
+import { checkSettings, loadDefaults, loadSettings, resolveSettings, roleModel, saveSettings, type ModelRole, type StoredSettings, type Tier } from "./settings.ts";
 import { FactoryError } from "./util.ts";
 import { restoreEnv } from "./core-test-kit.ts";
 
@@ -55,7 +55,7 @@ test("roleModel: defaults < stored < overrides per name; a coder's tier must be 
     ["coder", "big", "o/big"],
     ["reviewer", undefined, huge],
     ["scout", undefined, "o/big"],
-    ["advisor", undefined, huge],
+    ["orchestrator", undefined, huge],
   ];
   for (const [role, tier, model] of cases) expect(roleModel(resolved, role, tier)).toBe(model);
   expect(() => roleModel(resolveSettings([{ roles: { coder: ["big"] } }], "main"), "coder", "small")).toThrow(FactoryError);
@@ -70,4 +70,16 @@ test("two concurrent saves leave one valid file; repos differing only in / and -
   await saveSettings("/a/b-c", { merge: "review" });
   expect(await loadSettings("/a-b/c")).toEqual({});
   expect(await loadSettings("/a/b-c")).toEqual({ merge: "review" });
+});
+
+test("checkSettings reads a stored roles.advisor as the orchestrator's, a set orchestrator wins", () => {
+  const cases = [
+    { stored: { roles: { advisor: "big" } }, orchestrator: "big" },
+    { stored: { roles: { advisor: "big", orchestrator: "small" } }, orchestrator: "small" },
+  ];
+  for (const { stored, orchestrator } of cases) {
+    const checked = checkSettings(stored, "repo");
+    expect(checked).toEqual({ roles: { orchestrator } } as StoredSettings);
+    expect(checked.roles).not.toHaveProperty("advisor");
+  }
 });

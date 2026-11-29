@@ -31,7 +31,7 @@ const STRINGS: Schema = { type: "array", items: { type: "string" } };
 /** One entry of the execution plan: `plans.arrange` and the planner's tool take the same items. */
 export const PLANNED_WAVE: Schema = {
   type: "object",
-  required: ["tag", "title", "goals", "scope", "after", "reading", "tasks", "advised"],
+  required: ["tag", "title", "goals", "scope", "after", "reading", "tasks", "orchestrated"],
   properties: {
     tag: { type: "string", description: "The wave's tag, <milestone>/<wave>; unique in the plan" },
     title: { type: "string", description: "The wave's title: a conventional commit title" },
@@ -40,7 +40,7 @@ export const PLANNED_WAVE: Schema = {
     after: { ...STRINGS, description: "Tags of waves of the plan it comes after; []: it starts at once" },
     reading: { ...STRINGS, description: "Memory paths under map/: the facts its orchestrator starts from" },
     tasks: { ...STRINGS, description: "Keys of written tasks of the plan file placed in it, as they are" },
-    advised: { type: "boolean", description: "false: obvious work without an orchestrator, the wave is its written tasks" },
+    orchestrated: { type: "boolean", description: "false: obvious work without an orchestrator, the wave is its written tasks" },
   },
 };
 
@@ -75,7 +75,7 @@ export async function declarePlanned(store: string, context: PlanContext): Promi
         goals: entry.goals,
         after: entry.after,
         request: goalText,
-        ...(entry.advised ? { goal: goalText } : {}),
+        ...(entry.orchestrated ? { goal: goalText } : {}),
         ...(tasks.length > 0 ? { tasks } : {}),
       };
       try {
@@ -193,7 +193,7 @@ function plannedRow(entry: PlannedState) {
 
 function entryRow(entry: PlannedState) {
   const after = entry.after.length === 0 ? "" : `, after ${entry.after.join(", ")}`;
-  const tasksOnly = entry.advised ? "" : ", tasks only";
+  const tasksOnly = entry.orchestrated ? "" : ", tasks only";
   return { label: entry.tag, text: `${entry.title}; goals ${entry.goals.join(", ")}${after}${tasksOnly}` };
 }
 

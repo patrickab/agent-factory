@@ -12,7 +12,7 @@ export const PLAN = feature({
   name: "plan",
   actions: {
     "tasks.update": spec(
-      "Change a pending task of a wave, named by id or by wave and key: its title, request, after (keys of the wave, no cycle) and model. Once it started only its request changes, while its wave is advising or building and it is neither done, cancelled nor merging: its coder is sent the changed parts, old and new. Answers {wave, key, changed, told}: told when a coder was sent the change",
+      "Change a pending task of a wave, named by id or by wave and key: its title, request, after (keys of the wave, no cycle) and model. Once it started only its request changes, while its wave is orchestrating or building and it is neither done, cancelled nor merging: its coder is sent the changed parts, old and new. Answers {wave, key, changed, told}: told when a coder was sent the change",
       {
         id: { ...ID, description: "The task id or a unique prefix of it, a pending task's too (waves.get shows it); or name it by wave and key" },
         wave: { type: "string", description: "The wave id or a unique prefix of it, with key instead of id" },
@@ -37,13 +37,13 @@ export const PLAN = feature({
       (params) => (params.id === undefined ? waveCause(params.wave) : taskCause(params.id)),
     ),
     "waves.update": spec(
-      "Change a wave's title or its reviewer's instructions (request) before it is merged or cancelled; a review that runs keeps the text it started with. With goal an advised wave returns to its advisor, who writes or changes the tasks before the wave reviews; refused once it is reviewing, merging, merged or cancelled (declare a new wave) and for a wave declared with tasks. With goals the goal ids it serves are replaced. With after (while none of its tasks started) it is queued after those waves instead and starts on the target's tip once they are merged. Answers {wave, changed}",
+      "Change a wave's title or its reviewer's instructions (request) before it is merged or cancelled; a review that runs keeps the text it started with. With goal an orchestrated wave returns to its orchestrator, who writes or changes the tasks before the wave reviews; refused once it is reviewing, merging, merged or cancelled (declare a new wave) and for a wave declared with tasks. With goals the goal ids it serves are replaced. With after (while none of its tasks started) it is queued after those waves instead and starts on the target's tip once they are merged. Answers {wave, changed}",
       {
         id: WAVE_ID,
         title: { type: "string" },
         request: { type: "string", description: "The reviewer's instructions for the wave's whole diff" },
-        goal: { type: "string", description: "An advised wave's requirements and constraints, whole; the plan's advisor takes a turn on what changed" },
-        goals: { type: "array", items: { type: "string" }, description: "The ids of the plan file's goals the wave serves instead of those it had ([]: none); a link only, no advisor turn, no stage change. Refused for a wave without a plan; an id the plan file lacks is invalid" },
+        goal: { type: "string", description: "An orchestrated wave's requirements and constraints, whole; the plan's orchestrator takes a turn on what changed" },
+        goals: { type: "array", items: { type: "string" }, description: "The ids of the plan file's goals the wave serves instead of those it had ([]: none); a link only, no orchestrator turn, no stage change. Refused for a wave without a plan; an id the plan file lacks is invalid" },
         after: { type: "array", items: { type: "string" }, description: "Tags or ids of the waves it waits for instead of those it had ([]: none); only while none of its tasks has started" },
       },
       ["id"],
@@ -55,7 +55,7 @@ export const PLAN = feature({
           typeof params.request === "string" ? params.request : undefined,
           [
             ...(typeof params.title === "string" ? [{ label: "title", text: params.title }] : []),
-            ...(typeof params.goal === "string" ? [{ label: "goal", text: "changed: the advisor takes a turn" }] : []),
+            ...(typeof params.goal === "string" ? [{ label: "goal", text: "changed: the orchestrator takes a turn" }] : []),
             ...(Array.isArray(params.goals) ? [{ label: "goals", text: (result.wave.goals ?? []).join(", ") || "none" }] : []),
             ...(Array.isArray(params.after) ? [{ label: "after", text: result.wave.after.map(short).join(", ") || "none" }] : []),
           ],

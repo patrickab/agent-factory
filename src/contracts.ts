@@ -5,7 +5,7 @@
  *   differs (a direct edit of the store) besides the notes `contracts.apply` left, and reports it for the done tasks
  *   of the waves listing the contract like `contracts.apply` does (`reportContractChange`)
  * - `reportContractChange` logs a `contract` event on every open wave listing the contract, with its author (`by`: a Pi
- *   session, `advisor`: the writing advisor's wave); that event is what reaches the wave's advisor (`untoldContractChanges`)
+ *   session, `orchestrator`: the writing orchestrator's wave); that event is what reaches the wave's orchestrator (`untoldContractChanges`)
  * - `contractChanges` finds the changed parts by a line diff of each fact's text; a coder's note holds only those.
  *   A change that only adds reports no done tasks, so it makes no supervisor notice
  * - `withContractsLock` around an apply and every check, so a change is announced once
@@ -199,7 +199,7 @@ export async function reportContractChange(
   store: string,
   name: string,
   changes: ContractChange[],
-  author: { by?: string; advisor?: string },
+  author: { by?: string; orchestrator?: string },
   tell: (record: TaskRecord, state: string) => Promise<boolean>,
 ): Promise<{ notified: Listed[]; kept: Listed[]; done: Listed[] }> {
   const answer = { notified: [] as Listed[], kept: [] as Listed[], done: [] as Listed[] };

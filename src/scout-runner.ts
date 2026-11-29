@@ -68,7 +68,7 @@ KEY FACTS
 - at most ten, each with file:line
 
 FILES
-- the files an advisor should read for the concern, most important first, each with one reason
+- the files an orchestrator should read for the concern, most important first, each with one reason
 
 MEMORY
 - the map paths you wrote

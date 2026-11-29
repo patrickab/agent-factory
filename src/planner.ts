@@ -9,7 +9,7 @@
  */
 import { appendFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { scoutsSection } from "./advisor.ts";
+import { scoutsSection } from "./orchestrator.ts";
 import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
 import { lockFile, startRunner } from "./lock.ts";

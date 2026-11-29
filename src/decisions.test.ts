@@ -17,12 +17,12 @@ useCoreFixture();
 const tool = (params: Record<string, unknown>, origin: string) => callFactoryTool(params, false, { origin });
 
 let waveCount = 0;
-/** A wave written directly (no runner); `goal` makes it advised. */
+/** A wave written directly (no runner); `goal` makes it orchestrated. */
 async function writeWave(origin: string | null, goal?: string): Promise<string> {
   waveCount += 1;
   const id = `52000000-${RUN}-4000-8000-${String(waveCount).padStart(12, "0")}`;
-  const repo = makeRepo(true, `repo-advise-${waveCount}`);
-  await createWave({ id, repo, tag: `advise/w${waveCount}`, plan: null, title: "feat: Wave", request: "review it", branch: `main-advise-${waveCount}`, target: "main", base: "abc", origin, createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, goal });
+  const repo = makeRepo(true, `repo-orchestrate-${waveCount}`);
+  await createWave({ id, repo, tag: `orchestrate/w${waveCount}`, plan: null, title: "feat: Wave", request: "review it", branch: `main-orchestrate-${waveCount}`, target: "main", base: "abc", origin, createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, goal });
   return id;
 }
 
@@ -45,10 +45,10 @@ describe("decisions", () => {
     expect(await readDecisions(origin)).toEqual([{ at: expect.any(String), card: answer.card }]);
   }, 30_000);
 
-  test("waves.message answers the advisor's open question and settles its notice", async () => {
-    const origin = `decide-advisor-${RUN}`;
+  test("waves.message answers the orchestrator's open question and settles its notice", async () => {
+    const origin = `decide-orchestrator-${RUN}`;
     const id = await writeWave(origin, "build it");
-    await appendWaveEvent(id, { kind: "note", by: "advisor", taskId: null, text: "QUESTION-1" });
+    await appendWaveEvent(id, { kind: "note", by: "orchestrator", taskId: null, text: "QUESTION-1" });
     const questionNotice = async () => pendingNotices([], [await lookWave(id)]).find((notice) => notice.key.startsWith(`wave:${id}:note:`));
     const asked = await questionNotice();
     expect(asked?.needsAnswer).toBe(true);
@@ -63,7 +63,7 @@ describe("decisions", () => {
     expect(again.result).toMatchObject({ question: null });
   });
 
-  test("waves.message refuses a wave without an advisor or one that is over, and an empty text", async () => {
+  test("waves.message refuses a wave without an orchestrator or one that is over, and an empty text", async () => {
     const cases = [
       { goal: undefined, stage: undefined, text: "hi", code: "refused" },
       { goal: "build it", stage: "merged", text: "hi", code: "refused" },

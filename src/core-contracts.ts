@@ -2,8 +2,8 @@
  * The core's contract actions (`contracts.apply`) and the check of `waves.start`'s `contracts`.
  * - `contracts.apply`: one memory-store op on one fact, under the contracts lock. A running task of a wave listing the
  *   contract gets the follow-up at once, another started one on its record for its next turn; its stamp is stored
- *   either way, so `contractCheck` says it once. An advisor's write (`writeWaveContract`) carries its wave as `advisor`,
- *   so the change reaches every other advisor whose wave lists the contract and never the writer. The answer and the wave's event name the changed parts (`contractChanges`). Pending tasks read the contract at their launch
+ *   either way, so `contractCheck` says it once. An orchestrator's write (`writeWaveContract`) carries its wave as `orchestrator`,
+ *   so the change reaches every other orchestrator whose wave lists the contract and never the writer. The answer and the wave's event name the changed parts (`contractChanges`). Pending tasks read the contract at their launch
  */
 import { contractKind, type ContractChange, contractNote, CONTRACT_DIR, contractChanges, isContractName, readContract, reportContractChange, stampOf, withContractsLock } from "./contracts.ts";
 import { apply, memoryStoreOnPath } from "./store.ts";
@@ -43,7 +43,7 @@ export async function waveContracts(plan: string | undefined, raw: string[] | un
 async function storeOp(store: string, name: string, raw: unknown, creates: boolean): Promise<Params> {
   if (!isRecord(raw) || typeof raw.op !== "string" || !OPS.includes(raw.op)) throw new FactoryError("invalid", `contracts.apply: op must be an object whose op is one of ${OPS.join(", ")}`);
   const existing = await contractKind(store, name);
-  // A contract the advisor writes first is the one document (`write_doc`) or a directory of facts.
+  // A contract the orchestrator writes first is the one document (`write_doc`) or a directory of facts.
   const kind = existing === null && creates ? (raw.op === "write_doc" ? "doc" : "dir") : existing;
   if (kind === null) throw new FactoryError("not_found", `memory-store ${store} has no contract ${name}`);
   const dir = `${CONTRACT_DIR}/${name}/`;
@@ -61,7 +61,7 @@ async function storeOp(store: string, name: string, raw: unknown, creates: boole
   return { ...raw, path };
 }
 
-async function applyContract(params: Params, author: { by?: string; advisor?: string }, creates = false): Promise<{ changed: string[]; changes: ContractChange[] }> {
+async function applyContract(params: Params, author: { by?: string; orchestrator?: string }, creates = false): Promise<{ changed: string[]; changes: ContractChange[] }> {
   const store = nonEmpty(params.store);
   const name = nonEmpty(params.name);
   if (store === undefined) throw new FactoryError("invalid", "contracts.apply needs store, the memory-store of the contract");
@@ -107,10 +107,10 @@ export function waveContractName(tag: string): string {
   return `wave-${tag.replace(/[^A-Za-z0-9._-]/g, "-")}`;
 }
 
-/** The advisor's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on. */
+/** The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on. */
 export async function writeWaveContract(waveId: string, plan: string, name: string, op: unknown): Promise<unknown> {
-  const result = await applyContract({ store: plan, name, op }, { advisor: waveId }, true);
-  const listing = { kind: "contract" as const, name, paths: result.changed, changes: result.changes, done: [], advisor: waveId };
+  const result = await applyContract({ store: plan, name, op }, { orchestrator: waveId }, true);
+  const listing = { kind: "contract" as const, name, paths: result.changed, changes: result.changes, done: [], orchestrator: waveId };
   await appendWaveEvents(waveId, (fold) => ((fold.contracts ?? []).includes(name) ? null : [listing]));
   return result;
 }

@@ -182,7 +182,7 @@ export interface ReviewerLaunch extends RoleLaunch {
  * One run of a read-only role child: its JSONL stdout and what it changed in its worktree (put back: paths, or that
  * HEAD moved; empty: nothing). No `timeoutMs`: it takes as long as its work needs; only a cancel ends it early.
  */
-export async function runRoleChild(exec: Exec, role: "reviewer" | "advisor" | "planner", input: RoleLaunch): Promise<{ child: CommandResult; edited: string[] }> {
+export async function runRoleChild(exec: Exec, role: "reviewer" | "orchestrator" | "planner", input: RoleLaunch): Promise<{ child: CommandResult; edited: string[] }> {
   await mkdir(input.dir, { recursive: true });
   const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
   if (input.sessionId) argv.push("--session-id", input.sessionId);

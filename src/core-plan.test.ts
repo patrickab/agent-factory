@@ -200,8 +200,8 @@ describe("waves.update with a goal", () => {
   const updateWave = async (params: Record<string, unknown>) => (await callAction("waves.update", params)) as WaveUpdated;
   let count = 0;
 
-  /** An advised wave written directly (goal `G0`, or none), started unless `after` names a wave. */
-  async function advisedWave(goal: string | undefined, after?: string[]): Promise<string> {
+  /** An orchestrated wave written directly (goal `G0`, or none), started unless `after` names a wave. */
+  async function orchestratedWave(goal: string | undefined, after?: string[]): Promise<string> {
     count += 1;
     const id = `51000000-${RUN}-4000-8000-${String(count).padStart(12, "0")}`;
     const repo = makeRepo(true, `repo-goal-${count}`);
@@ -222,26 +222,26 @@ describe("waves.update with a goal", () => {
 
   const events = async (id: string) => (await readWave(id)).events;
 
-  test("a started wave returns to advising; a reviewing or closed one refuses", async () => {
+  test("a started wave returns to orchestrating; a reviewing or closed one refuses", async () => {
     const returning: WaveStage[] = ["building", "rejected", "blocked", "waiting_approve"];
     for (const stage of returning) {
-      const id = await advisedWave("G0");
+      const id = await orchestratedWave("G0");
       await appendWaveEvent(id, { kind: "stage", stage, reason: stage === "blocked" ? "infra" : null });
       const result = await held(id, () => updateWave({ id, goal: "G1" }));
       expect(result.changed).toBe(true);
-      expect(result.wave).toMatchObject({ goal: "G1", stage: "advising" });
-      expect((await events(id)).slice(-2)).toMatchObject([{ kind: "update", goal: "G1" }, { kind: "stage", stage: "advising" }]);
+      expect(result.wave).toMatchObject({ goal: "G1", stage: "orchestrating" });
+      expect((await events(id)).slice(-2)).toMatchObject([{ kind: "update", goal: "G1" }, { kind: "stage", stage: "orchestrating" }]);
     }
 
-    const advising = await advisedWave("G0");
-    const result = await held(advising, () => updateWave({ id: advising, goal: "G1" }));
+    const orchestrating = await orchestratedWave("G0");
+    const result = await held(orchestrating, () => updateWave({ id: orchestrating, goal: "G1" }));
     expect(result.changed).toBe(true);
     expect(result.wave.goal).toBe("G1");
-    expect((await events(advising)).filter((event) => event.kind === "stage")).toEqual([]);
+    expect((await events(orchestrating)).filter((event) => event.kind === "stage")).toEqual([]);
 
     const closing: WaveStage[] = ["reviewing", "merging", "merged", "cancelled"];
     for (const stage of closing) {
-      const id = await advisedWave("G0");
+      const id = await orchestratedWave("G0");
       await appendWaveEvent(id, { kind: "stage", stage, reason: null });
       const before = await events(id);
       await expectError(updateWave({ id, goal: "G1" }), "refused");
@@ -251,17 +251,17 @@ describe("waves.update with a goal", () => {
   });
 
   test("a wave with tasks refuses, a queued one keeps its stage, the same goal changes nothing", async () => {
-    const withTasks = await advisedWave(undefined);
+    const withTasks = await orchestratedWave(undefined);
     const before = await events(withTasks);
     await expectError(updateWave({ id: withTasks, goal: "G1" }), "refused");
     expect(await events(withTasks)).toEqual(before);
 
-    const queued = await advisedWave("G0", [withTasks]);
+    const queued = await orchestratedWave("G0", [withTasks]);
     const result = await held(queued, () => updateWave({ id: queued, goal: "G1" }));
     expect(result.changed).toBe(true);
     expect(result.wave).toMatchObject({ goal: "G1", stage: "queued" });
 
-    const same = await advisedWave("G0");
+    const same = await orchestratedWave("G0");
     const sameBefore = await events(same);
     expect((await updateWave({ id: same, goal: "G0" })).changed).toBe(false);
     expect(await events(same)).toEqual(sameBefore);
@@ -279,7 +279,7 @@ describe("waves.update with after", () => {
   /** Waves written directly into one repository and target `main`. */
   function sharedRepo() {
     const repo = makeRepo(true, `repo-order-${count}`);
-    /** A wave tagged `plan/order<n>`: advised with `goal`, else declared with `tasks` (the keys `started` have records). */
+    /** A wave tagged `plan/order<n>`: orchestrated with `goal`, else declared with `tasks` (the keys `started` have records). */
     return async (options: { goal?: string; after?: string[]; tasks?: (ReturnType<typeof spec> & { files?: string[] })[]; started?: string[] }): Promise<{ id: string; tag: string }> => {
       count += 1;
       const id = `${String(count).padStart(8, "5")}-${RUN}-4000-8000-000000000052`;
@@ -310,10 +310,10 @@ describe("waves.update with after", () => {
   test("a wave without a started task is queued after other waves; invalid names and started or ended waves refuse", async () => {
     const wave = sharedRepo();
     const other = await wave({ tasks: [spec("x")] });
-    const advised = await wave({ goal: "G0" });
+    const orchestrated = await wave({ goal: "G0" });
     const building = await wave({ tasks: [spec("a"), spec("b")] });
     const orderings = [
-      { id: advised.id, after: [other.tag] },
+      { id: orchestrated.id, after: [other.tag] },
       { id: building.id, after: [other.id.slice(0, 8)] },
     ];
     for (const { id, after } of orderings) {
@@ -358,9 +358,9 @@ describe("waves.update with after", () => {
   test("orderWave records its reason; a goal with after leaves the wave queued", async () => {
     const wave = sharedRepo();
     const other = await wave({ tasks: [spec("x")] });
-    const advised = await wave({ goal: "G0" });
-    expect(await held(advised.id, () => orderWave(advised.id, [other.tag], "REASON-1"))).toBe(true);
-    expect((await events(advised.id)).at(-1)).toMatchObject({ kind: "update", after: [other.id], why: "REASON-1" });
+    const orchestrated = await wave({ goal: "G0" });
+    expect(await held(orchestrated.id, () => orderWave(orchestrated.id, [other.tag], "REASON-1"))).toBe(true);
+    expect((await events(orchestrated.id)).at(-1)).toMatchObject({ kind: "update", after: [other.id], why: "REASON-1" });
 
     const started = await wave({ goal: "G0" });
     await appendWaveEvent(started.id, { kind: "stage", stage: "building", reason: null });

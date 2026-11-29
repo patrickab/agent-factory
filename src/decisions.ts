@@ -11,7 +11,7 @@ import { join } from "node:path";
 import type { FactoryCard } from "./cards.ts";
 import { findTask, pendingWaveTask, taskView, type TaskView } from "./core-tasks.ts";
 import { findWave, lookWave } from "./core-waves.ts";
-import { advisorQuestionKey, taskNotice, waveNotice } from "./notify.ts";
+import { orchestratorQuestionKey, taskNotice, waveNotice } from "./notify.ts";
 import { factoryHome } from "./settings.ts";
 import type { TaskRecord } from "./tasks.ts";
 import { listWaves, type WaveFile, type WaveStage } from "./waves.ts";
@@ -70,10 +70,10 @@ export async function waveCause(id: unknown, stages?: readonly WaveStage[]): Pro
   return cause(answers);
 }
 
-/** The cause of `waves.message` on wave `id`: the advisor's open question. */
-export async function advisorQuestionCause(id: unknown): Promise<Cause> {
+/** The cause of `waves.message` on wave `id`: the orchestrator's open question. */
+export async function orchestratorQuestionCause(id: unknown): Promise<Cause> {
   const file = await findWave(id);
-  return cause(advisorQuestionKey(file.declaration.id, file.events));
+  return cause(orchestratorQuestionKey(file.declaration.id, file.events));
 }
 
 /** The latest rejection or block among the waves of `store` that list the contract `name`. */

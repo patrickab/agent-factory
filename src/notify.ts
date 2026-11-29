@@ -13,7 +13,7 @@ import { waveNeedsAttention } from "./core-wait.ts";
 import { FEATURES } from "./features.ts";
 import { isFinal } from "./state.ts";
 import { dollars, short } from "./util.ts";
-import { awaitsRuling, isAdvisorsRejection, isRoundsBlock, milestoneEnded, tagPrefix, waveFinal, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
+import { awaitsRuling, isOrchestratorsRejection, isRoundsBlock, milestoneEnded, tagPrefix, waveFinal, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
 
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
@@ -123,44 +123,44 @@ function contractNotices({ view, events }: NoticeWave, origin: string): Notice[]
   });
 }
 
-type AdvisorNote = { kind: "note"; taskId: string | null; by?: string };
-const isAdvisorQuestion = (entry: { kind: string }): boolean => entry.kind === "note" && (entry as AdvisorNote).by === "advisor" && (entry as AdvisorNote).taskId === null;
+type OrchestratorNote = { kind: "note"; taskId: string | null; by?: string };
+const isOrchestratorQuestion = (entry: { kind: string }): boolean => entry.kind === "note" && (entry as OrchestratorNote).by === "orchestrator" && (entry as OrchestratorNote).taskId === null;
 
 /** Whether a `message` event follows the event at `index`. */
 const isAnsweredAt = (events: readonly { kind: string }[], index: number): boolean => events.slice(index + 1).some((entry) => entry.kind === "message");
 
-/** The index of the advisor's last own question that no `message` event follows; -1 when none. */
-export function openAdvisorQuestionIndex(events: readonly { kind: string }[]): number {
-  const index = events.findLastIndex(isAdvisorQuestion);
+/** The index of the orchestrator's last own question that no `message` event follows; -1 when none. */
+export function openOrchestratorQuestionIndex(events: readonly { kind: string }[]): number {
+  const index = events.findLastIndex(isOrchestratorQuestion);
   return index === -1 || isAnsweredAt(events, index) ? -1 : index;
 }
 
-/** The notice key of the advisor's last own question that no `message` event follows. */
-export function advisorQuestionKey(waveId: string, events: readonly { kind: string }[]): string | undefined {
-  const index = openAdvisorQuestionIndex(events);
+/** The notice key of the orchestrator's last own question that no `message` event follows. */
+export function orchestratorQuestionKey(waveId: string, events: readonly { kind: string }[]): string | undefined {
+  const index = openOrchestratorQuestionIndex(events);
   return index === -1 ? undefined : `wave:${waveId}:note:${index}`;
 }
 
 /**
  * The reviewer's word to the supervisor: its `note` events and the `fix:` tasks it started, information each.
- * The advisor's questions ask for an answer; its ordering of the wave (`update` with `why`) is quiet.
+ * The orchestrator's questions ask for an answer; its ordering of the wave (`update` with `why`) is quiet.
  */
 function reviewerNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   return events.flatMap((entry, index): Notice[] => {
     if (entry.kind === "note") {
-      const { text, taskId, to, by } = entry as { kind: "note"; text: string; taskId: string | null; to?: string; by?: "advisor" | "plan" | "plan_failed" };
+      const { text, taskId, to, by } = entry as { kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed" };
       if (by === "plan") return [];
       if (by === "plan_failed") {
         const title = `plans.finish of wave ${view.tag}'s plan did not land`;
         return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), needsAnswer: true }];
       }
-      if (by === "advisor" && taskId === null) {
-        const title = `the advisor of wave ${view.tag} asks: answer it with waves.message`;
+      if (by === "orchestrator" && taskId === null) {
+        const title = `the orchestrator of wave ${view.tag} asks: answer it with waves.message`;
         const needsAnswer = !isAnsweredAt(events, index) && !waveFinal(view.stage);
         return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text, rows: [{ label: "next", text: "waves.message" }] })), needsAnswer }];
       }
-      if (by === "advisor") {
-        const title = `the advisor of wave ${view.tag} passes on the question of task ${short(taskId)}: answer it with tasks.message`;
+      if (by === "orchestrator") {
+        const title = `the orchestrator of wave ${view.tag} passes on the question of task ${short(taskId)}: answer it with tasks.message`;
         return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), needsAnswer: true }];
       }
       if (to !== undefined) {
@@ -173,7 +173,7 @@ function reviewerNotices({ view, events }: NoticeWave, origin: string): Notice[]
     if (entry.kind === "update") {
       const { key, after, why } = entry as { kind: "update"; key?: string; after?: string[]; why?: string };
       if (key !== undefined || after === undefined || why === undefined) return [];
-      const title = `the advisor queued wave ${view.tag} after ${after.map(short).join(", ") || "none"}`;
+      const title = `the orchestrator queued wave ${view.tag} after ${after.map(short).join(", ") || "none"}`;
       return [notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "quiet", title, { tag: view.tag, id: short(view.id), text: why }))];
     }
     if (entry.kind !== "tasks" || (entry as { by?: string }).by !== "reviewer") return [];
@@ -196,7 +196,7 @@ export function scoutNoticeKey(id: string): string {
 export function pendingNotices(tasks: readonly TaskView[], waves: readonly NoticeWave[], looked: Readonly<Record<string, readonly unknown[]>> = {}): Notice[] {
   const notices: Notice[] = [];
   const stages = new Map(waves.map((wave) => [wave.view.id, wave.view.stage]));
-  const advisedWaves = new Map(waves.filter((wave) => wave.view.goal !== undefined).map((wave) => [wave.view.id, wave]));
+  const orchestratedWaves = new Map(waves.filter((wave) => wave.view.goal !== undefined).map((wave) => [wave.view.id, wave]));
   const interruptedWaves = new Set(waves.filter((wave) => wave.view.interrupted).map((wave) => wave.view.id));
   for (const wave of waves) {
     const { view } = wave;
@@ -206,9 +206,9 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     const milestone = waves.map((other) => other.view).filter((other) => other.origin === view.origin && other.repo === view.repo && other.tag.startsWith(tagPrefix(view.tag)));
     const endsMilestone = waveFinal(view.stage) && milestoneEnded(milestone.map((other) => other.stage));
     const notice = waveNotice(wave, view.origin, interruptedTasks, endsMilestone ? milestone : []);
-    // A rejection of an advised wave goes to its advisor first (`wave-runner.ts`).
-    const awaitsAdvisor = isAdvisorsRejection(view.stage, advisedWaves.has(view.id), wave.events as readonly WaveEvent[]);
-    if (notice !== null && !awaitsAdvisor) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(endsMilestone ? { startsTurn: true as const } : {}) });
+    // A rejection of an orchestrated wave goes to its orchestrator first (`wave-runner.ts`).
+    const awaitsOrchestrator = isOrchestratorsRejection(view.stage, orchestratedWaves.has(view.id), wave.events as readonly WaveEvent[]);
+    if (notice !== null && !awaitsOrchestrator) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(endsMilestone ? { startsTurn: true as const } : {}) });
     notices.push(...contractNotices(wave, view.origin), ...reviewerNotices(wave, view.origin));
     const silent = silenceNotice(`wave:${view.id}`, view.silentSince, view.origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));
     if (silent !== null) notices.push(silent);
@@ -219,12 +219,12 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     if (task.wave !== null && stages.get(task.wave) !== "building") continue;
     // An interrupted wave's one notice names its interrupted tasks: none of their own.
     if (task.wave !== null && task.interrupted && interruptedWaves.has(task.wave)) continue;
-    // A coder's question in an advised wave goes to the advisor; the supervisor hears of it when the advisor passes it on.
-    const advised = task.wave === null ? undefined : advisedWaves.get(task.wave);
-    if (task.state === "waiting_answer" && !task.interrupted && advised !== undefined) continue;
-    // So does a block after its rounds, until the advisor has ruled on it.
-    const key = advised?.view.tasks.find((entry) => entry.taskId === task.id)?.key;
-    if (advised !== undefined && key !== undefined && isRoundsBlock(task) && awaitsRuling(advised.events as readonly WaveEvent[], key, task.at ?? "")) continue;
+    // A coder's question in an orchestrated wave goes to the orchestrator; the supervisor hears of it when the orchestrator passes it on.
+    const orchestrated = task.wave === null ? undefined : orchestratedWaves.get(task.wave);
+    if (task.state === "waiting_answer" && !task.interrupted && orchestrated !== undefined) continue;
+    // So does a block after its rounds, until the orchestrator has ruled on it.
+    const key = orchestrated?.view.tasks.find((entry) => entry.taskId === task.id)?.key;
+    if (orchestrated !== undefined && key !== undefined && isRoundsBlock(task) && awaitsRuling(orchestrated.events as readonly WaveEvent[], key, task.at ?? "")) continue;
     const notice = taskNotice(task, task.origin);
     if (notice !== null) notices.push({ ...notice, needsAnswer: needsAttention(task) });
     const silent = silenceNotice(`task:${task.id}`, task.silentSince, task.origin, (minutes) => `task ${short(task.id)} silent for ${minutes} min: tasks.message to nudge it, tasks.cancel, tasks.retry`, (title) => taskCard(task, title, "attention"));

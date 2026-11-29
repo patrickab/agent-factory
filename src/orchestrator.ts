@@ -1,25 +1,26 @@
 /**
- * A wave's advisor: turns the wave's goal into its contracts and tasks. One Pi session per advised wave, in the wave's
- * own directory (`advisorDir`), resumed for every turn on that wave. The wave's runner calls its turns one after another;
+ * A wave's orchestrator: turns the wave's goal into its contracts and tasks. One Pi session per orchestrated wave, in the wave's
+ * own directory (`orchestratorHome`), resumed for every turn on that wave. The wave's runner calls its turns one after another;
  * the sessions of a plan's waves run side by side, each turn holding an agent slot.
  * - Launched like the reviewer (`runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
- *   switched by `ADVISOR_PLAN_ENV`; a worktree it changed is put back and its turn is void
- * - An advising turn's brief (`brief.md`) holds the documents its session starts from: the goal, the wave's tasks with
+ *   switched by `ORCHESTRATOR_PLAN_ENV`; a worktree it changed is put back and its turn is void
+ * - An orchestrating turn's brief (`brief.md`) holds the documents its session starts from: the goal, the wave's tasks with
  *   their states, the plan document (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave
  *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, the map
  *   (its execution-plan entry's reading list whole, the rest listed; without one the listing with cited files), what runs
  *   now (free agent slots, the started tasks of the open waves on its target), the plan's scouts
- * - Its turn ends with `advice_done {summary}`; the wave runner (`wave-runner.ts`) moves the stage
+ * - Its turn ends with `orchestration_done {summary}`; the wave runner (`wave-runner.ts`) moves the stage
  * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
  *   so does a wave whose holders ended (the stage's `detail` says why), told its tasks to add what it still lacks
  * - Every turn on a wave is given the supervisor's messages not told yet (`untoldMessages`), after the prompt's text;
  *   then the contract changes of the contracts its wave lists not told yet (`untoldContractChanges`, never its own
  *   writes) as `contractNote`s; a turn that ran to its end records both told in one `told` event, one cut short or
  *   failed gives them again
- * - A coder's question in an advised wave is a turn too (`answerQuestion`): its last message is the answer, unless it passed the question on with `ask_supervisor`
+ * - A coder's question in an orchestrated wave is a turn too (`answerQuestion`): its last message is the answer, unless it passed the question on with `ask_supervisor`
  * - So is a ruling (`ruleOn`) on a task blocked after its rounds or on the wave's rejection: it rules with its tools
  */
 import { mkdir, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { withLock } from "./lock.ts";
 import { runRoleChild } from "./review.ts";
@@ -37,43 +38,43 @@ import { resolveSettings, roleModel } from "./settings.ts";
 import { waveDir } from "./wave-poke.ts";
 import { appendWaveEvent, readWave, untoldContractChanges, untoldMessages, type WaveFold } from "./waves.ts";
 
-export const ADVICE_TOOL = "advice_done";
-export const ADVISOR_PLAN_ENV = "FACTORY_ADVISOR_PLAN";
-export const ADVISOR_WAVE_ENV = "FACTORY_ADVISOR_WAVE";
-/** The task whose coder's question the advisor's turn answers: its `ask_supervisor` passes that question on. */
-export const ADVISOR_QUESTION_TASK_ENV = "FACTORY_ADVISOR_QUESTION_TASK";
-export const ADVISOR_WORKTREE_ENV = "FACTORY_ADVISOR_WORKTREE";
-/** In the advisor's directory: held while a turn runs, so views know one does. */
-export const ADVISOR_TURN_LOCK = "turn.lock";
-export const ADVISOR_TOOLS = `read,grep,find,ls,bash,scout,feedback,contract_write,map_write,add_task,change_task,retry_task,order_wave,ask_supervisor,${ADVICE_TOOL}`;
-/** The one session of a wave's advisor, in its directory. */
-export const ADVISOR_SESSION_ID = "advisor";
-
-/** The session directory, brief and turn lock of the advisor of wave `waveId`, beside the wave's reviews. */
-export function advisorDir(waveId: string): string {
-  return join(waveDir(waveId), "advisor");
+export const ORCHESTRATION_DONE_TOOL = "orchestration_done";
+export const ORCHESTRATOR_PLAN_ENV = "FACTORY_ORCHESTRATOR_PLAN";
+export const ORCHESTRATOR_WAVE_ENV = "FACTORY_ORCHESTRATOR_WAVE";
+/** The task whose coder's question the orchestrator's turn answers: its `ask_supervisor` passes that question on. */
+export const ORCHESTRATOR_QUESTION_TASK_ENV = "FACTORY_ORCHESTRATOR_QUESTION_TASK";
+export const ORCHESTRATOR_WORKTREE_ENV = "FACTORY_ORCHESTRATOR_WORKTREE";
+/** In the orchestrator's directory: held while a turn runs, so views know one does. */
+export const ORCHESTRATOR_TURN_LOCK = "turn.lock";
+export const ORCHESTRATOR_TOOLS = `read,grep,find,ls,bash,scout,feedback,contract_write,map_write,add_task,change_task,retry_task,order_wave,ask_supervisor,${ORCHESTRATION_DONE_TOOL}`;
+/** The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's reviews. */
+export function orchestratorHome(waveId: string): { dir: string; sessionId: string } {
+  // A wave whose orchestrator began before the rename keeps its `advisor` directory and session.
+  const legacyDir = join(waveDir(waveId), "advisor");
+  if (existsSync(legacyDir)) return { dir: legacyDir, sessionId: "advisor" };
+  return { dir: join(waveDir(waveId), "orchestrator"), sessionId: "orchestrator" };
 }
 
-/** What an advising turn produced: the `advice_done` summary (null: it ended without one) and whether it edited. */
-export type AdvisorRun = { summary: string | null; edited: string[] };
+/** What an orchestrating turn produced: the `orchestration_done` summary (null: it ended without one) and whether it edited. */
+export type OrchestratorRun = { summary: string | null; edited: string[] };
 
-/** The fields of the advisor's JSONL events that this module reads. */
-type AdvisorEvent = { type?: string; toolName?: string; isError?: boolean; result?: { details?: { summary?: string } }; message?: Parameters<typeof messageText>[0] & { role?: string } };
+/** The fields of the orchestrator's JSONL events that this module reads. */
+type OrchestratorEvent = { type?: string; toolName?: string; isError?: boolean; result?: { details?: { summary?: string } }; message?: Parameters<typeof messageText>[0] & { role?: string } };
 
-/** The `advice_done` summary in the advisor's JSONL stdout, null when it never called it. */
-function adviceSummary(stdout: string): string | null {
+/** The `orchestration_done` summary in the orchestrator's JSONL stdout, null when it never called it. */
+function orchestrationSummary(stdout: string): string | null {
   let summary: string | null = null;
-  for (const event of jsonLines<AdvisorEvent>(stdout)) {
-    if (event.type === "tool_execution_end" && event.toolName === ADVICE_TOOL && !event.isError) summary = event.result?.details?.summary ?? null;
+  for (const event of jsonLines<OrchestratorEvent>(stdout)) {
+    if (event.type === "tool_execution_end" && event.toolName === ORCHESTRATION_DONE_TOOL && !event.isError) summary = event.result?.details?.summary ?? null;
   }
   return summary;
 }
 
 /**
- * What the runner knows for an advising turn: `before` the goal its last finished turn was given (null before one),
+ * What the runner knows for an orchestrating turn: `before` the goal its last finished turn was given (null before one),
  * the wave's tasks with their states, and the started unfinished tasks of the open waves on its target (`running`).
  */
-export type AdvisingSituation = {
+export type OrchestratingSituation = {
   before: string | null;
   tasks: { key: string; title: string; state: string }[];
   running: { wave: string; key: string; state: string; files: string[] }[];
@@ -100,7 +101,7 @@ async function contractsSection(fold: WaveFold & { plan: string }, worktree: str
   const otherNames = allNames.filter((name) => !listed.includes(name));
   return [
     ...(listed.length === 0 ? ["(none listed)", ""] : contractTexts.flat()),
-    `The wave's own contract (where advice_done stores your decisions): ${waveContractName(fold.tag)}`,
+    `The wave's own contract (where orchestration_done stores your decisions): ${waveContractName(fold.tag)}`,
     `The store's other contracts: ${otherNames.join(", ") || "(none)"}`,
   ];
 }
@@ -142,7 +143,7 @@ async function earlierContractsSection(fold: WaveFold & { plan: string }): Promi
 }
 
 /** The free agent slots and the started, unfinished tasks of the open waves on the wave's target. */
-async function runningSection(running: AdvisingSituation["running"]): Promise<string[]> {
+async function runningSection(running: OrchestratingSituation["running"]): Promise<string[]> {
   const pool = slotPool("agent");
   const slotLine = `Free agent slots: ${await freeSlots(pool)} of ${pool.count} (your own turn holds one).`;
   const taskLines = running.map((task) => `- ${task.wave} ${task.key} (${task.state}): ${task.files.join(", ") || "(no declared files)"}`);
@@ -174,7 +175,7 @@ export async function scoutsSection(store: string): Promise<string[]> {
 }
 
 /** The turn's brief, the documents the session starts from (the header says which). */
-async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string, planDocument: string | null, situation: AdvisingSituation): Promise<string> {
+async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: string, planDocument: string | null, situation: OrchestratingSituation): Promise<string> {
   const { before, tasks } = situation;
   const isGoalChanged = before !== null && before !== fold.goal;
   const detailSection = fold.detail === null ? [] : ["## Why you get this turn", "", fold.detail, ""];
@@ -185,10 +186,10 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
   const startNowFirst = "Write first the tasks that can start now (they wait for no task, and no running task holds their files), the longest first, then those that wait.";
   const instruction =
     before === null
-      ? `Write the wave's contracts and tasks, then end the turn with ${ADVICE_TOOL}. ${startNowFirst}`
+      ? `Write the wave's contracts and tasks, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
       : isGoalChanged
-        ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; change_task for a task whose request changes; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ADVICE_TOOL}. ${startNowFirst}`
-        : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ADVICE_TOOL}. ${startNowFirst}`;
+        ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; change_task for a task whose request changes; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
+        : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`;
   return [
     `# Wave ${fold.tag}: ${fold.title}`,
     "",
@@ -226,17 +227,17 @@ async function advisingBrief(fold: WaveFold & { plan: string }, worktree: string
   ].join("\n");
 }
 
-/** The thinking level of each kind of advisor turn: advising a wave is worth more thought than an answer or a block. */
-const TURN_THINKING = { advise: "high", answer: "medium", rule_on_block: "medium", rule_on_rejection: "high" } as const;
+/** The thinking level of each kind of orchestrator turn: orchestrating a wave is worth more thought than an answer or a block. */
+const TURN_THINKING = { orchestrate: "high", answer: "medium", rule_on_block: "medium", rule_on_rejection: "high" } as const;
 type TurnKind = keyof typeof TURN_THINKING;
 
 type TurnDeps = { cancelled: () => boolean; signal: AbortSignal; log: (text: string) => void };
 
-/** One turn of the wave's advisor in its session; `questionTask`: the task whose coder's question it answers. Null when cut short. */
-async function advisorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, turn: { kind: TurnKind; prompt: string; questionTask: string | null }, deps: TurnDeps): Promise<{ stdout: string; edited: string[] } | null> {
-  const dir = advisorDir(fold.id);
+/** One turn of the wave's orchestrator in its session; `questionTask`: the task whose coder's question it answers. Null when cut short. */
+async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, turn: { kind: TurnKind; prompt: string; questionTask: string | null }, deps: TurnDeps): Promise<{ stdout: string; edited: string[] } | null> {
+  const { dir, sessionId } = orchestratorHome(fold.id);
   await mkdir(dir, { recursive: true });
-  return await withLock(join(dir, ADVISOR_TURN_LOCK), `the advisor of wave ${fold.tag} is busy`, Number.POSITIVE_INFINITY, async () => {
+  return await withLock(join(dir, ORCHESTRATOR_TURN_LOCK), `the orchestrator of wave ${fold.tag} is busy`, Number.POSITIVE_INFINITY, async () => {
     const release = await takeSlot(slotPool("agent"), deps.cancelled);
     if (release === null) return null;
     try {
@@ -248,10 +249,10 @@ async function advisorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktr
       const contractNotes = contractChanges.map((event) => contractNote(event.name, event.changes ?? []));
       const contractSection = contractChanges.length === 0 ? [] : ["", "## Contract changes (not told before)", "", ...contractNotes];
       const prompt = [turn.prompt, ...messageSection, ...contractSection].join("\n");
-      const env = { PI_CACHE_RETENTION: "short", [ADVISOR_PLAN_ENV]: fold.plan, [ADVISOR_WAVE_ENV]: fold.id, [ADVISOR_WORKTREE_ENV]: worktree, [AGENT_HELD_ENV]: "1", ...(turn.questionTask === null ? {} : { [ADVISOR_QUESTION_TASK_ENV]: turn.questionTask }) };
-      const model = roleModel(resolveSettings([fold.overrides], ""), "advisor");
-      const launch = { cwd: dir, worktree, dir, sessionId: ADVISOR_SESSION_ID, tools: ADVISOR_TOOLS, model, thinking: TURN_THINKING[turn.kind], rolePrompt: undefined, prompt, env, log: deps.log };
-      const { child, edited } = await runRoleChild(exec, "advisor", launch);
+      const env = { PI_CACHE_RETENTION: "short", [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: worktree, [AGENT_HELD_ENV]: "1", ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
+      const model = roleModel(resolveSettings([fold.overrides], ""), "orchestrator");
+      const launch = { cwd: dir, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, model, thinking: TURN_THINKING[turn.kind], rolePrompt: undefined, prompt, env, log: deps.log };
+      const { child, edited } = await runRoleChild(exec, "orchestrator", launch);
       if (child.killed || deps.cancelled()) return null;
       const isToldAnything = messages.length > 0 || contractChanges.length > 0;
       if (child.exitCode === 0 && isToldAnything) await appendWaveEvent(fold.id, { kind: "told", count: messages.length, contracts: contractChanges.length });
@@ -262,42 +263,42 @@ async function advisorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktr
   }, deps.signal);
 }
 
-/** One advising turn of the wave's advisor for the wave `fold`, reading `worktree`; `planDocument`: `plans.get`'s text, null for a store without a plan record. Null when cut short. */
-export async function runAdvisor(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, planDocument: string | null, deps: TurnDeps, situation: AdvisingSituation): Promise<AdvisorRun | null> {
-  const dir = advisorDir(fold.id);
+/** One orchestrating turn of the wave's orchestrator for the wave `fold`, reading `worktree`; `planDocument`: `plans.get`'s text, null for a store without a plan record. Null when cut short. */
+export async function runOrchestrator(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, planDocument: string | null, deps: TurnDeps, situation: OrchestratingSituation): Promise<OrchestratorRun | null> {
+  const { dir } = orchestratorHome(fold.id);
   await mkdir(dir, { recursive: true });
   const briefFile = join(dir, "brief.md");
-  await writeFile(briefFile, await advisingBrief(fold, worktree, planDocument, situation));
+  await writeFile(briefFile, await orchestratingBrief(fold, worktree, planDocument, situation));
   const isGoalChanged = situation.before !== null && situation.before !== fold.goal;
-  const opening = !isGoalChanged ? "A wave needs your advice" : `The goal of wave ${fold.tag} changed`;
+  const opening = !isGoalChanged ? "A wave needs orchestrating" : `The goal of wave ${fold.tag} changed`;
   const prompt = `${opening}: its brief is in ${briefFile}, read it with the read tool.`;
-  const run = await advisorTurn(exec, fold, worktree, { kind: "advise", prompt, questionTask: null }, deps);
-  return run === null ? null : { summary: adviceSummary(run.stdout), edited: run.edited };
+  const run = await orchestratorTurn(exec, fold, worktree, { kind: "orchestrate", prompt, questionTask: null }, deps);
+  return run === null ? null : { summary: orchestrationSummary(run.stdout), edited: run.edited };
 }
 
-const ADVISING_PROMPT = /^(?:A wave needs your advice|The goal of wave \S+ changed): its brief is in /;
+const ORCHESTRATING_PROMPT = /^(?:A wave needs orchestrating|The goal of wave \S+ changed): its brief is in /;
 const RULING_PROMPT = /^(?:Wave \S+ was rejected|Task \S+ \(\S+\) of wave \S+ is blocked)[^\n]*; rule on it:/;
 const QUESTION_PROMPT = /^The coder of task (\S+) \([^)]*\) of wave \S+ asks, and waits for your answer:\n\n([\s\S]*)\n\nAnswer from the code/;
 
-/** What the advisor's turn started by `prompt` works on: advising its wave, a ruling or a coder's question; null for none. */
-export function turnSubject(prompt: string): "advising" | "ruling" | { task: string; question: string } | null {
-  if (ADVISING_PROMPT.test(prompt)) return "advising";
+/** What the orchestrator's turn started by `prompt` works on: orchestrating its wave, a ruling or a coder's question; null for none. */
+export function turnSubject(prompt: string): "orchestrating" | "ruling" | { task: string; question: string } | null {
+  if (ORCHESTRATING_PROMPT.test(prompt)) return "orchestrating";
   if (RULING_PROMPT.test(prompt)) return "ruling";
   const question = QUESTION_PROMPT.exec(prompt);
   return question ? { task: question[1] as string, question: question[2] as string } : null;
 }
 
-/** The text of the advisor's last assistant message in its JSONL stdout, empty when there is none. */
+/** The text of the orchestrator's last assistant message in its JSONL stdout, empty when there is none. */
 function lastAnswer(stdout: string): string {
   let answer = "";
-  for (const event of jsonLines<AdvisorEvent>(stdout)) {
+  for (const event of jsonLines<OrchestratorEvent>(stdout)) {
     if (event.type === "message_end" && event.message?.role === "assistant") answer = messageText(event.message);
   }
   return answer.trim();
 }
 
 /**
- * The advisor's turn on the question of `task`'s coder in the wave `fold`: its answer (empty: it gave none, or it
+ * The orchestrator's turn on the question of `task`'s coder in the wave `fold`: its answer (empty: it gave none, or it
  * passed the question on with `ask_supervisor`) and whether it edited. Null when cut short.
  */
 export async function answerQuestion(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, task: { id: string; key: string; question: string }, deps: TurnDeps): Promise<{ answer: string; passedOn: boolean; edited: string[] } | null> {
@@ -308,14 +309,14 @@ export async function answerQuestion(exec: Exec, fold: WaveFold & { plan: string
     "",
     `Answer from the code and the contracts; your last message reaches the coder as the answer. A question only the owner can answer: pass it on with ask_supervisor, then the coder waits for the supervisor.`,
   ].join("\n");
-  const run = await advisorTurn(exec, fold, worktree, { kind: "answer", prompt, questionTask: task.id }, deps);
+  const run = await orchestratorTurn(exec, fold, worktree, { kind: "answer", prompt, questionTask: task.id }, deps);
   if (run === null) return null;
-  const passedOn = jsonLines<AdvisorEvent>(run.stdout).some((event) => event.type === "tool_execution_end" && event.toolName === "ask_supervisor" && !event.isError);
+  const passedOn = jsonLines<OrchestratorEvent>(run.stdout).some((event) => event.type === "tool_execution_end" && event.toolName === "ask_supervisor" && !event.isError);
   return { answer: passedOn ? "" : lastAnswer(run.stdout), passedOn, edited: run.edited };
 }
 
 /**
- * The advisor's ruling turn on the block of `task` (null: the wave's rejection), `detail` what blocked it; 
+ * The orchestrator's ruling turn on the block of `task` (null: the wave's rejection), `detail` what blocked it; 
  * Answers whether it ran, false when cut short.
  */
 export async function ruleOn(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, task: { id: string; key: string } | null, detail: string, deps: TurnDeps): Promise<boolean> {
@@ -327,5 +328,5 @@ export async function ruleOn(exec: Exec, fold: WaveFold & { plan: string }, work
     "",
     "Rule with retry_task (another round, with your message), add_task with replaces (a new task in place of the blocked one) or add_task for a fix. What you leave unruled goes to the supervisor.",
   ].join("\n");
-  return (await advisorTurn(exec, fold, worktree, { kind: task === null ? "rule_on_rejection" : "rule_on_block", prompt, questionTask: null }, deps)) !== null;
+  return (await orchestratorTurn(exec, fold, worktree, { kind: task === null ? "rule_on_rejection" : "rule_on_block", prompt, questionTask: null }, deps)) !== null;
 }

@@ -48,7 +48,7 @@ async function startedPlan(name = "repo"): Promise<Plan> {
   return plan;
 }
 
-const entry = (tag: string, goals: string[]) => ({ tag, title: `feat: Wave ${tag}`, goals, scope: `scope of ${tag}`, after: [], reading: [], tasks: [], advised: true });
+const entry = (tag: string, goals: string[]) => ({ tag, title: `feat: Wave ${tag}`, goals, scope: `scope of ${tag}`, after: [], reading: [], tasks: [], orchestrated: true });
 const planWaves = async (plan: Plan) => ((await callAction("waves.list", {})) as { waves: WaveView[] }).waves.filter((wave) => wave.plan === plan.store);
 const ends = async (plan: Plan) => (await readPlannerLog(plan.store)).filter((event): event is EndEvent => event.kind === "end");
 const turns = async (plan: Plan) => (await readPlannerLog(plan.store)).filter((event): event is TurnEvent => event.kind === "turn");

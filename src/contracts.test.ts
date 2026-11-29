@@ -183,8 +183,8 @@ describe("the runner's check", () => {
   });
 });
 
-describe("an advisor's contract write", () => {
-  test("reaches the other waves listing the contract, never the writer's own advisor", async () => {
+describe("an orchestrator's contract write", () => {
+  test("reaches the other waves listing the contract, never the writer's own orchestrator", async () => {
     const repo = makeRepo();
     const [writer, other] = ["0000000000a1", "0000000000b2"].map((suffix) => `cafe0000-${RUN}-4000-8000-${suffix}`);
     for (const [id, tag] of [[writer, "team/wa"], [other, "team/wb"]]) {
@@ -193,7 +193,7 @@ describe("an advisor's contract write", () => {
     await writeWaveContract(writer, STORE, "api", { op: "add", path: "limits", description: "limits", text: "100 per minute" });
 
     const otherEvents = (await readWave(other)).events;
-    expect(otherEvents.findLast((event) => event.kind === "contract")).toMatchObject({ name: "api", advisor: writer, changes: [{ path: "run/contract/api/limits", old: null }] });
+    expect(otherEvents.findLast((event) => event.kind === "contract")).toMatchObject({ name: "api", orchestrator: writer, changes: [{ path: "run/contract/api/limits", old: null }] });
     expect(untoldContractChanges(otherEvents, other)).toHaveLength(1);
     expect(untoldContractChanges((await readWave(writer)).events, writer)).toEqual([]);
   });

@@ -1,13 +1,13 @@
 /**
  * The core's scout actions (`scouts.*`) over `scouts.ts`.
- * - `scouts.start`: the caller is the advisor's wave or the planner's plan (by env), else the task whose worktree holds `cwd`, else the wave whose review worktree holds it,
+ * - `scouts.start`: the caller is the orchestrator's wave or the planner's plan (by env), else the task whose worktree holds `cwd`, else the wave whose review worktree holds it,
  *   else the calling session. The store is the caller's `plan`, else the `store` param
  * - A caller with a plan joins a queued or running scout of the plan on the same concern instead of starting one
  * - The scout runs on its role's model: the wave's settings, else the repository's
  */
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { ADVISOR_PLAN_ENV, ADVISOR_WAVE_ENV } from "./advisor.ts";
+import { ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_WAVE_ENV } from "./orchestrator.ts";
 import { PLANNER_PLAN_ENV } from "./planner.ts";
 import { ls, memoryStoreOnPath } from "./store.ts";
 import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from "./core-shared.ts";
@@ -41,9 +41,9 @@ function inside(dir: string, root: string): boolean {
 
 /** The caller of a scout started in `dir`, the store of its plan and the wave whose models it runs on. */
 async function callerOf(dir: string, origin: string | undefined): Promise<{ caller: ScoutCaller; plan: string | null; wave: string | null }> {
-  // The advisor works in its own directory: its scouts are the wave's it advises.
-  const advisedWave = process.env[ADVISOR_WAVE_ENV];
-  if (advisedWave !== undefined) return { caller: { kind: "wave", id: advisedWave }, plan: process.env[ADVISOR_PLAN_ENV] ?? null, wave: advisedWave };
+  // The orchestrator works in its own directory: its scouts are the wave's it orchestrates.
+  const orchestratedWave = process.env[ORCHESTRATOR_WAVE_ENV];
+  if (orchestratedWave !== undefined) return { caller: { kind: "wave", id: orchestratedWave }, plan: process.env[ORCHESTRATOR_PLAN_ENV] ?? null, wave: orchestratedWave };
   const plannedStore = process.env[PLANNER_PLAN_ENV];
   if (plannedStore !== undefined) return { caller: { kind: "plan", id: plannedStore }, plan: plannedStore, wave: null };
   const task = (await listTasks()).find((record) => inside(dir, record.worktree));

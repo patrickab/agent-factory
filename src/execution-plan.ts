@@ -28,7 +28,7 @@ export type PlannedWave = {
   /** Keys of written tasks of the plan file placed in it, as they are. */
   tasks: string[];
   /** false: obvious work without an orchestrator, the wave is its written tasks. */
-  advised: boolean;
+  orchestrated: boolean;
 };
 export type ExecutionPlan = {
   at: string;
@@ -56,9 +56,16 @@ function newestWaveByTag(waves: WaveFile[]): Map<string, WaveFile> {
 export async function readExecutionPlan(
   store: string,
 ): Promise<ExecutionPlan | null> {
-  return (
-    (await readJsonl<ExecutionPlan>(executionPlanPath(store))).at(-1) ?? null
-  );
+  const plan =
+    (await readJsonl<ExecutionPlan>(executionPlanPath(store))).at(-1) ?? null;
+  if (plan === null) return null;
+  // Plans stored before the rename say `advised` for `orchestrated`.
+  const waves = plan.waves.map((entry) => {
+    const { advised, ...current }: PlannedWave & { advised?: boolean } = entry;
+    const isStoredBeforeRename = advised !== undefined && !("orchestrated" in entry);
+    return isStoredBeforeRename ? { ...current, orchestrated: advised } : entry;
+  });
+  return { ...plan, waves };
 }
 
 /** The entries of the last version with their state, in its order; [] without one. */
@@ -170,12 +177,12 @@ function checkShapes(
       throw invalid(
         `reading paths must start with map/: ${outsideMap.join(", ")}`,
       );
-    if (typeof entry.advised !== "boolean")
-      throw invalid("advised must be a boolean");
-    if (!entry.advised && entry.tasks.length === 0)
+    if (typeof entry.orchestrated !== "boolean")
+      throw invalid("orchestrated must be a boolean");
+    if (!entry.orchestrated && entry.tasks.length === 0)
       throw invalid("a wave without an orchestrator needs written tasks");
-    const { title, goals, scope, after, reading, tasks, advised } = entry;
-    return { tag, title, goals, scope, after, reading, tasks, advised };
+    const { title, goals, scope, after, reading, tasks, orchestrated } = entry;
+    return { tag, title, goals, scope, after, reading, tasks, orchestrated };
   });
 }
 

@@ -14,7 +14,7 @@ import { showTask } from "./task-detail-tui.ts";
 import { registerCardRenderers } from "./cards-tui.ts";
 import type { WaveView } from "../waves.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
-import { retitleSessionTask, sessionWave, type AdvisorView, type PlannerView } from "../core.ts";
+import { retitleSessionTask, sessionWave, type OrchestratorView, type PlannerView } from "../core.ts";
 import { handOver } from "../core-plan.ts";
 import { DONE_REFUSAL, refusesDone } from "../launch.ts";
 import { snapshotTree } from "../git.ts";
@@ -248,7 +248,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("factory", {
-    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) or advisor [wave id] (what it wrote and answered) | task: start <json> | approve | retry | cancel",
+    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) or orchestrator [wave id] (what it wrote and answered) | task: start <json> | approve | retry | cancel",
     handler: async (args, ctx) => {
       const [verb = ""] = args.trim().split(/\s+/, 1);
       if (verb === "models") {
@@ -274,9 +274,9 @@ export default function (pi: ExtensionAPI) {
    * The session's waves widget: the views of the notifier's last look, the context of the session it shows in, which
    * rows the user opened or closed, and the timer that turns the marks of what is working.
    */
-  const widget: { waves: WaveView[]; advisors: AdvisorView[]; planners: PlannerView[]; depth: WidgetDepth; toggled: Set<string>; ctx: ExtensionContext | undefined; spin: ReturnType<typeof setInterval> | undefined } = {
+  const widget: { waves: WaveView[]; orchestrators: OrchestratorView[]; planners: PlannerView[]; depth: WidgetDepth; toggled: Set<string>; ctx: ExtensionContext | undefined; spin: ReturnType<typeof setInterval> | undefined } = {
     waves: [],
-    advisors: [],
+    orchestrators: [],
     planners: [],
     depth: "default",
     toggled: new Set(),
@@ -292,7 +292,7 @@ export default function (pi: ExtensionAPI) {
     const { ctx } = widget;
     if (ctx === undefined) return;
     const rulings = cardsToRule(ctx.sessionManager.getBranch());
-    const rows = () => widgetRows(widget.waves, { rulings, advisors: widget.advisors, planners: widget.planners, depth: widget.depth, toggled: widget.toggled });
+    const rows = () => widgetRows(widget.waves, { rulings, orchestrators: widget.orchestrators, planners: widget.planners, depth: widget.depth, toggled: widget.toggled });
     if (rows().length === 0) return hideWidget();
     clearInterval(widget.spin);
     widget.spin = undefined;
@@ -342,7 +342,7 @@ export default function (pi: ExtensionAPI) {
     hideWidget();
     widget.ctx = undefined;
     widget.waves = [];
-    widget.advisors = [];
+    widget.orchestrators = [];
     widget.planners = [];
     widget.depth = "default";
     widget.toggled.clear();
@@ -364,8 +364,8 @@ export default function (pi: ExtensionAPI) {
           }
           return task;
         },
-        onWaves: (waves, advisors, planners) => {
-          widget.advisors = advisors;
+        onWaves: (waves, orchestrators, planners) => {
+          widget.orchestrators = orchestrators;
           widget.planners = planners;
           widget.waves = waves;
           showWidget();

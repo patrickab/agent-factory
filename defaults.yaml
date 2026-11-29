@@ -7,6 +7,6 @@ models:
 roles:
   coder: [small, big]
   reviewer: big
-  advisor: huge
+  orchestrator: huge
   scout: small
   planner: small

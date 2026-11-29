@@ -205,7 +205,7 @@ function plannedMarkdown(entry: PlannedState): string[] {
     `- state: ${where}`,
     `- goals: ${entry.goals.join(", ")}`,
     `- after: ${list(entry.after)}${entry.waits.length === 0 ? "" : `, waits for ${entry.waits.join(", ")}`}`,
-    `- orchestrator: ${entry.advised ? "yes" : "no, tasks only"}`,
+    `- orchestrator: ${entry.orchestrated ? "yes" : "no, tasks only"}`,
     `- written tasks: ${list(entry.tasks)}`,
     `- reading: ${list(entry.reading)}`,
     "",
@@ -225,7 +225,7 @@ const reportPlan: Handler = async (params) => {
   const file = await readPlanFile(plan.store);
   const reports = await Promise.all(
     waves.map(async ({ declaration }) => {
-      const { view, advisorUsage } = await lookWave(declaration.id);
+      const { view, orchestratorUsage } = await lookWave(declaration.id);
       const { fold } = await readWave(declaration.id);
       type Review = { round: number; verdict: string; findings: { file: string }[] };
       const cited = (review: Review, task: string | null) => ({ task, round: review.round, files: [...new Set(review.findings.map((finding) => finding.file))] });
@@ -243,13 +243,13 @@ const reportPlan: Handler = async (params) => {
       );
       const flaky = [...new Set([...view.gates.flatMap((gate) => gate.flaky ?? []), ...tasks.flatMap((task) => task.flaky)])];
       const feedback = (await waveFeedback(declaration.plan, declaration.id)).length;
-      const advisorCost = advisorUsage?.cost ?? 0;
-      return { tag: declaration.tag, goals: servedGoals(declaration.goals, file), stage: view.stage, cost: view.usage?.cost ?? 0, advisorCost, timeMs: view.time, rejections, timeouts: view.timeouts.length, flaky, feedback, tasks };
+      const orchestratorCost = orchestratorUsage?.cost ?? 0;
+      return { tag: declaration.tag, goals: servedGoals(declaration.goals, file), stage: view.stage, cost: view.usage?.cost ?? 0, orchestratorCost, timeMs: view.time, rejections, timeouts: view.timeouts.length, flaky, feedback, tasks };
     }),
   );
-  // Each wave's cost holds its own advisor session; `advisor` names their sum.
-  const advisor = cents(reports.reduce((sum, wave) => sum + wave.advisorCost, 0));
-  const waveReports = reports.map(({ advisorCost: _advisorCost, ...wave }) => wave);
+  // Each wave's cost holds its own orchestrator session; `orchestrator` names their sum.
+  const orchestrator = cents(reports.reduce((sum, wave) => sum + wave.orchestratorCost, 0));
+  const waveReports = reports.map(({ orchestratorCost: _orchestratorCost, ...wave }) => wave);
   const points = await planPoints(plan.store);
   const open = points.filter((point) => point.state === "open");
   // The planner's turns and scouts belong to no wave: counted once beside them.
@@ -257,7 +257,7 @@ const reportPlan: Handler = async (params) => {
   return {
     store: plan.store,
     cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, plannerCost)),
-    advisor: { cost: advisor },
+    orchestrator: { cost: orchestrator },
     planner: { cost: plannerCost },
     goals: (file?.goals ?? []).map((goal) => ({ id: goal.id, title: goal.title, ...goalState(goal, waveReports) })),
     waves: waveReports,
@@ -340,7 +340,7 @@ export const PLANS = feature({
         }),
     ),
     "plans.get": spec(
-      "The plan by goal, read-only: the plan file's goals in order, each with what was written and its state (the tags of the waves naming it, oldest first, and their summed cost; a wave serving several goals counts whole in each), and every wave of the plan once with its stage, cost (its advisor's turns included), goals and tasks (key, title, state, commit of its last merge, declared files), and the execution plan: its entries in order with their state (planned or their wave's stage and id, the tags they wait for). Answers {store, at, goals, waves, execution: {at, by, waves} | null}; without a plan file at null and goals []",
+      "The plan by goal, read-only: the plan file's goals in order, each with what was written and its state (the tags of the waves naming it, oldest first, and their summed cost; a wave serving several goals counts whole in each), and every wave of the plan once with its stage, cost (its orchestrator's turns included), goals and tasks (key, title, state, commit of its last merge, declared files), and the execution plan: its entries in order with their state (planned or their wave's stage and id, the tags they wait for). Answers {store, at, goals, waves, execution: {at, by, waves} | null}; without a plan file at null and goals []",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       false,
@@ -352,7 +352,7 @@ export const PLANS = feature({
       },
     ),
     "plans.report": spec(
-      "Read-only numbers of a plan for the retro, by goal and per wave and task: per goal of the plan file its waves and their summed cost (a wave serving several goals counts whole in each, so the goals need not add up to the total); cost (the advisor's turns in the waves they served), rounds, time per stage, questions asked, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries; and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total, every wave and the planner once), advisor {cost}, planner {cost} (its turns and its scouts), goals {id, title, cost, waves}[], waves (each with its goals), points {open, closed}}",
+      "Read-only numbers of a plan for the retro, by goal and per wave and task: per goal of the plan file its waves and their summed cost (a wave serving several goals counts whole in each, so the goals need not add up to the total); cost (the orchestrator's turns in the waves they served), rounds, time per stage, questions asked, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries; and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total, every wave and the planner once), orchestrator {cost}, planner {cost} (its turns and its scouts), goals {id, title, cost, waves}[], waves (each with its goals), points {open, closed}}",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       false,
@@ -361,7 +361,7 @@ export const PLANS = feature({
         report: {
           store: string;
           cost: number;
-          advisor: { cost: number };
+          orchestrator: { cost: number };
           planner: { cost: number };
           goals: ({ id: string; title: string } & GoalState)[];
           waves: { tag: string; cost: number; goals: string[]; tasks: unknown[] }[];
@@ -370,7 +370,7 @@ export const PLANS = feature({
       ) =>
         card("action", "quiet", `report of plan ${report.store}: $${report.cost}`, {
           rows: [
-            { label: "advisor", text: `$${report.advisor.cost}` },
+            { label: "orchestrator", text: `$${report.orchestrator.cost}` },
             { label: "planner", text: `$${report.planner.cost}` },
             ...report.goals.map((goal) => goalRow(goal)),
             ...report.waves.filter((wave) => wave.goals.length === 0).map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` })),
@@ -380,7 +380,7 @@ export const PLANS = feature({
         }),
     ),
     "plans.write": spec(
-      "Write the plan file: the whole list of the plan's goals in order (never a part), each with id, title, today, requirements, constraints and the tasks you wrote yourself. Every write is kept as a version; goals equal to the last version store nothing. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[], waves: {tag, updated, why?}[]}: per added, changed or removed goal the whole goal before and after (null: absent). A write that changed the file gives every started wave of the execution plan serving a changed goal its new goal text (an advised one returns to its advisor) and answers each in waves, why when left as it is (reviewing, merging, none of its goals left); hand-declared waves keep their texts; then waves that can start are declared",
+      "Write the plan file: the whole list of the plan's goals in order (never a part), each with id, title, today, requirements, constraints and the tasks you wrote yourself. Every write is kept as a version; goals equal to the last version store nothing. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[], waves: {tag, updated, why?}[]}: per added, changed or removed goal the whole goal before and after (null: absent). A write that changed the file gives every started wave of the execution plan serving a changed goal its new goal text (an orchestrated one returns to its orchestrator) and answers each in waves, why when left as it is (reviewing, merging, none of its goals left); hand-declared waves keep their texts; then waves that can start are declared",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" }, goals: { type: "array", items: GOAL, description: "The whole plan file, goals in order" } },
       ["plan", "goals"],
       true,

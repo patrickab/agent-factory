@@ -7,8 +7,8 @@
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also gets `scout`, `feedback`, `notify_supervisor` and `start_fix`
  *   (`registerReviewerTools`): the factory plugin is not loaded here
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
- * - The plan's advisor (`ADVISOR_PLAN_ENV`, `advisor.ts`) gets the same guard, `scout`, `feedback`, `contract_write`, `map_write`,
- *   `add_task`, `retry_task`, `order_wave`, `ask_supervisor` and `advice_done` instead; its earlier tool results stay in its context
+ * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) gets the same guard, `scout`, `feedback`, `contract_write`, `map_write`,
+ *   `add_task`, `retry_task`, `order_wave`, `ask_supervisor` and `orchestration_done` instead; its earlier tool results stay in its context
  * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) gets the same guard, `scout` (in the plan's central worktree)
  *   and `plan_done`, which stores the execution plan and ends its turn
  */
@@ -23,7 +23,7 @@ import { CONTRACT_DIR } from "../contracts.ts";
 import { facts } from "../store.ts";
 import { mapWrite } from "../scout-map.ts";
 import { MAP_WRITE_PARAMETERS } from "./scout-map-write.ts";
-import { ADVICE_TOOL, ADVISOR_PLAN_ENV, ADVISOR_QUESTION_TASK_ENV, ADVISOR_WAVE_ENV, ADVISOR_WORKTREE_ENV } from "../advisor.ts";
+import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
 import { git } from "../git.ts";
 import { runCommand } from "../run.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
@@ -79,7 +79,7 @@ function stubToolResults(pi: ExtensionAPI, stubOf: (message: { toolCallId: strin
   });
 }
 
-/** An action of the advisor as the wave's session would take it: a ruling it settles is recorded as its decision. */
+/** An action of the orchestrator as the wave's session would take it: a ruling it settles is recorded as its decision. */
 async function rulingCall(wave: string, params: Record<string, unknown>): Promise<void> {
   const { origin } = (await findWave(wave)).declaration;
   await callFactoryTool(params, false, { origin: origin ?? undefined });
@@ -102,7 +102,7 @@ function inBlockOrder(): <T>(write: () => Promise<T>) => Promise<T> {
   };
 }
 
-/** The `- <decision>\n  Why: <reason>` entries of `advice_done`, or undefined when any is missing or empty. */
+/** The `- <decision>\n  Why: <reason>` entries of `orchestration_done`, or undefined when any is missing or empty. */
 function decisionEntries(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw) || raw.length === 0) return undefined;
   const entries = raw.map((item) => {
@@ -113,16 +113,16 @@ function decisionEntries(raw: unknown): string[] | undefined {
   return entries.every((entry) => entry !== undefined) ? (entries as string[]) : undefined;
 }
 
-/** The plan's advisor's tools; `advice_done` ends its turn. */
-function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: string }): void {
+/** The plan's orchestrator's tools; `orchestration_done` ends its turn. */
+function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: string }): void {
   const serialized = inBlockOrder();
   registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), { repo: async () => waveReviewWorktree((await findWave(ids.wave)).declaration) });
-  registerFeedbackTool(pi, { role: "advisor", context: async () => ({ task: null, wave: ids.wave, plan: ids.plan }) });
+  registerFeedbackTool(pi, { role: "orchestrator", context: async () => ({ task: null, wave: ids.wave, plan: ids.plan }) });
   pi.registerTool({
-    name: ADVICE_TOOL,
-    label: "Advice done",
-    description: "End your advising turn once the wave's contracts and tasks are written: the wave then builds. Call it exactly once, as your last action; also when add_task held tasks or order_wave queued the wave. It needs the wave's decisions, each with its reason: they are stored as a fact of the wave's own contract, for the wave's coders, its reviewer and the next advising session.",
-    promptSnippet: "End the advising turn with a summary and the wave's decisions",
+    name: ORCHESTRATION_DONE_TOOL,
+    label: "Orchestration done",
+    description: "End your orchestrating turn once the wave's contracts and tasks are written: the wave then builds. Call it exactly once, as your last action; also when add_task held tasks or order_wave queued the wave. It needs the wave's decisions, each with its reason: they are stored as a fact of the wave's own contract, for the wave's coders, its reviewer and the next orchestrating session.",
+    promptSnippet: "End the orchestrating turn with a summary and the wave's decisions",
     parameters: {
       type: "object",
       required: ["summary", "decisions"],
@@ -138,9 +138,9 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
       const summary = nonEmptyString(isRecord(params) ? params.summary : undefined);
-      if (summary === undefined) return toolError(`${ADVICE_TOOL}: summary must not be empty`);
+      if (summary === undefined) return toolError(`${ORCHESTRATION_DONE_TOOL}: summary must not be empty`);
       const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined);
-      if (decisions === undefined) return toolError(`${ADVICE_TOOL}: decisions must list at least one {decision, reason}, both non-empty`);
+      if (decisions === undefined) return toolError(`${ORCHESTRATION_DONE_TOOL}: decisions must list at least one {decision, reason}, both non-empty`);
       try {
         const name = waveContractName((await findWave(ids.wave)).declaration.tag);
         const isNewFact = (await facts(ids.plan, `${CONTRACT_DIR}/${name}/decisions`)).length === 0;
@@ -149,7 +149,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
       } catch (error) {
         return failed(error);
       }
-      return { ...toolText("Advice recorded.", { summary }), terminate: true };
+      return { ...toolText("Orchestration recorded.", { summary }), terminate: true };
     }),
   });
   pi.registerTool({
@@ -186,7 +186,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
     async execute(_toolCallId, params: unknown) {
       try {
         const { path, description, text } = params as { path: string; description: string; text: string };
-        const commit = await git(runCommand, String(process.env[ADVISOR_WORKTREE_ENV]), ["rev-parse", "HEAD"]);
+        const commit = await git(runCommand, String(process.env[ORCHESTRATOR_WORKTREE_ENV]), ["rev-parse", "HEAD"]);
         const written = await mapWrite({ store: ids.plan, commit, path, description, text });
         return toolText(`${written.op === "add" ? "added" : "updated"} ${written.path}`, written);
       } catch (error) {
@@ -223,7 +223,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
           await appendWaveEvents(ids.wave, [{ kind: "held", key, by: holders.map((holder) => holder.id) }]);
           const tags = holders.map((holder) => holder.tag).join(", ");
           return toolText(
-            `Task ${key} not added: the open waves ${tags} hold its files. The wave does not review; you get a turn on it once they are merged or cancelled, and write the task then from the code as it is then. Go on with the tasks that can be added and end the turn with ${ADVICE_TOOL}; do not wait.`,
+            `Task ${key} not added: the open waves ${tags} hold its files. The wave does not review; you get a turn on it once they are merged or cancelled, and write the task then from the code as it is then. Go on with the tasks that can be added and end the turn with ${ORCHESTRATION_DONE_TOOL}; do not wait.`,
             { held: key, by: holders },
           );
         }
@@ -237,7 +237,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
   pi.registerTool({
     name: "order_wave",
     label: "Order wave",
-    description: "Queue a wave of the plan none of whose tasks has started after other waves: it starts on the target's tip once they are merged and gets its advising turn then. The supervisor is told your reason. Refused for a wave with a started task.",
+    description: "Queue a wave of the plan none of whose tasks has started after other waves: it starts on the target's tip once they are merged and gets its orchestrating turn then. The supervisor is told your reason. Refused for a wave with a started task.",
     promptSnippet: "Queue a wave of the plan after other waves",
     parameters: {
       type: "object",
@@ -257,7 +257,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
         const wave = await findWave(nonEmptyString(record.wave) ?? ids.wave);
         if (wave.declaration.plan !== ids.plan) return toolError(`order_wave: wave ${wave.fold.tag} is not of this plan`);
         await orderWave(wave.fold.id, after, why, process.env);
-        return toolText(`Wave ${wave.fold.tag} queued: it starts on the target's tip once those waves are merged and gets its advising turn then. The supervisor is told.`);
+        return toolText(`Wave ${wave.fold.tag} queued: it starts on the target's tip once those waves are merged and gets its orchestrating turn then. The supervisor is told.`);
       } catch (error) {
         return failed(error);
       }
@@ -313,7 +313,7 @@ function registerAdvisorTools(pi: ExtensionAPI, ids: { wave: string; plan: strin
       if (question === undefined) return toolError("ask_supervisor: question must not be empty");
       try {
         // In a turn on a coder's question, that coder waits for the supervisor's answer.
-        await noteToSupervisor(ids.wave, question, process.env[ADVISOR_QUESTION_TASK_ENV] ?? null, "advisor");
+        await noteToSupervisor(ids.wave, question, process.env[ORCHESTRATOR_QUESTION_TASK_ENV] ?? null, "orchestrator");
         return toolText("The supervisor gets the question. Go on with what does not depend on it.");
       } catch (error) {
         return failed(error);
@@ -443,9 +443,9 @@ export default function (pi: ExtensionAPI) {
     }
     return undefined;
   });
-  const advisedPlan = process.env[ADVISOR_PLAN_ENV];
-  const advisedWave = process.env[ADVISOR_WAVE_ENV];
-  if (advisedPlan && advisedWave) return registerAdvisorTools(pi, { wave: advisedWave, plan: advisedPlan });
+  const orchestratedPlan = process.env[ORCHESTRATOR_PLAN_ENV];
+  const orchestratedWave = process.env[ORCHESTRATOR_WAVE_ENV];
+  if (orchestratedPlan && orchestratedWave) return registerOrchestratorTools(pi, { wave: orchestratedWave, plan: orchestratedPlan });
   const plannedStore = process.env[PLANNER_PLAN_ENV];
   if (plannedStore) return registerPlannerTools(pi, plannedStore);
   const started = Date.now();

@@ -31,7 +31,7 @@ async function startedPlan(): Promise<Plan> {
 }
 
 const writtenTask = (key: string) => ({ key, title: `feat: Task ${key}`, request: `do ${key} as written` });
-const entry = (tag: string, goals: string[], extra: Record<string, unknown> = {}) => ({ tag, title: `feat: Wave ${tag}`, goals, scope: `scope of ${tag}`, after: [], reading: [], tasks: [], advised: true, ...extra });
+const entry = (tag: string, goals: string[], extra: Record<string, unknown> = {}) => ({ tag, title: `feat: Wave ${tag}`, goals, scope: `scope of ${tag}`, after: [], reading: [], tasks: [], orchestrated: true, ...extra });
 
 async function writeGoals(plan: Plan, goals: unknown[]): Promise<void> {
   await callAction("plans.write", { plan: plan.store, goals }, { cwd: plan.repo });
@@ -49,7 +49,7 @@ async function arrangedPlan(): Promise<{ plan: Plan; first: Arranged }> {
     { id: "a", title: "Goal a", requirements: ["REQ-A"], tasks: [writtenTask("t1")] },
     { id: "b", title: "Goal b", requirements: ["REQ-B"] },
   ]);
-  const first = await arrange(plan, [entry("m1/one", ["a"], { tasks: ["t1"], advised: false }), entry("m1/two", ["b"], { after: ["m1/one"], scope: "SCOPE-TWO" })]);
+  const first = await arrange(plan, [entry("m1/one", ["a"], { tasks: ["t1"], orchestrated: false }), entry("m1/two", ["b"], { after: ["m1/one"], scope: "SCOPE-TWO" })]);
   return { plan, first };
 }
 
@@ -130,7 +130,7 @@ test("planSettled: not while a turn is due, after a failed turn or while an entr
     await turnEnded("failed");
     expect(await planSettled(plan.store)).toBe(false);
     await turnEnded("done");
-    await arrange(plan, [entry("m1/one", ["a"], { tasks: ["t1"], advised: false }), entry("m1/two", ["a"], { after: ["m1/one"] })]);
+    await arrange(plan, [entry("m1/one", ["a"], { tasks: ["t1"], orchestrated: false }), entry("m1/two", ["a"], { after: ["m1/one"] })]);
     expect(await planSettled(plan.store)).toBe(false);
     await arrange(plan, []);
     expect(await planSettled(plan.store)).toBe(true);
@@ -148,7 +148,7 @@ test("a plan runs from its plan file to its landing: the planner plans, the wave
   writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
   git(plan.worktree, "add", "planned.txt");
   git(plan.worktree, "commit", "-qm", "feat: planned");
-  const taskWaves = [entry("m1/one", ["a"], { tasks: ["t1"], advised: false }), entry("m1/two", ["a"], { tasks: ["t2"], advised: false, after: ["m1/one"] })];
+  const taskWaves = [entry("m1/one", ["a"], { tasks: ["t1"], orchestrated: false }), entry("m1/two", ["a"], { tasks: ["t2"], orchestrated: false, after: ["m1/one"] })];
   process.env.FAKE_PLAN = JSON.stringify([taskWaves, []]);
   await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"], tasks: [writtenTask("t1"), writtenTask("t2")] }]);
   const isMerged = async (tag: string) => (await waveTagged(plan, tag))?.stage === "merged";
@@ -166,7 +166,7 @@ describe("plans.write and the started waves of a changed goal", () => {
   const goalB = (requirement: string) => ({ id: "b", title: "Goal b", requirements: [requirement] });
   const write = async (plan: Plan, goals: unknown[]) => (await callAction("plans.write", { plan: plan.store, goals }, { cwd: plan.repo })) as Written;
 
-  /** Goals `a` and `b`; the advised wave `m1/one` serving `a`, declared from the execution plan and moved to `stage`. */
+  /** Goals `a` and `b`; the orchestrated wave `m1/one` serving `a`, declared from the execution plan and moved to `stage`. */
   async function startedWave(stage: WaveView["stage"]): Promise<{ plan: Plan; id: string }> {
     const plan = await startedPlan();
     await writeGoals(plan, [goalA("REQ-A1"), goalB("REQ-B1")]);
@@ -178,7 +178,7 @@ describe("plans.write and the started waves of a changed goal", () => {
   }
   const stopAll = async (plan: Plan) => Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
 
-  test("an advised wave gets the new text and returns to advising; a hand-declared one keeps its own", async () => {
+  test("an orchestrated wave gets the new text and returns to orchestrating; a hand-declared one keeps its own", async () => {
     const { plan, id } = await startedWave("building");
     try {
       await callAction("waves.start", { repo: plan.repo, tag: "hand/w", title: "feat: Hand", plan: plan.store, goals: ["a"], goal: "HAND-GOAL", request: "HAND-REQUEST" }, { cwd: plan.repo });
@@ -187,7 +187,7 @@ describe("plans.write and the started waves of a changed goal", () => {
       const written = await write(plan, [goalA("REQ-A2"), goalB("REQ-B1")]);
       expect(written.waves).toEqual([{ tag: "m1/one", updated: true }]);
       const one = await getWave(id);
-      expect([one.goal?.includes("REQ-A2"), one.goal?.includes("REQ-A1"), one.request.includes("REQ-A2"), one.request.includes("REQ-A1"), one.stage]).toEqual([true, false, true, false, "advising"]);
+      expect([one.goal?.includes("REQ-A2"), one.goal?.includes("REQ-A1"), one.request.includes("REQ-A2"), one.request.includes("REQ-A1"), one.stage]).toEqual([true, false, true, false, "orchestrating"]);
       expect((await getWave(hand.id)).goal).toBe("HAND-GOAL");
     } finally {
       await stopAll(plan);

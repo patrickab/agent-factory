@@ -1,5 +1,5 @@
 /** The core's wave actions, `tasks.wait` over waves and what the wave's runner asks (`core-waves.ts`), over the fixture of `core-test-kit.ts`. */
-import { ADVISOR_SESSION_ID, advisorDir } from "./advisor.ts";
+import { orchestratorHome } from "./orchestrator.ts";
 import { describe, expect, spyOn } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,8 +8,8 @@ import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDigits, caseDir, caseSerial, caseTests, expectError, failure, fakeRecord, git, makeRepo, noted, prompts, RUN, runnerEnded, runnerHolding, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
-import { turnSubject } from "./advisor.ts";
-import { sessionWave, startWaveTasks, type AdvisorView } from "./core-waves.ts";
+import { turnSubject } from "./orchestrator.ts";
+import { sessionWave, startWaveTasks, type OrchestratorView } from "./core-waves.ts";
 import { failingProof, proofsDir, proofView } from "./gates-prove.ts";
 import { stopRunners } from "./launch.ts";
 import { lastFactoryState, sessionFilePath } from "./runner.ts";
@@ -72,7 +72,7 @@ describe("waves", () => {
     expect(wave.target).toBe(name);
   });
 
-  test("a wave takes tasks or a goal with a plan; with a goal it advises, and an advisor that ends without advice_done blocks it", async () => {
+  test("a wave takes tasks or a goal with a plan; with a goal it orchestrates, and an orchestrator that ends without orchestration_done blocks it", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
@@ -87,10 +87,10 @@ describe("waves", () => {
     const blocked = await getWave(wave.id);
     expect([blocked.reason, blocked.tasks]).toEqual(["infra", []]);
     await callAction("waves.retry", { id: wave.id });
-    expect((await readWave(wave.id)).events.some((event) => event.kind === "stage" && event.stage === "advising")).toBe(true);
+    expect((await readWave(wave.id)).events.some((event) => event.kind === "stage" && event.stage === "orchestrating")).toBe(true);
   });
 
-  test("a wave started with a goal and tasks advises with its tasks", async () => {
+  test("a wave started with a goal and tasks orchestrates with its tasks", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "120000" });
@@ -99,14 +99,14 @@ describe("waves", () => {
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-WITH-TASKS", plan: store });
     try {
       const started = await getWave(wave.id);
-      expect([started.stage, started.goal, started.tasks.map((task) => task.key)]).toEqual(["advising", "GOAL-WITH-TASKS", ["a"]]);
+      expect([started.stage, started.goal, started.tasks.map((task) => task.key)]).toEqual(["orchestrating", "GOAL-WITH-TASKS", ["a"]]);
     } finally {
       delete process.env.FAKE_REVIEW_SLEEP;
       await stopWaveRunners(wave.id);
     }
   });
 
-  test("a task added while the wave advises starts at once, the wave still advising", async () => {
+  test("a task added while the wave orchestrates starts at once, the wave still orchestrating", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "120000" });
@@ -116,18 +116,18 @@ describe("waves", () => {
     try {
       await callAction("waves.add", { id: wave.id, tasks: [spec("a")] });
       await until(async () => taskOf(await getWave(wave.id), "a").taskId !== null, 10_000);
-      expect((await getWave(wave.id)).stage).toBe("advising");
+      expect((await getWave(wave.id)).stage).toBe("orchestrating");
     } finally {
       delete process.env.FAKE_REVIEW_SLEEP;
       await stopWaveRunners(wave.id);
     }
   });
 
-  /** An advised wave on `GOAL-ONE` whose first turn added the task `a` (held running): the wave builds. The caller stops its runners. */
-  async function buildingAdvisedWave(): Promise<WaveView> {
+  /** An orchestrated wave on `GOAL-ONE` whose first turn added the task `a` (held running): the wave builds. The caller stops its runners. */
+  async function buildingOrchestratedWave(): Promise<WaveView> {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "3000", FAKE_ADVICE: "advised", FAKE_PI_HOLD: "1" });
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "3000", FAKE_ORCHESTRATION: "orchestrated", FAKE_PI_HOLD: "1" });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
@@ -136,50 +136,50 @@ describe("waves", () => {
     return wave;
   }
 
-  const advisorCalls = () => noted<{ prompt: string; tools: string }>("reviewed").filter((call) => call.tools.includes("advice_done"));
+  const orchestratorCalls = () => noted<{ prompt: string; tools: string }>("reviewed").filter((call) => call.tools.includes("orchestration_done"));
   const briefFile = (prompt: string) => (/its brief is in (\S+),/.exec(prompt) as RegExpExecArray)[1] as string;
   const briefOf = (prompt: string) => readFileSync(briefFile(prompt), "utf8");
-  const advisingEvents = async (id: string) =>
-    (await readWave(id)).events.filter((event) => event.kind === "update" || event.kind === "advised" || event.kind === "stage").map((event) => (event.kind === "stage" ? `stage ${event.stage}` : `${event.kind} ${event.goal}`));
-  const advisedOn = async (id: string, goal: string) => (await advisingEvents(id)).includes(`advised ${goal}`);
-  const endAdvisedWave = async (id: string) => {
-    for (const name of ["FAKE_REVIEW_SLEEP", "FAKE_ADVICE", "FAKE_PI_HOLD"]) delete process.env[name];
+  const orchestratingEvents = async (id: string) =>
+    (await readWave(id)).events.filter((event) => event.kind === "update" || event.kind === "orchestrated" || event.kind === "stage").map((event) => (event.kind === "stage" ? `stage ${event.stage}` : `${event.kind} ${event.goal}`));
+  const orchestratedOn = async (id: string, goal: string) => (await orchestratingEvents(id)).includes(`orchestrated ${goal}`);
+  const endOrchestratedWave = async (id: string) => {
+    for (const name of ["FAKE_REVIEW_SLEEP", "FAKE_ORCHESTRATION", "FAKE_PI_HOLD"]) delete process.env[name];
     await stopWaveRunners(id);
   };
 
-  test("a changed goal gets an advisor turn, told the goal before and the tasks, before the wave reviews", async () => {
-    const wave = await buildingAdvisedWave();
+  test("a changed goal gets an orchestrator turn, told the goal before and the tasks, before the wave reviews", async () => {
+    const wave = await buildingOrchestratedWave();
     try {
       await callAction("waves.update", { id: wave.id, goal: "GOAL-TWO" });
-      expect((await getWave(wave.id)).stage).toBe("advising");
-      await until(() => advisorCalls().length === 2, 20_000);
-      const brief = briefOf(advisorCalls()[1]?.prompt as string);
+      expect((await getWave(wave.id)).stage).toBe("orchestrating");
+      await until(() => orchestratorCalls().length === 2, 20_000);
+      const brief = briefOf(orchestratorCalls()[1]?.prompt as string);
       for (const text of ["GOAL-TWO", "GOAL-ONE", "- a "]) expect(brief).toContain(text);
-      await until(() => advisedOn(wave.id, "GOAL-TWO"), 20_000);
-      const events = await advisingEvents(wave.id);
+      await until(() => orchestratedOn(wave.id, "GOAL-TWO"), 20_000);
+      const events = await orchestratingEvents(wave.id);
       const sinceUpdate = events.slice(events.indexOf("update GOAL-TWO"));
-      expect(sinceUpdate.slice(0, sinceUpdate.indexOf("advised GOAL-TWO"))).not.toContain("stage reviewing");
+      expect(sinceUpdate.slice(0, sinceUpdate.indexOf("orchestrated GOAL-TWO"))).not.toContain("stage reviewing");
     } finally {
-      await endAdvisedWave(wave.id);
+      await endOrchestratedWave(wave.id);
     }
   }, 60_000);
 
   test("a goal changed while its turn runs gets a turn of its own", async () => {
-    const wave = await buildingAdvisedWave();
+    const wave = await buildingOrchestratedWave();
     try {
       await callAction("waves.update", { id: wave.id, goal: "GOAL-TWO" });
-      const brief = briefFile(advisorCalls()[0]?.prompt as string);
+      const brief = briefFile(orchestratorCalls()[0]?.prompt as string);
       await until(() => readFileSync(brief, "utf8").includes("GOAL-TWO"), 20_000);
       await callAction("waves.update", { id: wave.id, goal: "GOAL-THREE" });
-      await until(() => advisedOn(wave.id, "GOAL-THREE"), 30_000);
-      const events = await advisingEvents(wave.id);
-      const afterTwo = events.slice(events.indexOf("advised GOAL-TWO"));
-      expect(afterTwo[1]).toBe("stage advising");
-      expect(afterTwo.indexOf("advised GOAL-THREE")).toBeGreaterThan(1);
+      await until(() => orchestratedOn(wave.id, "GOAL-THREE"), 30_000);
+      const events = await orchestratingEvents(wave.id);
+      const afterTwo = events.slice(events.indexOf("orchestrated GOAL-TWO"));
+      expect(afterTwo[1]).toBe("stage orchestrating");
+      expect(afterTwo.indexOf("orchestrated GOAL-THREE")).toBeGreaterThan(1);
       const lastBrief = readFileSync(brief, "utf8");
       for (const text of ["GOAL-THREE", "GOAL-TWO"]) expect(lastBrief).toContain(text);
     } finally {
-      await endAdvisedWave(wave.id);
+      await endOrchestratedWave(wave.id);
     }
   }, 60_000);
 
@@ -190,52 +190,52 @@ describe("waves", () => {
     return id;
   }
 
-  test("a wave with a held task returns to its advisor once the wave holding its files merged", async () => {
-    const wave = await buildingAdvisedWave();
+  test("a wave with a held task returns to its orchestrator once the wave holding its files merged", async () => {
+    const wave = await buildingOrchestratedWave();
     try {
       const holder = await holdingWave(wave);
       await appendWaveEvent(wave.id, { kind: "held", key: "x", by: [holder] });
       await appendWaveEvent(holder, { kind: "stage", stage: "merged", reason: null });
-      await until(() => advisorCalls().length === 2, 20_000);
-      const brief = briefOf(advisorCalls()[1]?.prompt as string);
+      await until(() => orchestratorCalls().length === 2, 20_000);
+      const brief = briefOf(orchestratorCalls()[1]?.prompt as string);
       for (const text of ["hold/h1", "- a "]) expect(brief).toContain(text);
-      const returned = (await readWave(wave.id)).events.find((event) => event.kind === "stage" && event.stage === "advising" && event.detail?.includes("hold/h1"));
+      const returned = (await readWave(wave.id)).events.find((event) => event.kind === "stage" && event.stage === "orchestrating" && event.detail?.includes("hold/h1"));
       expect(returned).toBeDefined();
-      await until(async () => (await advisingEvents(wave.id)).slice(-2).join() === "advised GOAL-ONE,stage building", 20_000);
+      await until(async () => (await orchestratingEvents(wave.id)).slice(-2).join() === "orchestrated GOAL-ONE,stage building", 20_000);
       expect((await getWave(wave.id)).heldBy).toEqual([]);
     } finally {
-      await endAdvisedWave(wave.id);
+      await endOrchestratedWave(wave.id);
     }
   }, 60_000);
 
-  test("a turn that added no task but held one builds, and advises again once its holder is cancelled", async () => {
+  test("a turn that added no task but held one builds, and orchestrates again once its holder is cancelled", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "3000", FAKE_ADVICE: "advised" });
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_SLEEP: "3000", FAKE_ORCHESTRATION: "orchestrated" });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
     try {
       const holder = await holdingWave(wave);
-      await until(() => advisorCalls().length === 1, 20_000);
+      await until(() => orchestratorCalls().length === 1, 20_000);
       await appendWaveEvent(wave.id, { kind: "held", key: "x", by: [holder] });
-      await until(() => advisedOn(wave.id, "GOAL-ONE"), 20_000);
+      await until(() => orchestratedOn(wave.id, "GOAL-ONE"), 20_000);
       expect(await getWave(wave.id)).toMatchObject({ stage: "building", heldBy: [holder], tasks: [] });
       await appendWaveEvent(holder, { kind: "stage", stage: "cancelled", reason: null });
-      const advisedAgain = async () => {
-        const events = await advisingEvents(wave.id);
-        return events.slice(events.indexOf("advised GOAL-ONE")).includes("stage advising");
+      const orchestratedAgain = async () => {
+        const events = await orchestratingEvents(wave.id);
+        return events.slice(events.indexOf("orchestrated GOAL-ONE")).includes("stage orchestrating");
       };
-      await until(advisedAgain, 20_000);
+      await until(orchestratedAgain, 20_000);
     } finally {
-      await endAdvisedWave(wave.id);
+      await endOrchestratedWave(wave.id);
     }
   }, 60_000);
 
-  test("turnSubject answers advising for a first and a goal-change turn, ruling for a ruling, and the task of a coder's question", () => {
+  test("turnSubject answers orchestrating for a first and a goal-change turn, ruling for a ruling, and the task of a coder's question", () => {
     const cases: [string, ReturnType<typeof turnSubject>][] = [
-      ["A wave needs your advice: its brief is in /advisor/brief.md, read it with the read tool.", "advising"],
-      ["The goal of wave plan/w1 changed: its brief is in /advisor/brief.md, read it with the read tool.", "advising"],
+      ["A wave needs orchestrating: its brief is in /orchestrator/brief.md, read it with the read tool.", "orchestrating"],
+      ["The goal of wave plan/w1 changed: its brief is in /orchestrator/brief.md, read it with the read tool.", "orchestrating"],
       ["Task a (1234) of wave plan/w1 is blocked after its rounds; rule on it:\n\nwhy", "ruling"],
       ["Wave plan/w1 was rejected after its fix tasks; rule on it:\n\nwhy", "ruling"],
       ["The coder of task a (feat: A) of wave plan/w1 asks, and waits for your answer:\n\nWhich?\n\nAnswer from the code.", { task: "a", question: "Which?" }],
@@ -278,22 +278,22 @@ describe("waves", () => {
     expect((await getWave(wave.id)).goals).toEqual(["a", "b"]);
   });
 
-  test("the brief of a plan's advised wave holds the plan file's goals with their requirements and the goals it serves", async () => {
+  test("the brief of a plan's orchestrated wave holds the plan file's goals with their requirements and the goals it serves", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ADVICE: "advised" });
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated" });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     await callAction("plans.write", { plan: store, goals: [{ id: "goal-marker", title: "Goal", requirements: ["REQ-MARKER"] }] }, { cwd: repo });
     const wave = await startWave(repo, undefined, { goal: "GOAL", plan: store, goals: ["goal-marker"] });
-    await until(async () => (await getWave(wave.id)).stage !== "advising", 20_000);
-    const brief = readFileSync(join(advisorDir(wave.id), "brief.md"), "utf8");
+    await until(async () => (await getWave(wave.id)).stage !== "orchestrating", 20_000);
+    const brief = readFileSync(join(orchestratorHome(wave.id).dir, "brief.md"), "utf8");
     for (const text of ["REQ-MARKER", "goal-marker"]) expect(brief).toContain(text);
-    delete process.env.FAKE_ADVICE;
+    delete process.env.FAKE_ORCHESTRATION;
     await stopWaveRunners(wave.id);
   });
 
-  test("plans.report adds each wave's advisor session to its cost and their sum as the advisor's", async () => {
+  test("plans.report adds each wave's orchestrator session to its cost and their sum as the orchestrator's", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
@@ -306,26 +306,26 @@ describe("waves", () => {
       { type: "message", timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: "done" }], usage: { input: 1, output: 1, cost: { total: cost } } } },
     ];
     const sessions: [string, object[]][] = [
-      [first.id, turn("A wave needs your advice: its brief is in /x/brief.md, read it", 1.5)],
+      [first.id, turn("A wave needs orchestrating: its brief is in /x/brief.md, read it", 1.5)],
       [second.id, turn(`Wave ${second.tag} was rejected after its fix tasks; rule on it:`, 0.25)],
     ];
     for (const [id, entries] of sessions) {
-      mkdirSync(advisorDir(id), { recursive: true });
-      writeFileSync(join(advisorDir(id), `0_${ADVISOR_SESSION_ID}.jsonl`), entries.map((entry) => JSON.stringify(entry)).join("\n"));
+      mkdirSync(orchestratorHome(id).dir, { recursive: true });
+      writeFileSync(join(orchestratorHome(id).dir, `0_${orchestratorHome(id).sessionId}.jsonl`), entries.map((entry) => JSON.stringify(entry)).join("\n"));
     }
-    const report = (await callAction("plans.report", { plan: plan.store }, { cwd: repo })) as { cost: number; advisor: { cost: number }; waves: { tag: string; cost: number }[] };
+    const report = (await callAction("plans.report", { plan: plan.store }, { cwd: repo })) as { cost: number; orchestrator: { cost: number }; waves: { tag: string; cost: number }[] };
     const costOf = (tag: string) => report.waves.find((wave) => wave.tag === tag)?.cost;
-    expect([costOf(first.tag), costOf(second.tag), report.advisor.cost, report.cost]).toEqual([1.5, 0.25, 1.75, 1.75]);
+    expect([costOf(first.tag), costOf(second.tag), report.orchestrator.cost, report.cost]).toEqual([1.5, 0.25, 1.75, 1.75]);
   });
 
-  test("waves.list answers the advisor of an advised wave with what it wrote, none for a wave declared with tasks", async () => {
+  test("waves.list answers the orchestrator of an orchestrated wave with what it wrote, none for a wave declared with tasks", async () => {
     const repo = makeRepo();
     const declare = async (n: number, goal: string | undefined) => {
       const id = waveId(7, n);
       await createWave({ id, repo, tag: `plan/w${n}`, plan: "plan-store", ...(goal === undefined ? {} : { goal }), title: "feat: w", request: "r", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
       return id;
     };
-    const advised = await declare(1, "GOAL");
+    const orchestrated = await declare(1, "GOAL");
     const withTasks = await declare(2, undefined);
     await appendWaveEvent(withTasks, { kind: "tasks", tasks: [{ key: "t", title: "feat: T", request: "r", after: [], id: taskId(1) }] });
     const timestamp = new Date().toISOString();
@@ -334,14 +334,14 @@ describe("waves", () => {
       { type: "toolCall", name: "add_task", arguments: { key: "k", title: "feat: K" } },
     ];
     const session = [
-      { type: "message", timestamp, message: { role: "user", content: [{ type: "text", text: "A wave needs your advice: its brief is in /x/brief.md, read it" }] } },
+      { type: "message", timestamp, message: { role: "user", content: [{ type: "text", text: "A wave needs orchestrating: its brief is in /x/brief.md, read it" }] } },
       { type: "message", timestamp, message: { role: "assistant", content: calls, usage: { input: 1, output: 1, cost: { total: 0.5 } } } },
     ];
-    mkdirSync(advisorDir(advised), { recursive: true });
-    writeFileSync(join(advisorDir(advised), `0_${ADVISOR_SESSION_ID}.jsonl`), session.map((entry) => JSON.stringify(entry)).join("\n"));
-    const { advisors } = (await callAction("waves.list", {}, { cwd: repo })) as { advisors: AdvisorView[] };
-    expect(advisors).toHaveLength(1);
-    expect(advisors[0]).toMatchObject({ wave: advised, tag: "plan/w1", usage: { cost: 0.5 }, doing: null, contracts: [{ name: "api" }], tasks: [{ key: "k" }] });
+    mkdirSync(orchestratorHome(orchestrated).dir, { recursive: true });
+    writeFileSync(join(orchestratorHome(orchestrated).dir, `0_${orchestratorHome(orchestrated).sessionId}.jsonl`), session.map((entry) => JSON.stringify(entry)).join("\n"));
+    const { orchestrators } = (await callAction("waves.list", {}, { cwd: repo })) as { orchestrators: OrchestratorView[] };
+    expect(orchestrators).toHaveLength(1);
+    expect(orchestrators[0]).toMatchObject({ wave: orchestrated, tag: "plan/w1", usage: { cost: 0.5 }, doing: null, contracts: [{ name: "api" }], tasks: [{ key: "k" }] });
   });
 
   test("plans.finish lands the central branch on the repository's branch, rebased onto a moved target", async () => {
@@ -915,7 +915,7 @@ describe("waiting on waves and the wave actions", () => {
     await writtenWave(repo, ["done"]);
     const holder = waveId(5, 2);
     await createWave({ id: holder, repo, tag: "hold/h1", plan: null, title: "feat: h", request: "r", branch: "main-hold-h1", target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
-    await appendWaveEvent(WAVE(), { kind: "advised", summary: "s" });
+    await appendWaveEvent(WAVE(), { kind: "orchestrated", summary: "s" });
     await appendWaveEvent(WAVE(), { kind: "held", key: "x", by: [holder] });
     await appendWaveEvent(WAVE(), { kind: "stage", stage: "blocked", reason: "infra" });
     try {
