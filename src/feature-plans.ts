@@ -3,10 +3,10 @@
  * (repository, branch, worktree, target lines); nothing lives in the factory home. `waves.start` reads `planBranch`.
  */
 import { existsSync } from "node:fs";
-import { basename } from "node:path";
+import { basename, join } from "node:path";
 import { card } from "./cards.ts";
 import { loadTaskFiles } from "./config.ts";
-import { nonEmpty, primaryOf, type Handler } from "./core-shared.ts";
+import { nonEmpty, primaryOf, type CallContext, type Handler } from "./core-shared.ts";
 import { findTask, TASK_HANDLERS, taskLook, type TimelineEntry } from "./core-tasks.ts";
 import { advisorSessionUsage, lookWave, waveReviewWorktree } from "./core-waves.ts";
 import { waveFeedback } from "./feedback.ts";
@@ -15,7 +15,9 @@ import { baseProof, failingProof, proofView } from "./gates-prove.ts";
 import { git } from "./git.ts";
 import { createWorktree, localBranchExists, targetOf } from "./launch.ts";
 import { mergeTask, type MergeResult } from "./merge.ts";
+import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
+import { factoryHome } from "./settings.ts";
 import { apply, create, ls, memoryStoreOnPath, read } from "./store.ts";
 import { cents, FactoryError } from "./util.ts";
 import { listWaves, readWave, waveFinal } from "./waves.ts";
@@ -74,16 +76,25 @@ const startPlan: Handler = async (params, { cwd }) => {
  * Lands the central branch into the plan's target branch with the waves' landing (`mergeTask`): its tip proven green
  * first (`baseProof`), so the merge gates run only when the rebase moved it. Then removes the waves' review worktrees.
  */
-const finishPlan: Handler = async (params, { env, origin }) => {
+const finishPlan: Handler = async (params, context) => {
   const store = nonEmpty(params.plan);
   const plan = store === undefined ? undefined : await readPlan(store);
   if (plan === undefined) throw new FactoryError("not_found", `plans.finish: ${store ?? "(none)"} is no plan store with ${PLAN_DOC}; give the store plans.start answered`);
+  // Waves of one plan ending together each call plans.finish from their own runner: one landing at a time, across processes.
+  const lock = join(factoryHome(), "locks", `plan-${plan.store.replaceAll("/", "-")}`);
+  return withLock(lock, `plan ${plan.store} is being landed`, Infinity, () => landPlan(plan, context));
+};
+
+/** `alreadyLanded` when the target holds the central tip: an earlier caller landed it, nothing runs again. */
+async function landPlan(plan: Plan, { env, origin }: CallContext) {
   const waves = (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === plan.store);
   const open = waves.filter((wave) => !waveFinal(wave.fold.stage)).map((wave) => wave.declaration.tag);
   if (open.length > 0) throw new FactoryError("refused", `plans.finish: the waves ${open.join(", ")} are not merged or cancelled; wait for them or cancel them`);
 
   const target = await targetOf(plan.repo, plan.target);
   const tip = await git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
+  const isLanded = (await runCommand(["git", "merge-base", "--is-ancestor", tip, `refs/heads/${target}`], { cwd: plan.repo })).exitCode === 0;
+  if (isLanded) return { store: plan.store, branch: plan.branch, target, commit: tip, stashConflicts: [], keptWorktrees: [], alreadyLanded: true };
   const proofId = await baseProof(plan.repo, plan.branch, tip, origin ?? null, env ?? process.env);
   // baseProof answers a passed proof of the tip or a running one; a failed one is never reused, so a new proof runs.
   if (proofId !== null && (await proofView(proofId)).state === "running") {
@@ -106,8 +117,8 @@ const finishPlan: Handler = async (params, { env, origin }) => {
     const removal = await runCommand(["git", "worktree", "remove", path], { cwd: plan.repo });
     if (removal.exitCode !== 0) keptWorktrees.push(path);
   }
-  return { store: plan.store, branch: plan.branch, target, commit: result.merge.commit, stashConflicts: result.merge.stashConflicts ?? [], keptWorktrees };
-};
+  return { store: plan.store, branch: plan.branch, target, commit: result.merge.commit, stashConflicts: result.merge.stashConflicts ?? [], keptWorktrees, alreadyLanded: false };
+}
 
 /** Read-only numbers of every wave and task of the plan, from what `waves.get` and `tasks.get` compute. */
 const reportPlan: Handler = async (params) => {
@@ -176,7 +187,7 @@ export const PLANS = feature({
         }),
     ),
     "plans.finish": spec(
-      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Proves the central tip green (refused while the proof runs; a failed proof is answered with its gate and log and proven again), lands the central branch on the plan's target branch (rebase onto a moved target, autostash of a dirty checkout) and removes the review worktrees of the plan's waves; the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, keptWorktrees}",
+      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Proves the central tip green (refused while the proof runs; a failed proof is answered with its gate and log and proven again), lands the central branch on the plan's target branch (rebase onto a moved target, autostash of a dirty checkout) and removes the review worktrees of the plan's waves; the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, keptWorktrees, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       true,

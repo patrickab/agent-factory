@@ -516,16 +516,6 @@ async function merge(fold: WaveFold): Promise<Chooser> {
 
 /** The plan's last wave ended with a merge: `plans.finish` lands the plan; its answer or failure reaches the supervisor as a note (the milestone notice shows the answer). */
 async function landFinishedPlan(fold: WaveFold): Promise<void> {
-  // Waves ending together would all read the logs before one writes its note: one landing at a time, in this process.
-  const previous = landings.get(fold.plan ?? "") ?? Promise.resolve();
-  const current = previous.then(() => landPlanOnce(fold));
-  landings.set(fold.plan ?? "", current);
-  await current;
-}
-
-const landings = new Map<string, Promise<void>>();
-
-async function landPlanOnce(fold: WaveFold): Promise<void> {
   // A plan store without `run/plan.md` (a bare contracts store) has nothing to land.
   if (fold.plan === null || (await planBranch(fold.plan)) === undefined) return;
   const waves = (await listWaves(fold.repo)).filter((wave) => wave.declaration.plan === fold.plan);
@@ -537,7 +527,9 @@ async function landPlanOnce(fold: WaveFold): Promise<void> {
   if (!isPlanEnded || isLandingNoted) return;
   try {
     const { result } = await callFactoryTool({ action: "plans.finish", plan: fold.plan }, false, { origin: fold.origin ?? undefined });
-    const { target, commit, keptWorktrees } = result as { target: string; commit: string; keptWorktrees: string[] };
+    const { target, commit, keptWorktrees, alreadyLanded } = result as { target: string; commit: string; keptWorktrees: string[]; alreadyLanded: boolean };
+    // Another wave's runner landed it while this one waited for the plan's lock.
+    if (alreadyLanded) return;
     const kept = keptWorktrees.length === 0 ? "" : `; worktrees kept: ${keptWorktrees.join(", ")}`;
     await noteToSupervisor(fold.id, `plan ${fold.plan} landed on ${target} at ${commit}${kept}`, null, "plan");
   } catch (error) {

@@ -8,7 +8,9 @@
  */
 import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
+import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
+import { factoryHome } from "./settings.ts";
 import { apply, create, facts, read } from "./store.ts";
 
 export const SCOUT_DIR_ENV = "FACTORY_SCOUT_DIR";
@@ -95,10 +97,14 @@ export async function mapWrite(write: MapWrite): Promise<{ op: "add" | "update";
   const text = stampedText(write.text, write.commit);
   // Idempotent: declares `map` in a store that lacks it, keeps the store's other directories.
   await create(write.store, ["map"]);
-  const newest = (await facts(write.store, path))[0]?.id;
-  const op = newest === undefined ? "add" : "update";
-  const ops = newest === undefined ? [{ op: "add", path, description, text }] : [{ op: "update", path, id: newest, text }, { op: "describe", path, description }];
-  await apply(write.store, ops);
+  // Under the store's map lock: two scouts that both find no fact would each add one.
+  const mapLock = join(factoryHome(), "locks", `${encodeURIComponent(write.store)}.map`);
+  const op = await withLock(mapLock, `the map of ${write.store} is busy`, Infinity, async (): Promise<"add" | "update"> => {
+    const newest = (await facts(write.store, path))[0]?.id;
+    const ops = newest === undefined ? [{ op: "add", path, description, text }] : [{ op: "update", path, id: newest, text }, { op: "describe", path, description }];
+    await apply(write.store, ops);
+    return newest === undefined ? "add" : "update";
+  });
   if (write.scoutDir !== undefined) await appendFile(join(write.scoutDir, "written.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), op, path })}\n`);
   return { op, path };
 }

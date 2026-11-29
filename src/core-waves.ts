@@ -12,6 +12,7 @@ import { ADVISOR_QUESTIONS_DIR, ADVISOR_SESSION_ID, ADVISOR_TURN_LOCK, advisorDi
 import { sessionEntries } from "./runner.ts";
 import { baseProof, proofNeedsAttention, proofRests, proofView } from "./gates-prove.ts";
 import { waveContracts } from "./core-contracts.ts";
+import { withContractsLock } from "./contracts.ts";
 import { planBranch } from "./feature-plans.ts";
 import { launchSpec } from "./core-plan.ts";
 import { byId, nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
@@ -115,9 +116,13 @@ export async function sessionWave(sessionId: string): Promise<{ id: string; merg
 
 /** Sets the title of the task in the Pi session `sessionId`: its record and, for a wave's task, the wave's `update` event. */
 export async function retitleSessionTask(sessionId: string, title: string): Promise<void> {
-  const record = await sessionTask(sessionId);
+  // Read and written under the contracts lock, as every change of a started task's record: no stamp or note is lost.
+  const record = await withContractsLock(async () => {
+    const found = await sessionTask(sessionId);
+    if (found !== undefined) await writeTask({ ...found, title });
+    return found;
+  });
   if (record === undefined) return;
-  await writeTask({ ...record, title });
   if (record.wave === null) return;
   await appendWaveEvents(record.wave, (fold) => {
     const task = fold.tasks.find((candidate) => candidate.taskId === record.id);
@@ -675,10 +680,14 @@ async function leaveMarkers(worktree: string, conflict: WaveConflict): Promise<v
 
 /** Writes `plan/<tag>.md` into the wave's plan store: its title, then one line per task; skipped without a plan or memory-store. */
 export async function writeWaveDescription(id: string): Promise<void> {
-  const { plan, tag, title, goal, tasks } = (await readWave(id)).fold;
-  if (plan === null || !memoryStoreOnPath()) return;
-  const lines = [title, ...(goal === undefined ? [] : [goal]), ...tasks.filter((task) => !task.dropped).map((task) => `- ${task.key}: ${task.title}`)];
-  await apply(plan, [{ op: "write_doc", path: `plan/${tag}.md`, text: lines.join("\n") }]);
+  // Written under the wave's log lock from the fold read there (appending nothing): a writer with an older fold
+  // cannot overwrite the description of a newer one.
+  await appendWaveEvents(id, async ({ plan, tag, title, goal, tasks }) => {
+    if (plan === null || !memoryStoreOnPath()) return null;
+    const lines = [title, ...(goal === undefined ? [] : [goal]), ...tasks.filter((task) => !task.dropped).map((task) => `- ${task.key}: ${task.title}`)];
+    await apply(plan, [{ op: "write_doc", path: `plan/${tag}.md`, text: lines.join("\n") }]);
+    return null;
+  });
 }
 
 /**

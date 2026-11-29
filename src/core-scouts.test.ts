@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { changedReads } from "./advisor.ts";
 import { callAction, type TaskView } from "./core.ts";
 import { caseDir, expectError, fakeRecord, git, ID_1, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
-import { factSources, isFactStale, markStaleFacts } from "./scout-map.ts";
+import { factSources, isFactStale, mapWrite, markStaleFacts } from "./scout-map.ts";
 import { cancelScout, cancelScouts, readScout, scoutDirs, scoutLockPath, scoutView, type ScoutView } from "./scouts.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { ls } from "./store.ts";
@@ -58,6 +58,13 @@ describe("scouts.start", () => {
     const head = git(repo, "rev-parse", "HEAD");
     expect(scout.written).toEqual(["map/a"]);
     expect(readStore(storeRoot(), STORE).memories["map/a"]).toEqual([`a.txt:1 holds only a\n(explored at ${head})`]);
+  });
+
+  test("two scouts writing a new path at once leave one fact", async () => {
+    createStore();
+    const write = (text: string) => mapWrite({ store: STORE, commit: "c1", path: "a", description: "a", text });
+    await Promise.all([write("first"), write("second")]);
+    expect(readStore(storeRoot(), STORE).memories["map/a"]).toHaveLength(1);
   });
 
   test("a fact is stale when a file it cites changed since its commit", () => {

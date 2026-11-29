@@ -1,7 +1,7 @@
 /** The core's wave actions, `tasks.wait` over waves and what the wave's runner asks (`core-waves.ts`), over the fixture of `core-test-kit.ts`. */
 import { ADVISOR_SESSION_ID, advisorDir } from "./advisor.ts";
 import { describe, expect, spyOn } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { waveCard } from "./cards.ts";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
@@ -9,7 +9,7 @@ import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDigits, caseDir, caseSerial, caseTests, expectError, failure, fakeRecord, git, makeRepo, prompts, RUN, runnerEnded, runnerHolding, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { sessionWave, startWaveTasks } from "./core-waves.ts";
-import { failingProof } from "./gates-prove.ts";
+import { failingProof, proofsDir, proofView } from "./gates-prove.ts";
 import { stopRunners } from "./launch.ts";
 import { lastFactoryState, sessionFilePath } from "./runner.ts";
 import { listTasks, taskLockPath, writeTask, type TaskRecord } from "./tasks.ts";
@@ -188,6 +188,29 @@ describe("waves", () => {
     await expectError(finish(), "failed");
     await until(() => finish().then(() => true, () => false), 60_000);
     expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
+  });
+
+  test("two landings of an ended plan started at once land it once, after one gate proof", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    const gateRuns = join(caseDir, "gate-runs");
+    writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [sh, -c, "echo ran >> ${gateRuns}"]\n`);
+    git(repo, "commit", "-qam", "feat: gated");
+    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; branch: string; worktree: string };
+    writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
+    git(plan.worktree, "add", "planned.txt");
+    git(plan.worktree, "commit", "-qm", "feat: planned");
+    const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo }) as Promise<{ alreadyLanded: boolean }>;
+    await expectError(finish(), "refused");
+    const proofIds = () => readdirSync(proofsDir()).filter((name) => name.endsWith(".jsonl")).map((name) => name.slice(0, -".jsonl".length));
+    await until(async () => (await Promise.all(proofIds().map(proofView))).every((proof) => proof.state === "passed"), 60_000);
+    const landings = await Promise.all([finish(), finish()]);
+    expect(landings.map((landing) => landing.alreadyLanded).sort()).toEqual([false, true]);
+    expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
+    expect(git(repo, "log", "--format=%s", "-2")).toBe("feat: planned\nfeat: gated");
+    expect(readFileSync(gateRuns, "utf8")).toBe("ran\n");
   });
 
   test("a task with after starts once its predecessor is done (its runner pokes the wave); a wave without changes ends merged", async () => {
