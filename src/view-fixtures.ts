@@ -2,6 +2,8 @@
 import type { TaskView } from "./core.ts";
 import type { WaveView } from "./waves.ts";
 import type { ProofView } from "./gates-prove.ts";
+import type { AgentRow, PlannerView } from "./core-waves.ts";
+import { agentTable, factoryTree, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";
 export const WAVE_ID = "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd";
@@ -164,6 +166,62 @@ export const SCOUT = {
   written: ["map/a/b"],
 };
 
+export const PLAN = "agent-factory/waves";
+export const NOW = "2025-01-02T11:00:00.000Z";
+
+export function agent(over: Partial<AgentRow> & Pick<AgentRow, "id" | "type">): AgentRow {
+  return {
+    started: "2025-01-02T10:01:00.000Z",
+    time: 60_000,
+    tier: "big",
+    wave: "factory/w1",
+    usage: { input: 100, output: 2000, cacheRead: 300, cacheWrite: 0, cost: 1.5 },
+    context: 4000,
+    cacheHit: 0.75,
+    status: "idle",
+    active: false,
+    name: over.type,
+    description: "idle",
+    ...over,
+  };
+}
+
+/** A wave's look as the tree reads it: the default wave with an agent of each type (orchestrator, reviewer, a coder per started task, a scout). */
+export function waveLook(over: Partial<TreeWave> = {}): TreeWave {
+  const view = over.view ?? wave();
+  const coders = view.tasks.filter((row) => row.state !== "pending").map((row) => agent({ id: `coder:${row.id}`, type: "coder", wave: view.tag, status: row.state, active: row.state === "running", name: row.key, description: row.title }));
+  return {
+    view,
+    agents: [
+      agent({ id: `orchestrator:${view.id}`, type: "orchestrator", wave: view.tag, started: view.createdAt, status: "orchestrating", active: true, description: "orchestrating" }),
+      agent({ id: `reviewer:${view.id}`, type: "reviewer", wave: view.tag }),
+      ...coders,
+      agent({ id: "scout:5c0a1234-0000-4000-8000-000000000001", type: "scout", wave: view.tag, status: "running", active: true, description: "how a.txt is made" }),
+    ],
+    began: view.createdAt,
+    ended: null,
+    ...over,
+  };
+}
+
+/** A planner whose one turn ended done; `usage` holds its scouts' cost beside its turns'. */
+export function plannerView(over: Partial<PlannerView> = {}): PlannerView {
+  const turns: PlannerView["turns"] = [{ id: "turn-1", at: "2025-01-02T09:50:00.000Z", origin: SESSION, cause: "asked", state: "done", error: null, undeclared: [] }];
+  return {
+    plan: PLAN,
+    tier: "big",
+    usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, cost: 2 },
+    context: 9000,
+    time: 300_000,
+    doing: null,
+    turns,
+    agents: [agent({ id: `planner:${PLAN}`, type: "planner", wave: null, started: turns[0]!.at, time: 300_000, status: "done", description: "done", usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, cost: 1.5 } })],
+    ...over,
+  };
+}
+
+const LISTED = [waveLook(), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })];
+
 export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   "models.get": { params: {}, result: { models: ["anthropic/opus", "openai/gpt"] } },
   "models.set": { params: { models: ["anthropic/opus"] }, result: { models: ["anthropic/opus"] } },
@@ -214,7 +272,16 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   "waves.start": { params: { repo: ".", tag: "factory/w1", title: "t", request: "SECRET-REQUEST", tasks: [] }, result: { wave: wave() } },
   "waves.add": { params: { id: "3f2a", tasks: [{ key: "fix", title: "fix", request: "SECRET-REQUEST" }] }, result: { wave: wave({ tasks: [...wave().tasks, waveTask("fix", "running")] }) } },
   "waves.get": { params: { id: "3f2a" }, result: { wave: wave() } },
-  "waves.list": { params: {}, result: { waves: [wave(), wave({ id: "77b0c2e1-0000-4000-8000-000000000000", stage: "merged" })] } },
+  "waves.list": {
+    params: {},
+    result: {
+      waves: LISTED.map((look) => look.view),
+      orchestrators: [],
+      planners: [plannerView()],
+      tree: factoryTree({ waves: LISTED, planners: [plannerView()], planned: [{ tag: "factory/w2", title: "feat: the next wave", waits: ["factory/w1"], at: "2025-01-02T09:55:00.000Z" }], others: [] }, NOW),
+      agents: agentTable(LISTED, [plannerView()], []),
+    },
+  },
   "waves.retry": { params: { id: "3f2a" }, result: { wave: wave({ stage: "reviewing" }) } },
   "waves.approve": { params: { id: "3f2a" }, result: { wave: wave({ stage: "merging" }) } },
   "waves.cancel": { params: { id: "3f2a" }, result: { wave: wave({ stage: "cancelled", running: false }) } },

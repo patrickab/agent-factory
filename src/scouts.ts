@@ -65,6 +65,8 @@ export interface ScoutView extends Omit<ScoutDeclaration, "cwd"> {
   running: boolean;
   interrupted: boolean;
   usage: Usage | null;
+  runningSince: string | null;
+  endedAt: string | null;
   /** The report, null before the scout is done. */
   report: string | null;
   reportPath: string | null;
@@ -119,17 +121,23 @@ export interface ScoutFold {
   state: ScoutState;
   error: string | null;
   usage: Usage | null;
+  /** When it began running (its first `running` event), null before. */
+  runningSince: string | null;
+  /** When it reached its final state, null before. */
+  endedAt: string | null;
 }
 
 /** The scout's state and its usage from its events (unknown keys and torn lines dropped). */
 export function foldScout(events: Record<string, unknown>[]): ScoutFold {
-  const fold: ScoutFold = { state: "queued", error: null, usage: null };
+  const fold: ScoutFold = { state: "queued", error: null, usage: null, runningSince: null, endedAt: null };
   let final = false;
   for (const event of events) {
     if (event.kind === "state" && !final && typeof event.state === "string") {
       fold.state = event.state as ScoutState;
       fold.error = typeof event.error === "string" ? event.error : null;
       final = FINAL_SCOUT_STATES.includes(fold.state);
+      if (fold.state === "running" && fold.runningSince === null) fold.runningSince = String(event.at);
+      if (final) fold.endedAt = String(event.at);
     }
     if (event.kind === "usage") fold.usage = event.usage as Usage;
   }
@@ -162,6 +170,8 @@ export async function scoutView(dir: string): Promise<ScoutView> {
     running,
     interrupted: !FINAL_SCOUT_STATES.includes(fold.state) && !running,
     usage: fold.usage === null ? null : { ...fold.usage, cost: cents(fold.usage.cost) },
+    runningSince: fold.runningSince,
+    endedAt: fold.endedAt,
     report,
     reportPath: report === null ? null : reportPath,
     written: await writtenPaths(dir),

@@ -162,10 +162,16 @@ async function taskWaveStage(record: TaskRecord, known?: WaveStage): Promise<Wav
 }
 
 /** What a task's session file says (`sessionSummary`): a function of its content only. `usage` unrounded. */
-interface SessionSummary {
+export interface SessionSummary {
   snapshot?: Snapshot;
   /** Coder messages and reviews. */
   usage: Usage | null;
+  /** The session's own assistant messages, without the reviews handed to it. */
+  ownUsage: Usage | null;
+  /** The timestamp of the session's first entry, null without entries. */
+  started: string | null;
+  /** The reviews handed to the session (`factory-review`) together, null before one. */
+  reviews: ReviewTotal | null;
   lastMessage: string | null;
   /** The tokens the session holds now: the input side of its last model request (input + cache read + cache write). */
   context: number | null;
@@ -173,16 +179,27 @@ interface SessionSummary {
   turnEnded: string | null;
 }
 
+/** Reviews together: when the first began (epoch ms: its entry's time minus its `wallMs`), their wall time and usage. */
+export type ReviewTotal = { began: number; wallMs: number; usage: Usage | null };
+
 /** The plugin's reducer (`rebuild`), and what no custom entry holds: usage and the coder's last message (not its answer to the commit message ask). */
 export function summarize(entries: Record<string, unknown>[]): SessionSummary {
   let usage: Usage | null = null;
+  let ownUsage: Usage | null = null;
+  let reviews: ReviewTotal | null = null;
   let lastMessage: string | null = null;
   let context: number | null = null;
   let answeringCommitAsk = false;
   for (const entry of entries) {
     if (entry.type === "custom_message" && entry.customType === COMMIT_ASK_TYPE) answeringCommitAsk = true;
     if (entry.type === "custom" && entry.customType === "factory-round") answeringCommitAsk = false;
-    if (entry.type === "custom" && entry.customType === "factory-review") usage = addUsage(usage, (entry.data as ReviewData).usage);
+    if (entry.type === "custom" && entry.customType === "factory-review") {
+      const review = entry.data as ReviewData;
+      usage = addUsage(usage, review.usage);
+      const earlier = reviews as ReviewTotal | null;
+      const began = earlier?.began ?? Date.parse(String(entry.timestamp)) - review.wallMs;
+      reviews = { began, wallMs: (earlier?.wallMs ?? 0) + review.wallMs, usage: addUsage(earlier?.usage ?? null, review.usage) };
+    }
     if (entry.type !== "message" || !isRecord(entry.message)) continue;
     const message = entry.message;
     const text = messageText(message).trim();
@@ -191,12 +208,14 @@ export function summarize(entries: Record<string, unknown>[]): SessionSummary {
     if (text !== "" && !answeringCommitAsk) lastMessage = text;
     const requestUsage = piUsage(message.usage);
     usage = addUsage(usage, requestUsage);
+    ownUsage = addUsage(ownUsage, requestUsage);
     if (requestUsage !== null) context = requestUsage.input + requestUsage.cacheRead + requestUsage.cacheWrite;
   }
   const lastMessageEntry = entries.findLast((entry) => entry.type === "message");
   const lastMessageRecord = lastMessageEntry?.message as Record<string, unknown> | undefined;
   const isTurnEnded = lastMessageRecord?.role === "assistant" && lastMessageRecord.stopReason !== "toolUse";
-  return { snapshot: rebuild(entries), usage, lastMessage, context, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
+  const started = entries.length === 0 ? null : String(entries[0].timestamp);
+  return { snapshot: rebuild(entries), usage, ownUsage, started, reviews, lastMessage, context, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
 }
 
 /** Where the summary of the session file `sessionPath` is kept once its task finished: `cache/sessions/<file name>.json`. */
@@ -240,15 +259,18 @@ export async function sessionSummary(sessionPath: string | null): Promise<Sessio
   return summary;
 }
 
-/** The task as clients see it, its unrounded usage for sums (the view shows cents) and its wall time by state. `knownWaveStage`: its wave's stage, read already. */
-export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): Promise<{ view: TaskView; usage: Usage | null; spent: Spent<State | "gates">["ms"] }> {
+/**
+ * The task as clients see it, its unrounded usage for sums (the view shows cents), its coder's own usage (no reviews,
+ * no scouts), its reviews together and its wall time by state. `knownWaveStage`: its wave's stage, read already.
+ */
+export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): Promise<{ view: TaskView; usage: Usage | null; ownUsage: Usage | null; reviews: ReviewTotal | null; spent: Spent<State | "gates">["ms"] }> {
   // Liveness before the state: a runner writes its last state before it exits, so a state read after a dead runner is
   // its last one; read the other way round, a runner that wrote `done` and exited in between looks interrupted.
   const runners = await liveRunners(record);
   const running = runners.length > 0;
   const waitingForSlot = await slotWaitingFor(runners);
   const sessionPath = (await sessionFilePath(record.sessionDir, record.sessionId)) ?? null;
-  const { snapshot, usage: sessionUsage, lastMessage, context, turnEnded } = await sessionSummary(sessionPath);
+  const { snapshot, usage: sessionUsage, ownUsage, reviews, lastMessage, context, turnEnded } = await sessionSummary(sessionPath);
   const usage = addUsage(sessionUsage, await scoutUsage({ kind: "task", id: record.id }));
   // The task has a state once it wrote a `factory-state` entry.
   const last = snapshot?.at ? snapshot : null;
@@ -282,7 +304,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   };
   const waveStage = await taskWaveStage(record, knownWaveStage);
   const spent = snapshot ? spentUntil(snapshot, view.interrupted, new Date().toISOString()) : {};
-  return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, waveStage) === null) }, usage, spent };
+  return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, waveStage) === null) }, usage, ownUsage, reviews, spent };
 }
 
 /** `TaskView.silentSince` of a task running in `sessionPath`. */

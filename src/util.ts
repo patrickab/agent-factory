@@ -114,6 +114,13 @@ export function addUsage(a: Usage | null, b: Usage | null): Usage | null {
   return { input: a.input + b.input, output: a.output + b.output, cacheRead: a.cacheRead + b.cacheRead, cacheWrite: a.cacheWrite + b.cacheWrite, cost: a.cost + b.cost };
 }
 
+/** Cache reads over all input tokens (input + cacheRead + cacheWrite), 0..1; null without input tokens. */
+export function cacheHitRate(usage: Usage | null): number | null {
+  if (usage === null) return null;
+  const inputTokens = usage.input + usage.cacheRead + usage.cacheWrite;
+  return inputTokens === 0 ? null : usage.cacheRead / inputTokens;
+}
+
 /** Pi's `usage` of one assistant message, a field it left out counted 0; null without one. */
 export function piUsage(raw: unknown): Usage | null {
   if (!isRecord(raw)) return null;

@@ -75,7 +75,7 @@ export const WAVES = feature({
       (_params, result: SessionCost) => card("action", "quiet", `${dollars(result.cost)} spent by the factory`, { cost: Math.round(result.cost * 100) }),
     ),
     "waves.list": spec(
-      "Every wave, or the repository's, or those under a tag, or a session's, or the open ones (filters combine), the orchestrators of those waves and the planners of their plans. Answers {waves, orchestrators, planners}",
+      "Every wave, or the repository's, or those under a tag, or a session's, or the open ones (filters combine), the orchestrators of those waves and the planners of their plans (with origin also the planners the session gave a turn), the factory tree of them with the planned entries of their execution plans, and the agents table (with origin also the session's agents outside its waves). Answers {waves, orchestrators, planners, tree: {header, rows}, agents: {rows, foot}}",
       {
         repo: { type: "string", description: "Only the waves of this repository" },
         tag: { type: "string", description: "Only the waves whose tag is this one or lies under it" },

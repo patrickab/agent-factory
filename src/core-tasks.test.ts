@@ -45,6 +45,19 @@ describe("task reads", () => {
     });
   });
 
+  test("summarize: own usage holds only the assistant messages, started is the first entry's timestamp", () => {
+    const summary = summarize(sessionEntries);
+    expect(summary.usage).toEqual({ input: 111, output: 56, cacheRead: 3500, cacheWrite: 20, cost: 1.75 });
+    expect(summary.ownUsage).toEqual({ input: 11, output: 6, cacheRead: 3500, cacheWrite: 20, cost: 0.75 });
+    expect(summary.started).toBe("t1");
+  });
+
+  test("summarize: the reviews handed to a session add up, the first began its wallMs before its entry", () => {
+    const review = (timestamp: string, wallMs: number, cost: number) => ({ type: "custom", customType: "factory-review", timestamp, data: { round: 1, status: "ok", approved: true, findings: [], model: null, sessionFile: null, wallMs, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost } } });
+    const summary = summarize([TASK_ENTRY, review("2026-01-01T00:01:00.000Z", 5000, 1), review("2026-01-01T00:02:00.000Z", 3000, 0.5)]);
+    expect(summary.reviews).toEqual({ began: Date.parse("2026-01-01T00:00:55.000Z"), wallMs: 8000, usage: { input: 2, output: 2, cacheRead: 0, cacheWrite: 0, cost: 1.5 } });
+  });
+
   test("tasks.get of a finished task: a cached summary of another snapshot version (or none) is rebuilt and rewritten", async () => {
     const done = { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:01.000Z", data: { state: "cancelled", round: 1, reason: "stop" } };
     for (const [id, version] of [[ID_1, undefined], [ID_2, SNAPSHOT_VERSION - 1]] as const) {
