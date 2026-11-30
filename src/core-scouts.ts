@@ -57,6 +57,7 @@ async function callerOf(dir: string, origin: string | undefined): Promise<{ call
 
 async function scoutModel(repo: string, waveId: string | null): Promise<string> {
   const wave = waveId === null ? undefined : (await listWaves()).find((file) => file.declaration.id === waveId);
+  // DECISION GATE: Scout model: factory, from the calling wave's overrides, else the repo's `scout` role tier
   return roleModel(resolveSettings([wave?.declaration.overrides ?? (await loadSettings(repo))]), "scout");
 }
 

@@ -129,6 +129,7 @@ export async function rewriteStaleMap(plan: Plan, env: RunnerEnv): Promise<strin
   return changedFiles;
 }
 
+// DECISION GATE: Whether a wave gets an orchestrator and its thinking: the planner's entry (`orchestrated`, `thinking`); a goal is set only when orchestrated
 /**
  * Declares, in the plan's order and under the plan's advance lock, every entry whose remaining waits are merge-only:
  * declared waves providing a contract it consumes (passed as `mergeOnly`; it builds at once and merges after them).

@@ -593,6 +593,7 @@ export const TASK_HANDLERS = {
     const repo = await primaryOf(params.repo as string, cwd);
     const stored = await loadSettings(repo);
     const resolved = resolveSettings([stored, overrides]);
+    // DECISION GATE: Task coder and reviewer models: factory, from the resolved settings' role tiers
     await requireModels({ coder: roleModel(resolved, "coder"), reviewer: roleModel(resolved, "reviewer") });
     const target = await checkedOutBranch(runCommand, cwd);
     await requireNoOpenWaveBranch(repo, target);

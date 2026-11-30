@@ -113,6 +113,7 @@ function nextRound(snapshot: Snapshot, trigger: Trigger, text: string): RoundRes
   const { round } = snapshot;
   const feedback = feedbackDraft(round, trigger, text);
   const block = (reason: string): RoundResult => ({ entries: [feedback, stateDraft("blocked", round, reason)], continue: false });
+  // DECISION GATE: Whether a task gets another round: factory, from rounds used against the task's `maxRounds`
   if (trigger === "conflict") {
     if (snapshot.conflictRounds >= CONFLICT_TASKS) return block(`conflict: its ${CONFLICT_TASKS} conflict rounds are used up`);
   } else if (roundsUsed(snapshot) >= snapshot.task.settings.maxRounds) return block(`max_rounds: ${trigger}`);
@@ -202,6 +203,7 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     }
 
     const byWave = await steps.inWave();
+    // DECISION GATE: Whether a task is reviewed on its own: factory, from the `review` setting, unless its wave reviews it
     if (task.settings.review && !byWave) {
       steps.status(`round ${round}: review`);
       const review = await steps.review(round, diff, gates);

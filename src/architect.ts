@@ -50,6 +50,7 @@ export async function appendArchitectEvent(store: string, event: Distribute<Arch
   await architectLog(store).event(event, "factory");
 }
 
+// DECISION GATE: Whether the architect runs before the planned waves: the planner's plan_done request (`architect`), read from its log
 /** Whether the current execution-plan version asks for an architect turn and none ended done for it. */
 export async function architectPending(store: string): Promise<boolean> {
   const plan = await readExecutionPlan(store);
@@ -131,6 +132,7 @@ async function architectTurnResult(input: ArchitectInput, turn: string, log: (te
     await git(runCommand, input.repo, ["worktree", "add", "--quiet", "--detach", worktree, input.branch]);
     const briefFile = join(dir, "brief.md");
     await writeFile(briefFile, await architectBrief(input, worktree));
+    // DECISION GATE: Architect model and thinking: factory, from the repo's `architect` role tier; thinking fixed at medium
     const model = roleModel(resolveSettings([await loadSettings(input.repo)]), "architect");
     const env = { PI_CACHE_RETENTION: "short", [ARCHITECT_PLAN_ENV]: input.store };
     const prompt = `The plan needs your architecture: its brief is in ${briefFile}, read it with the read tool.`;

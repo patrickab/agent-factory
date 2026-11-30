@@ -313,6 +313,7 @@ export const WAVE_START_HANDLERS = {
     if (goal !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: a wave with a goal needs a plan");
     const goals = goalIds("waves.start", params.goals);
     if (goals !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: goals need a plan");
+    // DECISION GATE: Wave thinking level: the caller of waves.start (planner entry or supervisor); stored on the declaration, absent = DEFAULT_THINKING
     if (params.thinking !== undefined && !isThinkingLevel(params.thinking)) throw new FactoryError("invalid", "waves.start: thinking must be one of low, medium, high");
     const specs = params.tasks === undefined ? [] : validateTaskSpecs(params.tasks);
     if (goals !== undefined && goals.length > 0) await requireGoals("waves.start", params.plan as string, goals);
@@ -322,10 +323,12 @@ export const WAVE_START_HANDLERS = {
     if (!(await registeredRepos()).includes(repo)) throw new FactoryError("not_found", `${repo} is not registered, add it with repos.add first`);
     const stored = await loadSettings(repo);
     // Resolved once, here: the wave's tasks, review and merge read only the declaration.
+    // DECISION GATE: Wave rounds limit, review and models: factory, from repo settings over the caller's overrides, copied to the wave
     const { merge, maxRounds, review, models, roles, squash } = resolveSettings([stored, given]);
     // `squash` stored only when on: a wave that does not squash keeps the declaration it had, byte for byte.
     const overrides: WaveOverrides = { merge, maxRounds, review, models, roles, ...(squash ? { squash } : {}) };
     const tiers = { models, roles };
+    // DECISION GATE: Models a wave needs: factory, reviewer, a coder per task spec tier, an orchestrator only when the wave has a goal
     await requireModels({ reviewer: roleModel(tiers, "reviewer"), ...coderModels(tiers, specs), ...(goal === undefined ? {} : { orchestrator: roleModel(tiers, "orchestrator") }) });
     // The planner declares from a runner whose cwd is no session's: a plan's wave reads its target from the plan alone.
     const centralBranch = params.plan === undefined ? undefined : await planBranch(params.plan as string);

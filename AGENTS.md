@@ -67,6 +67,21 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. Open w
 - A function with one caller is inlined unless it names a real concept: a layer of one call only hides the code
 - A comment says what the code cannot (a reason, an invariant, a trap): a header of at most about 8 lines, no doc that repeats the name or signature, no history, since a comment that retells the code goes stale with it
 
+## Decision gates
+
+Where a model, tier or thinking level is chosen or whether a stage runs is decided; each is marked `DECISION GATE:` in the code.
+- Model of a role: `src/settings.ts` `roleModel`; rounds limit: `MAX_ROUNDS_LIMIT`/`maxRounds` setting
+- Coder tier per task: `src/core-settings.ts` `coderModels` (spec `model`); change: `src/core-plan.ts` (tasks.update)
+- Task models and settings: `src/launch.ts` (settings), `src/core-tasks.ts` (requireModels)
+- Wave models, rounds, review and thinking: `src/wave-start.ts` waves.start; default level: `src/waves.ts` `DEFAULT_THINKING`
+- Orchestrator thinking and model: `src/orchestrator.ts` `TURN_THINKING`, turn launch
+- Planner model and thinking: `src/planner.ts` turn launch; architect: `src/architect.ts` `architectTurnResult`
+- Reviewer and scout models: `src/review-each.ts`, `src/core-scouts.ts` `scoutModel`
+- Whether a wave is orchestrated: `src/execution-plan.ts` entry `orchestrated`, `src/feature-planner.ts` `declarePlanned`
+- Whether the planner runs: `src/planner.ts` `plannerDue`, `startPlanner`; `src/planner-runner.ts` loop and architect turn (`architectPending` in `src/architect.ts`)
+- Which wave stage runs: `src/wave-runner.ts` `step`; orchestrator ruling: `src/waves.ts` `awaitsWaveRuling`
+- Whether a task is reviewed or gets another round: `src/pipeline.ts`
+
 ## Tests
 
 Tests are code every later change pays for. Write few, and only ones that would catch a real break.

@@ -231,6 +231,7 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: s
 /** The lower of two thinking levels, by the order of `THINKING_LEVELS`. */
 const lowerLevel = (a: ThinkingLevel, b: ThinkingLevel): ThinkingLevel => (THINKING_LEVELS.indexOf(a) <= THINKING_LEVELS.indexOf(b) ? a : b);
 
+// DECISION GATE: Orchestrator thinking per turn kind: factory, from the wave's level (orchestrate) or fixed levels (other turns)
 /**
  * The thinking level of each kind of orchestrator turn, from its wave's level: orchestrating takes the wave's level,
  * an answer or a block ruling at most `medium`, a ruling on the wave (rejection or failed suites) always `high`.
@@ -260,6 +261,7 @@ async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, w
     const contractSection = contractChanges.length === 0 ? [] : ["", "## Contract changes (not told before)", "", ...contractNotes];
     const prompt = [turn.prompt, ...messageSection, ...contractSection].join("\n");
     const env = { PI_CACHE_RETENTION: "short", [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: worktree, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
+    // DECISION GATE: Orchestrator model and thinking: factory, from the repo's `orchestrator` role tier and TURN_THINKING
     const model = roleModel(resolveSettings([await loadSettings(fold.repo)]), "orchestrator");
     const launch = { cwd: dir, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, model, thinking: TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING), rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
     const run = await runRoleChild(exec, "orchestrator", launch);

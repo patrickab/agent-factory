@@ -210,6 +210,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   await requireTarget(repo, input.target);
   const resolved = resolveSettings([stored, overrides]);
   const { merge, maxRounds, review } = resolved;
+  // DECISION GATE: Task settings: factory, coder model from the caller's tier, reviewer model, rounds limit and review from resolved settings
   const settings: Settings = { branch: input.target, merge, maxRounds, review, models: { coder: roleModel(resolved, "coder", input.tier), reviewer: roleModel(resolved, "reviewer") } };
   const contractNames = input.contracts ?? [];
   const contractRefs = input.references?.contracts ?? [];

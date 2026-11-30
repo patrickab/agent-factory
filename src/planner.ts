@@ -88,6 +88,7 @@ async function endedMilestones(store: string, since: string): Promise<Extract<Pl
   return milestones;
 }
 
+// DECISION GATE: Whether a planner turn is due: factory, from the plan file's changes, ended milestones and the last turn
 /** The cause of the turn the planner is due, from state against its last turn (whatever its state); null: none. */
 export async function plannerDue(store: string): Promise<PlannerCause | null> {
   const file = await readPlanFile(store);
@@ -102,6 +103,7 @@ export async function plannerDue(store: string): Promise<PlannerCause | null> {
   return isFileChanged ? { kind: "plan_file", changes } : null;
 }
 
+// DECISION GATE: Whether the planner's runner starts: factory, from its lock; `asked` forces a first turn
 /** Starts the planner's runner unless one lives; true when it started. `asked`: its first turn runs whatever is due. */
 export async function startPlanner(store: string, context: { origin?: string; env?: RunnerEnv }, asked = false): Promise<boolean> {
   const dir = plannerDir(store);
@@ -217,6 +219,7 @@ export async function runPlannerTurn(exec: Exec, input: PlannerTurnInput, log: (
     await git(runCommand, input.repo, ["worktree", "add", "--quiet", "--detach", worktree, input.branch]);
     const briefFile = join(dir, "brief.md");
     await writeFile(briefFile, await plannerBrief(input, worktree));
+    // DECISION GATE: Planner model and thinking: factory, from the repo's `planner` role tier; thinking fixed at high
     const model = roleModel(resolveSettings([await loadSettings(input.repo)]), "planner");
     const env = { PI_CACHE_RETENTION: "short", [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo };
     const prompt = `The plan needs your planning: its brief is in ${briefFile}, read it with the read tool.`;

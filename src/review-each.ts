@@ -90,6 +90,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   const env: Record<string, string> = { PI_CACHE_RETENTION: "long", FACTORY_REVIEW_WAVE: fold.id };
   if (taskId !== null) env.FACTORY_REVIEW_TASK = taskId;
   if (fold.plan !== null) env.FACTORY_REVIEW_PLAN = fold.plan;
+  // DECISION GATE: Wave reviewer model: factory, from the repo's `reviewer` role tier; no thinking level (Pi default)
   const model = roleModel(resolveSettings([await loadSettings(fold.repo)]), "reviewer");
   const run = await runReviewer(deps.exec, { cwd: dir, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, model, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
   if (run.status === "aborted") return null;

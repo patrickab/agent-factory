@@ -66,6 +66,7 @@ export type PlannedWave = {
   /** Its tasks in order: a string is the key of a written task of the plan file (placed as it is), an object a task written into the execution plan. */
   tasks: (string | PlannedTask)[];
   /** false: obvious work without an orchestrator, the wave is its tasks. true: strings only, its orchestrator writes the rest. */
+  // DECISION GATE: Whether a planned wave gets an orchestrator: the planner, per entry
   orchestrated: boolean;
   /** Its orchestrator's thinking level when it orchestrates the wave; absent: the default (`DEFAULT_THINKING`). */
   thinking?: ThinkingLevel;

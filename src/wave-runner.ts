@@ -62,6 +62,7 @@ async function whileAt<T>(id: string, stage: WaveStage, act: () => Promise<T>): 
   }
 }
 
+// DECISION GATE: Which stage runs next (start, ruling, orchestrate, build, review, merge): factory, from the wave's stage and events
 /**
  * One look at the wave and the step its stage asks for. `queued`: starts when every wave it waits for has merged
  * its tasks (`startQueuedWave`), else rests until one of them pokes it. Tasks merged or final: pokes the waves that

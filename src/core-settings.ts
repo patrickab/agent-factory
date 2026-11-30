@@ -21,6 +21,7 @@ async function settingsOf(repo: string): Promise<{ stored: StoredSettings; resol
   return { stored, resolved: resolveSettings([stored]), defaults: resolveSettings([]) };
 }
 
+// DECISION GATE: Coder model per task: factory, from the task spec's `model` tier, else the `coder` role's default
 /** The coder models of a wave's `specs`, by task; a task's tier the coder has not is refused. */
 export function coderModels(settings: ModelSettings, specs: readonly WaveTaskEntry[]): Record<string, string> {
   return Object.fromEntries(specs.map((spec) => [`task ${spec.key} coder`, roleModel(settings, "coder", spec.model)]));

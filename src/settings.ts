@@ -13,6 +13,7 @@ import type { Schema } from "./feature.ts";
 import type { Settings } from "./state.ts";
 import { errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
 
+// DECISION GATE: Rounds limit: user settings `maxRounds` (default 2, at most MAX_ROUNDS_LIMIT)
 export const MAX_ROUNDS_LIMIT = 20;
 /** The model tiers a project names; `roles` say which role runs on which. */
 export const TIERS = ["small", "big", "huge"] as const;
@@ -215,6 +216,7 @@ export function resolveSettings(layers: readonly StoredSettings[]): ResolvedSett
   return resolved as ResolvedSettings;
 }
 
+// DECISION GATE: Model of a role: factory, the given tier or the role's default tier, resolved from the settings' models
 /** The model `role` runs on. `tier`: a task's `model`, one of `roles.coder` (refused otherwise), absent its last. */
 export function roleModel(settings: ModelSettings, role: ModelRole, tier?: Tier): string {
   if (role !== "coder") return settings.models[settings.roles[role]];

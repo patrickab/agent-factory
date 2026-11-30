@@ -104,6 +104,7 @@ export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds
 /** The thinking levels of a wave's orchestrator, lowest first. */
 export const THINKING_LEVELS = ["low", "medium", "high"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+// DECISION GATE: Default wave thinking: factory constant, used when the wave declares none
 /** The level of a wave whose declaration names none. */
 export const DEFAULT_THINKING: ThinkingLevel = "medium";
 
@@ -237,6 +238,7 @@ export function awaitsRuling(events: readonly WaveEvent[], key: string | null, s
   return rulings.length < ORCHESTRATOR_RULINGS && !rulings.some((ruling) => ruling.at >= since);
 }
 
+// DECISION GATE: Whether the orchestrator rules on the wave: factory, from the stage, an orchestrator, and the wave's events
 /**
  * Whether an orchestrated wave still awaits its orchestrator's ruling on the wave: its rejection, or its own suites
  * failing (blocked `gates` right after a failed `gate` event). A failed gate proof of a queued wave has no `gate`

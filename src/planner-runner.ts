@@ -33,6 +33,7 @@ async function runTurn(store: string, origin: string | null, turn: string, cause
   const input = { store, repo: plan.repo, branch: plan.branch, planDocument: card.text as string, turn, cause, changedFiles };
   const error = await runPlannerTurn(runCommand, input, (text) => console.error(text));
   if (error !== null) return error;
+  // DECISION GATE: Whether the architect takes a turn before the planner's: factory, from the planner's pending architect request
   if (await architectPending(store)) {
     // plan_done changed the execution plan: the architect reads the new one.
     const { card: planned } = await callFactoryTool({ action: "plans.get", plan: store }, false, { origin: context.origin });
@@ -67,6 +68,7 @@ async function pokeLanding(store: string): Promise<void> {
   await pokeWave(newest.declaration.id);
 }
 
+// DECISION GATE: Whether the planner loop takes another turn: factory, from plannerDue or an `asked` start
 /** The cause of the next turn, null: none; a due turn first flushes the pending plan-file changes. */
 async function nextCause(store: string, isAsked: boolean): Promise<PlannerCause | null> {
   await flushApprovedPlan(store);
