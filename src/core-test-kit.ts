@@ -478,6 +478,6 @@ export const writeExecutionPlanFile = (store: string, entries: { tag: string; af
   const dir = join(String(process.env.MEMORY_STORE_ROOT), store, "run");
   mkdirSync(dir, { recursive: true });
   const waves = entries.map(({ tag, after }) => ({ tag, title: `feat: ${tag}`, goals: ["g"], scope: "s", after, reading: [], tasks: [], orchestrated: false }));
-  writeFileSync(join(dir, "execution-plan.jsonl"), `${JSON.stringify({ at: "2026-01-01T00:00:00.000Z", by: "planner", waves })}\n`);
+  writeFileSync(join(dir, "execution-plan.jsonl"), `${JSON.stringify({ seq: 1, at: "2026-01-01T00:00:00.000Z", by: "planner", op: "add", id: "execution_plan-1", data: { waves: JSON.stringify(waves) } })}\n`);
 };
 export type Listing = { waves: WaveView[]; planners: { plan: string }[]; tree: FactoryTree; agents: AgentTable };

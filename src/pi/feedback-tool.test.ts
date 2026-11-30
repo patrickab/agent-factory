@@ -1,23 +1,19 @@
-/** The `feedback` tool against the shared fake `memory-store` on PATH: where an entry lands, and that the call never ends the turn. */
+/** The `feedback` tool against stores under its own `MEMORY_STORE_ROOT`: where an entry lands, and that the call never ends the turn. */
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { readStore, writeFakeMemoryStore, writeStore } from "../fake-memory-store.ts";
-import { type FeedbackEntry, FEEDBACK_PATH, waveFeedback } from "../feedback.ts";
+import { waveFeedback } from "../feedback.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { restoreEnv } from "../core-test-kit.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "factory-feedback-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
-const bin = join(scratch, "bin");
 const root = join(scratch, "store");
-writeFakeMemoryStore(bin);
 const savedEnv = { ...process.env };
 afterAll(() => restoreEnv(savedEnv));
-process.env.PATH = `${bin}:${process.env.PATH}`;
-process.env.FAKE_STORE_ROOT = root;
+process.env.MEMORY_STORE_ROOT = root;
 
 type Result = { isError?: boolean; content: { text: string }[]; terminate?: boolean; details?: unknown };
 function tool(plan: string | null) {
@@ -30,17 +26,15 @@ function tool(plan: string | null) {
 beforeEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
-/** A strict store (as the real CLI) with the directories `dirs` declared. */
-const store = (name: string, dirs: string[]) => writeStore(root, name, { memories: {}, docs: {}, dirs });
-const entries = (name: string) => (readStore(root, name).memories[FEEDBACK_PATH] ?? []).map((text) => JSON.parse(text) as FeedbackEntry);
+const store = (name: string) => mkdirSync(join(root, name), { recursive: true });
 
 describe("feedback", () => {
   test("an entry lands in the store with its task, wave and role, and the turn goes on", async () => {
-    store("plan", ["run"]);
+    store("plan");
     const result = await tool("plan")({ kind: "context", what: "read 40 files", cost: "2 rounds" });
     expect(result.isError).toBeUndefined();
     expect(result.terminate).toBeUndefined();
-    const [stored] = entries("plan");
+    const [stored] = await waveFeedback("plan", "wave-1");
     expect(stored).toMatchObject({ kind: "context", what: "read 40 files", cost: "2 rounds", task: "task-1", wave: "wave-1", role: "coder" });
     await tool("plan")({ kind: "runtime", what: "waited" });
     expect((await waveFeedback("plan", "wave-1")).map((entry) => entry.what)).toEqual(["read 40 files", "waited"]);

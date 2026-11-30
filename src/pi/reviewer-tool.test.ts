@@ -3,6 +3,7 @@
  * written into the core fixture. None ends the review.
  */
 import { basename, join } from "node:path";
+import { mkdirSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -81,11 +82,7 @@ describe("reviewer tools", () => {
   });
 
   test("feedback in the fit pass (no task) is the wave's: stored with task null and listed by waves.get", async () => {
-    const bin = join(caseDir, "store-bin");
-    const root = join(caseDir, "stores");
-    writeFakeMemoryStore(bin);
-    writeStore(root, "plan-rt", { memories: {}, docs: {}, dirs: ["run"] });
-    Object.assign(process.env, { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_STORE_ROOT: root });
+    mkdirSync(join(String(process.env.MEMORY_STORE_ROOT), "plan-rt"), { recursive: true });
     const id = crypto.randomUUID();
     await createWave({ id, repo: makeRepo(), tag: "rt/fb", plan: "plan-rt", title: "wave", request: "r", branch: "main-rt-fb", target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
     const feedback = tools({ wave: id, task: null, plan: "plan-rt" }).get("feedback")!;

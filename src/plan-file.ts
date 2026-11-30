@@ -1,16 +1,18 @@
 /**
- * The plan file: the goals a plan serves, one JSON line per version in `<memoryStoreRoot()>/<store>/run/plan-file.jsonl`,
- * oldest first. A version marked `pending` is buffered: the plan file is the last version without the mark, the pending
- * one is the last line when marked and different. Versions are only appended, so what an edit changed is the difference
- * of two versions. This module is the only reader and writer; the goals are stored as `plans.write` received them.
+ * The plan file: the goals a plan serves, one `plan_version` item per version in the log
+ * `<memoryStoreRoot()>/<store>/run/plan-file.jsonl` (items only added, so an item's `at` is its version's),
+ * oldest first. A version marked `pending` is buffered: the plan file is the last version without the mark,
+ * the pending one is the last line when marked and different. What an edit changed is the difference of two
+ * versions. This module is the only reader and writer; the goals are stored as `plans.write` received them.
  */
-import { appendFile, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isContractName } from "./contracts.ts";
+import { choice, Log, record, text } from "./records.ts";
 import type { Tier } from "./settings.ts";
 import type { ContractRef, TaskTest, TestKind, TextBody } from "./task-shape.ts";
 import { memoryStoreRoot } from "./store.ts";
-import { FactoryError, isRecord, readJsonl } from "./util.ts";
+import { FactoryError, isRecord } from "./util.ts";
 import { validateTaskSpecs } from "./wave-tasks.ts";
 
 /** A task the supervisor wrote itself: placed into a wave as it is, never rewritten. The fields of a `waves.start` task without `replaces`. */
@@ -25,11 +27,17 @@ export type PlanFile = { at: string; goals: Goal[]; pending?: true };
 /** What an edit changed in one goal, the whole goal before and after. `old` null: the goal was added. `new` null: it was removed. */
 export type PlanChange = { goal: string; old: Goal | null; new: Goal | null };
 
-const planFilePath = (store: string) => join(memoryStoreRoot(), store, "run", "plan-file.jsonl");
+const planVersion = record("plan_version", {
+  describe: "One version of the plan file's goals",
+  fields: { goals: text({ required: true }), state: choice(["applied", "pending"] as const) },
+});
+
+const planFileLog = (store: string) => new Log(planVersion, join(memoryStoreRoot(), store, "run", "plan-file.jsonl"), {});
 
 /** The versions of `store` read once: the applied version, the pending one (when its goals differ) and the changes between them. */
 async function readVersions(store: string) {
-  const versions = await readJsonl<PlanFile>(planFilePath(store));
+  const items = await planFileLog(store).state();
+  const versions = items.map((item): PlanFile => ({ at: item.at, goals: JSON.parse(item.goals) as Goal[], ...(item.state === "pending" ? { pending: true as const } : {}) }));
   const applied = versions.findLast((version) => version.pending !== true) ?? null;
   const last = versions.at(-1) ?? null;
   const isPending = last !== null && last.pending === true && !Bun.deepEquals(last.goals, applied?.goals ?? []);
@@ -38,10 +46,12 @@ async function readVersions(store: string) {
   return { versions, applied, last, pending, changes };
 }
 
-async function appendVersion(store: string, file: PlanFile): Promise<void> {
-  const path = planFilePath(store);
-  await mkdir(dirname(path), { recursive: true });
-  await appendFile(path, `${JSON.stringify(file)}\n`);
+/** Adds `goals` as a new version and returns it, stamped with the item's `at`. */
+async function appendVersion(store: string, goals: Goal[], isPending: boolean): Promise<PlanFile> {
+  const log = planFileLog(store);
+  await mkdir(dirname(log.file), { recursive: true });
+  const item = await log.add({ goals: JSON.stringify(goals), state: isPending ? "pending" : "applied" }, "supervisor");
+  return isPending ? { at: item.at, goals, pending: true } : { at: item.at, goals };
 }
 
 /** The plan file of `store` (its applied version), null when none was applied. */
@@ -59,8 +69,7 @@ export async function writePlanFile(store: string, goals: unknown, isPending = f
   const { applied, last, changes: pending } = await readVersions(store);
   if (isPending) {
     if (last !== null && Bun.deepEquals(last.goals, checked)) return { file: last, changed: false, changes: pending };
-    const file: PlanFile = { at: new Date().toISOString(), goals: checked, pending: true };
-    await appendVersion(store, file);
+    const file = await appendVersion(store, checked, true);
     return { file, changed: true, changes: goalChanges(applied?.goals ?? [], checked) };
   }
   if (pending.length > 0) {
@@ -68,8 +77,7 @@ export async function writePlanFile(store: string, goals: unknown, isPending = f
     throw new FactoryError("refused", `plans.write: changes to the goals ${ids} are pending; write with pending: true, or plans.flush first`);
   }
   if (applied !== null && Bun.deepEquals(applied.goals, checked)) return { file: applied, changed: false, changes: [] };
-  const file: PlanFile = { at: new Date().toISOString(), goals: checked };
-  await appendVersion(store, file);
+  const file = await appendVersion(store, checked, false);
   return { file, changed: true, changes: goalChanges(applied?.goals ?? [], checked) };
 }
 
@@ -82,8 +90,7 @@ export async function pendingChanges(store: string): Promise<PlanChange[]> {
 export async function flushPlanFile(store: string): Promise<{ file: PlanFile | null; changed: boolean; changes: PlanChange[] }> {
   const { applied, pending, changes } = await readVersions(store);
   if (pending === null) return { file: applied, changed: false, changes: [] };
-  const file: PlanFile = { at: new Date().toISOString(), goals: pending.goals };
-  await appendVersion(store, file);
+  const file = await appendVersion(store, pending.goals, false);
   return { file, changed: true, changes };
 }
 

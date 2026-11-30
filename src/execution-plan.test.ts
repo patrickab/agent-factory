@@ -1,5 +1,5 @@
 import { describe, expect } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import {
@@ -264,15 +264,4 @@ describe("the execution plan", () => {
     ).toMatchObject({ execution: null });
   });
 
-  test("entries stored before the rename with advised are read with orchestrated", async () => {
-    const { store } = await plannedGoals();
-    const stored = { tag: "m1/one", title: "feat: one", goals: ["a"], scope: "s", after: [], reading: [], tasks: ["t1"] };
-    const line = { at: "2026-01-01T00:00:00.000Z", by: "planner", waves: [{ ...stored, advised: true }, { ...stored, tag: "m1/two", advised: false }] };
-    const runDir = join(memoryStoreRoot(), store, "run");
-    mkdirSync(runDir, { recursive: true });
-    writeFileSync(join(runDir, "execution-plan.jsonl"), `${JSON.stringify(line)}\n`);
-    const plan = await readExecutionPlan(store);
-    expect(plan?.waves.map((wave) => wave.orchestrated)).toEqual([true, false]);
-    for (const wave of plan?.waves ?? []) expect(wave).not.toHaveProperty("advised");
-  });
 });

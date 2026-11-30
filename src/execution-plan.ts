@@ -1,16 +1,17 @@
 /**
- * The execution plan: the plan's waves as entries, one JSON line per version in `<memoryStoreRoot()>/<store>/run/execution-plan.jsonl`,
- * oldest first; the last line is the execution plan. An entry is started once a wave of the plan carries its tag and never
+ * The execution plan: the plan's waves as entries, one `execution_plan` item per version in the log
+ * `<memoryStoreRoot()>/<store>/run/execution-plan.jsonl` (items only added), oldest first; the last item is the execution plan. An entry is started once a wave of the plan carries its tag and never
  * changes again; a wave not started exists only as its entry. This module is the only reader and writer.
  */
-import { appendFile, mkdir } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { mapPath } from "./repo-map.ts";
 import { readPlanFile, type WrittenTask } from "./plan-file.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { isTaskTag } from "./tasks.ts";
-import { FactoryError, isRecord, readJsonl } from "./util.ts";
+import { Log, record, text } from "./records.ts";
+import { FactoryError, isRecord } from "./util.ts";
 import { waveTasksMerged } from "./waves.ts";
 import type { Tier } from "./settings.ts";
 import type { StructuredBody } from "./task-shape.ts";
@@ -81,8 +82,13 @@ export type PlannedState = PlannedWave & {
   waits: string[];
 };
 
-const executionPlanPath = (store: string) =>
-  join(memoryStoreRoot(), store, "run", "execution-plan.jsonl");
+const executionPlanVersion = record("execution_plan", {
+  describe: "One version of the execution plan; waves holds the entries as JSON",
+  fields: { waves: text({ required: true }) },
+});
+
+const executionPlanLog = (store: string) =>
+  new Log(executionPlanVersion, join(memoryStoreRoot(), store, "run", "execution-plan.jsonl"), {});
 
 const planWaves = async (store: string): Promise<WaveFile[]> =>
   (await listWaves()).filter((wave) => wave.declaration.plan === store);
@@ -95,16 +101,9 @@ function newestWaveByTag(waves: WaveFile[]): Map<string, WaveFile> {
 export async function readExecutionPlan(
   store: string,
 ): Promise<ExecutionPlan | null> {
-  const plan =
-    (await readJsonl<ExecutionPlan>(executionPlanPath(store))).at(-1) ?? null;
-  if (plan === null) return null;
-  // Plans stored before the rename say `advised` for `orchestrated`.
-  const waves = plan.waves.map((entry) => {
-    const { advised, ...current }: PlannedWave & { advised?: boolean } = entry;
-    const isStoredBeforeRename = advised !== undefined && !("orchestrated" in entry);
-    return isStoredBeforeRename ? { ...current, orchestrated: advised } : entry;
-  });
-  return { ...plan, waves };
+  const last = (await executionPlanLog(store).state()).at(-1);
+  if (last === undefined) return null;
+  return { at: last.at, by: last.by as ExecutionPlan["by"], waves: JSON.parse(last.waves) as PlannedWave[] };
 }
 
 /** The entries of the last version with their state, in its order; [] without one. */
@@ -161,14 +160,10 @@ export async function writeExecutionPlan(
   checkWaveTasks(entries, started.length, goals.flatMap((goal) => goal.tasks));
   if (last !== null && Bun.deepEquals(last.waves, entries))
     return { plan: last, changed: false };
-  const plan: ExecutionPlan = {
-    at: new Date().toISOString(),
-    by,
-    waves: entries,
-  };
-  const path = executionPlanPath(store);
-  await mkdir(dirname(path), { recursive: true });
-  await appendFile(path, `${JSON.stringify(plan)}\n`);
+  const log = executionPlanLog(store);
+  await mkdir(dirname(log.file), { recursive: true });
+  const item = await log.add({ waves: JSON.stringify(entries) }, by);
+  const plan: ExecutionPlan = { at: item.at, by, waves: entries };
   return { plan, changed: true };
 }
 

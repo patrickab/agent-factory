@@ -63,7 +63,7 @@ describe("the plan's list", () => {
   beforeEach(() => {
     const bin = join(scratch, "store-bin");
     if (!existsSync(join(bin, "memory-store"))) writeFakeMemoryStore(bin);
-    Object.assign(process.env, { PATH: `${bin}:${testPath}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { PATH: `${bin}:${testPath}`, FAKE_STORE_ROOT: join(caseDir, "stores"), MEMORY_STORE_ROOT: join(caseDir, "memory-store") });
     writeStore(join(caseDir, "stores"), STORE, { memories: {}, docs: {} });
     view = wave({ plan: STORE, tasks: withMinors(), minors: findings.slice(0, 2), notes: [leftNote, { kind: "risk", text: "r", task: "a" }] });
   });

@@ -2,7 +2,7 @@
  * The tool `feedback {kind, what, cost?, suggestion?}`: an agent reports a problem that cost runtime or context.
  *
  * - Returns at once and never ends the turn: no `terminate`, no wake of anyone
- * - `context` says which task, wave and plan store the entry belongs to; the entry is stored as a fact (`feedback.ts`)
+ * - `context` says which task, wave and plan store the entry belongs to; the entry is stored as an item of the plan store's feedback log (`feedback.ts`)
  *   and the result's `details` hold it, so it stays in the session without a store
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";

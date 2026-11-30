@@ -182,7 +182,7 @@ describe("the widget's input", () => {
     const dir = join(process.env.MEMORY_STORE_ROOT, store, "run");
     mkdirSync(dir, { recursive: true });
     const entries = ["p/open", "p/later"].map((tag) => ({ tag, title: tag, goals: [], scope: "s", after: [], reading: [], tasks: [], orchestrated: false }));
-    writeFileSync(join(dir, "execution-plan.jsonl"), `${JSON.stringify({ at: "2026-01-01T00:00:00.000Z", by: "planner", waves: entries })}\n`);
+    writeFileSync(join(dir, "execution-plan.jsonl"), `${JSON.stringify({ seq: 1, at: "2026-01-01T00:00:00.000Z", by: "planner", op: "add", id: "execution_plan-1", data: { waves: JSON.stringify(entries) } })}\n`);
     await appendPlannerEvent(store, { kind: "turn", id: ID(9), cause: { kind: "asked" }, planFileAt: "2026-01-01T00:00:00.000Z", origin: "sess-A" });
     await appendPlannerEvent(store, { kind: "end", id: ID(9), state: "done", undeclared: [] });
     await waveOf(1, "sess-A", [{ kind: "stage", stage: "merged", reason: null }]);

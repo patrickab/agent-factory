@@ -1,14 +1,18 @@
 /**
- * A plan's list of points (`run/points` of its store): what reviewers and coders noted that no round acted on.
- * - The factory appends a merged wave's points (`recordWavePoints`); `points.close` closes or drops them
- * - Entries are JSON facts: a `Point`, or a change `{id, change, at}`; `planPoints` folds them
- * - A point's id is computed from its content, so appending the same point twice keeps it once
+ * A plan's list of points (`run/points.jsonl` of its store, a `Log` of `records.ts`): what reviewers and coders noted
+ * that no round acted on.
+ * - The factory appends a merged wave's points (`recordWavePoints`); `points.close` edits their state
+ * - A point's id (its item's `key`) is computed from its content: a point is added only when no item carries its key,
+ *   so the same point twice stays once and a dropped one never comes back
  */
 import { createHash } from "node:crypto";
+import { mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { card, type CardRow } from "./cards.ts";
 import { feature, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
-import { apply, facts } from "./store.ts";
+import { choice, line, Log, number, record, text, type Item } from "./records.ts";
+import { memoryStoreRoot } from "./store.ts";
 import { FactoryError } from "./util.ts";
 import type { WaveEvent, WaveView } from "./waves.ts";
 
@@ -46,13 +50,10 @@ export interface PointsSummary {
   planOpen: number;
 }
 
-type PointChange = { id: string; change: "closed" | "dropped"; at: string };
 type PointContent = Pick<Point, "task" | "kind" | "file" | "line" | "text">;
 
 /** The key of the wave's task that fixes its minor findings. */
 export const MINORS_TASK = "minors";
-export const POINTS_PATH = "run/points";
-const POINTS_DESCRIPTION = "points the plan's waves left";
 const ID_LENGTH = 8;
 
 export function pointId(waveId: string, point: PointContent): string {
@@ -104,32 +105,56 @@ export function wavePoints(view: WaveView, events: readonly WaveEvent[]): Point[
   return [...byId.values()];
 }
 
-async function appendEntries(store: string, entries: readonly (Point | PointChange)[]): Promise<void> {
-  if (entries.length === 0) return;
-  await apply(store, entries.map((entry) => ({ op: "add", path: POINTS_PATH, text: JSON.stringify(entry), description: POINTS_DESCRIPTION })));
+const pointRecord = record("point", {
+  describe: "Something a reviewer or coder noted that no round acted on",
+  fields: {
+    key: line({ required: true }),
+    kind: choice(POINT_KINDS),
+    state: choice(["open", "closed", "dropped"]),
+    text: text(),
+    file: line(),
+    line: number(),
+    waveId: line(),
+    wave: line(),
+    task: line(),
+    why: text(),
+  },
+});
+type PointItem = Item<typeof pointRecord.fields>;
+
+const pointsLog = (store: string) => new Log(pointRecord, join(memoryStoreRoot(), store, "run", "points.jsonl"), {});
+const orNull = (value: string) => (value === "" ? null : value);
+
+function toPoint(item: PointItem): Point {
+  return {
+    id: item.key,
+    kind: item.kind,
+    state: item.state as Point["state"],
+    text: item.text,
+    file: orNull(item.file),
+    line: item.line === 0 ? null : item.line,
+    waveId: item.waveId,
+    wave: item.wave,
+    task: orNull(item.task),
+    why: orNull(item.why),
+  };
 }
 
 export async function appendPoints(store: string, points: readonly Point[]): Promise<void> {
-  await appendEntries(store, points);
+  const log = pointsLog(store);
+  const knownKeys = new Set((await log.state()).map((item) => item.key));
+  const newPoints = points.filter((point) => !knownKeys.has(point.id));
+  if (newPoints.length === 0) return;
+  await mkdir(dirname(log.file), { recursive: true });
+  for (const { id, ...point } of newPoints) {
+    await log.add({ ...point, key: id, file: point.file ?? "", line: point.line ?? 0, task: point.task ?? "", why: point.why ?? "" }, "factory");
+  }
 }
 
 /** The plan's points, open and closed, in the order they were added; dropped ones never come back. */
 export async function planPoints(store: string): Promise<Point[]> {
-  const entries = (await facts(store, POINTS_PATH)).reverse().map(({ text }) => JSON.parse(text) as Point | PointChange);
-  const points = new Map<string, Point>();
-  const dropped = new Set<string>();
-  for (const entry of entries) {
-    if (!("change" in entry)) {
-      if (!points.has(entry.id) && !dropped.has(entry.id)) points.set(entry.id, entry);
-    } else if (entry.change === "dropped") {
-      dropped.add(entry.id);
-      points.delete(entry.id);
-    } else {
-      const closing = points.get(entry.id);
-      if (closing !== undefined) points.set(entry.id, { ...closing, state: "closed" });
-    }
-  }
-  return [...points.values()];
+  const items = await pointsLog(store).query((item) => item.state !== "dropped");
+  return items.map(toPoint);
 }
 
 const countOpen = (points: readonly Point[]) => points.filter((point) => point.state === "open").length;
@@ -160,14 +185,15 @@ type CloseResult = { store: string; changed: Point[]; dropped: boolean; open: nu
 
 async function closePoints(params: Record<string, unknown>): Promise<CloseResult> {
   const store = params.plan as string;
-  const ids = params.ids as string[];
+  const ids = [...new Set(params.ids as string[])];
   const dropped = params.drop === true;
-  const points = new Map((await planPoints(store)).map((point) => [point.id, point]));
-  const unknownIds = ids.filter((id) => !points.has(id));
+  const log = pointsLog(store);
+  const items = new Map((await log.query((item) => item.state !== "dropped")).map((item) => [item.key, item]));
+  const unknownIds = ids.filter((id) => !items.has(id));
   if (unknownIds.length > 0) throw new FactoryError("not_found", `No point ${unknownIds.join(", ")} on the list of ${store}`);
-  const at = new Date().toISOString();
-  await appendEntries(store, ids.map((id): PointChange => ({ id, change: dropped ? "dropped" : "closed", at })));
-  return { store, changed: ids.map((id) => points.get(id) as Point), dropped, open: countOpen(await planPoints(store)) };
+  const changedItems = ids.map((id) => items.get(id) as PointItem);
+  for (const item of changedItems) await log.edit(item.id, { state: dropped ? "dropped" : "closed" }, "supervisor", item.seq);
+  return { store, changed: changedItems.map(toPoint), dropped, open: countOpen(await planPoints(store)) };
 }
 
 export const POINTS = feature({

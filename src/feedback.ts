@@ -1,10 +1,14 @@
 /**
- * Feedback the agents give about the factory's work (`pi/feedback-tool.ts`): one fact under `<store>/run/feedback`,
- * the store being the task's (for the wave reviewer's fit pass the wave's) `plan`.
- * - A store without the directory `run` gets it declared and the apply once more
- * - `memory-store` missing, no plan or no such store: nothing is stored, the entry stays in the task's session
+ * Feedback the agents give about the factory's work (`pi/feedback-tool.ts`): one `feedback` item per entry in the log
+ * `<memoryStoreRoot()>/<store>/run/feedback.jsonl`, the store being the task's (for the wave reviewer's fit pass the
+ * wave's) `plan`. Items are only added; this module is the log's only reader and writer.
+ * - No plan or no such store folder: nothing is stored, the entry stays in the task's session
  */
-import { apply, create, facts } from "./store.ts";
+import { existsSync } from "node:fs";
+import { mkdir } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { choice, line, Log, record, text } from "./records.ts";
+import { memoryStoreRoot } from "./store.ts";
 
 export const FEEDBACK_KINDS = ["runtime", "context", "request", "contract", "tools", "environment", "communication"] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
@@ -20,40 +24,35 @@ export interface FeedbackEntry {
   role: string;
 }
 
-/** The memory the entries live in, in the directory `run`. */
-export const FEEDBACK_PATH = "run/feedback";
+const feedbackRecord = record("feedback", {
+  describe: "What cost an agent runtime or context",
+  fields: { kind: choice(FEEDBACK_KINDS), what: text({ required: true }), cost: text(), suggestion: text(), task: line(), wave: line() },
+});
 
-/** Stores the entry as a fact of `store`: true when it landed, false when there is no store to keep it in. */
+const feedbackLog = (store: string) => new Log(feedbackRecord, join(memoryStoreRoot(), store, "run", "feedback.jsonl"), {});
+const orNull = (value: string) => (value === "" ? null : value);
+
+/** Adds the entry to `store`'s log: true when it landed, false when there is no store to keep it in. */
 export async function storeFeedback(storeName: string | null, entry: FeedbackEntry): Promise<boolean> {
-  if (storeName === null) return false;
-  const ops = [{ op: "add", path: FEEDBACK_PATH, text: JSON.stringify(entry), description: "what cost the agents runtime or context" }];
-  try {
-    await apply(storeName, ops);
-    return true;
-  } catch (error) {
-    // A store that exists without the directory `run`: declared once, then the entry goes in.
-    if (!(error as Error).message.includes("undeclared_directory")) return false;
-  }
-  try {
-    await create(storeName, ["run"]);
-    await apply(storeName, ops);
-    return true;
-  } catch {
-    return false;
-  }
+  if (storeName === null || !existsSync(join(memoryStoreRoot(), storeName))) return false;
+  const log = feedbackLog(storeName);
+  await mkdir(dirname(log.file), { recursive: true });
+  const { role, ...fields } = entry;
+  await log.add({ ...fields, cost: fields.cost ?? "", suggestion: fields.suggestion ?? "", task: fields.task ?? "", wave: fields.wave ?? "" }, role);
+  return true;
 }
 
 /** The entries of the wave `wave` in the store `storeName`, oldest first; none without a store. */
 export async function waveFeedback(storeName: string | null, wave: string): Promise<FeedbackEntry[]> {
   if (storeName === null) return [];
-  const entries: FeedbackEntry[] = [];
-  for (const { text } of await facts(storeName, FEEDBACK_PATH)) {
-    try {
-      const entry = JSON.parse(text) as FeedbackEntry;
-      if (entry.wave === wave) entries.push(entry);
-    } catch {
-      // no entry
-    }
-  }
-  return entries.reverse();
+  const items = await feedbackLog(storeName).query((item) => item.wave === wave);
+  return items.map((item) => ({
+    kind: item.kind,
+    what: item.what,
+    cost: orNull(item.cost),
+    suggestion: orNull(item.suggestion),
+    task: orNull(item.task),
+    wave: orNull(item.wave),
+    role: item.by,
+  }));
 }

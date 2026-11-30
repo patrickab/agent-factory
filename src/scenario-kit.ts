@@ -184,6 +184,7 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
         writeFakeMemoryStore(join(dir, "bin"));
         process.env.PATH = `${join(dir, "bin")}:${process.env.PATH}`;
         process.env.FAKE_STORE_ROOT = join(dir, "stores");
+        process.env.MEMORY_STORE_ROOT = join(dir, "memory-store");
         writeStore(join(dir, "stores"), "plan", setup.store);
       }
       const repo = join(dir, "repo");
