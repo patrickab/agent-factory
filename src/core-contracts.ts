@@ -116,6 +116,11 @@ export async function writeWaveContract(waveId: string, plan: string, name: stri
   return result;
 }
 
+/** The architect's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; no wave lists it. */
+export async function writePlanContract(store: string, name: string, op: unknown): Promise<unknown> {
+  return applyContract({ store, name, op }, {}, true);
+}
+
 export const CONTRACT_HANDLERS = {
   "contracts.apply": (params, { origin }) => applyContract(params, origin === undefined ? {} : { by: origin }),
 } satisfies Record<string, Handler>;

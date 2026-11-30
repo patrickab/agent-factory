@@ -45,8 +45,11 @@ import { listWaves, type WaveView } from "./waves.ts";
  *   its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first writes that file, as a reviewer that edits
  * - `$FAKE_ORCHESTRATION`: a `json` call with `orchestration_done` among its tools (an orchestrator) ends with that summary, no verdict
  * - `json` with `plan_done` among its tools (a planner): notes `planning` with its prompt and `PI_CACHE_RETENTION`;
- *   with `$FAKE_PLAN` (the JSON of `waves`, or an array of such lists: the n-th planner call takes the n-th, the last repeats) it loads its extension and runs the real `plan_done` with it, emitting that
+ *   with `$FAKE_PLAN` (the JSON of `waves`, or an array of such lists: the n-th planner call takes the n-th, the last repeats) it loads its extension and runs the real `plan_done` with it (`architect` true exactly when `$FAKE_ARCHITECT` is set), emitting that
  *   call's `tool_execution_end` with its error flag; without, it ends with no tool call
+ * - `json` with `architect_done` among its tools (an architect): notes `architecting` with its prompt; with
+ *   `$FAKE_ARCHITECT` (`{contracts: {name, op}[], done}`) it loads its extension, runs the real `contract_write` per item
+ *   and the real `architect_done` with `done`, emitting that call's `tool_execution_end`; without, it ends with no tool call
  */
 const FAKE_PI = `#!/usr/bin/env bun
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -106,8 +109,22 @@ if (option("--mode") === "json" && option("--tools").includes("plan_done")) {
     const isSequence = Array.isArray(plans[0]);
     const call = noted("planning").length - 1;
     const waves = isSequence ? plans[Math.min(call, plans.length - 1)] : plans;
-    const result = await tools.plan_done.execute("call", { waves });
+    const result = await tools.plan_done.execute("call", { waves, architect: env.FAKE_ARCHITECT !== undefined });
     emit({ type: "tool_execution_end", toolName: "plan_done", isError: result.isError === true, result });
+  }
+  emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
+  process.exit(0);
+}
+
+if (option("--mode") === "json" && option("--tools").includes("architect_done")) {
+  note("architecting", { prompt: args.at(-1) });
+  if (env.FAKE_ARCHITECT !== undefined) {
+    const tools = {};
+    (await import(option("-e"))).default({ registerTool: (tool) => (tools[tool.name] = tool), on: () => {} });
+    const architect = JSON.parse(env.FAKE_ARCHITECT);
+    for (const contract of architect.contracts) await tools.contract_write.execute("call", contract);
+    const result = await tools.architect_done.execute("call", architect.done);
+    emit({ type: "tool_execution_end", toolName: "architect_done", isError: result.isError === true, result });
   }
   emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
   process.exit(0);

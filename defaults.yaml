@@ -10,3 +10,4 @@ roles:
   orchestrator: huge
   scout: small
   planner: small
+  architect: big

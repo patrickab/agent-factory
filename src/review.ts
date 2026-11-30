@@ -219,7 +219,7 @@ type RoleRun = { child: CommandResult; edited: string[] };
  *   it waits; after `RATE_LIMIT_RETRIES` the last run is answered as it is
  * - Null: cancelled while waiting for a slot or between runs
  */
-export async function runRoleChild(exec: Exec, role: "reviewer" | "orchestrator" | "planner", input: RoleLaunch): Promise<RoleRun | null> {
+export async function runRoleChild(exec: Exec, role: "reviewer" | "orchestrator" | "planner" | "architect", input: RoleLaunch): Promise<RoleRun | null> {
   for (let retry = 0; ; retry++) {
     const release = input.takesAgentSlot ? await takeSlot(slotPool("agent"), input.cancelled) : async () => {};
     if (release === null) return null;
@@ -232,7 +232,7 @@ export async function runRoleChild(exec: Exec, role: "reviewer" | "orchestrator"
   }
 }
 
-async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | "planner", input: RoleLaunch): Promise<RoleRun> {
+async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | "planner" | "architect", input: RoleLaunch): Promise<RoleRun> {
   await mkdir(input.dir, { recursive: true });
   const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
   if (input.sessionId) argv.push("--session-id", input.sessionId);

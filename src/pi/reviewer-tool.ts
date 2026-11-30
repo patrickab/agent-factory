@@ -11,6 +11,8 @@
  *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `order_wave`, `ask_supervisor` and `orchestration_done` instead; its earlier tool results stay in its context
  * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) gets the same guard, `scout` (in the plan's central worktree),
  *   `map_read`, `map_move`, `map_retire` (the repository's map, read in its turn's worktree) and `plan_done`, which stores the execution plan and ends its turn
+ * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) gets the same guard, `map_read`, `contract_write` (no wave
+ *   listing) and `architect_done`, which ends its turn with its decisions and each wave's contracts
  */
 import { TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
@@ -21,8 +23,9 @@ import { REVIEWER_FIX_CAP, startReviewerFix } from "../wave-fixes.ts";
 import { orderWave } from "../core-plan.ts";
 import { appendWaveEvents, readWave } from "../waves.ts";
 import { validateTaskSpecs } from "../wave-tasks.ts";
-import { waveContractName, writeWaveContract } from "../core-contracts.ts";
-import { CONTRACT_DIR } from "../contracts.ts";
+import { waveContractName, writePlanContract, writeWaveContract } from "../core-contracts.ts";
+import { CONTRACT_DIR, contractKind } from "../contracts.ts";
+import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV, type WaveContracts } from "../architect.ts";
 import { facts } from "../store.ts";
 import { mapOf } from "../repo-map.ts";
 import { registerMapTools } from "./map-tools.ts";
@@ -31,7 +34,7 @@ import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { listTasks } from "../tasks.ts";
-import { writeExecutionPlan } from "../execution-plan.ts";
+import { readExecutionPlan, writeExecutionPlan } from "../execution-plan.ts";
 import { PLANNED_WAVE, returnWaves, WAVE_RETURN } from "../feature-planner.ts";
 import { readPlan } from "../feature-plans.ts";
 import { PLAN_DONE_TOOL, PLANNER_BRAINSTORM_TOOL, PLANNER_PLAN_ENV, PLANNER_REPO_ENV } from "../planner.ts";
@@ -107,15 +110,44 @@ function inBlockOrder(): <T>(write: () => Promise<T>) => Promise<T> {
   };
 }
 
-/** The `- <decision>\n  Why: <reason>` entries of `orchestration_done`; throws naming the first incomplete one. */
-function decisionEntries(raw: unknown): string[] {
-  if (!Array.isArray(raw) || raw.length === 0) throw new Error(`${ORCHESTRATION_DONE_TOOL}: decisions must list at least one {decision, reason}, both non-empty`);
+/** The `{decision, reason}` items of `tool`'s decisions; throws naming the first incomplete one. */
+function decisionEntries(raw: unknown, tool: string): { decision: string; reason: string }[] {
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error(`${tool}: decisions must list at least one {decision, reason}, both non-empty`);
   return raw.map((item, index) => {
     const decision = nonEmptyString(isRecord(item) ? item.decision : undefined);
     const reason = nonEmptyString(isRecord(item) ? item.reason : undefined);
     const missing = [decision === undefined ? "decision" : "", reason === undefined ? "reason" : ""].filter(Boolean);
-    if (missing.length > 0) throw new Error(`${ORCHESTRATION_DONE_TOOL}: decision ${index + 1} lacks a non-empty ${missing.join(" and ")}`);
-    return `- ${decision}\n  Why: ${reason}`;
+    if (missing.length > 0) throw new Error(`${tool}: decision ${index + 1} lacks a non-empty ${missing.join(" and ")}`);
+    return { decision: decision as string, reason: reason as string };
+  });
+}
+
+/** `contract_write`: one fact op on a contract of the plan through `write`; the orchestrator's and the architect's differ only in it. */
+function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<typeof inBlockOrder>, write: (name: string, op: unknown) => Promise<unknown>): void {
+  pi.registerTool({
+    name: "contract_write",
+    label: "Contract write",
+    description: "One memory-store op on a contract of the plan (created when new): add, update or retire one fact of a contract directory. The waves listing it work by it from then on: pending tasks read it at their start; an orchestrator tells the coders of started tasks the change affects with message_task.",
+    promptSnippet: "Write a contract of the plan",
+    parameters: {
+      type: "object",
+      required: ["name", "op"],
+      properties: {
+        name: { type: "string", description: "The contract's name (A-Z a-z 0-9 . _ -)" },
+        op: { type: "object", description: "{op: add | update | retire, path, description?, text?}: path is the fact inside the contract" },
+      },
+    } as never,
+    execute: (_toolCallId, params: unknown) => serialized(async () => {
+      const name = nonEmptyString(isRecord(params) ? params.name : undefined);
+      if (name === undefined) return toolError("contract_write: name must not be empty");
+      if (isRecord(params) && isRecord(params.op) && params.op.op === "write_doc") return toolError("contract_write: write_doc is refused; add, update or retire one fact of the contract instead");
+      try {
+        const result = await write(name, isRecord(params) ? params.op : undefined);
+        return toolText(`Contract ${name} written.`, result);
+      } catch (error) {
+        return failed(error);
+      }
+    }),
   });
 }
 
@@ -146,7 +178,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       const summary = nonEmptyString(isRecord(params) ? params.summary : undefined);
       if (summary === undefined) return toolError(`${ORCHESTRATION_DONE_TOOL}: summary must not be empty`);
       try {
-        const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined);
+        const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined, ORCHESTRATION_DONE_TOOL).map(({ decision, reason }) => `- ${decision}\n  Why: ${reason}`);
         const name = waveContractName((await findWave(ids.wave)).declaration.tag);
         const isNewFact = (await facts(ids.plan, `${CONTRACT_DIR}/${name}/decisions`)).length === 0;
         const description = isNewFact ? { description: "The wave's decisions and their reasons" } : {};
@@ -157,31 +189,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       return { ...toolText("Orchestration recorded.", { summary }), terminate: true };
     }),
   });
-  pi.registerTool({
-    name: "contract_write",
-    label: "Contract write",
-    description: "One memory-store op on a contract of the plan (created when new): add, update or retire one fact of a contract directory. The wave's tasks work by the contract from then on: pending tasks read it at their start; tell the coders of started tasks the change affects with message_task.",
-    promptSnippet: "Write a contract of the plan",
-    parameters: {
-      type: "object",
-      required: ["name", "op"],
-      properties: {
-        name: { type: "string", description: "The contract's name (A-Z a-z 0-9 . _ -)" },
-        op: { type: "object", description: "{op: add | update | retire, path, description?, text?}: path is the fact inside the contract" },
-      },
-    } as never,
-    execute: (_toolCallId, params: unknown) => serialized(async () => {
-      const name = nonEmptyString(isRecord(params) ? params.name : undefined);
-      if (name === undefined) return toolError("contract_write: name must not be empty");
-      if (isRecord(params) && isRecord(params.op) && params.op.op === "write_doc") return toolError("contract_write: write_doc is refused; add, update or retire one fact of the contract instead");
-      try {
-        const result = await writeWaveContract(ids.wave, ids.plan, name, isRecord(params) ? params.op : undefined);
-        return toolText(`Contract ${name} written; the wave works by it.`, result);
-      } catch (error) {
-        return failed(error);
-      }
-    }),
-  });
+  registerContractWriteTool(pi, serialized, (name, op) => writeWaveContract(ids.wave, ids.plan, name, op));
   registerMapTools(pi, ["map_read", "map_write", "map_retire"], () => mapOf(String(process.env[ORCHESTRATOR_WORKTREE_ENV])));
   pi.registerTool({
     name: "add_task",
@@ -450,9 +458,13 @@ function registerPlannerTools(pi: ExtensionAPI, store: string): void {
     promptSnippet: "Store the execution plan and end the planning turn",
     parameters: {
       type: "object",
-      required: ["waves"],
+      required: ["waves", "architect"],
       properties: {
         waves: { type: "array", items: PLANNED_WAVE, description: "The waves not started, in order, whole" },
+        architect: {
+          type: "boolean",
+          description: "true: waves not started need interfaces between them (or with other plans) that no contract settles, or this turn's plan-file change alters one; the architect writes them before any wave not started is declared",
+        },
         returns: {
           type: "array",
           items: WAVE_RETURN,
@@ -462,7 +474,8 @@ function registerPlannerTools(pi: ExtensionAPI, store: string): void {
     } as never,
     async execute(_toolCallId, params: unknown) {
       try {
-        const { plan } = await writeExecutionPlan(store, isRecord(params) ? params.waves : undefined, "planner");
+        const architect = isRecord(params) && params.architect === true;
+        const { plan } = await writeExecutionPlan(store, isRecord(params) ? params.waves : undefined, "planner", architect);
         const returns = isRecord(params) && Array.isArray(params.returns) ? (params.returns as { wave: string; requirement: string }[]) : [];
         const returned = await returnWaves(store, returns, { env: process.env });
         const returnedText = returned.length > 0 ? ` Returned to their orchestrators: ${returned.join(", ")}.` : "";
@@ -472,6 +485,62 @@ function registerPlannerTools(pi: ExtensionAPI, store: string): void {
       }
     },
   });
+}
+
+/** The architect's tools; a successful `architect_done` ends its turn with its decisions and waves as details. */
+function registerArchitectTools(pi: ExtensionAPI, store: string): void {
+  const serialized = inBlockOrder();
+  registerMapTools(pi, ["map_read"], () => mapOf(process.cwd()));
+  registerContractWriteTool(pi, serialized, (name, op) => writePlanContract(store, name, op));
+  const names = { type: "array", items: { type: "string" } };
+  pi.registerTool({
+    name: ARCHITECT_DONE_TOOL,
+    label: "Architect done",
+    description: "End your turn: your decisions with their reasons, and per wave of the execution plan (its tag) the contracts it provides and consumes. Every contract named must exist in the plan's store: write it with contract_write first.",
+    promptSnippet: "Store the architect's decisions and each wave's contracts, ending the turn",
+    parameters: {
+      type: "object",
+      required: ["decisions", "waves"],
+      properties: {
+        decisions: {
+          type: "array",
+          minItems: 1,
+          items: { type: "object", required: ["decision", "reason"], properties: { decision: { type: "string" }, reason: { type: "string" } } },
+        },
+        waves: {
+          type: "array",
+          items: { type: "object", required: ["tag", "provides", "consumes"], properties: { tag: { type: "string" }, provides: names, consumes: names } },
+        },
+      },
+    } as never,
+    execute: (_toolCallId, params: unknown) => serialized(async () => {
+      try {
+        const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined, ARCHITECT_DONE_TOOL);
+        const waves = await architectWaves(store, isRecord(params) ? params.waves : undefined);
+        return { ...toolText(`Architecture recorded for ${waves.length} waves.`, { decisions, waves }), terminate: true };
+      } catch (error) {
+        return failed(error);
+      }
+    }),
+  });
+}
+
+/** `architect_done`'s waves, checked: tags of the current execution plan, contract names the store holds. */
+async function architectWaves(store: string, raw: unknown): Promise<WaveContracts[]> {
+  if (!Array.isArray(raw)) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: waves must be a list of {tag, provides, consumes}`);
+  const tags = new Set((await readExecutionPlan(store))?.waves.map((wave) => wave.tag) ?? []);
+  const isNameList = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === "string");
+  const waves: WaveContracts[] = [];
+  for (const item of raw) {
+    const tag = isRecord(item) ? item.tag : undefined;
+    if (typeof tag !== "string" || !tags.has(tag)) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: ${String(tag)} is no entry of the current execution plan`);
+    if (!isNameList(item.provides) || !isNameList(item.consumes)) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: wave ${tag} needs provides and consumes, lists of contract names`);
+    for (const name of [...item.provides, ...item.consumes]) {
+      if ((await contractKind(store, name)) === null) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: the store ${store} has no contract ${name}; write it with contract_write first`);
+    }
+    waves.push({ tag, provides: item.provides, consumes: item.consumes });
+  }
+  return waves;
 }
 
 export default function (pi: ExtensionAPI) {
@@ -484,6 +553,8 @@ export default function (pi: ExtensionAPI) {
   const orchestratedPlan = process.env[ORCHESTRATOR_PLAN_ENV];
   const orchestratedWave = process.env[ORCHESTRATOR_WAVE_ENV];
   if (orchestratedPlan && orchestratedWave) return registerOrchestratorTools(pi, { wave: orchestratedWave, plan: orchestratedPlan });
+  const architectedStore = process.env[ARCHITECT_PLAN_ENV];
+  if (architectedStore) return registerArchitectTools(pi, architectedStore);
   const plannedStore = process.env[PLANNER_PLAN_ENV];
   if (plannedStore) return registerPlannerTools(pi, plannedStore);
   const started = Date.now();

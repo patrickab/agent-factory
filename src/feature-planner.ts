@@ -6,6 +6,7 @@
  * Its notices tell a turn's origin how the turn ended: the execution plan, or why it planned nothing.
  */
 import { join } from "node:path";
+import { architectPending, architectWaveContracts } from "./architect.ts";
 import { card, notice, type FactoryCard } from "./cards.ts";
 import { nonEmpty } from "./core-shared.ts";
 import { WAVE_START_HANDLERS } from "./wave-start.ts";
@@ -133,6 +134,7 @@ export async function declarePlanned(store: string, context: PlanContext): Promi
   const lock = join(factoryHome(), "locks", `plan-advance-${store.replaceAll("/", "-")}`);
   return withLock(lock, `plan ${store} is being advanced`, Infinity, async () => {
     const result: Declared = { declared: [], failed: [] };
+    if (await architectPending(store)) return result;
     const startable = (await plannedStates(store)).filter((entry) => entry.state === "planned" && entry.waits.length === 0);
     const pendingGoals = new Set((await pendingChanges(store)).map((change) => change.goal));
     const isStartingChangedGoal = startable.some((entry) => entry.goals.some((goal) => pendingGoals.has(goal)));
@@ -140,7 +142,10 @@ export async function declarePlanned(store: string, context: PlanContext): Promi
     const plan = await readPlan(store);
     const file = await readPlanFile(store);
     if (plan === undefined || file === null) return result;
+    const architectContracts = await architectWaveContracts(store);
     for (const entry of startable) {
+      const wave = architectContracts.get(entry.tag);
+      const contracts = [...new Set([...(wave?.provides ?? []), ...(wave?.consumes ?? [])])];
       const goalText = waveGoalText(entry, file);
       const tasks = waveTasks(entry, file);
       const params = {
@@ -154,6 +159,7 @@ export async function declarePlanned(store: string, context: PlanContext): Promi
         ...(entry.orchestrated ? { goal: goalText } : {}),
         ...(tasks.length > 0 ? { tasks } : {}),
         ...(entry.thinking === undefined ? {} : { thinking: entry.thinking }),
+        ...(contracts.length > 0 ? { contracts } : {}),
       };
       try {
         await WAVE_START_HANDLERS["waves.start"](params, { cwd: plan.repo, signal: undefined, env: context.env, origin: context.origin });
@@ -197,7 +203,7 @@ export async function planSettled(store: string): Promise<boolean> {
   if ((await readPlanFile(store)) === null) return true;
   const lastEnd = (await readPlannerLog(store)).findLast((event) => event.kind === "turn" || event.kind === "end");
   const isLastTurnDone = lastEnd === undefined || (lastEnd.kind === "end" && lastEnd.state === "done");
-  if (!isLastTurnDone || (await plannerDue(store)) !== null) return false;
+  if (!isLastTurnDone || (await plannerDue(store)) !== null || (await architectPending(store))) return false;
   return (await plannedStates(store)).every((entry) => entry.state !== "planned");
 }
 
@@ -205,7 +211,7 @@ async function arrange(params: Record<string, unknown>, { env, origin }: PlanCon
   const store = nonEmpty(params.plan);
   if (store === undefined || (await readPlan(store)) === undefined) throw new FactoryError("not_found", `plans.arrange: ${store ?? "(none)"} is no plan store; give the store plans.start answered`);
   if (params.waves === undefined) return askPlanner(store, { env, origin });
-  const { plan, changed } = await writeExecutionPlan(store, params.waves, "supervisor");
+  const { plan, changed } = await writeExecutionPlan(store, params.waves, "supervisor", false);
   const declared = await advancePlan(store, { env, origin });
   return { store, at: plan.at, by: plan.by, waves: await plannedStates(store), changed, ...declared, planner: false };
 }

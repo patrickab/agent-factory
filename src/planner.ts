@@ -135,7 +135,7 @@ function changesLines(changes: PlanChange[]): string[] {
   return markdown === "" ? [] : markdown.split("\n");
 }
 
-async function mapSection(repo: string, worktree: string): Promise<string[]> {
+export async function mapSection(repo: string, worktree: string): Promise<string[]> {
   const files = await readMap(mapStore(repo), worktree);
   return [mapListing(files) || "(empty)", "", "Read a file's facts with map_read."];
 }

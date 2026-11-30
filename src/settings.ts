@@ -17,7 +17,7 @@ export const MAX_ROUNDS_LIMIT = 20;
 /** The model tiers a project names; `roles` say which role runs on which. */
 export const TIERS = ["small", "big", "huge"] as const;
 export type Tier = (typeof TIERS)[number];
-export const MODEL_ROLES = ["coder", "reviewer", "orchestrator", "scout", "planner"] as const;
+export const MODEL_ROLES = ["coder", "reviewer", "orchestrator", "scout", "planner", "architect"] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
 
 export type Scope = "repo" | "task" | "wave";
@@ -35,7 +35,7 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
     schema: {
       type: "object",
       description: "The tier each role runs on; coder: the tiers a task's model may name, the last one its default",
-      properties: { coder: { type: "array", items: TIER }, reviewer: TIER, orchestrator: TIER, scout: TIER, planner: TIER },
+      properties: { coder: { type: "array", items: TIER }, reviewer: TIER, orchestrator: TIER, scout: TIER, planner: TIER, architect: TIER },
     },
     scopes: ALL,
   },

@@ -94,32 +94,43 @@ async function waveOfPlan(
 describe("the execution plan", () => {
   test("a valid list is stored as a version, an equal one is not", async () => {
     const { store } = await plannedGoals();
-    const written = await writeExecutionPlan(store, [one, two], "planner");
+    const written = await writeExecutionPlan(store, [one, two], "planner", false);
     expect(written).toMatchObject({
       changed: true,
       plan: { by: "planner", waves: [one, two] },
     });
     expect(await readExecutionPlan(store)).toEqual(written.plan);
     expect(
-      await writeExecutionPlan(store, [one, two], "supervisor"),
+      await writeExecutionPlan(store, [one, two], "supervisor", false),
     ).toMatchObject({ changed: false, plan: written.plan });
+  });
+
+  test("a version asking for the architect is always appended, one without the field reads false", async () => {
+    const { store } = await plannedGoals();
+    const stored = await writeExecutionPlan(store, [one, two], "planner", false);
+    expect(stored.plan.architect).toBe(false);
+    expect(await readExecutionPlan(store)).toMatchObject({ architect: false });
+    for (const [architect, changed] of [[false, false], [true, true], [true, true]] as const) {
+      expect(await writeExecutionPlan(store, [one, two], "planner", architect)).toMatchObject({ changed });
+      expect(await readExecutionPlan(store)).toMatchObject({ architect: changed ? true : false });
+    }
   });
 
   test("a thinking level is stored with its entry, an entry without one stays as it was", async () => {
     const { store } = await plannedGoals();
     const leveled = { ...one, thinking: "low" as const };
-    await writeExecutionPlan(store, [leveled, two], "planner");
+    await writeExecutionPlan(store, [leveled, two], "planner", false);
     const [first, second] = (await readExecutionPlan(store))!.waves;
     expect(first!.thinking).toBe("low");
     expect("thinking" in second!).toBe(false);
     expect(
-      await writeExecutionPlan(store, [leveled, two], "planner"),
+      await writeExecutionPlan(store, [leveled, two], "planner", false),
     ).toMatchObject({ changed: false });
   });
 
   test("an invalid list stores nothing; a valid reading list is stored", async () => {
     const { store } = await plannedGoals();
-    const before = (await writeExecutionPlan(store, [one, two], "planner"))
+    const before = (await writeExecutionPlan(store, [one, two], "planner", false))
       .plan;
     const t1In = (extra: Partial<PlannedWave>) =>
       entry("m1/one", { goals: ["a"], tasks: ["t1"], ...extra });
@@ -142,11 +153,11 @@ describe("the execution plan", () => {
       [t1In({ thinking: "max" as PlannedWave["thinking"] })],
     ];
     for (const waves of invalid) {
-      await expectError(writeExecutionPlan(store, waves, "planner"), "invalid");
+      await expectError(writeExecutionPlan(store, waves, "planner", false), "invalid");
       expect(await readExecutionPlan(store)).toEqual(before);
     }
     const reading = ["map/a/b"];
-    const stored = await writeExecutionPlan(store, [t1In({ reading })], "planner");
+    const stored = await writeExecutionPlan(store, [t1In({ reading })], "planner", false);
     expect(stored.plan.waves[0].reading).toEqual(reading);
   });
 
@@ -168,7 +179,7 @@ describe("the execution plan", () => {
       entry("m1/one", { goals: ["a"], tasks: ["t1"] }),
       entry("m1/two", { goals: ["a"], tasks: ["t2"] }),
     ];
-    await expectError(writeExecutionPlan(store, apart, "planner"), "invalid");
+    await expectError(writeExecutionPlan(store, apart, "planner", false), "invalid");
     expect(await readExecutionPlan(store)).toBeNull();
   });
 
@@ -176,11 +187,11 @@ describe("the execution plan", () => {
     const { store } = await plannedGoals();
     const written = { key: "p1", title: "feat: p1", change: "build p1", files: ["x.ts"], after: ["t1"], tests: {} };
     const withTasks = (tasks: unknown[]) => [{ ...entry("m1/one", { goals: ["a", "b"], orchestrated: false }), tasks }];
-    const first = await writeExecutionPlan(store, withTasks(["t1", written]), "planner");
+    const first = await writeExecutionPlan(store, withTasks(["t1", written]), "planner", false);
     const normalised = { ...written, contracts: [], facts: [], tests: { acceptance: [], unit: [], integration: [] } };
     expect(first.plan.waves[0].tasks).toEqual(["t1", normalised]);
-    expect(await writeExecutionPlan(store, withTasks(["t1", written]), "planner")).toMatchObject({ changed: false });
-    expect(await writeExecutionPlan(store, withTasks(["t1", "p1"]), "planner")).toMatchObject({ changed: false });
+    expect(await writeExecutionPlan(store, withTasks(["t1", written]), "planner", false)).toMatchObject({ changed: false });
+    expect(await writeExecutionPlan(store, withTasks(["t1", "p1"]), "planner", false)).toMatchObject({ changed: false });
     expect(await readExecutionPlan(store)).toEqual(first.plan);
     const versions = readFileSync(join(memoryStoreRoot(), store, "run", "execution-plan.jsonl"), "utf8").trim().split("\n");
     expect(versions).toHaveLength(1);
@@ -203,19 +214,19 @@ describe("the execution plan", () => {
       [[holding("m1/one", ["t1", task("p1", { files: sharedFile })], { goals: ["a"] }), holding("m1/two", [task("p2", { files: sharedFile })])], "refused"],
     ];
     for (const [waves, code] of cases) {
-      await expectError(writeExecutionPlan(store, waves, "planner"), code);
+      await expectError(writeExecutionPlan(store, waves, "planner", false), code);
       expect(await readExecutionPlan(store)).toEqual(before);
     }
     const ordered = [
       holding("m1/one", ["t1", task("p1", { files: sharedFile })], { goals: ["a"] }),
       holding("m1/two", [task("p2", { files: sharedFile })], { after: ["m1/one"] }),
     ];
-    expect(await writeExecutionPlan(store, ordered, "planner")).toMatchObject({ changed: true });
+    expect(await writeExecutionPlan(store, ordered, "planner", false)).toMatchObject({ changed: true });
   });
 
   test("a store without a plan file is invalid", async () => {
     await expectError(
-      writeExecutionPlan(`nobody/plan-${crypto.randomUUID()}`, [], "planner"),
+      writeExecutionPlan(`nobody/plan-${crypto.randomUUID()}`, [], "planner", false),
       "invalid",
     );
   });
@@ -223,12 +234,12 @@ describe("the execution plan", () => {
   for (const stage of ["merged", "merging", "building"] as const)
     test(`started entries are kept first and unchanged (wave ${stage})`, async () => {
       const plan = await plannedGoals();
-      await writeExecutionPlan(plan.store, [one, two], "planner");
+      await writeExecutionPlan(plan.store, [one, two], "planner", false);
       const waveId = await waveOfPlan(plan, "m1/one", stage);
       const three = entry("m1/three", { after: ["m1/one"] });
 
       expect(
-        (await writeExecutionPlan(plan.store, [three], "supervisor")).plan
+        (await writeExecutionPlan(plan.store, [three], "supervisor", false)).plan
           .waves,
       ).toEqual([one, three]);
       const states = await plannedStates(plan.store);
@@ -242,7 +253,7 @@ describe("the execution plan", () => {
         },
       ]);
       await expectError(
-        writeExecutionPlan(plan.store, [one, three], "planner"),
+        writeExecutionPlan(plan.store, [one, three], "planner", false),
         "invalid",
       );
 

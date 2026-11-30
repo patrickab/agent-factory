@@ -3,13 +3,15 @@
  * (`startPlanner` spawns it, holding its lock).
  * - Runs a turn while one is due (`plannerDue`; the first one `asked` when nothing is), writing an approved plan's
  *   specifications as goals and flushing the plan file's pending changes before each, so the turn plans them;
- *   each turn is followed by `declarePlanned` and its `end`: `done` with what could not be declared, else `failed`
+ *   each turn is followed by the architect's turn when its execution plan asks for one (`architectPending`; a failed
+ *   one fails the planner's turn), then `declarePlanned` and its `end`: `done` with what could not be declared, else `failed`
  *   with why, which ends the loop
  * - Then gives up its lock and looks once more, so a trigger that came while it lived is not lost; it takes the lock
  *   again for it unless another runner did
  * - Ending with nothing due and every wave of the plan final, it pokes the plan's newest wave: its runner lands the plan
  */
 import { basename } from "node:path";
+import { architectPending, runArchitect } from "./architect.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { flushApprovedPlan } from "./feature-brainstorm.ts";
 import { declarePlanned, rewriteStaleMap } from "./feature-planner.ts";
@@ -31,6 +33,13 @@ async function runTurn(store: string, origin: string | null, turn: string, cause
   const input = { store, repo: plan.repo, branch: plan.branch, planDocument: card.text as string, turn, cause, changedFiles };
   const error = await runPlannerTurn(runCommand, input, (text) => console.error(text));
   if (error !== null) return error;
+  if (await architectPending(store)) {
+    // plan_done changed the execution plan: the architect reads the new one.
+    const { card: planned } = await callFactoryTool({ action: "plans.get", plan: store }, false, { origin: context.origin });
+    const architectInput = { store, repo: plan.repo, branch: plan.branch, planDocument: planned.text as string, origin };
+    const architectError = await runArchitect(runCommand, architectInput, (text) => console.error(text));
+    if (architectError !== null) return architectError.startsWith("the architect") ? architectError : `the architect failed: ${architectError}`;
+  }
   const { failed } = await declarePlanned(store, context);
   await appendPlannerEvent(store, { kind: "end", id: turn, state: "done", undeclared: failed });
   return null;

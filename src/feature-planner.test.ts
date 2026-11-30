@@ -4,9 +4,10 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { callAction } from "./core.ts";
 import { caseDir, caseTests, expectError, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
-import { readExecutionPlan, type PlannedState } from "./execution-plan.ts";
+import { readArchitectLog } from "./architect.ts";
+import { plannedStates, readExecutionPlan, type PlannedState } from "./execution-plan.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
-import { advancePlan, planSettled, returnWaves, rewriteStaleMap } from "./feature-planner.ts";
+import { advancePlan, declarePlanned, planSettled, returnWaves, rewriteStaleMap } from "./feature-planner.ts";
 import { readPlan } from "./feature-plans.ts";
 import { scoutDirs, scoutView } from "./scouts.ts";
 import { lockFile, lockHeld, unlockFile } from "./lock.ts";
@@ -253,6 +254,45 @@ test("planSettled: not while a turn is due, after a failed turn or while an entr
     await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
   }
 });
+
+const API_CONTRACT = { name: "api", op: { op: "add", path: "shape", description: "The api shape", text: "the api shape" } };
+const ARCHITECT_MS = 60_000;
+
+test("the architect writes the contracts between the waves before they are declared, each wave lists them", async () => {
+  const plan = await startedPlan();
+  process.env.FAKE_PLAN = JSON.stringify([entry("m1/a", ["a"]), entry("m1/b", ["a"])]);
+  const waves = [{ tag: "m1/a", provides: ["api"], consumes: [] }, { tag: "m1/b", provides: [], consumes: ["api"] }];
+  process.env.FAKE_ARCHITECT = JSON.stringify({ contracts: [API_CONTRACT], done: { decisions: [{ decision: "m1/a owns the api", reason: "it builds it" }], waves } });
+  try {
+    await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
+    await until(async () => (await plannerEnds(plan)).length === 1, ARCHITECT_MS);
+    expect(await plannerEnds(plan)).toEqual([expect.objectContaining({ state: "done" })]);
+    const architectEnds = (await readArchitectLog(plan.store)).filter((event) => event.kind === "end");
+    expect(architectEnds).toEqual([expect.objectContaining({ state: "done" })]);
+    const declared = await Promise.all((await planWaves(plan)).map(async (wave) => readWave(wave.id)));
+    expect(declared.map((wave) => wave.declaration.tag).sort()).toEqual(["m1/a", "m1/b"]);
+    for (const wave of declared) {
+      expect(wave.declaration.contracts).toContain("api");
+      expect(wave.declaration.createdAt >= architectEnds[0]!.at).toBe(true);
+    }
+  } finally {
+    await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+  }
+}, ARCHITECT_MS);
+
+test("a failed architect turn fails the planner's turn and holds every wave not started", async () => {
+  const plan = await startedPlan();
+  process.env.FAKE_PLAN = JSON.stringify([entry("m1/a", ["a"])]);
+  const waves = [{ tag: "m1/none", provides: [], consumes: [] }];
+  process.env.FAKE_ARCHITECT = JSON.stringify({ contracts: [], done: { decisions: [{ decision: "nothing", reason: "no entry" }], waves } });
+  await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
+  await until(async () => (await plannerEnds(plan)).length === 1, ARCHITECT_MS);
+  const [end] = await plannerEnds(plan);
+  expect(end).toMatchObject({ state: "failed", error: expect.stringMatching(/^the architect/) });
+  expect(await plannedStates(plan.store)).toEqual([expect.objectContaining({ tag: "m1/a", state: "planned" })]);
+  expect(await declarePlanned(plan.store, {})).toEqual({ declared: [], failed: [] });
+  expect(await planSettled(plan.store)).toBe(false);
+}, ARCHITECT_MS);
 
 const LANDING_MS = 120_000;
 test("a plan runs from its plan file to its landing: the planner plans, the waves run, the ended milestone gets a turn", async () => {

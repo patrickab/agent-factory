@@ -10,7 +10,7 @@ import { mapPath } from "./repo-map.ts";
 import { readPlanFile, type WrittenTask } from "./plan-file.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { isTaskTag } from "./tasks.ts";
-import { Log, record, text } from "./records.ts";
+import { line, Log, record, text } from "./records.ts";
 import { FactoryError, isRecord } from "./util.ts";
 import { waveTasksMerged } from "./waves.ts";
 import type { Tier } from "./settings.ts";
@@ -74,6 +74,8 @@ export type ExecutionPlan = {
   at: string;
   by: "planner" | "supervisor";
   waves: PlannedWave[];
+  /** The planner asked for an architect turn before any entry not started is declared (`architectPending`). */
+  architect: boolean;
 };
 /** An entry and where it stands. `state`: "planned" before its wave is declared, then the stage of the newest wave of the plan with its tag. `wave`: that wave's id. `waits`: its `after` tags whose newest wave has not merged its tasks (`waveTasksMerged`). */
 export type PlannedState = PlannedWave & {
@@ -83,8 +85,8 @@ export type PlannedState = PlannedWave & {
 };
 
 const executionPlanVersion = record("execution_plan", {
-  describe: "One version of the execution plan; waves holds the entries as JSON",
-  fields: { waves: text({ required: true }) },
+  describe: "One version of the execution plan; waves holds the entries as JSON, architect is \"true\" when it asks for an architect turn",
+  fields: { waves: text({ required: true }), architect: line() },
 });
 
 const executionPlanLog = (store: string) =>
@@ -103,7 +105,7 @@ export async function readExecutionPlan(
 ): Promise<ExecutionPlan | null> {
   const last = (await executionPlanLog(store).state()).at(-1);
   if (last === undefined) return null;
-  return { at: last.at, by: last.by as ExecutionPlan["by"], waves: JSON.parse(last.waves) as PlannedWave[] };
+  return { at: last.at, by: last.by as ExecutionPlan["by"], waves: JSON.parse(last.waves) as PlannedWave[], architect: last.architect === "true" };
 }
 
 /** The entries of the last version with their state, in its order; [] without one. */
@@ -126,11 +128,15 @@ export async function plannedStates(store: string): Promise<PlannedState[]> {
   });
 }
 
-/** `waves`: the waves not started, whole. Checks them and appends a version, unless it equals the last. */
+/**
+ * `waves`: the waves not started, whole. Checks them and appends a version, unless it equals the last.
+ * `architect` true always appends: each such version asks for one architect turn.
+ */
 export async function writeExecutionPlan(
   store: string,
   waves: unknown,
   by: ExecutionPlan["by"],
+  architect: boolean,
 ): Promise<{ plan: ExecutionPlan; changed: boolean }> {
   const file = await readPlanFile(store);
   if (file === null)
@@ -158,12 +164,12 @@ export async function writeExecutionPlan(
   const goals = file.goals.map((goal) => ({ id: goal.id, tasks: goal.tasks ?? [] }));
   checkTasks(entries, goals);
   checkWaveTasks(entries, started.length, goals.flatMap((goal) => goal.tasks));
-  if (last !== null && Bun.deepEquals(last.waves, entries))
-    return { plan: last, changed: false };
+  const isUnchanged = last !== null && !architect && !last.architect && Bun.deepEquals(last.waves, entries);
+  if (isUnchanged) return { plan: last, changed: false };
   const log = executionPlanLog(store);
   await mkdir(dirname(log.file), { recursive: true });
-  const item = await log.add({ waves: JSON.stringify(entries) }, by);
-  const plan: ExecutionPlan = { at: item.at, by, waves: entries };
+  const item = await log.add({ waves: JSON.stringify(entries), architect: architect ? "true" : "" }, by);
+  const plan: ExecutionPlan = { at: item.at, by, waves: entries, architect };
   return { plan, changed: true };
 }
 

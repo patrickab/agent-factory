@@ -193,7 +193,7 @@ test("the brief holds the facts of the wave's reading list whole with their ids,
   const store = `plan-${crypto.randomUUID()}`;
   await writePlanFile(store, [{ id: "g1", title: "G", requirements: ["r"] }]);
   const entry = { tag: "plan/w1", title: "feat: w", goals: ["g1"], scope: "s", after: [], reading: ["map/area/listed", "map/area/gone"], tasks: [], orchestrated: true };
-  await writeExecutionPlan(store, [entry], "planner");
+  await writeExecutionPlan(store, [entry], "planner", false);
   const { id, repo } = await orchestrateableWave("GOAL", [], store);
   writeFileSync(join(repo, "cited.txt"), "before\n");
   git(repo, "add", "cited.txt");
