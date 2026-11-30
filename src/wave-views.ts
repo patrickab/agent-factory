@@ -24,7 +24,7 @@ import { waveFeedback } from "./feedback.ts";
 import { slotWaitingFor } from "./test-slots.ts";
 import { type ListingReads, type WaveActionName, findWave, removalBlockers, waveTaskViews } from "./core-waves.ts";
 import { afterLook, queueStalled } from "./wave-start.ts";
-import { type PlannerView, pendingPlans, plannedRows, plannerView, plannerViews } from "./plan-views.ts";
+import { type PlannerView, pendingPlans, plannedRows, plannerView, plannerViews, startedPlans } from "./plan-views.ts";
 
 /**
  * A wave's view and the log it was folded from (a notice keys on it), its agents, when it left the queue and when it
@@ -515,7 +515,8 @@ export const WAVE_VIEW_HANDLERS = {
     const sessionPlans = new Set(sessionPlanners.map((planner) => planner.plan));
     const wavePlanners = await Promise.all([...new Set(wavePlans)].filter((plan) => !sessionPlans.has(plan)).map(plannerView));
     const planners = [...wavePlanners.filter((planner) => planner !== null), ...sessionPlanners];
-    const plans = [...new Set([...wavePlans, ...sessionPlans])];
+    const startedByOrigin = origin === undefined ? [] : await startedPlans(origin);
+    const plans = [...new Set([...wavePlans, ...sessionPlans, ...startedByOrigin])];
     const planned = (await Promise.all(plans.map(plannedRows))).flat().filter((entry) => tag === undefined || tagInGroup(entry.tag, tag));
     const others = origin === undefined ? [] : await sessionAgents(origin);
     const tree = factoryTree({ waves: found, planners, planned, others, pending: await pendingPlans(plans) }, new Date().toISOString());

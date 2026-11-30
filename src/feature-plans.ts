@@ -53,7 +53,7 @@ export async function planBranch(store: string): Promise<string | undefined> {
   return (await readPlan(store))?.branch;
 }
 
-const startPlan: Handler = async (params, { cwd }) => {
+const startPlan: Handler = async (params, { cwd, origin }) => {
   const name = nonEmpty(params.name);
   if (name === undefined) throw new FactoryError("invalid", "plans.start needs a name");
   if (name === "map") throw new FactoryError("invalid", "plans.start: the name map is the repository's map; choose another name");
@@ -66,7 +66,7 @@ const startPlan: Handler = async (params, { cwd }) => {
   const worktree = await createWorktree(runCommand, repo, branch, target);
   try {
     await create(store, ["run"]);
-    await apply(store, [{ op: "write_doc", path: PLAN_DOC, text: `repository: ${repo}\nbranch: ${branch}\nworktree: ${worktree}\ntarget: ${target}\n` }]);
+    await apply(store, [{ op: "write_doc", path: PLAN_DOC, text: `repository: ${repo}\nbranch: ${branch}\nworktree: ${worktree}\ntarget: ${target}\n${origin === undefined ? "" : `origin: ${origin}\n`}` }]);
   } catch (error) {
     // Leave no branch behind: a retry would be refused because it exists.
     await runCommand(["git", "worktree", "remove", "--force", worktree], { cwd: repo });

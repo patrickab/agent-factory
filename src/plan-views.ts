@@ -1,7 +1,7 @@
 /** A plan's planner and planned waves as clients see them. */
 import { type PendingPlan, type PlannedRow } from "./view-rows.ts";
 import { plannedStates, readExecutionPlan } from "./execution-plan.ts";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { readPlan } from "./feature-plans.ts";
 import { plannersRoot, plannerDir, plannerLockPath, readPlannerLog, type PlannerCause, type PlannerTurnState } from "./planner.ts";
@@ -11,6 +11,7 @@ import { addUsage, cents, type Usage } from "./util.ts";
 import { lockHeld } from "./lock.ts";
 import { scoutUsage } from "./scouts.ts";
 import { pendingChanges } from "./plan-file.ts";
+import { memoryStoreRoot } from "./store.ts";
 import { type AgentRow, byStarted, readScouts, rowUsage, scoutAgentRow } from "./wave-views.ts";
 
 /**
@@ -104,6 +105,25 @@ export async function plannerView(store: string): Promise<PlannerView | null> {
 }
 
 /** Every planner with a turn. */
+/** The stores of the plans `origin` started (`origin:` in their `run/plan.md`), so a plan with no wave and no planner turn yet belongs to its session. */
+export async function startedPlans(origin: string): Promise<string[]> {
+  const root = memoryStoreRoot();
+  const repos = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory());
+  const stores = await Promise.all(
+    repos.map(async (repo) => {
+      const plans = (await readdir(join(root, repo.name), { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory());
+      const owned = await Promise.all(
+        plans.map(async (plan) => {
+          const text = await readFile(join(root, repo.name, plan.name, "run", "plan.md"), "utf8").catch(() => "");
+          return text.split("\n").includes(`origin: ${origin}`) ? `${repo.name}/${plan.name}` : null;
+        }),
+      );
+      return owned.filter((store) => store !== null);
+    }),
+  );
+  return stores.flat();
+}
+
 export async function plannerViews(): Promise<PlannerView[]> {
   const stores = (await readdir(plannersRoot(), { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory()).map((entry) => decodeURIComponent(entry.name));
   return (await Promise.all(stores.map(plannerView))).filter((view) => view !== null);
