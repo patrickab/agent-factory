@@ -79,7 +79,7 @@ describe("factoryTree rows", () => {
       ["task", "actions"],
       ["task", "docs"],
       ["scout", "scout"],
-      ["finished", ""],
+      ["finished", "Finished"],
     ]);
     const [orchestrator, reviewer, runningTask, pendingTask, , finished] = rows;
     expect(orchestrator!.detail).toEqual({ kind: "orchestrator", id: view.id });
@@ -110,12 +110,15 @@ describe("factoryTree rows", () => {
     const { rows } = factoryTree({ waves, planners: [], planned, others: [], pending: [], chain: null }, NOW);
 
     const milestone = rows.find((row) => row.id === "group:m")!;
-    expect(milestone.rows.map((row) => row.name)).toEqual(["a", "b", "q", "d", ""]);
+    expect(milestone.rows.map((row) => row.name)).toEqual(["a", "b", "q", "d", "Finished"]);
     expect(milestone).toMatchObject({ type: "milestone", count: { done: 1, total: 5, of: "waves" }, cost: 7, time: 40 * MINUTE });
     const [, , queued, plannedRow, finished] = milestone.rows;
     expect(queued!.time).toBe(Date.parse(NOW) - Date.parse(waves[1]!.view.createdAt));
     expect(plannedRow).toMatchObject({ kind: "planned", type: "wave", time: 10 * MINUTE, cost: null, rows: [] });
-    expect(finished).toMatchObject({ open: false, count: { done: 2, total: 2, of: "tasks" }, cost: 2 });
+    expect(finished).toMatchObject({ open: false, name: "Finished", description: "1", count: { done: 2, total: 2, of: "tasks" }, cost: 2 });
+    const top = factoryTree({ waves: [merged, look(6, "x/y", { stage: "merged", counts: { total: 1, done: 1 }, usage: usage(3) })], planners: [], planned: [], others: [], pending: [], chain: null }, NOW);
+    expect(top.rows.find((row) => row.kind === "finished")).toMatchObject({ id: "finished:", name: "Finished", description: "2", count: { done: 3, total: 3, of: "tasks" }, cost: null });
+    expect(top.header.cost).toBe(5);
     expect(rows.find((row) => row.name === "n/x")).toMatchObject({ kind: "wave" });
     const every = allRows(rows);
     expect(every.filter((row) => row.kind !== "why" && row.type === null)).toEqual([]);
