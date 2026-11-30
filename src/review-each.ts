@@ -16,13 +16,12 @@ import { changeId, git, snapshotTree, taskBase, treeDiff, type TaskDiff } from "
 import { liveRunners, messageTask, type RunnerEnv } from "./launch.ts";
 import { gatesSection, reviewerSession, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "./review.ts";
 import type { Exec } from "./run.ts";
-import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
 import { lastFactoryState, sessionEntries, sessionFilePath } from "./runner.ts";
 import { approvedFrom, type Task, followUpMessages, type GateData, rejectingLines, type Finding, type ReviewData, type ReviewStatus } from "./state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
 import { errorText, isBusy, NO_USAGE } from "./util.ts";
 import { taskMarkdown } from "./task-shape.ts";
-import { resolveSettings, roleModel } from "./settings.ts";
+import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveFold, type WaveTaskReview } from "./waves.ts";
 import { stackOf, type TaskStates } from "./wave-tasks.ts";
@@ -88,14 +87,11 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   const dir = waveReviewsDir(fold.id);
   // The wave's base: the same role prompt at every resume of the session.
   const { prompts } = await loadTaskFiles(deps.exec, fold.repo, fold.base);
-  const env: Record<string, string> = { PI_CACHE_RETENTION: "long", FACTORY_REVIEW_WAVE: fold.id, [AGENT_HELD_ENV]: "1" };
+  const env: Record<string, string> = { PI_CACHE_RETENTION: "long", FACTORY_REVIEW_WAVE: fold.id };
   if (taskId !== null) env.FACTORY_REVIEW_TASK = taskId;
   if (fold.plan !== null) env.FACTORY_REVIEW_PLAN = fold.plan;
-  const model = roleModel(resolveSettings([fold.overrides]), "reviewer");
-  // The wait ends with a cancel or a stopping runner, so the wave runner never waits past them.
-  const release = await takeSlot(slotPool("agent"), deps.cancelled);
-  if (release === null) return null;
-  const run = await runReviewer(deps.exec, { cwd: dir, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, model, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, log: deps.log }).finally(release);
+  const model = roleModel(resolveSettings([await loadSettings(fold.repo)]), "reviewer");
+  const run = await runReviewer(deps.exec, { cwd: dir, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, model, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
   if (run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
 }

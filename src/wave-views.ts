@@ -145,10 +145,11 @@ async function waveAgents(
   waveScoutReads: ScoutRead[],
 ): Promise<AgentRow[]> {
   const roles = resolveSettings([fold.overrides]).roles;
+  const repoRoles = resolveSettings([await loadSettings(fold.repo)]).roles;
   const rows: AgentRow[] = [];
   if (orchestrator !== null) rows.push(orchestratorRow(view, orchestrator));
   const reviewerSessionPath = await reviewerSession(waveReviewsDir(fold.id), fold.id);
-  if (reviewerSessionPath !== null) rows.push(reviewerRow(fold, view, tasks.views, await sessionSummary(reviewerSessionPath), roles.reviewer));
+  if (reviewerSessionPath !== null) rows.push(reviewerRow(fold, view, tasks.views, await sessionSummary(reviewerSessionPath), repoRoles.reviewer));
   const scoutReads = [...waveScoutReads];
   for (const task of fold.tasks) {
     const taskView = tasks.views.get(task.key);
@@ -357,9 +358,9 @@ function orchestratorView({ id, tag }: WaveView, plan: string, { turns, summary,
   };
 }
 
-/** The tier the orchestrator runs on for `wave`: its overrides over the repository's stored settings, as `waves.start` resolves them. */
+/** The tier the orchestrator runs on for `wave`: the repository's stored settings now, as each turn resolves it. */
 async function orchestratorTier(wave: WaveDeclaration): Promise<Tier> {
-  return resolveSettings([await loadSettings(wave.repo), wave.overrides]).roles.orchestrator;
+  return resolveSettings([await loadSettings(wave.repo)]).roles.orchestrator;
 }
 
 // A recorded verdict (held for a stacked task, or on its way to it) is no reviewer at work.

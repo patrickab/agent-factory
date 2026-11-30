@@ -7,6 +7,7 @@ import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "./core-test-kit.ts";
+import { loadSettings, resolveSettings, saveSettings, TIERS } from "./settings.ts";
 import { orchestratorHome, turnSubject } from "./orchestrator.ts";
 import { sessionWave } from "./core-waves.ts";
 import { failingProof, proofsDir, proofView } from "./gates-prove.ts";
@@ -66,6 +67,52 @@ describe("waves", () => {
       await stopWaveRunners(wave.id);
     }
   });
+
+  test("an orchestrator turn that ends on a rate limit runs again in its session after a wait and orchestrates", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated", FAKE_RATE_LIMIT: "1", FACTORY_RATE_LIMIT_WAIT_MS: "50", FAKE_PI_HOLD: "1" });
+    const repo = await registeredRepo();
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RATE-LIMITED", plan: store });
+    try {
+      await until(async () => (await readWave(wave.id)).events.some((event) => event.kind === "orchestrated"), 60_000);
+      const orchestratorArgv = noted<string[]>("argv").filter((argv) => argv.some((arg) => arg.includes("orchestration_done")));
+      const sessionIds = orchestratorArgv.map((argv) => argv[argv.indexOf("--session-id") + 1]);
+      expect([noted("rate_limited").length, sessionIds.length, new Set(sessionIds).size]).toEqual([1, 2, 1]);
+      const stages = (await readWave(wave.id)).events.filter((event) => event.kind === "stage").map((event) => event.stage);
+      expect(stages).not.toContain("blocked");
+    } finally {
+      await stopWaveRunners(wave.id);
+    }
+  });
+
+  test("waves.retry runs the orchestrator on the model of the tier the repository's settings name now, in the same session", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    delete process.env.FAKE_ORCHESTRATION;
+    const repo = await registeredRepo();
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RETRIED", plan: store });
+    const orchestratorCalls = () => noted<string[]>("argv").filter((argv) => argv.some((arg) => arg.includes("orchestration_done")));
+    const optionOf = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
+    try {
+      await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
+      const settings = resolveSettings([await loadSettings(repo)]);
+      const newTier = TIERS.find((tier) => tier !== settings.roles.orchestrator && settings.models[tier] !== settings.models[settings.roles.orchestrator]);
+      if (!newTier) throw new Error("the default settings hold no tier with a model other than the orchestrator's");
+      await saveSettings(repo, { roles: { orchestrator: newTier } });
+      process.env.FAKE_ORCHESTRATION = "orchestrated";
+      await callAction("waves.retry", { id: wave.id }, { cwd: repo });
+      await until(() => orchestratorCalls().length === 2, 60_000);
+      const [first, second] = orchestratorCalls();
+      expect(optionOf(second, "--model")).toBe(settings.models[newTier]);
+      expect(optionOf(second, "--session-id")).toBe(optionOf(first, "--session-id"));
+    } finally {
+      await stopWaveRunners(wave.id);
+    }
+  }, 60_000);
 
   /** An orchestrated wave on `GOAL-ONE` whose first turn added the task `a` (held running): the wave builds, the orchestrator's gate stays open. The caller stops its runners. */
   async function buildingOrchestratedWave(): Promise<WaveView> {

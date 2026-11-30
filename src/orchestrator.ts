@@ -30,12 +30,12 @@ import { mapFacts, mapListing, mapStore, readMap } from "./repo-map.ts";
 import { ls } from "./store.ts";
 import { planScouts, type PlanScout } from "./scouts.ts";
 import { waveContractName } from "./core-contracts.ts";
-import { AGENT_HELD_ENV, freeSlots, slotPool, takeSlot } from "./test-slots.ts";
+import { freeSlots, slotPool } from "./test-slots.ts";
 import type { Exec } from "./run.ts";
 import { messageText } from "./state.ts";
 import { CONTRACT_DIR, contractNote, readContract } from "./contracts.ts";
 import { jsonLines, short } from "./util.ts";
-import { resolveSettings, roleModel } from "./settings.ts";
+import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import { waveDir } from "./wave-poke.ts";
 import { appendWaveEvent, readWave, untoldContractChanges, untoldMessages, DEFAULT_THINKING, THINKING_LEVELS, type ThinkingLevel, type WaveFold } from "./waves.ts";
 
@@ -251,28 +251,23 @@ async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, w
   const { dir, sessionId } = orchestratorHome(fold.id);
   await mkdir(dir, { recursive: true });
   return await withLock(join(dir, ORCHESTRATOR_TURN_LOCK), `the orchestrator of wave ${fold.tag} is busy`, Number.POSITIVE_INFINITY, async () => {
-    const release = await takeSlot(slotPool("agent"), deps.cancelled);
-    if (release === null) return null;
-    try {
-      const events = (await readWave(fold.id)).events;
-      const messages = untoldMessages(events);
-      const contractChanges = untoldContractChanges(events, fold.id);
-      const messageLines = messages.map(({ text, question }) => (question === null ? `- ${text}` : `- To your question "${question}": ${text}`));
-      const messageSection = messages.length === 0 ? [] : ["", `## The supervisor's messages on wave ${fold.tag} (not told before)`, "", ...messageLines];
-      const contractNotes = contractChanges.map((event) => contractNote(event.name, event.changes ?? []));
-      const contractSection = contractChanges.length === 0 ? [] : ["", "## Contract changes (not told before)", "", ...contractNotes];
-      const prompt = [turn.prompt, ...messageSection, ...contractSection].join("\n");
-      const env = { PI_CACHE_RETENTION: "short", [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: worktree, [AGENT_HELD_ENV]: "1", ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
-      const model = roleModel(resolveSettings([fold.overrides]), "orchestrator");
-      const launch = { cwd: dir, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, model, thinking: TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING), rolePrompt: undefined, prompt, env, log: deps.log };
-      const { child, edited } = await runRoleChild(exec, "orchestrator", launch);
-      if (child.killed || deps.cancelled()) return null;
-      const isToldAnything = messages.length > 0 || contractChanges.length > 0;
-      if (child.exitCode === 0 && isToldAnything) await appendWaveEvent(fold.id, { kind: "told", count: messages.length, contracts: contractChanges.length });
-      return { stdout: child.exitCode === 0 ? child.stdout : "", edited, exitCode: child.exitCode };
-    } finally {
-      await release();
-    }
+    const events = (await readWave(fold.id)).events;
+    const messages = untoldMessages(events);
+    const contractChanges = untoldContractChanges(events, fold.id);
+    const messageLines = messages.map(({ text, question }) => (question === null ? `- ${text}` : `- To your question "${question}": ${text}`));
+    const messageSection = messages.length === 0 ? [] : ["", `## The supervisor's messages on wave ${fold.tag} (not told before)`, "", ...messageLines];
+    const contractNotes = contractChanges.map((event) => contractNote(event.name, event.changes ?? []));
+    const contractSection = contractChanges.length === 0 ? [] : ["", "## Contract changes (not told before)", "", ...contractNotes];
+    const prompt = [turn.prompt, ...messageSection, ...contractSection].join("\n");
+    const env = { PI_CACHE_RETENTION: "short", [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: worktree, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
+    const model = roleModel(resolveSettings([await loadSettings(fold.repo)]), "orchestrator");
+    const launch = { cwd: dir, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, model, thinking: TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING), rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
+    const run = await runRoleChild(exec, "orchestrator", launch);
+    if (run === null || run.child.killed || deps.cancelled()) return null;
+    const { child, edited } = run;
+    const isToldAnything = messages.length > 0 || contractChanges.length > 0;
+    if (child.exitCode === 0 && isToldAnything) await appendWaveEvent(fold.id, { kind: "told", count: messages.length, contracts: contractChanges.length });
+    return { stdout: child.exitCode === 0 ? child.stdout : "", edited, exitCode: child.exitCode };
   }, deps.signal);
 }
 

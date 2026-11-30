@@ -36,6 +36,7 @@ import { listWaves, type WaveView } from "./waves.ts";
  *   start), `fix` (a file changed in the worktree), else `<state>[:reason]`, after the file `$FAKE_PI_GATE` exists when set.
  *   `FAKE_PI_HOLD=1`: a start runs forever;
  *   `FAKE_PI_START_END`: the state a start rests in (default `waiting_approve`)
+ * - `FAKE_RATE_LIMIT=<n>`: the first n `json` calls note `rate_limited` and end on a 429 assistant error (exit 0, no tool call)
  * - `json` with `map_write` and without `orchestration_done` (a scout's child): loads its extension, writes `$FAKE_SCOUT.writes`, then holds (`hold`)
  *   or ends with `report`; each assistant message costs `$FAKE_SCOUT.cost`
  * - `json` else (a reviewer): notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
@@ -70,6 +71,14 @@ const dir = option("--session-dir");
 mkdirSync(dir, { recursive: true });
 const file = join(dir, readdirSync(dir).find((name) => name.endsWith("_" + id + ".jsonl")) ?? "2026-01-01T00-00-00-000Z_" + id + ".jsonl");
 if (!existsSync(file)) writeFileSync(file, JSON.stringify({ type: "session", version: 3, id, cwd: process.cwd() }) + "\\n");
+
+if (option("--mode") === "json" && noted("rate_limited").length < Number(env.FAKE_RATE_LIMIT ?? 0)) {
+  note("rate_limited", { sessionId: id });
+  emit({ type: "session", id });
+  const errorMessage = '429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed the rate limit for your organization"}}';
+  emit({ type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage, usage: usage(0.01) } });
+  process.exit(0);
+}
 
 if (option("--mode") === "json" && option("--tools").includes("map_write") && !option("--tools").includes("orchestration_done")) {
   const tools = {};

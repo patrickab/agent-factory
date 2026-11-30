@@ -21,7 +21,6 @@ import { runCommand, type Exec } from "./run.ts";
 import { mapListing, mapStore, readMap } from "./repo-map.ts";
 import { factoryHome, loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import type { RunnerEnv } from "./spawn.ts";
-import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
 import { jsonLines } from "./util.ts";
 import { Log, record } from "./records.ts";
 import { listWaves, milestoneEnded, tagPrefix, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
@@ -211,8 +210,6 @@ function failure(child: { exitCode: number | null; stdout: string }, edited: str
 
 /** One planner turn in a fresh session holding an agent slot; answers why it failed, null when it stored a plan. */
 export async function runPlannerTurn(exec: Exec, input: PlannerTurnInput, log: (text: string) => void): Promise<string | null> {
-  const release = await takeSlot(slotPool("agent"));
-  if (release === null) return "the planner got no agent slot";
   const dir = join(plannerDir(input.store), input.turn);
   const worktree = worktreePath(input.repo, `planner-${input.turn.slice(0, 8)}`);
   try {
@@ -221,13 +218,13 @@ export async function runPlannerTurn(exec: Exec, input: PlannerTurnInput, log: (
     const briefFile = join(dir, "brief.md");
     await writeFile(briefFile, await plannerBrief(input, worktree));
     const model = roleModel(resolveSettings([await loadSettings(input.repo)]), "planner");
-    const env = { PI_CACHE_RETENTION: "short", [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo, [AGENT_HELD_ENV]: "1" };
+    const env = { PI_CACHE_RETENTION: "short", [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo };
     const prompt = `The plan needs your planning: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { cwd: worktree, worktree, dir, tools: [PLANNER_TOOLS, ...chainToolNames(input.repo)].join(","), model, thinking: "high" as const, rolePrompt: undefined, prompt, env, log };
-    const { child, edited } = await runRoleChild(exec, "planner", launch);
-    return failure(child, edited);
+    const launch = { cwd: worktree, worktree, dir, tools: [PLANNER_TOOLS, ...chainToolNames(input.repo)].join(","), model, thinking: "high" as const, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
+    const run = await runRoleChild(exec, "planner", launch);
+    if (run === null) return "the planner got no agent slot";
+    return failure(run.child, run.edited);
   } finally {
     await runCommand(["git", "worktree", "remove", "--force", worktree], { cwd: input.repo });
-    await release();
   }
 }

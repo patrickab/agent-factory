@@ -1,8 +1,10 @@
 /**
  * The reviewer child: a Pi that sees the diff through `read_diff` and answers only through `submit_verdict`. One
- * launch per review (`runReviewer`), for a task's own review and a wave's reviewer session.
+ * launch per review (`runReviewer`), for a task's own review and a wave's reviewer session; a reviewer that ends
+ * without a verdict call gets one follow-up message in the same session.
  * - The reviewer has no time limit: it runs until it answers or is cancelled
  * - It has a shell but never edits: a worktree it changed is put back and its verdict is void (`failed`)
+ * - A role child's run that ends on the provider's rate limit runs again after a wait (`runRoleChild`)
  */
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -12,7 +14,14 @@ import { runCommand, type CommandResult, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
 import type { ThinkingLevel } from "./waves.ts";
+import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
 import { addUsage, jsonLines, NO_USAGE, piUsage, type Usage } from "./util.ts";
+
+/** Runs again after a rate limit; the n-th wait is `firstWaitMs * 2 ** n`: about 31 minutes in all. */
+export const RATE_LIMIT_RETRIES = 5;
+const FIRST_RATE_LIMIT_WAIT_MS = 60_000;
+const CANCEL_POLL_MS = 1000;
+const RATE_LIMIT_PATTERN = /\b429\b|rate[ _-]?limit|too many requests/i;
 
 export const VERDICT_TOOL = "submit_verdict";
 export const REVIEW_DIFF_ENV = "FACTORY_REVIEW_DIFF";
@@ -168,6 +177,10 @@ export interface RoleLaunch {
   env?: Record<string, string>;
   /** The wave's or the task's log. */
   log: (text: string) => void;
+  /** Ends a wait for an agent slot or a rate-limit wait early. */
+  cancelled: () => boolean;
+  /** Take an agent slot for each run; false: the calling process holds one (a task's own reviewer, launched from the coder's Pi). */
+  takesAgentSlot: boolean;
 }
 
 export interface ReviewerLaunch extends RoleLaunch {
@@ -176,14 +189,50 @@ export interface ReviewerLaunch extends RoleLaunch {
   diff: Pick<TaskDiff, "paths" | "patch">;
   /** The diff file's name in `dir`, without `.diff.json`. */
   diffName: string;
-  cancelled: () => boolean;
 }
 
+/** The provider's rate-limit error that ended the child's run, null when its run did not end on one. */
+export function rateLimitError(stdout: string): string | null {
+  type MessageEnd = { type?: string; message?: { role?: string; stopReason?: string; errorMessage?: unknown } };
+  let last: MessageEnd["message"] = undefined;
+  for (const event of jsonLines<MessageEnd>(stdout)) if (event.type === "message_end" && event.message?.role === "assistant") last = event.message;
+  if (last?.stopReason !== "error" || typeof last.errorMessage !== "string") return null;
+  return RATE_LIMIT_PATTERN.test(last.errorMessage) ? last.errorMessage : null;
+}
+
+/** Sleeps `ms`, ending within a second once `cancelled()`; answers whether it slept to the end. */
+async function waitUnlessCancelled(ms: number, cancelled: () => boolean): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (cancelled()) return false;
+    await Bun.sleep(Math.min(CANCEL_POLL_MS, end - Date.now()));
+  }
+  return !cancelled();
+}
+
+type RoleRun = { child: CommandResult; edited: string[] };
+
 /**
- * One run of a read-only role child: its JSONL stdout and what it changed in its worktree (put back: paths, or that
- * HEAD moved; empty: nothing). No `timeoutMs`: it takes as long as its work needs; only a cancel ends it early.
+ * A read-only role child: its JSONL stdout and what it changed in its worktree (put back: paths, or that HEAD moved;
+ * empty: nothing). No `timeoutMs`: it takes as long as its work needs; only a cancel ends it early.
+ * - A run that ends on a rate limit runs again in the same session after a growing wait, holding no agent slot while
+ *   it waits; after `RATE_LIMIT_RETRIES` the last run is answered as it is
+ * - Null: cancelled while waiting for a slot or between runs
  */
-export async function runRoleChild(exec: Exec, role: "reviewer" | "orchestrator" | "planner", input: RoleLaunch): Promise<{ child: CommandResult; edited: string[] }> {
+export async function runRoleChild(exec: Exec, role: "reviewer" | "orchestrator" | "planner", input: RoleLaunch): Promise<RoleRun | null> {
+  for (let retry = 0; ; retry++) {
+    const release = input.takesAgentSlot ? await takeSlot(slotPool("agent"), input.cancelled) : async () => {};
+    if (release === null) return null;
+    const run = await runRoleChildOnce(exec, role, input).finally(release);
+    const error = rateLimitError(run.child.stdout);
+    if (error === null || retry === RATE_LIMIT_RETRIES) return run;
+    const waitMs = (Number(process.env.FACTORY_RATE_LIMIT_WAIT_MS) || FIRST_RATE_LIMIT_WAIT_MS) * 2 ** retry;
+    input.log(`the ${role} hit a rate limit (${error}): retry ${retry + 1} of ${RATE_LIMIT_RETRIES} in ${Math.round(waitMs / 1000)}s`);
+    if (!(await waitUnlessCancelled(waitMs, input.cancelled))) return null;
+  }
+}
+
+async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | "planner", input: RoleLaunch): Promise<RoleRun> {
   await mkdir(input.dir, { recursive: true });
   const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
   if (input.sessionId) argv.push("--session-id", input.sessionId);
@@ -196,7 +245,8 @@ export async function runRoleChild(exec: Exec, role: "reviewer" | "orchestrator"
   // `runCommand`: what a cancel does not stop, so a changed worktree is always put back.
   const head = () => git(runCommand, input.worktree, ["rev-parse", "HEAD"]);
   const start = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
-  const child = await exec(argv, { cwd: input.cwd, env: input.env, maxStdoutChars: REVIEWER_STDOUT_MAX_CHARS });
+  const env = { ...input.env, [AGENT_HELD_ENV]: "1" };
+  const child = await exec(argv, { cwd: input.cwd, env, maxStdoutChars: REVIEWER_STDOUT_MAX_CHARS });
   const end = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
   const edited = nulList(await git(runCommand, input.worktree, ["diff", "--name-only", "-z", start.tree, end.tree]));
   if (end.head !== start.head) edited.push(`HEAD moved to ${end.head.slice(0, 12)}`);
@@ -213,12 +263,19 @@ export async function runReviewer(exec: Exec, input: ReviewerLaunch): Promise<Re
   const diffFile = join(input.dir, `${input.diffName}.diff.json`);
   await writeFile(diffFile, JSON.stringify({ paths: input.diff.paths, patch: input.diff.patch }));
   const env = { ...input.env, [REVIEW_DIFF_ENV]: diffFile, FACTORY_BASE: input.base };
-  const { child, edited } = await runRoleChild(exec, "reviewer", { ...input, env });
-  const output = readReviewerOutput(child.stdout);
+  const first = await runRoleChild(exec, "reviewer", { ...input, env });
+  if (first === null) return abortedRun(input);
+  const firstOutput = readReviewerOutput(first.child.stdout);
+  const sessionId = firstOutput.sessionId ?? input.sessionId ?? null;
+  const isFollowUpDue = sessionId !== null && isVerdictMissing(first, firstOutput, input);
+  const last = isFollowUpDue ? await runRoleChild(exec, "reviewer", { ...input, env, sessionId, prompt: VERDICT_FOLLOW_UP }) : first;
+  if (last === null) return abortedRun(input);
+  const { child, edited } = last;
+  const output = isFollowUpDue ? readReviewerOutput(child.stdout) : firstOutput;
   // A killed or failed run never yields a verdict, even when a verdict call is already in the stream.
   let status: ReviewStatus = "ok";
   if (child.killed || input.cancelled()) status = "aborted";
-  else if (child.exitCode !== 0 || edited.length > 0) status = "failed";
+  else if (child.exitCode !== 0 || edited.length > 0 || rateLimitError(child.stdout) !== null) status = "failed";
   else if (output.findings === null) status = "malformed";
   return {
     status,
@@ -226,10 +283,22 @@ export async function runReviewer(exec: Exec, input: ReviewerLaunch): Promise<Re
     sessionId: output.sessionId,
     sessionFile: output.sessionId === null ? null : await reviewerSession(input.dir, output.sessionId),
     model: input.model,
-    usage: output.usage,
-    wallMs: child.durationMs,
+    usage: isFollowUpDue ? addUsage(firstOutput.usage, output.usage) : output.usage,
+    wallMs: isFollowUpDue ? first.child.durationMs + child.durationMs : child.durationMs,
     edited,
   };
+}
+
+const VERDICT_FOLLOW_UP = `You ended without calling \`${VERDICT_TOOL}\`. Call it now with your findings: a verdict written as text does not count, and an empty findings list approves.`;
+
+/** A run that ended cleanly, edited nothing, did not end on a rate limit and gave no valid verdict call. */
+function isVerdictMissing(run: RoleRun, output: ReviewerOutput, input: ReviewerLaunch): boolean {
+  const isCleanEnd = !run.child.killed && !input.cancelled() && run.child.exitCode === 0 && run.edited.length === 0 && rateLimitError(run.child.stdout) === null;
+  return isCleanEnd && output.findings === null;
+}
+
+function abortedRun(input: ReviewerLaunch): ReviewerRun {
+  return { status: "aborted", findings: [], sessionId: null, sessionFile: null, model: input.model, usage: NO_USAGE, wallMs: 0, edited: [] };
 }
 
 export interface ReviewInput {
@@ -278,7 +347,7 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
   const tools = `read,grep,find,ls,bash,read_diff,${VERDICT_TOOL}`;
   const launch = { cwd: input.root, worktree: input.root, base: input.diff.base, dir: reviewsDir, tools, model, rolePrompt: input.rolePrompt, prompt, diff: input.diff, diffName: `round-${round}` };
   // A task outside a wave: its Pi's stderr is the task's log.
-  const run = await runReviewer(input.exec, { ...launch, cancelled: input.cancelled, log: (text) => console.error(`review: ${text}`) });
+  const run = await runReviewer(input.exec, { ...launch, cancelled: input.cancelled, takesAgentSlot: false, log: (text) => console.error(`review: ${text}`) });
   const { status, findings, sessionFile, usage, wallMs } = run;
   return { round, status, approved: approvedFrom(status, findings), findings, model, sessionFile, usage, wallMs };
 }
