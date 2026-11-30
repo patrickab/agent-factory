@@ -2,6 +2,7 @@
 import { describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { openChain } from "./chain.ts";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
@@ -341,6 +342,47 @@ describe("waves", () => {
     expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
     expect(git(repo, "log", "--format=%s", "-2")).toBe("feat: planned\nfeat: gated");
     expect(readFileSync(gateRuns, "utf8")).toBe("ran\n");
+  });
+
+  test("plans.finish commits the chain's decisions to DECISIONS.md once, highest priority first, and lands them", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), MEMORY_STORE_ROOT: join(caseDir, "memory-store") });
+    const repo = await registeredRepo();
+    writeFileSync(join(repo, "factory.yaml"), "merge_gates:\n  - [\"true\"]\n");
+    git(repo, "commit", "-qam", "feat: gated");
+    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; branch: string; worktree: string };
+    writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
+    git(plan.worktree, "add", "planned.txt");
+    git(plan.worktree, "commit", "-qm", "feat: planned");
+    const { logs } = await openChain(repo);
+    const point = await logs.point.add({ title: "which store", text: "where it lives", idea: [], state: "open" }, "user");
+    const low = await logs.decision.add({ title: "low decision", text: "later", closes_points: [], priority: 1 }, "user");
+    const high = await logs.decision.add({ title: "high decision", text: "first", closes_points: [point.id], priority: 5 }, "user");
+    const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo }) as Promise<{ alreadyLanded: boolean }>;
+    await expectError(finish(), "refused");
+    await until(() => finish().then(() => true, () => false));
+    const decisions = git(repo, "show", "HEAD:DECISIONS.md");
+    expect(decisions.indexOf(`## high decision (${high.id})`)).toBeLessThan(decisions.indexOf(`## low decision (${low.id})`));
+    expect(decisions).toContain(`Closes: ${point.id}`);
+    expect(git(repo, "log", "--format=%H", "--", "DECISIONS.md").split("\n")).toHaveLength(1);
+    expect((await finish()).alreadyLanded).toBe(true);
+    expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
+  });
+
+  test("plans.finish of a repository without a chain writes no DECISIONS.md", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), MEMORY_STORE_ROOT: join(caseDir, "memory-store") });
+    const repo = await registeredRepo();
+    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; branch: string; worktree: string };
+    writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
+    git(plan.worktree, "add", "planned.txt");
+    git(plan.worktree, "commit", "-qm", "feat: planned");
+    await callAction("plans.finish", { plan: plan.store }, { cwd: repo });
+    expect(git(repo, "ls-tree", "--name-only", "HEAD", "DECISIONS.md")).toBe("");
+    expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
+    expect(git(repo, "log", "--format=%s", "-1")).toBe("feat: planned");
   });
 
   test("a task with after starts once its predecessor is done (its runner pokes the wave); a wave without changes ends merged", async () => {

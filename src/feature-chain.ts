@@ -3,7 +3,7 @@
  * - `chain.get` reads every log, `chain.call` runs one of the user's generated tools through `Log.perform`
  * - No view: an agent is never offered them, since they write under the user's name
  */
-import { CHAIN_RECORDS, findChain, type Chain, type ChainRecordName } from "./chain.ts";
+import { byPriorityFirst, CHAIN_RECORDS, findChain, type Chain, type ChainRecordName } from "./chain.ts";
 import { primaryOf, type Params } from "./core-shared.ts";
 import { feature, REPO, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
@@ -26,8 +26,7 @@ async function logView(log: Log): Promise<{ seq: number; items: Item[] }> {
   const priorityField = Object.values(log.record.fields).find((field) => field.kind === "priority");
   const items = await log.state();
   if (!priorityField) return { seq, items };
-  const byPriority = (a: Item, b: Item): number => (b[priorityField.name] as number) - (a[priorityField.name] as number);
-  return { seq, items: items.toSorted(byPriority) };
+  return { seq, items: byPriorityFirst(items, priorityField.name) };
 }
 
 function parseTool(tool: unknown): { record: ChainRecordName; op: Exclude<SchemaOp, "list"> } {

@@ -32,6 +32,16 @@ export async function git(exec: Exec, cwd: string, args: string[], env?: Record<
   return result.stdout.trim();
 }
 
+/** Commits `path` alone in the worktree `root` when it differs from HEAD; whatever else is staged stays out. */
+export async function commitFile(exec: Exec, root: string, path: string, message: string): Promise<boolean> {
+  await git(exec, root, ["add", "--", path]);
+  const staged = await exec(["git", "diff", "--cached", "--quiet", "--", path], { cwd: root });
+  if (staged.killed || (staged.exitCode !== 0 && staged.exitCode !== 1)) throw new Error(`git diff --cached -- ${path}: ${outputTail(staged.output)}`);
+  if (staged.exitCode === 0) return false;
+  await git(exec, root, ["commit", "--quiet", "--no-verify", "--no-gpg-sign", "-m", message, "--only", "--", path]);
+  return true;
+}
+
 export function nulList(text: string): string[] {
   return text.split("\0").filter((path) => path !== "");
 }

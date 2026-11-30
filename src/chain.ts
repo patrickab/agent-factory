@@ -177,3 +177,8 @@ export async function openChain(repo: string): Promise<Chain> {
 export function findChain(repo: string): Chain | null {
   return existsSync(runDirectory(repo)) ? chainOf(repo) : null;
 }
+
+/** `items` highest `priorityField` first; stable, so equal priorities keep add order. */
+export function byPriorityFirst<T extends Record<string, unknown>>(items: T[], priorityField: string): T[] {
+  return items.toSorted((a, b) => (b[priorityField] as number) - (a[priorityField] as number));
+}
