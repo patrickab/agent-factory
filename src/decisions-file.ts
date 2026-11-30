@@ -15,8 +15,8 @@ type Decision = Awaited<ReturnType<Chain["logs"]["decision"]["state"]>>[number];
 
 export function decisionsMarkdown(decisions: Decision[]): string {
   const sections = byPriorityFirst(decisions, "priority").map((decision) => {
-    const closes = decision.closes_points.length > 0 ? `\n\nCloses: ${decision.closes_points.join(", ")}` : "";
-    return `## ${decision.title} (${decision.id})\n\n${decision.text}${closes}`;
+    const answers = decision.closes_questions.length > 0 ? `\n\nAnswers: ${decision.closes_questions.join(", ")}` : "";
+    return `## ${decision.title} (${decision.id})\n\n${decision.text}${answers}`;
   });
   const header = "# Decisions\n\nGenerated from the decision log of the repository's chain when a plan lands; edit the decisions in the chain, not here.";
   return `${[header, ...sections].join("\n\n")}\n`;

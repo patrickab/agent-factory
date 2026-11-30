@@ -27,11 +27,11 @@ const call = async (repo: string, tool: string, args: Record<string, unknown>) =
 test("chain.call writes as the user and chain.get answers every log in priority order", async () => {
   const repo = makeRepo();
   const chain = await openChain(repo);
-  const point = await call(repo, "point_add", { title: "p", text: "t", idea: [], state: "open" });
-  const decision = await call(repo, "decision_add", { title: "d", text: "t", closes_points: [point?.id] });
+  const question = await call(repo, "question_add", { title: "p", text: "t", idea: [], state: "open" });
+  const decision = await call(repo, "decision_add", { title: "d", text: "t", closes_questions: [question?.id] });
   const low = await call(repo, "idea_add", { title: "low", text: "t", priority: 1 });
   const high = await call(repo, "idea_add", { title: "high", text: "t", priority: 5 });
-  expect([point?.id, decision?.id, low?.id, high?.id]).toEqual(["point-1", "decision-1", "idea-1", "idea-2"]);
+  expect([question?.id, decision?.id, low?.id, high?.id]).toEqual(["question-1", "decision-1", "idea-1", "idea-2"]);
 
   const view = (await callAction("chain.get", { repo })) as ChainView;
   expect(view.repo).toBe(repo);
@@ -43,7 +43,7 @@ test("chain.call writes as the user and chain.get answers every log in priority 
     expect(log.seq).toBe(lastSeq);
     expect(log.items.every((item) => item.by === "user")).toBe(true);
   }
-  expect(view.logs.point.items[0].state).toBe("closed");
+  expect(view.logs.question.items[0].state).toBe("answered");
   expect(view.logs.idea.items.map((item) => item.title)).toEqual(["high", "low"]);
   const scratch = await call(repo, "idea_add", { title: "scratch", text: "t" });
   expect(await call(repo, "idea_purge", { id: scratch?.id })).toBeNull();

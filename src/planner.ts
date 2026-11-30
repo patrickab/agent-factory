@@ -151,13 +151,15 @@ async function startedWavesSection(store: string): Promise<string[]> {
   });
 }
 
-/** The chain tools of the planner role, empty when the repository has no chain. */
-const chainToolNames = (repo: string): string[] => (findChain(repo)?.role("planner").tools() ?? []).map((tool) => tool.name);
+/** The name of the planner's one chain tool; the launch allowlist and the child's registration both read it. */
+export const PLANNER_CHAIN_TOOL = "chain";
+
+/** The planner's chain tool, empty when the repository has no chain. */
+const chainToolNames = (repo: string): string[] => (findChain(repo) ? [PLANNER_CHAIN_TOOL] : []);
 
 function chainSection(repo: string): string[] {
-  const names = chainToolNames(repo);
-  if (names.length === 0) return [];
-  return [`The repository's specifications and decisions are read with ${names.join(", ")}.`, ""];
+  if (chainToolNames(repo).length === 0) return [];
+  return [`The repository's specifications and decisions are read with the \`${PLANNER_CHAIN_TOOL}\` tool (record specification or decision, op list).`, ""];
 }
 
 async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<string> {

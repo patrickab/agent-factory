@@ -102,7 +102,7 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - In the `waves.list` view data the top-level `chain` is `null` outside a factory session, else `{repo, store, logs}` (each log `{seq, items}`); the tree's rows of kind `chain`, `chain-group`, `chain-item` carry it. Details: `run/views.md` of the plan store
 
 **Rows**
-- The chain: in a factory session (marked by `chain.open`) the tree's first row is `chain`, closed; a click opens the groups `ideas`, `points`, `decisions`, `plans` (and `specifications` when one has no plan), each with its items by priority. A specification stands under its plan's row. Other sessions show none
+- The chain: in a factory session (marked by `chain.open`) the tree's first row is `chain`, closed; a click opens the groups `ideas`, `questions` (count with how many are open), `decisions`, `plans` (and `specifications` when one has no plan), each with its items by priority; a question's status is open or answered. A specification stands under its plan's row. Other sessions show none
 - The planner: a `planner` row above the waves of its plan, shown as soon as the session has one
 - A wave: its orchestrator row first, a `reviewer` row, then its tasks; scouts under their tasks; both agent rows also under finished waves
 - Planned waves of a plan are dim

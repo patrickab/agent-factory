@@ -3,7 +3,10 @@
  * written into the core fixture. None ends the review.
  */
 import { basename, join } from "node:path";
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
+import { chainStore, openChain } from "../chain.ts";
+import { PLANNER_CHAIN_TOOL } from "../planner.ts";
+import { memoryStoreRoot } from "../store.ts";
 import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
@@ -128,6 +131,23 @@ describe("reviewer tools", () => {
       const mapTools = [...registered.keys()].filter((name) => name.startsWith("map_")).sort();
       expect(mapTools).toEqual(["map_move", "map_read", "map_retire"]);
     });
+  });
+
+  test("the planner gets the one list-only chain tool only when the repository has a chain", async () => {
+    const repo = makeRepo();
+    const { logs } = await openChain(repo);
+    await logs.specification.add({ plan_name: "p", title: "chain spec title", today: [], requirements: ["r"], constraints: [] }, "user");
+    await withExtension({ FACTORY_PLANNER_PLAN: "plan-chain", FACTORY_PLANNER_REPO: repo }, async (registered) => {
+      expect([...registered.keys()].filter((name) => name === PLANNER_CHAIN_TOOL || name.endsWith("_list"))).toEqual([PLANNER_CHAIN_TOOL]);
+      const chain = registered.get(PLANNER_CHAIN_TOOL);
+      expect((await call(chain, { record: "specification", op: "list" })).content[0].text).toContain("chain spec title");
+      expect((await call(chain, { record: "specification", op: "add", data: { title: "x" } })).isError).toBe(true);
+    });
+    const bare = makeRepo(true, "bare");
+    await withExtension({ FACTORY_PLANNER_PLAN: "plan-chain", FACTORY_PLANNER_REPO: bare }, async (registered) => {
+      expect(registered.has(PLANNER_CHAIN_TOOL)).toBe(false);
+    });
+    expect(existsSync(join(memoryStoreRoot(), chainStore(bare)))).toBe(false);
   });
 
   /** Runs `body` with the orchestrator's tools of a new wave tagged `team/w@1` of the plan `plan-adv`, the store behind the fake `memory-store`. */

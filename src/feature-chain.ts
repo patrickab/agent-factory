@@ -116,7 +116,7 @@ export const CHAIN = feature({
   name: "chain",
   actions: {
     "chain.get": spec(
-      "The repository's chain as the user sees it: every log's last seq and live items, highest priority first. Answers {repo, store, logs: {idea, point, decision, plan, specification}}",
+      "The repository's chain as the user sees it: every log's last seq and live items, highest priority first. Answers {repo, store, logs: {idea, question, decision, plan, specification}}",
       { repo: REPO },
       [],
       false,
@@ -125,7 +125,7 @@ export const CHAIN = feature({
       "Run one op of the user role (add, edit or purge) on one record of the repository's chain. Answers {item}, null after purge; a stale edit is refused with the diff",
       {
         repo: REPO,
-        record: { type: "string", description: "The record: idea, point, decision, plan or specification" },
+        record: { type: "string", description: "The record: idea, question, decision, plan or specification" },
         op: { type: "string", description: "add, edit or purge" },
         id: { type: "string", description: "The item (edit, purge)" },
         based_on_seq: { type: "number", description: "The item's seq you last saw (edit)" },

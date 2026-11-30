@@ -1,8 +1,8 @@
 /**
  * Records: the owner's log primitive. A Log is an append-only `.jsonl` file of actions on items of one record; the
  * state is replayed from it (through a `<log>.state.json` cache) and every view, tool and prompt context is rendered
- * from that state through a Schema. A Role holds the logs one actor sees and generates its tools from them: one per
- * record and op (`tools`), or one bundled tool over all its records (`tool(name)`, e.g. the supervisor's `chain`).
+ * from that state through a Schema. A Role holds the logs one actor sees and generates its one tool over all of them
+ * (`tool(name)`, e.g. the supervisor's and the planner's `chain`).
  * Consumes `src/lock.ts` (`withLock`) and `src/util.ts` (`jsonLines`, `ifMissing`, `writeAtomic`, `FactoryError`).
  */
 import { appendFile, readFile, unwatchFile, watchFile } from "node:fs";
@@ -210,24 +210,6 @@ const OP_NEEDS: Record<SchemaOp, string> = {
 
 type Cache = { seq: number; items: Item[] };
 
-const OP_TEXT: Record<SchemaOp, string> = {
-  add: "Add an item.",
-  edit: "Change fields of an item; pass the seq you last saw as based_on_seq, a newer change refuses the edit.",
-  remove: "Hide an item, its history stays.",
-  purge: "Delete an item and its whole history.",
-  list: "List the items.",
-};
-
-const JSON_TYPE: Record<FieldKind, string> = { line: "string", text: "string", choice: "string", number: "number", priority: "number", refs: "array", lines: "array" };
-
-function jsonParameter(described: Field): Record<string, unknown> {
-  const type = JSON_TYPE[described.kind];
-  const parameter: Record<string, unknown> = { type: described.nullable ? [type, "null"] : type, description: described.describe };
-  if (type === "array") parameter.items = { type: "string" };
-  if (described.options) parameter.enum = described.nullable ? [...described.options, null] : described.options;
-  return parameter;
-}
-
 const isRefusedWhenMissing = (defined: Field): boolean => !defined.nullable && (defined.required || defined.initial === undefined);
 
 const LOCAL_QUEUES = new Map<string, Promise<unknown>>();
@@ -372,28 +354,6 @@ export class Log<F extends Fields = Fields> {
     }
   }
 
-  tools(schemaName: string, by: string): RecordTool[] {
-    const shown = this.schema(schemaName);
-    const editable = shown.fields.filter((visible) => visible.editable);
-    const properties = Object.fromEntries(editable.map((visible) => [visible.name, jsonParameter(visible)]));
-    const idParameter = { id: { type: "string", description: `id of a ${this.record.name} item` } };
-    const parametersOf: Record<SchemaOp, RecordTool["parameters"]> = {
-      add: { type: "object", properties, required: editable.filter(isRefusedWhenMissing).map((visible) => visible.name) },
-      edit: { type: "object", properties: { ...idParameter, based_on_seq: { type: "number", description: "the item's seq you last saw" }, ...properties }, required: ["id", "based_on_seq"] },
-      remove: { type: "object", properties: idParameter, required: ["id"] },
-      purge: { type: "object", properties: idParameter, required: ["id"] },
-      list: { type: "object", properties: {}, required: [] },
-    };
-    const log = this;
-    return shown.ops.map((op) => ({
-      name: `${this.record.name}_${op}`,
-      label: `${this.record.name} ${op}`,
-      description: [OP_TEXT[op], this.record.describe, shown.describe()].join("\n"),
-      parameters: parametersOf[op],
-      execute: (_toolCallId, params) => log.answer(schemaName, op, params, by),
-    }));
-  }
-
   /** Runs one op as a tool call: the rendered list or item, `removed <id>` / `purged <id>`, or the error's message. */
   async answer(schemaName: string, op: SchemaOp, params: Record<string, unknown>, by: string): Promise<ToolAnswer> {
     try {
@@ -487,10 +447,6 @@ export class Role {
   constructor(name: string, table: ReadonlyArray<[Log, string]>) {
     this.name = name;
     this.table = table;
-  }
-
-  tools(): RecordTool[] {
-    return this.table.flatMap(([log, schemaName]) => log.tools(schemaName, this.name));
   }
 
   /** One tool over every log of the table: `record` and `op` pick the log and op, `id`, `based_on_seq` and `data` feed it. */

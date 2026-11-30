@@ -106,23 +106,6 @@ test("concurrent adds get distinct seqs and ids", async () => {
   expect(new Set(written.map((action) => action.id)).size).toBe(50);
 }, 30_000);
 
-test("generated tools expose the visible editable fields and act as the role", async () => {
-  const log = newLog();
-  const tools = new Role("planner", [[log as unknown as Log, "user"]]).tools();
-  const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
-  expect(Object.keys(byName)).toEqual(["idea_add", "idea_edit", "idea_remove", "idea_purge", "idea_list"]);
-  expect(byName.idea_add.parameters.required).toEqual(["size"]);
-  expect(Object.keys(byName.idea_add.parameters.properties).toSorted()).toEqual(["body", "size", "title"]);
-  expect(byName.idea_edit.parameters.required).toEqual(["id", "based_on_seq"]);
-  expect(Object.keys(byName.idea_edit.parameters.properties).toSorted()).toEqual(["based_on_seq", "body", "id", "size", "title"]);
-  expect(byName.idea_remove.parameters.required).toEqual(["id"]);
-  expect(byName.idea_purge.parameters.required).toEqual(["id"]);
-  expect(byName.idea_list.parameters.required).toEqual([]);
-  const answer = await byName.idea_add.execute("call", { title: "x", body: "y", size: 2 });
-  expect(answer.isError).toBeUndefined();
-  expect((await lines())[0]).toMatchObject({ by: "planner", data: { title: "x", body: "y", rank: 0, owner: "", note: "", size: 2 } });
-});
-
 const tagged = record("tagged", {
   describe: "An item with a list and nullable fields.",
   fields: { tags: linesField(), owner: line({ nullable: true }), size: number({ nullable: true }), kind: choice(["a", "b"], { nullable: true }) },
@@ -153,15 +136,6 @@ test("lines() and nullable fields take their defaults, store valid values and re
   const edited = await log.add({ size: 1 }, "user");
   await log.edit(edited.id, { size: null, tags: ["z"] }, "user", edited.seq);
   expect(await newTaggedLog().get(edited.id)).toMatchObject({ size: null, tags: ["z"] });
-});
-
-test("the add tool exposes lines() as an array of strings and a nullable number as optional and nullable", () => {
-  const [add] = newTaggedLog().tools("user", "user");
-  const parameters = add.parameters as { properties: Record<string, { type: unknown; items?: unknown }>; required: string[] };
-  expect(parameters.properties.tags).toMatchObject({ type: "array", items: { type: "string" } });
-  expect(parameters.properties.size.type).toEqual(["number", "null"]);
-  expect(parameters.required).not.toContain("tags");
-  expect(parameters.required).not.toContain("size");
 });
 
 test("perform answers items for offered ops and refuses the rest without writing", async () => {

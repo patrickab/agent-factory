@@ -559,7 +559,7 @@ describe("a factory session's chain", () => {
     const chain = await openChain(repo);
     const idea = await chain.logs.idea.add({ title: "an idea", text: "x" }, "user");
     await chain.logs.idea.edit(idea.id, { text: "y" }, "user", idea.seq);
-    await chain.logs.point.add({ title: "a point", text: "z", state: "open" }, "user");
+    await chain.logs.question.add({ title: "a question", text: "z", state: "open" }, "user");
     expect(await userTurn(await factorySession())).toBeUndefined();
 
     await markChainSession(ORIGIN, repo);
@@ -568,9 +568,9 @@ describe("a factory session's chain", () => {
     expect(first).toMatchObject({ customType: CHAIN_DIFF, display: true });
     expect(first.content).toContain("add idea-1");
     expect(first.content).toContain("edit idea-1");
-    expect(first.content).toContain("add point-1");
+    expect(first.content).toContain("add question-1");
     const unchanged = { from_seq: 0, to_seq: 0 };
-    expect(first.details.logs).toEqual({ idea: { from_seq: 0, to_seq: 2 }, point: { from_seq: 0, to_seq: 1 }, decision: unchanged, plan: unchanged, specification: unchanged });
+    expect(first.details.logs).toEqual({ idea: { from_seq: 0, to_seq: 2 }, question: { from_seq: 0, to_seq: 1 }, decision: unchanged, plan: unchanged, specification: unchanged });
     expect(first.details.card.kind).toBe("chain");
     pi.stored.push({ type: "custom_message", ...first });
 

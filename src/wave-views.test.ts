@@ -24,7 +24,7 @@ describe("waves", () => {
     const repo = makeRepo();
     await openChain(repo);
     await callAction("chain.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } });
-    await callAction("chain.call", { repo, record: "point", op: "add", data: { title: "a point", text: "t", idea: [], state: "open" } });
+    await callAction("chain.call", { repo, record: "question", op: "add", data: { title: "a question", text: "t", idea: [], state: "open" } });
     const marked = `marked-${crypto.randomUUID()}`;
     await markChainSession(marked, repo);
     type ChainListing = { chain: unknown; tree: FactoryTree };

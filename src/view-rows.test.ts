@@ -167,7 +167,7 @@ test("factoryTree shows a session's chain as one closed first row of its groups,
     store: "repo/chain",
     logs: {
       idea: log([item("idea-2", { title: "high", priority: 5 }), item("idea-1", { title: "low", priority: 1 })]),
-      point: log([item("point-1", { title: "open one", state: "open" }), item("point-2", { title: "closed one", state: "closed" })]),
+      question: log([item("question-1", { title: "open one", state: "open" }), item("question-2", { title: "answered one", state: "answered" })]),
       decision: log([item("decision-1", { title: "settled" })]),
       plan: log([item("plan-1", { plan_name: "p1", approved: "yes" })]),
       specification: log([item("specification-1", { title: "spec", plan_name: "p1" }), item("specification-2", { title: "orphan", plan_name: "gone" })]),
@@ -175,11 +175,11 @@ test("factoryTree shows a session's chain as one closed first row of its groups,
   };
   const empty = { waves: [], planners: [], planned: [], others: [], pending: [] };
   const [chainRow] = factoryTree({ ...empty, chain }, NOW).rows;
-  expect(chainRow).toMatchObject({ id: "chain", kind: "chain", open: false, description: "2 ideas · 2 points (1 open) · 1 decisions · 1 plans · 2 specifications" });
+  expect(chainRow).toMatchObject({ id: "chain", kind: "chain", open: false, description: "2 ideas · 2 questions (1 open) · 1 decisions · 1 plans · 2 specifications" });
   const groups = chainRow.rows.map((group) => ({ id: group.id, kind: group.kind, description: group.description, items: group.rows.map((row) => [row.id, row.kind, row.description, row.status]) }));
   expect(groups).toEqual([
     { id: "chain/idea", kind: "chain-group", description: "2", items: [["chain/idea-2", "chain-item", "high", ""], ["chain/idea-1", "chain-item", "low", ""]] },
-    { id: "chain/point", kind: "chain-group", description: "2", items: [["chain/point-1", "chain-item", "open one", "open"], ["chain/point-2", "chain-item", "closed one", "closed"]] },
+    { id: "chain/question", kind: "chain-group", description: "2", items: [["chain/question-1", "chain-item", "open one", "open"], ["chain/question-2", "chain-item", "answered one", "answered"]] },
     { id: "chain/decision", kind: "chain-group", description: "1", items: [["chain/decision-1", "chain-item", "settled", ""]] },
     { id: "chain/plan", kind: "chain-group", description: "1", items: [["chain/plan-1", "chain-item", "p1", "approved"]] },
     { id: "chain/specification", kind: "chain-group", description: "1", items: [["chain/specification-2", "chain-item", "orphan", ""]] },

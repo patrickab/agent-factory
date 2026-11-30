@@ -408,18 +408,18 @@ function chainRow(look: ChainLook): TreeRow {
   );
   const planNames = new Set(look.logs.plan.items.map((plan) => plan.plan_name));
   const orphans = specifications.filter((item) => !planNames.has(item.plan_name));
-  const titled = (record: "idea" | "point" | "decision") => look.logs[record].items.map((item) => chainItemRow(item, item.title as string));
+  const titled = (record: "idea" | "question" | "decision") => look.logs[record].items.map((item) => chainItemRow(item, item.title as string));
   const groups = [
     chainGroupRow("idea", "ideas", titled("idea")),
-    chainGroupRow("point", "points", titled("point")),
+    chainGroupRow("question", "questions", titled("question")),
     chainGroupRow("decision", "decisions", titled("decision")),
     chainGroupRow("plan", "plans", planRows),
     ...(orphans.length === 0 ? [] : [chainGroupRow("specification", "specifications", orphans.map(specificationRow))]),
   ];
-  const openPoints = look.logs.point.items.filter((item) => item.state === "open").length;
+  const openQuestions = look.logs.question.items.filter((item) => item.state === "open").length;
   const counts = [
     `${look.logs.idea.items.length} ideas`,
-    `${look.logs.point.items.length} points (${openPoints} open)`,
+    `${look.logs.question.items.length} questions (${openQuestions} open)`,
     `${look.logs.decision.items.length} decisions`,
     `${look.logs.plan.items.length} plans`,
     `${specifications.length} specifications`,

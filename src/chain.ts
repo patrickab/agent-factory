@@ -1,5 +1,5 @@
 /**
- * The repository's chain: one store `<repo dir>/chain` of five Logs (idea, point, decision, plan, specification),
+ * The repository's chain: one store `<repo dir>/chain` of five Logs (idea, question, decision, plan, specification),
  * shared by every session of the repository, and the roles that see them.
  * The role tables live here, not in records.ts: they name this repository's Logs, and records.ts cannot import
  * this module without a cycle. Provides `openChain`, `findChain`, `chainStore`, the session marks `markChainSession`/`chainSession`; consumes records.ts's primitive.
@@ -13,7 +13,7 @@ import { factoryHome } from "./settings.ts";
 import { FactoryError, writeAtomic } from "./util.ts";
 
 const ideaRecord = record("idea", {
-  describe: "An idea for the repository, before it is worked out.",
+  describe: "An idea for the repository, before it is worked out; it stays when questions are added to it.",
   fields: {
     title: line({ describe: "the idea in one line" }),
     text: text({ describe: "what the idea is about" }),
@@ -21,22 +21,22 @@ const ideaRecord = record("idea", {
   },
 });
 
-const pointRecord = record("point", {
-  describe: "An open question or concern raised by an idea, closed by a decision.",
+const questionRecord = record("question", {
+  describe: "A question raised by an idea; it stays when a decision answers it, its state then says answered.",
   fields: {
-    title: line({ describe: "the point in one line" }),
+    title: line({ describe: "the question in one line" }),
     text: text({ describe: "what must be settled" }),
-    idea: refs(ideaRecord, { describe: "ids of the ideas the point belongs to" }),
-    state: choice(["open", "closed"], { describe: "open until a decision closes it" }),
+    idea: refs(ideaRecord, { describe: "ids of the ideas the question belongs to" }),
+    state: choice(["open", "answered"], { describe: "open until a decision answers it" }),
   },
 });
 
 const decisionRecord = record("decision", {
-  describe: "A decision taken; it closes the points it settles.",
+  describe: "A decision taken; it answers the questions it settles.",
   fields: {
     title: line({ describe: "the decision in one line" }),
     text: text({ describe: "what was decided and why" }),
-    closes_points: refs(pointRecord, { describe: "ids of the points this decision closes" }),
+    closes_questions: refs(questionRecord, { describe: "ids of the questions this decision answers" }),
     priority: priority({ describe: "ordering, higher first" }),
   },
 });
@@ -51,7 +51,7 @@ const planRecord = record("plan", {
 });
 
 const specificationRecord = record("specification", {
-  describe: "A goal of a plan: what is today, what must hold, and its limits.",
+  describe: "A goal of a plan: what is today, what must hold, and its limits; it stays beside the decisions it rests on until its plan is flushed.",
   fields: {
     plan_name: line({ describe: "the plan the specification belongs to" }),
     title: line({ describe: "the goal in one line" }),
@@ -62,44 +62,44 @@ const specificationRecord = record("specification", {
   },
 });
 
-export const CHAIN_RECORDS = ["idea", "point", "decision", "plan", "specification"] as const;
+export const CHAIN_RECORDS = ["idea", "question", "decision", "plan", "specification"] as const;
 export type ChainRecordName = (typeof CHAIN_RECORDS)[number];
 export type ChainRoleName = "user" | "supervisor" | "planner";
 
 type DecisionFields = typeof decisionRecord.fields;
 type DecisionChanges = Partial<Omit<Item<DecisionFields>, "id" | "seq" | "at" | "by">>;
 
-/** The decision log: checks its `closes_points` against the chain's points and closes the open ones. */
+/** The decision log: checks its `closes_questions` against the chain's questions and answers the open ones. */
 class DecisionLog extends Log<DecisionFields> {
-  constructor(file: string, schemas: ConstructorParameters<typeof Log<DecisionFields>>[2], private readonly points: Log<typeof pointRecord.fields>) {
+  constructor(file: string, schemas: ConstructorParameters<typeof Log<DecisionFields>>[2], private readonly questions: Log<typeof questionRecord.fields>) {
     super(decisionRecord, file, schemas);
   }
 
   override async add(data: DecisionChanges, by: string): Promise<Item<DecisionFields>> {
-    await this.requireKnownPoints(data.closes_points);
+    await this.requireKnownQuestions(data.closes_questions);
     const decision = await super.add(data, by);
-    await this.closePoints(decision.closes_points, by);
+    await this.answerQuestions(decision.closes_questions, by);
     return decision;
   }
 
   override async edit(id: string, changes: DecisionChanges, by: string, based_on_seq: number): Promise<Item<DecisionFields>> {
-    await this.requireKnownPoints(changes.closes_points);
+    await this.requireKnownQuestions(changes.closes_questions);
     const decision = await super.edit(id, changes, by, based_on_seq);
-    if (changes.closes_points) await this.closePoints(changes.closes_points, by);
+    if (changes.closes_questions) await this.answerQuestions(changes.closes_questions, by);
     return decision;
   }
 
-  private async requireKnownPoints(pointIds: string[] | undefined): Promise<void> {
-    if (!pointIds) return;
-    const known = new Set((await this.points.state()).map((point) => point.id));
-    const unknown = pointIds.find((pointId) => !known.has(pointId));
-    if (unknown) throw new FactoryError("invalid", `decision closes_points names ${unknown}, which is no point of this chain`);
+  private async requireKnownQuestions(questionIds: string[] | undefined): Promise<void> {
+    if (!questionIds) return;
+    const known = new Set((await this.questions.state()).map((question) => question.id));
+    const unknown = questionIds.find((questionId) => !known.has(questionId));
+    if (unknown) throw new FactoryError("invalid", `decision closes_questions names ${unknown}, which is no question of this chain`);
   }
 
-  private async closePoints(pointIds: string[], by: string): Promise<void> {
-    for (const pointId of pointIds) {
-      const point = await this.points.get(pointId);
-      if (point?.state === "open") await this.points.edit(pointId, { state: "closed" }, by, point.seq);
+  private async answerQuestions(questionIds: string[], by: string): Promise<void> {
+    for (const questionId of questionIds) {
+      const question = await this.questions.get(questionId);
+      if (question?.state === "open") await this.questions.edit(questionId, { state: "answered" }, by, question.seq);
     }
   }
 }
@@ -109,7 +109,7 @@ export type Chain = {
   store: string;
   logs: {
     idea: Log<typeof ideaRecord.fields>;
-    point: Log<typeof pointRecord.fields>;
+    question: Log<typeof questionRecord.fields>;
     decision: Log<DecisionFields>;
     plan: Log<typeof planRecord.fields>;
     specification: Log<typeof specificationRecord.fields>;
@@ -121,13 +121,14 @@ export type Chain = {
 
 const PLANNER_RECORDS: readonly ChainRecordName[] = ["decision", "specification"];
 
+const SUPERVISOR_OPS: ("add" | "edit" | "list")[] = ["add", "edit", "list"];
 const USER_OPS: ("add" | "edit" | "purge")[] = ["add", "edit", "purge"];
 
 /** One schema per role that sees the record, every field in the record's order. */
 function roleSchemas(owner: RecordType) {
   const fields = Object.values(owner.fields);
   const schemas: Record<string, ReturnType<typeof schema>> = {
-    supervisor: schema({ fields }),
+    supervisor: schema({ fields, ops: SUPERVISOR_OPS }),
     user: schema({ fields, ops: USER_OPS }),
   };
   if (PLANNER_RECORDS.includes(owner.name as ChainRecordName)) schemas.planner = schema({ fields, ops: ["list"] });
@@ -146,11 +147,11 @@ function chainOf(repo: string): Chain {
   const known = chains.get(repo);
   if (known) return known;
   const fileOf = (name: ChainRecordName): string => join(runDirectory(repo), `${name}.jsonl`);
-  const point = new Log(pointRecord, fileOf("point"), roleSchemas(pointRecord));
+  const question = new Log(questionRecord, fileOf("question"), roleSchemas(questionRecord));
   const logs: Chain["logs"] = {
     idea: new Log(ideaRecord, fileOf("idea"), roleSchemas(ideaRecord)),
-    point,
-    decision: new DecisionLog(fileOf("decision"), roleSchemas(decisionRecord), point),
+    question,
+    decision: new DecisionLog(fileOf("decision"), roleSchemas(decisionRecord), question),
     plan: new Log(planRecord, fileOf("plan"), roleSchemas(planRecord)),
     specification: new Log(specificationRecord, fileOf("specification"), roleSchemas(specificationRecord)),
   };
