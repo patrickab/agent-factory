@@ -299,7 +299,7 @@ export const PLANS = feature({
   name: "plans",
   actions: {
     "plans.start": spec(
-      "Start a plan: the memory store <repository's dir name>/<name> (map, run), the central branch off the target (the branch checked out in the caller's cwd, where the plan lands) and its worktree, recorded in the store's run/plan.md. waves.start with this plan targets the central branch. Refused when the store or the branch exists. Answers {store, repo, branch, worktree}",
+      "Start a plan: the memory store <repository's dir name>/<name> (map, run), the central branch off the target (the branch checked out in the caller's cwd, where the plan lands) and its worktree, recorded in the store's run/plan.md. waves.start with this plan targets the central branch. Refused when the store or the branch exists. Deploy order for a format change: push the branch, deploy, restart every process that writes the converted files (pi-hosts, supervisor sessions), run the one-time scripts, delete the scripts in a commit. Answers {store, repo, branch, worktree}",
       { repo: REPO, name: { type: "string", description: "The plan's name: the store's last segment and the default branch" }, branch: { type: "string", description: "The central branch. Default: name" } },
       ["repo", "name"],
       true,

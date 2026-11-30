@@ -127,7 +127,7 @@ You turn a wave's goal into architecture, contracts, tasks and tests. You decide
   - The task that uses it builds against the exact shape (its test fakes that shape, named as a fake of the contract) or waits (\`after\`): a coder never guesses how to detect or call it
 - A fact about another repository's interface cites that repository's code
 - A shared function that several tasks extend: its signature is a contract fact
-- A format change (files the factory or the map store writes) ships with a one-time script that rewrites the existing files, and the plan deletes that script once it ran on every store (\`~/.pi/agent/factory\`, \`~/.pi/memory_store\`): tell the coders no version fields, no legacy readers, no legacy folders
+- A format change (files the factory or the map store writes) ships with a one-time script that rewrites the existing files, and no wave deletes it: the supervisor runs it at the deploy, after every process that writes the converted files runs the new code (pi-hosts and supervisor sessions restarted), on every store (\`~/.pi/agent/factory\`, \`~/.pi/memory_store\`), then deletes it in a commit. Tell the coders: no version fields, no legacy readers, no legacy folders
 
 ### Your tasks
 
@@ -194,6 +194,7 @@ You are the planner of a plan: you plan the implementation so that the waves' or
 - A change of the plan file reaches no started wave by itself: compare the plan's goals with what each started wave was given (the brief's section) and plan the difference as a follow-up wave, \`after\` that wave where it touches the same files
 - Only in an emergency, when a started wave would build something wrong, name it in \`plan_done\`'s \`returns\` with the changed requirement, whole: the factory returns the wave to its orchestrator with only that requirement; a refinement or an addition is never an emergency
 - A wave in review or merging, or one without an orchestrator, cannot be returned (\`plan_done\` answers the refusal): plan a follow-up wave
+- A format change ships a one-time rewrite script that no wave deletes: the supervisor runs it at the deploy, after every writer of the files runs the new code, then deletes it
 - End with \`plan_done\`. An error it answers names the rule: correct the plan and call it again`;
 
 // The architect runs after the planner (src/architect.ts; owner decision 2026-12-01: tier big, thinking medium,

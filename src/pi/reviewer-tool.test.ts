@@ -202,11 +202,14 @@ describe("reviewer tools", () => {
     });
   });
 
-  test("the orchestrator's contract_write refuses write_doc and creates a directory contract with add that the wave lists", async () => {
+  test("the orchestrator's contract_write creates a document contract with write_doc, replaces it, refuses add on it, and creates a directory contract with add that the wave lists", async () => {
     await withOrchestratedWave(async (registered, root, id) => {
       const contractWrite = registered.get("contract_write");
-      expect((await call(contractWrite, { name: "shared", op: { op: "write_doc", text: "t" } })).isError).toBe(true);
-      expect(contractPaths(root, "shared")).toEqual([]);
+      expect((await call(contractWrite, { name: "api-doc", op: { op: "write_doc", text: "first" } })).isError).toBeUndefined();
+      expect(Object.keys(readStore(root, "plan-adv").docs)).toEqual(["run/contract/api-doc.md"]);
+      expect((await call(contractWrite, { name: "api-doc", op: { op: "write_doc", text: "second" } })).isError).toBeUndefined();
+      expect(readStore(root, "plan-adv").docs["run/contract/api-doc.md"]).toBe("second");
+      expect((await call(contractWrite, { name: "api-doc", op: { op: "add", path: "x", description: "d", text: "t" } })).isError).toBe(true);
       const added = await call(contractWrite, { name: "shared", op: { op: "add", path: "shape", description: "the shape", text: "t" } });
       expect(added.isError).toBeUndefined();
       expect(contractPaths(root, "shared")).toEqual(["run/contract/shared/shape"]);

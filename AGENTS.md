@@ -48,7 +48,7 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. Open w
 
 ### Formats
 - No version fields, no legacy readers, no legacy folders in the code
-- A format change ships with a one-time script that rewrites the existing files; the same plan deletes the script once it ran on every store (`~/.pi/agent/factory`, `~/.pi/memory_store`)
+- A format change ships with a one-time script that rewrites the existing files; a wave never deletes it. The supervisor runs it at the deploy, once every process that writes the converted files runs the new code (pi-hosts and supervisor sessions restarted), on every store (`~/.pi/agent/factory`, `~/.pi/memory_store`), then deletes it in a commit
 
 ### Cost
 - Every agent's cost is stored with who caused it. Views show one sum; the split stays in the data

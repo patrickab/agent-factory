@@ -130,20 +130,19 @@ function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<type
   pi.registerTool({
     name: "contract_write",
     label: "Contract write",
-    description: "One memory-store op on a contract of the plan (created when new): add, update or retire one fact of a contract directory. The waves listing it work by it from then on: pending tasks read it at their start; an orchestrator tells the coders of started tasks the change affects with message_task.",
+    description: "One memory-store op on a contract of the plan (created when new): add, update or retire one fact of a contract directory, or write_doc the one document of a document contract (a new name with write_doc creates it; later write_doc calls replace its text). The waves listing it work by it from then on: pending tasks read it at their start; an orchestrator tells the coders of started tasks the change affects with message_task.",
     promptSnippet: "Write a contract of the plan",
     parameters: {
       type: "object",
       required: ["name", "op"],
       properties: {
         name: { type: "string", description: "The contract's name (A-Z a-z 0-9 . _ -)" },
-        op: { type: "object", description: "{op: add | update | retire, path, description?, text?}: path is the fact inside the contract" },
+        op: { type: "object", description: "{op: add | update | retire | write_doc, path?, description?, text?}: path is the fact inside a directory contract; write_doc takes only text" },
       },
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
       const name = nonEmptyString(isRecord(params) ? params.name : undefined);
       if (name === undefined) return toolError("contract_write: name must not be empty");
-      if (isRecord(params) && isRecord(params.op) && params.op.op === "write_doc") return toolError("contract_write: write_doc is refused; add, update or retire one fact of the contract instead");
       try {
         const result = await write(name, isRecord(params) ? params.op : undefined);
         return toolText(`Contract ${name} written.`, result);
