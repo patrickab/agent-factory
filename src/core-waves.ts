@@ -101,12 +101,13 @@ export async function pokeWaveRunner(id: string, env?: RunnerEnv): Promise<void>
 export async function waveTaskViews(
   fold: WaveFold,
   read: ListingReads = {},
-): Promise<{ states: TaskStates; views: Map<string, TaskView>; usages: Map<string, Usage | null>; ownUsages: Map<string, Usage | null>; spents: Map<string, Spent<State | "gates">["ms"]> }> {
+): Promise<{ states: TaskStates; views: Map<string, TaskView>; usages: Map<string, Usage | null>; ownUsages: Map<string, Usage | null>; firstTurns: Map<string, Usage | null>; spents: Map<string, Spent<State | "gates">["ms"]> }> {
   const records = read.records ?? await tasksById();
   const states = new Map<string, State | null>();
   const views = new Map<string, TaskView>();
   const usages = new Map<string, Usage | null>();
   const ownUsages = new Map<string, Usage | null>();
+  const firstTurns = new Map<string, Usage | null>();
   const spents = new Map<string, Spent<State | "gates">["ms"]>();
   await Promise.all(
     fold.tasks.map(async (task) => {
@@ -116,15 +117,16 @@ export async function waveTaskViews(
         states.set(task.key, "cancelled");
         return;
       }
-      const { view, usage, ownUsage, spent } = await taskLook(record, fold.stage);
+      const { view, usage, ownUsage, firstTurnUsage, spent } = await taskLook(record, fold.stage);
       views.set(task.key, view);
       usages.set(task.key, usage);
       ownUsages.set(task.key, ownUsage);
+      firstTurns.set(task.key, firstTurnUsage);
       spents.set(task.key, spent);
       states.set(task.key, view.state);
     }),
   );
-  return { states, views, usages, ownUsages, spents };
+  return { states, views, usages, ownUsages, firstTurns, spents };
 }
 
 /** What a listing reads once for all its waves: every task record by id. */

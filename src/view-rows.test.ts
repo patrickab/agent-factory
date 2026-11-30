@@ -37,7 +37,7 @@ describe("factoryTree planners", () => {
       const base = plannerView({ plan });
       const turn = { id: "arch-1", at: base.turns[0]!.at, origin: null, state, error: state === "failed" ? "no architect_done" : null };
       const architectAgent = agent({ id: `architect:${plan}`, type: "architect", wave: null, started: turn.at, status: state, description: turn.error ?? state });
-      return plannerView({ plan, architect: { tier: "big", usage: usage(0.25), context: 100, time: 1000, turns: [turn] }, agents: [...base.agents, architectAgent] });
+      return plannerView({ plan, architect: { tier: "big", usage: usage(0.25), context: 100, firstTurn: null, time: 1000, turns: [turn] }, agents: [...base.agents, architectAgent] });
     };
     const planners = [withArchitect("x/done", "failed"), withArchitect("x/open", "done")];
     const { rows } = factoryTree({ waves: [done, open], planners, planned: [], others: [], pending: [], brainstorm: null }, NOW);

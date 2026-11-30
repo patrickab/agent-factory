@@ -181,6 +181,7 @@ export function agent(over: Partial<AgentRow> & Pick<AgentRow, "id" | "type">): 
     usage: { input: 100, output: 2000, cacheRead: 300, cacheWrite: 0, cost: 1.5 },
     context: 4000,
     cacheHit: 0.75,
+    firstTurn: null,
     status: "idle",
     active: false,
     name: over.type,

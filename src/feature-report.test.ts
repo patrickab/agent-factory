@@ -3,11 +3,12 @@ import { expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
-import { caseDir, caseTests, makeRepo, useCoreFixture } from "./core-test-kit.ts";
+import { caseDir, caseTests, fakeRecord, makeRepo, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { writePlanReport } from "./feature-report.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { memoryStoreRoot } from "./store.ts";
+import { writeTask } from "./tasks.ts";
 import { appendWaveEvent, createWave } from "./waves.ts";
 
 useCoreFixture();
@@ -50,6 +51,20 @@ test("plans.report answers each wave's thinking level, orchestrator output and c
   const waveOf = (id: string) => report.waves.find((wave) => wave.id === id);
   expect(waveOf(orchestrated)).toMatchObject({ thinking: "low", orchestrator: { output: ORCHESTRATOR_OUTPUT, cost: ORCHESTRATOR_COST }, reviews: 0, tasks: [{ key: "lone", state: "pending", questions: 0 }] });
   expect(waveOf(plain)).toMatchObject({ thinking: null, orchestrator: { output: 0, cost: 0 } });
+});
+
+test("plans.report answers per role the cache share of the first assistant message of each session", async () => {
+  const { store, orchestrated } = await planWithTwoWaves();
+  const assistant = (usage: object) => ({ type: "message", timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: "done" }], usage: { output: 1, cost: { total: 0 }, ...usage } } });
+  const home = orchestratorHome(orchestrated);
+  const orchestratorSession = [assistant({ input: 10, cacheRead: 30, cacheWrite: 10 }), assistant({ input: 90, cacheRead: 0, cacheWrite: 10 })];
+  writeFileSync(join(home.dir, `0_${home.sessionId}.jsonl`), orchestratorSession.map((entry) => JSON.stringify(entry)).join("\n"));
+  const record = { ...fakeRecord(crypto.randomUUID(), makeRepo(true, "coded")), wave: orchestrated, plan: store };
+  await writeTask(record);
+  writeSession(record, [TASK_ENTRY, assistant({ input: 20, cacheRead: 60, cacheWrite: 20 })]);
+  await appendWaveEvent(orchestrated, { kind: "task", key: "lone", taskId: record.id, sessionId: record.sessionId });
+  const { cache } = (await callAction("plans.report", { plan: store })) as { cache: Record<string, number | null> };
+  expect(cache).toEqual({ orchestrator: expect.closeTo(0.6), coder: expect.closeTo(0.6), reviewer: null, planner: null, architect: null, scout: null });
 });
 
 test("writePlanReport writes a section per wave with its level, tasks and rejections, and nothing for a store without a directory", async () => {

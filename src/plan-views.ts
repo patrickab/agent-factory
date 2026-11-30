@@ -42,6 +42,8 @@ export interface ArchitectView {
   tier: Tier;
   usage: Usage | null;
   context: number | null;
+  /** Its turns' first-turn usages summed. */
+  firstTurn: Usage | null;
   time: number;
   /** Oldest first. */
   turns: ArchitectTurnView[];
@@ -101,6 +103,7 @@ export async function plannerView(store: string): Promise<PlannerView | null> {
     wave: null,
     ...rowUsage(turnsUsage),
     context: summaries.at(-1)!.context,
+    firstTurn: summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.firstTurnUsage), null),
     status: latest.state,
     active: latest.state === "running",
     name: "planner",
@@ -140,9 +143,10 @@ export async function architectView(store: string): Promise<ArchitectView | null
   }
   const summaries = await Promise.all(starts.map(async (start) => sessionSummary(await turnSession(join(architectDir(store), start.id)))));
   const usage = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.usage), null);
+  const firstTurn = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.firstTurnUsage), null);
   const plan = await readPlan(store);
   const tier = resolveSettings(plan === undefined ? [] : [await loadSettings(plan.repo)]).roles.architect;
-  return { tier, usage: usage === null ? null : { ...usage, cost: cents(usage.cost) }, context: summaries.at(-1)!.context, time, turns };
+  return { tier, usage: usage === null ? null : { ...usage, cost: cents(usage.cost) }, context: summaries.at(-1)!.context, firstTurn, time, turns };
 }
 
 function architectAgentRow(store: string, architect: ArchitectView): AgentRow {
@@ -156,6 +160,7 @@ function architectAgentRow(store: string, architect: ArchitectView): AgentRow {
     wave: null,
     ...rowUsage(architect.usage),
     context: architect.context,
+    firstTurn: architect.firstTurn,
     status: latest.state,
     active: latest.state === "running",
     name: "architect",

@@ -167,6 +167,8 @@ export interface SessionSummary {
   usage: Usage | null;
   /** The session's own assistant messages, without the reviews handed to it. */
   ownUsage: Usage | null;
+  /** The usage of the first assistant message carrying one; review entries are not the session's own turn. */
+  firstTurnUsage: Usage | null;
   /** The timestamp of the session's first entry, null without entries. */
   started: string | null;
   /** The reviews handed to the session (`factory-review`) together, null before one. */
@@ -185,6 +187,7 @@ export type ReviewTotal = { began: number; wallMs: number; usage: Usage | null }
 export function summarize(entries: Record<string, unknown>[]): SessionSummary {
   let usage: Usage | null = null;
   let ownUsage: Usage | null = null;
+  let firstTurnUsage: Usage | null = null;
   let reviews: ReviewTotal | null = null;
   let lastMessage: string | null = null;
   let context: number | null = null;
@@ -208,13 +211,14 @@ export function summarize(entries: Record<string, unknown>[]): SessionSummary {
     const requestUsage = piUsage(message.usage);
     usage = addUsage(usage, requestUsage);
     ownUsage = addUsage(ownUsage, requestUsage);
+    firstTurnUsage ??= requestUsage;
     if (requestUsage !== null) context = requestUsage.input + requestUsage.cacheRead + requestUsage.cacheWrite;
   }
   const lastMessageEntry = entries.findLast((entry) => entry.type === "message");
   const lastMessageRecord = lastMessageEntry?.message as Record<string, unknown> | undefined;
   const isTurnEnded = lastMessageRecord?.role === "assistant" && lastMessageRecord.stopReason !== "toolUse";
   const started = entries.length === 0 ? null : String(entries[0].timestamp);
-  return { snapshot: rebuild(entries), usage, ownUsage, started, reviews, lastMessage, context, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
+  return { snapshot: rebuild(entries), usage, ownUsage, firstTurnUsage, started, reviews, lastMessage, context, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
 }
 
 /** Where the summary of the session file `sessionPath` is kept once its task finished: `cache/sessions/<file name>.json`. */
@@ -262,14 +266,14 @@ export async function sessionSummary(sessionPath: string | null): Promise<Sessio
  * The task as clients see it, its unrounded usage for sums (the view shows cents), its coder's own usage (no reviews,
  * no scouts), its reviews together and its wall time by state. `knownWaveStage`: its wave's stage, read already.
  */
-export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): Promise<{ view: TaskView; usage: Usage | null; ownUsage: Usage | null; reviews: ReviewTotal | null; spent: Spent<State | "gates">["ms"] }> {
+export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): Promise<{ view: TaskView; usage: Usage | null; ownUsage: Usage | null; firstTurnUsage: Usage | null; reviews: ReviewTotal | null; spent: Spent<State | "gates">["ms"] }> {
   // Liveness before the state: a runner writes its last state before it exits, so a state read after a dead runner is
   // its last one; read the other way round, a runner that wrote `done` and exited in between looks interrupted.
   const runners = await liveRunners(record);
   const running = runners.length > 0;
   const waitingForSlot = await slotWaitingFor(runners);
   const sessionPath = (await sessionFilePath(record.sessionDir, record.sessionId)) ?? null;
-  const { snapshot, usage: sessionUsage, ownUsage, reviews, lastMessage, context, turnEnded } = await sessionSummary(sessionPath);
+  const { snapshot, usage: sessionUsage, ownUsage, firstTurnUsage, reviews, lastMessage, context, turnEnded } = await sessionSummary(sessionPath);
   const usage = addUsage(sessionUsage, await scoutUsage({ kind: "task", id: record.id }));
   // The task has a state once it wrote a `factory-state` entry.
   const last = snapshot?.at ? snapshot : null;
@@ -303,7 +307,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   };
   const waveStage = await taskWaveStage(record, knownWaveStage);
   const spent = snapshot ? spentUntil(snapshot, view.interrupted, new Date().toISOString()) : {};
-  return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, waveStage) === null) }, usage, ownUsage, reviews, spent };
+  return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, waveStage) === null) }, usage, ownUsage, firstTurnUsage, reviews, spent };
 }
 
 /** `TaskView.silentSince` of a task running in `sessionPath`. */

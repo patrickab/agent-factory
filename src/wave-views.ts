@@ -51,6 +51,8 @@ export interface AgentRow {
   context: number | null;
   /** `cacheHitRate(usage)`: cache reads over all input tokens, 0..1; null without input tokens. */
   cacheHit: number | null;
+  /** The first-turn usages of its session files summed; null without one (the reviewer of a task outside a wave keeps no session). */
+  firstTurn: Usage | null;
   /** Its state in its type's own words. */
   status: string;
   active: boolean;
@@ -81,7 +83,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const file = await readWave(id);
   const full = file.fold;
   const { overrides: _overrides, base: _base, contracts: _contracts, conflicts: _conflicts, taskReviews: _taskReviews, fixes: _fixes, reviewBegan: _began, gatedCommit: _gated, started: _started, spent: _spent, ...fold } = full;
-  const { states, views, usages, ownUsages, spents } = await waveTaskViews(full, read);
+  const { states, views, usages, ownUsages, firstTurns, spents } = await waveTaskViews(full, read);
   const running = runners.length > 0;
   const waitingForSlot = await slotWaitingFor(runners);
   const waves = all ?? (await listWaves());
@@ -130,7 +132,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const time = waveTime(full, [...spents.values()], interrupted, new Date().toISOString());
   const silentSince = running ? await reviewerSilentSince(full, [...views.values()]) : null;
   const view: WaveView = { ...fold, stackedOn, stages, scouts: scouting || fold.stage === "orchestrating" ? scouts : [], reviews, minors, notes, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) };
-  const agents = await waveAgents(full, view, { views, ownUsages, spents }, orchestrator, waveScoutReads);
+  const agents = await waveAgents(full, view, { views, ownUsages, firstTurns, spents }, orchestrator, waveScoutReads);
   const began = full.started ? (file.events.find((event) => event.kind === "start")?.at ?? full.createdAt) : null;
   const ended = waveFinal(full.stage) ? full.spent.since : null;
   return { view, events: file.events, orchestratorUsage, orchestrator, agents, began, ended };
@@ -140,7 +142,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
 async function waveAgents(
   fold: WaveFold,
   view: WaveView,
-  tasks: Pick<Awaited<ReturnType<typeof waveTaskViews>>, "views" | "ownUsages" | "spents">,
+  tasks: Pick<Awaited<ReturnType<typeof waveTaskViews>>, "views" | "ownUsages" | "firstTurns" | "spents">,
   orchestrator: WaveOrchestrator | null,
   waveScoutReads: ScoutRead[],
 ): Promise<AgentRow[]> {
@@ -155,7 +157,7 @@ async function waveAgents(
     const taskView = tasks.views.get(task.key);
     if (taskView === undefined) continue;
     const tier = task.model ?? roles.coder.at(-1)!;
-    rows.push(coderRow(task.key, taskView, tasks.ownUsages.get(task.key) ?? null, tasks.spents.get(task.key)?.running ?? 0, tier, fold.tag));
+    rows.push(coderRow(task.key, taskView, tasks.ownUsages.get(task.key) ?? null, tasks.firstTurns.get(task.key) ?? null, tasks.spents.get(task.key)?.running ?? 0, tier, fold.tag));
     scoutReads.push(...(await readScouts({ kind: "task", id: taskView.id })));
   }
   rows.push(...scoutReads.map((scout) => scoutAgentRow(scout, roles.scout, fold.tag)));
@@ -176,6 +178,7 @@ function orchestratorRow(view: WaveView, orchestrator: WaveOrchestrator): AgentR
     wave: view.tag,
     ...rowUsage(summary.usage),
     context: summary.context,
+    firstTurn: summary.firstTurnUsage,
     status,
     active: subject !== null,
     name: "orchestrator",
@@ -201,6 +204,7 @@ function reviewerRow(fold: WaveFold, view: WaveView, taskViews: Map<string, Task
     wave: fold.tag,
     ...rowUsage(summary.usage),
     context: summary.context,
+    firstTurn: summary.firstTurnUsage,
     status: active ? "reviewing" : waveFinal(fold.stage) ? "done" : "idle",
     active,
     name: "reviewer",
@@ -209,7 +213,7 @@ function reviewerRow(fold: WaveFold, view: WaveView, taskViews: Map<string, Task
 }
 
 /** A started task's coder, named by its key: its own usage (`ownUsage`) and its time in state `running` (`runningMs`). */
-function coderRow(key: string, task: TaskView, ownUsage: Usage | null, runningMs: number, tier: Tier, wave: string | null): AgentRow {
+function coderRow(key: string, task: TaskView, ownUsage: Usage | null, firstTurn: Usage | null, runningMs: number, tier: Tier, wave: string | null): AgentRow {
   return {
     id: `coder:${task.id}`,
     type: "coder",
@@ -219,6 +223,7 @@ function coderRow(key: string, task: TaskView, ownUsage: Usage | null, runningMs
     wave,
     ...rowUsage(ownUsage),
     context: task.context,
+    firstTurn,
     status: task.interrupted ? "interrupted" : (task.state ?? "starting"),
     active: task.state === "running" && !task.interrupted,
     name: key,
@@ -226,7 +231,7 @@ function coderRow(key: string, task: TaskView, ownUsage: Usage | null, runningMs
   };
 }
 
-export function scoutAgentRow({ view, context }: ScoutRead, tier: Tier, wave: string | null): AgentRow {
+export function scoutAgentRow({ view, context, firstTurn }: ScoutRead, tier: Tier, wave: string | null): AgentRow {
   const endedAt = view.endedAt ?? new Date().toISOString();
   return {
     id: `scout:${view.id}`,
@@ -237,6 +242,7 @@ export function scoutAgentRow({ view, context }: ScoutRead, tier: Tier, wave: st
     wave,
     ...rowUsage(view.usage),
     context,
+    firstTurn,
     status: view.interrupted ? "interrupted" : view.state,
     active: view.state === "running" && view.running,
     name: "scout",
@@ -251,12 +257,15 @@ async function scoutSessionPath(dir: string): Promise<string | null> {
   return name === undefined ? null : join(sessionDir, name);
 }
 
-/** A scout's view and the tokens its session holds now. */
-type ScoutRead = { view: ScoutView; context: number | null };
+/** A scout's view, the tokens its session holds now and its first turn's usage. */
+type ScoutRead = { view: ScoutView; context: number | null; firstTurn: Usage | null };
 
 /** The scouts started for `caller`, oldest first. */
 export async function readScouts(caller: ScoutCaller): Promise<ScoutRead[]> {
-  const reads = (await scoutDirs(caller)).map(async (dir) => ({ view: await scoutView(dir), context: (await sessionSummary(await scoutSessionPath(dir))).context }));
+  const reads = (await scoutDirs(caller)).map(async (dir) => {
+    const { context, firstTurnUsage } = await sessionSummary(await scoutSessionPath(dir));
+    return { view: await scoutView(dir), context, firstTurn: firstTurnUsage };
+  });
   return (await Promise.all(reads)).sort((a, b) => a.view.createdAt.localeCompare(b.view.createdAt));
 }
 
@@ -387,8 +396,8 @@ export async function sessionAgents(origin: string): Promise<AgentRow[]> {
   const rolesOf = async (repo: string) => resolveSettings([await loadSettings(repo)]).roles;
   const taskRows = records.map(async (record) => {
     const roles = await rolesOf(record.repo);
-    const { view, ownUsage, reviews, spent } = await taskLook(record);
-    const rows = [coderRow(record.tag, view, ownUsage, spent.running ?? 0, roles.coder.at(-1)!, null)];
+    const { view, ownUsage, firstTurnUsage, reviews, spent } = await taskLook(record);
+    const rows = [coderRow(record.tag, view, ownUsage, firstTurnUsage, spent.running ?? 0, roles.coder.at(-1)!, null)];
     if (reviews !== null) rows.push(taskReviewerRow(view, reviews, roles.reviewer));
     const scouts = await readScouts({ kind: "task", id: record.id });
     return [...rows, ...scouts.map((scout) => scoutAgentRow(scout, roles.scout, null))];
@@ -409,6 +418,7 @@ function taskReviewerRow(task: TaskView, reviews: ReviewTotal, tier: Tier): Agen
     wave: null,
     ...rowUsage(reviews.usage),
     context: null,
+    firstTurn: null,
     status: isReviewing ? "reviewing" : task.state !== null && isFinal(task.state) ? "done" : "idle",
     active: isReviewing && task.running,
     name: "reviewer",
