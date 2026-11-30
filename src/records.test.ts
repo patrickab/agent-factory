@@ -1,0 +1,124 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdtemp, readFile, rm, writeFile, appendFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Log, Role, StaleEdit, choice, line, number, priority, record, schema, text, type Action } from "./records.ts";
+
+const idea = record("idea", {
+  describe: "An idea to build.",
+  fields: { title: line({ describe: "short name" }), body: text(), rank: priority(), owner: line({ editable: false }), note: line(), size: number() },
+});
+
+let dir: string;
+let file: string;
+beforeEach(async () => {
+  dir = await mkdtemp(join(tmpdir(), "records-"));
+  file = join(dir, "ideas.jsonl");
+});
+afterEach(() => rm(dir, { recursive: true, force: true }));
+
+const newLog = (): Log<typeof idea.fields> => new Log(idea, file, { user: schema({ fields: [idea.fields.title, idea.fields.owner, idea.fields.body, idea.fields.size], ops: ["add", "edit", "remove", "purge", "list"] }) });
+const lines = async (): Promise<Action[]> => (await readFile(file, "utf8")).trim().split("\n").map((entry) => JSON.parse(entry) as Action);
+const cachePath = (): string => join(dir, "ideas.state.json");
+
+test("a fresh Log replays add, edit and remove without the state cache", async () => {
+  const log = newLog();
+  const first = await log.add({ title: "a", size: 1 }, "user");
+  const second = await log.add({ title: "b", size: 1 }, "user");
+  const edited = await log.edit(first.id, { body: "new" }, "planner", first.seq);
+  await log.remove(second.id, "user");
+  await rm(cachePath(), { force: true });
+  const state = await newLog().state();
+  expect(state.map((item) => [item.id, item.body, item.seq, item.by])).toEqual([[first.id, "new", edited.seq, "planner"]]);
+});
+
+test("an edit line holds only the changed field", async () => {
+  const log = newLog();
+  const item = await log.add({ title: "a", body: "b", rank: 3, size: 1 }, "user");
+  await log.edit(item.id, { body: "c" }, "user", item.seq);
+  expect((await lines()).at(-1)).toMatchObject({ op: "edit", based_on_seq: item.seq, data: { body: "c" } });
+  expect(Object.keys((await lines()).at(-1)?.data ?? {})).toEqual(["body"]);
+  expect(await log.get(item.id)).toMatchObject({ title: "a", body: "c", rank: 3 });
+});
+
+test("an edit based on an older seq is refused with the changes since", async () => {
+  const log = newLog();
+  const item = await log.add({ title: "a", size: 1 }, "user");
+  await newLog().edit(item.id, { body: "other" }, "planner", item.seq);
+  const before = await lines();
+  const refusal = await log.edit(item.id, { body: "mine" }, "user", item.seq).catch((error: unknown) => error);
+  expect(refusal).toBeInstanceOf(StaleEdit);
+  expect((refusal as StaleEdit).code).toBe("refused");
+  expect((refusal as StaleEdit).actions).toEqual(before.filter((action) => action.id === item.id && action.seq > item.seq));
+  expect(await lines()).toEqual(before);
+});
+
+test("remove keeps the item's lines, purge leaves no data of the item", async () => {
+  const log = newLog();
+  const removed = await log.add({ title: "kept-history", size: 1 }, "user");
+  const purged = await log.add({ title: "secret-title", size: 1 }, "user");
+  await log.edit(purged.id, { body: "secret-body" }, "user", purged.seq);
+  await log.state();
+  await log.remove(removed.id, "user");
+  await log.purge(purged.id, "user");
+  await log.state();
+  const fileText = await readFile(file, "utf8");
+  const cacheText = await readFile(cachePath(), "utf8");
+  expect(fileText).toContain("kept-history");
+  expect(fileText + cacheText).not.toMatch(/secret/);
+  expect((await lines()).filter((action) => action.id === purged.id)).toEqual([{ seq: expect.any(Number), at: expect.any(String), by: "user", op: "purge", id: purged.id }]);
+  const before = await lines();
+  const next = await log.add({ title: "c", size: 1 }, "user");
+  expect(next.seq).toBeGreaterThan(Math.max(...before.map((action) => action.seq)));
+  expect(Number(next.id.split("-")[1])).toBeGreaterThan(Number(purged.id.split("-")[1]));
+});
+
+test("a read applies only the lines after the cache's seq", async () => {
+  const log = newLog();
+  const item = await log.add({ title: "a", size: 1 }, "user");
+  await log.state();
+  const cache = JSON.parse(await readFile(cachePath(), "utf8"));
+  cache.items[0].title = "altered";
+  await writeFile(cachePath(), JSON.stringify(cache));
+  await newLog().add({ title: "b", size: 1 }, "user");
+  const state = await log.state();
+  expect(state.map((entry) => entry.title)).toEqual(["altered", "b"]);
+  expect(state[0].id).toBe(item.id);
+  expect(JSON.parse(await readFile(cachePath(), "utf8")).seq).toBe((await lines()).at(-1)?.seq);
+});
+
+test("a torn last line is skipped and the next add starts a new line", async () => {
+  const log = newLog();
+  await log.add({ title: "a", size: 1 }, "user");
+  await appendFile(file, '{"seq":2,"at":"x","by":"u","op":"add","id":"idea-2","data":{"tit');
+  expect((await log.state()).map((item) => item.title)).toEqual(["a"]);
+  const added = await log.add({ title: "b", size: 1 }, "user");
+  const complete = (await readFile(file, "utf8")).split("\n").filter((entry) => entry.endsWith("}"));
+  expect(complete.map((entry) => JSON.parse(entry).id)).toEqual(["idea-1", added.id]);
+  expect((await log.state()).map((item) => item.title)).toEqual(["a", "b"]);
+});
+
+test("concurrent adds get distinct seqs and ids", async () => {
+  const log = newLog();
+  await Promise.all(Array.from({ length: 50 }, (_, index) => log.add({ title: `t${index}`, size: 1 }, "user")));
+  const written = await lines();
+  expect(written.map((action) => action.seq).toSorted((a, b) => a - b)).toEqual(Array.from({ length: 50 }, (_, index) => index + 1));
+  expect(new Set(written.map((action) => action.id)).size).toBe(50);
+}, 30_000);
+
+test("generated tools expose the visible editable fields and act as the role", async () => {
+  const log = newLog();
+  const tools = new Role("planner", [[log as unknown as Log, "user"]]).tools();
+  const byName = Object.fromEntries(tools.map((tool) => [tool.name, tool]));
+  expect(Object.keys(byName)).toEqual(["idea_add", "idea_edit", "idea_remove", "idea_purge", "idea_list"]);
+  expect(byName.idea_add.parameters.required).toEqual(["size"]);
+  expect(Object.keys(byName.idea_add.parameters.properties).toSorted()).toEqual(["body", "size", "title"]);
+  expect(byName.idea_edit.parameters.required).toEqual(["id", "based_on_seq"]);
+  expect(Object.keys(byName.idea_edit.parameters.properties).toSorted()).toEqual(["based_on_seq", "body", "id", "size", "title"]);
+  expect(byName.idea_remove.parameters.required).toEqual(["id"]);
+  expect(byName.idea_purge.parameters.required).toEqual(["id"]);
+  expect(byName.idea_list.parameters.required).toEqual([]);
+  const answer = await byName.idea_add.execute("call", { title: "x", body: "y", size: 2 });
+  expect(answer.isError).toBeUndefined();
+  expect((await lines())[0]).toMatchObject({ by: "planner", data: { title: "x", body: "y", rank: 0, owner: "", note: "", size: 2 } });
+});
