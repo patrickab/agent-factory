@@ -583,6 +583,23 @@ describe("waiting on waves and the wave actions", () => {
     }
   });
 
+  test("waves.retry of a blocked started wave stacked on an unmerged wave builds, it does not review", async () => {
+    const repo = makeRepo();
+    const holder = waveId(5, 2);
+    const declaration = { repo, plan: null, title: "feat: h", request: "r", target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} };
+    await createWave({ ...declaration, id: holder, tag: "hold/h1", branch: "main-hold-h1" });
+    await createWave({ ...declaration, id: WAVE(), tag: "factory/w1", branch: "main-factory-w1", after: [holder] });
+    await appendWaveEvent(WAVE(), { kind: "start", base: "abc" });
+    await appendWaveEvent(WAVE(), { kind: "orchestrated", summary: "s" });
+    await appendWaveEvent(WAVE(), { kind: "stage", stage: "blocked", reason: "infra" });
+    try {
+      const { wave } = (await callAction("waves.retry", { id: WAVE() })) as { wave: WaveView };
+      expect(wave.stage).toBe("building");
+    } finally {
+      await stopWaveRunners(WAVE());
+    }
+  });
+
   /** A live stand-in of the wave's runner; resolves with the function that ends it. */
   async function fakeRunner(): Promise<() => Promise<void>> {
     const end = join(caseDir, "runner-end");

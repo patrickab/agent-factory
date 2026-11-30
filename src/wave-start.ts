@@ -66,13 +66,14 @@ type AfterLook = { waiting: string[]; stackedOn: string[]; never: string | null 
 export async function queueStalled(fold: WaveFold, look: AfterLook, running: boolean): Promise<boolean> {
   const isWaiting = look.waiting.length > 0 || look.stackedOn.length > 0;
   if (fold.stage !== "queued" || running || look.never !== null || isWaiting) return false;
-  for (const id of fold.after) if ((await liveWaveRunners(id)).length > 0) return false;
+  for (const id of fold.after) if (!fold.mergeOnly?.includes(id) && (await liveWaveRunners(id)).length > 0) return false;
   return fold.proof === undefined || proofRests(await proofView(fold.proof));
 }
 
 /**
  * One walk over the waves `fold` names, in `after` order. `waiting`: those that keep a wave not started from starting
- * (not passed their review); `stackedOn`: those it would start on, or for a started wave its stack (not merged);
+ * (tasks not merged); `stackedOn`: those it would start on, or for a started wave every one not merged (its stack,
+ * or a merge-only wave it reviews after). A merge-only wave (`mergeOnly`) is in neither for a wave not started;
  * `never`: why it can never start or merge (a named wave cancelled, or removed before it started), else null. A
  * removed wave counts as merged for a started wave: the removal guard lets only a merged wave go under it. `all`: the
  * waves read already (else each is read).
@@ -94,12 +95,17 @@ export async function afterLook(fold: WaveFold, all?: readonly WaveFile[]): Prom
     }
     const named = file.fold;
     if (named.stage === "cancelled") {
+      const isMergeOnly = fold.mergeOnly?.includes(id) ?? false;
+      const startedNever = isMergeOnly
+        ? `it merges after wave ${named.tag} (${shown}), which was cancelled: it can never merge`
+        : `it is stacked on wave ${named.tag} (${shown}), which was cancelled: its branch holds that wave's change, which never merges`;
       const never = fold.started
-        ? `it is stacked on wave ${named.tag} (${shown}), which was cancelled: its branch holds that wave's change, which never merges`
+        ? startedNever
         : `it waits for wave ${named.tag} (${shown}), which was cancelled: it can never start; waves.cancel or waves.remove it`;
       return { waiting, stackedOn, never };
     }
     if (named.stage === "merged") continue;
+    if (!fold.started && fold.mergeOnly?.includes(id)) continue;
     if (fold.started || waveTasksMerged(named.stage)) stackedOn.push(id);
     else waiting.push(id);
   }
@@ -115,7 +121,7 @@ export async function recordNeverStart(fold: WaveFold): Promise<boolean> {
 }
 
 /**
- * The wave's runner on a queued wave: when every wave it names passed its review it starts (its branch moved to the
+ * The wave's runner on a queued wave: when every wave it names (merge-only ones aside) has its tasks merged it starts (its branch moved to the
  * target's tip, or to a stack commit of the changes of the waves not merged yet, then a `start` event with that commit
  * as `base`), else it rests, recording why when it never can. Its branch holding commits of its own, or the move
  * failing: `blocked`. A stack that cannot be built (a conflict, a stacked branch gone) rests until the next poke.
@@ -330,6 +336,9 @@ export const WAVE_START_HANDLERS = {
       throw new FactoryError("invalid", `waves.start: ${branch} (target and tag) is no valid branch name`);
     }
     const after = resolveAfter(params.after as string[] | undefined, await listWaves(repo), { id: "", tag, target }, "waves.start");
+    const mergeOnly = resolveAfter(params.mergeOnly as string[] | undefined, await listWaves(repo), { id: "", tag, target }, "waves.start: mergeOnly");
+    const unknownMergeOnly = mergeOnly.filter((mergeOnlyId) => !after.includes(mergeOnlyId));
+    if (unknownMergeOnly.length > 0) throw new FactoryError("invalid", `waves.start: mergeOnly names waves not in after: ${unknownMergeOnly.map(short).join(", ")}`);
     checkFileOverlaps(specs, unorderedOpenWaves(await listWaves(repo), { id: "", repo, target, after }));
     // Last of the checks: freeing changes git state, so a refused start leaves it as it was.
     if (await localBranchExists(repo, branch)) await freeCancelledWavesBranch(repo, branch, target, tag);
@@ -352,6 +361,7 @@ export const WAVE_START_HANDLERS = {
       target,
       base,
       ...(after.length > 0 ? { after } : {}),
+      ...(mergeOnly.length > 0 ? { mergeOnly } : {}),
       ...(proof === null ? {} : { proof }),
       ...(contracts === undefined ? {} : { contracts }),
       origin: origin ?? null,

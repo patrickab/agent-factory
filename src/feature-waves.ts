@@ -16,7 +16,7 @@ export const WAVES = feature({
   name: "waves",
   actions: {
     "waves.start": spec(
-      "Declare a wave: a set of tasks, a goal its orchestrator works out, or a goal with its first tasks, on one new branch (<target>-<tag with / as ->) off the target, the factory starts each task once the tasks it waits for (after) are done. With after (waves it waits for): queued, its branch cut and its tasks started once every one of them has passed its review (merging or merged), on a stack commit holding the changes of those not yet merged (a conflict between them keeps the wave queued until its stack is merged); answers {wave}",
+      "Declare a wave: a set of tasks, a goal its orchestrator works out, or a goal with its first tasks, on one new branch (<target>-<tag with / as ->) off the target, the factory starts each task once the tasks it waits for (after) are done. With after (waves it waits for): queued, its branch cut and its tasks started once every one of them has merged its tasks, on a stack commit holding the changes of those not yet merged (a conflict between them keeps the wave queued until its stack is merged); answers {wave}",
       {
         repo: REPO,
         tag: { ...TAG, description: "The wave's tag (its tasks carry it): segments of A-Z a-z 0-9 . _ @ + - joined by /" },
@@ -36,7 +36,13 @@ export const WAVES = feature({
           type: "array",
           items: { type: "string" },
           description:
-            "Waves this one waits for, by tag (the newest not cancelled) or id, of the same repository and target: the wave is queued and starts once every one has passed its review (merging or merged); the ones not yet merged are its stack: it starts on a commit holding their changes, and reviews only after they are merged",
+            "Waves this one waits for, by tag (the newest not cancelled) or id, of the same repository and target: the wave is queued and starts once every one has merged its tasks; the ones not yet merged are its stack: it starts on a commit holding their changes, and reviews only after they are merged",
+        },
+        mergeOnly: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Tags or ids of waves in after that this one starts without waiting for: it starts on the target's tip without a stack commit, and reviews and merges only after they merged",
         },
         contracts: {
           type: "array",
@@ -131,5 +137,5 @@ export const WAVES = feature({
     return { ...WAVE_START_HANDLERS, ...WAVE_HANDLERS, ...WAVE_VIEW_HANDLERS };
   },
   toolBlurb:
-    '"tasks.start" one self-contained task; "waves.start" a planned set of tasks (after = keys a task waits for) on one branch, each task reviewed, then the whole, merged once; its after = tags or ids of waves it waits for: it stays queued until they have passed their review (merging or merged).',
+    '"tasks.start" one self-contained task; "waves.start" a planned set of tasks (after = keys a task waits for) on one branch, each task reviewed, then the whole, merged once; its after = tags or ids of waves it waits for: it stays queued until they have merged their tasks.',
 });

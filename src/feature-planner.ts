@@ -1,7 +1,7 @@
 /**
  * From the execution plan (`execution-plan.ts`) to waves: an entry gets its wave when every wave it comes after has
- * passed its review (`declarePlanned`), through `waves.start` called directly. `plans.arrange` is the supervisor's write
- * of the execution plan; a wave's runner advances the plan on every step of a merging or final wave and lands it only
+ * merged its tasks, or is declared and provides a contract it consumes (`declarePlanned`), through `waves.start` called directly.
+ * `plans.arrange` is the supervisor's write of the execution plan; a wave's runner advances the plan on every step of a merging or final wave and lands it only
  * once settled.
  * Its notices tell a turn's origin how the turn ended: the execution plan, or why it planned nothing.
  */
@@ -129,46 +129,64 @@ export async function rewriteStaleMap(plan: Plan, env: RunnerEnv): Promise<strin
   return changedFiles;
 }
 
-/** Declares every entry whose `after` waves all passed their review (it starts stacked on those not merged), in the plan's order, under the plan's advance lock. Idempotent; nothing without an execution plan. */
+/**
+ * Declares, in the plan's order and under the plan's advance lock, every entry whose remaining waits are merge-only:
+ * declared waves providing a contract it consumes (passed as `mergeOnly`; it builds at once and merges after them).
+ * Repeats until a pass declares nothing new, so a provider declared in this call lets its consumer follow. Idempotent.
+ */
 export async function declarePlanned(store: string, context: PlanContext): Promise<Declared> {
   const lock = join(factoryHome(), "locks", `plan-advance-${store.replaceAll("/", "-")}`);
   return withLock(lock, `plan ${store} is being advanced`, Infinity, async () => {
     const result: Declared = { declared: [], failed: [] };
     if (await architectPending(store)) return result;
-    const startable = (await plannedStates(store)).filter((entry) => entry.state === "planned" && entry.waits.length === 0);
-    const pendingGoals = new Set((await pendingChanges(store)).map((change) => change.goal));
-    const isStartingChangedGoal = startable.some((entry) => entry.goals.some((goal) => pendingGoals.has(goal)));
-    if (isStartingChangedGoal) await flushPlanFile(store);
-    const plan = await readPlan(store);
-    const file = await readPlanFile(store);
-    if (plan === undefined || file === null) return result;
     const architectContracts = await architectWaveContracts(store);
-    for (const entry of startable) {
-      const wave = architectContracts.get(entry.tag);
-      const contracts = [...new Set([...(wave?.provides ?? []), ...(wave?.consumes ?? [])])];
-      const goalText = waveGoalText(entry, file);
-      const tasks = waveTasks(entry, file);
-      const params = {
-        repo: plan.repo,
-        tag: entry.tag,
-        title: entry.title,
-        plan: store,
-        goals: entry.goals,
-        after: entry.after,
-        request: goalText,
-        ...(entry.orchestrated ? { goal: goalText } : {}),
-        ...(tasks.length > 0 ? { tasks } : {}),
-        ...(entry.thinking === undefined ? {} : { thinking: entry.thinking }),
-        ...(contracts.length > 0 ? { contracts } : {}),
+    const tried = new Set<string>();
+    for (;;) {
+      const entries = await plannedStates(store);
+      const hasWave = new Set(entries.filter((entry) => entry.state !== "planned" && entry.state !== "cancelled").map((entry) => entry.tag));
+      const isMergeOnly = (entry: PlannedState, wait: string): boolean => {
+        const consumes = architectContracts.get(entry.tag)?.consumes ?? [];
+        const provides = architectContracts.get(wait)?.provides ?? [];
+        return hasWave.has(wait) && provides.some((name) => consumes.includes(name));
       };
-      try {
-        await WAVE_START_HANDLERS["waves.start"](params, { cwd: plan.repo, signal: undefined, env: context.env, origin: context.origin });
-        result.declared.push(entry.tag);
-      } catch (error) {
-        result.failed.push({ tag: entry.tag, error: errorText(error) });
+      const startable = entries.filter(
+        (entry) => entry.state === "planned" && !tried.has(entry.tag) && entry.waits.every((wait) => isMergeOnly(entry, wait)),
+      );
+      if (startable.length === 0) return result;
+      const pendingGoals = new Set((await pendingChanges(store)).map((change) => change.goal));
+      const isStartingChangedGoal = startable.some((entry) => entry.goals.some((goal) => pendingGoals.has(goal)));
+      if (isStartingChangedGoal) await flushPlanFile(store);
+      const plan = await readPlan(store);
+      const file = await readPlanFile(store);
+      if (plan === undefined || file === null) return result;
+      for (const entry of startable) {
+        tried.add(entry.tag);
+        const wave = architectContracts.get(entry.tag);
+        const contracts = [...new Set([...(wave?.provides ?? []), ...(wave?.consumes ?? [])])];
+        const goalText = waveGoalText(entry, file);
+        const tasks = waveTasks(entry, file);
+        const params = {
+          repo: plan.repo,
+          tag: entry.tag,
+          title: entry.title,
+          plan: store,
+          goals: entry.goals,
+          after: entry.after,
+          ...(entry.waits.length > 0 ? { mergeOnly: entry.waits } : {}),
+          request: goalText,
+          ...(entry.orchestrated ? { goal: goalText } : {}),
+          ...(tasks.length > 0 ? { tasks } : {}),
+          ...(entry.thinking === undefined ? {} : { thinking: entry.thinking }),
+          ...(contracts.length > 0 ? { contracts } : {}),
+        };
+        try {
+          await WAVE_START_HANDLERS["waves.start"](params, { cwd: plan.repo, signal: undefined, env: context.env, origin: context.origin });
+          result.declared.push(entry.tag);
+        } catch (error) {
+          result.failed.push({ tag: entry.tag, error: errorText(error) });
+        }
       }
     }
-    return result;
   });
 }
 

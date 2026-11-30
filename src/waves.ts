@@ -134,6 +134,8 @@ export interface WaveDeclaration {
   target: string;
   base: string;
   after?: string[];
+  /** Ids in `after` it starts without waiting for; it still reviews and merges only after they merged. */
+  mergeOnly?: string[];
   /** The gate proof of the target's tip it waits for (`gates-prove.ts` `baseProof`); its flaky names reach the reviewer. */
   proof?: string;
   /** The contracts (memory-store, the store is `plan`) its tasks work by (absent: none). */

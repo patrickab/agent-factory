@@ -280,6 +280,36 @@ test("the architect writes the contracts between the waves before they are decla
   }
 }, ARCHITECT_MS);
 
+const EARLY_START_CASES = [
+  { name: "a consumer is declared at once, merge-only on its provider", consumes: ["api"], isEarly: true },
+  { name: "an entry that consumes nothing of its predecessor keeps waiting", consumes: [], isEarly: false },
+];
+for (const { name, consumes, isEarly } of EARLY_START_CASES) test(`after the architect's turn, ${name}`, async () => {
+  const plan = await startedPlan();
+  process.env.FAKE_PLAN = JSON.stringify([entry("m1/a", ["a"]), entry("m1/b", ["a"], { after: ["m1/a"] })]);
+  const waves = [{ tag: "m1/a", provides: ["api"], consumes: [] }, { tag: "m1/b", provides: [], consumes }];
+  process.env.FAKE_ARCHITECT = JSON.stringify({ contracts: [API_CONTRACT], done: { decisions: [{ decision: "m1/a owns the api", reason: "it builds it" }], waves } });
+  try {
+    await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
+    await until(async () => (await plannerEnds(plan)).length === 1, ARCHITECT_MS);
+    expect(await plannerEnds(plan)).toEqual([expect.objectContaining({ state: "done" })]);
+    const provider = (await waveTagged(plan, "m1/a"))!;
+    const consumer = await waveTagged(plan, "m1/b");
+    if (!isEarly) {
+      expect(consumer).toBeUndefined();
+      expect(await plannedStates(plan.store)).toContainEqual(expect.objectContaining({ tag: "m1/b", state: "planned", waits: ["m1/a"] }));
+      return;
+    }
+    const { declaration } = await readWave(consumer!.id);
+    expect(declaration.after).toEqual([provider.id]);
+    expect(declaration.mergeOnly).toEqual([provider.id]);
+    await until(async () => (await readWave(consumer!.id)).fold.started, ARCHITECT_MS);
+    expect((await readWave(consumer!.id)).fold.base).toBe(git(plan.repo, "rev-parse", plan.branch));
+  } finally {
+    await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+  }
+}, ARCHITECT_MS);
+
 test("a failed architect turn fails the planner's turn and holds every wave not started", async () => {
   const plan = await startedPlan();
   process.env.FAKE_PLAN = JSON.stringify([entry("m1/a", ["a"])]);

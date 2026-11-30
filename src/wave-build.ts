@@ -151,7 +151,7 @@ export async function build(fold: WaveFold): Promise<Next> {
       await move("reviewing", null);
       return "again";
     }
-    const holdDetail = `its tasks are done; it reviews once the waves it is stacked on merged: ${stackedOn.map(short).join(", ")}`;
+    const holdDetail = `its tasks are done; it reviews once the waves it comes after merged: ${stackedOn.map(short).join(", ")}`;
     const held = await appendWaveEvents(id, (now) => (now.stage === "building" && now.detail !== holdDetail ? [{ kind: "stage", stage: "building", reason: null, detail: holdDetail }] : null));
     if (held !== null) log(id, holdDetail);
     return "wait";
