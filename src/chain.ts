@@ -2,14 +2,15 @@
  * The repository's chain: one store `<repo dir>/chain` of five Logs (idea, point, decision, plan, specification),
  * shared by every session of the repository, and the roles that see them.
  * The role tables live here, not in records.ts: they name this repository's Logs, and records.ts cannot import
- * this module without a cycle. Provides `openChain`, `findChain`, `chainStore`; consumes records.ts's primitive.
+ * this module without a cycle. Provides `openChain`, `findChain`, `chainStore`, the session marks `markChainSession`/`chainSession`; consumes records.ts's primitive.
  */
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { choice, line, lines, Log, priority, record, refs, Role, schema, text, type Item, type RecordType } from "./records.ts";
 import { memoryStoreRoot } from "./store.ts";
-import { FactoryError } from "./util.ts";
+import { factoryHome } from "./settings.ts";
+import { FactoryError, writeAtomic } from "./util.ts";
 
 const ideaRecord = record("idea", {
   describe: "An idea for the repository, before it is worked out.",
@@ -181,4 +182,25 @@ export function findChain(repo: string): Chain | null {
 /** `items` highest `priorityField` first; stable, so equal priorities keep add order. */
 export function byPriorityFirst<T extends Record<string, unknown>>(items: T[], priorityField: string): T[] {
   return items.toSorted((a, b) => (b[priorityField] as number) - (a[priorityField] as number));
+}
+
+export type ChainMark = { repo: string; store: string };
+
+/** The mark of a factory session: keyed by origin, so it survives reloads and branches of the session. */
+function markPath(origin: string): string {
+  if (origin === "" || origin === "." || origin === "..") throw new FactoryError("invalid", `"${origin}" is no session id`);
+  return join(factoryHome(), "chain-sessions", `${encodeURIComponent(origin)}.json`);
+}
+
+/** Make `origin` a factory session of the chain of `repo`; a later call overwrites: a session works with the chain it opened last. */
+export async function markChainSession(origin: string, repo: string): Promise<ChainMark> {
+  const mark = { repo, store: chainStore(repo) };
+  await writeAtomic(markPath(origin), JSON.stringify(mark));
+  return mark;
+}
+
+/** The chain `origin` opened, null for an ordinary session. */
+export function chainSession(origin: string): ChainMark | null {
+  const path = markPath(origin);
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as ChainMark) : null;
 }

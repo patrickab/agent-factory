@@ -182,3 +182,41 @@ test("perform answers items for offered ops and refuses the rest without writing
   expect(stale.message).toContain(log.schema("user").diff(await log.since(added?.seq as number)));
   expect(await lines()).toHaveLength(linesBefore);
 });
+
+test("Role.tool bundles the role's records into one tool that checks each call", async () => {
+  const note = record("note", { describe: "A note.", fields: { title: line({ describe: "note name" }) } });
+  const ideas = newLog();
+  const notes = new Log(note, join(dir, "notes.jsonl"), { reader: schema({ fields: [note.fields.title], ops: ["list"] }) });
+  await notes.add({ title: "seen" }, "user");
+  const chain = new Role("supervisor", [[ideas, "user"], [notes, "reader"]]).tool("chain");
+  expect(chain.parameters.required).toEqual(["record", "op"]);
+  expect(chain.parameters.properties.record).toMatchObject({ enum: ["idea", "note"] });
+  expect(chain.parameters.properties.op).toMatchObject({ enum: ["add", "edit", "remove", "purge", "list"] });
+  for (const named of ["idea", "note", "title", "body", "size"]) expect(chain.description).toContain(named);
+
+  const call = (params: Record<string, unknown>) => chain.execute("call", params);
+  const added = await call({ record: "idea", op: "add", data: { title: "a", size: 1 } });
+  const [item] = await ideas.state();
+  expect(added.isError).toBeUndefined();
+  expect(added.content[0].text).toContain(item.id);
+  expect(item.by).toBe("supervisor");
+  const edited = await call({ record: "idea", op: "edit", id: item.id, based_on_seq: item.seq, data: { body: "new" } });
+  expect(edited.content[0].text).toContain("new");
+  expect((await ideas.get(item.id))).toMatchObject({ body: "new", by: "supervisor" });
+  expect((await call({ record: "note", op: "list" })).content[0].text).toContain("seen");
+
+  const before = await readFile(file, "utf8");
+  const refusals: [Record<string, unknown>, string][] = [
+    [{ record: "note", op: "add", data: { title: "x" } }, "add"],
+    [{ record: "idea", op: "edit", id: item.id, data: { body: "x" } }, "based_on_seq"],
+    [{ record: "idea", op: "remove" }, "id"],
+    [{ record: "thought", op: "list" }, "thought"],
+  ];
+  for (const [params, named] of refusals) {
+    const refused = await call(params);
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain(named);
+  }
+  expect(await readFile(file, "utf8")).toBe(before);
+  expect((await notes.state()).length).toBe(1);
+});

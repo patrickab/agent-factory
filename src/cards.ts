@@ -18,7 +18,7 @@ import type { SlotName } from "./test-slots.ts";
 import { dollars, short } from "./util.ts";
 import type { WaveUpdate, WaveView } from "./waves.ts";
 
-export type CardKind = "wave" | "task" | "scout" | "proof" | "contract" | "decision" | "action";
+export type CardKind = "wave" | "task" | "scout" | "proof" | "contract" | "decision" | "action" | "chain";
 export type CardTone = "attention" | "quiet";
 export type CardRow = { label: string; text: string };
 export type CardFinding = { severity: "blocker" | "major" | "minor"; file?: string; line?: number; text: string };

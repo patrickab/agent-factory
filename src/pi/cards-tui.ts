@@ -5,6 +5,7 @@
  * - The switch (Alt+V) shows every card as the agent's text, read at render time, so a toggle redraws the cards shown
  * - No line is wider than the width it renders at
  */
+import { CHAIN_DIFF } from "./chain-session.ts";
 import { getMarkdownTheme, type ExtensionAPI, type Theme, type ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Markdown, Text, truncateToWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
 import type { CardFinding, FactoryCard } from "../cards.ts";
@@ -182,14 +183,16 @@ export function factoryToolRenderers(view: CardSwitch) {
   };
 }
 
-/** The `factory-notice` renderer and the Alt+V switch; answers the switch the `factory` tool's renderers share. */
+/** The `factory-notice` and `chain-diff` renderer and the Alt+V switch; answers the switch the `factory` tool's renderers share. */
 export function registerCardRenderers(pi: ExtensionAPI, view: CardSwitch = { agentText: false }): CardSwitch {
-  pi.registerMessageRenderer("factory-notice", (message, options, theme) => {
+  const renderCard: Parameters<ExtensionAPI["registerMessageRenderer"]>[1] = (message, options, theme) => {
     const card = detailsCard(message.details);
     // An old notice, from before cards: Pi's own rendering, as before.
     if (card === undefined) return undefined;
     return new CardComponent(card, contentText(message.content), { expanded: options.expanded, hint: options.keyHint("app.tools.expand", "to expand") }, theme, view, options.outputPad);
-  });
+  };
+  pi.registerMessageRenderer("factory-notice", renderCard);
+  pi.registerMessageRenderer(CHAIN_DIFF, renderCard);
   pi.registerShortcut(CARD_SWITCH_KEY, {
     description: "Factory cards: readable or the agent's text",
     handler: (ctx) => {

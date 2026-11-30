@@ -1,7 +1,7 @@
 import { expect } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { openChain } from "./chain.ts";
+import { CHAIN_RECORDS, chainSession, chainStore, findChain, openChain } from "./chain.ts";
 import { callAction } from "./core.ts";
 import { caseDir, caseTests, expectError, failure, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
@@ -10,6 +10,7 @@ import { readPlanFile } from "./plan-file.ts";
 import { plannerDir, plannerLockPath } from "./planner.ts";
 import { memoryStoreRoot } from "./store.ts";
 import type { Item } from "./records.ts";
+import { factoryHome } from "./settings.ts";
 
 useCoreFixture();
 const test = caseTests();
@@ -17,7 +18,11 @@ const test = caseTests();
 type LogView = { seq: number; items: Item[] };
 type ChainView = { repo: string; store: string; logs: Record<string, LogView> };
 
-const call = async (repo: string, tool: string, args: Record<string, unknown>) => ((await callAction("chain.call", { repo, tool, args })) as { item: Item | null }).item;
+const call = async (repo: string, tool: string, args: Record<string, unknown>) => {
+  const [record, op] = tool.split("_");
+  const { id, based_on_seq, ...data } = args;
+  return ((await callAction("chain.call", { repo, record, op, id, based_on_seq, data })) as { item: Item | null }).item;
+};
 
 test("chain.call writes as the user and chain.get answers every log in priority order", async () => {
   const repo = makeRepo();
@@ -40,6 +45,8 @@ test("chain.call writes as the user and chain.get answers every log in priority 
   }
   expect(view.logs.point.items[0].state).toBe("closed");
   expect(view.logs.idea.items.map((item) => item.title)).toEqual(["high", "low"]);
+  const scratch = await call(repo, "idea_add", { title: "scratch", text: "t" });
+  expect(await call(repo, "idea_purge", { id: scratch?.id })).toBeNull();
 });
 
 test("chain.get without a store is not_found, and chain.call refuses ops the user lacks and stale edits", async () => {
@@ -50,13 +57,15 @@ test("chain.get without a store is not_found, and chain.call refuses ops the use
   await chain.logs.idea.add({ title: "i", text: "t" }, "user");
   await chain.logs.idea.edit("idea-1", { title: "j" }, "user", 1);
   const cases = [
-    { tool: "idea_list", args: {}, code: "invalid" },
-    { tool: "idea_remove", args: { id: "idea-1" }, code: "invalid" },
-    { tool: "idea_edit", args: { id: "idea-1", based_on_seq: 1, title: "k" }, code: "refused" },
+    { record: "idea", op: "list", code: "invalid" },
+    { record: "idea", op: "remove", id: "idea-1", code: "invalid" },
+    { record: "idea", op: "edit", id: "idea-1", data: { title: "k" }, code: "invalid" },
+    { record: "nope", op: "add", data: { title: "k" }, code: "invalid" },
+    { record: "idea", op: "edit", id: "idea-1", based_on_seq: 1, data: { title: "k" }, code: "refused" },
   ] as const;
-  for (const { tool, args, code } of cases) {
+  for (const { code, ...params } of cases) {
     const before = readFileSync(chain.logs.idea.file, "utf8");
-    expect((await failure(callAction("chain.call", { repo, tool, args }))).code).toBe(code);
+    expect((await failure(callAction("chain.call", { repo, ...params }))).code).toBe(code);
     expect(readFileSync(chain.logs.idea.file, "utf8")).toBe(before);
   }
 });
@@ -135,4 +144,17 @@ test("chain.flush finds no plan of another repository with the same directory na
   const before = planFileText(store);
   expect((await failure(callAction("chain.flush", { repo: second, plan_name: planName }))).code).toBe("not_found");
   expect(planFileText(store)).toBe(before);
+});
+
+test("chain.open marks the calling session idempotently and refuses a call without a session", async () => {
+  const repo = makeRepo();
+  const first = (await callAction("chain.open", { repo }, { cwd: repo, origin: "s1" })) as { repo: string; store: string; seqs: Record<string, number> };
+  expect(findChain(repo)).not.toBeNull();
+  expect(chainSession("s1")).toEqual({ repo, store: chainStore(repo) });
+  expect(Object.keys(first.seqs).toSorted()).toEqual([...CHAIN_RECORDS].toSorted());
+  expect(await callAction("chain.open", { repo }, { cwd: repo, origin: "s1" })).toEqual(first);
+  const marks = join(factoryHome(), "chain-sessions");
+  const marksBefore = readdirSync(marks);
+  await expectError(callAction("chain.open", { repo }, { cwd: repo }), "invalid");
+  expect(readdirSync(marks)).toEqual(marksBefore);
 });

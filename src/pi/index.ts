@@ -54,6 +54,7 @@ import { registerMapTools } from "./map-tools.ts";
 import { mapOf } from "../repo-map.ts";
 import { isTaskSession, registerFactoryTool, toolError, toolText } from "./tool.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
+import { chainDiffMessage, registerChainTools } from "./chain-session.ts";
 import { errorText, isRecord } from "../util.ts";
 import { sessionTask, type TaskRecord } from "../tasks.ts";
 
@@ -368,8 +369,18 @@ export default function (pi: ExtensionAPI) {
       };
     });
   };
+  /** A session without a task: a factory session once its origin is marked (`chain.open`). */
+  const isFactorySessionCandidate = (ctx: ExtensionContext) => !session.snapshot && !isTaskSession(ctx.sessionManager.getBranch());
+  const registerFactorySessionTools = async (ctx: ExtensionContext) => {
+    if (isFactorySessionCandidate(ctx)) await registerChainTools(pi, ctx.sessionManager.getSessionId());
+  };
+
   // A decision taken in a turn settles a card: the count follows without waiting for the notifier's next look.
-  pi.on("turn_end", () => showWidget());
+  pi.on("turn_end", async (_event, ctx) => {
+    showWidget();
+    // The turn that called chain.open ends before the next model request: its tools arrive here.
+    await registerFactorySessionTools(ctx);
+  });
 
   let notifier: Notifier | undefined;
   pi.on("session_start", async (_event, ctx) => {
@@ -407,6 +418,7 @@ export default function (pi: ExtensionAPI) {
     session.files = undefined;
     taskRecord = undefined;
     registerTaskTools();
+    await registerFactorySessionTools(ctx);
     // A run is active only inside the process that started it: a task loaded in a state that does not rest was interrupted.
     if (session.snapshot && !isResting(session.snapshot.state)) await resumeTask(deps(ctx), session.snapshot);
   });
@@ -461,7 +473,11 @@ export default function (pi: ExtensionAPI) {
 
   pi.on("before_agent_start", async (event, ctx) => {
     const atRest = session.snapshot;
-    if (!atRest) return;
+    if (!atRest) {
+      if (event.messageType !== "user" || !isFactorySessionCandidate(ctx)) return;
+      const message = await chainDiffMessage(ctx.sessionManager.getSessionId(), ctx.sessionManager.getBranch());
+      return message && { message };
+    }
     const opening = opened ?? {};
     opened = undefined;
     const ops = deps(ctx);

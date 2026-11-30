@@ -2,13 +2,16 @@
  * The extension's handlers and commands against a fake `pi` and `ctx`, on throwaway git repos in a temp dir. The coder
  * is the test: it edits files between the events Pi would send. No model and no reviewer child runs (`review: false`).
  */
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import factory from "./index.ts";
+import { CHAIN_DIFF } from "./chain-session.ts";
+import { chainStore, markChainSession, openChain } from "../chain.ts";
+import { TASK_SESSION_ENV } from "../runner.ts";
 import { coderRequest } from "../ops.ts";
 import { until } from "../core-test-kit.ts";
 import { modelsCommand } from "../models.ts";
@@ -62,7 +65,7 @@ interface Entry {
 }
 
 /** One extension instance in `cwd`, with what Pi would hold: the session's entries, sent messages, notifications and statuses. */
-function session(cwd: string, branch: Entry[] = []) {
+function session(cwd: string, branch: Entry[] = [], stored: Record<string, unknown>[] = []) {
   const handlers = new Map<string, (event: any, ctx: any) => unknown>();
   let commandHandler: (args: string, ctx: any) => Promise<void> = async () => undefined;
   const entries: Entry[] = [...branch];
@@ -101,7 +104,7 @@ function session(cwd: string, branch: Entry[] = []) {
     modelRegistry: { find: () => undefined },
     sessionManager: {
       getSessionId: () => "test-session",
-      getBranch: () => branch.map((entry) => ({ type: "custom", ...entry })),
+      getBranch: () => [...branch.map((entry) => ({ type: "custom", ...entry })), ...stored],
     },
   };
   factory(pi as unknown as ExtensionAPI);
@@ -109,6 +112,8 @@ function session(cwd: string, branch: Entry[] = []) {
   const states = () => entries.filter((entry) => entry.customType === "factory-state").map((entry) => `${entry.data.state}/${entry.data.reason}`);
   return {
     entries,
+    /** Raw branch entries after `branch`, as Pi stores them (e.g. a returned `custom_message`). */
+    stored,
     messages,
     sessionManager: ctx.sessionManager as Partial<typeof ctx.sessionManager>,
     sent,
@@ -488,5 +493,100 @@ describe("factory_note kind left", () => {
       expect(Boolean(result.isError)).toBe(entries.length === 0);
       expect(pi.of("factory-note").slice(before)).toEqual(entries);
     }
+  });
+});
+
+describe("a factory session's chain", () => {
+  const ORIGIN = "test-session";
+  // The suite may run inside a task's Pi, whose env marks every session as a task session; each test gets its own marks.
+  const savedChainEnv = { ...process.env };
+  beforeEach(() => {
+    delete process.env[TASK_SESSION_ENV];
+    process.env.PI_CODING_AGENT_DIR = join(scratch, `agent-${counter}`);
+  });
+  afterEach(() => restoreEnv(savedChainEnv));
+
+  /** The tools an unmarked session over the same branch has: what the chain adds is the rest. */
+  async function unmarkedTools(branch: Entry[] = []): Promise<Set<string>> {
+    const unmarked = session(repo, branch);
+    await unmarked.emit("session_start");
+    await unmarked.emit("session_shutdown");
+    return new Set(unmarked.toolNames());
+  }
+  const runDirectory = () => join(process.env.MEMORY_STORE_ROOT!, chainStore(repo), "run");
+
+  test.each([
+    ["an unmarked session in a git repository", "never", [], false],
+    ["a marked session", "before", [], true],
+    ["a marked session whose branch holds a task", "before", [{ customType: "factory-task", data: {} }], false],
+    ["a session marked after its start, from its next turn_end", "after", [], true],
+  ] as const)("%s", async (_name, marked, branch, hasChainTools) => {
+    const ordinaryTools = await unmarkedTools([...branch]);
+    const chainToolNames = (pi: ReturnType<typeof session>) => pi.toolNames().filter((name) => !ordinaryTools.has(name));
+    if (marked === "before") await markChainSession(ORIGIN, repo);
+    const pi = session(repo, [...branch]);
+    await pi.emit("session_start");
+    if (marked === "after") {
+      expect(chainToolNames(pi)).toEqual([]);
+      await markChainSession(ORIGIN, repo);
+      await pi.emit("turn_end");
+    }
+    await pi.emit("session_shutdown");
+    expect(chainToolNames(pi)).toEqual(hasChainTools ? ["chain"] : []);
+    if (marked === "never") expect(existsSync(runDirectory())).toBe(false);
+  });
+
+  test("the registered chain tool adds an idea to the repository's chain by the supervisor", async () => {
+    await markChainSession(ORIGIN, repo);
+    const pi = session(repo);
+    await pi.emit("session_start");
+    await pi.tool("chain", { record: "idea", op: "add", data: { title: "t", text: "x" } });
+    await pi.emit("session_shutdown");
+    const idea = await (await openChain(repo)).logs.idea.get("idea-1");
+    expect(idea?.by).toBe("supervisor");
+  });
+
+  async function factorySession(stored: Record<string, unknown>[] = []) {
+    const pi = session(repo, [], stored);
+    await pi.emit("session_start");
+    await pi.emit("session_shutdown");
+    return pi;
+  }
+  const userTurn = async (pi: ReturnType<typeof session>, messageType = "user") =>
+    ((await pi.emit("before_agent_start", { messageType, prompt: "go", systemPromptOptions: { sections: {} } })) as { message: any } | undefined)?.message;
+
+  test("a user turn carries the changes since the last one, once; a custom-started run and an unmarked session none", async () => {
+    const chain = await openChain(repo);
+    const idea = await chain.logs.idea.add({ title: "an idea", text: "x" }, "user");
+    await chain.logs.idea.edit(idea.id, { text: "y" }, "user", idea.seq);
+    await chain.logs.point.add({ title: "a point", text: "z", state: "open" }, "user");
+    expect(await userTurn(await factorySession())).toBeUndefined();
+
+    await markChainSession(ORIGIN, repo);
+    const pi = await factorySession();
+    const first = await userTurn(pi);
+    expect(first).toMatchObject({ customType: CHAIN_DIFF, display: true });
+    expect(first.content).toContain("add idea-1");
+    expect(first.content).toContain("edit idea-1");
+    expect(first.content).toContain("add point-1");
+    const unchanged = { from_seq: 0, to_seq: 0 };
+    expect(first.details.logs).toEqual({ idea: { from_seq: 0, to_seq: 2 }, point: { from_seq: 0, to_seq: 1 }, decision: unchanged, plan: unchanged, specification: unchanged });
+    expect(first.details.card.kind).toBe("chain");
+    pi.stored.push({ type: "custom_message", ...first });
+
+    expect(await userTurn(pi)).toBeUndefined();
+    await chain.logs.idea.add({ title: "another idea", text: "w" }, "user");
+    expect(await userTurn(pi, "custom")).toBeUndefined();
+  });
+
+  test("a restart reads the seqs from the branch: nothing resent over the stored message, all again without it", async () => {
+    const chain = await openChain(repo);
+    await chain.logs.idea.add({ title: "an idea", text: "x" }, "user");
+    await markChainSession(ORIGIN, repo);
+    const sent = await userTurn(await factorySession());
+    const withMessage = await factorySession([{ type: "custom_message", ...sent }]);
+    const withoutMessage = await factorySession();
+    expect(await userTurn(withMessage)).toBeUndefined();
+    expect((await userTurn(withoutMessage))?.content).toBe(sent.content);
   });
 });

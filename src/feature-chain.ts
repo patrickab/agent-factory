@@ -5,17 +5,19 @@
  *   planner runner's own flush before each turn)
  * - `chain.get` and `chain.call` have no view: an agent is never offered them, since they write under the user's name;
  *   `chain.flush` has one, so the supervisor can flush when the owner asks
+ * - `chain.open` marks the calling session as a factory session of the repository's chain (creating the store);
+ *   it has a view, so the supervisor's `factory` tool offers it
  */
 import { basename } from "node:path";
 import { card } from "./cards.ts";
-import { byPriorityFirst, CHAIN_RECORDS, findChain, type Chain, type ChainRecordName } from "./chain.ts";
+import { byPriorityFirst, CHAIN_RECORDS, findChain, markChainSession, openChain, type Chain, type ChainRecordName } from "./chain.ts";
 import { primaryOf, type Params } from "./core-shared.ts";
 import { feature, REPO, spec } from "./feature.ts";
 import { advancePlan } from "./feature-planner.ts";
 import { readPlan, type Plan } from "./feature-plans.ts";
 import { pendingChanges, writePlanFile, type Goal, type PlanChange } from "./plan-file.ts";
 import type { Handlers } from "./feature.ts";
-import type { Item, Log, SchemaOp } from "./records.ts";
+import type { Item, Log } from "./records.ts";
 import { FactoryError } from "./util.ts";
 
 const USER_ROLE = "user";
@@ -71,13 +73,6 @@ export async function flushApprovedPlan(store: string): Promise<void> {
   await writePlanFile(store, goals);
 }
 
-function parseTool(tool: unknown): { record: ChainRecordName; op: Exclude<SchemaOp, "list"> } {
-  const [record, op, ...extra] = String(tool).split("_");
-  const isKnownRecord = (CHAIN_RECORDS as readonly string[]).includes(record);
-  if (!isKnownRecord || op === undefined || extra.length > 0 || op === "list") throw new FactoryError("invalid", `chain.call: ${String(tool)} is no tool of the user role`);
-  return { record: record as ChainRecordName, op: op as Exclude<SchemaOp, "list"> };
-}
-
 const HANDLERS: Handlers = {
   "chain.get": async (params, { cwd }) => {
     const chain = await chainOf(params, cwd);
@@ -86,10 +81,18 @@ const HANDLERS: Handlers = {
     return { repo: chain.repo, store: chain.store, logs };
   },
   "chain.call": async (params, { cwd }) => {
-    const { record, op } = parseTool(params.tool);
+    const record = params.record as ChainRecordName;
+    const op = params.op as string;
+    if (!CHAIN_RECORDS.includes(record)) throw new FactoryError("invalid", `chain.call: ${record} is no chain record`);
     const chain = await chainOf(params, cwd);
     const log = chain.log(record);
-    const item = await log.perform(USER_ROLE, op, (params.args ?? {}) as Record<string, unknown>, USER_ROLE);
+    const userOps = log.schema(USER_ROLE).ops.filter((userOp): userOp is Exclude<typeof userOp, "list"> => userOp !== "list");
+    const userOp = userOps.find((candidate) => candidate === op);
+    if (!userOp) throw new FactoryError("invalid", `chain.call: the user schema offers no ${op} on ${record}`);
+    if (userOp !== "add" && params.id === undefined) throw new FactoryError("invalid", `chain.call: ${userOp} needs an id`);
+    if (userOp === "edit" && params.based_on_seq === undefined) throw new FactoryError("invalid", "chain.call: edit needs based_on_seq");
+    const data = { ...(params.data as Record<string, unknown> | undefined), id: params.id, based_on_seq: params.based_on_seq };
+    const item = await log.perform(USER_ROLE, userOp, data, USER_ROLE);
     return { item };
   },
   "chain.flush": async (params, { cwd, env, origin }) => {
@@ -104,6 +107,15 @@ const HANDLERS: Handlers = {
     if (changed) await advancePlan(store, { env, origin });
     return { store, plan_name: planName, at: file.at, goals: file.goals.map((goal) => goal.id), changed, changes };
   },
+  "chain.open": async (params, { cwd, origin }) => {
+    if (!origin) throw new FactoryError("invalid", "chain.open needs the calling session");
+    const repo = await primaryOf(params.repo as string, cwd);
+    const chain = await openChain(repo);
+    const mark = await markChainSession(origin, repo);
+    const lastSeqs = await Promise.all(CHAIN_RECORDS.map(async (name) => (await chain.log(name).since(0)).at(-1)?.seq ?? 0));
+    const seqs = Object.fromEntries(CHAIN_RECORDS.map((name, index) => [name, lastSeqs[index]])) as Record<ChainRecordName, number>;
+    return { ...mark, seqs };
+  },
 };
 
 function changeRow(change: PlanChange) {
@@ -111,6 +123,12 @@ function changeRow(change: PlanChange) {
   const kind = change.old === null ? "added" : change.new === null ? "removed" : "changed";
   return { label: change.goal, text: `${kind}: ${goal.title}` };
 }
+
+const OPENED_TEXT = [
+  "The chain is open for this session.",
+  "Its one tool `chain` ({record, op, id?, based_on_seq?, data?}) arrives with the next turn.",
+  "Every user turn brings the chain's changes since the last.",
+].join(" ");
 
 export const CHAIN = feature({
   name: "chain",
@@ -122,13 +140,16 @@ export const CHAIN = feature({
       false,
     ),
     "chain.call": spec(
-      "Run one generated tool of the user role (`<record>_<op>`, op add, edit or purge) on the repository's chain. Answers {item}, null after purge; a stale edit is refused with the diff",
+      "Run one op of the user role (add, edit or purge) on one record of the repository's chain. Answers {item}, null after purge; a stale edit is refused with the diff",
       {
         repo: REPO,
-        tool: { type: "string", description: "The tool, e.g. idea_add, decision_edit, point_purge" },
-        args: { type: "object", description: "The tool's params: id (edit, purge), based_on_seq (edit), field values" },
+        record: { type: "string", description: "The record: idea, point, decision, plan or specification" },
+        op: { type: "string", description: "add, edit or purge" },
+        id: { type: "string", description: "The item (edit, purge)" },
+        based_on_seq: { type: "number", description: "The item's seq you last saw (edit)" },
+        data: { type: "object", description: "Field values (add, edit)" },
       },
-      ["tool", "args"],
+      ["record", "op"],
       true,
     ),
     "chain.flush": spec(
@@ -139,6 +160,20 @@ export const CHAIN = feature({
       (_params, flushed: { store: string; changed: boolean; changes: PlanChange[] }) =>
         card("action", "quiet", `flushed the approved specifications into ${flushed.store}`, {
           rows: flushed.changes.length > 0 ? flushed.changes.map(changeRow) : [{ label: "changes", text: flushed.changed ? "goals reordered" : "none" }],
+        }),
+    ),
+    "chain.open": spec(
+      "Open the repository's chain for this session (creates the store when missing): the session gets the `chain` tool and each user turn the chain's changes. Answers {repo, store, seqs}",
+      { repo: REPO },
+      [],
+      true,
+      (_params, result: { repo: string; store: string; seqs: Record<string, number> }) =>
+        card("chain", "quiet", "chain open", {
+          rows: [
+            { label: "store", text: result.store },
+            { label: "seqs", text: Object.entries(result.seqs).map(([name, seq]) => `${name} ${seq}`).join(", ") },
+          ],
+          text: OPENED_TEXT,
         }),
     ),
   },

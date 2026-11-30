@@ -1,7 +1,8 @@
 /**
  * Records: the owner's log primitive. A Log is an append-only `.jsonl` file of actions on items of one record; the
  * state is replayed from it (through a `<log>.state.json` cache) and every view, tool and prompt context is rendered
- * from that state through a Schema. A Role holds the logs one actor sees and generates its tools from them.
+ * from that state through a Schema. A Role holds the logs one actor sees and generates its tools from them: one per
+ * record and op (`tools`), or one bundled tool over all its records (`tool(name)`, e.g. the supervisor's `chain`).
  * Consumes `src/lock.ts` (`withLock`) and `src/util.ts` (`jsonLines`, `ifMissing`, `writeAtomic`, `FactoryError`).
  */
 import { appendFile, readFile, unwatchFile, watchFile } from "node:fs";
@@ -193,7 +194,18 @@ export type RecordTool = {
   label: string;
   description: string;
   parameters: { type: "object"; properties: Record<string, unknown>; required: string[] };
-  execute(toolCallId: string, params: Record<string, unknown>): Promise<{ content: { type: "text"; text: string }[]; details: undefined; isError?: true }>;
+  execute(toolCallId: string, params: Record<string, unknown>): Promise<ToolAnswer>;
+};
+type ToolAnswer = { content: { type: "text"; text: string }[]; details: undefined; isError?: true };
+const textAnswer = (text: string): ToolAnswer => ({ content: [{ type: "text", text }], details: undefined });
+const errorAnswer = (text: string): ToolAnswer => ({ ...textAnswer(text), isError: true });
+
+const OP_NEEDS: Record<SchemaOp, string> = {
+  add: "add: data with the required fields",
+  edit: "edit: id, based_on_seq (the item's seq you last saw) and data with the fields to change",
+  remove: "remove: id",
+  purge: "purge: id",
+  list: "list: nothing",
 };
 
 type Cache = { seq: number; items: Item[] };
@@ -378,15 +390,19 @@ export class Log<F extends Fields = Fields> {
       label: `${this.record.name} ${op}`,
       description: [OP_TEXT[op], this.record.describe, shown.describe()].join("\n"),
       parameters: parametersOf[op],
-      async execute(_toolCallId, params) {
-        try {
-          const text = op === "list" ? await log.render(schemaName) : await log.perform(schemaName, op, params, by).then((item) => (item ? log.schema(schemaName).render([item]) : `${op === "remove" ? "removed" : "purged"} ${params.id}`));
-          return { content: [{ type: "text", text }], details: undefined };
-        } catch (error) {
-          return { content: [{ type: "text", text: (error as Error).message }], details: undefined, isError: true };
-        }
-      },
+      execute: (_toolCallId, params) => log.answer(schemaName, op, params, by),
     }));
+  }
+
+  /** Runs one op as a tool call: the rendered list or item, `removed <id>` / `purged <id>`, or the error's message. */
+  async answer(schemaName: string, op: SchemaOp, params: Record<string, unknown>, by: string): Promise<ToolAnswer> {
+    try {
+      if (op === "list") return textAnswer(await this.render(schemaName));
+      const item = await this.perform(schemaName, op, params, by);
+      return textAnswer(item ? this.schema(schemaName).render([item]) : `${op === "remove" ? "removed" : "purged"} ${params.id}`);
+    } catch (error) {
+      return errorAnswer((error as Error).message);
+    }
   }
 
   /**
@@ -475,6 +491,57 @@ export class Role {
 
   tools(): RecordTool[] {
     return this.table.flatMap(([log, schemaName]) => log.tools(schemaName, this.name));
+  }
+
+  /** One tool over every log of the table: `record` and `op` pick the log and op, `id`, `based_on_seq` and `data` feed it. */
+  tool(name: string): RecordTool {
+    const byRecord = new Map(this.table.map(([log, schemaName]) => [log.record.name, { log, shown: log.schema(schemaName), schemaName }]));
+    const ops = [...new Set([...byRecord.values()].flatMap(({ shown }) => shown.ops))];
+    const describeField = (shown: Field): string => {
+      const marks = [shown.editable ? "editable" : "", shown.kind === "priority" ? "ordering, higher first" : ""].filter(Boolean).join(", ");
+      return `  - ${shown.name}${marks ? ` (${marks})` : ""}${shown.describe ? `: ${shown.describe}` : ""}`;
+    };
+    const recordLines = [...byRecord.entries()].flatMap(([recordName, { log, shown }]) => [
+      `- ${recordName}: ${log.record.describe} Ops: ${shown.ops.join(", ")}.`,
+      ...shown.fields.map(describeField),
+    ]);
+    const description = [
+      `Act on a record: pass record and op; id, based_on_seq and data as the op needs.`,
+      "Records:",
+      ...recordLines,
+      "Per op:",
+      ...ops.map((op) => `- ${OP_NEEDS[op]}`),
+    ].join("\n");
+    const role = this;
+    return {
+      name,
+      label: name,
+      description,
+      parameters: {
+        type: "object",
+        properties: {
+          record: { type: "string", enum: [...byRecord.keys()] },
+          op: { type: "string", enum: ops },
+          id: { type: "string" },
+          based_on_seq: { type: "number" },
+          data: { type: "object", description: "field values" },
+        },
+        required: ["record", "op"],
+      },
+      async execute(_toolCallId, params) {
+        const target = byRecord.get(params.record as string);
+        if (!target) return errorAnswer(`unknown record ${params.record}; records: ${[...byRecord.keys()].join(", ")}`);
+        const op = params.op as SchemaOp;
+        if (!target.shown.ops.includes(op)) return errorAnswer(`record ${params.record} does not offer op ${op}; offered: ${target.shown.ops.join(", ")}`);
+        const needsId = op === "edit" || op === "remove" || op === "purge";
+        if (needsId && typeof params.id !== "string") return errorAnswer(`${op} of ${params.record} needs id`);
+        if (op === "edit" && typeof params.based_on_seq !== "number") return errorAnswer(`edit of ${params.record} needs based_on_seq`);
+        const data = params.data ?? {};
+        const isObject = typeof data === "object" && data !== null && !Array.isArray(data);
+        if (!isObject) return errorAnswer(`data of ${params.record} ${op} must be an object of field values`);
+        return target.log.answer(target.schemaName, op, { ...data, id: params.id, based_on_seq: params.based_on_seq }, role.name);
+      },
+    };
   }
 
   /** Per log the diff since `since` (0 when absent), and the seq each log was read at for the next call. */
