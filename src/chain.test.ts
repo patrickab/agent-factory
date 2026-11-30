@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { openChain } from "./chain.ts";
+import { chainTree, openChain, type ChainLook, type ChainRecordName } from "./chain.ts";
+import type { Item } from "./records.ts";
 import { FactoryError } from "./util.ts";
 
 const newRepo = (): string => mkdtempSync(join(tmpdir(), "chain-repo-"));
@@ -33,4 +34,62 @@ test("a decision naming an unknown question is refused and writes nothing", asyn
   await expect(adding).rejects.toMatchObject({ code: "invalid" });
   expect(await logs.decision.state()).toEqual([]);
   expect(await stateOf(logs.question, "question-1")).toBe("open");
+});
+
+test("a link to an unknown idea is refused and writes nothing; a known one is kept", async () => {
+  const { logs } = await openChain(newRepo());
+  await logs.idea.add({ title: "i", text: "" }, "user");
+  await logs.question.add({ ...openQuestion, idea: ["idea-1"] }, "user");
+  const decision = await logs.decision.add({ title: "d", text: "" }, "user");
+  const spec = { plan_name: "p", title: "s" };
+  const files = Object.values(logs).map((log) => log.file);
+  const contents = () => files.map((file) => { try { return readFileSync(file, "utf8"); } catch { return ""; } });
+  const writes = [
+    () => logs.decision.add({ title: "d", text: "", ideas: ["idea-9"] }, "user"),
+    () => logs.specification.add({ ...spec, ideas: ["idea-9"] }, "user"),
+    () => logs.question.add({ ...openQuestion, idea: ["idea-9"] }, "user"),
+    () => logs.decision.edit(decision.id, { ideas: ["idea-1", "idea-9"] }, "user", decision.seq),
+  ];
+  for (const write of writes) {
+    const before = contents();
+    await expect(write()).rejects.toMatchObject({ code: "invalid" });
+    expect(contents()).toEqual(before);
+  }
+  const edited = await logs.decision.edit(decision.id, { ideas: ["idea-1"] }, "user", decision.seq);
+  expect(edited.ideas).toEqual(["idea-1"]);
+});
+
+const item = (id: string, fields: Record<string, unknown> = {}): Item => ({ id, seq: 1, at: "", by: "user", ...fields }) as Item;
+const logsOf = (items: Partial<Record<ChainRecordName, Item[]>>): ChainLook["logs"] => {
+  const names: ChainRecordName[] = ["idea", "question", "decision", "plan", "specification"];
+  return Object.fromEntries(names.map((name) => [name, { seq: 1, items: items[name] ?? [] }])) as ChainLook["logs"];
+};
+
+test("chainTree places every live item under its links", () => {
+  const logs = logsOf({
+    idea: [item("idea-1"), item("idea-2")],
+    question: [item("question-1", { idea: ["idea-2"] }), item("question-2", { idea: [] })],
+    decision: [
+      item("decision-1", { ideas: ["idea-1"], closes_questions: [] }),
+      item("decision-2", { ideas: ["idea-2"], closes_questions: ["question-1"] }),
+      item("decision-3", { ideas: [], closes_questions: ["question-1"] }),
+      item("decision-4", { ideas: [], closes_questions: [] }),
+    ],
+    plan: [item("plan-1", { plan_name: "a" })],
+    specification: [
+      item("specification-1", { plan_name: "a", ideas: ["idea-1"] }),
+      item("specification-2", { plan_name: "a", ideas: ["idea-1", "idea-7"] }),
+      item("specification-3", { plan_name: "b", ideas: [] }),
+    ],
+  });
+  const ideaOne = { idea: "idea-1", questions: [], decisions: ["decision-1"] };
+  expect(chainTree(logs)).toEqual({
+    plans: [
+      { plan_name: "a", plan: "plan-1", specifications: [{ specification: "specification-1", ideas: [ideaOne] }, { specification: "specification-2", ideas: [ideaOne] }] },
+      { plan_name: "b", plan: null, specifications: [{ specification: "specification-3", ideas: [] }] },
+    ],
+    ideas: [{ idea: "idea-2", questions: ["question-1"], decisions: ["decision-2", "decision-3"] }],
+    questions: ["question-2"],
+    decisions: ["decision-4"],
+  });
 });

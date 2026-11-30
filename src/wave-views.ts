@@ -2,7 +2,7 @@
  * The wave as clients see it (`waves.get`, `waves.list`, `sessions.cost`), and what the wave's runner, the plugin and
  * the notifier ask of the core about waves.
  */
-import { sessionChainLook, type ChainLook } from "./chain.ts";
+import { chainTree, sessionChainLook, type ChainLook } from "./chain.ts";
 import { agentTable, factoryTree, type PendingPlan, type PlannedRow } from "./view-rows.ts";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -522,7 +522,7 @@ export const WAVE_VIEW_HANDLERS = {
     const others = origin === undefined ? [] : await sessionAgents(origin);
     const chain = origin === undefined ? null : await sessionChainLook(origin);
     const tree = factoryTree({ waves: found, planners, planned, others, pending: await pendingPlans(plans), chain }, new Date().toISOString());
-    return { waves: listed, orchestrators: orchestratorViews(found), planners, tree, agents: agentTable(found, planners, others), chain };
+    return { waves: listed, orchestrators: orchestratorViews(found), planners, tree, agents: agentTable(found, planners, others), chain: chain && { ...chain, tree: chainTree(chain.logs) } };
   },
 
 } satisfies Record<string, Handler>;

@@ -194,3 +194,23 @@ test("Role.tool bundles the role's records into one tool that checks each call",
   expect(await readFile(file, "utf8")).toBe(before);
   expect((await notes.state()).length).toBe(1);
 });
+
+test("every write op stores its reason on its line; a non-string reason writes nothing", async () => {
+  const log = newLog();
+  const tool = new Role("user", [[log, "user"]]).tool("chain");
+  const call = (params: Record<string, unknown>) => tool.execute("call", { record: "idea", ...params });
+  await call({ op: "add", data: { title: "a", size: 1 }, reason: "why add" });
+  await call({ op: "add", data: { title: "b", size: 1 } });
+  await call({ op: "edit", id: "idea-1", based_on_seq: 1, data: { body: "x" }, reason: "why edit" });
+  await call({ op: "remove", id: "idea-1", reason: "why remove" });
+  await call({ op: "purge", id: "idea-2", reason: "why purge" });
+  const written = await log.since(0);
+  expect(written.map((action) => [action.op, action.reason])).toEqual([["add", "why add"], ["edit", "why edit"], ["remove", "why remove"], ["purge", "why purge"]]);
+  const unreasoned = await log.add({ title: "c", size: 1 }, "user");
+  expect("reason" in (await log.since(unreasoned.seq - 1))[0]).toBe(false);
+  expect(log.schema("user").diff(written)).toContain("why edit");
+  const before = await log.since(0);
+  const refused = await call({ op: "edit", id: unreasoned.id, based_on_seq: unreasoned.seq, data: { body: "y" }, reason: 7 });
+  expect(refused.isError).toBe(true);
+  expect(await log.since(0)).toEqual(before);
+});

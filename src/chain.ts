@@ -2,12 +2,13 @@
  * The repository's chain: one store `<repo dir>/chain` of five Logs (idea, question, decision, plan, specification),
  * shared by every session of the repository, and the roles that see them.
  * The role tables live here, not in records.ts: they name this repository's Logs, and records.ts cannot import
- * this module without a cycle. Provides `openChain`, `findChain`, `chainStore`, the session marks `markChainSession`/`chainSession`; consumes records.ts's primitive.
+ * this module without a cycle. Every refs field is checked against the log it points into; `chainTree` answers the links as one tree of ids.
+ * Provides `openChain`, `findChain`, `chainTree`, `lookChain`, `chainStore`, the session marks `markChainSession`/`chainSession`; consumes records.ts's primitive.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { choice, line, lines, Log, priority, record, refs, Role, schema, text, type Item, type RecordType } from "./records.ts";
+import { choice, line, lines, Log, priority, record, refs, Role, schema, text, type Field, type Item, type RecordType } from "./records.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { factoryHome } from "./settings.ts";
 import { FactoryError, writeAtomic } from "./util.ts";
@@ -32,11 +33,12 @@ const questionRecord = record("question", {
 });
 
 const decisionRecord = record("decision", {
-  describe: "A decision taken; it answers the questions it settles.",
+  describe: "A decision taken; it answers the questions it settles and bears on ideas. A changed decision is an edit of it, with a reason.",
   fields: {
     title: line({ describe: "the decision in one line" }),
     text: text({ describe: "what was decided and why" }),
     closes_questions: refs(questionRecord, { describe: "ids of the questions this decision answers" }),
+    ideas: refs(ideaRecord, { describe: "ids of the ideas this decision bears on" }),
     priority: priority({ describe: "ordering, higher first" }),
   },
 });
@@ -55,6 +57,7 @@ const specificationRecord = record("specification", {
   fields: {
     plan_name: line({ describe: "the plan the specification belongs to" }),
     title: line({ describe: "the goal in one line" }),
+    ideas: refs(ideaRecord, { describe: "ids of the ideas this specification realises" }),
     today: lines({ describe: "how things are today" }),
     requirements: lines({ describe: "what must hold when done" }),
     constraints: lines({ describe: "limits the work must keep" }),
@@ -67,39 +70,59 @@ export type ChainRecordName = (typeof CHAIN_RECORDS)[number];
 export type ChainRoleName = "user" | "supervisor" | "planner";
 
 type DecisionFields = typeof decisionRecord.fields;
-type DecisionChanges = Partial<Omit<Item<DecisionFields>, "id" | "seq" | "at" | "by">>;
+type QuestionFields = typeof questionRecord.fields;
+type Fields = Record<string, Field>;
+type Changes<F extends Fields> = Parameters<Log<F>["add"]>[0];
 
-/** The decision log: checks its `closes_questions` against the chain's questions and answers the open ones. */
-class DecisionLog extends Log<DecisionFields> {
-  constructor(file: string, schemas: ConstructorParameters<typeof Log<DecisionFields>>[2], private readonly questions: Log<typeof questionRecord.fields>) {
-    super(decisionRecord, file, schemas);
+/** A log whose refs fields must name live items of the logs they point into, checked before anything is written. */
+class LinkedLog<F extends Fields> extends Log<F> {
+  constructor(owner: RecordType<F>, file: string, schemas: ConstructorParameters<typeof Log<F>>[2], private readonly targets: Partial<Record<keyof F, Log>>) {
+    super(owner, file, schemas);
   }
 
-  override async add(data: DecisionChanges, by: string): Promise<Item<DecisionFields>> {
-    await this.requireKnownQuestions(data.closes_questions);
-    const decision = await super.add(data, by);
-    await this.answerQuestions(decision.closes_questions, by);
+  override async add(data: Changes<F>, by: string, reason?: string): Promise<Item<F>> {
+    await this.requireKnownLinks(data);
+    return super.add(data, by, reason);
+  }
+
+  override async edit(id: string, changes: Changes<F>, by: string, based_on_seq: number, reason?: string): Promise<Item<F>> {
+    await this.requireKnownLinks(changes);
+    return super.edit(id, changes, by, based_on_seq, reason);
+  }
+
+  private async requireKnownLinks(values: Changes<F>): Promise<void> {
+    for (const [fieldName, target] of Object.entries(this.targets) as [string, Log][]) {
+      const linkedIds = (values as Record<string, string[] | undefined>)[fieldName];
+      if (!linkedIds) continue;
+      const known = new Set((await target.state()).map((item) => item.id));
+      const unknown = linkedIds.find((linkedId) => !known.has(linkedId));
+      if (unknown) throw new FactoryError("invalid", `${this.record.name} ${fieldName} names ${unknown}, which is no ${target.record.name} of this chain`);
+    }
+  }
+}
+
+/** The decision log: checks its links and answers the open questions it closes. */
+class DecisionLog extends LinkedLog<DecisionFields> {
+  constructor(file: string, schemas: ConstructorParameters<typeof Log<DecisionFields>>[2], private readonly questions: Log<QuestionFields>, ideas: Log) {
+    super(decisionRecord, file, schemas, { closes_questions: questions as unknown as Log, ideas });
+  }
+
+  override async add(data: Changes<DecisionFields>, by: string, reason?: string): Promise<Item<DecisionFields>> {
+    const decision = await super.add(data, by, reason);
+    await this.answerQuestions(decision, by);
     return decision;
   }
 
-  override async edit(id: string, changes: DecisionChanges, by: string, based_on_seq: number): Promise<Item<DecisionFields>> {
-    await this.requireKnownQuestions(changes.closes_questions);
-    const decision = await super.edit(id, changes, by, based_on_seq);
-    if (changes.closes_questions) await this.answerQuestions(changes.closes_questions, by);
+  override async edit(id: string, changes: Changes<DecisionFields>, by: string, based_on_seq: number, reason?: string): Promise<Item<DecisionFields>> {
+    const decision = await super.edit(id, changes, by, based_on_seq, reason);
+    if (changes.closes_questions) await this.answerQuestions({ ...decision, closes_questions: changes.closes_questions }, by);
     return decision;
   }
 
-  private async requireKnownQuestions(questionIds: string[] | undefined): Promise<void> {
-    if (!questionIds) return;
-    const known = new Set((await this.questions.state()).map((question) => question.id));
-    const unknown = questionIds.find((questionId) => !known.has(questionId));
-    if (unknown) throw new FactoryError("invalid", `decision closes_questions names ${unknown}, which is no question of this chain`);
-  }
-
-  private async answerQuestions(questionIds: string[], by: string): Promise<void> {
-    for (const questionId of questionIds) {
+  private async answerQuestions(decision: Pick<Item<DecisionFields>, "id" | "closes_questions">, by: string): Promise<void> {
+    for (const questionId of decision.closes_questions) {
       const question = await this.questions.get(questionId);
-      if (question?.state === "open") await this.questions.edit(questionId, { state: "answered" }, by, question.seq);
+      if (question?.state === "open") await this.questions.edit(questionId, { state: "answered" }, by, question.seq, `answered by ${decision.id}`);
     }
   }
 }
@@ -147,13 +170,15 @@ function chainOf(repo: string): Chain {
   const known = chains.get(repo);
   if (known) return known;
   const fileOf = (name: ChainRecordName): string => join(runDirectory(repo), `${name}.jsonl`);
-  const question = new Log(questionRecord, fileOf("question"), roleSchemas(questionRecord));
+  const idea = new Log(ideaRecord, fileOf("idea"), roleSchemas(ideaRecord));
+  const ideaTarget = idea as unknown as Log;
+  const question = new LinkedLog(questionRecord, fileOf("question"), roleSchemas(questionRecord), { idea: ideaTarget });
   const logs: Chain["logs"] = {
-    idea: new Log(ideaRecord, fileOf("idea"), roleSchemas(ideaRecord)),
+    idea,
     question,
-    decision: new DecisionLog(fileOf("decision"), roleSchemas(decisionRecord), question),
+    decision: new DecisionLog(fileOf("decision"), roleSchemas(decisionRecord), question, ideaTarget),
     plan: new Log(planRecord, fileOf("plan"), roleSchemas(planRecord)),
-    specification: new Log(specificationRecord, fileOf("specification"), roleSchemas(specificationRecord)),
+    specification: new LinkedLog(specificationRecord, fileOf("specification"), roleSchemas(specificationRecord), { ideas: ideaTarget }),
   };
   const chain: Chain = {
     repo,
@@ -236,4 +261,47 @@ export async function sessionChainLook(origin: string): Promise<ChainLook | null
   if (!mark) return null;
   const chain = findChain(mark.repo);
   return chain ? lookChain(chain) : null;
+}
+
+export type ChainIdeaNode = { idea: string; questions: string[]; decisions: string[] };
+export type ChainSpecificationNode = { specification: string; ideas: ChainIdeaNode[] };
+export type ChainPlanNode = { plan_name: string; plan: string | null; specifications: ChainSpecificationNode[] };
+export type ChainTree = { plans: ChainPlanNode[]; ideas: ChainIdeaNode[]; questions: string[]; decisions: string[] };
+
+/** The chain's links as one tree of ids; every live item appears at least once, ids of no live item are skipped. */
+export function chainTree(logs: ChainLook["logs"]): ChainTree {
+  const ids = (refIds: unknown): string[] => refIds as string[];
+  const ideaIds = new Set(logs.idea.items.map((item) => item.id));
+  const isLinkedToIdea = (refIds: unknown): boolean => ids(refIds).some((ideaId) => ideaIds.has(ideaId));
+
+  const ideaNode = (ideaId: string): ChainIdeaNode => {
+    const questions = logs.question.items.filter((question) => ids(question.idea).includes(ideaId)).map((question) => question.id);
+    const isDecisionOfIdea = (decision: Item): boolean =>
+      ids(decision.ideas).includes(ideaId) || ids(decision.closes_questions).some((questionId) => questions.includes(questionId));
+    const decisions = logs.decision.items.filter(isDecisionOfIdea).map((decision) => decision.id);
+    return { idea: ideaId, questions, decisions };
+  };
+
+  const specifications = logs.specification.items;
+  const specificationNode = (specification: Item): ChainSpecificationNode => ({
+    specification: specification.id,
+    ideas: ids(specification.ideas).filter((ideaId) => ideaIds.has(ideaId)).map(ideaNode),
+  });
+  const planNames = [...new Set([...logs.plan.items, ...specifications].map((item) => item.plan_name as string))];
+  const plans = planNames.map((planName) => ({
+    plan_name: planName,
+    plan: logs.plan.items.find((plan) => plan.plan_name === planName)?.id ?? null,
+    specifications: specifications.filter((specification) => specification.plan_name === planName).map(specificationNode),
+  }));
+
+  const specifiedIdeaIds = new Set(specifications.flatMap((specification) => ids(specification.ideas)));
+  const questionIdsOfIdeas = new Set(logs.question.items.filter((question) => isLinkedToIdea(question.idea)).map((question) => question.id));
+  const isUnlinkedDecision = (decision: Item): boolean =>
+    !isLinkedToIdea(decision.ideas) && !ids(decision.closes_questions).some((questionId) => questionIdsOfIdeas.has(questionId));
+  return {
+    plans,
+    ideas: logs.idea.items.filter((idea) => !specifiedIdeaIds.has(idea.id)).map((idea) => ideaNode(idea.id)),
+    questions: logs.question.items.filter((question) => !isLinkedToIdea(question.idea)).map((question) => question.id),
+    decisions: logs.decision.items.filter(isUnlinkedDecision).map((decision) => decision.id),
+  };
 }

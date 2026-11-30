@@ -112,7 +112,7 @@ function checkKnown(fields: Fields, data: Record<string, unknown>): void {
 }
 
 export type Op = "add" | "edit" | "remove" | "purge" | "event";
-export type Action = { seq: number; at: string; by: string; op: Op; id?: string; based_on_seq?: number; data?: Record<string, unknown> };
+export type Action = { seq: number; at: string; by: string; op: Op; id?: string; based_on_seq?: number; data?: Record<string, unknown>; reason?: string };
 export type SchemaOp = "add" | "edit" | "remove" | "purge" | "list";
 
 export type Schema = {
@@ -152,11 +152,12 @@ export function schema(options: SchemaOptions): Schema & { bind(owner: AnyRecord
   const describeAction = (action: Action): string | undefined => {
     const visibleData = Object.entries(action.data ?? {}).filter(([fieldName]) => visible.some((shown) => shown.name === fieldName && shown.kind !== "priority"));
     const changes = visibleData.map(([fieldName, value]) => `${fieldName}: ${show(value)}`).join("; ");
+    const because = action.reason === undefined ? "" : ` (reason: ${action.reason})`;
     switch (action.op) {
-      case "add": return `seq ${action.seq} add ${action.id} by ${action.by}: ${changes}`;
-      case "edit": return visibleData.length > 0 ? `seq ${action.seq} edit ${action.id} by ${action.by}: ${changes}` : undefined;
-      case "remove": return `seq ${action.seq} remove ${action.id} by ${action.by}`;
-      case "purge": return `seq ${action.seq} purge ${action.id} by ${action.by}`;
+      case "add": return `seq ${action.seq} add ${action.id} by ${action.by}: ${changes}${because}`;
+      case "edit": return visibleData.length > 0 || because ? `seq ${action.seq} edit ${action.id} by ${action.by}: ${changes}${because}` : undefined;
+      case "remove": return `seq ${action.seq} remove ${action.id} by ${action.by}${because}`;
+      case "purge": return `seq ${action.seq} purge ${action.id} by ${action.by}${because}`;
       case "event": return `seq ${action.seq} event by ${action.by}: ${JSON.stringify(action.data)}`;
     }
   };
@@ -240,14 +241,14 @@ export class Log<F extends Fields = Fields> {
     this.cachePath = `${base}.state.json`;
   }
 
-  async add(data: Partial<Values<F>>, by: string): Promise<Item<F>> {
+  async add(data: Partial<Values<F>>, by: string, reason?: string): Promise<Item<F>> {
     const filled = this.withDefaults(data as Record<string, unknown>);
     this.record.check(filled);
-    const action = await this.append((seq, nextId) => ({ op: "add", id: `${this.record.name}-${nextId}`, data: filled, seq, by }));
+    const action = await this.append((seq, nextId) => ({ op: "add", id: `${this.record.name}-${nextId}`, data: filled, seq, by, reason }));
     return (await this.get(action.id as string)) as Item<F>;
   }
 
-  async edit(id: string, changes: Partial<Values<F>>, by: string, based_on_seq: number): Promise<Item<F>> {
+  async edit(id: string, changes: Partial<Values<F>>, by: string, based_on_seq: number, reason?: string): Promise<Item<F>> {
     if (Object.keys(changes).length === 0) throw new FactoryError("invalid", `edit of ${id} changes no field`);
     checkKnown(this.record.fields, changes as Record<string, unknown>);
     await this.locked(async () => {
@@ -255,26 +256,26 @@ export class Log<F extends Fields = Fields> {
       const item = replay({ seq: 0, items: [] }, actions).items.find((live) => live.id === id);
       if (!item) throw new FactoryError("not_found", `no item ${id} in ${this.file}`);
       if (item.seq > based_on_seq) throw new StaleEdit(id, actions.filter((action) => action.id === id && action.seq > based_on_seq));
-      await this.appendLocked(actions, (seq) => ({ op: "edit", id, based_on_seq, data: changes as Record<string, unknown>, seq, by }));
+      await this.appendLocked(actions, (seq) => ({ op: "edit", id, based_on_seq, data: changes as Record<string, unknown>, seq, by, reason }));
     });
     return (await this.get(id)) as Item<F>;
   }
 
-  async remove(id: string, by: string): Promise<void> {
+  async remove(id: string, by: string, reason?: string): Promise<void> {
     await this.locked(async () => {
       const actions = await this.readActions();
       if (!replay({ seq: 0, items: [] }, actions).items.some((live) => live.id === id)) throw new FactoryError("not_found", `no item ${id} in ${this.file}`);
-      await this.appendLocked(actions, (seq) => ({ op: "remove", id, seq, by }));
+      await this.appendLocked(actions, (seq) => ({ op: "remove", id, seq, by, reason }));
     });
   }
 
   /** Deletes the item entirely: the file is rewritten without its lines, one id-only purge line keeps seq and ids unique. */
-  async purge(id: string, by: string): Promise<void> {
+  async purge(id: string, by: string, reason?: string): Promise<void> {
     await this.locked(async () => {
       const actions = await this.readActions();
       if (!actions.some((action) => action.id === id && action.op === "add")) throw new FactoryError("not_found", `no item ${id} in ${this.file}`);
       const kept = actions.filter((action) => action.id !== id);
-      const purgeLine: Action = { seq: lastSeq(actions) + 1, at: new Date().toISOString(), by, op: "purge", id };
+      const purgeLine: Action = { seq: lastSeq(actions) + 1, at: new Date().toISOString(), by, op: "purge", id, reason };
       const remaining = [...kept, purgeLine];
       await writeAtomic(this.file, remaining.map((action) => `${JSON.stringify(action)}\n`).join(""));
       await writeAtomic(this.cachePath, JSON.stringify(replay({ seq: 0, items: [] }, remaining)));
@@ -336,21 +337,22 @@ export class Log<F extends Fields = Fields> {
   async perform(schemaName: string, op: Exclude<SchemaOp, "list">, params: Record<string, unknown>, by: string): Promise<Item<F> | null> {
     const shown = this.schema(schemaName);
     if (!shown.ops.includes(op)) throw new FactoryError("invalid", `schema ${schemaName} does not offer ${op}`);
-    const { id, based_on_seq, ...fields } = params as { id: string; based_on_seq: number } & Record<string, unknown>;
+    const { id, based_on_seq, reason, ...fields } = params as { id: string; based_on_seq: number; reason: unknown } & Record<string, unknown>;
+    if (reason !== undefined && typeof reason !== "string") throw new FactoryError("invalid", `reason must be a string, got ${typeof reason}`);
     const allowed = shown.fields.filter((visible) => visible.editable).map((visible) => visible.name);
     const refused = Object.keys(fields).find((name) => !allowed.includes(name));
     if (refused) throw new FactoryError("invalid", `field ${refused} is not editable in schema ${schemaName}`);
     switch (op) {
-      case "add": return this.add(fields as Partial<Values<F>>, by);
+      case "add": return this.add(fields as Partial<Values<F>>, by, reason);
       case "edit":
         try {
-          return await this.edit(id, fields as Partial<Values<F>>, by, based_on_seq);
+          return await this.edit(id, fields as Partial<Values<F>>, by, based_on_seq, reason);
         } catch (error) {
           if (!(error instanceof StaleEdit)) throw error;
           throw new FactoryError("refused", `${id} changed meanwhile, nothing changed:\n${shown.diff(error.actions)}`);
         }
-      case "remove": await this.remove(id, by); return null;
-      case "purge": await this.purge(id, by); return null;
+      case "remove": await this.remove(id, by, reason); return null;
+      case "purge": await this.purge(id, by, reason); return null;
     }
   }
 
@@ -416,7 +418,7 @@ export class Log<F extends Fields = Fields> {
   private async appendLocked(actions: Action[], build: (seq: number, nextId: number) => Omit<Action, "at">): Promise<Action> {
     const nextId = Math.max(0, ...actions.map((action) => idNumber(action.id))) + 1;
     const built = build(lastSeq(actions) + 1, nextId);
-    const action: Action = { seq: built.seq, at: new Date().toISOString(), by: built.by, op: built.op, id: built.id, based_on_seq: built.based_on_seq, data: built.data };
+    const action: Action = { seq: built.seq, at: new Date().toISOString(), by: built.by, op: built.op, id: built.id, based_on_seq: built.based_on_seq, data: built.data, reason: built.reason };
     const fileText = await ifMissing(readText(this.file, "utf8"), "");
     const isTorn = fileText.length > 0 && !fileText.endsWith("\n");
     await appendText(this.file, `${isTorn ? "\n" : ""}${JSON.stringify(action)}\n`);
@@ -449,7 +451,7 @@ export class Role {
     this.table = table;
   }
 
-  /** One tool over every log of the table: `record` and `op` pick the log and op, `id`, `based_on_seq` and `data` feed it. */
+  /** One tool over every log of the table: `record` and `op` pick the log and op, `id`, `based_on_seq`, `reason` and `data` feed it. */
   tool(name: string): RecordTool {
     const byRecord = new Map(this.table.map(([log, schemaName]) => [log.record.name, { log, shown: log.schema(schemaName), schemaName }]));
     const ops = [...new Set([...byRecord.values()].flatMap(({ shown }) => shown.ops))];
@@ -467,6 +469,7 @@ export class Role {
       ...recordLines,
       "Per op:",
       ...ops.map((op) => `- ${OP_NEEDS[op]}`),
+      "Every write op may carry reason: why the change is made, stored with it.",
     ].join("\n");
     const role = this;
     return {
@@ -480,6 +483,7 @@ export class Role {
           op: { type: "string", enum: ops },
           id: { type: "string" },
           based_on_seq: { type: "number" },
+          reason: { type: "string" },
           data: { type: "object", description: "field values" },
         },
         required: ["record", "op"],
@@ -495,7 +499,7 @@ export class Role {
         const data = params.data ?? {};
         const isObject = typeof data === "object" && data !== null && !Array.isArray(data);
         if (!isObject) return errorAnswer(`data of ${params.record} ${op} must be an object of field values`);
-        return target.log.answer(target.schemaName, op, { ...data, id: params.id, based_on_seq: params.based_on_seq }, role.name);
+        return target.log.answer(target.schemaName, op, { ...data, id: params.id, based_on_seq: params.based_on_seq, reason: params.reason }, role.name);
       },
     };
   }

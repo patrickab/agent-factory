@@ -158,3 +158,35 @@ test("chain.open marks the calling session idempotently and refuses a call witho
   await expectError(callAction("chain.open", { repo }, { cwd: repo }), "invalid");
   expect(readdirSync(marks)).toEqual(marksBefore);
 });
+
+test("chain.flush refuses while a question under the plan's ideas is open, naming it", async () => {
+  const repo = makeRepo();
+  const { store, planName } = await startedPlan(repo);
+  const chain = await openChain(repo);
+  await chain.logs.plan.add({ plan_name: planName, approved: "yes", priority: 1 }, "user");
+  const idea = await chain.logs.idea.add({ title: "i", text: "t" }, "user");
+  const open = await chain.logs.question.add({ title: "still open", text: "t", idea: [idea.id], state: "open" }, "user");
+  const answered = await chain.logs.question.add({ title: "answered", text: "t", idea: [idea.id], state: "open" }, "user");
+  await chain.logs.decision.add({ title: "d", text: "t", closes_questions: [answered.id] }, "user");
+  await chain.logs.specification.add({ plan_name: planName, title: "s", today: [], requirements: ["R"], constraints: [], ideas: [idea.id] }, "user");
+  const flush = () => callAction("chain.flush", { repo, plan_name: planName });
+
+  const before = planFileText(store);
+  const refusal = await failure(flush());
+  expect(refusal.code).toBe("refused");
+  expect(refusal.message).toContain(open.id);
+  expect(refusal.message).not.toContain(answered.id);
+  expect(planFileText(store)).toBe(before);
+
+  await chain.logs.decision.add({ title: "e", text: "t", closes_questions: [open.id] }, "user");
+  expect(((await flush()) as Flushed).changed).toBe(true);
+});
+
+test("chain.call stores the reason on the edit's log line", async () => {
+  const repo = makeRepo();
+  const chain = await openChain(repo);
+  const decision = await chain.logs.decision.add({ title: "d", text: "t", closes_questions: [] }, "user");
+  await callAction("chain.call", { repo, record: "decision", op: "edit", id: decision.id, based_on_seq: decision.seq, reason: "owner changed his mind", data: { text: "u" } });
+  const lines = readFileSync(chain.logs.decision.file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as { op: string; reason?: string });
+  expect(lines.at(-1)).toMatchObject({ op: "edit", reason: "owner changed his mind" });
+});
