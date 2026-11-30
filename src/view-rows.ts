@@ -8,13 +8,15 @@
  */
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
+import type { ChainLook } from "./chain.ts";
+import type { Item as ChainItem } from "./records.ts";
 import type { AgentRow, WaveLook } from "./wave-views.ts";
 import type { PlannerView } from "./plan-views.ts";
 import type { ModelRole, Tier } from "./settings.ts";
 import { cents, kiloTokens } from "./util.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
-export type TreeRowKind = "planner" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why";
+export type TreeRowKind = "planner" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "chain" | "chain-group" | "chain-item";
 /** The type column: an agent's role, or the stage of a row that is no single agent. */
 export type TreeRowType = ModelRole | "plan" | "milestone" | "wave";
 export type TreeMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
@@ -388,11 +390,48 @@ function plannerRow(planner: PlannerView): TreeRow {
   };
 }
 
+function chainItemRow(item: ChainItem, description: string, rows: TreeRow[] = []): TreeRow {
+  const status = typeof item.state === "string" ? item.state : item.approved === "yes" ? "approved" : "";
+  return { ...EMPTY_ROW, id: `chain/${item.id}`, kind: "chain-item", name: item.id, description: oneLine(description), status, open: false, rows };
+}
+
+function chainGroupRow(record: string, name: string, rows: TreeRow[]): TreeRow {
+  return { ...EMPTY_ROW, id: `chain/${record}`, kind: "chain-group", name, description: `${rows.length}`, rows };
+}
+
+/** The repository's chain: one closed row of its groups; a specification stands under its plan, an orphan in its own group. */
+function chainRow(look: ChainLook): TreeRow {
+  const specifications = look.logs.specification.items;
+  const specificationRow = (item: ChainItem) => chainItemRow(item, item.title as string);
+  const planRows = look.logs.plan.items.map((plan) =>
+    chainItemRow(plan, plan.plan_name as string, specifications.filter((item) => item.plan_name === plan.plan_name).map(specificationRow)),
+  );
+  const planNames = new Set(look.logs.plan.items.map((plan) => plan.plan_name));
+  const orphans = specifications.filter((item) => !planNames.has(item.plan_name));
+  const titled = (record: "idea" | "point" | "decision") => look.logs[record].items.map((item) => chainItemRow(item, item.title as string));
+  const groups = [
+    chainGroupRow("idea", "ideas", titled("idea")),
+    chainGroupRow("point", "points", titled("point")),
+    chainGroupRow("decision", "decisions", titled("decision")),
+    chainGroupRow("plan", "plans", planRows),
+    ...(orphans.length === 0 ? [] : [chainGroupRow("specification", "specifications", orphans.map(specificationRow))]),
+  ];
+  const openPoints = look.logs.point.items.filter((item) => item.state === "open").length;
+  const counts = [
+    `${look.logs.idea.items.length} ideas`,
+    `${look.logs.point.items.length} points (${openPoints} open)`,
+    `${look.logs.decision.items.length} decisions`,
+    `${look.logs.plan.items.length} plans`,
+    `${specifications.length} specifications`,
+  ];
+  return { ...EMPTY_ROW, id: "chain", kind: "chain", name: "chain", description: counts.join(" · "), open: false, rows: groups };
+}
+
 /** A plan of the input with how many of its goals have a pending change (0: none). */
 export type PendingPlan = { plan: string; goals: number };
 
 /** What `factoryTree` is built from. */
-export type TreeInput = { waves: readonly TreeWave[]; planners: readonly PlannerView[]; planned: readonly PlannedRow[]; others: readonly AgentRow[]; pending: readonly PendingPlan[] };
+export type TreeInput = { waves: readonly TreeWave[]; planners: readonly PlannerView[]; planned: readonly PlannedRow[]; others: readonly AgentRow[]; pending: readonly PendingPlan[]; chain: ChainLook | null };
 
 /** `others`: the agents outside the waves and planners (`sessionAgents`). `now`: ISO time, the end of everything still open. */
 export function factoryTree(input: TreeInput, now: string): FactoryTree {
@@ -409,7 +448,8 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
   // A finished plan's planner goes under the finished row, so only planners of open plans stand at the top.
   const finishedPlanners = finishedRow === undefined ? [] : planners.filter(isPlanFinished);
   if (finishedRow !== undefined) finishedRow.rows = [...finishedPlanners.map(plannerRow), ...finishedRow.rows];
-  const rows = [...planners.filter((planner) => !finishedPlanners.includes(planner)).map(plannerRow), ...tree];
+  const chainRows = input.chain === null ? [] : [chainRow(input.chain)];
+  const rows = [...chainRows, ...planners.filter((planner) => !finishedPlanners.includes(planner)).map(plannerRow), ...tree];
 
   const agents = [...waves.flatMap((wave) => wave.agents), ...planners.flatMap((planner) => planner.agents), ...others];
   const time = wallTime(waves, nowMs);

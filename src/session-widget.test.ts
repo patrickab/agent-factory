@@ -27,6 +27,7 @@ function sampleTree(): FactoryTree {
       planned: [{ tag: "factory/w2", title: "the next wave", waits: ["factory/w1"], at: "2025-01-02T10:40:00.000Z" }],
       others: [],
       pending: [],
+      chain: null,
     },
     NOW,
   );
@@ -107,7 +108,7 @@ describe("widgetLines", () => {
   test("the name column is as wide as the 90th percentile of the names", () => {
     const keys = ["a1", "bb2", "ccc3", "dddd5", "eeeee6", "ffffff7", "ggggggg8", "hhhhhhhh9", "iiiiiiiii10", "a-very-long-task-key-far-beyond-the-rest"];
     const tasks = keys.map((key) => waveTask(key, "running"));
-    const tree = factoryTree({ waves: [waveLook({ view: wave({ tag: "w1", tasks, counts: { total: tasks.length, done: 0 } }), agents: [] })], planners: [], planned: [], others: [], pending: [] }, NOW);
+    const tree = factoryTree({ waves: [waveLook({ view: wave({ tag: "w1", tasks, counts: { total: tasks.length, done: 0 } }), agents: [] })], planners: [], planned: [], others: [], pending: [], chain: null }, NOW);
     const lines = widgetLines(view(tree), ALL, canvas(300));
     const names = ["Factory", "w1", ...keys];
     const lengths = names.map((name) => name.length).sort((a, b) => a - b);
@@ -123,7 +124,7 @@ describe("widgetLines", () => {
     const queued = wave({ id: "99b0c2e1-0000-4000-8000-000000000000", tag: "factory/w3", stage: "queued", running: false, createdAt: "2025-01-02T10:50:00.000Z" });
     const tree = sampleTree();
     const withQueued = factoryTree(
-      { waves: [waveLook(), waveLook({ view: queued, began: null }), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })], planners: [plannerView()], planned: [], others: [], pending: [] },
+      { waves: [waveLook(), waveLook({ view: queued, began: null }), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })], planners: [plannerView()], planned: [], others: [], pending: [], chain: null },
       NOW,
     );
     const states: WidgetState[] = [initialWidgetState(), { ...initialWidgetState(), toggled: new Set(["group:factory"]) }, ALL, { ...initialWidgetState(), depth: "none" }];
@@ -166,7 +167,7 @@ describe("widgetLines", () => {
   });
 
   test("an empty view draws nothing, or the header alone while cards wait", () => {
-    const empty = factoryTree({ waves: [], planners: [], planned: [], others: [], pending: [] }, NOW);
+    const empty = factoryTree({ waves: [], planners: [], planned: [], others: [], pending: [], chain: null }, NOW);
     expect(widgetLines(view(empty, 0), initialWidgetState(), canvas(120))).toEqual([]);
     const lines = widgetLines(view(empty, 2), initialWidgetState(), canvas(120));
     expect(lines).toHaveLength(1);
@@ -181,7 +182,7 @@ describe("the Agents section", () => {
     agent({ id: "scout:s", type: "scout", started: "2025-01-02T10:02:00.000Z", time: 30_000, status: "done", wave: null, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.5 } }),
     agent({ id: "coder:b", type: "coder", started: "2025-01-02T10:03:00.000Z", time: 10_000, status: "done", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.5 } }),
   ]);
-  const tree = factoryTree({ waves: [waveLook()], planners: [], planned: [], others: [], pending: [] }, NOW);
+  const tree = factoryTree({ waves: [waveLook()], planners: [], planned: [], others: [], pending: [], chain: null }, NOW);
   const agentsView: WidgetView = { tree, agents, rulings: 0 };
   const WIDE = canvas(400);
   const draw = (state: WidgetState) => widgetLines(agentsView, state, WIDE);

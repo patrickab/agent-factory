@@ -204,3 +204,35 @@ export function chainSession(origin: string): ChainMark | null {
   const path = markPath(origin);
   return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as ChainMark) : null;
 }
+
+export type ChainLog = { seq: number; items: Item[] };
+export type ChainLook = { repo: string; store: string; logs: Record<ChainRecordName, ChainLog> };
+
+/** The log's live items, highest priority first (stable, so equal priorities keep add order). */
+export async function itemsByPriority(log: Log): Promise<Item[]> {
+  const priorityField = Object.values(log.record.fields).find((field) => field.kind === "priority");
+  const items = await log.state();
+  if (!priorityField) return items;
+  return byPriorityFirst(items, priorityField.name);
+}
+
+async function logView(log: Log): Promise<ChainLog> {
+  const actions = await log.since(0);
+  const seq = actions.at(-1)?.seq ?? 0;
+  return { seq, items: await itemsByPriority(log) };
+}
+
+/** Every log of the chain as the user sees it. */
+export async function lookChain(chain: Chain): Promise<ChainLook> {
+  const views = await Promise.all(CHAIN_RECORDS.map((name) => logView(chain.log(name))));
+  const logs = Object.fromEntries(CHAIN_RECORDS.map((name, index) => [name, views[index]])) as Record<ChainRecordName, ChainLog>;
+  return { repo: chain.repo, store: chain.store, logs };
+}
+
+/** The chain of the session's mark; null for an ordinary session or a chain without store (never creates one). */
+export async function sessionChainLook(origin: string): Promise<ChainLook | null> {
+  const mark = chainSession(origin);
+  if (!mark) return null;
+  const chain = findChain(mark.repo);
+  return chain ? lookChain(chain) : null;
+}

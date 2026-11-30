@@ -281,7 +281,7 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
       waves: LISTED.map((look) => look.view),
       orchestrators: [],
       planners: [plannerView()],
-      tree: factoryTree({ waves: LISTED, planners: [plannerView()], planned: [{ tag: "factory/w2", title: "feat: the next wave", waits: ["factory/w1"], at: "2025-01-02T09:55:00.000Z" }], others: [], pending: [{ plan: PLAN, goals: 2 }] }, NOW),
+      tree: factoryTree({ waves: LISTED, planners: [plannerView()], planned: [{ tag: "factory/w2", title: "feat: the next wave", waits: ["factory/w1"], at: "2025-01-02T09:55:00.000Z" }], others: [], pending: [{ plan: PLAN, goals: 2 }], chain: null }, NOW),
       agents: agentTable(LISTED, [plannerView()], []),
     },
   },

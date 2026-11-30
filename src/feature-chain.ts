@@ -10,14 +10,13 @@
  */
 import { basename } from "node:path";
 import { card } from "./cards.ts";
-import { byPriorityFirst, CHAIN_RECORDS, findChain, markChainSession, openChain, type Chain, type ChainRecordName } from "./chain.ts";
+import { CHAIN_RECORDS, findChain, itemsByPriority, lookChain, markChainSession, openChain, type Chain, type ChainRecordName } from "./chain.ts";
 import { primaryOf, type Params } from "./core-shared.ts";
 import { feature, REPO, spec } from "./feature.ts";
 import { advancePlan } from "./feature-planner.ts";
 import { readPlan, type Plan } from "./feature-plans.ts";
 import { pendingChanges, writePlanFile, type Goal, type PlanChange } from "./plan-file.ts";
 import type { Handlers } from "./feature.ts";
-import type { Item, Log } from "./records.ts";
 import { FactoryError } from "./util.ts";
 
 const USER_ROLE = "user";
@@ -27,20 +26,6 @@ async function chainOf(params: Params, cwd: string | undefined): Promise<Chain> 
   const chain = findChain(repo);
   if (!chain) throw new FactoryError("not_found", `${repo} has no chain store`);
   return chain;
-}
-
-/** The log's live items, highest priority first (stable, so equal priorities keep add order). */
-async function itemsByPriority(log: Log): Promise<Item[]> {
-  const priorityField = Object.values(log.record.fields).find((field) => field.kind === "priority");
-  const items = await log.state();
-  if (!priorityField) return items;
-  return byPriorityFirst(items, priorityField.name);
-}
-
-async function logView(log: Log): Promise<{ seq: number; items: Item[] }> {
-  const actions = await log.since(0);
-  const seq = actions.at(-1)?.seq ?? 0;
-  return { seq, items: await itemsByPriority(log) };
 }
 
 const planNameOf = (plan: Plan): string => plan.store.slice(`${basename(plan.repo)}/`.length);
@@ -75,10 +60,7 @@ export async function flushApprovedPlan(store: string): Promise<void> {
 
 const HANDLERS: Handlers = {
   "chain.get": async (params, { cwd }) => {
-    const chain = await chainOf(params, cwd);
-    const views = await Promise.all(CHAIN_RECORDS.map((name) => logView(chain.log(name))));
-    const logs = Object.fromEntries(CHAIN_RECORDS.map((name, index) => [name, views[index]]));
-    return { repo: chain.repo, store: chain.store, logs };
+    return lookChain(await chainOf(params, cwd));
   },
   "chain.call": async (params, { cwd }) => {
     const record = params.record as ChainRecordName;

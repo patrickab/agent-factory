@@ -3,6 +3,7 @@ import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
+import { markChainSession, openChain } from "./chain.ts";
 import { callAction } from "./core.ts";
 import { caseDir, caseSerial, caseTests, expectError, fakeRecord, makeRepo, registeredRepo, RUN, spec, startWave, taskId, until, TASK_ENTRY, useCoreFixture, waveId, writeExecutionPlanFile, type Listing, writeSession } from "./core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
@@ -19,6 +20,23 @@ useCoreFixture();
 const test = caseTests();
 
 describe("waves", () => {
+  test("waves.list {origin} answers the chain of a session marked by chain.open, null for an unmarked one", async () => {
+    const repo = makeRepo();
+    await openChain(repo);
+    await callAction("chain.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } });
+    await callAction("chain.call", { repo, record: "point", op: "add", data: { title: "a point", text: "t", idea: [], state: "open" } });
+    const marked = `marked-${crypto.randomUUID()}`;
+    await markChainSession(marked, repo);
+    type ChainListing = { chain: unknown; tree: FactoryTree };
+    const list = async (origin: string) => (await callAction("waves.list", { origin }, { cwd: repo })) as ChainListing;
+    const markedList = await list(marked);
+    expect(markedList.chain).toEqual(await callAction("chain.get", { repo }));
+    expect(markedList.tree.rows.some((row) => row.kind === "chain")).toBe(true);
+    const unmarkedList = await list(`unmarked-${crypto.randomUUID()}`);
+    expect(unmarkedList.chain).toBeNull();
+    expect(unmarkedList.tree.rows.some((row) => row.kind === "chain")).toBe(false);
+  });
+
   test("waves.list counts the goals with a pending plan-file change in its tree's header until they are flushed", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));

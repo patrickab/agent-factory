@@ -65,7 +65,7 @@ const WAVES_WIDGET = "factory-waves";
 /** Terminal rows the widget never takes by dragging: left to Pi's editor and transcript. */
 const ROWS_LEFT_TO_PI = 8;
 /** The tree input before any wave, planner or agent exists. */
-const EMPTY_TREE_INPUT: TreeInput = { waves: [], planners: [], planned: [], others: [], pending: [] };
+const EMPTY_TREE_INPUT: TreeInput = { waves: [], planners: [], planned: [], others: [], pending: [], chain: null };
 
 /** The text of the last assistant message of a session branch, empty when there is none. */
 function lastAssistantText(entries: Iterable<{ type: string }>): string {
