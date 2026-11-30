@@ -15,6 +15,7 @@ import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
 import { lockFile, startRunner } from "./lock.ts";
 import { changesMarkdown, planFileChanges, readPlanFile, type PlanChange } from "./plan-file.ts";
+import { findChain } from "./chain.ts";
 import { runRoleChild } from "./review.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { mapListing, mapStore, readMap } from "./repo-map.ts";
@@ -27,6 +28,7 @@ import { listWaves, milestoneEnded, tagPrefix, waveFinal, type WaveFile, type Wa
 
 /** Set on the planner's child: the store of the plan it plans. */
 export const PLANNER_PLAN_ENV = "FACTORY_PLANNER_PLAN";
+export const PLANNER_REPO_ENV = "FACTORY_PLANNER_REPO";
 export const PLAN_DONE_TOOL = "plan_done";
 const PLANNER_TOOLS = `read,grep,find,ls,scout,map_read,map_move,map_retire,${PLAN_DONE_TOOL}`;
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory.
@@ -149,6 +151,15 @@ async function startedWavesSection(store: string): Promise<string[]> {
   });
 }
 
+/** The chain tools of the planner role, empty when the repository has no chain. */
+const chainToolNames = (repo: string): string[] => (findChain(repo)?.role("planner").tools() ?? []).map((tool) => tool.name);
+
+function chainSection(repo: string): string[] {
+  const names = chainToolNames(repo);
+  if (names.length === 0) return [];
+  return [`The repository's specifications and decisions are read with ${names.join(", ")}.`, ""];
+}
+
 async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<string> {
   return [
     `# Planning the plan ${input.store}`,
@@ -175,6 +186,7 @@ async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<
     "",
     ...(await scoutsSection(input.store)),
     "",
+    ...chainSection(input.repo),
     "## Agent capacity",
     "",
     await freeSlotLine(),
@@ -207,9 +219,9 @@ export async function runPlannerTurn(exec: Exec, input: PlannerTurnInput, log: (
     const briefFile = join(dir, "brief.md");
     await writeFile(briefFile, await plannerBrief(input, worktree));
     const model = roleModel(resolveSettings([await loadSettings(input.repo)], ""), "planner");
-    const env = { PI_CACHE_RETENTION: "short", [PLANNER_PLAN_ENV]: input.store, [AGENT_HELD_ENV]: "1" };
+    const env = { PI_CACHE_RETENTION: "short", [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo, [AGENT_HELD_ENV]: "1" };
     const prompt = `The plan needs your planning: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { cwd: worktree, worktree, dir, tools: PLANNER_TOOLS, model, thinking: "high" as const, rolePrompt: undefined, prompt, env, log };
+    const launch = { cwd: worktree, worktree, dir, tools: [PLANNER_TOOLS, ...chainToolNames(input.repo)].join(","), model, thinking: "high" as const, rolePrompt: undefined, prompt, env, log };
     const { child, edited } = await runRoleChild(exec, "planner", launch);
     return failure(child, edited);
   } finally {

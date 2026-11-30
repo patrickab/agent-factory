@@ -1,15 +1,17 @@
 /**
  * `bun planner-runner.ts <the planner's directory> <origin> <"asked" or "">`: the planner's detached runner
  * (`startPlanner` spawns it, holding its lock).
- * - Runs a turn while one is due (`plannerDue`; the first one `asked` when nothing is), flushing the plan file's
- *   pending changes before each so the turn plans them; each turn is followed by
- *   `declarePlanned` and its `end`: `done` with what could not be declared, else `failed` with why, which ends the loop
+ * - Runs a turn while one is due (`plannerDue`; the first one `asked` when nothing is), writing an approved plan's
+ *   specifications as goals and flushing the plan file's pending changes before each, so the turn plans them;
+ *   each turn is followed by `declarePlanned` and its `end`: `done` with what could not be declared, else `failed`
+ *   with why, which ends the loop
  * - Then gives up its lock and looks once more, so a trigger that came while it lived is not lost; it takes the lock
  *   again for it unless another runner did
  * - Ending with nothing due and every wave of the plan final, it pokes the plan's newest wave: its runner lands the plan
  */
 import { basename } from "node:path";
 import { callFactoryTool } from "./factory-tool.ts";
+import { flushApprovedPlan } from "./feature-chain.ts";
 import { declarePlanned, rewriteStaleMap } from "./feature-planner.ts";
 import { readPlan } from "./feature-plans.ts";
 import { lockFile, unlockFile } from "./lock.ts";
@@ -58,6 +60,7 @@ async function pokeLanding(store: string): Promise<void> {
 
 /** The cause of the next turn, null: none; a due turn first flushes the pending plan-file changes. */
 async function nextCause(store: string, isAsked: boolean): Promise<PlannerCause | null> {
+  await flushApprovedPlan(store);
   const due = (await plannerDue(store)) ?? (isAsked ? { kind: "asked" as const } : null);
   if (due === null) return null;
   const { changed } = await flushPlanFile(store);

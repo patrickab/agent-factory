@@ -34,7 +34,8 @@ import { listTasks } from "../tasks.ts";
 import { writeExecutionPlan } from "../execution-plan.ts";
 import { PLANNED_WAVE, returnWaves, WAVE_RETURN } from "../feature-planner.ts";
 import { readPlan } from "../feature-plans.ts";
-import { PLAN_DONE_TOOL, PLANNER_PLAN_ENV } from "../planner.ts";
+import { PLAN_DONE_TOOL, PLANNER_PLAN_ENV, PLANNER_REPO_ENV } from "../planner.ts";
+import { findChain } from "../chain.ts";
 import { FactoryError, isRecord } from "../util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
@@ -436,6 +437,10 @@ function registerPlannerTools(pi: ExtensionAPI, store: string): void {
     if (plan === undefined) throw new FactoryError("not_found", `the store ${store} has no plan record`);
     return plan.worktree;
   };
+  const repo = process.env[PLANNER_REPO_ENV];
+  // findChain, never openChain: a planner turn creates no chain store.
+  const chain = repo ? findChain(repo) : undefined;
+  for (const tool of chain?.role("planner").tools() ?? []) pi.registerTool(tool);
   registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), { repo: centralWorktree });
   registerMapTools(pi, ["map_read", "map_move", "map_retire"], () => mapOf(process.cwd()));
   pi.registerTool({

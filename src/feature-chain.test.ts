@@ -1,9 +1,14 @@
 import { expect } from "bun:test";
-import { existsSync, readFileSync } from "node:fs";
-import { basename } from "node:path";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { basename, join } from "node:path";
 import { openChain } from "./chain.ts";
 import { callAction } from "./core.ts";
-import { caseTests, expectError, failure, makeRepo, useCoreFixture } from "./core-test-kit.ts";
+import { caseDir, caseTests, expectError, failure, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
+import { writeFakeMemoryStore } from "./fake-memory-store.ts";
+import { lockFile } from "./lock.ts";
+import { readPlanFile } from "./plan-file.ts";
+import { plannerDir, plannerLockPath } from "./planner.ts";
+import { memoryStoreRoot } from "./store.ts";
 import type { Item } from "./records.ts";
 
 useCoreFixture();
@@ -54,4 +59,80 @@ test("chain.get without a store is not_found, and chain.call refuses ops the use
     expect((await failure(callAction("chain.call", { repo, tool, args }))).code).toBe(code);
     expect(readFileSync(chain.logs.idea.file, "utf8")).toBe(before);
   }
+});
+
+type Flushed = { store: string; goals: string[]; changed: boolean };
+
+/** A plan `p-<uuid>` started from `repo` (fake memory-store CLI), its planner's lock held so no runner starts. */
+async function startedPlan(repo: string): Promise<{ store: string; planName: string }> {
+  const bin = join(caseDir, "bin");
+  if (!existsSync(bin)) {
+    writeFakeMemoryStore(bin);
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+  }
+  await callAction("repos.add", {}, { cwd: repo });
+  const planName = `p-${crypto.randomUUID()}`;
+  const { store } = (await callAction("plans.start", { name: planName }, { cwd: repo })) as { store: string };
+  mkdirSync(plannerDir(store), { recursive: true });
+  await lockFile(plannerLockPath(plannerDir(store)), "held by the test");
+  return { store, planName };
+}
+
+async function addSpecifications(repo: string, planName: string): Promise<void> {
+  const chain = await openChain(repo);
+  for (const [title, priority, plan_name] of [["one", 1, planName], ["five-a", 5, planName], ["five-b", 5, planName], ["other", 9, "other"]] as const) {
+    await chain.logs.specification.add({ plan_name, title, today: [], requirements: [`REQ ${title}`], constraints: [], priority }, "user");
+  }
+}
+
+const planFileText = (store: string) => {
+  const file = join(memoryStoreRoot(), store, "run", "plan-file.jsonl");
+  return existsSync(file) ? readFileSync(file, "utf8") : "";
+};
+
+test("chain.flush writes an approved plan's specifications as its goals, and refuses otherwise", async () => {
+  const cases = [
+    { name: "approved", approved: "yes", specified: true, pending: false },
+    { name: "not approved", approved: "no", specified: true, pending: false },
+    { name: "no plan item", approved: null, specified: true, pending: false },
+    { name: "no specification", approved: "yes", specified: false, pending: false },
+    { name: "pending", approved: "yes", specified: true, pending: true },
+  ] as const;
+  for (const [index, setup] of cases.entries()) {
+    const repo = makeRepo(true, `repo-${index}`);
+    const { store, planName } = await startedPlan(repo);
+    const chain = await openChain(repo);
+    if (setup.approved !== null) await chain.logs.plan.add({ plan_name: planName, approved: setup.approved, priority: 1 }, "user");
+    if (setup.specified) await addSpecifications(repo, planName);
+    if (setup.pending) await callAction("plans.write", { plan: store, goals: [{ id: "g", title: "G", requirements: ["R"] }], pending: true });
+    const before = planFileText(store);
+    const flush = () => callAction("chain.flush", { repo, plan_name: planName });
+    if (setup.name !== "approved") {
+      expect((await failure(flush())).code).toBe("refused");
+      expect(planFileText(store)).toBe(before);
+      continue;
+    }
+    const flushed = (await flush()) as Flushed;
+    expect(flushed.changed).toBe(true);
+    const goals = (await readPlanFile(store))!.goals;
+    expect(goals.map((goal) => [goal.id, goal.title])).toEqual([["specification-2", "five-a"], ["specification-3", "five-b"], ["specification-1", "one"]]);
+    expect(flushed.goals).toEqual(goals.map((goal) => goal.id));
+    expect(((await flush()) as Flushed).changed).toBe(false);
+  }
+});
+
+test("chain.flush finds no plan of another repository with the same directory name", async () => {
+  const first = makeRepo();
+  const second = join(caseDir, "elsewhere", "repo");
+  mkdirSync(second, { recursive: true });
+  for (const args of [["init", "--quiet", "-b", "main"], ["commit", "--quiet", "--allow-empty", "-m", "init"]]) git(second, ...args);
+  writeFileSync(join(second, "factory.yaml"), "gates: []\n");
+  const { store, planName } = await startedPlan(first);
+  const chain = await openChain(second);
+  await chain.logs.plan.add({ plan_name: planName, approved: "yes", priority: 1 }, "user");
+  await addSpecifications(second, planName);
+  const before = planFileText(store);
+  expect((await failure(callAction("chain.flush", { repo: second, plan_name: planName }))).code).toBe("not_found");
+  expect(planFileText(store)).toBe(before);
 });
