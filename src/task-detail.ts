@@ -13,7 +13,7 @@
  * - A plan's pending changes (`pendingDetail`): old and new text per goal, as `plans.pending` writes it
  */
 import type { TaskView, TimelineEntry } from "./core-tasks.ts";
-import type { OrchestratorView } from "./core-waves.ts";
+import type { OrchestratorView } from "./wave-views.ts";
 import type { ExecutionPlan, PlannedState } from "./execution-plan.ts";
 import { plannedMarkdown } from "./feature-plans.ts";
 import { changesMarkdown, type PlanChange } from "./plan-file.ts";

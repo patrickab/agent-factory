@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { REVIEWER_FIX_CAP } from "../core-waves.ts";
+import { REVIEWER_FIX_CAP } from "../wave-fixes.ts";
 import { caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "../fake-memory-store.ts";
 import { pendingNotices } from "../notify.ts";

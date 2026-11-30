@@ -14,9 +14,11 @@ import { readDiffText } from "./review.ts";
 import { lockTask, taskLockPath, tasksById } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
-import { reviewEachDeps, runWave } from "./wave-runner.ts";
+import { reviewEachDeps } from "./wave-process.ts";
+import { runWave } from "./wave-runner.ts";
 import { caseDir, eachWave, sessionPath, useWaveFixture, WAVE } from "./wave-test-kit.ts";
-import { appendWaveEvent, readWave, type TaskStates, type WaveFold } from "./waves.ts";
+import { appendWaveEvent, readWave, type WaveFold } from "./waves.ts";
+import { type TaskStates } from "./wave-tasks.ts";
 import { NO_USAGE } from "./util.ts";
 
 const test = useWaveFixture();

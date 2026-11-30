@@ -16,7 +16,8 @@ import { caseDigits, caseSerial, caseTests, git, GIT_ENV, removeHome, restoreEnv
 import { listTasks, writeTask, type TaskRecord } from "./tasks.ts";
 import { lockWave, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
-import { appendWaveEvent, createWave, listWaves, type WaveView } from "./waves.ts";
+import { appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, type WaveDeclaration, type WaveEvent, type WaveFold, type WaveView } from "./waves.ts";
+import type { State } from "./state.ts";
 
 export let caseDir: string;
 type Overrides = Parameters<typeof createWave>[0]["overrides"];
@@ -127,6 +128,8 @@ export function setState(key: string, state: string, round = 1): void {
 }
 
 export const getWave = async (): Promise<WaveView> => ((await callAction("waves.get", { id: WAVE() })) as { wave: WaveView }).wave;
+type Event = { at?: string; kind: string; stage?: string; reason?: string | null; detail?: string; dropped?: string[]; key?: string; taskId?: string };
+export const timeline = async (): Promise<Event[]> => (await readWave(WAVE())).events as Event[];
 export const reviewWorktree = (repo: string): string => worktreePath(repo, `wave-${WAVE().slice(0, 8)}-review`);
 
 /** Holds the runner's lock in this process while `act` runs: a poke leaves its marker and starts no runner. */
@@ -138,3 +141,46 @@ export async function holding<T>(act: () => Promise<T>): Promise<T> {
     await unlockFile(waveLockPath(WAVE()));
   }
 }
+
+export function uuid(n: number): string {
+  return `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+}
+
+export function declaration(id: string, overrides: Partial<WaveDeclaration> = {}): WaveDeclaration {
+  return {
+    id,
+    repo: "/repo/a",
+    tag: "factory/w1",
+    plan: "plan/w1.md",
+    title: "Wave one",
+    request: "Review the wave",
+    branch: "main-factory-w1",
+    target: "main",
+    base: "abc123",
+    origin: "session-0",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    overrides: {},
+    ...overrides,
+  };
+}
+
+export const spec = (key: string, after: string[] = []) => ({ key, title: `Task ${key}`, request: `do ${key}`, after, id: `id-${key}` });
+export const states = (entries: Record<string, State | null>) => new Map(Object.entries(entries));
+
+export let waves = 100;
+/** The fold `readWave` answers for a new wave with `events` (its own home: the id's first 8 characters name it). */
+export async function read(events: WaveEvent[], overrides: Partial<WaveDeclaration> = {}): Promise<WaveFold> {
+  const id = `${String(waves++).padStart(8, "0")}-0000-4000-8000-000000000000`;
+  await createWave(declaration(id, overrides));
+  await appendWaveEvents(id, events);
+  return (await readWave(id)).fold;
+}
+
+export function folded(tasks: ReturnType<typeof spec>[], started: string[] = []): Promise<WaveFold> {
+  const events: WaveEvent[] = [{ at: "t1", kind: "tasks", tasks }];
+  for (const key of started) events.push({ at: "t2", kind: "task", key, taskId: `id-${key}`, sessionId: `s-${key}` });
+  return read(events);
+}
+
+export const held = (key: string, by: string[]): WaveEvent => ({ at: "t1", kind: "held", key, by });
+export const stage = (to: "building" | "orchestrating"): WaveEvent => ({ at: "t2", kind: "stage", stage: to, reason: null });

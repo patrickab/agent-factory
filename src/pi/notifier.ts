@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } 
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { callAction, noticeInputs } from "../core.ts";
-import type { WaveLook } from "../core-waves.ts";
+import type { WaveLook } from "../wave-views.ts";
 import type { TreeInput } from "../view-rows.ts";
 import { plannerNoticeItems } from "../feature-planner.ts";
 import { isFinal } from "../state.ts";

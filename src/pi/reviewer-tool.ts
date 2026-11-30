@@ -15,9 +15,12 @@
 import { TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { findWave, noteToSupervisor, REVIEWER_FIX_CAP, startReviewerFix, WAVE_HANDLERS, waveReviewWorktree, wavesHolding } from "../core-waves.ts";
+import { findWave, noteToSupervisor, waveReviewWorktree } from "../core-waves.ts";
+import { wavesHolding } from "../wave-start.ts";
+import { REVIEWER_FIX_CAP, startReviewerFix } from "../wave-fixes.ts";
 import { orderWave } from "../core-plan.ts";
-import { appendWaveEvents, readWave, validateTaskSpecs } from "../waves.ts";
+import { appendWaveEvents, readWave } from "../waves.ts";
+import { validateTaskSpecs } from "../wave-tasks.ts";
 import { waveContractName, writeWaveContract } from "../core-contracts.ts";
 import { CONTRACT_DIR } from "../contracts.ts";
 import { facts } from "../store.ts";

@@ -90,6 +90,21 @@ model or the network.
   updates its spec (summary and params); `README.md` and `VIEWS.md` change only when a concept changes
 - Gates: `bun run types`, `bun scripts/changed-tests.ts` (`--all` for the whole suite)
 - Modules live flat in `src/` (and `src/pi/`): the deployed plugin is copied without other subdirectories
+- Wave code is split by concern; a change goes to the file of its concern:
+  - `src/waves.ts`: a wave's record, events and the fold to its state (pure)
+  - `src/wave-tasks.ts`: when a wave's tasks may start, and the checks of task specs (pure)
+  - `src/core-waves.ts`: `waves.retry`/`approve`/`cancel`/`remove` handlers and what every wave module shares
+  - `src/wave-start.ts`: `waves.start`/`waves.add`, starting queued waves and a wave's tasks
+  - `src/wave-views.ts`: `waves.get`/`waves.list`/`sessions.cost` and what the runner, plugin and notifier read
+  - `src/plan-views.ts`: a plan's planner and planned waves as clients see them
+  - `src/wave-fixes.ts`: conflict tasks and the reviewer's `fix:` tasks
+  - `src/wave-runner.ts`: the runner's entry (`bun wave-runner.ts <wave id>`) and its step loop
+  - `src/wave-process.ts`: the runner process's state (`CommandRunner`, stop flag), log, stage changes, review worktree
+  - `src/wave-build.ts`: the stages orchestrating and building: orchestrator turn, rulings, relays
+  - `src/wave-review.ts`: the stages reviewing and merging
+  - `src/wave-plan.ts`: a plan's advance, landing and report after a wave ends
+  - Rule: `wave-process`, `wave-build`, `wave-review` and `wave-plan` are imported only by the runner, each other and
+    tests, never by a core module, the CLI, the MCP server or the Pi plugin
 - Run a single test file with `env bun test <file>`: an output filter on some machines rewrites plain `bun test` output
   to a wrong summary
 - A process that imports the core by path (gigachad-bot's pi-host) keeps the modules it loaded: after a merge into the

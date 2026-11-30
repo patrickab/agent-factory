@@ -24,7 +24,8 @@ import { errorText, isBusy, NO_USAGE } from "./util.ts";
 import { taskMarkdown } from "./task-shape.ts";
 import { resolveSettings, roleModel } from "./settings.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
-import { appendWaveEvents, stackOf, type NewWaveEvent, type WaveFold, type TaskStates, type WaveTaskReview } from "./waves.ts";
+import { appendWaveEvents, type NewWaveEvent, type WaveFold, type WaveTaskReview } from "./waves.ts";
+import { stackOf, type TaskStates } from "./wave-tasks.ts";
 
 /** How often one runner process hands one verdict to its task before the wave blocks (`waves.retry` starts a new process). */
 const DELIVERIES = 3;

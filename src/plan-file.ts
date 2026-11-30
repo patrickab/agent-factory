@@ -11,7 +11,7 @@ import type { Tier } from "./settings.ts";
 import type { ContractRef, TaskTest, TestKind, TextBody } from "./task-shape.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { FactoryError, isRecord, readJsonl } from "./util.ts";
-import { validateTaskSpecs } from "./waves.ts";
+import { validateTaskSpecs } from "./wave-tasks.ts";
 
 /** A task the supervisor wrote itself: placed into a wave as it is, never rewritten. The fields of a `waves.start` task without `replaces`. */
 export type WrittenTask = { key: string; title: string; after?: string[]; model?: Tier; files?: string[] } & (

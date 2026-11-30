@@ -23,7 +23,8 @@ import { lastFactoryState } from "./runner.ts";
 import { handLockFile, lockFile } from "./lock.ts";
 import { listTasks, type TaskRecord } from "./tasks.ts";
 import { stopWaveRunners } from "./wave-poke.ts";
-import { listWaves } from "./waves.ts";
+import type { AgentTable, FactoryTree } from "./view-rows.ts";
+import { listWaves, type WaveView } from "./waves.ts";
 
 /**
  * The fake `pi`, by its `--mode`. Each note goes to `$FAKE_PI_LOG` as `<kind> <json>` (`noted`): its `argv`, `env`
@@ -439,3 +440,44 @@ export function writeSession(record: TaskRecord, entries: object[]): string {
   writeFileSync(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
   return path;
 }
+
+/** The running test's wave id of series `series` (1-9), number `n`; its task ids `taskId(n)`. */
+export const waveId = (series: number, n: number): string => `${series}0000000-${RUN}-4000-8000-${caseDigits(caseSerial() * 10 + n)}`;
+export const taskId = (n: number): string => `abc${n}0000-${RUN}-4000-8000-${caseDigits(caseSerial() * 10 + n)}`;
+
+export const spec = (key: string, after: string[] = []) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() });
+export const TAG = "factory/w1";
+
+export async function registeredRepo(withConfig = true): Promise<string> {
+  const repo = makeRepo(withConfig);
+  await callAction("repos.add", {}, { cwd: repo });
+  return repo;
+}
+
+export async function startWave(repo: string, tasks: unknown, extra: Record<string, unknown> = {}): Promise<WaveView> {
+  const params = { tag: TAG, title: "feat: Wave one", request: "review the wave", tasks, ...extra };
+  return ((await callAction("waves.start", params, { cwd: repo, origin: "session-0" })) as { wave: WaveView }).wave;
+}
+
+export const getWave = async (id: string) => ((await callAction("waves.get", { id })) as { wave: WaveView }).wave;
+export const recordById = async (id: string | null) => {
+  const record = (await listTasks()).find((task) => task.id === id);
+  if (!record) throw new Error(`no task ${id}`);
+  return record;
+};
+export const taskOf = (wave: WaveView, key: string) => {
+  const task = wave.tasks.find((candidate) => candidate.key === key);
+  if (!task) throw new Error(`no task ${key}`);
+  return task;
+};
+
+/** The fake orchestrator's marker file: each turn holds until it exists (`FAKE_REVIEW_GATE`). */
+export const reviewGate = () => join(caseDir, "orchestrator-gate");
+
+export const writeExecutionPlanFile = (store: string, entries: { tag: string; after: string[] }[]) => {
+  const dir = join(String(process.env.MEMORY_STORE_ROOT), store, "run");
+  mkdirSync(dir, { recursive: true });
+  const waves = entries.map(({ tag, after }) => ({ tag, title: `feat: ${tag}`, goals: ["g"], scope: "s", after, reading: [], tasks: [], orchestrated: false }));
+  writeFileSync(join(dir, "execution-plan.jsonl"), `${JSON.stringify({ at: "2026-01-01T00:00:00.000Z", by: "planner", waves })}\n`);
+};
+export type Listing = { waves: WaveView[]; planners: { plan: string }[]; tree: FactoryTree; agents: AgentTable };

@@ -3,7 +3,7 @@ import { describe, expect } from "bun:test";
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { callAction, noticeInputs, type PlannerView } from "./core.ts";
-import { plannerView } from "./core-waves.ts";
+import { plannerView } from "./plan-views.ts";
 import { plannerNoticeItems } from "./feature-planner.ts";
 import { pendingNotices } from "./notify.ts";
 import { caseDir, caseTests, git, makeRepo, noted, until, useCoreFixture } from "./core-test-kit.ts";

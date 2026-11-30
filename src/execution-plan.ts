@@ -15,14 +15,16 @@ import { waveTasksMerged } from "./waves.ts";
 import type { Tier } from "./settings.ts";
 import type { StructuredBody } from "./task-shape.ts";
 import {
-  checkFileOverlaps,
   isThinkingLevel,
   listWaves,
-  validateTaskSpecs,
   type ThinkingLevel,
   type WaveFile,
   type WaveStage,
 } from "./waves.ts";
+import {
+  checkFileOverlaps,
+  validateTaskSpecs,
+} from "./wave-tasks.ts";
 
 /** Whether `path` is written as `map/<area>/<subject>`: `mapPath` would also take `docs/x.md` as `map/docs/x.md`. */
 function isMapPath(path: string): boolean {

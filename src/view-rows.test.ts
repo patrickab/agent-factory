@@ -1,6 +1,6 @@
 /** The factory tree and the agents table (`view-rows.ts`) over the view fixtures. */
 import { describe, expect, test } from "bun:test";
-import type { AgentRow } from "./core-waves.ts";
+import type { AgentRow } from "./wave-views.ts";
 import { agent, NOW, PLAN, plannerView, wave, waveLook, waveTask } from "./view-fixtures.ts";
 import { agentTable, factoryTree, type TreeRow, type TreeWave } from "./view-rows.ts";
 

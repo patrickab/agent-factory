@@ -9,7 +9,7 @@
  *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, the
  *   repository's map (`readMap` in the worktree: its execution-plan entry's reading list whole, the rest listed), what runs
  *   now (free agent slots, the started tasks of the open waves on its target), the plan's scouts
- * - Its turn ends with `orchestration_done {summary}`; the wave runner (`wave-runner.ts`) moves the stage
+ * - Its turn ends with `orchestration_done {summary}`; the wave runner (`wave-build.ts`) moves the stage
  * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
  *   so does a wave whose holders ended (the stage's `detail` says why), told its tasks to add what it still lacks
  * - Every turn on a wave is given the supervisor's messages not told yet (`untoldMessages`), after the prompt's text;

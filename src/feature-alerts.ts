@@ -9,7 +9,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { noticeInputs } from "./core-waves.ts";
+import { noticeInputs } from "./wave-views.ts";
 import { feature, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
 import { claimNotices, readDelivered, releaseNotice } from "./notified.ts";

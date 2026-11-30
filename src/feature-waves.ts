@@ -1,8 +1,10 @@
-/** The waves: a planned set of tasks on one branch, reviewed and merged once (`core-waves.ts`). */
+/** The waves: a planned set of tasks on one branch, reviewed and merged once (`wave-start.ts`, `core-waves.ts`, `wave-views.ts`). */
 import { card, decision, waveCard, waveState } from "./cards.ts";
 import { plural } from "./agent-view.ts";
 import type { Params } from "./core-shared.ts";
-import { WAVE_HANDLERS, type SessionCost } from "./core-waves.ts";
+import { WAVE_HANDLERS } from "./core-waves.ts";
+import { type SessionCost, WAVE_VIEW_HANDLERS } from "./wave-views.ts";
+import { WAVE_START_HANDLERS } from "./wave-start.ts";
 import { waveCause } from "./decisions.ts";
 import { feature, REPO, spec, TAG, WAVE_ID, WAVE_TASK_ITEM } from "./feature.ts";
 import { schemaOf } from "./settings.ts";
@@ -126,7 +128,7 @@ export const WAVES = feature({
     ),
   },
   get handlers(): Handlers {
-    return WAVE_HANDLERS;
+    return { ...WAVE_START_HANDLERS, ...WAVE_HANDLERS, ...WAVE_VIEW_HANDLERS };
   },
   toolBlurb:
     '"tasks.start" one self-contained task; "waves.start" a planned set of tasks (after = keys a task waits for) on one branch, each task reviewed, then the whole, merged once; its after = tags or ids of waves it waits for: it stays queued until they have passed their review (merging or merged).',

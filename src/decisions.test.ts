@@ -8,7 +8,7 @@ import { callAction, type TaskView } from "./core.ts";
 import { expectError, makeRepo, RUN, runnerEnded, startTask, stateOf, until, useCoreFixture } from "./core-test-kit.ts";
 import { appendDecision, decisionsPath, readDecisions } from "./decisions.ts";
 import { callFactoryTool } from "./factory-tool.ts";
-import { lookWave } from "./core-waves.ts";
+import { lookWave } from "./wave-views.ts";
 import { pendingNotices, taskNotice } from "./notify.ts";
 import { appendWaveEvent, createWave, readWave } from "./waves.ts";
 

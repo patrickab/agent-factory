@@ -8,7 +8,8 @@
 import { join } from "node:path";
 import { card, notice, type FactoryCard } from "./cards.ts";
 import { nonEmpty } from "./core-shared.ts";
-import { WAVE_HANDLERS, type PlannerView } from "./core-waves.ts";
+import { WAVE_START_HANDLERS } from "./wave-start.ts";
+import { type PlannerView } from "./plan-views.ts";
 import type { Notice } from "./notify.ts";
 import { plannedStates, plannedTaskKey, writeExecutionPlan, type ExecutionPlan, type PlannedState, type PlannedTask, type PlannedWave } from "./execution-plan.ts";
 import { feature, spec, type Handlers, type Schema } from "./feature.ts";
@@ -157,7 +158,7 @@ export async function declarePlanned(store: string, context: PlanContext): Promi
         ...(entry.thinking === undefined ? {} : { thinking: entry.thinking }),
       };
       try {
-        await WAVE_HANDLERS["waves.start"](params, { cwd: plan.repo, signal: undefined, env: context.env, origin: context.origin });
+        await WAVE_START_HANDLERS["waves.start"](params, { cwd: plan.repo, signal: undefined, env: context.env, origin: context.origin });
         result.declared.push(entry.tag);
       } catch (error) {
         result.failed.push({ tag: entry.tag, error: errorText(error) });

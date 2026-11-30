@@ -8,7 +8,9 @@
  */
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { findTask, pendingWaveTask, TASK_HANDLERS, taskView } from "./core-tasks.ts";
-import { findWave, goalIds, lookWave, resolveAfter, unorderedOpenWaves } from "./core-waves.ts";
+import { findWave } from "./core-waves.ts";
+import { goalIds, resolveAfter, unorderedOpenWaves } from "./wave-start.ts";
+import { lookWave } from "./wave-views.ts";
 import { requireModels } from "./models.ts";
 import { requireGoals } from "./plan-file.ts";
 import { resolveSettings, roleModel, type Tier } from "./settings.ts";
@@ -20,7 +22,8 @@ import { changesNote, contractChanges } from "./contracts.ts";
 import { messageTask, type RunnerEnv } from "./launch.ts";
 import type { TaskRecord } from "./tasks.ts";
 import { liveWaveRunners, pokeWave } from "./wave-poke.ts";
-import { appendWaveEvents, checkFileOverlaps, checkTaskGraph, listWaves, readWave, startsTasks, waveClosed, waveFinal, type FoldedTask, type NewWaveEvent, type WaveView } from "./waves.ts";
+import { appendWaveEvents, listWaves, readWave, waveClosed, waveFinal, type FoldedTask, type NewWaveEvent, type WaveView } from "./waves.ts";
+import { checkFileOverlaps, checkTaskGraph, startsTasks } from "./wave-tasks.ts";
 
 /**
  * The runner is about to launch the pending task `key`: records a `launch` event and resolves with its spec as folded

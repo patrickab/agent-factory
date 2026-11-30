@@ -1,5 +1,5 @@
 /**
- * A `squash` wave lands as one commit (`wave-runner.ts` `merge`, `merge.ts` `squashCommit`), over real git repos in a
+ * A `squash` wave lands as one commit (`wave-review.ts` `merge`, `merge.ts` `squashCommit`), over real git repos in a
  * temp dir: the wave's tasks are records whose sessions say `done`, their work commits on the wave's branch, the
  * reviewer a fake `pi` on PATH that approves.
  */
@@ -9,7 +9,8 @@ import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { wavePath } from "./wave-poke.ts";
 import { git } from "./core-test-kit.ts";
-import { runWave, waveCommitsRef } from "./wave-runner.ts";
+import { runWave } from "./wave-runner.ts";
+import { waveCommitsRef } from "./wave-review.ts";
 import { writeTask } from "./tasks.ts";
 import { BRANCH, caseDir, commit, getWave, holding, reviewWorktree, setState, TAG, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { appendWaveEvent, readWave } from "./waves.ts";

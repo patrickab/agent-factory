@@ -4,7 +4,8 @@
  */
 import { decision, waveCard } from "./cards.ts";
 import { nonEmpty, type CallContext } from "./core-shared.ts";
-import { findWave, lookWave } from "./core-waves.ts";
+import { findWave } from "./core-waves.ts";
+import { lookWave } from "./wave-views.ts";
 import { orchestratorQuestionCause } from "./decisions.ts";
 import { feature, spec, WAVE_ID } from "./feature.ts";
 import type { Handlers } from "./feature.ts";

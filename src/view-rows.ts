@@ -3,12 +3,13 @@
  * widget builds it from the looks it holds). Pure: raw numbers, nested rows; formatting, widths and open state are the
  * surface's.
  *
- * Consumes `WaveLook` (view, agents, began, ended) and `PlannerView` of src/core-waves.ts, planned entries of the
+ * Consumes `WaveLook` (view, agents, began, ended) and `PlannerView` of src/wave-views.ts and src/plan-views.ts, planned entries of the
  * execution plans and the session's other agents. Provides `factoryTree` and `agentTable`.
  */
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
-import type { AgentRow, PlannerView, WaveLook } from "./core-waves.ts";
+import type { AgentRow, WaveLook } from "./wave-views.ts";
+import type { PlannerView } from "./plan-views.ts";
 import type { ModelRole, Tier } from "./settings.ts";
 import { cents, kiloTokens } from "./util.ts";
 import { waveFinal, type WaveView } from "./waves.ts";

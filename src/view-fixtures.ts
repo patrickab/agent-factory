@@ -2,7 +2,8 @@
 import type { TaskView } from "./core.ts";
 import type { WaveView } from "./waves.ts";
 import type { ProofView } from "./gates-prove.ts";
-import type { AgentRow, PlannerView } from "./core-waves.ts";
+import type { AgentRow } from "./wave-views.ts";
+import type { PlannerView } from "./plan-views.ts";
 import { agentTable, factoryTree, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";
