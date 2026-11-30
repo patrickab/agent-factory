@@ -46,7 +46,7 @@ export async function readArchitectLog(store: string): Promise<ArchitectEvent[]>
   return actions.map((action) => ({ at: action.at, ...action.data }) as ArchitectEvent);
 }
 
-async function appendArchitectEvent(store: string, event: Distribute<ArchitectEvent>): Promise<void> {
+export async function appendArchitectEvent(store: string, event: Distribute<ArchitectEvent>): Promise<void> {
   await architectLog(store).event(event, "factory");
 }
 

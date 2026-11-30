@@ -1,6 +1,6 @@
 /**
  * A detail over the terminal UI, in a framed window that scrolls: a task (`taskDetail`), a wave's orchestrator
- * (`orchestratorDetail`) or reviewer (`reviewerDetail`), a plan's planner (`plannerDetail`), a plan's pending changes (`pendingDetail`). Opened by a click on a
+ * (`orchestratorDetail`) or reviewer (`reviewerDetail`), a plan's planner (`plannerDetail`) or architect (`architectDetail`), a plan's pending changes (`pendingDetail`). Opened by a click on a
  * row of the waves widget (`TreeRow.detail`) and by `/factory show` (`detailTarget`). Reads with existing actions only.
  *
  * - Keys: j or ↑ up, k or ↓ down, PgUp PgDn, Home End; h and l the previous and next of `targets`; Esc or q closes
@@ -10,7 +10,8 @@ import { Markdown, matchesKey, truncateToWidth, visibleWidth } from "@earendil-w
 import { callAction, type OrchestratorView, type TaskView, type TimelineEntry } from "../core.ts";
 import type { ExecutionPlan, PlannedState } from "../execution-plan.ts";
 import type { PlanChange } from "../plan-file.ts";
-import { orchestratorDetail, pendingDetail, plannerDetail, reviewerDetail, taskDetail } from "../task-detail.ts";
+import { readArchitectLog } from "../architect.ts";
+import { architectDetail, orchestratorDetail, pendingDetail, plannerDetail, reviewerDetail, taskDetail } from "../task-detail.ts";
 import type { TreeRow } from "../view-rows.ts";
 import type { WaveTaskReview, WaveView } from "../waves.ts";
 
@@ -28,11 +29,11 @@ type Shown = { title: string; text: string };
 
 type WaveDetail = Pick<WaveView, "id" | "tag" | "reviews"> & { taskReviews: WaveTaskReview[] };
 
-/** The target `/factory show <text>` names: `<task id>`, `orchestrator [wave id]`, `reviewer <wave id>`, `planner <plan store>`, `pending <plan store>`. */
+/** The target `/factory show <text>` names: `<task id>`, `orchestrator [wave id]`, `reviewer <wave id>`, `planner <plan store>`, `architect <plan store>`, `pending <plan store>`. */
 export function detailTarget(text: string): DetailTarget {
   const [word = "", ...rest] = text.trim().split(/\s+/);
   const id = rest.join(" ");
-  if (word === "orchestrator" || word === "reviewer" || word === "planner" || word === "pending") return { kind: word, id };
+  if (word === "orchestrator" || word === "reviewer" || word === "planner" || word === "architect" || word === "pending") return { kind: word, id };
   return { kind: "task", id: word };
 }
 
@@ -65,6 +66,10 @@ async function loadPlanner(store: string): Promise<Shown> {
   return { title: `Planner of ${store}`, text: plannerDetail(store, execution) };
 }
 
+async function loadArchitect(store: string): Promise<Shown> {
+  return { title: `Architect of ${store}`, text: architectDetail(store, await readArchitectLog(store)) };
+}
+
 async function loadPending(store: string): Promise<Shown> {
   const { changes } = (await callAction("plans.pending", { plan: store })) as { changes: PlanChange[] };
   return { title: `Pending changes of ${store}`, text: pendingDetail(store, changes) };
@@ -80,6 +85,7 @@ function load(target: DetailTarget): Promise<Shown> {
   if (target.kind === "orchestrator") return loadOrchestrator(target.id);
   if (target.kind === "reviewer") return loadReviewer(target.id);
   if (target.kind === "planner") return loadPlanner(target.id);
+  if (target.kind === "architect") return loadArchitect(target.id);
   if (target.kind === "pending") return loadPending(target.id);
   return loadTask(target.id, target.name);
 }

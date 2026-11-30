@@ -16,7 +16,7 @@ import type { ModelRole, Tier } from "./settings.ts";
 import { cents, kiloTokens } from "./util.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
-export type TreeRowKind = "planner" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item";
+export type TreeRowKind = "planner" | "architect" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item";
 /** The type column: an agent's role, or the stage of a row that is no single agent. */
 export type TreeRowType = ModelRole | "plan" | "milestone" | "wave";
 export type TreeMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
@@ -48,8 +48,8 @@ export interface TreeRow {
   status: string;
   /** Open by default; without meaning for a row with no rows. */
   open: boolean;
-  /** What a click opens: the task's id for `task`, the plan's store for `planner`, the wave's id for the others. */
-  detail: { kind: "task" | "orchestrator" | "reviewer" | "planner"; id: string } | null;
+  /** What a click opens: the task's id for `task`, the plan's store for `planner` and `architect`, the wave's id for the others. */
+  detail: { kind: "task" | "orchestrator" | "reviewer" | "planner" | "architect"; id: string } | null;
   rows: TreeRow[];
 }
 
@@ -390,6 +390,28 @@ function plannerRow(planner: PlannerView): TreeRow {
   };
 }
 
+/** The planner's row, followed by its architect's row once the architect took a turn. */
+function plannerRows(planner: PlannerView): TreeRow[] {
+  return planner.architect === null ? [plannerRow(planner)] : [plannerRow(planner), architectRow(planner)];
+}
+
+function architectRow(planner: PlannerView): TreeRow {
+  const agent = planner.agents.find((candidate) => candidate.type === "architect")!;
+  const latest = planner.architect!.turns.at(-1)!;
+  const mark: TreeMark = agent.active ? "working" : latest.state === "done" ? "done" : "attention";
+  return {
+    ...EMPTY_ROW,
+    ...agentNumbers(agent),
+    id: `architect:${planner.plan}`,
+    kind: "architect",
+    mark,
+    name: "architect",
+    description: oneLine(agent.description),
+    facts: [oneLine(planner.plan)],
+    detail: { kind: "architect", id: planner.plan },
+  };
+}
+
 type BrainstormItemRowFields = { description: unknown; status: string; open: boolean; rows: (id: string) => TreeRow[] };
 
 function brainstormItemRow(parentId: string, name: string, fields: BrainstormItemRowFields): TreeRow {
@@ -470,9 +492,9 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
   };
   // A finished plan's planner goes under the finished row, so only planners of open plans stand at the top.
   const finishedPlanners = finishedRow === undefined ? [] : planners.filter(isPlanFinished);
-  if (finishedRow !== undefined) finishedRow.rows = [...finishedPlanners.map(plannerRow), ...finishedRow.rows];
+  if (finishedRow !== undefined) finishedRow.rows = [...finishedPlanners.flatMap(plannerRows), ...finishedRow.rows];
   const brainstormRows = input.brainstorm === null ? [] : [brainstormRow(input.brainstorm)];
-  const rows = [...brainstormRows, ...planners.filter((planner) => !finishedPlanners.includes(planner)).map(plannerRow), ...tree];
+  const rows = [...brainstormRows, ...planners.filter((planner) => !finishedPlanners.includes(planner)).flatMap(plannerRows), ...tree];
 
   const agents = [...waves.flatMap((wave) => wave.agents), ...planners.flatMap((planner) => planner.agents), ...others];
   const time = wallTime(waves, nowMs);

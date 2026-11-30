@@ -219,6 +219,7 @@ export function plannerView(over: Partial<PlannerView> = {}): PlannerView {
     doing: null,
     turns,
     agents: [agent({ id: `planner:${PLAN}`, type: "planner", wave: null, started: turns[0]!.at, time: 300_000, status: "done", description: "done", usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, cost: 1.5 } })],
+    architect: null,
     ...over,
   };
 }

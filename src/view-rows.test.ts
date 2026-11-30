@@ -29,6 +29,29 @@ describe("factoryTree planners", () => {
     expect(rows.filter((row) => row.kind === "planner").map((row) => row.id)).toEqual(["planner:x/open"]);
     expect(rows.find((row) => row.kind === "finished")!.rows[0]!.id).toBe("planner:x/done");
   });
+
+  test("an architect's row stands right after its planner's row, at the top or under the finished row", () => {
+    const done = look(1, "m/a", { stage: "merged", plan: "x/done", counts: { total: 1, done: 1 } });
+    const open = look(2, "n/b", { plan: "x/open", counts: { total: 1, done: 0 } });
+    const withArchitect = (plan: string, state: "done" | "failed") => {
+      const base = plannerView({ plan });
+      const turn = { id: "arch-1", at: base.turns[0]!.at, origin: null, state, error: state === "failed" ? "no architect_done" : null };
+      const architectAgent = agent({ id: `architect:${plan}`, type: "architect", wave: null, started: turn.at, status: state, description: turn.error ?? state });
+      return plannerView({ plan, architect: { tier: "big", usage: usage(0.25), context: 100, time: 1000, turns: [turn] }, agents: [...base.agents, architectAgent] });
+    };
+    const planners = [withArchitect("x/done", "failed"), withArchitect("x/open", "done")];
+    const { rows } = factoryTree({ waves: [done, open], planners, planned: [], others: [], pending: [], brainstorm: null }, NOW);
+    const finished = rows.find((row) => row.kind === "finished")!;
+    const planRows = (list: TreeRow[]) => list.filter((row) => row.kind === "planner" || row.kind === "architect").map((row) => [row.id, row.mark, row.detail]);
+    expect(planRows(rows)).toEqual([
+      ["planner:x/open", "waiting", { kind: "planner", id: "x/open" }],
+      ["architect:x/open", "done", { kind: "architect", id: "x/open" }],
+    ]);
+    expect(planRows(finished.rows.slice(0, 2))).toEqual([
+      ["planner:x/done", "waiting", { kind: "planner", id: "x/done" }],
+      ["architect:x/done", "attention", { kind: "architect", id: "x/done" }],
+    ]);
+  });
 });
 
 describe("factoryTree header", () => {

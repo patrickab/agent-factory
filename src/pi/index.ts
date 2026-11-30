@@ -256,7 +256,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("factory", {
-    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) | show orchestrator [wave id] (what it wrote and answered) | show reviewer <wave id> (its reviews and findings) | show planner <plan store> (its execution plan) | show pending <plan store> (its pending plan-file changes) | task: start <json> | approve | retry | cancel",
+    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) | show orchestrator [wave id] (what it wrote and answered) | show reviewer <wave id> (its reviews and findings) | show planner <plan store> (its execution plan) | show architect <plan store> (its turns, decisions and contracts per wave) | show pending <plan store> (its pending plan-file changes) | task: start <json> | approve | retry | cancel",
     handler: async (args, ctx) => {
       const [verb = ""] = args.trim().split(/\s+/, 1);
       if (verb === "models") {

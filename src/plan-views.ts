@@ -7,6 +7,7 @@ import { readPlan } from "./feature-plans.ts";
 import { plannersRoot, plannerDir, plannerLockPath, readPlannerLog, type PlannerCause, type PlannerTurnState } from "./planner.ts";
 import { sessionSummary } from "./core-tasks.ts";
 import { loadSettings, resolveSettings, type Tier } from "./settings.ts";
+import { architectDir, readArchitectLog } from "./architect.ts";
 import { addUsage, cents, type Usage } from "./util.ts";
 import { lockHeld } from "./lock.ts";
 import { scoutUsage } from "./scouts.ts";
@@ -16,8 +17,8 @@ import { type AgentRow, byStarted, readScouts, rowUsage, scoutAgentRow } from ".
 
 /**
  * A plan's planner as clients see it: a row above the waves, read from its log and its turns' sessions.
- * `usage`: its turns' sessions and its scouts together, `cost` in cents; `context`: the tokens its latest turn's
- * session holds.
+ * `usage`: its turns' sessions, its scouts and its architect's turns together, cost in dollars rounded to cents;
+ * `context`: the tokens its latest turn's session holds.
  */
 export interface PlannerView {
   plan: string;
@@ -30,9 +31,23 @@ export interface PlannerView {
   doing: PlannerCause["kind"] | null;
   /** Oldest first. */
   turns: PlannerTurnView[];
-  /** The planner and its scouts (caller kind `plan`), by `started`. */
+  /** The planner, its architect and its scouts (caller kind `plan`), by `started`. */
   agents: AgentRow[];
+  /** null before the architect's first turn. */
+  architect: ArchitectView | null;
 }
+
+/** The plan's architect: its turns' sessions and wall time (ms), cost in dollars rounded to cents. */
+export interface ArchitectView {
+  tier: Tier;
+  usage: Usage | null;
+  context: number | null;
+  time: number;
+  /** Oldest first. */
+  turns: ArchitectTurnView[];
+}
+
+export type ArchitectTurnView = { id: string; at: string; origin: string | null; state: "running" | "done" | "failed" | "interrupted"; error: string | null };
 
 export type PlannerTurnView = {
   id: string;
@@ -44,9 +59,8 @@ export type PlannerTurnView = {
   undeclared: { tag: string; error: string }[];
 };
 
-/** The Pi session file a planner's turn wrote in its directory, null before it wrote one. */
-async function plannerTurnSession(store: string, turn: string): Promise<string | null> {
-  const dir = join(plannerDir(store), turn);
+/** The Pi session file a turn wrote in its directory `dir`, null before it wrote one. */
+async function turnSession(dir: string): Promise<string | null> {
   const name = (await readdir(dir).catch(() => [] as string[])).find((entry) => entry.endsWith(".jsonl"));
   return name === undefined ? null : join(dir, name);
 }
@@ -69,10 +83,11 @@ export async function plannerView(store: string): Promise<PlannerView | null> {
     const undeclared = end?.kind === "end" ? (end.undeclared ?? []) : [];
     turns.push({ id: start.id, at: start.at, origin: start.origin, cause: start.cause.kind, state, error, undeclared });
   }
-  const summaries = await Promise.all(starts.map(async (start) => sessionSummary(await plannerTurnSession(store, start.id))));
+  const summaries = await Promise.all(starts.map(async (start) => sessionSummary(await turnSession(join(plannerDir(store), start.id)))));
   const turnsUsage = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.usage), null);
   const scouts = await readScouts({ kind: "plan", id: store });
-  const usage = addUsage(turnsUsage, await scoutUsage({ kind: "plan", id: store }));
+  const architect = await architectView(store);
+  const usage = addUsage(addUsage(turnsUsage, await scoutUsage({ kind: "plan", id: store })), architect?.usage ?? null);
   const latest = turns.at(-1)!;
   const plan = await readPlan(store);
   const roles = resolveSettings(plan === undefined ? [] : [await loadSettings(plan.repo)]).roles;
@@ -91,7 +106,8 @@ export async function plannerView(store: string): Promise<PlannerView | null> {
     name: "planner",
     description: latest.state === "running" ? latest.cause : (latest.error ?? latest.state),
   };
-  const agents = byStarted([plannerRow, ...scouts.map((scout) => scoutAgentRow(scout, roles.scout, null))]);
+  const architectRows = architect === null ? [] : [architectAgentRow(store, architect)];
+  const agents = byStarted([plannerRow, ...architectRows, ...scouts.map((scout) => scoutAgentRow(scout, roles.scout, null))]);
   return {
     plan: store,
     tier,
@@ -101,6 +117,49 @@ export async function plannerView(store: string): Promise<PlannerView | null> {
     doing: latest.state === "running" ? latest.cause : null,
     turns,
     agents,
+    architect,
+  };
+}
+
+/** The architect of `store`, null before its first turn. */
+export async function architectView(store: string): Promise<ArchitectView | null> {
+  const events = await readArchitectLog(store);
+  const starts = events.flatMap((event) => (event.kind === "turn" ? [event] : []));
+  if (starts.length === 0) return null;
+  const isLockHeld = await lockHeld(plannerLockPath(plannerDir(store)));
+  const turns: ArchitectTurnView[] = [];
+  let time = 0;
+  for (const start of starts) {
+    const end = events.find((event) => event.kind === "end" && event.id === start.id);
+    const isLatest = start === starts.at(-1);
+    const state = end?.kind === "end" ? end.state : isLatest && isLockHeld ? "running" : "interrupted";
+    const endedAt = end?.at ?? (state === "running" ? new Date().toISOString() : start.at);
+    time += Date.parse(endedAt) - Date.parse(start.at);
+    const error = end?.kind === "end" && end.state === "failed" ? end.error : null;
+    turns.push({ id: start.id, at: start.at, origin: start.origin, state, error });
+  }
+  const summaries = await Promise.all(starts.map(async (start) => sessionSummary(await turnSession(join(architectDir(store), start.id)))));
+  const usage = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.usage), null);
+  const plan = await readPlan(store);
+  const tier = resolveSettings(plan === undefined ? [] : [await loadSettings(plan.repo)]).roles.architect;
+  return { tier, usage: usage === null ? null : { ...usage, cost: cents(usage.cost) }, context: summaries.at(-1)!.context, time, turns };
+}
+
+function architectAgentRow(store: string, architect: ArchitectView): AgentRow {
+  const latest = architect.turns.at(-1)!;
+  return {
+    id: `architect:${store}`,
+    type: "architect",
+    started: architect.turns[0]!.at,
+    time: architect.time,
+    tier: architect.tier,
+    wave: null,
+    ...rowUsage(architect.usage),
+    context: architect.context,
+    status: latest.state,
+    active: latest.state === "running",
+    name: "architect",
+    description: latest.error ?? latest.state,
   };
 }
 

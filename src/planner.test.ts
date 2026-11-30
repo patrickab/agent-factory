@@ -4,6 +4,7 @@ import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } f
 import { basename, join } from "node:path";
 import { callAction, noticeInputs, type PlannerView } from "./core.ts";
 import { plannerView } from "./plan-views.ts";
+import { appendArchitectEvent, architectDir } from "./architect.ts";
 import { plannerNoticeItems } from "./feature-planner.ts";
 import { pendingNotices } from "./notify.ts";
 import { caseDir, caseTests, git, makeRepo, noted, until, useCoreFixture } from "./core-test-kit.ts";
@@ -451,4 +452,31 @@ test("a planner's view answers the planner and its scouts as agent rows, each wi
     ["scout", null, 0.25],
   ]);
   expect(view.agents[0]).toMatchObject({ id: `planner:${plan.store}`, status: "done", active: false, cacheHit: 0.75 });
+});
+
+test("a planner's view holds its architect: its turns, its agent row and its cost in the plan's sums", async () => {
+  const plan = await emptyPlan();
+  const writeTurnSession = (turnDir: string, cost: number) => {
+    mkdirSync(turnDir, { recursive: true });
+    const assistant = { type: "message", timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: "done" }], usage: { input: 10, output: 2, cacheRead: 0, cost: { total: cost } } } };
+    writeFileSync(join(turnDir, "session.jsonl"), `${JSON.stringify(assistant)}\n`);
+  };
+  const plannerTurn = crypto.randomUUID();
+  await appendPlannerEvent(plan.store, { kind: "turn", id: plannerTurn, cause: { kind: "asked" }, planFileAt: new Date().toISOString(), origin: null });
+  writeTurnSession(join(plannerDir(plan.store), plannerTurn), 0.5);
+  await appendPlannerEvent(plan.store, { kind: "end", id: plannerTurn, state: "done" });
+  const architectTurn = crypto.randomUUID();
+  await appendArchitectEvent(plan.store, { kind: "turn", id: architectTurn, executionPlanAt: new Date().toISOString(), origin: null });
+  writeTurnSession(join(architectDir(plan.store), architectTurn), 0.25);
+  await appendArchitectEvent(plan.store, { kind: "end", id: architectTurn, state: "done", decisions: [], waves: [] });
+
+  const view = (await plannerView(plan.store))!;
+  expect(view.architect).toMatchObject({ tier: "big", usage: { cost: 0.25 }, turns: [{ id: architectTurn, state: "done", error: null }] });
+  expect(view.architect!.context).not.toBeNull();
+  expect(view.agents.find((agent) => agent.type === "architect")).toMatchObject({ id: `architect:${plan.store}`, wave: null, status: "done", usage: { cost: 0.25 } });
+  expect(view.usage?.cost).toBe(0.75);
+  const report = (await callAction("plans.report", { plan: plan.store })) as { cost: number; architect: { cost: number }; planner: { cost: number }; waves: { cost: number }[] };
+  const wavesCost = report.waves.reduce((sum, wave) => sum + wave.cost, 0);
+  expect([report.architect.cost, report.planner.cost]).toEqual([0.25, 0.5]);
+  expect(report.cost).toBeCloseTo(wavesCost + 0.75, 2);
 });

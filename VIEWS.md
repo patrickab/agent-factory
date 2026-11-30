@@ -104,9 +104,10 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 **Rows**
 - The brainstorm: in a factory session (marked by `brainstorm.open`) the tree's first row is `brainstorm`, closed; a click opens it: plans with their specifications, each specification's ideas, each idea's questions and decisions; then ideas in no specification, then loose questions and decisions. An item linked twice shows under each place. Row ids are paths (`brainstorm/plan-1/specification-2/idea-3/question-4`), so each place toggles on its own; there are no group rows. A question's status is open or answered; an idea shows its open count. Other sessions show none
 - The planner: a `planner` row above the waves of its plan, shown as soon as the session has one
+- The architect: an `architect` row right after its plan's planner row, once it took a turn; working while a turn runs, attention when its latest turn failed or was interrupted, else done
 - A wave: its orchestrator row first, a `reviewer` row, then its tasks; scouts under their tasks; both agent rows also under finished waves
 - Planned waves of a plan are dim
-- What is finished stands under one closed row per level named `Finished`, whose description counts it (`<x>` waves, in a wave `<y> tasks`) and whose count shows the tasks; the top one has no cost, the header carries the total; a finished plan's planner stands under the top one
+- What is finished stands under one closed row per level named `Finished`, whose description counts it (`<x>` waves, in a wave `<y> tasks`) and whose count shows the tasks; the top one has no cost, the header carries the total; a finished plan's planner and architect stand under the top one
 
 **Agents section**
 - Right under the header: `Agents`, `<n> agents`, closed by default
@@ -119,9 +120,10 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - Drag the header line to set the widget's height; the wheel scrolls the lines below the header
 
 **Details** (`src/task-detail.ts`, window `src/pi/task-detail-tui.ts`)
-- `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | planner <plan store> | pending <plan store>`, or a click on the row
+- `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | planner <plan store> | architect <plan store> | pending <plan store>`, or a click on the row
 - Task: brief, final message, then what was said to and by the coder in order (messages, questions, turn ends, failed gates, rejecting reviews); its facts line starts with the full name when opened from a row
 - Orchestrator: contracts, tasks and questions with answers it wrote
 - Reviewer: task reviews and wave reviews with findings
 - Planner: its execution plan
+- Architect: its turns with state and error, the last done turn's decisions with reasons and per wave the contracts it provides and consumes
 - j and k scroll, h and l step through the rows of the widget that have a detail, Esc closes

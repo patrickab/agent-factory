@@ -106,13 +106,16 @@ const reportPlan: Handler = async (params) => {
   const orchestrator = cents(waveReports.reduce((sum, wave) => sum + wave.orchestrator.cost, 0));
   const points = await planPoints(plan.store);
   const open = points.filter((point) => point.state === "open");
-  // The planner's turns and scouts belong to no wave: counted once beside them.
-  const plannerCost = (await plannerView(plan.store))?.usage?.cost ?? 0;
+  // The planner's turns, scouts and architect belong to no wave: counted once beside them.
+  const planner = await plannerView(plan.store);
+  const plannerCost = planner?.usage?.cost ?? 0;
+  const architectCost = planner?.architect?.usage?.cost ?? 0;
   return {
     store: plan.store,
     cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, plannerCost)),
     orchestrator: { cost: orchestrator },
-    planner: { cost: plannerCost },
+    architect: { cost: architectCost },
+    planner: { cost: cents(plannerCost - architectCost) },
     goals: (file?.goals ?? []).map((goal) => ({ id: goal.id, title: goal.title, ...goalState(goal, waveReports) })),
     waves: waveReports,
     points: { open, closed: points.length - open.length },
@@ -164,7 +167,7 @@ export const REPORT = feature({
   name: "report",
   actions: {
     "plans.report": spec(
-      "Read-only numbers of a plan for the retro, by goal and per wave and task: per goal of the plan file its waves and their summed cost (a wave serving several goals counts whole in each, so the goals need not add up to the total); per wave its id, its orchestrator's thinking level (null without an orchestrator), its orchestrator's output tokens and cost, cost (the orchestrator's turns in the waves they served), time per stage, the count of wave reviews, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries, and every task of the wave with its state (pending before it started), rounds, time, questions asked, timeouts and flaky tests; and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total, every wave and the planner once), orchestrator {cost}, planner {cost} (its turns and its scouts), goals {id, title, cost, waves}[], waves {id, tag, stage, thinking, orchestrator {output, cost}, cost, timeMs, reviews, rejections, timeouts, flaky, goals, feedback, tasks}[], points {open, closed}}",
+      "Read-only numbers of a plan for the retro, by goal and per wave and task: per goal of the plan file its waves and their summed cost (a wave serving several goals counts whole in each, so the goals need not add up to the total); per wave its id, its orchestrator's thinking level (null without an orchestrator), its orchestrator's output tokens and cost, cost (the orchestrator's turns in the waves they served), time per stage, the count of wave reviews, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries, and every task of the wave with its state (pending before it started), rounds, time, questions asked, timeouts and flaky tests; and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total, every wave, the planner and the architect once), orchestrator {cost}, architect {cost} (its turns), planner {cost} (its turns and its scouts), goals {id, title, cost, waves}[], waves {id, tag, stage, thinking, orchestrator {output, cost}, cost, timeMs, reviews, rejections, timeouts, flaky, goals, feedback, tasks}[], points {open, closed}}",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       false,

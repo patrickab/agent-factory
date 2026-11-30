@@ -10,10 +10,12 @@
  *   its questions with their answers, each in order of writing
  * - A wave's reviewer (`reviewerDetail`): its task reviews and the wave's own passes, oldest first, with their findings
  * - A plan's planner (`plannerDetail`): its execution plan, each entry as `plans.get` writes it
+ * - A plan's architect (`architectDetail`, its log): its turns, the last done turn's decisions and per wave its contracts
  * - A plan's pending changes (`pendingDetail`): old and new text per goal, as `plans.pending` writes it
  */
 import type { TaskView, TimelineEntry } from "./core-tasks.ts";
 import type { OrchestratorView } from "./wave-views.ts";
+import type { ArchitectEvent } from "./architect.ts";
 import type { ExecutionPlan, PlannedState } from "./execution-plan.ts";
 import { plannedMarkdown } from "./feature-plans.ts";
 import { changesMarkdown, type PlanChange } from "./plan-file.ts";
@@ -114,6 +116,23 @@ export function plannerDetail(store: string, execution: { at: string; by: Execut
   const heading = `# Planner of ${store}`;
   if (execution === null) return [heading, "_no execution plan yet_"].join("\n\n");
   return [heading, `execution plan written by the ${execution.by}${clock(execution.at)}`, execution.waves.flatMap(plannedMarkdown).join("\n")].join("\n\n");
+}
+
+export function architectDetail(store: string, events: readonly ArchitectEvent[]): string {
+  const heading = `# Architect of ${store}`;
+  const starts = events.flatMap((event) => (event.kind === "turn" ? [event] : []));
+  if (starts.length === 0) return [heading, "_no turn yet_"].join("\n\n");
+  const ends = events.flatMap((event) => (event.kind === "end" ? [event] : []));
+  const turnLines = starts.map((start) => {
+    const end = ends.find((event) => event.id === start.id);
+    const outcome = end === undefined ? "not ended" : end.state === "failed" ? `failed: ${end.error}` : "done";
+    return `- ${clock(start.at)} ${outcome}`;
+  });
+  const lastDone = ends.findLast((event) => event.state === "done");
+  if (lastDone === undefined || lastDone.state !== "done") return [heading, ...section("Turns", turnLines)].join("\n\n");
+  const decisions = lastDone.decisions.map(({ decision, reason }) => `- ${decision}: ${reason}`);
+  const waves = lastDone.waves.map(({ tag, provides, consumes }) => `- ${tag}: provides ${provides.join(", ") || "none"} · consumes ${consumes.join(", ") || "none"}`);
+  return [heading, ...section("Turns", turnLines), ...section("Decisions", decisions), ...section("Contracts per wave", waves)].join("\n\n");
 }
 
 export function pendingDetail(store: string, changes: readonly PlanChange[]): string {
