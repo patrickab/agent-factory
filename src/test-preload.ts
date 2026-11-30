@@ -6,11 +6,19 @@
  *   a memory-store root of its own (`MEMORY_STORE_ROOT`) likewise
  * - A default test timeout of 30 s (a test's own timeout wins): beside other test runs on a loaded machine, a test that
  *   takes 2 s alone passes 5 s, and a timed-out body runs on into the next test of its file
+ * - No factory role variables: a test starts as no factory role, so a run from an agent's session inherits none (its
+ *   own tests set the ones they need)
  */
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setDefaultTimeout } from "bun:test";
+
+// Names by which the factory hands a process its role.
+const ROLE_ENV = [/^FACTORY_(ORCHESTRATOR|PLANNER|REVIEW|SCOUT|TASK)_/, /^FACTORY_CODER_EXTENSIONS$/, /^FACTORY_AGENT_HELD$/];
+for (const name of Object.keys(process.env)) {
+  if (ROLE_ENV.some((role) => role.test(name))) delete process.env[name];
+}
 
 setDefaultTimeout(30_000);
 
