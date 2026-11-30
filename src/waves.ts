@@ -1,23 +1,25 @@
 /**
  * A wave's record on disk and the fold from its events to its state. Pure: nothing here starts a process.
- * - One append-only log per wave, `wave.jsonl` in its home (`waveHome`), read through the link `wavesDir()/<id>`
- *   (`wavePath`): line 1 the declaration, every later line one event. The state is only ever `foldWave` of the events
- *   plus the tasks' states. (`<id>.log` beside the link is the runner's output, not this log.)
+ * - One log of the record primitive (`src/records.ts`) per wave, `wave.jsonl` in its home (`waveHome`), read through
+ *   the link `wavesDir()/<id>` (`wavePath`): only `event` actions, seq 1 the declaration, every later one a wave event.
+ *   The state is only ever `foldWave` of the events plus the tasks' states. (`<id>.log` beside the link is the
+ *   runner's output, not this log.)
  * - Invariant 8, a wave never waits silently: a `stage` event may carry `detail`, one sentence on why
  * - Every append holds `<id>.log.lock` from the read to the write: appends never interleave, and `appendWaveEvents` is a
- *   compare-and-append. A line cut short by a crash is skipped when read; the next append starts a line of its own
+ *   compare-and-append. A line cut short by a crash is skipped by the primitive's reads
  */
 import type { ScoutState } from "./scouts.ts";
 import type { ContractChange } from "./contracts.ts";
-import { mkdir, open, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { Log, record } from "./records.ts";
 import { join } from "node:path";
-import { currentRoles, type Tier, type StoredSettings } from "./settings.ts";
+import type { Tier, StoredSettings } from "./settings.ts";
 import { closeSpan, isFinal, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
 import type { SlotName } from "./test-slots.ts";
 import { withLock } from "./lock.ts";
 import type { Timeout } from "./run.ts";
 import { type StructuredBody, type TaskBody } from "./task-shape.ts";
-import { errorText, FactoryError, ifMissing, isRecord, jsonLines, type Usage } from "./util.ts";
+import { FactoryError, ifMissing, type Usage } from "./util.ts";
 import { isWaveId, waveDir, waveHome, waveLockPath, waveLogLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
 import type { FeedbackEntry } from "./feedback.ts";
 import type { PointsSummary } from "./feature-points.ts";
@@ -395,13 +397,24 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
 
 // ---- the file ----
 
+const WAVE_RECORD = record("wave", { describe: "A wave's declaration and the events its state folds from", fields: {} });
+
+function logAt(path: string): Log {
+  return new Log(WAVE_RECORD, path, {});
+}
+
+function waveLog(id: string): Log {
+  return logAt(wavePath(id));
+}
+
 /** Makes a new wave's home with its log holding its declaration, then links it from `wavesDir()`. Throws when the wave exists. */
 export async function createWave(declaration: WaveDeclaration): Promise<void> {
   if (!isWaveId(declaration.id)) throw new Error(`${declaration.id} is not a wave id`);
   const home = waveHome(declaration);
   await mkdir(home, { recursive: true });
-  // Written in full before the link: no reader sees a half-written log; `wx` and the link fail on an existing wave.
-  await writeFile(join(home, "wave.jsonl"), `${JSON.stringify(declaration)}\n`, { encoding: "utf8", flag: "wx" });
+  // Exclusive create: an existing wave throws; the declaration is appended before the link makes the wave visible.
+  await writeFile(join(home, "wave.jsonl"), "", { encoding: "utf8", flag: "wx" });
+  await logAt(join(home, "wave.jsonl")).event({ ...declaration }, "factory");
   await mkdir(wavesDir(), { recursive: true });
   await symlink(home, waveDir(declaration.id));
 }
@@ -429,18 +442,9 @@ export async function appendWaveEvents(id: string, events: NewWaveEvent[] | ((fo
     }
     const at = new Date().toISOString();
     const written = chosen.map((event) => ({ ...event, at: event.at ?? at }) as WaveEvent);
-    const handle = await ifMissing(open(wavePath(id), "r+"), null);
-    if (handle === null) throw new FactoryError("not_found", `no wave ${id}`);
-    try {
-      const { size } = await handle.stat();
-      const last = Buffer.alloc(1);
-      if (size > 0) await handle.read(last, 0, 1, size - 1);
-      // After a torn append the new events start on a line of their own; the torn line is skipped on read.
-      const prefix = size > 0 && last[0] !== 0x0a ? "\n" : "";
-      await handle.write(`${prefix}${written.map((event) => `${JSON.stringify(event)}\n`).join("")}`, size);
-    } finally {
-      await handle.close();
-    }
+    if ((await ifMissing(stat(wavePath(id)), null)) === null) throw new FactoryError("not_found", `no wave ${id}`);
+    const log = waveLog(id);
+    for (const event of written) await log.event({ ...event }, "factory");
     return written;
   });
 }
@@ -449,30 +453,12 @@ export async function appendWaveEvents(id: string, events: NewWaveEvent[] | ((fo
 export async function readWave(id: string): Promise<WaveFile> {
   const path = wavePath(id);
   if (!isWaveId(id)) throw new FactoryError("not_found", `${id} is not a wave id`);
-  const text = await ifMissing(readFile(path, "utf8"), null);
-  if (text === null) throw new FactoryError("not_found", `no wave ${id}`);
-  // Line 1 the declaration, then the events; a torn append is skipped, a corrupt declaration is not.
-  const newline = text.indexOf("\n");
-  let declaration: WaveDeclaration;
-  try {
-    declaration = JSON.parse(newline === -1 ? text : text.slice(0, newline));
-  } catch (error) {
-    throw new Error(`${path}: the declaration is no JSON (${errorText(error)})`);
-  }
-  const events = jsonLines<WaveEvent>(newline === -1 ? "" : text.slice(newline + 1)).map(currentEvent);
-  if (isRecord(declaration.overrides.roles)) declaration.overrides.roles = currentRoles(declaration.overrides.roles) as StoredSettings["roles"];
+  if ((await ifMissing(stat(path), null)) === null) throw new FactoryError("not_found", `no wave ${id}`);
+  const actions = await waveLog(id).since(0);
+  if (actions[0]?.seq !== 1) throw new Error(`${path}: the declaration is missing or corrupt`);
+  // The one narrowing point: seq 1 holds the declaration, every later action one event, as the writers below put them.
+  const [declaration, ...events] = actions.map((action) => action.data) as [WaveDeclaration, ...WaveEvent[]];
   return { declaration, events, fold: foldWave(declaration, events) };
-}
-
-/** `event` in today's names: logs written before the rename say advisor, advising and advised. */
-function currentEvent(event: WaveEvent): WaveEvent {
-  const stored = event as Record<string, unknown>;
-  if (stored.kind === "advised") return { ...stored, kind: "orchestrated" } as WaveEvent;
-  if (stored.kind === "stage" && stored.stage === "advising") return { ...stored, stage: "orchestrating" } as WaveEvent;
-  if (stored.kind === "note" && stored.by === "advisor") return { ...stored, by: "orchestrator" } as WaveEvent;
-  if (stored.kind !== "contract" || stored.advisor === undefined) return event;
-  const { advisor, ...contract } = stored;
-  return { ...contract, orchestrator: advisor } as WaveEvent;
 }
 
 /** Every wave, oldest first; only those of `repo` when given. Entries that are no valid wave (a home deleted by hand) are skipped. */

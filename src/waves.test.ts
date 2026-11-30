@@ -1,8 +1,8 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, readFileSync, writeFileSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { waveTasksMerged, activeStages, orchestratedGoal, appendWaveEvent, appendWaveEvents, createWave, readWave, untoldContractChanges, untoldMessages, type WaveDeclaration, type WaveEvent, type WaveFold, type WaveStage } from "./waves.ts";
+import { waveTasksMerged, activeStages, orchestratedGoal, appendWaveEvent, appendWaveEvents, createWave, readWave, untoldContractChanges, untoldMessages, type WaveDeclaration, type WaveEvent, type WaveStage } from "./waves.ts";
 import { declaration, held, read, spec, stage, uuid } from "./wave-test-kit.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -42,37 +42,6 @@ describe("wave records", () => {
     expect((await readWave(ONE)).events).toEqual([{ at: "t2", kind: "stage", stage: "blocked", reason: "infra" }]);
   });
 
-});
-
-test("a log written before the rename reads as the same log in today's names", async () => {
-  const at = "2026-01-01T00:00:00.000Z";
-  const wave = (n: number, roles: Record<string, string>, events: Record<string, unknown>[]) => {
-    const id = `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`;
-    const lines = [{ ...declaration(id), overrides: { roles } }, ...events].map((line) => JSON.stringify(line));
-    return { id, text: `${lines.join("\n")}\n` };
-  };
-  const oldWave = wave(201, { advisor: "big", coder: "small" }, [
-    { at, kind: "stage", stage: "advising", reason: null },
-    { at, kind: "advised", summary: "planned two tasks", goal: "build it" },
-    { at, kind: "note", text: "which file?", taskId: null, by: "advisor" },
-    { at, kind: "contract", name: "c", paths: ["p"], done: [], advisor: ONE },
-  ]);
-  const newWave = wave(202, { coder: "small", orchestrator: "big" }, [
-    { at, kind: "stage", stage: "orchestrating", reason: null },
-    { at, kind: "orchestrated", summary: "planned two tasks", goal: "build it" },
-    { at, kind: "note", text: "which file?", taskId: null, by: "orchestrator" },
-    { at, kind: "contract", name: "c", paths: ["p"], done: [], orchestrator: ONE },
-  ]);
-  for (const { id, text } of [oldWave, newWave]) {
-    await createWave(declaration(id));
-    writeFileSync(wavePath(id), text);
-  }
-  const [oldRead, newRead] = [await readWave(oldWave.id), await readWave(newWave.id)];
-  expect(oldRead.declaration.overrides).toEqual(newRead.declaration.overrides);
-  expect(oldRead.events).toEqual(newRead.events);
-  const withoutIdentity = (fold: WaveFold) => JSON.parse(JSON.stringify(fold).replaceAll(fold.id, "ID"));
-  expect(withoutIdentity(oldRead.fold)).toEqual(withoutIdentity(newRead.fold));
-  expect(readFileSync(wavePath(oldWave.id), "utf8")).toBe(oldWave.text);
 });
 
 describe("foldWave", () => {

@@ -33,7 +33,7 @@ const branchExists = (repo: string) => gitOk(repo, "rev-parse", "--verify", "--q
 /** Cuts the wave's log back to before its `merge` event: as if its runner died after the target moved. */
 function forgetLanding(): void {
   const lines = readFileSync(wavePath(WAVE()), "utf8").split("\n").filter(Boolean);
-  const at = lines.findIndex((line) => (JSON.parse(line) as { kind?: string }).kind === "merge");
+  const at = lines.findIndex((line) => (JSON.parse(line) as { data?: { kind?: string } }).data?.kind === "merge");
   expect(at).toBeGreaterThan(0);
   writeFileSync(wavePath(WAVE()), `${lines.slice(0, at).join("\n")}\n`);
 }
