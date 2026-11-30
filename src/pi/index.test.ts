@@ -579,6 +579,28 @@ describe("a factory session's chain", () => {
     expect(await userTurn(pi, "custom")).toBeUndefined();
   });
 
+  test("a new idea lists the live decisions that name none of the new ideas", async () => {
+    const chain = await openChain(repo);
+    const idea = await chain.logs.idea.add({ title: "an idea", text: "x" }, "user");
+    await chain.logs.decision.add({ title: "unlinked", text: "d" }, "user");
+    await chain.logs.decision.add({ title: "linked", text: "d", ideas: [idea.id] }, "user");
+    await markChainSession(ORIGIN, repo);
+    const pi = await factorySession();
+    pi.stored.push({ type: "custom_message", ...(await userTurn(pi)) });
+
+    await chain.logs.idea.add({ title: "another idea", text: "w" }, "user");
+    const withNewIdea = await userTurn(pi);
+    for (const id of ["decision-1", "decision-2"]) {
+      expect(withNewIdea.content).toContain(id);
+      expect(withNewIdea.details.card.text).toContain(id);
+    }
+    pi.stored.push({ type: "custom_message", ...withNewIdea });
+
+    await chain.logs.idea.edit(idea.id, { text: "y" }, "user", idea.seq);
+    const editOnly = await userTurn(pi);
+    expect(editOnly.content).not.toContain("decision-");
+  });
+
   test("a restart reads the seqs from the branch: nothing resent over the stored message, all again without it", async () => {
     const chain = await openChain(repo);
     await chain.logs.idea.add({ title: "an idea", text: "x" }, "user");
