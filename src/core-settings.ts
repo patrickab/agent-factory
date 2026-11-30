@@ -10,7 +10,6 @@ import { parseFactoryYaml } from "./config.ts";
 import { primaryOf, type Handler } from "./core-shared.ts";
 import { initDraft } from "./draft.ts";
 import { git } from "./git.ts";
-import { defaultBranch, targetOf } from "./launch.ts";
 import { loadModels, requireModels, saveModels } from "./models.ts";
 import { runCommand } from "./run.ts";
 import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleModel, saveSettings, type ModelSettings, type ResolvedSettings, type StoredSettings } from "./settings.ts";
@@ -19,9 +18,7 @@ import type { WaveTaskEntry } from "./waves.ts";
 
 async function settingsOf(repo: string): Promise<{ stored: StoredSettings; resolved: ResolvedSettings; defaults: ResolvedSettings }> {
   const stored = await loadSettings(repo);
-  const fallback = await defaultBranch(repo).catch(() => undefined);
-  const branch = await targetOf(repo, undefined, { config: false });
-  return { stored, resolved: resolveSettings([stored], branch), defaults: resolveSettings([], fallback ?? branch) };
+  return { stored, resolved: resolveSettings([stored]), defaults: resolveSettings([]) };
 }
 
 /** The coder models of a wave's `specs`, by task; a task's tier the coder has not is refused. */

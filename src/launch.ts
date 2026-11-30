@@ -40,28 +40,12 @@ export async function localBranchExists(repo: string, branch: string): Promise<b
   return result.exitCode === 0;
 }
 
-/** The branch `origin/HEAD` names, else `main`, else `master`: the first of them that exists locally. */
-export async function defaultBranch(repo: string): Promise<string> {
-  const originHead = await runCommand(["git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], { cwd: repo, maxStdoutChars: 1000 });
-  const candidates = originHead.exitCode === 0 ? [originHead.stdout.trim().replace(/^origin\//, ""), "main", "master"] : ["main", "master"];
-  for (const branch of candidates) {
-    if (branch !== "" && (await localBranchExists(repo, branch))) return branch;
-  }
-  throw new FactoryError("refused", `${repo} has no default branch (origin/HEAD, main and master do not exist locally)`);
-}
-
-/**
- * The target branch of a repository: `given`, else the stored one, else the default branch. Unless `config` is false
- * it must also exist locally and hold a committed `factory.yaml`; `config: false` only resolves it.
- */
-export async function targetOf(repo: string, given?: string, { config = true }: { config?: boolean } = {}): Promise<string> {
-  const branch = given ?? (await loadSettings(repo)).branch ?? (await defaultBranch(repo));
-  if (!config) return branch;
+/** Refuses a `branch` that does not exist in `repo` or holds no committed `factory.yaml`. */
+export async function requireTarget(repo: string, branch: string): Promise<void> {
   if (!(await localBranchExists(repo, branch))) throw new FactoryError("not_found", `${repo} has no local branch ${branch}`);
   if ((await runCommand(["git", "cat-file", "-e", `refs/heads/${branch}:factory.yaml`], { cwd: repo })).exitCode !== 0) {
     throw new FactoryError("refused", `${repo}: branch ${branch} has no factory.yaml (write one with /factory init or the config.write action, and commit it)`);
   }
-  return branch;
 }
 
 /** The prompt that starts a task in its session; `prefix` (its contracts and map facts) goes before the request in the coder's first message only. */
@@ -185,6 +169,8 @@ export interface LaunchInput {
   title: string;
   request: string;
   overrides?: StoredSettings;
+  /** The branch the task starts from and merges into. */
+  target: string;
   /** Default: `systemUser()`. */
   tag?: string;
   plan?: string | null;
@@ -221,10 +207,10 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   );
   const stored = await loadSettings(repo);
   const overrides = input.overrides ?? {};
-  const target = await targetOf(repo, overrides.branch ?? stored.branch);
-  const resolved = resolveSettings([stored, overrides], target);
-  const { branch, merge, maxRounds, review } = resolved;
-  const settings: Settings = { branch, merge, maxRounds, review, models: { coder: roleModel(resolved, "coder", input.tier), reviewer: roleModel(resolved, "reviewer") } };
+  await requireTarget(repo, input.target);
+  const resolved = resolveSettings([stored, overrides]);
+  const { merge, maxRounds, review } = resolved;
+  const settings: Settings = { branch: input.target, merge, maxRounds, review, models: { coder: roleModel(resolved, "coder", input.tier), reviewer: roleModel(resolved, "reviewer") } };
   const contractNames = input.contracts ?? [];
   const contractRefs = input.references?.contracts ?? [];
   const hasContracts = contractNames.length > 0 || contractRefs.length > 0;

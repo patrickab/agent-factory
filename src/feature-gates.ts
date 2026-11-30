@@ -24,7 +24,7 @@ export const GATES = feature({
   actions: {
     "gates.prove": spec(
       "Prove a branch's merge_gates in the background: a fresh worktree of its tip (hooks.after_create run), every step once more when it fails; passed, flaky (passed on the rerun, with the failing test names) or failing. Reported to the declaring Pi session; tasks.wait {ids} watches it. Answers {proof}",
-      { repo: REPO, branch: { type: "string", description: "The branch whose tip is proven. Default: the repository's branch" } },
+      { repo: REPO, branch: { type: "string", description: "The branch whose tip is proven. Default: the branch checked out in the caller's cwd" } },
       ["repo"],
       true,
       (_params, result: { proof: ProofView }) => proofCard(result.proof, `proving the gates of ${result.proof.branch}`),

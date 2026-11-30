@@ -10,7 +10,7 @@ import { dirname, join } from "node:path";
 import type { Exec } from "./run.ts";
 import { onPath } from "./spawn.ts";
 import type { Task } from "./state.ts";
-import { outputTail } from "./util.ts";
+import { FactoryError, outputTail } from "./util.ts";
 
 /** Upper bound of what one git call may print: path lists and file contents, never a whole patch. */
 const GIT_STDOUT_MAX_CHARS = 4_000_000;
@@ -29,6 +29,17 @@ export async function git(exec: Exec, cwd: string, args: string[], env?: Record<
     throw new Error(`git ${args.join(" ")}: ${outputTail(result.output)}`);
   }
   if (result.stdoutTruncated) throw new Error(`git ${args.join(" ")}: more than ${GIT_STDOUT_MAX_CHARS} characters of output`);
+  return result.stdout.trim();
+}
+
+/** Git's own limit on a ref name's length is far below this. */
+const BRANCH_NAME_MAX_CHARS = 1000;
+
+/** The short name of the branch checked out in `cwd`: a linked worktree answers its own. */
+export async function checkedOutBranch(exec: Exec, cwd: string | undefined): Promise<string> {
+  if (cwd === undefined) throw new FactoryError("invalid", "the call has no cwd to read the checked-out branch from");
+  const result = await exec(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], { cwd, maxStdoutChars: BRANCH_NAME_MAX_CHARS });
+  if (result.exitCode !== 0) throw new FactoryError("refused", `${cwd} has no branch checked out; check out the branch the work lands on`);
   return result.stdout.trim();
 }
 

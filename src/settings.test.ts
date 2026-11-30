@@ -26,7 +26,6 @@ test("an invalid settings file throws naming the file and the key", async () => 
   const invalid: [string, string][] = [
     ["merge: [\n", ""],
     ["- 1\n", ""],
-    ['branch: ""\n', "branch"],
     ["merge: later\n", "merge"],
     ["maxRounds: 21\n", "maxRounds"],
     ["maxRounds: 1.5\n", "maxRounds"],
@@ -47,7 +46,7 @@ test("an invalid settings file throws naming the file and the key", async () => 
 test("roleModel: defaults < stored < overrides per name; a coder's tier must be one of its tiers, absent the last", () => {
   const stored: StoredSettings = { models: { small: "s/small", big: "s/big" }, roles: { coder: ["small", "big", "huge"], scout: "big" } };
   const overrides: StoredSettings = { models: { big: "o/big" }, roles: { reviewer: "huge" } };
-  const resolved = resolveSettings([stored, overrides], "main");
+  const resolved = resolveSettings([stored, overrides]);
   const { huge } = loadDefaults().models;
   const cases: [ModelRole, Tier | undefined, string][] = [
     ["coder", undefined, huge],
@@ -58,7 +57,7 @@ test("roleModel: defaults < stored < overrides per name; a coder's tier must be 
     ["orchestrator", undefined, huge],
   ];
   for (const [role, tier, model] of cases) expect(roleModel(resolved, role, tier)).toBe(model);
-  expect(() => roleModel(resolveSettings([{ roles: { coder: ["big"] } }], "main"), "coder", "small")).toThrow(FactoryError);
+  expect(() => roleModel(resolveSettings([{ roles: { coder: ["big"] } }]), "coder", "small")).toThrow(FactoryError);
 });
 
 test("two concurrent saves leave one valid file; repos differing only in / and - have their own", async () => {

@@ -91,7 +91,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   const env: Record<string, string> = { PI_CACHE_RETENTION: "long", FACTORY_REVIEW_WAVE: fold.id, [AGENT_HELD_ENV]: "1" };
   if (taskId !== null) env.FACTORY_REVIEW_TASK = taskId;
   if (fold.plan !== null) env.FACTORY_REVIEW_PLAN = fold.plan;
-  const model = roleModel(resolveSettings([fold.overrides], ""), "reviewer");
+  const model = roleModel(resolveSettings([fold.overrides]), "reviewer");
   // The wait ends with a cancel or a stopping runner, so the wave runner never waits past them.
   const release = await takeSlot(slotPool("agent"), deps.cancelled);
   if (release === null) return null;

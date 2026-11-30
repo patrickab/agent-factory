@@ -27,7 +27,6 @@ const ALL: Scope[] = ["repo", "task", "wave"];
 
 /** Every setting, once: its schema, its default (none: resolved elsewhere), the scopes that take it. */
 export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scopes: Scope[] }> = {
-  branch: { schema: { type: "string", minLength: 1, description: "The branch the task starts from and merges into" }, scopes: ALL },
   merge: { schema: { type: "string", enum: ["auto", "review"], description: "auto: merge a passed round. review: wait for approve" }, default: "auto", scopes: ALL },
   maxRounds: { schema: { type: "integer", minimum: 1, maximum: MAX_ROUNDS_LIMIT }, default: 2, scopes: ALL },
   review: { schema: { type: "boolean", description: "Run the reviewer on every round" }, default: false, scopes: ALL },
@@ -64,8 +63,8 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
 
 export type TierModels = Record<Tier, string>;
 export type Roles = { coder: Tier[] } & Record<Exclude<ModelRole, "coder">, Tier>;
-/** Settings as stored or given: every key optional, `branch` absent = the repository's default branch. */
-export type StoredSettings = Partial<Omit<Settings, "models">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean; extensions?: string[] };
+/** Settings as stored or given: every key optional. */
+export type StoredSettings = Partial<Omit<Settings, "models" | "branch">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean; extensions?: string[] };
 export type ModelSettings = { models: TierModels; roles: Roles };
 export type ResolvedSettings = Required<Omit<StoredSettings, "extensions" | keyof ModelSettings>> & Pick<StoredSettings, "extensions"> & ModelSettings;
 
@@ -200,12 +199,12 @@ export async function saveSettings(repo: string, settings: StoredSettings, by?: 
 }
 
 /**
- * Each key: the last layer that sets it, else the table's default; `branch` when none sets one. `models` and `roles`
+ * Each key: the last layer that sets it, else the table's default. `models` and `roles`
  * merge per name over `defaults.yaml`.
  */
-export function resolveSettings(layers: readonly StoredSettings[], branch: string): ResolvedSettings {
+export function resolveSettings(layers: readonly StoredSettings[]): ResolvedSettings {
   cachedDefaults ??= loadDefaults();
-  const resolved: Record<string, unknown> = { branch, ...structuredClone(cachedDefaults) };
+  const resolved: Record<string, unknown> = structuredClone(cachedDefaults) as Record<string, unknown>;
   for (const [key, row] of Object.entries(SETTINGS)) {
     if ("default" in row) resolved[key] = structuredClone(row.default);
     const isMergedPerName = key in cachedDefaults;

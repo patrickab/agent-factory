@@ -91,12 +91,14 @@ describe("task reads", () => {
 });
 
 describe("task actions", () => {
-  test("tasks.start refusals: no title, not a repo, no factory.yaml, bad overrides", async () => {
+  test("tasks.start refusals: no title, not a repo, no factory.yaml, detached HEAD, bad overrides", async () => {
     const repo = makeRepo(false);
     await expectError(callAction("tasks.start", { title: " ", request: "r" }, { cwd: repo }), "invalid");
     await expectError(callAction("tasks.start", { title: "feat: t", request: "r" }, { cwd: caseDir }), "not_found");
     await expectError(callAction("tasks.start", { title: "feat: t", request: "r" }, { cwd: repo }), "refused");
-    await expectError(callAction("tasks.start", { title: "feat: t", request: "r", overrides: { branch: "nope" } }, { cwd: repo }), "not_found");
+    const detached = makeRepo(true, "detached");
+    git(detached, "checkout", "--quiet", "--detach");
+    await expectError(callAction("tasks.start", { title: "feat: t", request: "r" }, { cwd: detached }), "refused");
     await expectError(callAction("tasks.start", { title: "feat: t", request: "r", overrides: { maxRounds: 21 } }, { cwd: repo }), "invalid");
     expect(await listTasks()).toEqual([]);
   });

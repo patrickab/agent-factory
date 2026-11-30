@@ -11,8 +11,8 @@ import { launchSpec } from "./core-plan.ts";
 import { nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { coderModels } from "./core-settings.ts";
 import { cancelTask, findTask, taskView } from "./core-tasks.ts";
-import { dropPackageSnapshots, git, taskBase } from "./git.ts";
-import { deleteTask, launchTask, localBranchExists, type RunnerEnv, stackCommit, targetOf } from "./launch.ts";
+import { checkedOutBranch, dropPackageSnapshots, git, taskBase } from "./git.ts";
+import { deleteTask, launchTask, localBranchExists, type RunnerEnv, requireTarget, stackCommit } from "./launch.ts";
 import { runCommand } from "./run.ts";
 import { requireModels } from "./models.ts";
 import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleModel, type StoredSettings } from "./settings.ts";
@@ -202,7 +202,7 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
   // The wave's resolved models and roles: stored settings changed since never reach its tasks.
   const { models, roles, maxRounds, review } = declaration.overrides;
   // A wave's task always merges into the wave branch by itself; `merge` of the overrides is the wave's.
-  const overrides: StoredSettings = { models, roles, maxRounds, review, merge: "auto", branch: fold.branch };
+  const overrides: StoredSettings = { models, roles, maxRounds, review, merge: "auto" };
   const named = new Set(fold.tasks.map((task) => task.taskId));
   const orphans = (await listTasks()).filter((record) => record.wave === id && !named.has(record.id));
   // Prepared one after another (a conflict task's branch move must not race a worktree branching off it), then launched together.
@@ -241,7 +241,7 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
       continue;
     }
     const prepare = conflict === undefined ? {} : { beforeRecord: (_branch: string, worktree: string) => leaveMarkers(fold, worktree, conflict) };
-    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: taskMarkdown(spec), overrides, tier: spec.model, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...(base === undefined ? {} : { base }), ...("change" in spec ? { references: { contracts: spec.contracts, facts: spec.facts } } : {}), ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
+    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: taskMarkdown(spec), overrides, target: fold.branch, tier: spec.model, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...(base === undefined ? {} : { base }), ...("change" in spec ? { references: { contracts: spec.contracts, facts: spec.facts } } : {}), ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
   }
   const settled = await Promise.allSettled(
     launches.map(async ({ key, launch }) => {
@@ -316,13 +316,15 @@ export const WAVE_START_HANDLERS = {
     if (!(await registeredRepos()).includes(repo)) throw new FactoryError("not_found", `${repo} is not registered, add it with repos.add first`);
     const stored = await loadSettings(repo);
     // Resolved once, here: the wave's tasks, review and merge read only the declaration.
-    const { merge, maxRounds, review, models, roles, squash } = resolveSettings([stored, given], "");
+    const { merge, maxRounds, review, models, roles, squash } = resolveSettings([stored, given]);
     // `squash` stored only when on: a wave that does not squash keeps the declaration it had, byte for byte.
     const overrides: WaveOverrides = { merge, maxRounds, review, models, roles, ...(squash ? { squash } : {}) };
     const tiers = { models, roles };
     await requireModels({ reviewer: roleModel(tiers, "reviewer"), ...coderModels(tiers, specs), ...(goal === undefined ? {} : { orchestrator: roleModel(tiers, "orchestrator") }) });
-    const centralBranch = params.plan === undefined || given.branch !== undefined ? undefined : await planBranch(params.plan as string);
-    const target = await targetOf(repo, given.branch ?? centralBranch ?? stored.branch);
+    // The planner declares from a runner whose cwd is no session's: a plan's wave reads its target from the plan alone.
+    const centralBranch = params.plan === undefined ? undefined : await planBranch(params.plan as string);
+    const target = centralBranch ?? (await checkedOutBranch(runCommand, cwd));
+    await requireTarget(repo, target);
     const branch = waveBranchName(target, tag);
     if ((await runCommand(["git", "check-ref-format", "--branch", branch], { cwd: repo })).exitCode !== 0) {
       throw new FactoryError("invalid", `waves.start: ${branch} (target and tag) is no valid branch name`);
@@ -377,7 +379,7 @@ export const WAVE_START_HANDLERS = {
     // The models list is read before the log lock; the specs are checked again under it. `waves.start` checked the
     // default coder tier; only a task naming its tier can bring a model the wave has not checked.
     const tieredSpecs = validateTaskSpecs(params.tasks, current.tasks).filter((spec) => spec.model !== undefined);
-    if (tieredSpecs.length > 0) await requireModels(coderModels(resolveSettings([file.declaration.overrides], ""), tieredSpecs));
+    if (tieredSpecs.length > 0) await requireModels(coderModels(resolveSettings([file.declaration.overrides]), tieredSpecs));
     const others = unorderedOpenWaves(await listWaves(file.declaration.repo), current);
     let replaced: string[] = [];
     // Checked and appended under the log lock: a runner's stage change after it loses, never the added tasks.

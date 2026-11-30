@@ -93,7 +93,7 @@ A wave task may name the files it changes: `files`, repository paths, a director
 
 A wave's task is one text (`request`) or fields: `change`, `contracts` as `{name, fact?}`, `facts` as map paths and `tests` as `{acceptance, unit, integration}` of `{file, interface, given, when, then}` (all lists empty: no test). `src/task-shape.ts` holds the one validator (`checkTaskBody`) and the one renderer (`taskMarkdown`): the wave log stores the body, the coder, the reviewer and every view get its rendering. A coder's first message holds, before its task, the contract facts and map facts the task references in full, stale facts marked (`launchTask` in `src/launch.ts`).
 
-`plans.start {repo, name, branch?, target?}` starts a plan: it creates the memory store `<repository's dir name>/<name>` with `run` (the names `map` and `chain` are refused), the central branch (default `name`) off the target branch (`target`, default the branch of the repository's settings) with its worktree (`agent-worktree` when on PATH), and records repository, branch, worktree and target in the store's `run/plan.md`, the plan's only record. It is refused when the store or the branch exists. A `waves.start` with that `plan` and no `overrides.branch` targets the central branch (`src/feature-plans.ts`).
+`plans.start {repo, name, branch?}` starts a plan: it creates the memory store `<repository's dir name>/<name>` with `run` (the names `map` and `chain` are refused), the central branch (default `name`) off the branch checked out in the caller's cwd (its target, where the plan lands) with its worktree (`agent-worktree` when on PATH), and records repository, branch, worktree and target in the store's `run/plan.md`, the plan's only record. It is refused when the store or the branch exists. A `waves.start` with that `plan` targets the central branch (`src/feature-plans.ts`).
 
 The plan file holds what the user asked for, once per plan. The supervisor writes it with `plans.write {plan, goals}`, always whole: a goal has an `id`, a `title` and bullets (`today`, `requirements`, `constraints`) and may hold written tasks (`tasks`, as the tasks of `waves.start`). Every write is kept as a version in the plan's store (`run/plan-file.jsonl`, `src/plan-file.ts`); the answer names what changed per goal with its `old` and `new`. The factory never writes into the requirements.
 
@@ -148,7 +148,7 @@ A wave starts only on a target tip known green: one with a passed or flaky gate 
 A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. A `handover` names `task`, the key of another task of its wave: appended to that task's `change` (a text task's `request`) while it is pending, sent as a message while it runs or rests, and told to the supervisor as an attention notice (a `note` event with `to`) once it is `done` or `cancelled` (`handOver` in `src/core-plan.ts`). A `left` note (`point`, `text`) is the minors task's: it names a listed finding it does not fix and why; at the merge that finding stays `open` with the reason. A `contract_change` request and a `risk` are kept with the task (`factory-note` entries, `TaskView.notes`) and listed with the wave's tasks' keys in `waves.get` (`notes`) and its card, the merged report included, as open points.
 
 1. `waves.start {repo, tag, title, request, tasks?, goal?, goals?, thinking?, after?, plan?, contracts?, overrides?}` cuts the wave's branch off
-   the target and pokes the wave's runner (`src/wave-runner.ts`), one process per wave, no Pi session. With `after`
+   the target (the plan's central branch with `plan`, else the branch checked out in the caller's cwd) and pokes the wave's runner (`src/wave-runner.ts`), one process per wave, no Pi session. With `after`
    naming other waves it is `queued` and starts by itself once every one of them has merged its tasks (`reviewing`, `waiting_approve`, `merging` or `merged`): its suites and reviewer may still change it, and a stacked wave is rebased onto the change. Those not yet `merged` are its stack: it starts on a stack commit (`stackCommit`: the target's tip with their branches' own changes merged in; changes that conflict keep it queued and the start is tried again), and `WaveView.stackedOn` names the stack. Without a stack it starts on the target's tip as always. Declaring the tag of a cancelled wave again frees its branch: deleted when the target has all of it, else renamed to `<branch>-<first 8 of the cancelled wave's id>`; `waves.remove` leaves a branch another open wave has
 2. `building`: the runner starts a task once every task it waits for (`after`, transitively, not yet `done`: its stack) has passed
    its review, on a stack commit (`stackCommit`): the tip of the wave's branch with their reviewed changes merged in; reviewed
@@ -221,7 +221,7 @@ The supervisor's loop:
 - **`/factory-defaults`** (`src/pi/defaults-command.ts`): for the repository of the session's directory, lists the three tiers with their model and each role with its tier, each marked `factory default` or `repository`. A pick of a tier then a factory model, or of a role then its tier (the coder: the tiers a task may name), is stored through `settings.set` with every other stored setting kept; the entry `factory default` removes the repository's own value. Outside a registered repository it says so
 - **Session entries** a task's Pi session holds (`src/state.ts`): `factory-task`, `-round`, `-gate`, `-review`,
   `-merge-intent`, `-merge`, `-state`, `-commit-message`, `-question`
-- **Settings** (`settings.get`/`settings.set`, the table `SETTINGS` in `src/settings.ts`): `branch`, `merge`
+- **Settings** (`settings.get`/`settings.set`, the table `SETTINGS` in `src/settings.ts`): `merge`
   (`auto` | `review`), `maxRounds`, `review`, `models`, `roles`, `preview` (stored for clients),
   `squash`, `fixMinors`, `extensions` (a coder's Pi loads only the factory's plugin and the listed sources, no skills, prompt templates or themes; MCP, codemode and tool search only as `builtin:<name>`; an `npm:` source installed for the user, under `<agent dir>/npm/node_modules`, loads from there instead of being installed at every start). Tasks and waves take some as `overrides`. A model must be on the factory models list
   (`models.get`/`models.set`)
@@ -300,7 +300,7 @@ pi mcp add factory -- factory-mcp  # only for a harness that wants the MCP tool
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run` (each runner in
   a user scope of its own), `memory-store` (contracts, scouts, feedback)
 - Linux only (`flock`, `/proc`)
-- The target branch must hold a committed `factory.yaml` (`/factory init` drafts one). Set the factory models first:
+- The branch checked out where work is started (the target) must hold a committed `factory.yaml`; a detached HEAD is refused (`/factory init` drafts one). Set the factory models first:
   `factory models.set '{"models":["provider/model"]}'`
 - Other MCP clients: `{"mcpServers": {"factory": {"command": "factory-mcp"}}}`; tasks still run in Pi
 - Optional read-only terminal view: `uv tool install ./tui`, then `factory-tui`

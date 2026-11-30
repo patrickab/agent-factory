@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { byId, nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
-import { diffFileCounts, git, snapshotTree, treeDiff, type FileCounts } from "./git.ts";
+import { checkedOutBranch, diffFileCounts, git, snapshotTree, treeDiff, type FileCounts } from "./git.ts";
 import {
   deleteTask,
   launchTask,
@@ -25,7 +25,6 @@ import {
   unmergedWork,
   type RunnerEnv,
   type UnmergedWork,
-  targetOf,
 } from "./launch.ts";
 import { readFactoryStates, sessionEntries, sessionFilePath, taskMainBranch } from "./runner.ts";
 import { runCommand, type Timeout } from "./run.ts";
@@ -593,13 +592,13 @@ export const TASK_HANDLERS = {
     const overrides = checkSettings(params.overrides, "task", "overrides.");
     const repo = await primaryOf(params.repo as string, cwd);
     const stored = await loadSettings(repo);
-    const resolved = resolveSettings([stored, overrides], "");
+    const resolved = resolveSettings([stored, overrides]);
     await requireModels({ coder: roleModel(resolved, "coder"), reviewer: roleModel(resolved, "reviewer") });
-    // The target as `launchTask` resolves it; it refuses a missing or unconfigured one.
-    await requireNoOpenWaveBranch(repo, await targetOf(repo, overrides.branch ?? stored.branch, { config: false }));
+    const target = await checkedOutBranch(runCommand, cwd);
+    await requireNoOpenWaveBranch(repo, target);
     // Again once the worktree exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.
     const beforeRecord = (branch: string) => requireNoOpenWaveBranch(repo, branch);
-    return taskView(await launchTask({ repo, title, request, overrides, tag, origin: origin ?? null, signal, env, beforeRecord }));
+    return taskView(await launchTask({ repo, title, request, overrides, target, tag, origin: origin ?? null, signal, env, beforeRecord }));
   },
 
   "tasks.approve": async (params, { env }) => {

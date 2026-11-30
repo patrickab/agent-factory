@@ -120,7 +120,7 @@ describe("waves", () => {
     await scout({ kind: "wave", id }, at(4), 0.1);
     await scout({ kind: "task", id: record.id }, at(5), 0.25);
 
-    const roles = resolveSettings([{}], "").roles;
+    const roles = resolveSettings([{}]).roles;
     const building = await lookWave(id);
     expect(building.agents.map((agent) => [agent.type, agent.wave, agent.tier, agent.usage?.cost, agent.active])).toEqual([
       ["orchestrator", "plan/w3", roles.orchestrator, 0.5, false],

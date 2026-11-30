@@ -16,7 +16,6 @@ import { feature, spec, type Handlers, type Schema } from "./feature.ts";
 import { readPlan, type Plan } from "./feature-plans.ts";
 import { sendScout, waitForScout } from "./core-scouts.ts";
 import { git } from "./git.ts";
-import { targetOf } from "./launch.ts";
 import { mapStore, readMap } from "./repo-map.ts";
 import { runCommand } from "./run.ts";
 import { withLock } from "./lock.ts";
@@ -108,8 +107,7 @@ function waveTasks(entry: PlannedWave, file: PlanFile): (WrittenTask | PlannedTa
  * - `env`: the planner runner's, without an agent slot held, so the scouts take slots of their own
  */
 export async function rewriteStaleMap(plan: Plan, env: RunnerEnv): Promise<string[]> {
-  const target = await targetOf(plan.repo, plan.target);
-  const diff = await git(runCommand, plan.repo, ["diff", "--name-only", `${target}...refs/heads/${plan.branch}`]);
+  const diff = await git(runCommand, plan.repo, ["diff", "--name-only", `${plan.target}...refs/heads/${plan.branch}`]);
   const changedFiles = diff.split("\n").filter((line) => line !== "");
   const isChanged = (path: string) => changedFiles.includes(path);
   const files = await readMap(mapStore(plan.repo), plan.worktree);

@@ -86,7 +86,7 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
   }
   const { wave: waveId, key } = pending;
   const shown = short(waveId);
-  if (model !== undefined) await requireModels({ coder: roleModel(resolveSettings([(await readWave(waveId)).declaration.overrides], ""), "coder", model) });
+  if (model !== undefined) await requireModels({ coder: roleModel(resolveSettings([(await readWave(waveId)).declaration.overrides]), "coder", model) });
 
   let changedRequest: string | undefined;
   const appended = await appendWaveEvents(waveId, async (fold) => {

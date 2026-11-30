@@ -144,7 +144,7 @@ async function waveAgents(
   orchestrator: WaveOrchestrator | null,
   waveScoutReads: ScoutRead[],
 ): Promise<AgentRow[]> {
-  const roles = resolveSettings([fold.overrides], "").roles;
+  const roles = resolveSettings([fold.overrides]).roles;
   const rows: AgentRow[] = [];
   if (orchestrator !== null) rows.push(orchestratorRow(view, orchestrator));
   const reviewerSessionPath = await reviewerSession(waveReviewsDir(fold.id), fold.id);
@@ -359,7 +359,7 @@ function orchestratorView({ id, tag }: WaveView, plan: string, { turns, summary,
 
 /** The tier the orchestrator runs on for `wave`: its overrides over the repository's stored settings, as `waves.start` resolves them. */
 async function orchestratorTier(wave: WaveDeclaration): Promise<Tier> {
-  return resolveSettings([await loadSettings(wave.repo), wave.overrides], "").roles.orchestrator;
+  return resolveSettings([await loadSettings(wave.repo), wave.overrides]).roles.orchestrator;
 }
 
 // A recorded verdict (held for a stacked task, or on its way to it) is no reviewer at work.
@@ -383,7 +383,7 @@ async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<s
  */
 export async function sessionAgents(origin: string): Promise<AgentRow[]> {
   const records = (await listTasks()).filter((record) => record.origin === origin && record.wave === null);
-  const rolesOf = async (repo: string) => resolveSettings([await loadSettings(repo)], "").roles;
+  const rolesOf = async (repo: string) => resolveSettings([await loadSettings(repo)]).roles;
   const taskRows = records.map(async (record) => {
     const roles = await rolesOf(record.repo);
     const { view, ownUsage, reviews, spent } = await taskLook(record);

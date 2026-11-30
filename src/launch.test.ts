@@ -3,9 +3,8 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { caseDir, git, makeRepo, runnerEnded, scratch, testPath, until, useCoreFixture } from "./core-test-kit.ts";
-import { defaultBranch, deleteTask, launchTask, stackCommit, taskInboxPath, unmergedWork } from "./launch.ts";
+import { deleteTask, launchTask, stackCommit, taskInboxPath, unmergedWork } from "./launch.ts";
 import { runCommand } from "./run.ts";
-import { saveSettings } from "./settings.ts";
 import { listTasks } from "./tasks.ts";
 
 useCoreFixture();
@@ -60,20 +59,8 @@ function repoWith(config: string | null, name = "repo"): string {
   return repo;
 }
 
-describe("defaultBranch", () => {
-  test("the branch origin/HEAD names", async () => {
-    const upstream = makeRepo(true, "upstream");
-    git(upstream, "branch", "-m", "trunk");
-    git(caseDir, "clone", "--quiet", upstream, "clone");
-    const clone = join(caseDir, "clone");
-    git(clone, "branch", "--quiet", "main");
-    expect(await defaultBranch(clone)).toBe("trunk");
-  });
-
-});
-
 describe("launchTask", () => {
-  test("agent-worktree on PATH: a worktree on a new branch from the resolved branch, and the record", async () => {
+  test("agent-worktree on PATH: a worktree on a new branch from its target, and the record", async () => {
     withAgentWorktree();
     const repo = makeRepo();
     git(repo, "checkout", "--quiet", "-b", "feature");
@@ -81,9 +68,8 @@ describe("launchTask", () => {
     git(repo, "add", "-A");
     git(repo, "commit", "--quiet", "-m", "feature");
     git(repo, "checkout", "--quiet", "main");
-    await saveSettings(repo, { branch: "feature" });
 
-    const record = await launchTask({ repo, title: "Add a Greeting!", request: "say hi" });
+    const record = await launchTask({ repo, target: "feature", title: "Add a Greeting!", request: "say hi" });
 
     expect(record.repo).toBe(repo);
     expect(record.branch).toMatch(/^add-a-greeting-[0-9a-f]{8}$/);
@@ -101,7 +87,7 @@ describe("launchTask", () => {
     const repo = makeRepo();
     const stack = git(repo, "commit-tree", "main^{tree}", "-p", "main", "-m", "factory: stack");
 
-    const record = await launchTask({ repo, title: "Stacked", request: "r", base: stack });
+    const record = await launchTask({ repo, target: "main", title: "Stacked", request: "r", base: stack });
 
     expect(git(repo, "rev-parse", record.branch)).toBe(stack);
     expect(git(record.worktree, "rev-parse", "HEAD")).toBe(stack);
@@ -110,7 +96,7 @@ describe("launchTask", () => {
 
   test("a target branch without factory.yaml: refused before any worktree", async () => {
     const repo = repoWith(null);
-    const refusal = launchTask({ repo, title: "t", request: "r" });
+    const refusal = launchTask({ repo, target: "main", title: "t", request: "r" });
     await expect(refusal).rejects.toMatchObject({ code: "refused" });
     expect(git(repo, "worktree", "list").split("\n")).toHaveLength(1);
   });
@@ -119,7 +105,7 @@ describe("launchTask", () => {
     const spans = join(caseDir, "spans");
     const hook = (tag: string) => `hooks:\n  after_create:\n    - ["sh", "-c", "echo ${tag} start $(date +%s%N) >> ${spans}; sleep 0.4; echo ${tag} end $(date +%s%N) >> ${spans}"]\n`;
     const [a, b] = [repoWith(hook("a")), repoWith(hook("b"), "other")];
-    await Promise.all([a, a, b].map((repo, i) => launchTask({ repo, title: `T${i}`, request: "r" })));
+    await Promise.all([a, a, b].map((repo, i) => launchTask({ repo, target: "main", title: `T${i}`, request: "r" })));
     const lines = readFileSync(spans, "utf8").trim().split("\n").map((line) => line.split(" "));
     const times = (tag: string, kind: string) => lines.filter((l) => l[0] === tag && l[1] === kind).map((l) => BigInt(l[2]!)).sort((x, y) => (x < y ? -1 : 1));
     const [starts, ends] = [times("a", "start"), times("a", "end")];
@@ -132,7 +118,7 @@ describe("launchTask", () => {
     for (const clonesPackages of [false, true]) {
       withAgentWorktree(clonesPackages);
       const repo = repoWith('hooks:\n  after_create:\n    - ["touch", "installed"]\n', `repo-${clonesPackages}`);
-      const record = await launchTask({ repo, title: "T", request: "r" });
+      const record = await launchTask({ repo, target: "main", title: "T", request: "r" });
       expect(existsSync(join(record.worktree, "installed"))).toBe(!clonesPackages);
       rmSync(join(caseDir, "aw-bin"), { recursive: true });
     }
@@ -146,7 +132,7 @@ describe("launchTask", () => {
     test(`a failing hooks.after_create removes the worktree, the branch and the record (${label})`, async () => {
       if (usesAgentWorktree) withAgentWorktree();
       const repo = repoWith('hooks:\n  after_create:\n    - ["sh", "-c", "echo boom >&2; exit 3"]\n');
-      await expect(launchTask({ repo, title: "Broken", request: "r" })).rejects.toThrow();
+      await expect(launchTask({ repo, target: "main", title: "Broken", request: "r" })).rejects.toThrow();
       expect(git(repo, "worktree", "list").split("\n")).toHaveLength(1);
       expect(git(repo, "branch", "--list", "broken-*")).toBe("");
       for (const root of [join(caseDir, "worktrees", "repo"), join(scratch, "fake-worktrees")]) {
@@ -229,7 +215,7 @@ describe("deleteTask", () => {
     withAgentWorktree();
     const repo = makeRepo();
     git(repo, "branch", "--quiet", "precious");
-    const record = await launchTask({ repo, title: "Switch", request: "r" });
+    const record = await launchTask({ repo, target: "main", title: "Switch", request: "r" });
     git(record.worktree, "checkout", "--quiet", "precious");
     await runnersEnded();
     writeFileSync(taskInboxPath(record.id), `${JSON.stringify({ text: "hi" })}\n`);

@@ -263,7 +263,7 @@ async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, w
       const contractSection = contractChanges.length === 0 ? [] : ["", "## Contract changes (not told before)", "", ...contractNotes];
       const prompt = [turn.prompt, ...messageSection, ...contractSection].join("\n");
       const env = { PI_CACHE_RETENTION: "short", [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: worktree, [AGENT_HELD_ENV]: "1", ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
-      const model = roleModel(resolveSettings([fold.overrides], ""), "orchestrator");
+      const model = roleModel(resolveSettings([fold.overrides]), "orchestrator");
       const launch = { cwd: dir, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, model, thinking: TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING), rolePrompt: undefined, prompt, env, log: deps.log };
       const { child, edited } = await runRoleChild(exec, "orchestrator", launch);
       if (child.killed || deps.cancelled()) return null;

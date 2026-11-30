@@ -137,7 +137,6 @@ describe("waves", () => {
     await expectError(start({ thinking: "max" }), "invalid");
     await expectError(start({ overrides: { maxRounds: 0 } }), "invalid");
     await expectError(start({ overrides: { models: { big: "x/y" } } }), "refused");
-    await expectError(start({ overrides: { branch: "nope" } }), "not_found");
     const unregistered = makeRepo(true, "other");
     await expectError(start({}, unregistered), "not_found");
     const bare = makeRepo(false, "bare");
@@ -147,6 +146,25 @@ describe("waves", () => {
     expect(await listWaves()).toEqual([]);
     expect(await listTasks()).toEqual([]);
     await expectError(callAction("waves.get", { id: "nothing" }), "not_found");
+  });
+
+  test("waves.start without a plan targets the branch checked out in the caller's cwd", async () => {
+    const repo = await registeredRepo();
+    const side = join(caseDir, "side");
+    git(repo, "worktree", "add", "--quiet", "-b", "side", side);
+    const unconfigured = join(caseDir, "unconfigured");
+    git(repo, "worktree", "add", "--quiet", "-b", "unconfigured", unconfigured);
+    git(unconfigured, "rm", "--quiet", "factory.yaml");
+    git(unconfigured, "commit", "--quiet", "-m", "drop the config");
+    const start = (cwd: string) => callAction("waves.start", { tag: TAG, title: "feat: t", request: "r", tasks: [spec("a")] }, { cwd });
+    const { wave } = (await start(side)) as { wave: WaveView };
+    try {
+      const { declaration } = await readWave(wave.id);
+      expect([declaration.target, declaration.branch]).toEqual(["side", `side-${TAG.replaceAll("/", "-")}`]);
+      await expectError(start(unconfigured), "refused");
+    } finally {
+      await stopWaveRunners(wave.id);
+    }
   });
 
   test("a wave stores the thinking level it is declared with", async () => {

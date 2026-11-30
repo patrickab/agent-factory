@@ -75,7 +75,7 @@ export async function plannerView(store: string): Promise<PlannerView | null> {
   const usage = addUsage(turnsUsage, await scoutUsage({ kind: "plan", id: store }));
   const latest = turns.at(-1)!;
   const plan = await readPlan(store);
-  const roles = resolveSettings(plan === undefined ? [] : [await loadSettings(plan.repo)], "").roles;
+  const roles = resolveSettings(plan === undefined ? [] : [await loadSettings(plan.repo)]).roles;
   const tier = roles.planner;
   const plannerRow: AgentRow = {
     id: `planner:${store}`,

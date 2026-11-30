@@ -12,8 +12,8 @@ import { lookWave } from "./wave-views.ts";
 import { feature, REPO, spec, WAVE_TASK_ITEM, type Handlers, type Schema } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
 import { commitDecisionsFile } from "./decisions-file.ts";
-import { git } from "./git.ts";
-import { createWorktree, localBranchExists, targetOf } from "./launch.ts";
+import { checkedOutBranch, git } from "./git.ts";
+import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
 import { mergeTask, type MergeResult } from "./merge.ts";
 import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
@@ -42,10 +42,8 @@ export async function readPlan(store: string): Promise<Plan | undefined> {
   if (!memoryStoreOnPath() || (await ls(store)) === null) return undefined;
   const [text] = await read(store, [PLAN_DOC]);
   const field = (name: string) => text?.match(new RegExp(`^${name}: (.+)$`, "m"))?.[1];
-  const [repo, branch, worktree] = [field("repository"), field("branch"), field("worktree")];
-  if (repo === undefined || branch === undefined || worktree === undefined) return undefined;
-  // A plan started before run/plan.md recorded its target lands on the repository's branch.
-  const target = field("target") ?? (await targetOf(repo, undefined, { config: false }));
+  const [repo, branch, worktree, target] = [field("repository"), field("branch"), field("worktree"), field("target")];
+  if (repo === undefined || branch === undefined || worktree === undefined || target === undefined) return undefined;
   return { store, repo, branch, worktree, target };
 }
 
@@ -64,7 +62,8 @@ const startPlan: Handler = async (params, { cwd, origin }) => {
   const branch = nonEmpty(params.branch) ?? name;
   if ((await ls(store)) !== null) throw new FactoryError("refused", `plans.start: the store ${store} exists already; choose another name`);
   if (await localBranchExists(repo, branch)) throw new FactoryError("refused", `plans.start: ${repo} has a branch ${branch} already; give another branch`);
-  const target = await targetOf(repo, nonEmpty(params.target));
+  const target = await checkedOutBranch(runCommand, cwd);
+  await requireTarget(repo, target);
   const worktree = await createWorktree(runCommand, repo, branch, target);
   try {
     await create(store, ["run"]);
@@ -97,7 +96,7 @@ async function landPlan(plan: Plan, { env, origin }: CallContext) {
   const open = waves.filter((wave) => !waveFinal(wave.fold.stage)).map((wave) => wave.declaration.tag);
   if (open.length > 0) throw new FactoryError("refused", `plans.finish: the waves ${open.join(", ")} are not merged or cancelled; wait for them or cancel them`);
 
-  const target = await targetOf(plan.repo, plan.target);
+  const { target } = plan;
   const centralTip = () => git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
   let tip = await centralTip();
   const isLanded = (await runCommand(["git", "merge-base", "--is-ancestor", tip, `refs/heads/${target}`], { cwd: plan.repo })).exitCode === 0;
@@ -300,8 +299,8 @@ export const PLANS = feature({
   name: "plans",
   actions: {
     "plans.start": spec(
-      "Start a plan: the memory store <repository's dir name>/<name> (map, run), the central branch off the target branch and its worktree, recorded in the store's run/plan.md. waves.start with this plan targets the central branch. Refused when the store or the branch exists. Answers {store, repo, branch, worktree}",
-      { repo: REPO, name: { type: "string", description: "The plan's name: the store's last segment and the default branch" }, branch: { type: "string", description: "The central branch. Default: name" }, target: { type: "string", description: "The repository's branch the plan branches off and lands on. Default: the branch of the repository's settings" } },
+      "Start a plan: the memory store <repository's dir name>/<name> (map, run), the central branch off the target (the branch checked out in the caller's cwd, where the plan lands) and its worktree, recorded in the store's run/plan.md. waves.start with this plan targets the central branch. Refused when the store or the branch exists. Answers {store, repo, branch, worktree}",
+      { repo: REPO, name: { type: "string", description: "The plan's name: the store's last segment and the default branch" }, branch: { type: "string", description: "The central branch. Default: name" } },
       ["repo", "name"],
       true,
       (_params, plan: Plan) =>

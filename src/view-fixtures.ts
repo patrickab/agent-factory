@@ -255,7 +255,7 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   },
   "settings.set": {
     params: { repo: ".", settings: { merge: "review" } },
-    result: { stored: { merge: "review" }, resolved: { branch: "master", merge: "review", maxRounds: 3 }, defaults: {} },
+    result: { stored: { merge: "review" }, resolved: { merge: "review", maxRounds: 3 }, defaults: {} },
   },
   "config.get": { params: { repo: "." }, result: { exists: true, text: "gates:\n  - [bun, run, types]\n", draft: null, source: [] } },
   "config.write": { params: { repo: ".", text: "gates: []" }, result: { path: "/home/me/git/app/factory.yaml" } },

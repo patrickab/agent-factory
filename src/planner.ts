@@ -220,7 +220,7 @@ export async function runPlannerTurn(exec: Exec, input: PlannerTurnInput, log: (
     await git(runCommand, input.repo, ["worktree", "add", "--quiet", "--detach", worktree, input.branch]);
     const briefFile = join(dir, "brief.md");
     await writeFile(briefFile, await plannerBrief(input, worktree));
-    const model = roleModel(resolveSettings([await loadSettings(input.repo)], ""), "planner");
+    const model = roleModel(resolveSettings([await loadSettings(input.repo)]), "planner");
     const env = { PI_CACHE_RETENTION: "short", [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo, [AGENT_HELD_ENV]: "1" };
     const prompt = `The plan needs your planning: its brief is in ${briefFile}, read it with the read tool.`;
     const launch = { cwd: worktree, worktree, dir, tools: [PLANNER_TOOLS, ...chainToolNames(input.repo)].join(","), model, thinking: "high" as const, rolePrompt: undefined, prompt, env, log };

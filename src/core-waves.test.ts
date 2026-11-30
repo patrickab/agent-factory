@@ -285,13 +285,15 @@ describe("waves", () => {
     expect(git(repo, "ls-tree", "--name-only", "HEAD", "planned.txt", "moved.txt")).toBe("moved.txt\nplanned.txt");
   });
 
-  test("a plan started with a target branches off it and plans.finish lands on it, not on the repository's branch", async () => {
+  test("a plan started from a linked worktree branches off its branch and plans.finish lands there, not on main", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    git(repo, "branch", "release");
-    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}`, target: "release" }, { cwd: repo })) as { store: string; worktree: string };
+    const release = join(caseDir, "release");
+    git(repo, "worktree", "add", "--quiet", "-b", "release", release);
+    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: release })) as { store: string; worktree: string; target: string };
+    expect(plan.target).toBe("release");
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
@@ -467,18 +469,20 @@ describe("waves", () => {
 
   test("tasks.start refuses the branch of a wave not merged or cancelled (invariant 13)", async () => {
     const repo = makeRepo();
-    git(repo, "branch", "main-factory-w9");
+    const waveCheckout = join(caseDir, "w9");
+    git(repo, "worktree", "add", "--quiet", "-b", "main-factory-w9", waveCheckout);
     const id = waveId(2, 5);
     await createWave({ id, repo, tag: "factory/w9", plan: null, title: "feat: w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
-    const start = () => callAction("tasks.start", { title: "feat: t", request: "r", overrides: { branch: "main-factory-w9" } }, { cwd: repo });
+    const start = () => callAction("tasks.start", { title: "feat: t", request: "r", }, { cwd: waveCheckout });
     for (const stage of [null, "reviewing", "rejected", "blocked", "waiting_approve", "merging"] as const) {
       if (stage !== null) await appendWaveEvent(id, { kind: "stage", stage, reason: stage === "blocked" ? "gates" : null });
       await expectError(start(), "refused");
     }
     // A queued wave's branch (it waits for this one) is the wave's too.
-    git(repo, "branch", "main-factory-w10");
+    const queuedCheckout = join(caseDir, "w10");
+    git(repo, "worktree", "add", "--quiet", "-b", "main-factory-w10", queuedCheckout);
     await createWave({ id: waveId(2, 7), repo, tag: "factory/w10", plan: null, title: "feat: q", request: "r", branch: "main-factory-w10", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:01.000Z", overrides: {}, after: [id] });
-    await expectError(callAction("tasks.start", { title: "feat: t", request: "r", overrides: { branch: "main-factory-w10" } }, { cwd: repo }), "refused");
+    await expectError(callAction("tasks.start", { title: "feat: t", request: "r", }, { cwd: queuedCheckout }), "refused");
     expect(await listTasks()).toEqual([]);
     expect(prompts()).toEqual([]);
     // Another target of the same repository is no wave's.

@@ -290,7 +290,7 @@ export async function rule(fold: WaveFold, task: { id: string; key: string } | n
  */
 async function addMinorsFix(fold: WaveFold, views: ReadonlyMap<string, TaskView>): Promise<boolean> {
   const isAdded = fold.tasks.some((task) => task.key === MINORS_TASK);
-  if (isAdded || !resolveSettings([await loadSettings(fold.repo)], "").fixMinors) return false;
+  if (isAdded || !resolveSettings([await loadSettings(fold.repo)]).fixMinors) return false;
   const minors = fold.tasks.flatMap((task) => (views.get(task.key)?.minors ?? []).map((minor) => ({ minor, id: minorPointId(fold.id, task.key, minor) })));
   if (minors.length === 0) return false;
   const list = minors.map(({ minor, id }) => `- [${id}] ${minor.file}${minor.line === null ? "" : `:${minor.line}`}: ${minor.text}`).join("\n");

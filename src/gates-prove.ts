@@ -12,8 +12,8 @@ import { join } from "node:path";
 import { loadTaskFiles } from "./config.ts";
 import { byId, nonEmpty, primaryOf, type Handler } from "./core-shared.ts";
 import { runGateStep } from "./flaky-rerun.ts";
-import { dropPackageSnapshots, git } from "./git.ts";
-import { localBranchExists, runAfterCreate, targetOf, worktreePath } from "./launch.ts";
+import { checkedOutBranch, dropPackageSnapshots, git } from "./git.ts";
+import { localBranchExists, requireTarget, runAfterCreate, worktreePath } from "./launch.ts";
 import { CommandRunner, runCommand, type CommandResult, type Exec } from "./run.ts";
 import { factoryHome, loadSettings } from "./settings.ts";
 import { lockFile, lockHeld, startRunner, unlockFile } from "./lock.ts";
@@ -187,7 +187,8 @@ export const PROOF_HANDLERS = {
     const repo = await primaryOf(params.repo as string, cwd);
     const given = params.branch === undefined ? undefined : nonEmpty(params.branch)?.trim();
     if (params.branch !== undefined && given === undefined) throw new FactoryError("invalid", "gates.prove: branch must not be empty");
-    const branch = await targetOf(repo, given);
+    const branch = given ?? (await checkedOutBranch(runCommand, cwd));
+    await requireTarget(repo, branch);
     const commit = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
     return { proof: await proofView(await startProof(repo, branch, commit, origin ?? null, env ?? process.env)) };
   },
