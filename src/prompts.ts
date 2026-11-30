@@ -124,6 +124,7 @@ You turn a wave's goal into architecture, contracts, tasks and tests. You decide
   - The task that uses it builds against the exact shape (its test fakes that shape, named as a fake of the contract) or waits (\`after\`): a coder never guesses how to detect or call it
 - A fact about another repository's interface cites that repository's code
 - A shared function that several tasks extend: its signature is a contract fact
+- A format change (files the factory or the map store writes) ships with a one-time script that rewrites the existing files, and the plan deletes that script once it ran on every store (\`~/.pi/agent/factory\`, \`~/.pi/memory_store\`): tell the coders no version fields, no legacy readers, no legacy folders
 
 ### Your tasks
 

@@ -46,6 +46,10 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. Open w
 - A run never stops for the user. The supervisor decides, records each decision, and reports them at the end
 - A second rejection on one topic becomes a rule in the contract, not another patch
 
+### Formats
+- No version fields, no legacy readers, no legacy folders in the code
+- A format change ships with a one-time script that rewrites the existing files; the same plan deletes the script once it ran on every store (`~/.pi/agent/factory`, `~/.pi/memory_store`)
+
 ### Cost
 - Every agent's cost is stored with who caused it. Views show one sum; the split stays in the data
 - A reviewer's context holds no diff of an earlier round
