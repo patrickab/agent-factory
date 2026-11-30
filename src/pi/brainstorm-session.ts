@@ -3,18 +3,19 @@
  * marked by `brainstorm.open` (`brainstormSession` of src/brainstorm.ts, a file under the factory home). Once marked, the session gets
  * the supervisor's brainstorm tools, and each user turn carries the brainstorm's changes since the last one,
  * with the live decisions not yet linked to the turn's new ideas.
+ * `turnDiffMessage` builds the same message for any watch (`DiffWatch`), e.g. a role child's.
  * The seqs read so far live only in the session branch: the `details.logs` of its last `brainstorm-diff` message.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { card, fenced, type FactoryCard } from "../cards.ts";
-import { BRAINSTORM_RECORDS, brainstormSession, itemsByPriority, openBrainstorm, type BrainstormRecordName } from "../brainstorm.ts";
-import type { Item, Log } from "../records.ts";
+import { BRAINSTORM_RECORDS, brainstormSession, itemsByPriority, openBrainstorm } from "../brainstorm.ts";
+import { fillPlaceholders, logDiffs, type DiffWatch, type Item } from "../records.ts";
 
 export const BRAINSTORM_DIFF = "brainstorm-diff";
 
-type BranchEntry = { type: string; customType?: string; details?: unknown };
+export type BranchEntry = { type: string; customType?: string; details?: unknown };
 type LogRange = { from_seq: number; to_seq: number };
-type BrainstormDiffDetails = { repo: string; logs: Record<BrainstormRecordName, LogRange>; card: FactoryCard };
+type TurnDiffDetails = { repo: string; logs: Record<string, LogRange>; card: FactoryCard };
 
 const DIFF_HEADING = "The brainstorm's changes since your last turn (the user's edits through the views and other sessions' edits):";
 
@@ -30,19 +31,34 @@ export async function registerBrainstormTools(pi: ExtensionAPI, origin: string):
   pi.registerTool(brainstorm.role("supervisor").tool("brainstorm") as never);
 }
 
-function lastToSeqs(repo: string, branch: Iterable<BranchEntry>): Partial<Record<BrainstormRecordName, number>> {
-  let logs: Partial<Record<BrainstormRecordName, LogRange>> = {};
+/** Per log, the to_seq of the latest diff message on the branch that holds that log. */
+function seenSeqs(repo: string, branch: Iterable<BranchEntry>): Record<string, number> {
+  const seen: Record<string, number> = {};
   for (const entry of branch) {
-    const details = entry.details as BrainstormDiffDetails | undefined;
-    if (entry.type === "custom_message" && entry.customType === BRAINSTORM_DIFF && details?.repo === repo) logs = details.logs;
+    const details = entry.details as TurnDiffDetails | undefined;
+    if (entry.type !== "custom_message" || entry.customType !== BRAINSTORM_DIFF || details?.repo !== repo) continue;
+    for (const [log, range] of Object.entries(details.logs)) seen[log] = range.to_seq;
   }
-  return Object.fromEntries(Object.entries(logs).map(([name, range]) => [name, range.to_seq]));
+  return seen;
 }
 
-function diffCard(logs: Record<BrainstormRecordName, LogRange>, text: string): FactoryCard {
-  const counts = BRAINSTORM_RECORDS.map((name) => ({ name, added: logs[name].to_seq - logs[name].from_seq })).filter(({ added }) => added > 0);
-  const title = `brainstorm: ${counts.map(({ name, added }) => `${name} +${added}`).join(", ")}`;
-  return card("brainstorm", "quiet", title, { text: fenced(text) });
+function diffCard(watch: DiffWatch, logs: Record<string, LogRange>, text: string): FactoryCard {
+  const names = watch.diffs.map(({ log, schema }) => {
+    const added = logs[log].to_seq - logs[log].from_seq;
+    return added > 0 ? `${log}.${schema} +${added}` : `${log}.${schema}`;
+  });
+  return card("brainstorm", "quiet", `changes: ${names.join(", ")}`, { text: fenced(text) });
+}
+
+function diffMessage(watch: DiffWatch, logs: Record<string, LogRange>, text: string) {
+  const details: TurnDiffDetails = { repo: watch.repo, logs, card: diffCard(watch, logs, text) };
+  return { customType: BRAINSTORM_DIFF, content: `${DIFF_HEADING}\n\n${text}`, display: true, details };
+}
+
+/** The message carrying the watched logs' changes since the branch's last diff message, undefined when none. */
+export async function turnDiffMessage(watch: DiffWatch, branch: Iterable<BranchEntry>) {
+  const { text, logs } = await logDiffs(watch, seenSeqs(watch.repo, branch));
+  return text === "" ? undefined : diffMessage(watch, logs, text);
 }
 
 /** The decisions that name none of `newIdeas`, listed for the supervisor to link or ask about; "" when none. */
@@ -60,24 +76,19 @@ function unlinkedDecisionsSection(newIdeas: string[], decisions: Item[]): string
   ].join("\n");
 }
 
-/** The message carrying the marked brainstorm's changes since the branch's last diff message, undefined when none. */
+/** The marked brainstorm's turn diff for its supervisor, with the live decisions not linked to the turn's new ideas. */
 export async function brainstormDiffMessage(origin: string, branch: Iterable<BranchEntry>) {
   const mark = brainstormSession(origin);
   if (mark === null) return undefined;
   const brainstorm = await openBrainstorm(mark.repo);
-  const fromSeqs = lastToSeqs(mark.repo, branch);
-  const since = new Map<Log, number>(BRAINSTORM_RECORDS.map((name) => [brainstorm.log(name), fromSeqs[name] ?? 0]));
-  const context = await brainstorm.role("supervisor").context(since);
-  if (context.text === "") return undefined;
-  const ideaActionsSince = await brainstorm.logs.idea.since(since.get(brainstorm.logs.idea)!);
-  const addActions = ideaActionsSince.filter((action) => action.op === "add");
-  const addedIdeaIds = addActions.map((action) => action.id!);
+  const template = BRAINSTORM_RECORDS.map((name) => `{{${name}.supervisor.diff}}`).join("");
+  const { watch } = await fillPlaceholders(template, mark.repo);
+  const diff = await logDiffs(watch, seenSeqs(mark.repo, branch));
+  if (diff.text === "") return undefined;
+  const ideaActionsSince = await brainstorm.logs.idea.since(diff.logs.idea.from_seq);
+  const addedIdeaIds = ideaActionsSince.filter((action) => action.op === "add").map((action) => action.id!);
   const liveIdeaIds = new Set((await brainstorm.logs.idea.state()).map((idea) => idea.id));
   const newIdeas = addedIdeaIds.filter((id) => liveIdeaIds.has(id));
   const section = unlinkedDecisionsSection(newIdeas, await itemsByPriority(brainstorm.logs.decision));
-  const text = section === "" ? context.text : `${context.text}\n\n${section}`;
-  const logEntries = BRAINSTORM_RECORDS.map((name) => [name, { from_seq: since.get(brainstorm.log(name))!, to_seq: context.seqs.get(brainstorm.log(name))! }]);
-  const logs = Object.fromEntries(logEntries) as Record<BrainstormRecordName, LogRange>;
-  const details: BrainstormDiffDetails = { repo: mark.repo, logs, card: diffCard(logs, text) };
-  return { customType: BRAINSTORM_DIFF, content: `${DIFF_HEADING}\n\n${text}`, display: true, details };
+  return diffMessage(watch, diff.logs, section === "" ? diff.text : `${diff.text}\n\n${section}`);
 }

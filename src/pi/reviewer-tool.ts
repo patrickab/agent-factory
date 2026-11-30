@@ -1,5 +1,6 @@
 /**
  * Loaded only by the reviewer child (`pi -ne -e reviewer-tool.ts`), never into a coding session.
+ * - Every role child with a watch (`DIFF_WATCH_ENV`) gets the watched logs' changes before each user turn (`turnDiffMessage`)
  * - `submit_verdict` is the reviewer's one way to answer (`terminate: true` ends the run); `read_diff` the one way the
  *   diff reaches it (`REVIEW_DIFF_ENV`)
  * - A wave's reviewer session is resumed for every review: each tool result older than this process reaches the model
@@ -17,6 +18,8 @@
 import { TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { turnDiffMessage } from "./brainstorm-session.ts";
+import type { DiffWatch } from "../records.ts";
 import { findWave, noteToSupervisor, waveReviewWorktree } from "../core-waves.ts";
 import { wavesHolding } from "../wave-start.ts";
 import { REVIEWER_FIX_CAP, startReviewerFix } from "../wave-fixes.ts";
@@ -32,7 +35,7 @@ import { registerMapTools } from "./map-tools.ts";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
 import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
-import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
+import { DIFF_WATCH_ENV, REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { listTasks } from "../tasks.ts";
 import { readExecutionPlan, writeExecutionPlan } from "../execution-plan.ts";
 import { PLANNED_WAVE, returnWaves, WAVE_RETURN } from "../feature-planner.ts";
@@ -550,6 +553,15 @@ export default function (pi: ExtensionAPI) {
     }
     return undefined;
   });
+  const diffWatch = process.env[DIFF_WATCH_ENV];
+  if (diffWatch) {
+    const watch = JSON.parse(diffWatch) as DiffWatch;
+    pi.on("before_agent_start", async (event, ctx) => {
+      if (event.messageType !== "user") return undefined;
+      const message = await turnDiffMessage(watch, ctx.sessionManager.getBranch());
+      return message === undefined ? undefined : { message };
+    });
+  }
   const orchestratedPlan = process.env[ORCHESTRATOR_PLAN_ENV];
   const orchestratedWave = process.env[ORCHESTRATOR_WAVE_ENV];
   if (orchestratedPlan && orchestratedWave) return registerOrchestratorTools(pi, { wave: orchestratedWave, plan: orchestratedPlan });

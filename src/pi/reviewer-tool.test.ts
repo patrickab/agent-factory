@@ -10,6 +10,8 @@ import { memoryStoreRoot } from "../store.ts";
 import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { DIFF_WATCH_ENV } from "../review.ts";
+import type { DiffWatch } from "../records.ts";
 import { REVIEWER_FIX_CAP } from "../wave-fixes.ts";
 import { caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "../fake-memory-store.ts";
@@ -386,5 +388,53 @@ describe("reviewer tools", () => {
     } finally {
       await release();
     }
+  });
+});
+
+describe("turn diff of a role child", () => {
+  type TurnStart = (event: unknown, context: unknown) => Promise<{ message?: { display: boolean; content: string; details: { logs: Record<string, unknown>; card: unknown } } } | undefined>;
+
+  /** The before_agent_start handler the extension registers under `watch`, and the branch its turns read. */
+  function turnStart(watch: DiffWatch): { start: () => ReturnType<TurnStart>; branch: unknown[] } {
+    const saved = process.env[DIFF_WATCH_ENV];
+    process.env[DIFF_WATCH_ENV] = JSON.stringify(watch);
+    const handlers = new Map<string, TurnStart>();
+    try {
+      defaultExtension({ registerTool: () => {}, on: (name: string, handler: TurnStart) => handlers.set(name, handler) } as unknown as ExtensionAPI);
+    } finally {
+      if (saved === undefined) delete process.env[DIFF_WATCH_ENV];
+      else process.env[DIFF_WATCH_ENV] = saved;
+    }
+    const branch: unknown[] = [];
+    const context = { sessionManager: { getBranch: () => branch } };
+    return { start: () => handlers.get("before_agent_start")!({ messageType: "user" }, context), branch };
+  }
+
+  test("each user turn gets the decisions added since the last diff on its branch, none when nothing changed", async () => {
+    const repo = makeRepo();
+    const { logs } = await openBrainstorm(repo);
+    await logs.decision.add({ title: "first", text: "" }, "user");
+    await logs.decision.add({ title: "second", text: "" }, "user");
+    const { start, branch } = turnStart({ repo, diffs: [{ log: "decision", schema: "planner" }], seen: {} });
+
+    const first = (await start())!.message!;
+    expect(first.display).toBe(true);
+    expect(first.details.logs.decision).toEqual({ from_seq: 0, to_seq: 2 });
+    expect(first.details.card).toMatchObject({ kind: "brainstorm" });
+    branch.push({ type: "custom_message", ...first });
+    expect(await start()).toBeUndefined();
+
+    const third = await logs.decision.add({ title: "third", text: "" }, "user");
+    const next = (await start())!.message!;
+    expect(next.details.logs.decision).toEqual({ from_seq: 2, to_seq: 3 });
+    expect(next.content).toContain(third.id);
+  });
+
+  test("a decision log rendered at build gives no diff on the first turn", async () => {
+    const repo = makeRepo();
+    const { logs } = await openBrainstorm(repo);
+    const decision = await logs.decision.add({ title: "only", text: "" }, "user");
+    const { start } = turnStart({ repo, diffs: [{ log: "decision", schema: "planner" }], seen: { decision: decision.seq } });
+    expect(await start()).toBeUndefined();
   });
 });

@@ -8,8 +8,8 @@
  */
 import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { git, nulList, snapshotTree, type TaskDiff } from "./git.ts";
-import { agentPrompt } from "./prompts.ts";
+import { git, nulList, primaryCheckout, snapshotTree, type TaskDiff } from "./git.ts";
+import { roleChildPrompt } from "./prompts.ts";
 import { runCommand, type CommandResult, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
@@ -232,20 +232,25 @@ export async function runRoleChild(exec: Exec, role: "reviewer" | "orchestrator"
   }
 }
 
+/** The watch (`DiffWatch`) of a role child whose prompt names a diff placeholder; its plugin injects the diff each turn. */
+export const DIFF_WATCH_ENV = "FACTORY_DIFF_WATCH";
+
 async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | "planner" | "architect", input: RoleLaunch): Promise<RoleRun> {
   await mkdir(input.dir, { recursive: true });
   const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
   if (input.sessionId) argv.push("--session-id", input.sessionId);
   if (input.model) argv.push("--model", input.model);
   if (input.thinking) argv.push("--thinking", input.thinking);
-  const factoryPrompt = agentPrompt(role, input.worktree);
-  argv.push("--append-system-prompt", input.rolePrompt ? `${factoryPrompt}\n\n${input.rolePrompt}` : factoryPrompt);
+  const repo = (await primaryCheckout(runCommand, input.worktree)).primary;
+  const systemPrompt = await roleChildPrompt(role, input.worktree, repo, input.rolePrompt);
+  argv.push("--append-system-prompt", systemPrompt.text);
   argv.push(input.prompt);
   // The worktree as it starts, its own uncommitted work included (a task's change is not committed before its merge).
   // `runCommand`: what a cancel does not stop, so a changed worktree is always put back.
   const head = () => git(runCommand, input.worktree, ["rev-parse", "HEAD"]);
   const start = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
-  const env = { ...input.env, [AGENT_HELD_ENV]: "1" };
+  const watchEnv: Record<string, string> = systemPrompt.watch.diffs.length > 0 ? { [DIFF_WATCH_ENV]: JSON.stringify(systemPrompt.watch) } : {};
+  const env = { ...input.env, ...watchEnv, [AGENT_HELD_ENV]: "1" };
   const child = await exec(argv, { cwd: input.cwd, env, maxStdoutChars: REVIEWER_STDOUT_MAX_CHARS });
   const end = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
   const edited = nulList(await git(runCommand, input.worktree, ["diff", "--name-only", "-z", start.tree, end.tree]));

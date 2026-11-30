@@ -3,12 +3,13 @@
  * shared by every session of the repository, and the roles that see them.
  * The role tables live here, not in records.ts: they name this repository's Logs, and records.ts cannot import
  * this module without a cycle. Every refs field is checked against the log it points into; `brainstormTree` answers the links as one tree of ids.
+ * Registers its five logs for placeholders (`registerLog`) at module load.
  * Provides `openBrainstorm`, `findBrainstorm`, `brainstormTree`, `lookBrainstorm`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`; consumes records.ts's primitive.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { choice, line, lines, Log, priority, record, refs, Role, schema, text, type Field, type Item, type RecordType } from "./records.ts";
+import { choice, line, lines, Log, priority, record, refs, registerLog, Role, schema, text, type Field, type Item, type RecordType } from "./records.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { factoryHome } from "./settings.ts";
 import { FactoryError, writeAtomic } from "./util.ts";
@@ -193,6 +194,9 @@ function brainstormOf(repo: string): Brainstorm {
   brainstorms.set(repo, brainstorm);
   return brainstorm;
 }
+
+const RECORD_OF: Record<BrainstormRecordName, RecordType> = { idea: ideaRecord, question: questionRecord, decision: decisionRecord, plan: planRecord, specification: specificationRecord };
+for (const name of BRAINSTORM_RECORDS) registerLog(RECORD_OF[name], (repo) => brainstormOf(repo).log(name));
 
 /** The brainstorm of `repo` (its primary checkout), its store created when missing. */
 export async function openBrainstorm(repo: string): Promise<Brainstorm> {

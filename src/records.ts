@@ -3,6 +3,8 @@
  * state is replayed from it (through a `<log>.state.json` cache) and every view, tool and prompt context is rendered
  * from that state through a Schema. A Role holds the logs one actor sees and generates its one tool over all of them
  * (`tool(name)`, e.g. the supervisor's and the planner's `brainstorm`).
+ * Placeholders: a module registers its log (`registerLog`); `fillPlaceholders` fills `{{log.schema[.schema|.diff]}}`
+ * in factory-owned template text, and `logDiffs` answers the diffs a fill's watch asks for before each turn.
  * Consumes `src/lock.ts` (`withLock`) and `src/util.ts` (`jsonLines`, `ifMissing`, `writeAtomic`, `FactoryError`).
  */
 import { appendFile, readFile, unwatchFile, watchFile } from "node:fs";
@@ -307,6 +309,14 @@ export class Log<F extends Fields = Fields> {
     return (await this.readActions()).filter((action) => action.seq > seq);
   }
 
+  async lastSeq(): Promise<number> {
+    return lastSeq(await this.readActions());
+  }
+
+  hasSchema(schemaName: string): boolean {
+    return schemaName in this.schemas;
+  }
+
   async render(schemaName: string): Promise<string> {
     return this.schema(schemaName).render(await this.state());
   }
@@ -509,12 +519,78 @@ export class Role {
     const seqs = new Map<Log, number>();
     const parts: string[] = [];
     for (const [log, schemaName] of this.table) {
-      const seenSeq = since.get(log) ?? 0;
-      const actions = await log.since(seenSeq);
-      seqs.set(log, Math.max(seenSeq, lastSeq(actions)));
-      const diff = log.schema(schemaName).diff(actions);
+      const { diff, toSeq } = await diffSince(log, schemaName, since.get(log) ?? 0);
+      seqs.set(log, toSeq);
       if (diff) parts.push(`# ${log.record.name}\n${diff}`);
     }
     return { text: parts.join("\n\n"), seqs };
   }
+}
+
+/** The schema's diff of the actions after `seenSeq`, and the seq the log was read at. */
+async function diffSince(log: Log, schemaName: string, seenSeq: number): Promise<{ diff: string; toSeq: number }> {
+  const actions = await log.since(seenSeq);
+  return { diff: log.schema(schemaName).diff(actions), toSeq: Math.max(seenSeq, lastSeq(actions)) };
+}
+
+const registeredLogs = new Map<string, (repo: string) => Log>();
+
+/** Makes `owner`'s log reachable as `{{<owner.name>.<schema>}}`; each module registers its own logs at load. */
+export function registerLog(owner: RecordType, logOf: (repo: string) => Log): void {
+  if (registeredLogs.has(owner.name)) throw new FactoryError("invalid", `log ${owner.name} is registered twice`);
+  registeredLogs.set(owner.name, logOf);
+}
+
+/** What a filled text asks of later turns: the diffs to inject, and per log the seq its render showed. */
+export type DiffWatch = { repo: string; diffs: { log: string; schema: string }[]; seen: Record<string, number> };
+
+const PLACEHOLDER = /\{\{([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)\}\}/g;
+type Placeholder = { written: string; log: Log; logName: string; schema: string; form: "render" | "schema" | "diff" };
+
+function parsePlaceholder(written: string, path: string, repo: string): Placeholder {
+  const [logName, schemaName, suffix, ...rest] = path.split(".");
+  const isWellFormed = rest.length === 0 && (suffix === undefined || suffix === "schema" || suffix === "diff");
+  if (!isWellFormed) throw new FactoryError("invalid", `malformed placeholder ${written}: expected {{log.schema}}, {{log.schema.schema}} or {{log.schema.diff}}`);
+  const logOf = registeredLogs.get(logName);
+  if (!logOf) throw new FactoryError("invalid", `placeholder ${written}: no log ${logName} is registered`);
+  const log = logOf(repo);
+  if (!log.hasSchema(schemaName)) throw new FactoryError("invalid", `placeholder ${written}: log ${logName} has no schema ${schemaName}`);
+  return { written, log, logName, schema: schemaName, form: suffix === "schema" || suffix === "diff" ? suffix : "render" };
+}
+
+/** Fills every placeholder of `template`, or throws on the first invalid one before filling anything. */
+export async function fillPlaceholders(template: string, repo: string): Promise<{ text: string; watch: DiffWatch }> {
+  const placeholders = [...template.matchAll(PLACEHOLDER)].map((match) => parsePlaceholder(match[0], match[1], repo));
+  const watch: DiffWatch = { repo, diffs: [], seen: {} };
+  const fills = new Map<string, string>();
+  for (const placeholder of placeholders) {
+    const { log, logName, schema: schemaName } = placeholder;
+    if (placeholder.form === "schema") fills.set(placeholder.written, log.describe(schemaName));
+    if (placeholder.form === "diff") {
+      fills.set(placeholder.written, "");
+      const isWatched = watch.diffs.some((entry) => entry.log === logName && entry.schema === schemaName);
+      if (!isWatched) watch.diffs.push({ log: logName, schema: schemaName });
+    }
+    if (placeholder.form === "render") {
+      // The seq is read before the render: a change landing meanwhile is shown again by the next diff, never lost.
+      watch.seen[logName] = await log.lastSeq();
+      fills.set(placeholder.written, await log.render(schemaName));
+    }
+  }
+  return { text: template.replace(PLACEHOLDER, (written) => fills.get(written) ?? written), watch };
+}
+
+/** Per watched log the diff since the later of `seenBefore` and the fill's render. */
+export async function logDiffs(watch: DiffWatch, seenBefore: Readonly<Record<string, number>>): Promise<{ text: string; logs: Record<string, { from_seq: number; to_seq: number }> }> {
+  const logs: Record<string, { from_seq: number; to_seq: number }> = {};
+  const parts: string[] = [];
+  for (const { log: logName, schema: schemaName } of watch.diffs) {
+    const logOf = registeredLogs.get(logName);
+    if (!logOf) throw new FactoryError("invalid", `no log ${logName} is registered`);
+    const fromSeq = Math.max(seenBefore[logName] ?? 0, watch.seen[logName] ?? 0);
+    const { diff, toSeq } = await diffSince(logOf(watch.repo), schemaName, fromSeq);
+    logs[logName] = { from_seq: fromSeq, to_seq: Math.max(toSeq, logs[logName]?.to_seq ?? toSeq) };
+    if (diff) parts.push(`# ${logName}\n${diff}`);
+  }
+  return { text: parts.join("\n\n"), logs };
 }

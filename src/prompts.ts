@@ -9,6 +9,9 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+// Registers the brainstorm logs, which the role prompts' placeholders name.
+import "./brainstorm.ts";
+import { fillPlaceholders, type DiffWatch } from "./records.ts";
 
 const PROMPTS_DIR = join(homedir(), ".agents", "prompts");
 const PROMPT_PATHS = {
@@ -225,9 +228,22 @@ const ROLE_PROMPTS = {
   architect: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_ARCHITECT],
 };
 
+function repositoryRules(root: string): string {
+  const rules = REPOSITORY_RULES.map((name) => join(root, name)).find((path) => existsSync(path));
+  return rules === undefined ? "" : `## The repository's rules (${basename(rules)})\n\n${promptText(rules)}`;
+}
+
+function joinPrompts(parts: string[]): string {
+  return parts.filter((text) => text !== "").join("\n\n");
+}
+
 /** The system prompt of a `role` child started in the checkout `root`: its prompts, then the repository's rules. */
 export function agentPrompt(role: keyof typeof ROLE_PROMPTS, root: string): string {
-  const rules = REPOSITORY_RULES.map((name) => join(root, name)).find((path) => existsSync(path));
-  const repository = rules === undefined ? "" : `## The repository's rules (${basename(rules)})\n\n${promptText(rules)}`;
-  return [...ROLE_PROMPTS[role], repository].filter((text) => text !== "").join("\n\n");
+  return joinPrompts([...ROLE_PROMPTS[role], repositoryRules(root)]);
+}
+
+/** A role child's system prompt: its prompts and the repository's role prompt filled, the repository's rules not. */
+export async function roleChildPrompt(role: keyof typeof ROLE_PROMPTS, root: string, repo: string, rolePrompt: string | undefined): Promise<{ text: string; watch: DiffWatch }> {
+  const filled = await fillPlaceholders(joinPrompts([...ROLE_PROMPTS[role], rolePrompt ?? ""]), repo);
+  return { text: joinPrompts([filled.text, repositoryRules(root)]), watch: filled.watch };
 }

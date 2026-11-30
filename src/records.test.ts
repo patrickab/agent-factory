@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile, appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Log, Role, StaleEdit, choice, line, lines as linesField, number, priority, record, schema, text, type Action } from "./records.ts";
+import { Log, Role, fillPlaceholders, logDiffs, registerLog, StaleEdit, choice, line, lines as linesField, number, priority, record, schema, text, type Action } from "./records.ts";
+import { FactoryError } from "./util.ts";
 
 const idea = record("idea", {
   describe: "An idea to build.",
@@ -213,4 +214,45 @@ test("every write op stores its reason on its line; a non-string reason writes n
   const refused = await call({ op: "edit", id: unreasoned.id, based_on_seq: unreasoned.seq, data: { body: "y" }, reason: 7 });
   expect(refused.isError).toBe(true);
   expect(await log.since(0)).toEqual(before);
+});
+
+const placeholderRecord = record("placeholder-test", { describe: "A note.", fields: { title: line({ describe: "short name" }) } });
+let placeholderFile = "";
+registerLog(placeholderRecord, () => new Log(placeholderRecord, placeholderFile, { user: schema({ fields: [placeholderRecord.fields.title] }) }));
+const placeholderLog = (): Log => {
+  placeholderFile = join(dir, "placeholder.jsonl");
+  return new Log(placeholderRecord, placeholderFile, { user: schema({ fields: [placeholderRecord.fields.title] }) });
+};
+const addNotes = async (log: Log, count: number): Promise<void> => {
+  for (let index = 0; index < count; index++) await log.add({ title: `note ${index}` }, "user");
+};
+
+test("fillPlaceholders fills render and schema, empties diff and records the watch", async () => {
+  const log = placeholderLog();
+  await addNotes(log, 3);
+  const filled = await fillPlaceholders("A {{placeholder-test.user}} B {{placeholder-test.user.schema}} C {{placeholder-test.user.diff}} D", "/repo");
+  expect(filled.text).toBe(`A ${await log.render("user")} B ${log.describe("user")} C  D`);
+  expect(filled.watch).toEqual({ repo: "/repo", diffs: [{ log: "placeholder-test", schema: "user" }], seen: { "placeholder-test": 3 } });
+});
+
+test("fillPlaceholders rejects an invalid placeholder naming it", async () => {
+  placeholderLog();
+  for (const written of ["{{nobody.user}}", "{{placeholder-test.nobody}}", "{{placeholder-test.user.other}}"]) {
+    const failure = await fillPlaceholders(`x ${written} y`, "/repo").catch((error: unknown) => error);
+    expect(failure).toBeInstanceOf(FactoryError);
+    expect((failure as Error).message).toContain(written);
+  }
+});
+
+test("logDiffs answers the diff since the later of seenBefore and the render", async () => {
+  const log = placeholderLog();
+  await addNotes(log, 3);
+  const watch = { repo: "/repo", diffs: [{ log: "placeholder-test", schema: "user" }], seen: { "placeholder-test": 1 } };
+  const first = await logDiffs(watch, {});
+  expect(first.text).toBe(`# placeholder-test\n${await log.diff("user", 1)}`);
+  expect(first.logs["placeholder-test"]).toEqual({ from_seq: 1, to_seq: 3 });
+  const second = await logDiffs(watch, { "placeholder-test": 2 });
+  expect(second.text).toBe(`# placeholder-test\n${await log.diff("user", 2)}`);
+  expect(second.logs["placeholder-test"]).toEqual({ from_seq: 2, to_seq: 3 });
+  expect(await logDiffs(watch, { "placeholder-test": 3 })).toEqual({ text: "", logs: { "placeholder-test": { from_seq: 3, to_seq: 3 } } });
 });
