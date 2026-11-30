@@ -54,7 +54,7 @@ import { registerMapTools } from "./map-tools.ts";
 import { mapOf } from "../repo-map.ts";
 import { isTaskSession, registerFactoryTool, toolError, toolText } from "./tool.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
-import { chainDiffMessage, registerChainTools } from "./chain-session.ts";
+import { brainstormDiffMessage, registerBrainstormTools } from "./brainstorm-session.ts";
 import { errorText, isRecord } from "../util.ts";
 import { sessionTask, type TaskRecord } from "../tasks.ts";
 
@@ -65,7 +65,7 @@ const WAVES_WIDGET = "factory-waves";
 /** Terminal rows the widget never takes by dragging: left to Pi's editor and transcript. */
 const ROWS_LEFT_TO_PI = 8;
 /** The tree input before any wave, planner or agent exists. */
-const EMPTY_TREE_INPUT: TreeInput = { waves: [], planners: [], planned: [], others: [], pending: [], chain: null };
+const EMPTY_TREE_INPUT: TreeInput = { waves: [], planners: [], planned: [], others: [], pending: [], brainstorm: null };
 
 /** The text of the last assistant message of a session branch, empty when there is none. */
 function lastAssistantText(entries: Iterable<{ type: string }>): string {
@@ -369,16 +369,16 @@ export default function (pi: ExtensionAPI) {
       };
     });
   };
-  /** A session without a task: a factory session once its origin is marked (`chain.open`). */
+  /** A session without a task: a factory session once its origin is marked (`brainstorm.open`). */
   const isFactorySessionCandidate = (ctx: ExtensionContext) => !session.snapshot && !isTaskSession(ctx.sessionManager.getBranch());
   const registerFactorySessionTools = async (ctx: ExtensionContext) => {
-    if (isFactorySessionCandidate(ctx)) await registerChainTools(pi, ctx.sessionManager.getSessionId());
+    if (isFactorySessionCandidate(ctx)) await registerBrainstormTools(pi, ctx.sessionManager.getSessionId());
   };
 
   // A decision taken in a turn settles a card: the count follows without waiting for the notifier's next look.
   pi.on("turn_end", async (_event, ctx) => {
     showWidget();
-    // The turn that called chain.open ends before the next model request: its tools arrive here.
+    // The turn that called brainstorm.open ends before the next model request: its tools arrive here.
     await registerFactorySessionTools(ctx);
   });
 
@@ -475,7 +475,7 @@ export default function (pi: ExtensionAPI) {
     const atRest = session.snapshot;
     if (!atRest) {
       if (event.messageType !== "user" || !isFactorySessionCandidate(ctx)) return;
-      const message = await chainDiffMessage(ctx.sessionManager.getSessionId(), ctx.sessionManager.getBranch());
+      const message = await brainstormDiffMessage(ctx.sessionManager.getSessionId(), ctx.sessionManager.getBranch());
       return message && { message };
     }
     const opening = opened ?? {};

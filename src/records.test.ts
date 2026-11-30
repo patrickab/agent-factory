@@ -162,13 +162,13 @@ test("Role.tool bundles the role's records into one tool that checks each call",
   const ideas = newLog();
   const notes = new Log(note, join(dir, "notes.jsonl"), { reader: schema({ fields: [note.fields.title], ops: ["list"] }) });
   await notes.add({ title: "seen" }, "user");
-  const chain = new Role("supervisor", [[ideas, "user"], [notes, "reader"]]).tool("chain");
-  expect(chain.parameters.required).toEqual(["record", "op"]);
-  expect(chain.parameters.properties.record).toMatchObject({ enum: ["idea", "note"] });
-  expect(chain.parameters.properties.op).toMatchObject({ enum: ["add", "edit", "remove", "purge", "list"] });
-  for (const named of ["idea", "note", "title", "body", "size"]) expect(chain.description).toContain(named);
+  const brainstorm = new Role("supervisor", [[ideas, "user"], [notes, "reader"]]).tool("brainstorm");
+  expect(brainstorm.parameters.required).toEqual(["record", "op"]);
+  expect(brainstorm.parameters.properties.record).toMatchObject({ enum: ["idea", "note"] });
+  expect(brainstorm.parameters.properties.op).toMatchObject({ enum: ["add", "edit", "remove", "purge", "list"] });
+  for (const named of ["idea", "note", "title", "body", "size"]) expect(brainstorm.description).toContain(named);
 
-  const call = (params: Record<string, unknown>) => chain.execute("call", params);
+  const call = (params: Record<string, unknown>) => brainstorm.execute("call", params);
   const added = await call({ record: "idea", op: "add", data: { title: "a", size: 1 } });
   const [item] = await ideas.state();
   expect(added.isError).toBeUndefined();
@@ -197,7 +197,7 @@ test("Role.tool bundles the role's records into one tool that checks each call",
 
 test("every write op stores its reason on its line; a non-string reason writes nothing", async () => {
   const log = newLog();
-  const tool = new Role("user", [[log, "user"]]).tool("chain");
+  const tool = new Role("user", [[log, "user"]]).tool("brainstorm");
   const call = (params: Record<string, unknown>) => tool.execute("call", { record: "idea", ...params });
   await call({ op: "add", data: { title: "a", size: 1 }, reason: "why add" });
   await call({ op: "add", data: { title: "b", size: 1 } });

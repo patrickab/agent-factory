@@ -2,7 +2,7 @@
  * Records: the owner's log primitive. A Log is an append-only `.jsonl` file of actions on items of one record; the
  * state is replayed from it (through a `<log>.state.json` cache) and every view, tool and prompt context is rendered
  * from that state through a Schema. A Role holds the logs one actor sees and generates its one tool over all of them
- * (`tool(name)`, e.g. the supervisor's and the planner's `chain`).
+ * (`tool(name)`, e.g. the supervisor's and the planner's `brainstorm`).
  * Consumes `src/lock.ts` (`withLock`) and `src/util.ts` (`jsonLines`, `ifMissing`, `writeAtomic`, `FactoryError`).
  */
 import { appendFile, readFile, unwatchFile, watchFile } from "node:fs";
@@ -456,8 +456,8 @@ export class Role {
     const byRecord = new Map(this.table.map(([log, schemaName]) => [log.record.name, { log, shown: log.schema(schemaName), schemaName }]));
     const ops = [...new Set([...byRecord.values()].flatMap(({ shown }) => shown.ops))];
     const describeField = (shown: Field): string => {
-      const marks = [shown.editable ? "editable" : "", shown.kind === "priority" ? "ordering, higher first" : ""].filter(Boolean).join(", ");
-      return `  - ${shown.name}${marks ? ` (${marks})` : ""}${shown.describe ? `: ${shown.describe}` : ""}`;
+      const mark = shown.editable ? " (editable)" : "";
+      return `  - ${shown.name}${mark}${shown.describe ? `: ${shown.describe}` : ""}`;
     };
     const recordLines = [...byRecord.entries()].flatMap(([recordName, { log, shown }]) => [
       `- ${recordName}: ${log.record.describe} Ops: ${shown.ops.join(", ")}.`,

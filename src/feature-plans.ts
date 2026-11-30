@@ -56,7 +56,7 @@ const startPlan: Handler = async (params, { cwd, origin }) => {
   const name = nonEmpty(params.name);
   if (name === undefined) throw new FactoryError("invalid", "plans.start needs a name");
   if (name === "map") throw new FactoryError("invalid", "plans.start: the name map is the repository's map; choose another name");
-  if (name === "chain") throw new FactoryError("invalid", "plans.start: <repo dir>/chain is the repository's chain store; choose another name");
+  if (name === "brainstorm") throw new FactoryError("invalid", "plans.start: <repo dir>/brainstorm is the repository's brainstorm store; choose another name");
   const repo = await primaryOf(params.repo as string, cwd);
   const store = `${basename(repo)}/${name}`;
   const branch = nonEmpty(params.branch) ?? name;
@@ -312,7 +312,7 @@ export const PLANS = feature({
         }),
     ),
     "plans.finish": spec(
-      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Commits the decisions of the repository's chain to DECISIONS.md on the central branch when they changed, so the target carries them; proves the central tip green (refused while the proof runs; a failed proof is answered with its gate and log and proven again), lands the central branch on the plan's target branch (rebase onto a moved target, autostash of a dirty checkout) and removes the review worktrees of the plan's waves; the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, keptWorktrees, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
+      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Commits the decisions of the repository's brainstorm to DECISIONS.md on the central branch when they changed, so the target carries them; proves the central tip green (refused while the proof runs; a failed proof is answered with its gate and log and proven again), lands the central branch on the plan's target branch (rebase onto a moved target, autostash of a dirty checkout) and removes the review worktrees of the plan's waves; the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, keptWorktrees, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       true,

@@ -8,15 +8,15 @@
  */
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
-import { chainTree, type ChainIdeaNode, type ChainLook, type ChainPlanNode, type ChainSpecificationNode } from "./chain.ts";
-import type { Item as ChainItem } from "./records.ts";
+import { brainstormTree, type BrainstormIdeaNode, type BrainstormLook, type BrainstormPlanNode, type BrainstormSpecificationNode } from "./brainstorm.ts";
+import type { Item as BrainstormItem } from "./records.ts";
 import type { AgentRow, WaveLook } from "./wave-views.ts";
 import type { PlannerView } from "./plan-views.ts";
 import type { ModelRole, Tier } from "./settings.ts";
 import { cents, kiloTokens } from "./util.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
-export type TreeRowKind = "planner" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "chain" | "chain-item";
+export type TreeRowKind = "planner" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item";
 /** The type column: an agent's role, or the stage of a row that is no single agent. */
 export type TreeRowType = ModelRole | "plan" | "milestone" | "wave";
 export type TreeMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
@@ -390,53 +390,53 @@ function plannerRow(planner: PlannerView): TreeRow {
   };
 }
 
-type ChainItemRowFields = { description: unknown; status: string; open: boolean; rows: (id: string) => TreeRow[] };
+type BrainstormItemRowFields = { description: unknown; status: string; open: boolean; rows: (id: string) => TreeRow[] };
 
-function chainItemRow(parentId: string, name: string, fields: ChainItemRowFields): TreeRow {
+function brainstormItemRow(parentId: string, name: string, fields: BrainstormItemRowFields): TreeRow {
   const id = `${parentId}/${name}`;
   const description = typeof fields.description === "string" ? oneLine(fields.description) : "";
-  return { ...EMPTY_ROW, id, kind: "chain-item", name, description, status: fields.status, open: fields.open, rows: fields.rows(id) };
+  return { ...EMPTY_ROW, id, kind: "brainstorm-item", name, description, status: fields.status, open: fields.open, rows: fields.rows(id) };
 }
 
-/** The repository's chain: one closed row of its linked tree (`chainTree`), an item under each place it links to. */
-function chainRow(look: ChainLook): TreeRow {
-  const byId = (record: keyof ChainLook["logs"], id: string): ChainItem => look.logs[record].items.find((item) => item.id === id)!;
+/** The repository's brainstorm: one closed row of its linked tree (`brainstormTree`), an item under each place it links to. */
+function brainstormRow(look: BrainstormLook): TreeRow {
+  const byId = (record: keyof BrainstormLook["logs"], id: string): BrainstormItem => look.logs[record].items.find((item) => item.id === id)!;
   const leafRow = (parentId: string, record: "question" | "decision", id: string): TreeRow => {
     const item = byId(record, id);
     const status = record === "question" ? (item.state as string) : "";
-    return chainItemRow(parentId, id, { description: item.title, status, open: false, rows: () => [] });
+    return brainstormItemRow(parentId, id, { description: item.title, status, open: false, rows: () => [] });
   };
-  const ideaRow = (parentId: string, node: ChainIdeaNode): TreeRow => {
+  const ideaRow = (parentId: string, node: BrainstormIdeaNode): TreeRow => {
     const openQuestions = node.questions.filter((id) => byId("question", id).state === "open").length;
-    return chainItemRow(parentId, node.idea, {
+    return brainstormItemRow(parentId, node.idea, {
       description: byId("idea", node.idea).title,
       status: openQuestions > 0 ? `${openQuestions} open` : "",
       open: false,
       rows: (id) => [...node.questions.map((question) => leafRow(id, "question", question)), ...node.decisions.map((decision) => leafRow(id, "decision", decision))],
     });
   };
-  const specificationRow = (parentId: string, node: ChainSpecificationNode): TreeRow =>
-    chainItemRow(parentId, node.specification, {
+  const specificationRow = (parentId: string, node: BrainstormSpecificationNode): TreeRow =>
+    brainstormItemRow(parentId, node.specification, {
       description: byId("specification", node.specification).title,
       status: "",
       open: true,
       rows: (id) => node.ideas.map((idea) => ideaRow(id, idea)),
     });
-  const planRow = (node: ChainPlanNode): TreeRow => {
+  const planRow = (node: BrainstormPlanNode): TreeRow => {
     const plan = node.plan === null ? null : byId("plan", node.plan);
-    return chainItemRow("chain", node.plan ?? node.plan_name, {
+    return brainstormItemRow("brainstorm", node.plan ?? node.plan_name, {
       description: plan === null ? "" : node.plan_name,
       status: plan?.approved === "yes" ? "approved" : "",
       open: true,
       rows: (id) => node.specifications.map((specification) => specificationRow(id, specification)),
     });
   };
-  const tree = chainTree(look.logs);
+  const tree = brainstormTree(look.logs);
   const rows = [
     ...tree.plans.map(planRow),
-    ...tree.ideas.map((idea) => ideaRow("chain", idea)),
-    ...tree.questions.map((question) => leafRow("chain", "question", question)),
-    ...tree.decisions.map((decision) => leafRow("chain", "decision", decision)),
+    ...tree.ideas.map((idea) => ideaRow("brainstorm", idea)),
+    ...tree.questions.map((question) => leafRow("brainstorm", "question", question)),
+    ...tree.decisions.map((decision) => leafRow("brainstorm", "decision", decision)),
   ];
   const specifications = look.logs.specification.items;
   const openQuestions = look.logs.question.items.filter((item) => item.state === "open").length;
@@ -447,14 +447,14 @@ function chainRow(look: ChainLook): TreeRow {
     `${look.logs.plan.items.length} plans`,
     `${specifications.length} specifications`,
   ];
-  return { ...EMPTY_ROW, id: "chain", kind: "chain", name: "chain", description: counts.join(" · "), open: false, rows };
+  return { ...EMPTY_ROW, id: "brainstorm", kind: "brainstorm", name: "brainstorm", description: counts.join(" · "), open: false, rows };
 }
 
 /** A plan of the input with how many of its goals have a pending change (0: none). */
 export type PendingPlan = { plan: string; goals: number };
 
 /** What `factoryTree` is built from. */
-export type TreeInput = { waves: readonly TreeWave[]; planners: readonly PlannerView[]; planned: readonly PlannedRow[]; others: readonly AgentRow[]; pending: readonly PendingPlan[]; chain: ChainLook | null };
+export type TreeInput = { waves: readonly TreeWave[]; planners: readonly PlannerView[]; planned: readonly PlannedRow[]; others: readonly AgentRow[]; pending: readonly PendingPlan[]; brainstorm: BrainstormLook | null };
 
 /** `others`: the agents outside the waves and planners (`sessionAgents`). `now`: ISO time, the end of everything still open. */
 export function factoryTree(input: TreeInput, now: string): FactoryTree {
@@ -471,8 +471,8 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
   // A finished plan's planner goes under the finished row, so only planners of open plans stand at the top.
   const finishedPlanners = finishedRow === undefined ? [] : planners.filter(isPlanFinished);
   if (finishedRow !== undefined) finishedRow.rows = [...finishedPlanners.map(plannerRow), ...finishedRow.rows];
-  const chainRows = input.chain === null ? [] : [chainRow(input.chain)];
-  const rows = [...chainRows, ...planners.filter((planner) => !finishedPlanners.includes(planner)).map(plannerRow), ...tree];
+  const brainstormRows = input.brainstorm === null ? [] : [brainstormRow(input.brainstorm)];
+  const rows = [...brainstormRows, ...planners.filter((planner) => !finishedPlanners.includes(planner)).map(plannerRow), ...tree];
 
   const agents = [...waves.flatMap((wave) => wave.agents), ...planners.flatMap((planner) => planner.agents), ...others];
   const time = wallTime(waves, nowMs);

@@ -2,7 +2,7 @@
 import { describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { openChain } from "./chain.ts";
+import { openBrainstorm } from "./brainstorm.ts";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
@@ -393,7 +393,7 @@ describe("waves", () => {
     expect(readFileSync(gateRuns, "utf8")).toBe("ran\n");
   });
 
-  test("plans.finish commits the chain's decisions to DECISIONS.md once, highest priority first, and lands them", async () => {
+  test("plans.finish commits the brainstorm's decisions to DECISIONS.md once, highest priority first, and lands them", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), MEMORY_STORE_ROOT: join(caseDir, "memory-store") });
@@ -404,7 +404,7 @@ describe("waves", () => {
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
-    const { logs } = await openChain(repo);
+    const { logs } = await openBrainstorm(repo);
     const question = await logs.question.add({ title: "which store", text: "where it lives", idea: [], state: "open" }, "user");
     const low = await logs.decision.add({ title: "low decision", text: "later", closes_questions: [], priority: 1 }, "user");
     const high = await logs.decision.add({ title: "high decision", text: "first", closes_questions: [question.id], priority: 5 }, "user");
@@ -419,7 +419,7 @@ describe("waves", () => {
     expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
   });
 
-  test("plans.finish of a repository without a chain writes no DECISIONS.md", async () => {
+  test("plans.finish of a repository without a brainstorm writes no DECISIONS.md", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), MEMORY_STORE_ROOT: join(caseDir, "memory-store") });

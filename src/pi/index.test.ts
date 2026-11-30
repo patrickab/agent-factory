@@ -9,8 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import factory from "./index.ts";
-import { CHAIN_DIFF } from "./chain-session.ts";
-import { chainStore, markChainSession, openChain } from "../chain.ts";
+import { BRAINSTORM_DIFF } from "./brainstorm-session.ts";
+import { brainstormStore, markBrainstormSession, openBrainstorm } from "../brainstorm.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
 import { coderRequest } from "../ops.ts";
 import { until } from "../core-test-kit.ts";
@@ -496,53 +496,53 @@ describe("factory_note kind left", () => {
   });
 });
 
-describe("a factory session's chain", () => {
+describe("a factory session's brainstorm", () => {
   const ORIGIN = "test-session";
   // The suite may run inside a task's Pi, whose env marks every session as a task session; each test gets its own marks.
-  const savedChainEnv = { ...process.env };
+  const savedBrainstormEnv = { ...process.env };
   beforeEach(() => {
     delete process.env[TASK_SESSION_ENV];
     process.env.PI_CODING_AGENT_DIR = join(scratch, `agent-${counter}`);
   });
-  afterEach(() => restoreEnv(savedChainEnv));
+  afterEach(() => restoreEnv(savedBrainstormEnv));
 
-  /** The tools an unmarked session over the same branch has: what the chain adds is the rest. */
+  /** The tools an unmarked session over the same branch has: what the brainstorm adds is the rest. */
   async function unmarkedTools(branch: Entry[] = []): Promise<Set<string>> {
     const unmarked = session(repo, branch);
     await unmarked.emit("session_start");
     await unmarked.emit("session_shutdown");
     return new Set(unmarked.toolNames());
   }
-  const runDirectory = () => join(process.env.MEMORY_STORE_ROOT!, chainStore(repo), "run");
+  const runDirectory = () => join(process.env.MEMORY_STORE_ROOT!, brainstormStore(repo), "run");
 
   test.each([
     ["an unmarked session in a git repository", "never", [], false],
     ["a marked session", "before", [], true],
     ["a marked session whose branch holds a task", "before", [{ customType: "factory-task", data: {} }], false],
     ["a session marked after its start, from its next turn_end", "after", [], true],
-  ] as const)("%s", async (_name, marked, branch, hasChainTools) => {
+  ] as const)("%s", async (_name, marked, branch, hasBrainstormTools) => {
     const ordinaryTools = await unmarkedTools([...branch]);
-    const chainToolNames = (pi: ReturnType<typeof session>) => pi.toolNames().filter((name) => !ordinaryTools.has(name));
-    if (marked === "before") await markChainSession(ORIGIN, repo);
+    const brainstormToolNames = (pi: ReturnType<typeof session>) => pi.toolNames().filter((name) => !ordinaryTools.has(name));
+    if (marked === "before") await markBrainstormSession(ORIGIN, repo);
     const pi = session(repo, [...branch]);
     await pi.emit("session_start");
     if (marked === "after") {
-      expect(chainToolNames(pi)).toEqual([]);
-      await markChainSession(ORIGIN, repo);
+      expect(brainstormToolNames(pi)).toEqual([]);
+      await markBrainstormSession(ORIGIN, repo);
       await pi.emit("turn_end");
     }
     await pi.emit("session_shutdown");
-    expect(chainToolNames(pi)).toEqual(hasChainTools ? ["chain"] : []);
+    expect(brainstormToolNames(pi)).toEqual(hasBrainstormTools ? ["brainstorm"] : []);
     if (marked === "never") expect(existsSync(runDirectory())).toBe(false);
   });
 
-  test("the registered chain tool adds an idea to the repository's chain by the supervisor", async () => {
-    await markChainSession(ORIGIN, repo);
+  test("the registered brainstorm tool adds an idea to the repository's brainstorm by the supervisor", async () => {
+    await markBrainstormSession(ORIGIN, repo);
     const pi = session(repo);
     await pi.emit("session_start");
-    await pi.tool("chain", { record: "idea", op: "add", data: { title: "t", text: "x" } });
+    await pi.tool("brainstorm", { record: "idea", op: "add", data: { title: "t", text: "x" } });
     await pi.emit("session_shutdown");
-    const idea = await (await openChain(repo)).logs.idea.get("idea-1");
+    const idea = await (await openBrainstorm(repo)).logs.idea.get("idea-1");
     expect(idea?.by).toBe("supervisor");
   });
 
@@ -556,39 +556,39 @@ describe("a factory session's chain", () => {
     ((await pi.emit("before_agent_start", { messageType, prompt: "go", systemPromptOptions: { sections: {} } })) as { message: any } | undefined)?.message;
 
   test("a user turn carries the changes since the last one, once; a custom-started run and an unmarked session none", async () => {
-    const chain = await openChain(repo);
-    const idea = await chain.logs.idea.add({ title: "an idea", text: "x" }, "user");
-    await chain.logs.idea.edit(idea.id, { text: "y" }, "user", idea.seq);
-    await chain.logs.question.add({ title: "a question", text: "z", state: "open" }, "user");
+    const brainstorm = await openBrainstorm(repo);
+    const idea = await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
+    await brainstorm.logs.idea.edit(idea.id, { text: "y" }, "user", idea.seq);
+    await brainstorm.logs.question.add({ title: "a question", text: "z", state: "open" }, "user");
     expect(await userTurn(await factorySession())).toBeUndefined();
 
-    await markChainSession(ORIGIN, repo);
+    await markBrainstormSession(ORIGIN, repo);
     const pi = await factorySession();
     const first = await userTurn(pi);
-    expect(first).toMatchObject({ customType: CHAIN_DIFF, display: true });
+    expect(first).toMatchObject({ customType: BRAINSTORM_DIFF, display: true });
     expect(first.content).toContain("add idea-1");
     expect(first.content).toContain("edit idea-1");
     expect(first.content).toContain("add question-1");
     const unchanged = { from_seq: 0, to_seq: 0 };
     expect(first.details.logs).toEqual({ idea: { from_seq: 0, to_seq: 2 }, question: { from_seq: 0, to_seq: 1 }, decision: unchanged, plan: unchanged, specification: unchanged });
-    expect(first.details.card.kind).toBe("chain");
+    expect(first.details.card.kind).toBe("brainstorm");
     pi.stored.push({ type: "custom_message", ...first });
 
     expect(await userTurn(pi)).toBeUndefined();
-    await chain.logs.idea.add({ title: "another idea", text: "w" }, "user");
+    await brainstorm.logs.idea.add({ title: "another idea", text: "w" }, "user");
     expect(await userTurn(pi, "custom")).toBeUndefined();
   });
 
   test("a new idea lists the live decisions that name none of the new ideas", async () => {
-    const chain = await openChain(repo);
-    const idea = await chain.logs.idea.add({ title: "an idea", text: "x" }, "user");
-    await chain.logs.decision.add({ title: "unlinked", text: "d" }, "user");
-    await chain.logs.decision.add({ title: "linked", text: "d", ideas: [idea.id] }, "user");
-    await markChainSession(ORIGIN, repo);
+    const brainstorm = await openBrainstorm(repo);
+    const idea = await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
+    await brainstorm.logs.decision.add({ title: "unlinked", text: "d" }, "user");
+    await brainstorm.logs.decision.add({ title: "linked", text: "d", ideas: [idea.id] }, "user");
+    await markBrainstormSession(ORIGIN, repo);
     const pi = await factorySession();
     pi.stored.push({ type: "custom_message", ...(await userTurn(pi)) });
 
-    await chain.logs.idea.add({ title: "another idea", text: "w" }, "user");
+    await brainstorm.logs.idea.add({ title: "another idea", text: "w" }, "user");
     const withNewIdea = await userTurn(pi);
     for (const id of ["decision-1", "decision-2"]) {
       expect(withNewIdea.content).toContain(id);
@@ -596,15 +596,15 @@ describe("a factory session's chain", () => {
     }
     pi.stored.push({ type: "custom_message", ...withNewIdea });
 
-    await chain.logs.idea.edit(idea.id, { text: "y" }, "user", idea.seq);
+    await brainstorm.logs.idea.edit(idea.id, { text: "y" }, "user", idea.seq);
     const editOnly = await userTurn(pi);
     expect(editOnly.content).not.toContain("decision-");
   });
 
   test("a restart reads the seqs from the branch: nothing resent over the stored message, all again without it", async () => {
-    const chain = await openChain(repo);
-    await chain.logs.idea.add({ title: "an idea", text: "x" }, "user");
-    await markChainSession(ORIGIN, repo);
+    const brainstorm = await openBrainstorm(repo);
+    await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
+    await markBrainstormSession(ORIGIN, repo);
     const sent = await userTurn(await factorySession());
     const withMessage = await factorySession([{ type: "custom_message", ...sent }]);
     const withoutMessage = await factorySession();

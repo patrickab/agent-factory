@@ -15,7 +15,7 @@ import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
 import { lockFile, startRunner } from "./lock.ts";
 import { changesMarkdown, planFileChanges, readPlanFile, type PlanChange } from "./plan-file.ts";
-import { findChain } from "./chain.ts";
+import { findBrainstorm } from "./brainstorm.ts";
 import { runRoleChild } from "./review.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { mapListing, mapStore, readMap } from "./repo-map.ts";
@@ -150,15 +150,15 @@ async function startedWavesSection(store: string): Promise<string[]> {
   });
 }
 
-/** The name of the planner's one chain tool; the launch allowlist and the child's registration both read it. */
-export const PLANNER_CHAIN_TOOL = "chain";
+/** The name of the planner's one brainstorm tool; the launch allowlist and the child's registration both read it. */
+export const PLANNER_BRAINSTORM_TOOL = "brainstorm";
 
-/** The planner's chain tool, empty when the repository has no chain. */
-const chainToolNames = (repo: string): string[] => (findChain(repo) ? [PLANNER_CHAIN_TOOL] : []);
+/** The planner's brainstorm tool, empty when the repository has no brainstorm. */
+const brainstormToolNames = (repo: string): string[] => (findBrainstorm(repo) ? [PLANNER_BRAINSTORM_TOOL] : []);
 
-function chainSection(repo: string): string[] {
-  if (chainToolNames(repo).length === 0) return [];
-  return [`The repository's specifications and decisions are read with the \`${PLANNER_CHAIN_TOOL}\` tool (record specification or decision, op list).`, ""];
+function brainstormSection(repo: string): string[] {
+  if (brainstormToolNames(repo).length === 0) return [];
+  return [`The repository's specifications and decisions are read with the \`${PLANNER_BRAINSTORM_TOOL}\` tool (record specification or decision, op list).`, ""];
 }
 
 async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<string> {
@@ -187,7 +187,7 @@ async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<
     "",
     ...(await scoutsSection(input.store)),
     "",
-    ...chainSection(input.repo),
+    ...brainstormSection(input.repo),
     "## Agent capacity",
     "",
     await freeSlotLine(),
@@ -220,7 +220,7 @@ export async function runPlannerTurn(exec: Exec, input: PlannerTurnInput, log: (
     const model = roleModel(resolveSettings([await loadSettings(input.repo)]), "planner");
     const env = { PI_CACHE_RETENTION: "short", [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo };
     const prompt = `The plan needs your planning: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { cwd: worktree, worktree, dir, tools: [PLANNER_TOOLS, ...chainToolNames(input.repo)].join(","), model, thinking: "high" as const, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
+    const launch = { cwd: worktree, worktree, dir, tools: [PLANNER_TOOLS, ...brainstormToolNames(input.repo)].join(","), model, thinking: "high" as const, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
     const run = await runRoleChild(exec, "planner", launch);
     if (run === null) return "the planner got no agent slot";
     return failure(run.child, run.edited);

@@ -4,8 +4,8 @@
  */
 import { basename, join } from "node:path";
 import { existsSync, mkdirSync } from "node:fs";
-import { chainStore, openChain } from "../chain.ts";
-import { PLANNER_CHAIN_TOOL } from "../planner.ts";
+import { brainstormStore, openBrainstorm } from "../brainstorm.ts";
+import { PLANNER_BRAINSTORM_TOOL } from "../planner.ts";
 import { memoryStoreRoot } from "../store.ts";
 import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
@@ -133,21 +133,21 @@ describe("reviewer tools", () => {
     });
   });
 
-  test("the planner gets the one list-only chain tool only when the repository has a chain", async () => {
+  test("the planner gets the one list-only brainstorm tool only when the repository has a brainstorm", async () => {
     const repo = makeRepo();
-    const { logs } = await openChain(repo);
-    await logs.specification.add({ plan_name: "p", title: "chain spec title", today: [], requirements: ["r"], constraints: [] }, "user");
-    await withExtension({ FACTORY_PLANNER_PLAN: "plan-chain", FACTORY_PLANNER_REPO: repo }, async (registered) => {
-      expect([...registered.keys()].filter((name) => name === PLANNER_CHAIN_TOOL || name.endsWith("_list"))).toEqual([PLANNER_CHAIN_TOOL]);
-      const chain = registered.get(PLANNER_CHAIN_TOOL);
-      expect((await call(chain, { record: "specification", op: "list" })).content[0].text).toContain("chain spec title");
-      expect((await call(chain, { record: "specification", op: "add", data: { title: "x" } })).isError).toBe(true);
+    const { logs } = await openBrainstorm(repo);
+    await logs.specification.add({ plan_name: "p", title: "brainstorm spec title", today: [], requirements: ["r"], constraints: [] }, "user");
+    await withExtension({ FACTORY_PLANNER_PLAN: "plan-brainstorm", FACTORY_PLANNER_REPO: repo }, async (registered) => {
+      expect([...registered.keys()].filter((name) => name === PLANNER_BRAINSTORM_TOOL || name.endsWith("_list"))).toEqual([PLANNER_BRAINSTORM_TOOL]);
+      const brainstorm = registered.get(PLANNER_BRAINSTORM_TOOL);
+      expect((await call(brainstorm, { record: "specification", op: "list" })).content[0].text).toContain("brainstorm spec title");
+      expect((await call(brainstorm, { record: "specification", op: "add", data: { title: "x" } })).isError).toBe(true);
     });
     const bare = makeRepo(true, "bare");
-    await withExtension({ FACTORY_PLANNER_PLAN: "plan-chain", FACTORY_PLANNER_REPO: bare }, async (registered) => {
-      expect(registered.has(PLANNER_CHAIN_TOOL)).toBe(false);
+    await withExtension({ FACTORY_PLANNER_PLAN: "plan-brainstorm", FACTORY_PLANNER_REPO: bare }, async (registered) => {
+      expect(registered.has(PLANNER_BRAINSTORM_TOOL)).toBe(false);
     });
-    expect(existsSync(join(memoryStoreRoot(), chainStore(bare)))).toBe(false);
+    expect(existsSync(join(memoryStoreRoot(), brainstormStore(bare)))).toBe(false);
   });
 
   /** Runs `body` with the orchestrator's tools of a new wave tagged `team/w@1` of the plan `plan-adv`, the store behind the fake `memory-store`. */

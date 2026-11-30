@@ -1,9 +1,9 @@
 /**
- * The repository's chain: one store `<repo dir>/chain` of five Logs (idea, question, decision, plan, specification),
+ * The repository's brainstorm: one store `<repo dir>/brainstorm` of five Logs (idea, question, decision, plan, specification),
  * shared by every session of the repository, and the roles that see them.
  * The role tables live here, not in records.ts: they name this repository's Logs, and records.ts cannot import
- * this module without a cycle. Every refs field is checked against the log it points into; `chainTree` answers the links as one tree of ids.
- * Provides `openChain`, `findChain`, `chainTree`, `lookChain`, `chainStore`, the session marks `markChainSession`/`chainSession`; consumes records.ts's primitive.
+ * this module without a cycle. Every refs field is checked against the log it points into; `brainstormTree` answers the links as one tree of ids.
+ * Provides `openBrainstorm`, `findBrainstorm`, `brainstormTree`, `lookBrainstorm`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`; consumes records.ts's primitive.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -65,9 +65,9 @@ const specificationRecord = record("specification", {
   },
 });
 
-export const CHAIN_RECORDS = ["idea", "question", "decision", "plan", "specification"] as const;
-export type ChainRecordName = (typeof CHAIN_RECORDS)[number];
-export type ChainRoleName = "user" | "supervisor" | "planner";
+export const BRAINSTORM_RECORDS = ["idea", "question", "decision", "plan", "specification"] as const;
+export type BrainstormRecordName = (typeof BRAINSTORM_RECORDS)[number];
+export type BrainstormRoleName = "user" | "supervisor" | "planner";
 
 type DecisionFields = typeof decisionRecord.fields;
 type QuestionFields = typeof questionRecord.fields;
@@ -96,7 +96,7 @@ class LinkedLog<F extends Fields> extends Log<F> {
       if (!linkedIds) continue;
       const known = new Set((await target.state()).map((item) => item.id));
       const unknown = linkedIds.find((linkedId) => !known.has(linkedId));
-      if (unknown) throw new FactoryError("invalid", `${this.record.name} ${fieldName} names ${unknown}, which is no ${target.record.name} of this chain`);
+      if (unknown) throw new FactoryError("invalid", `${this.record.name} ${fieldName} names ${unknown}, which is no ${target.record.name} of this brainstorm`);
     }
   }
 }
@@ -127,7 +127,7 @@ class DecisionLog extends LinkedLog<DecisionFields> {
   }
 }
 
-export type Chain = {
+export type Brainstorm = {
   repo: string;
   store: string;
   logs: {
@@ -138,11 +138,11 @@ export type Chain = {
     specification: Log<typeof specificationRecord.fields>;
   };
   /** The log of `name`, typed without its record's fields. */
-  log(name: ChainRecordName): Log;
-  role(name: ChainRoleName): Role;
+  log(name: BrainstormRecordName): Log;
+  role(name: BrainstormRoleName): Role;
 };
 
-const PLANNER_RECORDS: readonly ChainRecordName[] = ["decision", "specification"];
+const PLANNER_RECORDS: readonly BrainstormRecordName[] = ["decision", "specification"];
 
 const SUPERVISOR_OPS: ("add" | "edit" | "list")[] = ["add", "edit", "list"];
 const USER_OPS: ("add" | "edit" | "purge")[] = ["add", "edit", "purge"];
@@ -154,55 +154,55 @@ function roleSchemas(owner: RecordType) {
     supervisor: schema({ fields, ops: SUPERVISOR_OPS }),
     user: schema({ fields, ops: USER_OPS }),
   };
-  if (PLANNER_RECORDS.includes(owner.name as ChainRecordName)) schemas.planner = schema({ fields, ops: ["list"] });
+  if (PLANNER_RECORDS.includes(owner.name as BrainstormRecordName)) schemas.planner = schema({ fields, ops: ["list"] });
   return schemas;
 }
 
-export function chainStore(repo: string): string {
-  return `${basename(repo)}/chain`;
+export function brainstormStore(repo: string): string {
+  return `${basename(repo)}/brainstorm`;
 }
 
-const runDirectory = (repo: string): string => join(memoryStoreRoot(), chainStore(repo), "run");
+const runDirectory = (repo: string): string => join(memoryStoreRoot(), brainstormStore(repo), "run");
 
-const chains = new Map<string, Chain>();
+const brainstorms = new Map<string, Brainstorm>();
 
-function chainOf(repo: string): Chain {
-  const known = chains.get(repo);
+function brainstormOf(repo: string): Brainstorm {
+  const known = brainstorms.get(repo);
   if (known) return known;
-  const fileOf = (name: ChainRecordName): string => join(runDirectory(repo), `${name}.jsonl`);
+  const fileOf = (name: BrainstormRecordName): string => join(runDirectory(repo), `${name}.jsonl`);
   const idea = new Log(ideaRecord, fileOf("idea"), roleSchemas(ideaRecord));
   const ideaTarget = idea as unknown as Log;
   const question = new LinkedLog(questionRecord, fileOf("question"), roleSchemas(questionRecord), { idea: ideaTarget });
-  const logs: Chain["logs"] = {
+  const logs: Brainstorm["logs"] = {
     idea,
     question,
     decision: new DecisionLog(fileOf("decision"), roleSchemas(decisionRecord), question, ideaTarget),
     plan: new Log(planRecord, fileOf("plan"), roleSchemas(planRecord)),
     specification: new LinkedLog(specificationRecord, fileOf("specification"), roleSchemas(specificationRecord), { ideas: ideaTarget }),
   };
-  const chain: Chain = {
+  const brainstorm: Brainstorm = {
     repo,
-    store: chainStore(repo),
+    store: brainstormStore(repo),
     logs,
     log: (name) => logs[name] as unknown as Log,
     role(name) {
-      const seen = name === "planner" ? PLANNER_RECORDS : CHAIN_RECORDS;
-      return new Role(name, seen.map((recordName) => [chain.log(recordName), name]));
+      const seen = name === "planner" ? PLANNER_RECORDS : BRAINSTORM_RECORDS;
+      return new Role(name, seen.map((recordName) => [brainstorm.log(recordName), name]));
     },
   };
-  chains.set(repo, chain);
-  return chain;
+  brainstorms.set(repo, brainstorm);
+  return brainstorm;
 }
 
-/** The chain of `repo` (its primary checkout), its store created when missing. */
-export async function openChain(repo: string): Promise<Chain> {
+/** The brainstorm of `repo` (its primary checkout), its store created when missing. */
+export async function openBrainstorm(repo: string): Promise<Brainstorm> {
   await mkdir(runDirectory(repo), { recursive: true });
-  return chainOf(repo);
+  return brainstormOf(repo);
 }
 
-/** The chain of `repo`, or null when it has no chain store. */
-export function findChain(repo: string): Chain | null {
-  return existsSync(runDirectory(repo)) ? chainOf(repo) : null;
+/** The brainstorm of `repo`, or null when it has no brainstorm store. */
+export function findBrainstorm(repo: string): Brainstorm | null {
+  return existsSync(runDirectory(repo)) ? brainstormOf(repo) : null;
 }
 
 /** `items` highest `priorityField` first; stable, so equal priorities keep add order. */
@@ -210,29 +210,29 @@ export function byPriorityFirst<T extends Record<string, unknown>>(items: T[], p
   return items.toSorted((a, b) => (b[priorityField] as number) - (a[priorityField] as number));
 }
 
-export type ChainMark = { repo: string; store: string };
+export type BrainstormMark = { repo: string; store: string };
 
 /** The mark of a factory session: keyed by origin, so it survives reloads and branches of the session. */
 function markPath(origin: string): string {
   if (origin === "" || origin === "." || origin === "..") throw new FactoryError("invalid", `"${origin}" is no session id`);
-  return join(factoryHome(), "chain-sessions", `${encodeURIComponent(origin)}.json`);
+  return join(factoryHome(), "brainstorm-sessions", `${encodeURIComponent(origin)}.json`);
 }
 
-/** Make `origin` a factory session of the chain of `repo`; a later call overwrites: a session works with the chain it opened last. */
-export async function markChainSession(origin: string, repo: string): Promise<ChainMark> {
-  const mark = { repo, store: chainStore(repo) };
+/** Make `origin` a factory session of the brainstorm of `repo`; a later call overwrites: a session works with the brainstorm it opened last. */
+export async function markBrainstormSession(origin: string, repo: string): Promise<BrainstormMark> {
+  const mark = { repo, store: brainstormStore(repo) };
   await writeAtomic(markPath(origin), JSON.stringify(mark));
   return mark;
 }
 
-/** The chain `origin` opened, null for an ordinary session. */
-export function chainSession(origin: string): ChainMark | null {
+/** The brainstorm `origin` opened, null for an ordinary session. */
+export function brainstormSession(origin: string): BrainstormMark | null {
   const path = markPath(origin);
-  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as ChainMark) : null;
+  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as BrainstormMark) : null;
 }
 
-export type ChainLog = { seq: number; items: Item[] };
-export type ChainLook = { repo: string; store: string; logs: Record<ChainRecordName, ChainLog> };
+export type BrainstormLog = { seq: number; items: Item[] };
+export type BrainstormLook = { repo: string; store: string; logs: Record<BrainstormRecordName, BrainstormLog> };
 
 /** The log's live items, highest priority first (stable, so equal priorities keep add order). */
 export async function itemsByPriority(log: Log): Promise<Item[]> {
@@ -242,39 +242,39 @@ export async function itemsByPriority(log: Log): Promise<Item[]> {
   return byPriorityFirst(items, priorityField.name);
 }
 
-async function logView(log: Log): Promise<ChainLog> {
+async function logView(log: Log): Promise<BrainstormLog> {
   const actions = await log.since(0);
   const seq = actions.at(-1)?.seq ?? 0;
   return { seq, items: await itemsByPriority(log) };
 }
 
-/** Every log of the chain as the user sees it. */
-export async function lookChain(chain: Chain): Promise<ChainLook> {
-  const views = await Promise.all(CHAIN_RECORDS.map((name) => logView(chain.log(name))));
-  const logs = Object.fromEntries(CHAIN_RECORDS.map((name, index) => [name, views[index]])) as Record<ChainRecordName, ChainLog>;
-  return { repo: chain.repo, store: chain.store, logs };
+/** Every log of the brainstorm as the user sees it. */
+export async function lookBrainstorm(brainstorm: Brainstorm): Promise<BrainstormLook> {
+  const views = await Promise.all(BRAINSTORM_RECORDS.map((name) => logView(brainstorm.log(name))));
+  const logs = Object.fromEntries(BRAINSTORM_RECORDS.map((name, index) => [name, views[index]])) as Record<BrainstormRecordName, BrainstormLog>;
+  return { repo: brainstorm.repo, store: brainstorm.store, logs };
 }
 
-/** The chain of the session's mark; null for an ordinary session or a chain without store (never creates one). */
-export async function sessionChainLook(origin: string): Promise<ChainLook | null> {
-  const mark = chainSession(origin);
+/** The brainstorm of the session's mark; null for an ordinary session or a brainstorm without store (never creates one). */
+export async function sessionBrainstormLook(origin: string): Promise<BrainstormLook | null> {
+  const mark = brainstormSession(origin);
   if (!mark) return null;
-  const chain = findChain(mark.repo);
-  return chain ? lookChain(chain) : null;
+  const brainstorm = findBrainstorm(mark.repo);
+  return brainstorm ? lookBrainstorm(brainstorm) : null;
 }
 
-export type ChainIdeaNode = { idea: string; questions: string[]; decisions: string[] };
-export type ChainSpecificationNode = { specification: string; ideas: ChainIdeaNode[] };
-export type ChainPlanNode = { plan_name: string; plan: string | null; specifications: ChainSpecificationNode[] };
-export type ChainTree = { plans: ChainPlanNode[]; ideas: ChainIdeaNode[]; questions: string[]; decisions: string[] };
+export type BrainstormIdeaNode = { idea: string; questions: string[]; decisions: string[] };
+export type BrainstormSpecificationNode = { specification: string; ideas: BrainstormIdeaNode[] };
+export type BrainstormPlanNode = { plan_name: string; plan: string | null; specifications: BrainstormSpecificationNode[] };
+export type BrainstormTree = { plans: BrainstormPlanNode[]; ideas: BrainstormIdeaNode[]; questions: string[]; decisions: string[] };
 
-/** The chain's links as one tree of ids; every live item appears at least once, ids of no live item are skipped. */
-export function chainTree(logs: ChainLook["logs"]): ChainTree {
+/** The brainstorm's links as one tree of ids; every live item appears at least once, ids of no live item are skipped. */
+export function brainstormTree(logs: BrainstormLook["logs"]): BrainstormTree {
   const ids = (refIds: unknown): string[] => refIds as string[];
   const ideaIds = new Set(logs.idea.items.map((item) => item.id));
   const isLinkedToIdea = (refIds: unknown): boolean => ids(refIds).some((ideaId) => ideaIds.has(ideaId));
 
-  const ideaNode = (ideaId: string): ChainIdeaNode => {
+  const ideaNode = (ideaId: string): BrainstormIdeaNode => {
     const questions = logs.question.items.filter((question) => ids(question.idea).includes(ideaId)).map((question) => question.id);
     const isDecisionOfIdea = (decision: Item): boolean =>
       ids(decision.ideas).includes(ideaId) || ids(decision.closes_questions).some((questionId) => questions.includes(questionId));
@@ -283,7 +283,7 @@ export function chainTree(logs: ChainLook["logs"]): ChainTree {
   };
 
   const specifications = logs.specification.items;
-  const specificationNode = (specification: Item): ChainSpecificationNode => ({
+  const specificationNode = (specification: Item): BrainstormSpecificationNode => ({
     specification: specification.id,
     ideas: ids(specification.ideas).filter((ideaId) => ideaIds.has(ideaId)).map(ideaNode),
   });

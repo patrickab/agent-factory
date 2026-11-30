@@ -2,7 +2,7 @@
  * The wave as clients see it (`waves.get`, `waves.list`, `sessions.cost`), and what the wave's runner, the plugin and
  * the notifier ask of the core about waves.
  */
-import { chainTree, sessionChainLook, type ChainLook } from "./chain.ts";
+import { brainstormTree, sessionBrainstormLook, type BrainstormLook } from "./brainstorm.ts";
 import { agentTable, factoryTree, type PendingPlan, type PlannedRow } from "./view-rows.ts";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -457,7 +457,7 @@ export async function sessionCost(origin: string): Promise<SessionCost> {
 export async function noticeInputs(
   origin: string,
   skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string>; peers?: ReadonlySet<string> } = {},
-): Promise<{ tasks: TaskView[]; waves: WaveLook[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; planners: PlannerView[]; planned: PlannedRow[]; pending: PendingPlan[]; others: AgentRow[]; chain: ChainLook | null }> {
+): Promise<{ tasks: TaskView[]; waves: WaveLook[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; planners: PlannerView[]; planned: PlannedRow[]; pending: PendingPlan[]; others: AgentRow[]; brainstorm: BrainstormLook | null }> {
   const allRecords = await listTasks();
   const all = await listWaves();
   const repos = new Set([...allRecords.filter((record) => record.origin === origin).map((record) => record.repo), ...all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration.repo)]);
@@ -471,7 +471,7 @@ export async function noticeInputs(
   const ownPlans = all.flatMap((file) => (file.declaration.origin === origin && file.declaration.plan !== null ? [file.declaration.plan] : []));
   const plans = [...new Set([...ownPlans, ...planners.map((planner) => planner.plan)])];
   const planned = (await Promise.all(plans.map(plannedRows))).flat();
-  return { tasks, waves, peers, planners, planned, pending: await pendingPlans(plans), others: await sessionAgents(origin), chain: await sessionChainLook(origin) };
+  return { tasks, waves, peers, planners, planned, pending: await pendingPlans(plans), others: await sessionAgents(origin), brainstorm: await sessionBrainstormLook(origin) };
 }
 
 export const WAVE_VIEW_HANDLERS = {
@@ -521,9 +521,9 @@ export const WAVE_VIEW_HANDLERS = {
     const plans = [...new Set([...wavePlans, ...sessionPlans, ...startedByOrigin])];
     const planned = (await Promise.all(plans.map(plannedRows))).flat().filter((entry) => tag === undefined || tagInGroup(entry.tag, tag));
     const others = origin === undefined ? [] : await sessionAgents(origin);
-    const chain = origin === undefined ? null : await sessionChainLook(origin);
-    const tree = factoryTree({ waves: found, planners, planned, others, pending: await pendingPlans(plans), chain }, new Date().toISOString());
-    return { waves: listed, orchestrators: orchestratorViews(found), planners, tree, agents: agentTable(found, planners, others), chain: chain === null ? null : { ...chain, tree: chainTree(chain.logs) } };
+    const brainstorm = origin === undefined ? null : await sessionBrainstormLook(origin);
+    const tree = factoryTree({ waves: found, planners, planned, others, pending: await pendingPlans(plans), brainstorm }, new Date().toISOString());
+    return { waves: listed, orchestrators: orchestratorViews(found), planners, tree, agents: agentTable(found, planners, others), brainstorm: brainstorm === null ? null : { ...brainstorm, tree: brainstormTree(brainstorm.logs) } };
   },
 
 } satisfies Record<string, Handler>;

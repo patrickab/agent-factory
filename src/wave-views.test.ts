@@ -3,7 +3,7 @@ import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
-import { markChainSession, openChain } from "./chain.ts";
+import { markBrainstormSession, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import { caseDir, caseSerial, caseTests, expectError, fakeRecord, makeRepo, registeredRepo, RUN, spec, startWave, taskId, until, TASK_ENTRY, useCoreFixture, waveId, writeExecutionPlanFile, type Listing, writeSession } from "./core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
@@ -20,21 +20,21 @@ useCoreFixture();
 const test = caseTests();
 
 describe("waves", () => {
-  test("waves.list {origin} answers the chain of a session marked by chain.open, null for an unmarked one", async () => {
+  test("waves.list {origin} answers the brainstorm of a session marked by brainstorm.open, null for an unmarked one", async () => {
     const repo = makeRepo();
-    await openChain(repo);
-    await callAction("chain.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } });
-    await callAction("chain.call", { repo, record: "question", op: "add", data: { title: "a question", text: "t", idea: [], state: "open" } });
+    await openBrainstorm(repo);
+    await callAction("brainstorm.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } });
+    await callAction("brainstorm.call", { repo, record: "question", op: "add", data: { title: "a question", text: "t", idea: [], state: "open" } });
     const marked = `marked-${crypto.randomUUID()}`;
-    await markChainSession(marked, repo);
-    type ChainListing = { chain: unknown; tree: FactoryTree };
-    const list = async (origin: string) => (await callAction("waves.list", { origin }, { cwd: repo })) as ChainListing;
+    await markBrainstormSession(marked, repo);
+    type BrainstormListing = { brainstorm: unknown; tree: FactoryTree };
+    const list = async (origin: string) => (await callAction("waves.list", { origin }, { cwd: repo })) as BrainstormListing;
     const markedList = await list(marked);
-    expect(markedList.chain).toEqual(await callAction("chain.get", { repo }));
-    expect(markedList.tree.rows.some((row) => row.kind === "chain")).toBe(true);
+    expect(markedList.brainstorm).toEqual(await callAction("brainstorm.get", { repo }));
+    expect(markedList.tree.rows.some((row) => row.kind === "brainstorm")).toBe(true);
     const unmarkedList = await list(`unmarked-${crypto.randomUUID()}`);
-    expect(unmarkedList.chain).toBeNull();
-    expect(unmarkedList.tree.rows.some((row) => row.kind === "chain")).toBe(false);
+    expect(unmarkedList.brainstorm).toBeNull();
+    expect(unmarkedList.tree.rows.some((row) => row.kind === "brainstorm")).toBe(false);
   });
 
   test("waves.list counts the goals with a pending plan-file change in its tree's header until they are flushed", async () => {

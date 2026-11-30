@@ -232,7 +232,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     for (const id of finishedWaves.keys()) if (fileStamp(wavePath(id)) === null) finishedWaves.delete(id);
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
     const before = new Map([...sessionPaths].filter(([id]) => !skip.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
-    const { tasks, waves, peers, planners, planned, pending, others, chain } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
+    const { tasks, waves, peers, planners, planned, pending, others, brainstorm } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
     sessionIds = new Set([...tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
     for (const task of tasks) {
       if (task.sessionPath === null) continue;
@@ -240,8 +240,8 @@ export function startNotifier(options: NotifierOptions): Notifier {
       // A session dir watched from now on: what was written to it during this read is read by the next look.
       if (watchDir(dirname(task.sessionPath), (name) => name === null || [...sessionIds].some((id) => basename(String(name)).includes(id)))) again = true;
     }
-    // A user's edit of the chain from another view shows at the next look at once.
-    if (chain !== null && watchDir(join(memoryStoreRoot(), chain.store, "run"), (name) => name === null || String(name).endsWith(".jsonl"))) again = true;
+    // A user's edit of the brainstorm from another view shows at the next look at once.
+    if (brainstorm !== null && watchDir(join(memoryStoreRoot(), brainstorm.store, "run"), (name) => name === null || String(name).endsWith(".jsonl"))) again = true;
     // A plan's pending writes and flushes only append to its plan file: watched so the header's count follows at once.
     for (const { plan } of pending) {
       if (watchDir(join(memoryStoreRoot(), plan, "run"), (name) => name === null || basename(String(name)) === "plan-file.jsonl")) again = true;
@@ -283,7 +283,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
       }
     }
     for (const wave of waves) if (waveFinal(wave.view.stage)) finishedWaves.set(wave.view.id, wave);
-    if (!stopped) options.onWaves?.({ waves: [...waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()], planners, planned, others, pending, chain });
+    if (!stopped) options.onWaves?.({ waves: [...waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()], planners, planned, others, pending, brainstorm });
   };
 
   const look = (): Promise<void> => {

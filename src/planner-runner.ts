@@ -11,7 +11,7 @@
  */
 import { basename } from "node:path";
 import { callFactoryTool } from "./factory-tool.ts";
-import { flushApprovedPlan } from "./feature-chain.ts";
+import { flushApprovedPlan } from "./feature-brainstorm.ts";
 import { declarePlanned, rewriteStaleMap } from "./feature-planner.ts";
 import { readPlan } from "./feature-plans.ts";
 import { lockFile, unlockFile } from "./lock.ts";

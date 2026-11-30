@@ -2,16 +2,16 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chainTree, openChain, type ChainLook, type ChainRecordName } from "./chain.ts";
+import { brainstormTree, openBrainstorm, type BrainstormLook, type BrainstormRecordName } from "./brainstorm.ts";
 import type { Item } from "./records.ts";
 import { FactoryError } from "./util.ts";
 
-const newRepo = (): string => mkdtempSync(join(tmpdir(), "chain-repo-"));
+const newRepo = (): string => mkdtempSync(join(tmpdir(), "brainstorm-repo-"));
 const openQuestion = { title: "p", text: "", idea: [], state: "open" as const };
 const stateOf = async (log: { get(id: string): Promise<{ state: string } | undefined> }, id: string) => (await log.get(id))?.state;
 
 test("a decision answers the open questions it names, on add and on edit", async () => {
-  const { logs } = await openChain(newRepo());
+  const { logs } = await openBrainstorm(newRepo());
   await logs.question.add(openQuestion, "supervisor");
   await logs.question.add(openQuestion, "supervisor");
   await logs.question.add({ ...openQuestion, state: "answered" }, "supervisor");
@@ -26,7 +26,7 @@ test("a decision answers the open questions it names, on add and on edit", async
 });
 
 test("a decision naming an unknown question is refused and writes nothing", async () => {
-  const { logs } = await openChain(newRepo());
+  const { logs } = await openBrainstorm(newRepo());
   await logs.question.add(openQuestion, "supervisor");
 
   const adding = logs.decision.add({ title: "d", text: "", closes_questions: ["question-1", "question-9"] }, "user");
@@ -37,7 +37,7 @@ test("a decision naming an unknown question is refused and writes nothing", asyn
 });
 
 test("a link to an unknown idea is refused and writes nothing; a known one is kept", async () => {
-  const { logs } = await openChain(newRepo());
+  const { logs } = await openBrainstorm(newRepo());
   await logs.idea.add({ title: "i", text: "" }, "user");
   await logs.question.add({ ...openQuestion, idea: ["idea-1"] }, "user");
   const decision = await logs.decision.add({ title: "d", text: "" }, "user");
@@ -60,12 +60,12 @@ test("a link to an unknown idea is refused and writes nothing; a known one is ke
 });
 
 const item = (id: string, fields: Record<string, unknown> = {}): Item => ({ id, seq: 1, at: "", by: "user", ...fields }) as Item;
-const logsOf = (items: Partial<Record<ChainRecordName, Item[]>>): ChainLook["logs"] => {
-  const names: ChainRecordName[] = ["idea", "question", "decision", "plan", "specification"];
-  return Object.fromEntries(names.map((name) => [name, { seq: 1, items: items[name] ?? [] }])) as ChainLook["logs"];
+const logsOf = (items: Partial<Record<BrainstormRecordName, Item[]>>): BrainstormLook["logs"] => {
+  const names: BrainstormRecordName[] = ["idea", "question", "decision", "plan", "specification"];
+  return Object.fromEntries(names.map((name) => [name, { seq: 1, items: items[name] ?? [] }])) as BrainstormLook["logs"];
 };
 
-test("chainTree places every live item under its links", () => {
+test("brainstormTree places every live item under its links", () => {
   const logs = logsOf({
     idea: [item("idea-1"), item("idea-2")],
     question: [item("question-1", { idea: ["idea-2"] }), item("question-2", { idea: [] })],
@@ -83,7 +83,7 @@ test("chainTree places every live item under its links", () => {
     ],
   });
   const ideaOne = { idea: "idea-1", questions: [], decisions: ["decision-1"] };
-  expect(chainTree(logs)).toEqual({
+  expect(brainstormTree(logs)).toEqual({
     plans: [
       { plan_name: "a", plan: "plan-1", specifications: [{ specification: "specification-1", ideas: [ideaOne] }, { specification: "specification-2", ideas: [ideaOne] }] },
       { plan_name: "b", plan: null, specifications: [{ specification: "specification-3", ideas: [] }] },
