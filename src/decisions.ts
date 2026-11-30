@@ -6,17 +6,17 @@
  * - The keys are those of `notify.ts`, computed by its own functions: an answer names exactly the notice it settles
  * - A task of a wave that does not build answers its wave's notice (the wave's speaks for it then)
  */
-import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { FactoryCard } from "./cards.ts";
 import { findTask, pendingWaveTask, taskView, type TaskView } from "./core-tasks.ts";
 import { findWave } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
+import { Log, record } from "./records.ts";
 import { orchestratorQuestionKey, taskNotice, waveNotice } from "./notify.ts";
 import { factoryHome } from "./settings.ts";
 import type { TaskRecord } from "./tasks.ts";
 import { listWaves, type WaveFile, type WaveStage } from "./waves.ts";
-import { FactoryError, readJsonl } from "./util.ts";
+import { FactoryError } from "./util.ts";
 
 /** What a decision answers: the notice key it settles, absent when it settles nothing open. */
 export type Cause = { answers?: string };
@@ -96,13 +96,16 @@ export function decisionsPath(origin: string): string {
   return join(factoryHome(), "decisions", `${encodeURIComponent(origin)}.jsonl`);
 }
 
-export async function appendDecision(origin: string, entry: DecisionEntry): Promise<void> {
-  const path = decisionsPath(origin);
-  await mkdir(join(factoryHome(), "decisions"), { recursive: true });
-  await appendFile(path, `${JSON.stringify(entry)}\n`, "utf8");
+const decision = record("decision", { describe: "a supervisor's decision as the card it was shown with", fields: {} });
+
+const decisionsLog = (origin: string) => new Log(decision, decisionsPath(origin), {});
+
+export async function appendDecision(origin: string, card: FactoryCard): Promise<void> {
+  await decisionsLog(origin).event({ card }, `supervisor:${origin}`);
 }
 
 /** The decisions of `origin` in the order they were taken; none without a log. */
 export async function readDecisions(origin: string): Promise<DecisionEntry[]> {
-  return readJsonl<DecisionEntry>(decisionsPath(origin));
+  const actions = await decisionsLog(origin).since(0);
+  return actions.filter((action) => action.op === "event").map((action) => ({ at: action.at, card: action.data?.card as FactoryCard }));
 }

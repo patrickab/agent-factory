@@ -123,12 +123,14 @@ async function scoutDone(dir: string, report: string): Promise<void> {
 }
 
 /** A proof of `origin` whose runner holds no lock, `lines` after its declaration. */
-function proofOf(n: number, origin: string, lines: object[] = []): string {
+function proofOf(n: number, origin: string, lines: Record<string, unknown>[] = []): string {
   const dir = join(process.env.PI_CODING_AGENT_DIR!, "factory", "proofs");
   mkdirSync(dir, { recursive: true });
-  const declaration = { id: ID(n), repo: join(scratch, "repo"), branch: "main", commit: "0".repeat(40), origin, createdAt: "2026-01-01T00:00:00.000Z" };
+  const declaration = { repo: join(scratch, "repo"), branch: "main", commit: "0".repeat(40), origin };
+  const added = { seq: 1, at: "2026-01-01T00:00:00.000Z", by: "factory", op: "add", id: "proof-1", data: declaration };
+  const events = lines.map(({ at, ...data }, index) => ({ seq: index + 2, at, by: "factory", op: "event", data }));
   const file = join(dir, `${ID(n)}.jsonl`);
-  writeFileSync(file, [declaration, ...lines].map((line) => `${JSON.stringify(line)}\n`).join(""));
+  writeFileSync(file, [added, ...events].map((line) => `${JSON.stringify(line)}\n`).join(""));
   return file;
 }
 
@@ -266,7 +268,7 @@ describe("gate proofs", () => {
     await look();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toContain("interrupted");
-    appendFileSync(own, `${JSON.stringify({ state: "passed", at: "2026-01-01T00:01:00.000Z", steps: [] })}\n`);
+    appendFileSync(own, `${JSON.stringify({ seq: 2, at: "2026-01-01T00:01:00.000Z", by: "factory", op: "event", data: { state: "passed", steps: [] } })}\n`);
     await look();
     expect(sent).toHaveLength(2);
     // Delivered once.

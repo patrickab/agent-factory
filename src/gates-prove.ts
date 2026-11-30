@@ -1,13 +1,13 @@
 /**
  * The gate proof: `merge_gates` of a branch's `factory.yaml` run on its tip in a worktree of its own, in the background,
  * so the supervisor learns whether the target holds before it declares a wave on it.
- * - The record `proofs/<id>.jsonl`: line 1 the declaration, then one `end` line with the steps. Without an `end` it is
- *   `running` while its runner holds the lock, else `interrupted`
+ * - The record `proofs/<id>.jsonl` is a `Log`: an `add` of the declaration, then one `end` event with the steps. Without
+ *   an `end` it is `running` while its runner holds `<id>.runner.lock`, else `interrupted`
  * - `FACTORY_BASE` is the empty tree: the whole tree is the change. One rerun per step: passing then, the proof is `flaky`
  * - The worktree is removed (forced: gate output is scratch) before the `end` is written
  */
 import { existsSync } from "node:fs";
-import { readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { loadTaskFiles } from "./config.ts";
 import { byId, nonEmpty, primaryOf, type Handler } from "./core-shared.ts";
@@ -17,11 +17,12 @@ import { localBranchExists, runAfterCreate, targetOf, worktreePath } from "./lau
 import { CommandRunner, runCommand, type CommandResult, type Exec } from "./run.ts";
 import { factoryHome, loadSettings } from "./settings.ts";
 import { lockFile, lockHeld, startRunner, unlockFile } from "./lock.ts";
+import { line, Log, record } from "./records.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { passed } from "./state.ts";
 import { pokeWave } from "./wave-poke.ts";
 import { listWaves } from "./waves.ts";
-import { errorText, FactoryError, ifMissing, jsonLines, outputTail, writeAtomic } from "./util.ts";
+import { errorText, FactoryError, ifMissing, outputTail } from "./util.ts";
 
 export type ProofState = "running" | "passed" | "flaky" | "failing";
 
@@ -66,20 +67,26 @@ export function proofsDir(): string {
 
 const proofPath = (id: string) => join(proofsDir(), `${id}.jsonl`);
 const proofLogPath = (id: string) => join(proofsDir(), `${id}.log`);
-const proofLockPath = (id: string) => join(proofsDir(), `${id}.lock`);
+const proofStatePath = (id: string) => join(proofsDir(), `${id}.state.json`);
+const proofLockPath = (id: string) => join(proofsDir(), `${id}.runner.lock`);
 export const failingLogPath = (id: string) => join(proofsDir(), `${id}.failing.log`);
+
+const proof = record("proof", {
+  describe: "a gate proof of a branch tip",
+  fields: { repo: line({ required: true }), branch: line({ required: true }), commit: line({ required: true }), origin: line() },
+});
+const proofLog = (id: string) => new Log(proof, proofPath(id), {});
 
 /** The record of proof `id`: its declaration and its end, if any. Throws `not_found`. */
 async function readProof(id: string): Promise<{ declaration: ProofDeclaration; end: End | undefined }> {
-  const text = await ifMissing(readFile(proofPath(id), "utf8"), null);
-  if (text === null) throw new FactoryError("not_found", `no proof has the id "${id}"`);
-  const [declaration, end] = jsonLines(text);
-  return { declaration: declaration as unknown as ProofDeclaration, end: end as End | undefined };
-}
-
-/** Writes the record of a proof whole, atomically. */
-async function writeProof(declaration: ProofDeclaration, end?: End): Promise<void> {
-  await writeAtomic(proofPath(declaration.id), [declaration, ...(end === undefined ? [] : [end])].map((line) => `${JSON.stringify(line)}\n`).join(""));
+  if (!existsSync(proofPath(id))) throw new FactoryError("not_found", `no proof has the id "${id}"`);
+  const actions = await proofLog(id).since(0);
+  const added = actions.find((action) => action.op === "add");
+  if (added === undefined) throw new FactoryError("not_found", `no proof has the id "${id}"`);
+  const { repo, branch, commit, origin } = added.data as { repo: string; branch: string; commit: string; origin: string };
+  const declaration: ProofDeclaration = { id, repo, branch, commit, origin: origin === "" ? null : origin, createdAt: added.at };
+  const ended = actions.find((action) => action.op === "event");
+  return { declaration, end: ended === undefined ? undefined : ({ ...ended.data, at: ended.at } as End) };
 }
 
 async function proofIds(): Promise<string[]> {
@@ -139,16 +146,15 @@ async function removeLeftovers(repo: string): Promise<void> {
 /** Starts a proof of `branch`'s tip `commit` in `repo`; its runner pokes the waves waiting for it when it ends. */
 async function startProof(repo: string, branch: string, commit: string, origin: string | null, env: RunnerEnv): Promise<string> {
   await removeLeftovers(repo);
-  const declaration: ProofDeclaration = { id: crypto.randomUUID(), repo, branch, commit, origin, createdAt: new Date().toISOString() };
-  const { id } = declaration;
+  const id = crypto.randomUUID();
   // Held by this process until the runner has it.
   await lockFile(proofLockPath(id), `proof ${id.slice(0, 8)} is busy`);
-  await writeProof(declaration).catch(async (error: unknown) => {
+  await proofLog(id).add({ repo, branch, commit, origin: origin ?? "" }, "factory").catch(async (error: unknown) => {
     await unlockFile(proofLockPath(id));
     throw error;
   });
   await startRunner({ lock: proofLockPath(id), argv: [PROOF_RUNNER_PATH, id], env, log: proofLogPath(id), cwd: import.meta.dirname }).catch(async (error: unknown) => {
-    await rm(proofPath(id), { force: true });
+    await Promise.all([rm(proofPath(id), { force: true }), rm(proofStatePath(id), { force: true })]);
     throw new FactoryError("failed", `the runner of proof ${id.slice(0, 8)} did not start (${errorText(error)})`);
   });
   return id;
@@ -257,7 +263,7 @@ export async function runProof(id: string): Promise<void> {
     await removeProofWorktree(runner.cleanup, declaration.repo, path).catch((error: unknown) => log(id, `the worktree stays: ${errorText(error)}`));
   }
   if (stopping) return log(id, "stopped: no end is recorded");
-  await writeProof(declaration, { ...end, at: new Date().toISOString(), steps });
+  await proofLog(id).event({ ...end, steps }, "factory");
   log(id, end.state);
   for (const wave of await listWaves(declaration.repo)) {
     if (wave.fold.stage === "queued" && wave.fold.proof === id) await pokeWave(wave.fold.id).catch((error: unknown) => log(id, `poking wave ${wave.fold.id.slice(0, 8)} failed: ${errorText(error)}`));

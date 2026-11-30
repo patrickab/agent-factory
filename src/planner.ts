@@ -8,7 +8,7 @@
  *   resets a changed worktree, and the plan's central worktree moves with every merged wave
  * - Imported by `core-scouts.ts` and the role child's extension: no feature module, no action registry
  */
-import { appendFile, mkdir, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { freeSlotLine, scoutsSection } from "./orchestrator.ts";
 import { git } from "./git.ts";
@@ -21,7 +21,8 @@ import { mapListing, mapStore, readMap } from "./repo-map.ts";
 import { factoryHome, loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
-import { jsonLines, readJsonl } from "./util.ts";
+import { jsonLines } from "./util.ts";
+import { Log, record } from "./records.ts";
 import { listWaves, milestoneEnded, tagPrefix, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
 
 /** Set on the planner's child: the store of the plan it plans. */
@@ -55,16 +56,17 @@ export function plannerDir(store: string): string {
 }
 
 export const plannerLockPath = (dir: string) => join(dir, "lock");
-const plannerLogPath = (dir: string) => join(dir, "log.jsonl");
+const plannerTurn = record("planner_turn", { describe: "a planner turn's start and end", fields: {} });
+
+const plannerLog = (store: string) => new Log(plannerTurn, join(plannerDir(store), "log.jsonl"), {});
 
 export async function readPlannerLog(store: string): Promise<PlannerEvent[]> {
-  return readJsonl<PlannerEvent>(plannerLogPath(plannerDir(store)));
+  const actions = await plannerLog(store).since(0);
+  return actions.map((action) => ({ at: action.at, ...action.data }) as PlannerEvent);
 }
 
 export async function appendPlannerEvent(store: string, event: Distribute<PlannerEvent>): Promise<void> {
-  const dir = plannerDir(store);
-  await mkdir(dir, { recursive: true });
-  await appendFile(plannerLogPath(dir), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
+  await plannerLog(store).event(event, "factory");
 }
 
 /** When the milestone of `waves` (one tag prefix) ended: its latest final stage event; null while it has not. */

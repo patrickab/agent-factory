@@ -1,10 +1,10 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { execFile } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claimNotices, notifiedPath, readDelivered } from "./notified.ts";
+import { claimNotices, readDelivered, releaseNotice } from "./notified.ts";
 import { restoreEnv } from "./core-test-kit.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "factory-notified-test-"));
@@ -25,7 +25,6 @@ describe("claimNotices", () => {
     expect(await claimNotices([notice("a"), notice("b")])).toEqual([notice("a"), notice("b")]);
     expect(await claimNotices([notice("a"), notice("c")])).toEqual([notice("c")]);
     expect([...(await readDelivered()).keys()].sort()).toEqual(["a", "b", "c"]);
-    expect(readFileSync(notifiedPath(), "utf8").trim().split("\n")).toHaveLength(3);
   });
 
   test("two processes racing claim each notice once", async () => {
@@ -38,11 +37,11 @@ console.log(JSON.stringify((await claimNotices(keys)).map((n) => n.key)));`;
     expect(claimed.sort()).toEqual(Array.from({ length: 30 }, (_, i) => `p${i}`).sort());
   });
 
-  test("a line a crash cut short is skipped and does not swallow the next", async () => {
+  test("a released sending leaves the count and is claimed again", async () => {
     await claimNotices([notice("a")]);
-    const { appendFileSync } = await import("node:fs");
-    appendFileSync(notifiedPath(), '{"key":"b');
-    expect(await claimNotices([notice("b")])).toEqual([notice("b")]);
-    expect([...(await readDelivered()).keys()].sort()).toEqual(["a", "b"]);
+    await claimNotices([{ ...notice("a"), sent: 1 }]);
+    await releaseNotice("a");
+    expect((await readDelivered()).get("a")?.count).toBe(1);
+    expect(await claimNotices([{ ...notice("a"), sent: 1 }])).toEqual([{ ...notice("a"), sent: 1 }]);
   });
 });

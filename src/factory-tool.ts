@@ -77,7 +77,7 @@ export async function callFactoryTool(params: unknown, taskSession: boolean, opt
   const result = await callAction(name, rest, options);
   const { card, text } = actionView(name, rest, result, cause);
   if (cause !== null && options.origin !== undefined) {
-    await appendDecision(options.origin, { at: new Date().toISOString(), card }).catch(() => undefined);
+    await appendDecision(options.origin, card).catch(() => undefined);
   }
   return { text, result, card };
 }

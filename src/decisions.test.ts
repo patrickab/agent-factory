@@ -3,10 +3,9 @@
  * its tool result answers that notice's key, and the session's log lists them in order, also after a restart.
  */
 import { describe, expect, test } from "bun:test";
-import { appendFileSync } from "node:fs";
 import { callAction, type TaskView } from "./core.ts";
 import { expectError, makeRepo, RUN, runnerEnded, startTask, stateOf, until, useCoreFixture } from "./core-test-kit.ts";
-import { appendDecision, decisionsPath, readDecisions } from "./decisions.ts";
+import { appendDecision, readDecisions } from "./decisions.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { lookWave } from "./wave-views.ts";
 import { pendingNotices, taskNotice } from "./notify.ts";
@@ -79,13 +78,11 @@ describe("decisions", () => {
     }
   });
 
-  test("the list is in order and skips a torn line", async () => {
+  test("the list is in order", async () => {
     const origin = `decide-r-${RUN}`;
     const card = (title: string) => ({ v: 1 as const, kind: "decision" as const, tone: "quiet" as const, title });
-    await appendDecision(origin, { at: "2026-01-01T00:00:01.000Z", card: card("first") });
-    appendFileSync(decisionsPath(origin), '{"at": "2026-01-01T00:00:0');
-    appendFileSync(decisionsPath(origin), "\n");
-    await appendDecision(origin, { at: "2026-01-01T00:00:02.000Z", card: card("second") });
+    await appendDecision(origin, card("first"));
+    await appendDecision(origin, card("second"));
     const listed = (await callAction("decisions.list", { origin })) as { decisions: { card: { title: string } }[] };
     expect(listed.decisions.map((entry) => entry.card.title)).toEqual(["first", "second"]);
     expect(await callAction("decisions.list", {}, { origin })).toEqual(listed);
