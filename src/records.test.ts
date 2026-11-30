@@ -163,3 +163,22 @@ test("the add tool exposes lines() as an array of strings and a nullable number 
   expect(parameters.required).not.toContain("tags");
   expect(parameters.required).not.toContain("size");
 });
+
+test("perform answers items for offered ops and refuses the rest without writing", async () => {
+  const log = new Log(idea, file, { user: schema({ fields: [idea.fields.title, idea.fields.size], ops: ["add", "edit"] }) });
+  const refusal = async (promise: Promise<unknown>): Promise<{ code?: string; message: string }> => promise.then(() => ({ message: "" }), (error) => error);
+
+  const added = await log.perform("user", "add", { title: "a", size: 1 }, "user");
+  expect(added).toMatchObject({ title: "a", size: 1, by: "user" });
+  const edited = await log.perform("user", "edit", { id: added?.id, based_on_seq: added?.seq, size: 2 }, "planner");
+  expect(edited).toMatchObject({ size: 2, by: "planner" });
+  const linesBefore = (await lines()).length;
+
+  expect((await refusal(log.perform("user", "remove", { id: added?.id }, "user"))).code).toBe("invalid");
+  expect((await refusal(log.perform("user", "add", { title: "b", rank: 1 }, "user"))).code).toBe("invalid");
+  const stale = await refusal(log.perform("user", "edit", { id: added?.id, based_on_seq: added?.seq, size: 3 }, "user"));
+  expect(stale.code).toBe("refused");
+  expect(stale.message).toContain(added?.id as string);
+  expect(stale.message).toContain(log.schema("user").diff(await log.since(added?.seq as number)));
+  expect(await lines()).toHaveLength(linesBefore);
+});

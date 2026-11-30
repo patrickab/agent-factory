@@ -8,6 +8,7 @@ import { WAIT } from "./feature-wait.ts";
 import { WAVES } from "./feature-waves.ts";
 import { ORCHESTRATOR } from "./feature-orchestrator.ts";
 import { ALERTS } from "./feature-alerts.ts";
+import { CHAIN } from "./feature-chain.ts";
 import { CONTRACTS } from "./feature-contracts.ts";
 import { DECISIONS } from "./feature-decisions.ts";
 import { GATES } from "./feature-gates.ts";
@@ -25,6 +26,7 @@ export const FEATURES = [
   WAVES,
   ORCHESTRATOR,
   ALERTS,
+  CHAIN,
   CONTRACTS,
   DECISIONS,
   GATES,

@@ -57,6 +57,7 @@ const startPlan: Handler = async (params, { cwd, origin }) => {
   const name = nonEmpty(params.name);
   if (name === undefined) throw new FactoryError("invalid", "plans.start needs a name");
   if (name === "map") throw new FactoryError("invalid", "plans.start: the name map is the repository's map; choose another name");
+  if (name === "chain") throw new FactoryError("invalid", "plans.start: <repo dir>/chain is the repository's chain store; choose another name");
   const repo = await primaryOf(params.repo as string, cwd);
   const store = `${basename(repo)}/${name}`;
   const branch = nonEmpty(params.branch) ?? name;

@@ -112,7 +112,7 @@ function checkKnown(fields: Fields, data: Record<string, unknown>): void {
 
 export type Op = "add" | "edit" | "remove" | "purge" | "event";
 export type Action = { seq: number; at: string; by: string; op: Op; id?: string; based_on_seq?: number; data?: Record<string, unknown> };
-type SchemaOp = "add" | "edit" | "remove" | "purge" | "list";
+export type SchemaOp = "add" | "edit" | "remove" | "purge" | "list";
 
 export type Schema = {
   fields: Field[];
@@ -338,6 +338,28 @@ export class Log<F extends Fields = Fields> {
     return () => unwatchFile(this.file, onChange);
   }
 
+  /** Runs one write op as a generated tool takes it; answers the item after add and edit, null after remove and purge. */
+  async perform(schemaName: string, op: Exclude<SchemaOp, "list">, params: Record<string, unknown>, by: string): Promise<Item<F> | null> {
+    const shown = this.schema(schemaName);
+    if (!shown.ops.includes(op)) throw new FactoryError("invalid", `schema ${schemaName} does not offer ${op}`);
+    const { id, based_on_seq, ...fields } = params as { id: string; based_on_seq: number } & Record<string, unknown>;
+    const allowed = shown.fields.filter((visible) => visible.editable).map((visible) => visible.name);
+    const refused = Object.keys(fields).find((name) => !allowed.includes(name));
+    if (refused) throw new FactoryError("invalid", `field ${refused} is not editable in schema ${schemaName}`);
+    switch (op) {
+      case "add": return this.add(fields as Partial<Values<F>>, by);
+      case "edit":
+        try {
+          return await this.edit(id, fields as Partial<Values<F>>, by, based_on_seq);
+        } catch (error) {
+          if (!(error instanceof StaleEdit)) throw error;
+          throw new FactoryError("refused", `${id} changed meanwhile, nothing changed:\n${shown.diff(error.actions)}`);
+        }
+      case "remove": await this.remove(id, by); return null;
+      case "purge": await this.purge(id, by); return null;
+    }
+  }
+
   tools(schemaName: string, by: string): RecordTool[] {
     const shown = this.schema(schemaName);
     const editable = shown.fields.filter((visible) => visible.editable);
@@ -350,16 +372,7 @@ export class Log<F extends Fields = Fields> {
       purge: { type: "object", properties: idParameter, required: ["id"] },
       list: { type: "object", properties: {}, required: [] },
     };
-    const run = async (op: SchemaOp, params: Record<string, unknown>): Promise<string> => {
-      const { id, based_on_seq, ...fields } = params as { id: string; based_on_seq: number } & Record<string, unknown>;
-      switch (op) {
-        case "add": return shown.render([await this.add(fields as Partial<Values<F>>, by)]);
-        case "edit": return shown.render([await this.edit(id, fields as Partial<Values<F>>, by, based_on_seq)]);
-        case "remove": await this.remove(id, by); return `removed ${id}`;
-        case "purge": await this.purge(id, by); return `purged ${id}`;
-        case "list": return this.render(schemaName);
-      }
-    };
+    const log = this;
     return shown.ops.map((op) => ({
       name: `${this.record.name}_${op}`,
       label: `${this.record.name} ${op}`,
@@ -367,10 +380,10 @@ export class Log<F extends Fields = Fields> {
       parameters: parametersOf[op],
       async execute(_toolCallId, params) {
         try {
-          return { content: [{ type: "text", text: await run(op, params) }], details: undefined };
+          const text = op === "list" ? await log.render(schemaName) : await log.perform(schemaName, op, params, by).then((item) => (item ? log.schema(schemaName).render([item]) : `${op === "remove" ? "removed" : "purged"} ${params.id}`));
+          return { content: [{ type: "text", text }], details: undefined };
         } catch (error) {
-          const message = error instanceof StaleEdit ? `nothing changed: the item changed meanwhile:\n${shown.diff(error.actions)}` : (error as Error).message;
-          return { content: [{ type: "text", text: message }], details: undefined, isError: true };
+          return { content: [{ type: "text", text: (error as Error).message }], details: undefined, isError: true };
         }
       },
     }));
@@ -451,8 +464,6 @@ function replay(cache: Cache, actions: Action[]): Cache {
   return { seq: Math.max(cache.seq, lastSeq(actions)), items: [...items.values()] };
 }
 
-type RoleName = "user" | "supervisor" | "planner" | "orchestrator" | "coder" | "reviewer" | "scout";
-
 export class Role {
   readonly name: string;
   readonly table: ReadonlyArray<[Log, string]>;
@@ -479,18 +490,4 @@ export class Role {
     }
     return { text: parts.join("\n\n"), seqs };
   }
-}
-
-export const ROLES: Record<RoleName, Role> = {
-  user: new Role("user", []),
-  supervisor: new Role("supervisor", []),
-  planner: new Role("planner", []),
-  orchestrator: new Role("orchestrator", []),
-  coder: new Role("coder", []),
-  reviewer: new Role("reviewer", []),
-  scout: new Role("scout", []),
-};
-
-export function get_tools(role: RoleName): RecordTool[] {
-  return ROLES[role].tools();
 }
