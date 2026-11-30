@@ -2,19 +2,21 @@
  * Scouts: read-only explorers of a caller's working directory that write its repository's map (`repo-map.ts`) and report.
  * - A scout is a directory `scouts/<caller key>/<id>/` under the factory home; grouping by caller (a task, a wave or a
  *   session, or a plan's planner) keeps a task's cost sum to its own scouts' files
- * - Its state is the first final `state` event, else the last one: a runner's late `done` never undoes a cancel. Its
- *   usage is the last `usage` event, killed or not
+ * - `scout.jsonl` holds one item, its declaration and state; a state edit is based on the item just read and a final
+ *   state is never edited, so a runner's late `done` never undoes a cancel
+ * - `usage.jsonl` holds at most one item, the last usage report, killed or not
  * - Its runner holds the pid lock `<dir>/lock` (`lock.ts`); the starter holds it before the declaration exists, so a
  *   scout without a live holder of its lock is not starting
  * - Imports only Bun, `node:` and plain plugin modules
  */
-import { appendFile, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { mkdir, readdir, readFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { lockFile, lockHeld, lockRunner, startRunner, unlockFile } from "./lock.ts";
+import { choice, line, lines, Log, number, record, StaleEdit, text, type Item } from "./records.ts";
 import { factoryHome } from "./settings.ts";
 import { stopProcesses, type RunnerEnv } from "./spawn.ts";
 import { messageText } from "./state.ts";
-import { addUsage, cents, ifMissing, isRecord, NO_USAGE, piUsage, readJsonl, type Usage } from "./util.ts";
+import { addUsage, cents, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage, type Usage } from "./util.ts";
 
 export const SCOUT_LIMIT = 4;
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory.
@@ -55,8 +57,6 @@ export interface ScoutDeclaration {
   model: string | null;
   createdAt: string;
 }
-
-export type ScoutEvent = { at: string; kind: "state"; state: ScoutState; error?: string } | { at: string; kind: "usage"; usage: Usage };
 
 /** A scout as clients see it. `running`: its runner lives. `interrupted`: not final, its runner gone. */
 export interface ScoutView extends Omit<ScoutDeclaration, "cwd"> {
@@ -105,58 +105,149 @@ export async function scoutDirs(caller?: ScoutCaller): Promise<string[]> {
   return dirs;
 }
 
-export async function writeScoutDeclaration(dir: string, declaration: ScoutDeclaration): Promise<void> {
-  await mkdir(dir, { recursive: true });
-  await writeFile(join(dir, "scout.json"), `${JSON.stringify(declaration)}\n`, { flag: "wx" });
+const fixed = { editable: false } as const;
+const nullableLine = { editable: false, nullable: true } as const;
+
+const scout = record("scout", {
+  describe: "A scout: its declaration and state",
+  fields: {
+    caller_kind: choice(["task", "wave", "session", "plan"] as const, fixed),
+    caller_id: line(nullableLine),
+    repo: line(fixed),
+    cwd: line(fixed),
+    store: line(fixed),
+    commit: line(fixed),
+    created_at: line(fixed),
+    plan: line(nullableLine),
+    model: line(nullableLine),
+    concern: text(fixed),
+    questions: lines(fixed),
+    writes: lines(fixed),
+    state: choice(["queued", "running", "done", "failed", "cancelled"] as const, fixed),
+    error: text(nullableLine),
+    running_since: line(nullableLine),
+    ended_at: line(nullableLine),
+  },
+});
+
+const usage = record("usage", {
+  describe: "The scout's last usage report",
+  fields: { input: number(fixed), output: number(fixed), cache_read: number(fixed), cache_write: number(fixed), cost: number(fixed) },
+});
+
+export function scoutLog(dir: string): Log<typeof scout.fields> {
+  return new Log(scout, join(dir, "scout.jsonl"), {});
 }
 
-/** An event before its time is set. */
-export type NewScoutEvent = ScoutEvent extends infer E ? (E extends ScoutEvent ? Omit<E, "at"> : never) : never;
+export function usageLog(dir: string): Log<typeof usage.fields> {
+  return new Log(usage, join(dir, "usage.jsonl"), {});
+}
 
-export async function appendScoutEvent(dir: string, event: NewScoutEvent): Promise<void> {
-  await appendFile(join(dir, "events.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), ...event })}\n`);
+/** Who writes: the scout's runner and child carry its id, everyone else is the factory. */
+function writer(): string {
+  return process.env[SCOUT_ID_ENV] ? "scout" : "factory";
+}
+
+async function readScoutItem(dir: string): Promise<Item<typeof scout.fields>> {
+  const [item] = await scoutLog(dir).state();
+  if (item === undefined) throw new FactoryError("not_found", `no scout in ${dir}`);
+  return item;
+}
+
+export async function writeScoutDeclaration(dir: string, declaration: ScoutDeclaration): Promise<void> {
+  await mkdir(dir, { recursive: true });
+  const log = scoutLog(dir);
+  if ((await log.state()).length > 0) throw new FactoryError("invalid", `scout ${declaration.id} exists in ${dir}`);
+  const { caller, createdAt, questions, id: _id, ...rest } = declaration;
+  const oneLineQuestions = questions.map((question) => question.replace(/\s*\n\s*/g, " "));
+  await log.add({ ...rest, caller_kind: caller.kind, caller_id: caller.id, created_at: createdAt, questions: oneLineQuestions, state: "queued" }, writer());
+}
+
+function scoutDeclaration(dir: string, item: Item<typeof scout.fields>): ScoutDeclaration {
+  return {
+    id: basename(dir),
+    caller: { kind: item.caller_kind, id: item.caller_id },
+    repo: item.repo,
+    cwd: item.cwd,
+    concern: item.concern,
+    questions: item.questions,
+    store: item.store,
+    plan: item.plan,
+    writes: item.writes,
+    commit: item.commit,
+    model: item.model,
+    createdAt: item.created_at,
+  };
+}
+
+/** Sets the scout's state unless it is final already; a stale read is read again. */
+export async function recordScoutState(dir: string, state: ScoutState, error?: string): Promise<void> {
+  const log = scoutLog(dir);
+  for (;;) {
+    const item = await readScoutItem(dir);
+    if (FINAL_SCOUT_STATES.includes(item.state)) return;
+    const now = new Date().toISOString();
+    const isFirstRunning = state === "running" && item.running_since === null;
+    const changes = {
+      state,
+      error: error ?? null,
+      ...(isFirstRunning ? { running_since: now } : {}),
+      ...(FINAL_SCOUT_STATES.includes(state) ? { ended_at: now } : {}),
+    };
+    try {
+      await log.edit(item.id, changes, writer(), item.seq);
+      return;
+    } catch (caught) {
+      if (!(caught instanceof StaleEdit)) throw caught;
+    }
+  }
+}
+
+/** Records the scout's running usage totals (unrounded dollars). */
+export async function recordScoutUsage(dir: string, report: Usage): Promise<void> {
+  const log = usageLog(dir);
+  const data = { input: report.input, output: report.output, cache_read: report.cacheRead, cache_write: report.cacheWrite, cost: report.cost };
+  const [item] = await log.state();
+  if (item === undefined) await log.add(data, writer());
+  else await log.edit(item.id, data, writer(), item.seq);
 }
 
 export interface ScoutFold {
   state: ScoutState;
   error: string | null;
   usage: Usage | null;
-  /** When it began running (its first `running` event), null before. */
+  /** When it began running, null before. */
   runningSince: string | null;
   /** When it reached its final state, null before. */
   endedAt: string | null;
 }
 
-/** The scout's state and its usage from its events (unknown keys and torn lines dropped). */
-export function foldScout(events: Record<string, unknown>[]): ScoutFold {
-  const fold: ScoutFold = { state: "queued", error: null, usage: null, runningSince: null, endedAt: null };
-  let final = false;
-  for (const event of events) {
-    if (event.kind === "state" && !final && typeof event.state === "string") {
-      fold.state = event.state as ScoutState;
-      fold.error = typeof event.error === "string" ? event.error : null;
-      final = FINAL_SCOUT_STATES.includes(fold.state);
-      if (fold.state === "running" && fold.runningSince === null) fold.runningSince = String(event.at);
-      if (final) fold.endedAt = String(event.at);
-    }
-    if (event.kind === "usage") fold.usage = event.usage as Usage;
-  }
-  return fold;
-}
-
 export async function readScout(dir: string): Promise<{ declaration: ScoutDeclaration; fold: ScoutFold }> {
-  const declaration = JSON.parse(await readFile(join(dir, "scout.json"), "utf8")) as ScoutDeclaration;
-  const events = await readJsonl(join(dir, "events.jsonl"));
-  return { declaration, fold: foldScout(events) };
+  const item = await readScoutItem(dir);
+  const [usageItem] = await usageLog(dir).state();
+  const scoutUsage =
+    usageItem === undefined ? null : { input: usageItem.input, output: usageItem.output, cacheRead: usageItem.cache_read, cacheWrite: usageItem.cache_write, cost: usageItem.cost };
+  const fold = { state: item.state, error: item.error, usage: scoutUsage, runningSince: item.running_since, endedAt: item.ended_at };
+  return { declaration: scoutDeclaration(dir, item), fold };
 }
 
-/** The paths `written.jsonl` names, in order, each once. */
+const written = record("written", {
+  describe: "A map write of the scout",
+  fields: { op: choice(["add", "update"] as const, { editable: false }), path: line({ editable: false }) },
+});
+
+/** The log of the scout's map writes, one item per `map_write`. */
+export function writtenLog(dir: string): Log<typeof written.fields> {
+  return new Log(written, join(dir, "written.jsonl"), {});
+}
+
+/** The paths the scout wrote, in add order, each once. */
 async function writtenPaths(dir: string): Promise<string[]> {
-  const paths = (await readJsonl(join(dir, "written.jsonl"))).flatMap((line) => (typeof line.path === "string" ? [line.path] : []));
-  return [...new Set(paths)];
+  const items = await writtenLog(dir).state();
+  return [...new Set(items.map((item) => item.path))];
 }
 
-/** The scout's view; `usage.cost` in cents. Its lock is read before its events: a runner records its end before it exits. */
+/** The scout's view; `usage.cost` in cents. Its lock is read before its logs: a runner records its end before it exits. */
 export async function scoutView(dir: string): Promise<ScoutView> {
   const running = await lockHeld(scoutLockPath(dir));
   const { declaration, fold } = await readScout(dir);
@@ -201,11 +292,11 @@ export async function runningScouts(caller: ScoutCaller): Promise<number> {
   return count;
 }
 
-/** Cancels the scout in `dir` unless it ended: the `cancelled` event, then its runner (and the child) stopped. */
+/** Cancels the scout in `dir` unless it ended: state `cancelled`, then its runner (and the child) stopped. */
 export async function cancelScout(dir: string): Promise<void> {
   const { fold } = await readScout(dir);
   if (FINAL_SCOUT_STATES.includes(fold.state)) return;
-  await appendScoutEvent(dir, { kind: "state", state: "cancelled" });
+  await recordScoutState(dir, "cancelled");
   await stopProcesses(async () => {
     const pid = await lockRunner(scoutLockPath(dir), dir);
     return pid === null ? [] : [pid];
@@ -221,13 +312,13 @@ export async function cancelScouts(caller: ScoutCaller): Promise<void> {
 export async function startScout(declaration: ScoutDeclaration, env: RunnerEnv = process.env): Promise<string> {
   const dir = scoutDir(declaration.caller, declaration.id);
   await lockFile(scoutLockPath(dir), `scout ${declaration.id.slice(0, 8)} is busy`);
-  await writeScoutDeclaration(dir, declaration).then(() => appendScoutEvent(dir, { kind: "state", state: "queued" })).catch(async (error: unknown) => {
+  await writeScoutDeclaration(dir, declaration).catch(async (error: unknown) => {
     await unlockFile(scoutLockPath(dir));
     throw error;
   });
   await startRunner({ lock: scoutLockPath(dir), argv: [SCOUT_RUNNER_PATH, dir], env: { ...env, [SCOUT_ID_ENV]: declaration.id }, log: join(dir, "runner.log"), cwd: import.meta.dirname }).catch(
     async (error: unknown) => {
-      await appendScoutEvent(dir, { kind: "state", state: "failed", error: "its runner did not start" });
+      await recordScoutState(dir, "failed", "its runner did not start");
       throw error;
     },
   );

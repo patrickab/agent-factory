@@ -14,7 +14,7 @@ import type { TreeInput } from "../view-rows.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
 import { taskLockPath, writeTask, type TaskRecord } from "../tasks.ts";
 import { lockFile } from "../lock.ts";
-import { appendScoutEvent, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
+import { recordScoutState, recordScoutUsage, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
 import { saveSettings } from "../settings.ts";
 import { appendPlannerEvent } from "../planner.ts";
 import { appendWaveEvent, createWave, type NewWaveEvent } from "../waves.ts";
@@ -112,14 +112,14 @@ async function scoutOf(n: number, origin: string, report?: string): Promise<stri
   // Held by this process, as by a live runner: the scout is not interrupted.
   await lockFile(scoutLockPath(dir), "held by the test");
   await writeScoutDeclaration(dir, { id: ID(n), caller, repo: join(scratch, "repo"), cwd: scratch, concern: "how a works", questions: [], store: "app", plan: null, writes: ["map/a/b"], commit: "abc", model: null, createdAt: "2026-01-01T00:00:00.000Z" });
-  await appendScoutEvent(dir, { kind: "state", state: "running" });
+  await recordScoutState(dir, "running");
   if (report !== undefined) await scoutDone(dir, report);
   return dir;
 }
 
 async function scoutDone(dir: string, report: string): Promise<void> {
   writeFileSync(join(dir, "report.md"), report);
-  await appendScoutEvent(dir, { kind: "state", state: "done" });
+  await recordScoutState(dir, "done");
 }
 
 /** A proof of `origin` whose runner holds no lock, `lines` after its declaration. */

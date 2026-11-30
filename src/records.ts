@@ -14,8 +14,10 @@ const appendText = promisify(appendFile);
 const LOCK_WAIT_MS = 30_000;
 const WATCH_INTERVAL_MS = 100;
 
-type FieldKind = "line" | "text" | "number" | "priority" | "refs" | "choice";
-type FieldOptions = { describe?: string; editable?: boolean; required?: boolean };
+type FieldKind = "line" | "text" | "number" | "priority" | "refs" | "choice" | "lines";
+type FieldOptions = { describe?: string; editable?: boolean; required?: boolean; nullable?: boolean };
+/** The value type of a field, widened by null when its options say `nullable: true`. */
+type Typed<Value, Options extends FieldOptions> = Options extends { nullable: true } ? Value | null : Value;
 
 export type Field<Value = unknown> = {
   kind: FieldKind;
@@ -23,6 +25,7 @@ export type Field<Value = unknown> = {
   describe: string;
   editable: boolean;
   required: boolean;
+  nullable: boolean;
   options?: readonly string[];
   /** The value a missing field takes on add; undefined: no default, a missing value is refused. */
   initial: Value | undefined;
@@ -30,15 +33,18 @@ export type Field<Value = unknown> = {
 };
 
 function field<Value>(kind: FieldKind, initial: Value | undefined, isValid: (value: unknown) => boolean, options: FieldOptions, choices?: readonly string[]): Field<Value> {
+  const nullable = options.nullable ?? false;
   return {
     kind,
     name: "",
     describe: options.describe ?? "",
     editable: options.editable ?? true,
     required: options.required ?? false,
+    nullable,
     options: choices,
-    initial,
+    initial: nullable ? (null as Value) : initial,
     check(value) {
+      if (nullable && value === null) return value as Value;
       if (!isValid(value)) throw new FactoryError("invalid", `field ${this.name}: ${JSON.stringify(value)} is not a valid ${kind}`);
       return value as Value;
     },
@@ -47,20 +53,24 @@ function field<Value>(kind: FieldKind, initial: Value | undefined, isValid: (val
 
 const isString = (value: unknown): boolean => typeof value === "string";
 const isNumber = (value: unknown): boolean => typeof value === "number" && Number.isFinite(value);
+const isLine = (value: unknown): boolean => isString(value) && !String(value).includes("\n");
 
-export const line = (options: FieldOptions = {}): Field<string> => field("line", "", (value) => isString(value) && !String(value).includes("\n"), options);
-export const text = (options: FieldOptions = {}): Field<string> => field("text", "", isString, options);
-export const number = (options: FieldOptions = {}): Field<number> => field<number>("number", undefined, isNumber, options);
+export const line = <O extends FieldOptions>(options = {} as O): Field<Typed<string, O>> => field("line", "", isLine, options);
+export const text = <O extends FieldOptions>(options = {} as O): Field<Typed<string, O>> => field("text", "", isString, options);
+export const number = <O extends FieldOptions>(options = {} as O): Field<Typed<number, O>> => field<Typed<number, O>>("number", undefined, isNumber, options);
+/** A list of one-line strings. */
+export const lines = <O extends FieldOptions>(options = {} as O): Field<Typed<string[], O>> =>
+  field<Typed<string[], O>>("lines", [], (value) => Array.isArray(value) && value.every(isLine), options);
 /** A number used only for ordering (higher first), never shown; 0 is the lowest. */
-export const priority = (options: FieldOptions = {}): Field<number> => field("priority", 0, isNumber, options);
+export const priority = <O extends FieldOptions>(options = {} as O): Field<Typed<number, O>> => field("priority", 0, isNumber, options);
 /** Ids of items of `target` (`<store>:<id>` for another store's item). */
-export const refs = (target: AnyRecord, options: FieldOptions = {}): Field<string[]> => {
-  const refField = field<string[]>("refs", [], (value) => Array.isArray(value) && value.every(isString), options);
+export const refs = <O extends FieldOptions>(target: AnyRecord, options = {} as O): Field<Typed<string[], O>> => {
+  const refField = field<Typed<string[], O>>("refs", [], (value) => Array.isArray(value) && value.every(isString), options);
   return { ...refField, describe: refField.describe || `ids of ${target.name} items` };
 };
-export function choice<const Options extends readonly string[]>(options: Options, fieldOptions: FieldOptions = {}): Field<Options[number]> {
+export function choice<const Options extends readonly string[], O extends FieldOptions = {}>(options: Options, fieldOptions = {} as O): Field<Typed<Options[number], O>> {
   if (options.length === 0) throw new FactoryError("invalid", "choice needs at least one option");
-  return field<Options[number]>("choice", undefined, (value) => options.includes(value as string), fieldOptions, options);
+  return field<Typed<Options[number], O>>("choice", undefined, (value) => options.includes(value as string), fieldOptions, options);
 }
 
 type Fields = Record<string, Field>;
@@ -196,16 +206,17 @@ const OP_TEXT: Record<SchemaOp, string> = {
   list: "List the items.",
 };
 
-const JSON_TYPE: Record<FieldKind, string> = { line: "string", text: "string", choice: "string", number: "number", priority: "number", refs: "array" };
+const JSON_TYPE: Record<FieldKind, string> = { line: "string", text: "string", choice: "string", number: "number", priority: "number", refs: "array", lines: "array" };
 
 function jsonParameter(described: Field): Record<string, unknown> {
-  const parameter: Record<string, unknown> = { type: JSON_TYPE[described.kind], description: described.describe };
-  if (described.kind === "refs") parameter.items = { type: "string" };
-  if (described.options) parameter.enum = described.options;
+  const type = JSON_TYPE[described.kind];
+  const parameter: Record<string, unknown> = { type: described.nullable ? [type, "null"] : type, description: described.describe };
+  if (type === "array") parameter.items = { type: "string" };
+  if (described.options) parameter.enum = described.nullable ? [...described.options, null] : described.options;
   return parameter;
 }
 
-const isRefusedWhenMissing = (defined: Field): boolean => defined.required || defined.initial === undefined;
+const isRefusedWhenMissing = (defined: Field): boolean => !defined.nullable && (defined.required || defined.initial === undefined);
 
 const LOCAL_QUEUES = new Map<string, Promise<unknown>>();
 

@@ -12,7 +12,7 @@ import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store
 import { lockFile, lockHeld, unlockFile } from "./lock.ts";
 import { readPlan } from "./feature-plans.ts";
 import { readPlanFile } from "./plan-file.ts";
-import { appendScoutEvent, scoutDir, scoutDirs, scoutView, writeScoutDeclaration } from "./scouts.ts";
+import { recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutView, writeScoutDeclaration } from "./scouts.ts";
 import { appendPlannerEvent, plannerDir, plannerDue, plannerLockPath, readPlannerLog, startPlanner, type PlannerCause, type PlannerEvent } from "./planner.ts";
 import { stopWaveRunners } from "./wave-poke.ts";
 import { appendWaveEvent, createWave, type WaveStage, type WaveView } from "./waves.ts";
@@ -423,8 +423,8 @@ test("a milestone's turn scouts the map files its plan made stale before its bri
   const [scoutDir, ...others] = await scoutDirs();
   expect(others).toEqual([]);
   expect((await scoutView(scoutDir as string)).writes).toEqual(["map/x/touched"]);
-  const stateEvents = readFileSync(join(scoutDir as string, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)).filter((event) => event.kind === "state");
-  expect(stateEvents.at(-1).at <= end.at).toBe(true);
+  const { endedAt } = await scoutView(scoutDir as string);
+  expect(endedAt !== null && endedAt <= end.at).toBe(true);
   expect(readFileSync(join(plannerDir(plan.store), turn.id, "brief.md"), "utf8")).toContain("a.txt");
 }, TWO_TURNS_MS);
 
@@ -441,8 +441,8 @@ test("a planner's view answers the planner and its scouts as agent rows, each wi
   const caller = { kind: "plan" as const, id: plan.store };
   const dir = scoutDir(caller, scoutId);
   await writeScoutDeclaration(dir, { id: scoutId, caller, repo: plan.repo, cwd: plan.repo, concern: "the map", questions: [], store: "map", plan: plan.store, writes: ["map/a/b"], commit: "c", model: null, createdAt: new Date().toISOString() });
-  await appendScoutEvent(dir, { kind: "usage", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.25 } });
-  await appendScoutEvent(dir, { kind: "state", state: "done" });
+  await recordScoutUsage(dir, { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.25 });
+  await recordScoutState(dir, "done");
 
   const view = (await plannerView(plan.store))!;
   expect(view.usage?.cost).toBe(0.75);

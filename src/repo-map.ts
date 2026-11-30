@@ -6,11 +6,11 @@
  * - Every write runs under one lock per map store; the first read or write moves the facts of the plans' maps in
  * - Imports only Bun, `node:` and plain plugin modules: a scout's Pi child loads it
  */
-import { appendFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { git, primaryCheckout } from "./git.ts";
 import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
+import { writtenLog } from "./scouts.ts";
 import { factoryHome } from "./settings.ts";
 import { apply, create, ls, read } from "./store.ts";
 
@@ -233,7 +233,7 @@ export async function mapWrite(write: MapWrite): Promise<{ op: "add" | "update";
     const describe = description === undefined ? [] : [{ op: "describe", path, description }];
     return apply(write.store, [{ op: "update", path, id: write.id, text }, ...describe]);
   });
-  if (write.scoutDir !== undefined) await appendFile(join(write.scoutDir, "written.jsonl"), `${JSON.stringify({ at: new Date().toISOString(), op, path })}\n`);
+  if (write.scoutDir !== undefined) await writtenLog(write.scoutDir).add({ op, path }, "scout");
   return { op, path };
 }
 

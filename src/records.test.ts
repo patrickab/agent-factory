@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile, appendFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Log, Role, StaleEdit, choice, line, number, priority, record, schema, text, type Action } from "./records.ts";
+import { Log, Role, StaleEdit, choice, line, lines as linesField, number, priority, record, schema, text, type Action } from "./records.ts";
 
 const idea = record("idea", {
   describe: "An idea to build.",
@@ -121,4 +121,45 @@ test("generated tools expose the visible editable fields and act as the role", a
   const answer = await byName.idea_add.execute("call", { title: "x", body: "y", size: 2 });
   expect(answer.isError).toBeUndefined();
   expect((await lines())[0]).toMatchObject({ by: "planner", data: { title: "x", body: "y", rank: 0, owner: "", note: "", size: 2 } });
+});
+
+const tagged = record("tagged", {
+  describe: "An item with a list and nullable fields.",
+  fields: { tags: linesField(), owner: line({ nullable: true }), size: number({ nullable: true }), kind: choice(["a", "b"], { nullable: true }) },
+});
+const newTaggedLog = (): Log<typeof tagged.fields> =>
+  new Log(tagged, file, { user: schema({ fields: [tagged.fields.tags, tagged.fields.size], ops: ["add"] }) });
+
+test("lines() and nullable fields take their defaults, store valid values and refuse invalid ones", async () => {
+  const cases: [Record<string, unknown>, Record<string, unknown> | "invalid"][] = [
+    [{}, { tags: [], owner: null, size: null, kind: null }],
+    [{ owner: null, size: null, kind: null }, { tags: [], owner: null, size: null, kind: null }],
+    [{ tags: ["x", "y"], owner: "me", size: 2, kind: "b" }, { tags: ["x", "y"], owner: "me", size: 2, kind: "b" }],
+    [{ tags: ["x\ny"] }, "invalid"],
+    [{ tags: [1] }, "invalid"],
+    [{ tags: null }, "invalid"],
+    [{ kind: "c" }, "invalid"],
+  ];
+  const log = newTaggedLog();
+  for (const [data, expected] of cases) {
+    if (expected === "invalid") {
+      await expect(log.add(data as never, "user")).rejects.toMatchObject({ code: "invalid" });
+      continue;
+    }
+    const added = await log.add(data as never, "user");
+    await rm(cachePath(), { force: true });
+    expect(await newTaggedLog().get(added.id)).toMatchObject(expected);
+  }
+  const edited = await log.add({ size: 1 }, "user");
+  await log.edit(edited.id, { size: null, tags: ["z"] }, "user", edited.seq);
+  expect(await newTaggedLog().get(edited.id)).toMatchObject({ size: null, tags: ["z"] });
+});
+
+test("the add tool exposes lines() as an array of strings and a nullable number as optional and nullable", () => {
+  const [add] = newTaggedLog().tools("user", "user");
+  const parameters = add.parameters as { properties: Record<string, { type: unknown; items?: unknown }>; required: string[] };
+  expect(parameters.properties.tags).toMatchObject({ type: "array", items: { type: "string" } });
+  expect(parameters.properties.size.type).toEqual(["number", "null"]);
+  expect(parameters.required).not.toContain("tags");
+  expect(parameters.required).not.toContain("size");
 });

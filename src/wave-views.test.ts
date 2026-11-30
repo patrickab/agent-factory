@@ -8,7 +8,7 @@ import { caseDir, caseSerial, caseTests, expectError, fakeRecord, makeRepo, regi
 import { orchestratorHome } from "./orchestrator.ts";
 import { lookWave, sessionAgents, type OrchestratorView } from "./wave-views.ts";
 import type { FactoryTree } from "./view-rows.ts";
-import { appendScoutEvent, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
+import { recordScoutState, recordScoutUsage, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
 import { resolveSettings } from "./settings.ts";
 import { writeTask } from "./tasks.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
@@ -96,8 +96,8 @@ describe("waves", () => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
       await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], store: "map", plan: null, writes: ["map/a/b"], commit: "c", model: null, createdAt });
-      await appendScoutEvent(dir, { kind: "usage", usage: usage(1, 0, cost) });
-      await appendScoutEvent(dir, { kind: "state", state: "done" });
+      await recordScoutUsage(dir, usage(1, 0, cost));
+      await recordScoutState(dir, "done");
     };
     await scout({ kind: "wave", id }, at(4), 0.1);
     await scout({ kind: "task", id: record.id }, at(5), 0.25);
@@ -142,7 +142,7 @@ describe("waves", () => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
       await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], store: "map", plan: null, writes: ["map/a/b"], commit: "c", model: null, createdAt });
-      await appendScoutEvent(dir, { kind: "usage", usage: { ...reviewUsage, cost: 0.25 } });
+      await recordScoutUsage(dir, { ...reviewUsage, cost: 0.25 });
     };
     await scout({ kind: "task", id: own.id }, at(4));
     await scout({ kind: "session", id: "session-a" }, at(6));

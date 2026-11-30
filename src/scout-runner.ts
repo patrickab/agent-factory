@@ -11,10 +11,11 @@ import { join } from "node:path";
 import { agentPrompt } from "./prompts.ts";
 import { mapListing, readMap } from "./repo-map.ts";
 import {
-  appendScoutEvent,
   callerKey,
   FINAL_SCOUT_STATES,
   readScout,
+  recordScoutState,
+  recordScoutUsage,
   runningScouts,
   SCOUT_EXTENSION_PATH,
   SCOUT_LIMIT,
@@ -90,7 +91,7 @@ async function takeSlot(dir: string, declaration: ScoutDeclaration): Promise<boo
     const taken = await withLock(lock, "the scout queue is busy", Infinity, async () => {
       if (await finalState(dir)) return false;
       if ((await runningScouts(declaration.caller)) >= SCOUT_LIMIT) return undefined;
-      await appendScoutEvent(dir, { kind: "state", state: "running" });
+      await recordScoutState(dir, "running");
       return true;
     });
     if (taken !== undefined) return taken;
@@ -132,22 +133,22 @@ async function main(dir: string): Promise<void> {
     while (newline >= 0) {
       const line = buffer.slice(0, newline);
       buffer = buffer.slice(newline + 1);
-      if (output.line(line)) await appendScoutEvent(dir, { kind: "usage", usage: { ...output.usage } });
+      if (output.line(line)) await recordScoutUsage(dir, output.usage);
       newline = buffer.indexOf("\n");
     }
   }
-  if (buffer.trim() !== "" && output.line(buffer)) await appendScoutEvent(dir, { kind: "usage", usage: { ...output.usage } });
+  if (buffer.trim() !== "" && output.line(buffer)) await recordScoutUsage(dir, output.usage);
   const exitCode = await child.exited;
   if (stopping || (await finalState(dir))) {
-    if (!(await finalState(dir))) await appendScoutEvent(dir, { kind: "state", state: "cancelled" });
+    if (!(await finalState(dir))) await recordScoutState(dir, "cancelled");
     return;
   }
   if (exitCode !== 0 || output.lastText === "") {
-    await appendScoutEvent(dir, { kind: "state", state: "failed", error: exitCode !== 0 ? `pi exited with ${exitCode}` : "the scout ended without a report" });
+    await recordScoutState(dir, "failed", exitCode !== 0 ? `pi exited with ${exitCode}` : "the scout ended without a report");
     return;
   }
   await writeFile(join(dir, "report.md"), `${output.lastText}\n`);
-  await appendScoutEvent(dir, { kind: "state", state: "done" });
+  await recordScoutState(dir, "done");
 }
 
 if (import.meta.main) {
@@ -156,7 +157,7 @@ if (import.meta.main) {
     () => false,
     async (error: unknown) => {
       console.error(`scout runner: ${errorText(error)}`);
-      await appendScoutEvent(dir, { kind: "state", state: "failed", error: errorText(error) }).catch(() => undefined);
+      await recordScoutState(dir, "failed", errorText(error)).catch(() => undefined);
       return true;
     },
   );

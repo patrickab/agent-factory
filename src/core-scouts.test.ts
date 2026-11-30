@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { callAction, type TaskView } from "./core.ts";
 import { caseDir, expectError, fakeRecord, git, ID_1, ID_2, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { sendScout, waitForScout } from "./core-scouts.ts";
-import { cancelScout, cancelScouts, planScouts, readScout, scoutDirs, scoutLockPath, scoutView, type ScoutView } from "./scouts.ts";
+import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
 import { readStore, writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { PLANNER_PLAN_ENV } from "./planner.ts";
 import { signalRunner } from "./spawn.ts";
@@ -183,5 +183,60 @@ describe("shared scouts of a repository", () => {
     const { scout, timedOut } = await waitForScout(sent.dir);
     expect(timedOut).toBe(false);
     expect(scout).toMatchObject({ state: "done", caller, plan: PLAN, writes: ["map/a/b"], store: MAP_STORE });
+  });
+});
+
+describe("scout records", () => {
+  const declaration = (changes: Partial<ScoutDeclaration>): ScoutDeclaration => ({
+    id: crypto.randomUUID(),
+    caller: { kind: "session", id: null },
+    repo: "/r",
+    cwd: "/r/w",
+    concern: "how a works",
+    questions: [],
+    store: "map",
+    plan: null,
+    writes: ["map/a/b"],
+    commit: "c",
+    model: null,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    ...changes,
+  });
+
+  test.each([
+    ["nulls", declaration({})],
+    ["set values", declaration({ caller: { kind: "plan", id: "repo/one" }, plan: "repo/one", model: "p/m", questions: ["why?", "how?"], writes: ["map/a/b", "map/c/d"] })],
+  ])("a declaration with %s reads back the same, queued", async (_name, written) => {
+    const dir = scoutDir(written.caller, written.id);
+    await writeScoutDeclaration(dir, written);
+    const { declaration: read, fold } = await readScout(dir);
+    expect(read).toEqual(written);
+    expect(fold.state).toBe("queued");
+  });
+
+  test("a question's newline is collapsed to one space", async () => {
+    const written = declaration({ questions: ["first\nsecond", "third"] });
+    const dir = scoutDir(written.caller, written.id);
+    await writeScoutDeclaration(dir, written);
+    expect((await readScout(dir)).declaration.questions).toEqual(["first second", "third"]);
+  });
+
+  test("a runner's late done keeps a cancel, its usage is recorded", async () => {
+    const written = declaration({});
+    const dir = scoutDir(written.caller, written.id);
+    await writeScoutDeclaration(dir, written);
+    await recordScoutState(dir, "running");
+    const { runningSince } = await scoutView(dir);
+    await recordScoutState(dir, "cancelled");
+    const { endedAt } = await scoutView(dir);
+    await recordScoutState(dir, "done");
+    await recordScoutUsage(dir, { input: 3, output: 2, cacheRead: 1, cacheWrite: 0, cost: 0.5 });
+
+    const view = await scoutView(dir);
+    expect(view.state).toBe("cancelled");
+    expect(endedAt).not.toBeNull();
+    expect([view.endedAt, view.runningSince]).toEqual([endedAt, runningSince]);
+    expect(runningSince).not.toBeNull();
+    expect(view.usage).toEqual({ input: 3, output: 2, cacheRead: 1, cacheWrite: 0, cost: 0.5 });
   });
 });
