@@ -246,7 +246,8 @@ function waveChildren({ view, agents }: TreeWave): TreeRow[] {
     id: `finished:wave:${view.id}`,
     kind: "finished",
     type: "coder",
-    name: `Finished: ${finished.length} tasks`,
+    name: "",
+    description: `${finished.length} tasks`,
     count: { done: finished.length, total: finished.length, of: "tasks" },
     time: times.reduce((sum, time) => sum + time, 0),
     cost: sumCost(finished.map((row) => row.cost)),
@@ -355,7 +356,8 @@ function treeRows(tags: ReadonlyMap<string, string>, now: number) {
       type: "wave",
       time: spanTime(waves, []),
       count: { done, total, of: "tasks" },
-      name: `Finished: ${waves.length} waves · ${done} tasks`,
+      name: "",
+      description: `${waves.length} waves · ${done} tasks`,
       cost: sumCost(waves.map(({ view }) => view.usage?.cost ?? null)),
       open: false,
       rows: level(finished, path, false),
@@ -397,7 +399,17 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
   const { waves, planners, planned, others, pending } = input;
   const nowMs = Date.parse(now);
   const tags = new Map(waves.map(({ view }) => [view.id, view.tag]));
-  const rows = [...planners.map(plannerRow), ...treeRows(tags, nowMs).level(tagTree(waves, planned), "", true)];
+  const tree = treeRows(tags, nowMs).level(tagTree(waves, planned), "", true);
+  const finishedRow = tree.find((row) => row.kind === "finished");
+  const isPlanFinished = (planner: PlannerView) => {
+    const own = waves.filter(({ view }) => view.plan === planner.plan);
+    const isActive = planner.agents.some((agent) => agent.type === "planner" && agent.active);
+    return !isActive && own.length > 0 && own.every(({ view }) => waveFinal(view.stage)) && (planner.turns.at(-1)?.undeclared.length ?? 0) === 0;
+  };
+  // A finished plan's planner goes under the finished row, so only planners of open plans stand at the top.
+  const finishedPlanners = finishedRow === undefined ? [] : planners.filter(isPlanFinished);
+  if (finishedRow !== undefined) finishedRow.rows = [...finishedPlanners.map(plannerRow), ...finishedRow.rows];
+  const rows = [...planners.filter((planner) => !finishedPlanners.includes(planner)).map(plannerRow), ...tree];
 
   const agents = [...waves.flatMap((wave) => wave.agents), ...planners.flatMap((planner) => planner.agents), ...others];
   const time = wallTime(waves, nowMs);

@@ -104,7 +104,7 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - The planner: a `planner` row above the waves of its plan, shown as soon as the session has one
 - A wave: its orchestrator row first, a `reviewer` row, then its tasks; scouts under their tasks; both agent rows also under finished waves
 - Planned waves of a plan are dim
-- What is finished stands under `Finished` rows, closed by default
+- What is finished stands under one closed row per level whose description counts it (`<x> waves · <y> tasks`, in a wave `<y> tasks`); a finished plan's planner stands under the top one
 
 **Agents section**
 - Right under the header: `Agents`, `<n> agents`, closed by default

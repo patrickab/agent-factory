@@ -19,6 +19,17 @@ function allRows(rows: readonly TreeRow[]): TreeRow[] {
   return rows.flatMap((row) => [row, ...allRows(row.rows)]);
 }
 
+describe("factoryTree planners", () => {
+  test("a finished plan's planner stands under the finished row, an open plan's at the top", () => {
+    const done = look(1, "m/a", { stage: "merged", plan: "x/done", counts: { total: 1, done: 1 } });
+    const open = look(2, "n/b", { plan: "x/open", counts: { total: 1, done: 0 } });
+    const planners = [plannerView({ plan: "x/done" }), plannerView({ plan: "x/open" })];
+    const { rows } = factoryTree({ waves: [done, open], planners, planned: [], others: [], pending: [] }, NOW);
+    expect(rows.filter((row) => row.kind === "planner").map((row) => row.id)).toEqual(["planner:x/open"]);
+    expect(rows.find((row) => row.kind === "finished")!.rows[0]!.id).toBe("planner:x/done");
+  });
+});
+
 describe("factoryTree header", () => {
   const outside = agent({ id: "coder:outside", type: "coder", wave: null, active: true, usage: usage(0.5) });
   const overlapping = [
@@ -67,7 +78,7 @@ describe("factoryTree rows", () => {
       ["task", "actions"],
       ["task", "docs"],
       ["scout", "scout"],
-      ["finished", "Finished: 1 tasks"],
+      ["finished", ""],
     ]);
     const [orchestrator, reviewer, runningTask, pendingTask, , finished] = rows;
     expect(orchestrator!.detail).toEqual({ kind: "orchestrator", id: view.id });
@@ -98,7 +109,7 @@ describe("factoryTree rows", () => {
     const { rows } = factoryTree({ waves, planners: [], planned, others: [], pending: [] }, NOW);
 
     const milestone = rows.find((row) => row.id === "group:m")!;
-    expect(milestone.rows.map((row) => row.name)).toEqual(["a", "b", "q", "d", "Finished: 1 waves · 2 tasks"]);
+    expect(milestone.rows.map((row) => row.name)).toEqual(["a", "b", "q", "d", ""]);
     expect(milestone).toMatchObject({ type: "milestone", count: { done: 1, total: 5, of: "waves" }, cost: 7, time: 40 * MINUTE });
     const [, , queued, plannedRow, finished] = milestone.rows;
     expect(queued!.time).toBe(Date.parse(NOW) - Date.parse(waves[1]!.view.createdAt));
