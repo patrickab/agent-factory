@@ -18,7 +18,7 @@ import { changesMarkdown, planFileChanges, readPlanFile, type PlanChange } from 
 import { findBrainstorm } from "./brainstorm.ts";
 import { runRoleChild } from "./review.ts";
 import { runCommand, type Exec } from "./run.ts";
-import { mapListing, mapStore, readMap } from "./repo-map.ts";
+import { agentMap, mapListing, type MapFile } from "./repo-map.ts";
 import { factoryHome, loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { jsonLines } from "./util.ts";
@@ -137,9 +137,9 @@ function changesLines(changes: PlanChange[]): string[] {
   return markdown === "" ? [] : markdown.split("\n");
 }
 
-export async function mapSection(repo: string, worktree: string): Promise<string[]> {
-  const files = await readMap(mapStore(repo), worktree);
-  return [mapListing(files) || "(empty)", "", "Read a file's facts with map_read."];
+export function mapSection(map: { files: MapFile[]; rendered: string | null }): string[] {
+  if (map.rendered !== null) return ["## The repository's map", "", map.rendered];
+  return ["## The repository's map (files marked [stale] hold facts citing files changed since)", "", mapListing(map.files) || "(empty)", "", "Read a file's facts with map_read."];
 }
 
 /** What each open wave of the plan holds now: its orchestrator's goal, else its request. */
@@ -181,9 +181,7 @@ async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<
     "",
     ...(await startedWavesSection(input.store)),
     "",
-    "## The repository's map (files marked [stale] hold facts citing files changed since)",
-    "",
-    ...(await mapSection(input.repo, worktree)),
+    ...mapSection(await agentMap(worktree)),
     "",
     "## The plan's scouts",
     "",

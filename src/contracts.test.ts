@@ -68,7 +68,7 @@ describe("the launch prefix", () => {
     expect(whole.prefix).toContain("400 and 404");
   });
 
-  test("a structured wave task starts with its referenced contract fact, its map facts and the read command of the wave's other contract", async () => {
+  test("a structured wave task's start payload holds its referenced contract fact, the read command of the other contract and its map paths", async () => {
     const repo = await registeredRepo();
     writeStore(storeRoot, mapStore(repo), { memories: { "map/waves/x": ["MAP-FACT-TEXT"] }, docs: {}, dirs: ["map"], descriptions: { "map/waves/x": "x" } });
     const task = { key: "a", title: "feat: Task a", change: "Build a", contracts: [{ name: "api", fact: "answer" }], facts: ["map/waves/x"], tests: { unit: [] } };
@@ -76,9 +76,10 @@ describe("the launch prefix", () => {
     const taskId = async () => ((await callAction("waves.get", { id: started.wave.id })) as { wave: WaveView }).wave.tasks[0].taskId;
     await until(async () => (await taskId()) !== null, 20_000);
     const record = await readTask((await taskId()) as string);
-    const { prefix } = JSON.parse(record.start.slice("/factory start ".length)) as { prefix: string };
+    const { prefix, facts } = JSON.parse(record.start.slice("/factory start ".length)) as { prefix: string; facts: string[] };
     expect(prefix).toContain("{ok}");
-    expect(prefix).toContain("MAP-FACT-TEXT");
+    expect(prefix).not.toContain("MAP-FACT-TEXT");
+    expect(facts).toEqual(["map/waves/x"]);
     expect(prefix).toContain(`memory-store read ${STORE} run/contract/one.md`);
     expect(Object.keys(record.contracts ?? {}).sort()).toEqual(["api", "core", "one"]);
   }, 30_000);

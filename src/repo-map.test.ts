@@ -1,10 +1,11 @@
 /** The repository's map (`repo-map.ts`) against the fake memory-store CLI and a real repository. */
 import { beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
-import { mapFacts, mapFactsOf, mapListing, mapMove, mapRetire, mapWrite, readMap } from "./repo-map.ts";
+import { agentMap, mapFacts, mapFactsOf, mapListing, mapMove, mapRetire, mapWrite, RENDERED_MAP_NOTE, readMap } from "./repo-map.ts";
+import { saveSettings } from "./settings.ts";
 
 useCoreFixture();
 
@@ -134,5 +135,62 @@ describe("mapMove and mapRetire", () => {
     expect(after.facts.map((fact) => fact.text).sort()).toEqual(files[0].facts.slice(1).map((fact) => fact.text).sort());
     await expect(mapRetire(STORE, "map/a/b")).rejects.toThrow();
     await expect(mapMove(STORE, "map/a/b", "map/a/c")).rejects.toThrow();
+  });
+});
+
+describe("agentMap", () => {
+  const UNKNOWN_COMMIT = "0123456789abcdef0123456789abcdef01234567";
+
+  /** Files A, B, C with times out of path order: B only stale, A old current, stale, new current. */
+  function seedThreeFiles(repo: string, head: string): void {
+    writeStore(storeRoot(), basename(repo), {
+      memories: {
+        "map/area/a": [stamped("a old", head), stamped("a stale", UNKNOWN_COMMIT), stamped("a new", head)],
+        "map/area/b": [stamped("b stale", UNKNOWN_COMMIT)],
+        "map/area/c": [stamped("c only", head)],
+      },
+      docs: {},
+      dirs: ["map"],
+      descriptions: { "map/area/a": "A", "map/area/b": "B", "map/area/c": "C" },
+      updated: { "map/area/a": "2024-03-01T00:00:00Z", "map/area/b": "2024-01-01T00:00:00Z", "map/area/c": "2024-02-01T00:00:00Z" },
+    });
+  }
+
+  test("renders current facts oldest first, files by their last change, stale facts and stale-only files left out", async () => {
+    const { repo, head } = repoWithChange();
+    seedThreeFiles(repo, head);
+    const { files, rendered } = await agentMap(repo);
+    expect(files.map((file) => file.path).sort()).toEqual(["map/area/a", "map/area/b", "map/area/c"]);
+    expect(rendered).toBe(
+      [
+        RENDERED_MAP_NOTE,
+        `### map/area/c — C\n- [f0] ${stamped("c only", head)}`,
+        `### map/area/a — A\n- [f2] ${stamped("a old", head)}\n- [f0] ${stamped("a new", head)}`,
+      ].join("\n\n"),
+    );
+  });
+
+  test("renders only up to the repository's maxMapChars", async () => {
+    const { repo, head } = repoWithChange();
+    seedThreeFiles(repo, head);
+    const whole = await agentMap(repo);
+    const length = (whole.rendered as string).length;
+    await saveSettings(repo, { maxMapChars: length - 1 });
+    const below = await agentMap(repo);
+    await saveSettings(repo, { maxMapChars: length });
+    const exact = await agentMap(repo);
+    expect(below.rendered).toBeNull();
+    expect(exact.rendered).toBe(whole.rendered);
+    expect(below.files).toEqual(exact.files);
+  });
+
+  test("a write moves its file's section last, the new fact last", async () => {
+    const { repo, head } = repoWithChange();
+    seedThreeFiles(repo, head);
+    const before = (await agentMap(repo)).rendered as string;
+    await mapWrite({ store: basename(repo), commit: head, path: "map/area/c", text: "c newer" });
+    const after = (await agentMap(repo)).rendered as string;
+    const [, sectionC, sectionA] = before.split("\n\n");
+    expect(after).toBe([RENDERED_MAP_NOTE, sectionA, `${sectionC.replace("[f0]", "[f1]")}\n- [f0] ${stamped("c newer", head)}`].join("\n\n"));
   });
 });

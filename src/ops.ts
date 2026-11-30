@@ -11,7 +11,7 @@ import { commitMessageFallback, isConventionalTitle } from "./commitmsg.ts";
 import { loadTaskFiles, type TaskFiles } from "./config.ts";
 import { initDraft } from "./draft.ts";
 import { innerReruns, runGateStep } from "./flaky-rerun.ts";
-import { runAfterCreate } from "./launch.ts";
+import { coderFirstMessage, runAfterCreate } from "./launch.ts";
 import {
   abortLeftoverRebase,
   dropPackageSnapshots,
@@ -363,8 +363,8 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
       record(deps, "factory-round", { round: 1, trigger: "start" });
       record(deps, "factory-state", { state: "running", round: 1, reason: "start" });
       // Everything that can fail from here on runs after this prompt: entries reach the file only once a message exists.
-      // A wave task's contracts and map facts go before the request in this first message only; the task records the request without them.
-      deps.sendUserMessage(coderRequest(payload.prefix === undefined ? task.request : `${payload.prefix}\n\n${task.request}`));
+      // A wave task's contracts and the map go before the request in this first message only; the task records the request without them.
+      deps.sendUserMessage(coderRequest(await coderFirstMessage(payload, deps.cwd)));
       return { ok: true };
     } finally {
       session.starting = false;

@@ -188,7 +188,11 @@ describe("/factory start", () => {
     await pi.start();
     expect(pi.entries.map((entry) => entry.customType)).toEqual(["factory-task", "factory-round", "factory-state"]);
     expect(pi.of("factory-task")[0]).toMatchObject({ branch: "task", mainBranch: "main", baseSha: gitIn(repo, "rev-parse", "HEAD") });
-    expect(pi.messages).toEqual([coderRequest("Add task.txt")]);
+    expect(pi.messages).toHaveLength(1);
+    const prompt = String(pi.messages[0]);
+    expect(prompt.endsWith(String(coderRequest("Add task.txt")))).toBe(true);
+    expect(prompt).toContain("## Your task");
+    expect(prompt.indexOf("## Your task")).toBeLessThan(prompt.lastIndexOf(String(coderRequest("Add task.txt"))));
     expect(pi.notes).toHaveLength(1);
   });
 

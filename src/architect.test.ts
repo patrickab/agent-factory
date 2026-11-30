@@ -52,7 +52,7 @@ async function plannedPlan(): Promise<Plan> {
   }
   const mapStore = basename(repo);
   const mapData = readStore(storeRoot(), mapStore);
-  writeStore(storeRoot(), mapStore, { ...mapData, dirs: ["map"], memories: { ...mapData.memories, [READING_FILE]: ["The topic fact\n(explored at 0000000)"] } });
+  writeStore(storeRoot(), mapStore, { ...mapData, dirs: ["map"], memories: { ...mapData.memories, [READING_FILE]: [`The topic fact\n(explored at ${git(repo, "rev-parse", "HEAD")})`] } });
   const planData = readStore(storeRoot(), store);
   writeStore(storeRoot(), store, { ...planData, memories: { ...planData.memories, "run/contract/core/rules": ["core rules hold"] } });
   return { repo, store };
@@ -116,6 +116,7 @@ describe("runArchitect", () => {
 
     const brief = readFileSync(join(architectDir(plan.store), turn.id, "brief.md"), "utf8");
     for (const part of ["THE PLAN DOCUMENT", READING_FILE, "The topic fact", "core rules hold"]) expect(brief).toContain(part);
+    expect(brief).not.toContain("## The reading lists of the waves not started");
 
     const argv = noted("argv").findLast((args) => option(args as string[], "--tools")?.includes("architect_done")) as string[];
     const settings = resolveSettings([await loadSettings(plan.repo)]);

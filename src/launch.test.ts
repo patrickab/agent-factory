@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, runnerEnded, scratch, testPath, until, useCoreFixture } from "./core-test-kit.ts";
-import { deleteTask, launchTask, stackCommit, taskInboxPath, unmergedWork } from "./launch.ts";
+import { coderFirstMessage, deleteTask, launchTask, stackCommit, taskInboxPath, unmergedWork } from "./launch.ts";
+import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { runCommand } from "./run.ts";
+import { saveSettings } from "./settings.ts";
 import { listTasks } from "./tasks.ts";
 
 useCoreFixture();
@@ -240,5 +242,40 @@ describe("unmergedWork", () => {
     writeFileSync(join(worktree, "forgotten.txt"), "work\n");
     const record = { id: "i", repo, worktree, branch: "u", title: "u", sessionId: "test-session-s", sessionDir: caseDir, createdAt: "x", tag: "t", plan: null, wave: null, origin: null, start: "" };
     expect(await unmergedWork(record, "main")).toEqual({ commits: 0, dirty: true });
+  });
+});
+
+describe("coderFirstMessage", () => {
+  test("puts the rendered map between contracts and task, over the limit the named files whole", async () => {
+    const bin = join(caseDir, "store-bin");
+    writeFakeMemoryStore(bin);
+    Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = makeRepo();
+    const head = git(repo, "rev-parse", "HEAD");
+    const unknownCommit = "0123456789abcdef0123456789abcdef01234567";
+    writeStore(join(caseDir, "stores"), basename(repo), {
+      memories: { "map/area/x": [`X-CURRENT\n(explored at ${head})`], "map/area/y": [`Y-STALE\n(explored at ${unknownCommit})`] },
+      docs: {},
+      dirs: ["map"],
+      descriptions: { "map/area/x": "X", "map/area/y": "Y" },
+    });
+    const payload = { request: "REQUEST", title: "t", settings: {} as never, prefix: "CONTRACTS", facts: ["map/area/y"] };
+
+    const rendered = await coderFirstMessage(payload, repo);
+    expect(rendered.startsWith("CONTRACTS\n\n## The repository's map")).toBe(true);
+    expect(rendered).toContain("X-CURRENT");
+    expect(rendered).not.toContain("Y-STALE");
+    expect(rendered.endsWith("## Your task\n\nREQUEST")).toBe(true);
+
+    await saveSettings(repo, { maxMapChars: 1 });
+    const overLimit = await coderFirstMessage(payload, repo);
+    expect(overLimit.startsWith("CONTRACTS\n\n## The map facts your task names")).toBe(true);
+    expect(overLimit).toContain("### map/area/y");
+    expect(overLimit).toContain("[stale");
+    expect(overLimit).toContain("Y-STALE");
+    expect(overLimit).not.toContain("X-CURRENT");
+    expect(overLimit.endsWith("## Your task\n\nREQUEST")).toBe(true);
+
+    expect(await coderFirstMessage({ request: "REQUEST", title: "t", settings: {} as never }, repo)).toBe("REQUEST");
   });
 });

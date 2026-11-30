@@ -5,6 +5,7 @@ import { basename, join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { waveDir } from "./wave-poke.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
+import { saveSettings } from "./settings.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { lockFile } from "./lock.ts";
 import { runCommand } from "./run.ts";
@@ -189,7 +190,8 @@ test("the brief holds the plan document, the listed contracts' facts, the other 
   for (const text of ["PLAN-DOC", "FACT-TEXT", "OTHER-CONTRACT", "wave-plan-w1", "map/area/a", "CONCERN-X", finished.reportPath as string]) expect(brief).toContain(text);
 }, 30_000);
 
-test("the brief holds the facts of the wave's reading list whole with their ids, a stale one marked, and lists the rest", async () => {
+/** A wave whose reading list names `map/area/listed` (a current and a stale fact) and `map/area/gone` (missing); `map/area/other` is not on it. */
+async function readingListWave(): Promise<{ id: string; repo: string }> {
   const store = `plan-${crypto.randomUUID()}`;
   await writePlanFile(store, [{ id: "g1", title: "G", requirements: ["r"] }]);
   const entry = { tag: "plan/w1", title: "feat: w", goals: ["g1"], scope: "s", after: [], reading: ["map/area/listed", "map/area/gone"], tasks: [], orchestrated: true };
@@ -204,6 +206,19 @@ test("the brief holds the facts of the wave's reading list whole with their ids,
   // The fake store's ids count from the newest: the current fact is f0, the stale one f1.
   const listed = [`STALE-FACT at cited.txt:1\n(explored at ${explored})`, `CURRENT-FACT at cited.txt:1\n(explored at ${git(repo, "rev-parse", "HEAD")})`];
   writeMap(repo, { "map/area/listed": listed, "map/area/other": [`FACT-OTHER\n(explored at ${explored})`] });
+  return { id, repo };
+}
+
+test("the brief holds the rendered map without stale facts or a reading list when it fits", async () => {
+  const { id, repo } = await readingListWave();
+  await orchestrate(id, repo);
+  const brief = briefOf(id);
+  expect([brief.includes("CURRENT-FACT"), brief.includes("STALE-FACT"), brief.includes("Your reading list:")]).toEqual([true, false, false]);
+}, 30_000);
+
+test("above maxMapChars the brief holds the facts of the wave's reading list whole with their ids, a stale one marked, and lists the rest", async () => {
+  const { id, repo } = await readingListWave();
+  await saveSettings(repo, { maxMapChars: 1 });
   await orchestrate(id, repo);
   const brief = briefOf(id);
   const factLines = brief.split("\n").filter((line) => line.includes("-FACT at"));

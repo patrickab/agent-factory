@@ -49,8 +49,10 @@ export interface StartPayload {
   request: string;
   title: string;
   settings: Settings;
-  /** Only in the payload, never recorded: goes before the request in the coder's first message (a wave task's contracts and map facts). */
+  /** Only in the payload, never recorded: a wave task's contracts part, before the map in the coder's first message. */
   prefix?: string;
+  /** Only in the payload: the task's named map paths, shown whole when the map is too long to render. */
+  facts?: string[];
 }
 
 export interface Task extends StartPayload {
@@ -468,6 +470,6 @@ export function rejectingLines(findings: readonly Finding[]): string {
 export function parseStartPayload(text: string): StartPayload {
   const raw = JSON.parse(text) as Partial<StartPayload> | null;
   if (typeof raw?.request !== "string" || raw.request.trim() === "" || typeof raw.title !== "string" || raw.title.trim() === "" || !raw.settings) throw new Error("the payload needs a request, a title and settings");
-  const { request, title, settings, prefix } = raw;
-  return { request, title, settings, ...(prefix?.trim() ? { prefix } : {}) };
+  const { request, title, settings, prefix, facts } = raw;
+  return { request, title, settings, ...(prefix?.trim() ? { prefix } : {}), ...(facts?.length ? { facts } : {}) };
 }

@@ -15,6 +15,7 @@ import { readPlan } from "./feature-plans.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutView, writeScoutDeclaration } from "./scouts.ts";
 import { appendPlannerEvent, plannerDir, plannerDue, plannerLockPath, readPlannerLog, startPlanner, type PlannerCause, type PlannerEvent } from "./planner.ts";
+import { saveSettings } from "./settings.ts";
 import { stopWaveRunners } from "./wave-poke.ts";
 import { appendWaveEvent, createWave, type WaveStage, type WaveView } from "./waves.ts";
 
@@ -42,7 +43,7 @@ async function emptyPlan(name = "repo"): Promise<Plan> {
 
 const writeGoals = (plan: Plan, goals: unknown[], origin?: string) => callAction("plans.write", { plan: plan.store, goals }, { cwd: plan.repo, origin });
 
-/** A started plan with goal `a` (requirement `REQ-A`), a stale fact `map/area/topic` in its repository's map, and the planner's first turn (started by the write) ended. */
+/** A started plan with goal `a` (requirement `REQ-A`), a stale fact `map/area/topic` and a current fact `map/area/current` in its repository's map, and the planner's first turn (started by the write) ended. */
 async function startedPlan(name = "repo"): Promise<Plan> {
   const plan = await emptyPlan(name);
   const lock = plannerLockPath(plannerDir(plan.store));
@@ -59,7 +60,7 @@ async function startedPlan(name = "repo"): Promise<Plan> {
   }
   const mapStore = basename(plan.repo);
   const data = readStore(storeRoot(), mapStore);
-  writeStore(storeRoot(), mapStore, { ...data, dirs: ["map"], memories: { ...data.memories, "map/area/topic": ["How the area works\n(explored at 0000000)"] } });
+  writeStore(storeRoot(), mapStore, { ...data, dirs: ["map"], memories: { ...data.memories, "map/area/topic": ["How the area works\n(explored at 0000000)"], "map/area/current": [`CURRENT-FACT\n(explored at ${git(plan.repo, "rev-parse", "HEAD")})`] } });
   return plan;
 }
 
@@ -101,17 +102,20 @@ describe("startPlanner", () => {
       const turnDir = join(plannerDir(plan.store), turn.id);
       expect(sessionFiles(turnDir)).toHaveLength(1);
       const brief = readFileSync(join(turnDir, "brief.md"), "utf8");
-      const mapLine = brief.split("\n").find((line) => line.startsWith("- map/area/topic"));
-      expect([brief.includes("REQ-A"), mapLine?.includes("[stale")]).toEqual([true, true]);
+      const mapPart = brief.split("## The repository's map\n")[1]?.split("\n## ")[0] ?? "";
+      expect([brief.includes("REQ-A"), mapPart.includes("CURRENT-FACT"), brief.includes("How the area works")]).toEqual([true, true, false]);
       expect(noted<{ cacheRetention: string }>("planning").map((call) => call.cacheRetention)).toEqual(["short"]);
       expect(git(plan.repo, "worktree", "list")).not.toContain("planner-");
       expect(brief.split("## What each started wave was given\n\n")[1]?.startsWith("(none)")).toBe(true);
 
       await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
+      await saveSettings(plan.repo, { maxMapChars: 1 });
       await writeGoals(plan, [{ id: "a", title: "Goal a", requirements: ["REQ-NEW"] }]);
       await until(async () => (await ends(plan)).length === 3, TWO_TURNS_MS);
       const next = (await turns(plan)).at(-1) as TurnEvent;
-      const [planPart, wavesPart] = readFileSync(join(plannerDir(plan.store), next.id, "brief.md"), "utf8").split("## What each started wave was given");
+      const nextBrief = readFileSync(join(plannerDir(plan.store), next.id, "brief.md"), "utf8");
+      expect(nextBrief.split("\n").find((line) => line.startsWith("- map/area/topic"))).toContain("[stale");
+      const [planPart, wavesPart] = nextBrief.split("## What each started wave was given");
       const waveEntry = wavesPart?.split("\n## ")[0] ?? "";
       expect([planPart?.includes("REQ-NEW"), waveEntry.includes("### m1/one"), waveEntry.includes("REQ-A")]).toEqual([true, true, true]);
     } finally {

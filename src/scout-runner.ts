@@ -9,7 +9,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { agentPrompt } from "./prompts.ts";
-import { mapListing, readMap } from "./repo-map.ts";
+import { agentMap, mapListing, type MapFile } from "./repo-map.ts";
 import {
   callerKey,
   FINAL_SCOUT_STATES,
@@ -33,8 +33,13 @@ import { errorText } from "./util.ts";
 
 const POLL_MS = 1_000;
 
-/** The scout's brief: the concern, the map's listing, its paths, the rules and the report's shape. */
-export function scoutPrompt(declaration: ScoutDeclaration, listing: string): string {
+/** The scout's brief: the concern, the map (rendered when it fits, else its listing), its paths, the rules and the report's shape. */
+export function scoutPrompt(declaration: ScoutDeclaration, map: { files: MapFile[]; rendered: string | null }): string {
+  const mapPart = map.rendered === null ? `Its files:\n\n${mapListing(map.files).trim() || "(empty)"}` : `Its current facts:\n\n${map.rendered}`;
+  const firstStep =
+    map.rendered === null
+      ? "Read the listing above, then with map_read the files on the concern"
+      : "Read the map above, then with map_read the files you write to and the files on the concern it lacks (they show the stale facts the map leaves out)";
   const questions = declaration.questions.length === 0 ? "" : `\n## Questions\n\n${declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n")}\n`;
   return `You are a scout: you explore the code in your working directory, read-only, for a caller who needs one concern answered.
 
@@ -44,15 +49,13 @@ ${declaration.concern}
 ${questions}
 ## The map
 
-The repository's map keeps what was learned about its code, a file per subject with several facts. Its files:
-
-${listing.trim() || "(empty)"}
+The repository's map keeps what was learned about its code, a file per subject with several facts. ${mapPart}
 
 You write only to: ${declaration.writes.join(", ")}. The code is at commit ${declaration.commit}; it is stamped on your facts for you.
 
 ## How you work
 
-1. Read the listing above, then with map_read the files on the concern
+1. ${firstStep}
 2. Facts not marked [stale are current: answer from them without exploring again
 3. Else explore with read, grep, find and ls, and write what you learn with map_write to one of your paths: a fact is what the code does, each claim with file:line. An existing file is extended: add a fact, do not repeat what it holds
 4. A fact marked [stale, or one you find wrong: check it against the code and replace it (map_write with its id), or retire it when it no longer holds (map_retire)
@@ -112,9 +115,8 @@ async function main(dir: string): Promise<void> {
   if (!process.env[AGENT_HELD_ENV]) await takeAgentSlot(slotPool("agent"));
   if (!(await takeSlot(dir, declaration))) return;
 
-  const listing = mapListing(await readMap(declaration.store, declaration.cwd));
   const promptFile = join(dir, "prompt.md");
-  await writeFile(promptFile, scoutPrompt(declaration, listing));
+  await writeFile(promptFile, scoutPrompt(declaration, await agentMap(declaration.cwd)));
   const argv = ["pi", "--mode", "json", "-p", "--tools", "read,grep,find,ls,map_read,map_write,map_retire", "-ne", "-e", SCOUT_EXTENSION_PATH];
   argv.push("--no-context-files", "--append-system-prompt", agentPrompt("scout", declaration.cwd));
   argv.push("--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", join(dir, "session"));

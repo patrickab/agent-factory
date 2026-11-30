@@ -12,7 +12,7 @@ import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
-import { mapFactsOf, mapStore } from "./repo-map.ts";
+import { agentMap, mapFactsOf, mapStore } from "./repo-map.ts";
 import type { ContractRef } from "./task-shape.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
@@ -48,9 +48,9 @@ export async function requireTarget(repo: string, branch: string): Promise<void>
   }
 }
 
-/** The prompt that starts a task in its session; `prefix` (its contracts and map facts) goes before the request in the coder's first message only. */
-function startCommand(title: string, request: string, settings: Settings, prefix?: string): string {
-  const payload: StartPayload = { request, title, settings, ...(prefix === undefined ? {} : { prefix }) };
+/** The prompt that starts a task in its session; `prefix` (its contracts) and `facts` go into the coder's first message only. */
+function startCommand(title: string, request: string, settings: Settings, prefix?: string, facts?: readonly string[]): string {
+  const payload: StartPayload = { request, title, settings, ...(prefix === undefined ? {} : { prefix }), ...(facts?.length ? { facts: [...facts] } : {}) };
   return `/factory start ${JSON.stringify(payload)}`;
 }
 
@@ -136,13 +136,29 @@ async function afterCreateUnlessPackaged(exec: Exec, worktree: string, id: strin
 
 const MAP_FACTS_HEADING = "## The map facts your task names\nA fact marked [stale cites a file that changed since it was written: check it against the code before you rely on it.";
 
-/** The prefix of the coder's first message: the contracts part, the map facts (stale marks against `worktree`'s HEAD) and `## Your task`; undefined without either. */
-async function firstMessagePrefix(contractsPart: string | undefined, repo: string, worktree: string, facts: readonly string[]): Promise<string | undefined> {
-  if (facts.length === 0) return contractsPart === undefined ? undefined : `${contractsPart}\n\n## Your task`;
-  // An unreadable map (no memory-store) must not fail the launch: that would block the whole wave.
-  const mapFacts = await mapFactsOf(mapStore(repo), worktree, facts).catch((error: unknown) => `The map could not be read (${errorText(error)}): read ${facts.join(", ")} with map_read.`);
-  const mapPart = `${MAP_FACTS_HEADING}\n\n${mapFacts}`;
-  return [contractsPart, mapPart, "## Your task"].filter((part) => part !== undefined).join("\n\n");
+/**
+ * The coder's first message: its contracts, the map and `## Your task`, then the request. Built in the coder's session,
+ * so the map (up to `maxMapChars`) never goes into the task record.
+ */
+export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<string> {
+  const mapPart = await coderMapPart(payload.facts ?? [], cwd);
+  const parts = [payload.prefix, mapPart].filter((part) => part !== undefined);
+  if (parts.length === 0) return payload.request;
+  return [...parts, "## Your task", payload.request].join("\n\n");
+}
+
+/** The rendered map; over the limit the named map files whole; undefined without either. */
+async function coderMapPart(facts: readonly string[], cwd: string): Promise<string | undefined> {
+  try {
+    const { rendered } = await agentMap(cwd);
+    if (rendered !== null) return `## The repository's map\n\n${rendered}`;
+    if (facts.length === 0) return undefined;
+    const { primary } = await primaryCheckout(runCommand, cwd);
+    return `${MAP_FACTS_HEADING}\n\n${await mapFactsOf(mapStore(primary), cwd, facts)}`;
+  } catch (error) {
+    // An unreadable map (no memory-store) must not fail the start: that would block the whole wave.
+    return `The map could not be read (${errorText(error)}): read it with map_read.`;
+  }
 }
 
 /** Start of every stack commit's subject. */
@@ -234,7 +250,6 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
       await withLock(join(factoryHome(), "locks", `${repoDirName(repo)}.hooks`), "hooks are busy", Infinity, () => afterCreateUnlessPackaged(commands.run, worktree, id), input.signal);
       if (aborted()) throw new Error("the start was aborted");
       await input.beforeRecord?.(settings.branch, worktree);
-      const prefix = await firstMessagePrefix(contracts?.prefix, repo, worktree, input.references?.facts ?? []);
       record = {
         id,
         repo,
@@ -248,7 +263,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
         plan: input.plan ?? null,
         wave: input.wave ?? null,
         origin: input.origin ?? null,
-        start: startCommand(input.title, input.request, settings, prefix),
+        start: startCommand(input.title, input.request, settings, contracts?.prefix, input.references?.facts),
         ...(contracts === undefined ? {} : { contracts: contracts.stamps }),
       };
       // The record only once its runner holds the task: a record without a state and without a runner reads interrupted.

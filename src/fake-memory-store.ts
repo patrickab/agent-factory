@@ -12,12 +12,14 @@
  *   in its `memory_stores:` line, `ls <store> <dir>` of a declared but empty directory prints `(empty)`
  * - A store with `dirs` is strict as the real one: `apply` to a path outside them fails `undeclared_directory`, an `add`
  *   that creates a memory needs a description; `create <store> <dir>...` creates the store when missing and declares them
+ * - `ls` prints ` · updated <iso>` per memory: `updated[path]`, set to now (seconds, `Z`) by `add` and `update`,
+ *   `2000-01-01T00:00:00Z` for a memory seeded without one; `retire` leaves it (the real CLI lowers it to the newest remaining fact)
  * - `$FAKE_STORE_LOG`, when set, gets one line per call: its arguments
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type FakeStore = { memories: Record<string, string[]>; docs: Record<string, string>; dirs?: string[]; descriptions?: Record<string, string> };
+export type FakeStore = { memories: Record<string, string[]>; docs: Record<string, string>; dirs?: string[]; descriptions?: Record<string, string>; updated?: Record<string, string> };
 
 export function writeFakeMemoryStore(bin: string): void {
   mkdirSync(bin, { recursive: true });
@@ -65,7 +67,7 @@ if (command === "create") {
     if (nested.length > 0) out.push("memory_stores: " + nested.join(", "));
   }
   if (dirs.size > 0) out.push("directories: " + [...dirs].join(", "));
-  if (memories.length > 0) out.push("memories:", ...memories.map((path) => "- " + path + " — " + describe(path) + " · " + data.memories[path].length + " facts"));
+  if (memories.length > 0) out.push("memories:", ...memories.map((path) => "- " + path + " — " + describe(path) + " · " + data.memories[path].length + " facts · updated " + (data.updated?.[path] ?? "2000-01-01T00:00:00Z")));
   if (docs.length > 0) out.push("documents:", ...docs.map((path) => "- " + path + " · 1 bytes"));
 } else if (command === "read") {
   for (const path of rest) {
@@ -85,6 +87,7 @@ if (command === "create") {
       process.exit(1);
     }
     if (op.description) (data.descriptions ??= {})[op.path] = op.description;
+    if (op.op === "add" || op.op === "update") (data.updated ??= {})[op.path] = new Date().toISOString().replace(/\\.\\d+Z$/, "Z");
     if (op.op === "add") (data.memories[op.path] ??= []).push(op.text);
     else if (op.op === "write_doc") data.docs[op.path] = op.text;
     else if (!(op.path in data.memories)) {

@@ -16,7 +16,7 @@ import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
 import { mapSection, plannerDir } from "./planner.ts";
 import { Log, record } from "./records.ts";
-import { mapFacts, mapStore, readMap } from "./repo-map.ts";
+import { agentMap, mapFacts, type MapFile } from "./repo-map.ts";
 import { runRoleChild } from "./review.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
@@ -68,11 +68,11 @@ export async function architectWaveContracts(store: string): Promise<Map<string,
 }
 
 /** The map files the reading lists of the entries not declared yet name, whole. */
-async function readingListSection(store: string, repo: string, worktree: string): Promise<string[]> {
+async function readingListSection(store: string, mapFiles: MapFile[]): Promise<string[]> {
   const planned = (await plannedStates(store)).filter((entry) => entry.state === "planned");
   const reading = new Set(planned.flatMap((entry) => entry.reading));
-  const files = (await readMap(mapStore(repo), worktree)).filter((file) => reading.has(file.path));
-  return [mapFacts(files) || "(none)"];
+  const files = mapFiles.filter((file) => reading.has(file.path));
+  return ["## The reading lists of the waves not started", "", mapFacts(files) || "(none)", ""];
 }
 
 /** Every contract of the store with its facts. */
@@ -85,6 +85,9 @@ async function contractsSection(store: string, worktree: string): Promise<string
 }
 
 async function architectBrief(input: ArchitectInput, worktree: string): Promise<string> {
+  const map = await agentMap(worktree);
+  // A rendered map holds the reading lists' files already; the plan names each wave's list.
+  const readingLists = map.rendered === null ? await readingListSection(input.store, map.files) : [];
   return [
     `# Architecting the plan ${input.store}`,
     "",
@@ -94,14 +97,9 @@ async function architectBrief(input: ArchitectInput, worktree: string): Promise<
     "",
     input.planDocument,
     "",
-    "## The repository's map (files marked [stale] hold facts citing files changed since)",
+    ...mapSection(map),
     "",
-    ...(await mapSection(input.repo, worktree)),
-    "",
-    "## The reading lists of the waves not started",
-    "",
-    ...(await readingListSection(input.store, input.repo, worktree)),
-    "",
+    ...readingLists,
     "## The plan's contracts",
     "",
     ...(await contractsSection(input.store, worktree)),

@@ -11,11 +11,11 @@ import { git, primaryCheckout } from "./git.ts";
 import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { writtenLog } from "./scouts.ts";
-import { factoryHome } from "./settings.ts";
+import { factoryHome, loadSettings, resolveSettings } from "./settings.ts";
 import { apply, create, ls, read } from "./store.ts";
 
 export type MapFact = { id: string; text: string; commit: string | null; cites: string[]; changed: string[]; stale: boolean };
-export type MapFile = { path: string; description: string; facts: MapFact[] };
+export type MapFile = { path: string; description: string; updated: string; facts: MapFact[] };
 /** The map's store, a checkout of its repository and that checkout's HEAD. */
 export type MapView = { store: string; cwd: string; commit: string };
 
@@ -26,7 +26,9 @@ const SEGMENT = /^[A-Za-z0-9._-]+$/;
 const FILE_REFERENCE = /((?:[\w./-]+\.\w+|(?:[\w./-]*\/)?(?:Makefile|Dockerfile))):\d+/g;
 const COMMIT_STAMP = /^\(explored at ([0-9a-f]+)\)\s*$/;
 const FACT_START = /^- \[([0-9a-z]+)\] (.*)$/;
-const LISTED_MEMORY = /^- (\S+) — (.*) · (\d+) facts/;
+const LISTED_MEMORY = /^- (\S+) — (.*) · (\d+) facts · updated (\S+)/;
+export const RENDERED_MAP_NOTE =
+  "Current facts only, each file's in the order they were written; files by their last change, oldest first. A stale fact is left out: map_read without paths lists every file with its stale marks, map_read with paths shows a file whole.";
 const MAX_DIFF_LISTING_CHARS = 1_000_000;
 
 type StoredFact = { id: string; text: string };
@@ -67,16 +69,18 @@ const mapLock = (store: string) => join(factoryHome(), "locks", `${encodeURIComp
 /** Runs `act` holding the map's lock; `withLock` is not re-entrant, so `act` never takes it again. */
 const underMapLock = <T>(store: string, act: () => Promise<T>) => withLock(mapLock(store), `the map of ${store} is busy`, Infinity, act);
 
-/** The memories under `dir` of `store` and below it, with their descriptions; none when `dir` does not exist. */
-async function listMemories(store: string, dir: string): Promise<Map<string, string>> {
+type ListedMemory = { description: string; updated: string };
+
+/** The memories under `dir` of `store` and below it, with their descriptions and last change; none when `dir` does not exist. */
+async function listMemories(store: string, dir: string): Promise<Map<string, ListedMemory>> {
   const listing = await ls(store, dir);
-  const memories = new Map<string, string>();
+  const memories = new Map<string, ListedMemory>();
   if (listing === null) return memories;
   for (const line of listing.text.split("\n")) {
     const match = LISTED_MEMORY.exec(line);
-    if (match !== null && Number(match[3]) > 0) memories.set(match[1], match[2]);
+    if (match !== null && Number(match[3]) > 0) memories.set(match[1], { description: match[2], updated: match[4] });
   }
-  for (const subdir of listing.dirs) for (const [path, description] of await listMemories(store, subdir)) memories.set(path, description);
+  for (const subdir of listing.dirs) for (const [path, listed] of await listMemories(store, subdir)) memories.set(path, listed);
   return memories;
 }
 
@@ -132,7 +136,7 @@ async function movePlanMap(planStore: string, store: string, described: Set<stri
     if (facts.length === 0) continue;
     const segments = path.split("/");
     const target = segments.length === 3 ? mapPath(path) : `${MAP_DIR}/${UNSORTED_AREA}/${segments.slice(1).join("-")}`;
-    const description = described.has(target) ? undefined : memories.get(path);
+    const description = described.has(target) ? undefined : memories.get(path)?.description;
     described.add(target);
     await apply(store, addOps(target, facts, description));
     await apply(planStore, retireOps(path, facts));
@@ -167,7 +171,7 @@ export async function readMap(store: string, cwd: string, paths?: readonly strin
     const changed = changedSinceCommit === null ? [] : cites.filter((file) => changedSinceCommit.has(file.replace(/^\.\//, "")));
     return { id, text, commit, cites, changed, stale: changedSinceCommit === null || changed.length > 0 };
   };
-  const files = wanted.map(async (path, index) => ({ path, description: memories.get(path) ?? "", facts: await Promise.all(factsByPath[index].map(markFact)) }));
+  const files = wanted.map(async (path, index) => ({ path, ...(memories.get(path) as ListedMemory), facts: await Promise.all(factsByPath[index].map(markFact)) }));
   return (await Promise.all(files)).filter((file) => file.facts.length > 0);
 }
 
@@ -180,6 +184,26 @@ export function mapListing(files: readonly MapFile[]): string {
       return staleCount === 0 ? line : `${line} [stale: ${staleCount} of ${facts.length}]`;
     })
     .join("\n");
+}
+
+/** The current facts of every file, oldest first, files by their last change (contract map-render: render). */
+export function renderMap(files: readonly MapFile[]): string {
+  const byLastChange = [...files].sort((a, b) => (a.updated === b.updated ? (a.path < b.path ? -1 : 1) : a.updated < b.updated ? -1 : 1));
+  const sections = byLastChange.flatMap(({ path, description, facts }) => {
+    const currentOldestFirst = facts.filter((fact) => !fact.stale).reverse();
+    if (currentOldestFirst.length === 0) return [];
+    return [[`### ${path} — ${description}`, ...currentOldestFirst.map((fact) => `- [${fact.id}] ${fact.text}`)].join("\n")];
+  });
+  return [RENDERED_MAP_NOTE, sections.length === 0 ? "(no current facts)" : sections.join("\n\n")].join("\n\n");
+}
+
+/** The map of the repository `cwd` is a checkout of: its files, and its rendering when within `maxMapChars`, else null. */
+export async function agentMap(cwd: string): Promise<{ files: MapFile[]; rendered: string | null }> {
+  const { primary } = await primaryCheckout(runCommand, cwd);
+  const files = await readMap(mapStore(primary), cwd);
+  const rendered = renderMap(files);
+  const { maxMapChars } = resolveSettings([await loadSettings(primary)]);
+  return { files, rendered: rendered.length <= maxMapChars ? rendered : null };
 }
 
 function staleMark(fact: MapFact): string {
@@ -263,7 +287,7 @@ export async function mapMove(store: string, from: string, into: string): Promis
   return underMapLock(store, async () => {
     const facts = await factsToChange(store, source);
     const [targetFacts] = await readFacts(store, [target]);
-    const description = targetFacts.length === 0 ? (await listMemories(store, source.split("/").slice(0, 2).join("/"))).get(source) : undefined;
+    const description = targetFacts.length === 0 ? (await listMemories(store, source.split("/").slice(0, 2).join("/"))).get(source)?.description : undefined;
     await apply(store, addOps(target, facts, description));
     await apply(store, retireOps(source, facts));
     return { from: source, into: target, moved: facts.length };

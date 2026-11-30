@@ -7,7 +7,7 @@
  * - An orchestrating turn's brief (`brief.md`) holds the documents its session starts from: the goal, the wave's tasks with
  *   their states, the plan document (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave
  *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, the
- *   repository's map (`readMap` in the worktree: its execution-plan entry's reading list whole, the rest listed), what runs
+ *   repository's map (`agentMap` in the worktree: rendered when it fits, else its execution-plan entry's reading list whole, the rest listed), what runs
  *   now (free agent slots, the started tasks of the open waves on its target), the plan's scouts
  * - Its turn ends with `orchestration_done {summary}`; the wave runner (`wave-build.ts`) moves the stage
  * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
@@ -26,7 +26,7 @@ import { basename, join } from "node:path";
 import { withLock } from "./lock.ts";
 import { runRoleChild } from "./review.ts";
 import { readExecutionPlan } from "./execution-plan.ts";
-import { mapFacts, mapListing, mapStore, readMap } from "./repo-map.ts";
+import { agentMap, mapFacts, mapListing } from "./repo-map.ts";
 import { ls } from "./store.ts";
 import { planScouts, type PlanScout } from "./scouts.ts";
 import { waveContractName } from "./core-contracts.ts";
@@ -108,19 +108,21 @@ async function contractsSection(fold: WaveFold & { plan: string }, worktree: str
 }
 
 /**
- * The map's section, read in `worktree` (stale marked against its HEAD). With a reading list in the wave's execution-plan
+ * The map's section, read in `worktree` (stale marked against its HEAD): the rendered map when it fits. Else with a reading list in the wave's execution-plan
  * entry: its files whole (a missing one named), then the listing of the other files; without one the whole listing.
  */
 async function mapSection(fold: WaveFold & { plan: string }, worktree: string): Promise<string[]> {
+  const { files, rendered } = await agentMap(worktree);
+  if (rendered !== null) return ["## The map (the repository's)", "", rendered];
+  const heading = ["## The map (the repository's; facts marked [stale] cite files changed since; read facts with map_read)", ""];
   const entry = (await readExecutionPlan(fold.plan))?.waves.find((wave) => wave.tag === fold.tag);
   const reading = entry?.reading ?? [];
-  const files = await readMap(mapStore(fold.repo), worktree);
-  if (reading.length === 0) return [mapListing(files) || "(empty)"];
+  if (reading.length === 0) return [...heading, mapListing(files) || "(empty)"];
   const readFiles = files.filter((file) => reading.includes(file.path));
   const otherFiles = files.filter((file) => !reading.includes(file.path));
   const missingLines = reading.filter((path) => !readFiles.some((file) => file.path === path)).map((path) => `### ${path} (missing from the map)`);
   const readFacts = [mapFacts(readFiles), ...missingLines].filter((part) => part !== "").join("\n\n");
-  return ["Your reading list:", "", readFacts, "", "The other files:", "", mapListing(otherFiles) || "(none)"];
+  return [...heading, "Your reading list:", "", readFacts, "", "The other files:", "", mapListing(otherFiles) || "(none)"];
 }
 
 /** Per wave this one comes after: its tag and every fact of the contracts it lists that this wave does not. */
@@ -212,8 +214,6 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: s
     ...(await contractsSection(fold, worktree)),
     "",
     ...earlierContracts,
-    "## The map (the repository's; facts marked [stale] cite files changed since; read facts with map_read)",
-    "",
     ...(await mapSection(fold, worktree)),
     "",
     "## What runs now",
