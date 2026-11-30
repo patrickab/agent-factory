@@ -159,33 +159,52 @@ test("agentTable lists every agent by started with a foot per type in order of f
   ]);
 });
 
-test("factoryTree shows a session's chain as one closed first row of its groups, items by the look's order", () => {
+test("factoryTree shows a session's chain as one closed first row of its linked tree", () => {
   const item = (id: string, fields: Record<string, unknown>) => ({ id, seq: 1, at: NOW, by: "user", ...fields });
   const log = (items: ReturnType<typeof item>[]) => ({ seq: items.length, items });
   const chain: ChainLook = {
     repo: "/repo",
     store: "repo/chain",
     logs: {
-      idea: log([item("idea-2", { title: "high", priority: 5 }), item("idea-1", { title: "low", priority: 1 })]),
-      question: log([item("question-1", { title: "open one", state: "open" }), item("question-2", { title: "answered one", state: "answered" })]),
-      decision: log([item("decision-1", { title: "settled" })]),
+      idea: log([item("idea-1", { title: "one" }), item("idea-2", { title: "two" }), item("idea-3", { title: "three" })]),
+      question: log([
+        item("question-1", { title: "q1", idea: ["idea-1"], state: "open" }),
+        item("question-2", { title: "q2", idea: ["idea-1"], state: "answered" }),
+        item("question-3", { title: "q3", idea: [], state: "open" }),
+      ]),
+      decision: log([
+        item("decision-1", { title: "d1", ideas: [], closes_questions: ["question-2"] }),
+        item("decision-2", { title: "d2", ideas: ["idea-2"], closes_questions: [] }),
+        item("decision-3", { title: "d3", ideas: [], closes_questions: [] }),
+      ]),
       plan: log([item("plan-1", { plan_name: "p1", approved: "yes" })]),
-      specification: log([item("specification-1", { title: "spec", plan_name: "p1" }), item("specification-2", { title: "orphan", plan_name: "gone" })]),
+      specification: log([
+        item("specification-1", { title: "s1", plan_name: "p1", ideas: ["idea-1", "idea-2"] }),
+        item("specification-2", { title: "s2", plan_name: "p2", ideas: ["idea-1"] }),
+      ]),
     },
   };
   const empty = { waves: [], planners: [], planned: [], others: [], pending: [] };
   const [chainRow] = factoryTree({ ...empty, chain }, NOW).rows;
-  expect(chainRow).toMatchObject({ id: "chain", kind: "chain", open: false, description: "2 ideas · 2 questions (1 open) · 1 decisions · 1 plans · 2 specifications" });
-  const groups = chainRow.rows.map((group) => ({ id: group.id, kind: group.kind, description: group.description, items: group.rows.map((row) => [row.id, row.kind, row.description, row.status]) }));
-  expect(groups).toEqual([
-    { id: "chain/idea", kind: "chain-group", description: "2", items: [["chain/idea-2", "chain-item", "high", ""], ["chain/idea-1", "chain-item", "low", ""]] },
-    { id: "chain/question", kind: "chain-group", description: "2", items: [["chain/question-1", "chain-item", "open one", "open"], ["chain/question-2", "chain-item", "answered one", "answered"]] },
-    { id: "chain/decision", kind: "chain-group", description: "1", items: [["chain/decision-1", "chain-item", "settled", ""]] },
-    { id: "chain/plan", kind: "chain-group", description: "1", items: [["chain/plan-1", "chain-item", "p1", "approved"]] },
-    { id: "chain/specification", kind: "chain-group", description: "1", items: [["chain/specification-2", "chain-item", "orphan", ""]] },
+  expect(chainRow).toMatchObject({ id: "chain", kind: "chain", open: false, description: "3 ideas · 3 questions (2 open) · 3 decisions · 1 plans · 2 specifications" });
+  type Shape = [string, string, Shape[]];
+  const shape = (row: TreeRow): Shape => [row.id, row.status, row.rows.map(shape)];
+  const s1 = "chain/plan-1/specification-1";
+  const s2 = "chain/p2/specification-2";
+  expect(chainRow.rows.map(shape)).toEqual([
+    ["chain/plan-1", "approved", [[s1, "", [
+      [`${s1}/idea-1`, "1 open", [[`${s1}/idea-1/question-1`, "open", []], [`${s1}/idea-1/question-2`, "answered", []], [`${s1}/idea-1/decision-1`, "", []]]],
+      [`${s1}/idea-2`, "", [[`${s1}/idea-2/decision-2`, "", []]]],
+    ]]]],
+    ["chain/p2", "", [[s2, "", [[`${s2}/idea-1`, "1 open", [[`${s2}/idea-1/question-1`, "open", []], [`${s2}/idea-1/question-2`, "answered", []], [`${s2}/idea-1/decision-1`, "", []]]]]]]],
+    ["chain/idea-3", "", []],
+    ["chain/question-3", "open", []],
+    ["chain/decision-3", "", []],
   ]);
-  const planRow = chainRow.rows[3].rows[0];
-  expect(planRow.open).toBe(false);
-  expect(planRow.rows.map((row) => [row.id, row.kind, row.description])).toEqual([["chain/specification-1", "chain-item", "spec"]]);
+  const rows = allRows([chainRow]);
+  const shownNames = new Set(rows.map((row) => row.name));
+  const liveIds = Object.values(chain.logs).flatMap((chainLog) => chainLog.items.map((chainItem) => chainItem.id));
+  expect(liveIds.filter((id) => !shownNames.has(id))).toEqual([]);
+  expect(rows.some((row) => (row.kind as string) === "chain-group")).toBe(false);
   expect(allRows(factoryTree({ ...empty, chain: null }, NOW).rows).some((row) => row.kind === "chain")).toBe(false);
 });

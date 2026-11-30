@@ -8,7 +8,7 @@
  */
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
-import type { ChainLook } from "./chain.ts";
+import { chainTree, type ChainIdeaNode, type ChainLook, type ChainPlanNode, type ChainSpecificationNode } from "./chain.ts";
 import type { Item as ChainItem } from "./records.ts";
 import type { AgentRow, WaveLook } from "./wave-views.ts";
 import type { PlannerView } from "./plan-views.ts";
@@ -16,7 +16,7 @@ import type { ModelRole, Tier } from "./settings.ts";
 import { cents, kiloTokens } from "./util.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
-export type TreeRowKind = "planner" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "chain" | "chain-group" | "chain-item";
+export type TreeRowKind = "planner" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "chain" | "chain-item";
 /** The type column: an agent's role, or the stage of a row that is no single agent. */
 export type TreeRowType = ModelRole | "plan" | "milestone" | "wave";
 export type TreeMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
@@ -390,32 +390,55 @@ function plannerRow(planner: PlannerView): TreeRow {
   };
 }
 
-function chainItemRow(item: ChainItem, description: string, rows: TreeRow[] = []): TreeRow {
-  const status = typeof item.state === "string" ? item.state : item.approved === "yes" ? "approved" : "";
-  return { ...EMPTY_ROW, id: `chain/${item.id}`, kind: "chain-item", name: item.id, description: oneLine(description), status, open: false, rows };
+type ChainItemRowFields = { description: unknown; status: string; open: boolean; rows: (id: string) => TreeRow[] };
+
+function chainItemRow(parentId: string, name: string, fields: ChainItemRowFields): TreeRow {
+  const id = `${parentId}/${name}`;
+  const description = typeof fields.description === "string" ? oneLine(fields.description) : "";
+  return { ...EMPTY_ROW, id, kind: "chain-item", name, description, status: fields.status, open: fields.open, rows: fields.rows(id) };
 }
 
-function chainGroupRow(record: string, name: string, rows: TreeRow[]): TreeRow {
-  return { ...EMPTY_ROW, id: `chain/${record}`, kind: "chain-group", name, description: `${rows.length}`, rows };
-}
-
-/** The repository's chain: one closed row of its groups; a specification stands under its plan, an orphan in its own group. */
+/** The repository's chain: one closed row of its linked tree (`chainTree`), an item under each place it links to. */
 function chainRow(look: ChainLook): TreeRow {
-  const specifications = look.logs.specification.items;
-  const specificationRow = (item: ChainItem) => chainItemRow(item, item.title as string);
-  const planRows = look.logs.plan.items.map((plan) =>
-    chainItemRow(plan, plan.plan_name as string, specifications.filter((item) => item.plan_name === plan.plan_name).map(specificationRow)),
-  );
-  const planNames = new Set(look.logs.plan.items.map((plan) => plan.plan_name));
-  const orphans = specifications.filter((item) => !planNames.has(item.plan_name));
-  const titled = (record: "idea" | "question" | "decision") => look.logs[record].items.map((item) => chainItemRow(item, item.title as string));
-  const groups = [
-    chainGroupRow("idea", "ideas", titled("idea")),
-    chainGroupRow("question", "questions", titled("question")),
-    chainGroupRow("decision", "decisions", titled("decision")),
-    chainGroupRow("plan", "plans", planRows),
-    ...(orphans.length === 0 ? [] : [chainGroupRow("specification", "specifications", orphans.map(specificationRow))]),
+  const byId = (record: keyof ChainLook["logs"], id: string): ChainItem => look.logs[record].items.find((item) => item.id === id)!;
+  const leafRow = (parentId: string, record: "question" | "decision", id: string): TreeRow => {
+    const item = byId(record, id);
+    const status = record === "question" ? (item.state as string) : "";
+    return chainItemRow(parentId, id, { description: item.title, status, open: false, rows: () => [] });
+  };
+  const ideaRow = (parentId: string, node: ChainIdeaNode): TreeRow => {
+    const openQuestions = node.questions.filter((id) => byId("question", id).state === "open").length;
+    return chainItemRow(parentId, node.idea, {
+      description: byId("idea", node.idea).title,
+      status: openQuestions > 0 ? `${openQuestions} open` : "",
+      open: false,
+      rows: (id) => [...node.questions.map((question) => leafRow(id, "question", question)), ...node.decisions.map((decision) => leafRow(id, "decision", decision))],
+    });
+  };
+  const specificationRow = (parentId: string, node: ChainSpecificationNode): TreeRow =>
+    chainItemRow(parentId, node.specification, {
+      description: byId("specification", node.specification).title,
+      status: "",
+      open: true,
+      rows: (id) => node.ideas.map((idea) => ideaRow(id, idea)),
+    });
+  const planRow = (node: ChainPlanNode): TreeRow => {
+    const plan = node.plan === null ? null : byId("plan", node.plan);
+    return chainItemRow("chain", node.plan ?? node.plan_name, {
+      description: plan === null ? "" : node.plan_name,
+      status: plan?.approved === "yes" ? "approved" : "",
+      open: true,
+      rows: (id) => node.specifications.map((specification) => specificationRow(id, specification)),
+    });
+  };
+  const tree = chainTree(look.logs);
+  const rows = [
+    ...tree.plans.map(planRow),
+    ...tree.ideas.map((idea) => ideaRow("chain", idea)),
+    ...tree.questions.map((question) => leafRow("chain", "question", question)),
+    ...tree.decisions.map((decision) => leafRow("chain", "decision", decision)),
   ];
+  const specifications = look.logs.specification.items;
   const openQuestions = look.logs.question.items.filter((item) => item.state === "open").length;
   const counts = [
     `${look.logs.idea.items.length} ideas`,
@@ -424,7 +447,7 @@ function chainRow(look: ChainLook): TreeRow {
     `${look.logs.plan.items.length} plans`,
     `${specifications.length} specifications`,
   ];
-  return { ...EMPTY_ROW, id: "chain", kind: "chain", name: "chain", description: counts.join(" · "), open: false, rows: groups };
+  return { ...EMPTY_ROW, id: "chain", kind: "chain", name: "chain", description: counts.join(" · "), open: false, rows };
 }
 
 /** A plan of the input with how many of its goals have a pending change (0: none). */

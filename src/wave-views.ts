@@ -522,7 +522,7 @@ export const WAVE_VIEW_HANDLERS = {
     const others = origin === undefined ? [] : await sessionAgents(origin);
     const chain = origin === undefined ? null : await sessionChainLook(origin);
     const tree = factoryTree({ waves: found, planners, planned, others, pending: await pendingPlans(plans), chain }, new Date().toISOString());
-    return { waves: listed, orchestrators: orchestratorViews(found), planners, tree, agents: agentTable(found, planners, others), chain: chain && { ...chain, tree: chainTree(chain.logs) } };
+    return { waves: listed, orchestrators: orchestratorViews(found), planners, tree, agents: agentTable(found, planners, others), chain: chain === null ? null : { ...chain, tree: chainTree(chain.logs) } };
   },
 
 } satisfies Record<string, Handler>;
