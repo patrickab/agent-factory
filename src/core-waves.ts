@@ -5,7 +5,7 @@
  *   predicates
  * - `waves.start` declares a wave in full or not at all: a step that fails leaves no branch, no record, no task
  */
-import { agentTable, factoryTree, type PlannedRow } from "./view-rows.ts";
+import { agentTable, factoryTree, type PendingPlan, type PlannedRow } from "./view-rows.ts";
 import { plannedStates, readExecutionPlan } from "./execution-plan.ts";
 import { existsSync } from "node:fs";
 import { readdir, realpath, rm } from "node:fs/promises";
@@ -78,7 +78,7 @@ import { lockHeld, unlockFile } from "./lock.ts";
 import { cancelScouts, scoutDirs, scoutUsage, scoutView, type ScoutCaller, type ScoutView } from "./scouts.ts";
 import { waveFeedback } from "./feedback.ts";
 import { slotWaitingFor } from "./test-slots.ts";
-import { requireGoals } from "./plan-file.ts";
+import { pendingChanges, requireGoals } from "./plan-file.ts";
 
 export type WaveActionName = "waves.add" | "waves.retry" | "waves.approve" | "waves.cancel" | "waves.remove";
 
@@ -814,6 +814,11 @@ async function plannedRows(store: string): Promise<PlannedRow[]> {
   return states.flatMap((entry) => (entry.state === "planned" ? [{ tag: entry.tag, title: entry.title, waits: entry.waits, at: plan.at }] : []));
 }
 
+/** Per plan, how many of its goals have a pending plan-file change. */
+async function pendingPlans(plans: readonly string[]): Promise<PendingPlan[]> {
+  return Promise.all(plans.map(async (plan) => ({ plan, goals: (await pendingChanges(plan)).length })));
+}
+
 /** The tier the orchestrator runs on for `wave`: its overrides over the repository's stored settings, as `waves.start` resolves them. */
 async function orchestratorTier(wave: WaveDeclaration): Promise<Tier> {
   return resolveSettings([await loadSettings(wave.repo), wave.overrides], "").roles.orchestrator;
@@ -907,12 +912,13 @@ export async function sessionCost(origin: string): Promise<SessionCost> {
  * not even those (the notifier's finished, delivered ones). `peers`: the other sessions' work on the repositories of
  * its own, the tasks in `skip.peers` (final when read before) left out. `planners`: those with a turn of `origin`,
  * also before their plan has a wave. `planned`: the planned entries of the plans of its waves and planners.
+ * `pending`: per plan of those, its goals with a pending plan-file change.
  * `others`: its agents outside its waves (`sessionAgents`).
  */
 export async function noticeInputs(
   origin: string,
   skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string>; peers?: ReadonlySet<string> } = {},
-): Promise<{ tasks: TaskView[]; waves: WaveLook[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; planners: PlannerView[]; planned: PlannedRow[]; others: AgentRow[] }> {
+): Promise<{ tasks: TaskView[]; waves: WaveLook[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; planners: PlannerView[]; planned: PlannedRow[]; pending: PendingPlan[]; others: AgentRow[] }> {
   const allRecords = await listTasks();
   const all = await listWaves();
   const repos = new Set([...allRecords.filter((record) => record.origin === origin).map((record) => record.repo), ...all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration.repo)]);
@@ -926,7 +932,7 @@ export async function noticeInputs(
   const ownPlans = all.flatMap((file) => (file.declaration.origin === origin && file.declaration.plan !== null ? [file.declaration.plan] : []));
   const plans = [...new Set([...ownPlans, ...planners.map((planner) => planner.plan)])];
   const planned = (await Promise.all(plans.map(plannedRows))).flat();
-  return { tasks, waves, peers, planners, planned, others: await sessionAgents(origin) };
+  return { tasks, waves, peers, planners, planned, pending: await pendingPlans(plans), others: await sessionAgents(origin) };
 }
 
 /**
@@ -1307,7 +1313,7 @@ export const WAVE_HANDLERS = {
     const plans = [...new Set([...wavePlans, ...sessionPlans])];
     const planned = (await Promise.all(plans.map(plannedRows))).flat().filter((entry) => tag === undefined || tagInGroup(entry.tag, tag));
     const others = origin === undefined ? [] : await sessionAgents(origin);
-    const tree = factoryTree({ waves: found, planners, planned, others }, new Date().toISOString());
+    const tree = factoryTree({ waves: found, planners, planned, others, pending: await pendingPlans(plans) }, new Date().toISOString());
     return { waves: listed, orchestrators: orchestratorViews(found), planners, tree, agents: agentTable(found, planners, others) };
   },
 

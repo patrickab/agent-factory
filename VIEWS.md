@@ -98,6 +98,7 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - Name: cut at the 90th percentile of the names drawn, with `…`; the full name is in the row's detail
 - Description: text, time of day, facts (a wave's goals, `stacked on <tags>`; a task's `stacked on <keys>`, work started on reviewed changes that have not merged yet, it merges after them; a task's state only when it needs the supervisor), joined by ` · `; cut first when the canvas is narrow, cost and status stay whole
 - Header: time, count, `<k> cards to rule on`, cost and time per task, total cost, `<n> active`
+- While plan-file changes are pending the header also shows `<n> goals pending` (click: `/factory show pending` for the first plan, `h`/`l` step through the others) and `flush` (click: `plans.flush` for each plan, then a notice with the goals applied); the count follows the plan file by the notifier's watch. In the `waves.list` view data it is `tree.header.pending {goals, plans}`: the goals with a pending change over the plans the look knows, and the stores holding them
 
 **Rows**
 - The planner: a `planner` row above the waves of its plan, shown as soon as the session has one
@@ -116,7 +117,7 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - Drag the header line to set the widget's height; the wheel scrolls the lines below the header
 
 **Details** (`src/task-detail.ts`, window `src/pi/task-detail-tui.ts`)
-- `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | planner <plan store>`, or a click on the row
+- `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | planner <plan store> | pending <plan store>`, or a click on the row
 - Task: brief, final message, then what was said to and by the coder in order (messages, questions, turn ends, failed gates, rejecting reviews); its facts line starts with the full name when opened from a row
 - Orchestrator: contracts, tasks and questions with answers it wrote
 - Reviewer: task reviews and wave reviews with findings

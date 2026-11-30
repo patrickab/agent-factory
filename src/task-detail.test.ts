@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import type { TimelineEntry } from "./core-tasks.ts";
 import type { PlannedState } from "./execution-plan.ts";
 import { detailTarget } from "./pi/task-detail-tui.ts";
-import { plannerDetail, reviewerDetail, taskDetail } from "./task-detail.ts";
+import { pendingDetail, plannerDetail, reviewerDetail, taskDetail } from "./task-detail.ts";
+import { changesMarkdown, type PlanChange } from "./plan-file.ts";
 import { FINDINGS, PLAN, review, task, TASK_ID } from "./view-fixtures.ts";
 import type { WaveTaskReview } from "./waves.ts";
 
@@ -78,4 +79,14 @@ test("a task's detail shows the whole row name; /factory show texts name their t
     { kind: "reviewer", id: "3f2a91c0" },
     { kind: "planner", id: "agent-factory/waves" },
   ]);
+});
+
+test("pendingDetail: the store's heading and changesMarkdown unchanged, no goal section without changes", () => {
+  const changes: PlanChange[] = [{ goal: "g1", old: { id: "g1", title: "old title", requirements: ["old"] }, new: { id: "g1", title: "new title", requirements: ["new"] } }];
+  const text = pendingDetail("plans/p", changes);
+  expect(text).toContain("# Pending changes of plans/p");
+  expect(text).toContain(changesMarkdown(changes));
+  const empty = pendingDetail("plans/p", []);
+  expect(empty).toContain("# Pending changes of plans/p");
+  expect(empty).toBe("# Pending changes of plans/p\n\n_nothing pending_");
 });

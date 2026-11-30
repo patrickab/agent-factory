@@ -131,14 +131,18 @@ export type WidgetClick =
   | { kind: "toggle"; id: string }
   /** `name`: the row's name in full, also when the line shows it cut. */
   | { kind: "detail"; detail: NonNullable<TreeRow["detail"]>; name: string }
-  | { kind: "sort"; column: AgentColumn };
+  | { kind: "sort"; column: AgentColumn }
+  /** Show the pending changes of these plans. */
+  | { kind: "pending"; plans: string[] }
+  /** Apply the pending changes of these plans. */
+  | { kind: "flush"; plans: string[] };
 
 export interface WidgetLine {
   /** Painted; its visible text is no wider than the canvas (counted per code point). */
   text: string;
   /** It draws the mark of something working: the surface redraws while one line has it. */
   isWorking: boolean;
-  /** What a click does, by column of the visible text: 0-based, `to` exclusive. A column in no range does nothing. */
+  /** What a click does, by column of the visible text: 0-based, `to` exclusive. Ranges may overlap: the first that holds the column wins. A column in no range does nothing. */
   clicks: { from: number; to: number; click: WidgetClick }[];
 }
 export interface WidgetView {
@@ -156,7 +160,7 @@ export interface WidgetCanvas {
 
 const NEXT_DEPTH: Record<WidgetDepth, WidgetDepth> = { default: "all", all: "none", none: "default" };
 
-/** The state after `click`; a `detail` click leaves it as it is. */
+/** The state after `click`; `detail`, `pending` and `flush` leave it as it is. */
 export function clicked(state: WidgetState, click: WidgetClick): WidgetState {
   switch (click.kind) {
     case "depth":
@@ -171,6 +175,8 @@ export function clicked(state: WidgetState, click: WidgetClick): WidgetState {
       return { ...state, sort: { column: click.column, descending } };
     }
     case "detail":
+    case "pending":
+    case "flush":
       return state;
   }
 }
@@ -180,7 +186,8 @@ function isRowOpen(state: WidgetState, id: string, open: boolean): boolean {
   return byDepth !== state.toggled.has(id);
 }
 
-type Segment = { tone: WidgetTone; text: string };
+/** `click`: what a click on this segment's visible text does, before the line's own click. */
+type Segment = { tone: WidgetTone; text: string; click?: WidgetClick };
 
 /** The cells of one line before the widths are known. */
 interface GridLine {
@@ -232,6 +239,11 @@ function headerLine(view: WidgetView): GridLine {
   const header = view.tree.header;
   const description: Segment[] = [];
   if (view.rulings > 0) description.push({ tone: "warning", text: `${view.rulings} cards to rule on` });
+  const { goals, plans } = header.pending;
+  if (goals > 0) {
+    description.push({ tone: "warning", text: `${goals} goals pending`, click: { kind: "pending", plans } });
+    description.push({ tone: "accent", text: "flush", click: { kind: "flush", plans } });
+  }
   if (header.costPerTask !== null) description.push({ tone: "muted", text: `${dollars(header.costPerTask)}/task` });
   if (header.timePerTask !== null) description.push({ tone: "muted", text: `${timeText(header.timePerTask)}/task` });
   const joined = description.flatMap((segment, index) => (index === 0 ? [segment] : [{ tone: "muted" as const, text: FACT_SEPARATOR }, segment]));
@@ -308,7 +320,7 @@ function cutSegments(segments: readonly Segment[], width: number, withEllipsis: 
   for (const segment of segments) {
     if (room <= 0) break;
     const chars = Array.from(segment.text);
-    cut.push({ tone: segment.tone, text: chars.slice(0, room).join("") });
+    cut.push({ ...segment, text: chars.slice(0, room).join("") });
     room -= Math.min(room, chars.length);
   }
   const last = cut.at(-1);
@@ -374,7 +386,14 @@ export function widgetLines(view: WidgetView, state: WidgetState, canvas: Widget
     const visible = cutSegments(segments, canvas.width, false);
     const visibleWidth = visible.reduce((sum, segment) => sum + columns(segment.text), 0);
     const text = visible.map((segment) => (segment.text === "" ? "" : canvas.paint(line.isDim ? "dim" : segment.tone, segment.text))).join("");
-    const clicks = line.click === null ? [] : [{ from: 0, to: visibleWidth, click: line.click }];
+    const segmentClicks: WidgetLine["clicks"] = [];
+    let column = 0;
+    for (const segment of visible) {
+      const width = columns(segment.text);
+      if (segment.click !== undefined && width > 0) segmentClicks.push({ from: column, to: column + width, click: segment.click });
+      column += width;
+    }
+    const clicks = line.click === null ? segmentClicks : [...segmentClicks, { from: 0, to: visibleWidth, click: line.click }];
     return { text, isWorking: line.isWorking, clicks };
   });
   const painted = agentLines.map(({ tone, text, isWorking, clicks }) => ({ text: canvas.paint(tone, text), isWorking, clicks }));

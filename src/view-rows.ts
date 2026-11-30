@@ -59,6 +59,8 @@ export interface TreeHeader {
   tasks: number;
   costPerTask: number | null;
   timePerTask: number | null;
+  /** `goals`: the goals with a pending plan-file change, over all plans of the input. `plans`: the stores of the plans that have one, in the input's order. */
+  pending: { goals: number; plans: string[] };
 }
 export interface FactoryTree {
   header: TreeHeader;
@@ -383,12 +385,15 @@ function plannerRow(planner: PlannerView): TreeRow {
   };
 }
 
+/** A plan of the input with how many of its goals have a pending change (0: none). */
+export type PendingPlan = { plan: string; goals: number };
+
 /** What `factoryTree` is built from. */
-export type TreeInput = { waves: readonly TreeWave[]; planners: readonly PlannerView[]; planned: readonly PlannedRow[]; others: readonly AgentRow[] };
+export type TreeInput = { waves: readonly TreeWave[]; planners: readonly PlannerView[]; planned: readonly PlannedRow[]; others: readonly AgentRow[]; pending: readonly PendingPlan[] };
 
 /** `others`: the agents outside the waves and planners (`sessionAgents`). `now`: ISO time, the end of everything still open. */
 export function factoryTree(input: TreeInput, now: string): FactoryTree {
-  const { waves, planners, planned, others } = input;
+  const { waves, planners, planned, others, pending } = input;
   const nowMs = Date.parse(now);
   const tags = new Map(waves.map(({ view }) => [view.id, view.tag]));
   const rows = [...planners.map(plannerRow), ...treeRows(tags, nowMs).level(tagTree(waves, planned), "", true)];
@@ -407,6 +412,10 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
     tasks,
     costPerTask: tasks === 0 ? null : cents(cost / tasks),
     timePerTask: tasks === 0 ? null : time / tasks,
+    pending: {
+      goals: pending.reduce((sum, entry) => sum + entry.goals, 0),
+      plans: pending.filter((entry) => entry.goals > 0).map((entry) => entry.plan),
+    },
   };
   return { header, rows };
 }

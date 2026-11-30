@@ -10,11 +10,13 @@
  *   its questions with their answers, each in order of writing
  * - A wave's reviewer (`reviewerDetail`): its task reviews and the wave's own passes, oldest first, with their findings
  * - A plan's planner (`plannerDetail`): its execution plan, each entry as `plans.get` writes it
+ * - A plan's pending changes (`pendingDetail`): old and new text per goal, as `plans.pending` writes it
  */
 import type { TaskView, TimelineEntry } from "./core-tasks.ts";
 import type { OrchestratorView } from "./core-waves.ts";
 import type { ExecutionPlan, PlannedState } from "./execution-plan.ts";
 import { plannedMarkdown } from "./feature-plans.ts";
+import { changesMarkdown, type PlanChange } from "./plan-file.ts";
 import type { WaveReview, WaveTaskReview, WaveView } from "./waves.ts";
 import { isFinal, type Finding } from "./state.ts";
 import { dollars, kiloTokens } from "./util.ts";
@@ -112,4 +114,11 @@ export function plannerDetail(store: string, execution: { at: string; by: Execut
   const heading = `# Planner of ${store}`;
   if (execution === null) return [heading, "_no execution plan yet_"].join("\n\n");
   return [heading, `execution plan written by the ${execution.by}${clock(execution.at)}`, execution.waves.flatMap(plannedMarkdown).join("\n")].join("\n\n");
+}
+
+export function pendingDetail(store: string, changes: readonly PlanChange[]): string {
+  const heading = `# Pending changes of ${store}`;
+  // empty when the buffer was flushed between the look and the click
+  if (changes.length === 0) return [heading, "_nothing pending_"].join("\n\n");
+  return [heading, changesMarkdown([...changes])].join("\n\n");
 }

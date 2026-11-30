@@ -14,7 +14,7 @@ import { cardsToRule, clicked, dragged, initialWidgetState, MIN_WIDGET_LINES, sc
 import { detailTarget, showDetail, type DetailTarget } from "./task-detail-tui.ts";
 import { registerCardRenderers } from "./cards-tui.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
-import { retitleSessionTask, sessionWave } from "../core.ts";
+import { callAction, retitleSessionTask, sessionWave } from "../core.ts";
 import { handOver } from "../core-plan.ts";
 import { DONE_REFUSAL, refusesDone } from "../launch.ts";
 import { snapshotTree } from "../git.ts";
@@ -64,7 +64,7 @@ const WAVES_WIDGET = "factory-waves";
 /** Terminal rows the widget never takes by dragging: left to Pi's editor and transcript. */
 const ROWS_LEFT_TO_PI = 8;
 /** The tree input before any wave, planner or agent exists. */
-const EMPTY_TREE_INPUT: TreeInput = { waves: [], planners: [], planned: [], others: [] };
+const EMPTY_TREE_INPUT: TreeInput = { waves: [], planners: [], planned: [], others: [], pending: [] };
 
 /** The text of the last assistant message of a session branch, empty when there is none. */
 function lastAssistantText(entries: Iterable<{ type: string }>): string {
@@ -255,7 +255,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("factory", {
-    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) | show orchestrator [wave id] (what it wrote and answered) | show reviewer <wave id> (its reviews and findings) | show planner <plan store> (its execution plan) | task: start <json> | approve | retry | cancel",
+    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) | show orchestrator [wave id] (what it wrote and answered) | show reviewer <wave id> (its reviews and findings) | show planner <plan store> (its execution plan) | show pending <plan store> (its pending plan-file changes) | task: start <json> | approve | retry | cancel",
     handler: async (args, ctx) => {
       const [verb = ""] = args.trim().split(/\s+/, 1);
       if (verb === "models") {
@@ -320,6 +320,11 @@ export default function (pi: ExtensionAPI) {
         const targets = drawn.flatMap((line) => line.clicks.flatMap(({ click }) => (click.kind === "detail" ? [{ ...click.detail, name: click.name }] : [])));
         void showDetail(ctx, target, targets).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
       };
+      const flushPlans = async (plans: readonly string[]) => {
+        const origin = ctx.sessionManager.getSessionId();
+        const flushed = await Promise.all(plans.map((plan) => callAction("plans.flush", { plan }, { cwd: ctx.cwd, origin }) as Promise<{ store: string; changes: unknown[] }>));
+        ctx.ui.notify(`factory: applied ${flushed.map(({ store, changes }) => `${changes.length} goals of ${store}`).join(", ")}`, "info");
+      };
       return {
         render(width: number) {
           const lines = allLines({ width, frame: Math.floor(Date.now() / SPINNER_FRAME_MS), paint });
@@ -351,6 +356,11 @@ export default function (pi: ExtensionAPI) {
           if (range === undefined) return undefined;
           const { click } = range;
           if (click.kind === "detail") openDetail({ ...click.detail, name: click.name });
+          else if (click.kind === "pending") {
+            const targets = click.plans.map((id): DetailTarget => ({ kind: "pending", id }));
+            void showDetail(ctx, targets[0]!, targets).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
+          }
+          else if (click.kind === "flush") void flushPlans(click.plans).catch((error) => ctx.ui.notify(`factory: ${errorText(error)}`, "error"));
           else widget.state = clicked(widget.state, click);
           return { handled: true, render: true };
         },

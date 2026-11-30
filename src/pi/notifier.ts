@@ -25,6 +25,7 @@ import { card, notice as buildNotice } from "../cards.ts";
 import { callerKey, scoutDirs, scoutsDir, scoutView, type ScoutView } from "../scouts.ts";
 import { proofsDir, proofsOf } from "../gates-prove.ts";
 import { settingsPath } from "../settings.ts";
+import { memoryStoreRoot } from "../store.ts";
 import { tasksDir } from "../tasks.ts";
 import type { TaskView } from "../core-tasks.ts";
 import { ifMissing, isRecord, short } from "../util.ts";
@@ -231,13 +232,17 @@ export function startNotifier(options: NotifierOptions): Notifier {
     for (const id of finishedWaves.keys()) if (fileStamp(wavePath(id)) === null) finishedWaves.delete(id);
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
     const before = new Map([...sessionPaths].filter(([id]) => !skip.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
-    const { tasks, waves, peers, planners, planned, others } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
+    const { tasks, waves, peers, planners, planned, pending, others } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
     sessionIds = new Set([...tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
     for (const task of tasks) {
       if (task.sessionPath === null) continue;
       sessionPaths.set(task.id, task.sessionPath);
       // A session dir watched from now on: what was written to it during this read is read by the next look.
       if (watchDir(dirname(task.sessionPath), (name) => name === null || [...sessionIds].some((id) => basename(String(name)).includes(id)))) again = true;
+    }
+    // A plan's pending writes and flushes only append to its plan file: watched so the header's count follows at once.
+    for (const { plan } of pending) {
+      if (watchDir(join(memoryStoreRoot(), plan, "run"), (name) => name === null || basename(String(name)) === "plan-file.jsonl")) again = true;
     }
     // Every look, not only the first: work interrupted while this session runs is retried too (once per key, claimed).
     if (await retryInterrupted(tasks, waves)) {
@@ -276,7 +281,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
       }
     }
     for (const wave of waves) if (waveFinal(wave.view.stage)) finishedWaves.set(wave.view.id, wave);
-    if (!stopped) options.onWaves?.({ waves: [...waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()], planners, planned, others });
+    if (!stopped) options.onWaves?.({ waves: [...waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()], planners, planned, others, pending });
   };
 
   const look = (): Promise<void> => {

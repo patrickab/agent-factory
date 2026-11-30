@@ -290,6 +290,22 @@ describe("waves", () => {
     expect(report.waves[0]).toMatchObject({ feedback: 0, cost: 0, rejections: [], timeouts: 0 });
   });
 
+  test("waves.list counts the goals with a pending plan-file change in its tree's header until they are flushed", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const goal = (id: string, requirement = `${id} works`) => ({ id, title: `Goal ${id}`, requirements: [requirement] });
+    await callAction("plans.write", { plan: store, goals: [goal("a"), goal("b")] }, { cwd: repo });
+    await startWave(repo, [spec("a")], { plan: store });
+    await callAction("plans.write", { plan: store, goals: [goal("a", "a works better"), goal("b")], pending: true }, { cwd: repo });
+    const pendingOfList = async () => ((await callAction("waves.list", { repo }, { cwd: repo })) as { tree: FactoryTree }).tree.header.pending;
+    expect(await pendingOfList()).toEqual({ goals: 1, plans: [store] });
+    await callAction("plans.flush", { plan: store }, { cwd: repo });
+    expect(await pendingOfList()).toEqual({ goals: 0, plans: [] });
+  });
+
   test("a wave names the plan file's goals it serves; goals without a plan, an unknown id or a plan without a plan file are refused", async () => {
     writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
