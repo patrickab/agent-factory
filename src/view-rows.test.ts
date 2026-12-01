@@ -251,3 +251,16 @@ test("factoryTree shows a session's brainstorm as one closed first row of its li
   expect(rows.some((row) => (row.kind as string) === "brainstorm-group")).toBe(false);
   expect(allRows(factoryTree({ ...empty, brainstorm: null }, NOW).rows).some((row) => row.kind === "brainstorm")).toBe(false);
 });
+
+describe("factoryTree tasks outside a wave", () => {
+  const task = (id: string, started: number, cost: number, active: boolean) => agent({ id: `coder:${id}`, type: "coder", started: minutesBeforeNow(started), usage: usage(cost), active, status: active ? "running" : "done" });
+  const input = { waves: [], planners: [], planned: [], others: [task("t1", 10, 1.5, false), task("t2", 5, 2, true)], pending: [], brainstorm: null };
+
+  test("one closed row with their summed cost, newest first, and the running one counts as active", () => {
+    const tree = factoryTree(input, NOW);
+    const row = tree.rows.find((candidate) => candidate.kind === "tasks")!;
+    expect(row).toMatchObject({ name: "Tasks", description: "· 2", cost: 3.5, open: false });
+    expect(row.rows.map((child) => child.id)).toEqual(["coder:t2", "coder:t1"]);
+    expect(tree.header.active).toBe(1);
+  });
+});

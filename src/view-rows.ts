@@ -13,11 +13,11 @@ import type { Item as BrainstormItem } from "./records.ts";
 import type { AgentRow, WaveLook } from "./wave-views.ts";
 import type { PlannerView } from "./plan-views.ts";
 import type { ModelRole, Tier } from "./settings.ts";
-import type { TaskRole } from "./task-shape.ts";
+import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { cents, kiloTokens } from "./util.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
-export type TreeRowKind = "planner" | "architect" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item";
+export type TreeRowKind = "planner" | "architect" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item" | "tasks";
 /** The type column: an agent's role, or the stage of a row that is no single agent. */
 export type TreeRowType = ModelRole | TaskRole | "plan" | "milestone" | "wave";
 export type TreeMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
@@ -473,6 +473,14 @@ function brainstormRow(look: BrainstormLook): TreeRow {
   return { ...EMPTY_ROW, id: "brainstorm", kind: "brainstorm", name: "brainstorm", description: counts.join(" · "), open: false, rows };
 }
 
+/** The tasks the session started outside a wave, newest first, under one closed row. `others`: `sessionAgents`. */
+function tasksRow(others: readonly AgentRow[]): TreeRow[] {
+  const taskAgents = others.filter((agent) => TASK_ROLES.includes(agent.type as TaskRole)).sort((a, b) => b.started.localeCompare(a.started));
+  if (taskAgents.length === 0) return [];
+  const rows = taskAgents.map((agent): TreeRow => ({ ...EMPTY_ROW, ...agentNumbers(agent), id: agent.id, kind: "task", mark: waveAgentMark(agent), name: "task", description: oneLine(agent.description), detail: { kind: "task", id: agent.id.slice(agent.id.indexOf(":") + 1) } }));
+  return [{ ...EMPTY_ROW, id: "tasks", kind: "tasks", name: "Tasks", description: `· ${taskAgents.length}`, cost: sumCost(rows.map((row) => row.cost)), open: false, rows }];
+}
+
 /** A plan of the input with how many of its goals have a pending change (0: none). */
 export type PendingPlan = { plan: string; goals: number };
 
@@ -495,7 +503,7 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
   const finishedPlanners = finishedRow === undefined ? [] : planners.filter(isPlanFinished);
   if (finishedRow !== undefined) finishedRow.rows = [...finishedPlanners.flatMap(plannerRows), ...finishedRow.rows];
   const brainstormRows = input.brainstorm === null ? [] : [brainstormRow(input.brainstorm)];
-  const rows = [...brainstormRows, ...planners.filter((planner) => !finishedPlanners.includes(planner)).flatMap(plannerRows), ...tree];
+  const rows = [...tasksRow(others), ...brainstormRows, ...planners.filter((planner) => !finishedPlanners.includes(planner)).flatMap(plannerRows), ...tree];
 
   const agents = [...waves.flatMap((wave) => wave.agents), ...planners.flatMap((planner) => planner.agents), ...others];
   const time = wallTime(waves, nowMs);

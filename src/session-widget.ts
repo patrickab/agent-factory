@@ -279,7 +279,7 @@ function rowLineOf(row: TreeRow, lead: string, isOpen: boolean | null, frame: nu
     count: row.count === null ? null : countText(row.count),
     type: row.type ?? "",
     name: row.name,
-    nameTone: row.kind === "milestone" ? "title" : row.kind === "finished" ? "muted" : "text",
+    nameTone: row.kind === "milestone" || row.kind === "tasks" ? "title" : row.kind === "finished" ? "muted" : "text",
     description: descriptionText === "" ? [] : [{ tone: row.kind === "why" ? "warning" : "muted", text: descriptionText }],
     cost: row.cost === null ? "" : dollars(row.cost),
     status: { tone: statusTone(row.mark), text: row.status },
