@@ -54,7 +54,7 @@ export function scoutPrompt(declaration: ScoutDeclaration, map: { files: MapFile
 
 ## Your last message
 
-The report, complete and short. Answer the questions first and directly, then the sections below in this order with exactly these names. Each section at most about 5 one-line bullets; do not restate the concern; omit a section with nothing in it.
+The report, complete and untruncated: answer the questions first and directly, then the sections below in this order with exactly these names. Bringing things to the point is valuable; do not restate the concern; leave out a section with nothing in it.
 
 MISSING
 1. what the caller's plan or request does not cover, numbered
@@ -63,7 +63,7 @@ DECISIONS
 - what the caller must rule on, with the options
 
 KEY FACTS
-- only what answers a question, each with path:line
+- each with file:line
 
 FILES
 - the files an orchestrator should read for the concern, most important first, each with one reason
