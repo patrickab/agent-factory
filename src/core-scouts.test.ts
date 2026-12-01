@@ -53,6 +53,20 @@ describe("scouts.start", () => {
     expect(new Set(args[args.indexOf("--tools") + 1].split(","))).toEqual(new Set(["read", "grep", "find", "ls", "git", "map_read", "map_write", "map_retire"]));
   });
 
+  test("a mini scout gets its concern and questions in the first message, not behind the map, and its usage is recorded", async () => {
+    const repo = makeRepo();
+    await callAction("repos.add", { repo });
+    await callAction("settings.set", { repo, settings: { models: { mini: "a/b" } } });
+    const result = (await callAction("scouts.start", { concern: "why the cache misses", questions: ["how big is the map?"], tier: "mini", writes: ["map/a/b"], wait: true }, { cwd: repo, origin: "session-1" })) as { scout: ScoutView };
+    expect(result.scout).toMatchObject({ state: "done", model: "a/b" });
+    expect(result.scout.usage?.cost).toBeGreaterThan(0);
+    const [args] = noted<string[]>("argv");
+    const message = args.at(-1)!;
+    expect(message).toContain("why the cache misses");
+    expect(message).toContain("1. how big is the map?");
+    expect(readFileSync(join(scoutDir({ kind: "session", id: "session-1" }, result.scout.id), "prompt.md"), "utf8")).not.toContain("why the cache misses");
+  });
+
   test("only the supervisor picks a scout's tier, mini or small; a factory agent's scout runs on the scout role's", () => {
     const cases: [ScoutCallerKind, unknown, Tier | undefined | null][] = [
       ["session", undefined, undefined],

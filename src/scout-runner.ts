@@ -33,14 +33,13 @@ import { errorText } from "./util.ts";
 
 const POLL_MS = 1_000;
 
-/** The scout's brief, most stable first: the role text and the report's shape, the map (rendered when it fits, else its listing), then its paths, concern and questions. */
+/** The scout's brief, most stable first: the role text and the report's shape, the map (rendered when it fits, else its listing), then its paths. */
 export function scoutPrompt(declaration: ScoutDeclaration, map: { files: MapFile[]; rendered: string | null }): string {
   const mapPart = map.rendered === null ? `Its files:\n\n${mapListing(map.files).trim() || "(empty)"}` : `Its current facts:\n\n${map.rendered}`;
   const firstStep =
     map.rendered === null
       ? "Read the listing below, then with map_read the files on the concern"
       : "Read the map below, then with map_read the files you write to and the files on the concern it lacks (they show the stale facts the map leaves out)";
-  const questions = declaration.questions.length === 0 ? "" : `\n## Questions\n\n${declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n")}\n`;
   return `You are a scout: you explore the code in your working directory, read-only, for a caller who needs one concern answered.
 
 ## How you work
@@ -76,11 +75,14 @@ MEMORY
 The repository's map keeps what was learned about its code, a file per subject with several facts. ${mapPart}
 
 You write only to: ${declaration.writes.join(", ")}. The code is at commit ${declaration.commit}; it is stamped on your facts for you.
+`;
+}
 
-## Concern
-
-${declaration.concern}
-${questions}`;
+/** The first message: the concern and questions travel here, not in the brief file, whose map can exceed what `read` returns at once. */
+export function scoutMessage(declaration: ScoutDeclaration, promptFile: string): string {
+  const questions = declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n");
+  const questionsPart = declaration.questions.length === 0 ? "" : `\n\n## Questions\n\n${questions}`;
+  return `## Concern\n\n${declaration.concern}${questionsPart}\n\nYour brief as a scout is in ${promptFile}: read it whole with the read tool (continue with offset when it is cut), follow it, and end with the report it describes.`;
 }
 
 async function finalState(dir: string): Promise<boolean> {
@@ -121,7 +123,7 @@ async function main(dir: string): Promise<void> {
   argv.push("--no-context-files", "--append-system-prompt", agentPrompt("scout", declaration.cwd));
   argv.push("--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", join(dir, "session"));
   if (declaration.model !== null) argv.push("--model", declaration.model);
-  argv.push(`Your brief as a scout is in ${promptFile}: read it with the read tool, follow it, and end with the report it describes.`);
+  argv.push(scoutMessage(declaration, promptFile));
   const env = { ...process.env, [SCOUT_DIR_ENV]: dir, [SCOUT_STORE_ENV]: declaration.store, [SCOUT_COMMIT_ENV]: declaration.commit };
   if (stopping) return;
   child = Bun.spawn(argv, { cwd: declaration.cwd, env, stdin: "ignore", stdout: "pipe", stderr: "inherit" });
