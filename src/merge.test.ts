@@ -129,7 +129,7 @@ describe("mergeTask", () => {
     gitIn(repo(), "add", "-A");
     gitIn(repo(), "commit", "--quiet", "-m", "other task");
     writeFileSync(join(worktree, "feature.txt"), "feature\n");
-    const config = gated([["test", "-f", "other.txt"], ["test", "-f", "feature.txt"]], { hooks: { after_create: [], after_merge: [["touch", "synced"]] } });
+    const config = gated([["test", "-f", "other.txt"], ["test", "-f", "feature.txt"]], { hooks: { after_create: [], after_merge: [["touch", "synced"]], after_land: [] } });
 
     const outcome = await mergeTask(input(worktree, task, config, 2));
 
@@ -234,7 +234,7 @@ describe("mergeTask", () => {
     const task = await taskIn(worktree);
     mkdirSync(join(worktree, "pi-host"));
     writeFileSync(join(worktree, "pi-host", "bun.lock"), "lock\n");
-    const config: FactoryConfig = { ...noGates, hooks: { after_create: [], after_merge: [["touch", "synced"]] } };
+    const config: FactoryConfig = { ...noGates, hooks: { after_create: [], after_merge: [["touch", "synced"]], after_land: [] } };
 
     const outcome = await mergeTask(input(worktree, task, config, 1));
 
@@ -372,7 +372,7 @@ describe("mergeTask", () => {
     gitIn(repo(), "commit", "--quiet", "--allow-empty", "-m", "main moved");
     gitIn(repo(), "switch", "--quiet", "-c", "elsewhere");
     writeFileSync(join(worktree, "uv.lock"), "lock\n");
-    const config: FactoryConfig = { ...noGates, hooks: { after_create: [], after_merge: [["touch", "hook-ran"]] } };
+    const config: FactoryConfig = { ...noGates, hooks: { after_create: [], after_merge: [["touch", "hook-ran"]], after_land: [] } };
 
     const outcome = await mergeTask(input(worktree, task, config));
 
@@ -393,7 +393,7 @@ describe("mergeTask", () => {
     gitIn(repo(), "worktree", "add", "--quiet", other, "main");
     writeFileSync(join(worktree, "feature.txt"), "feature\n");
     writeFileSync(join(worktree, "uv.lock"), "lock\n");
-    const config: FactoryConfig = { ...noGates, hooks: { after_create: [], after_merge: [["touch", "hook-ran"]] } };
+    const config: FactoryConfig = { ...noGates, hooks: { after_create: [], after_merge: [["touch", "hook-ran"]], after_land: [] } };
 
     const outcome = await mergeTask(input(worktree, task, config));
 

@@ -128,7 +128,8 @@ async function landPlan(plan: Plan, { env, origin }: CallContext) {
     const removal = await runCommand(["git", "worktree", "remove", path], { cwd: plan.repo });
     if (removal.exitCode !== 0) keptWorktrees.push(path);
   }
-  const commit = result.merge.commit;
+  // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.
+  const commit = result.merge.commit as string;
   if (config.hooks.after_land.length > 0) {
     const hook = { repo: plan.repo, branch: target, commit, plan: plan.store, origin: origin ?? null, commands: config.hooks.after_land };
     await startLandHook(hook, env ?? process.env).catch((error: unknown) => {
