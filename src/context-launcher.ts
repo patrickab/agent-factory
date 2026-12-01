@@ -65,6 +65,7 @@ export type ContextInput =
   | "startedWaves"
   | "capacity"
   | "planContracts"
+  | "contractListing"
   | "followUps"
   | "gates"
   | "flaky"
@@ -154,6 +155,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       MAP,
       { input: "plan", heading: "## The plan" },
       { input: "startedWaves", heading: "## What each started wave was given" },
+      { input: "contractListing", heading: "## The plan's existing contracts" },
       { input: "header" },
       { input: "why", heading: "## Why you get this turn" },
       { input: "scouts", heading: "## The plan's scouts" },

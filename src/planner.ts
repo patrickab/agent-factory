@@ -9,7 +9,9 @@
  * - Imported by `core-scouts.ts` and the role child's extension: no feature module, no action registry
  */
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { CONTRACT_DIR, readContract } from "./contracts.ts";
+import { ls } from "./store.ts";
 import { freeSlotLine, scoutsSection } from "./orchestrator.ts";
 import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
@@ -150,6 +152,18 @@ async function startedWavesSection(store: string): Promise<string[]> {
   });
 }
 
+/** Each contract of the plan store by name with the first line of its first fact (a memory's bullet dropped). */
+async function contractListingSection(store: string): Promise<string[]> {
+  const entries = await ls(store, CONTRACT_DIR);
+  const names = [...(entries?.dirs ?? []), ...(entries?.facts ?? [])].map((path) => basename(path, ".md"));
+  if (names.length === 0) return ["(none)"];
+  return Promise.all(names.sort().map(async (name) => {
+    const [firstFact = ""] = (await readContract(store, name)).values();
+    const title = firstFact.split("\n")[0]!.replace(/^- /, "");
+    return `- ${name}: ${title}`;
+  }));
+}
+
 /** The name of the planner's one brainstorm tool; the launch allowlist and the child's registration both read it. */
 export const PLANNER_BRAINSTORM_TOOL = "brainstorm";
 
@@ -169,6 +183,7 @@ async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<
     map: await mapPart(worktree, []),
     plan: input.planDocument,
     startedWaves: lines(await startedWavesSection(input.store)),
+    contractListing: lines(await contractListingSection(input.store)),
     header: `# Planning the plan ${input.store}\n\nThe code is in ${worktree} (the plan's central branch, read only). This turn plans the waves not started.`,
     why: lines(causeSection(input.cause, input.changedFiles)),
     scouts: lines(await scoutsSection(input.store)),

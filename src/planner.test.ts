@@ -90,6 +90,8 @@ async function waveAt(plan: Plan, tag: string, stages: { stage: WaveStage; at: s
 describe("startPlanner", () => {
   test("a turn that plans stores the execution plan and declares what can start", async () => {
     const plan = await startedPlan();
+    const planData = readStore(storeRoot(), plan.store);
+    writeStore(storeRoot(), plan.store, { ...planData, memories: { ...planData.memories, "run/contract/core/rules": ["core rules hold\nmore"] } });
     process.env.FAKE_PLAN = JSON.stringify([{ ...entry("m1/one", ["a"]), scope: "serves REQ-A" }]);
     try {
       const end = await plannedTurn(plan);
@@ -104,10 +106,11 @@ describe("startPlanner", () => {
       const brief = readFileSync(join(turnDir, "brief.md"), "utf8");
       const mapPart = brief.split("## The repository's map\n")[1]?.split("\n## ")[0] ?? "";
       expect([brief.includes("REQ-A"), mapPart.includes("CURRENT-FACT"), brief.includes("How the area works")]).toEqual([true, true, false]);
+expect(brief.split("## The plan's existing contracts\n\n")[1]?.startsWith("- core: core rules hold\n")).toBe(true);
       expect(noted<{ cacheRetention: string }>("planning").map((call) => call.cacheRetention)).toEqual(["short"]);
       expect(git(plan.repo, "worktree", "list")).not.toContain("planner-");
       expect(brief.split("## What each started wave was given\n\n")[1]?.startsWith("(none)")).toBe(true);
-      const plannerOrder = ["## The repository's map", "## The plan\n", "## What each started wave was given", "# Planning the plan", "The code is in", "## Agent capacity"].map((part) => brief.indexOf(part));
+      const plannerOrder = ["## The repository's map", "## The plan\n", "## What each started wave was given", "## The plan's existing contracts", "# Planning the plan", "The code is in", "## Agent capacity"].map((part) => brief.indexOf(part));
       expect(plannerOrder.every((index, at) => index >= 0 && (at === 0 || index > plannerOrder[at - 1]!))).toBe(true);
 
       await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
