@@ -9,8 +9,8 @@ import { stopRunners, taskInboxPath } from "./launch.ts";
 import { lastFactoryState, takeInboxLine } from "./runner.ts";
 import { listTasks, lockTask, taskLockPath, taskLogPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
-import { factoryHome } from "./settings.ts";
-import { SNAPSHOT_VERSION } from "./state.ts";
+import { factoryHome, saveSettings } from "./settings.ts";
+import { SNAPSHOT_VERSION, type StartPayload } from "./state.ts";
 
 useCoreFixture();
 
@@ -119,6 +119,21 @@ describe("task actions", () => {
     const started = (await callAction("tasks.start", { title: "feat: Add b", request: "add b.txt", role: "documenter" }, { cwd: repo })) as TaskView;
     const record = await recordOf(started);
     expect(record.role).toBe("documenter");
+    await until(() => runnerEnded(record));
+  });
+
+  test("tasks.start with the fast lane records its settings and refuses unknown lanes, tiers and thinking levels", async () => {
+    const repo = makeRepo();
+    await saveSettings(repo, { models: { small: "a/b", big: "c/d" } });
+    for (const invalid of [{ lane: "slow" }, { tier: "tiny" }, { thinking: "max" }]) {
+      await expectError(callAction("tasks.start", { title: "feat: Add c", request: "add c.txt", ...invalid }, { cwd: repo }), "invalid");
+    }
+    expect(await listTasks()).toEqual([]);
+    const params = { title: "feat: Add b", request: "add b.txt", lane: "fast", tier: "small", thinking: "low", overrides: { review: true, merge: "review" } };
+    const started = (await callAction("tasks.start", params, { cwd: repo })) as TaskView;
+    const record = await recordOf(started);
+    const payload = JSON.parse(record.start.slice("/factory start ".length)) as StartPayload;
+    expect(payload.settings).toMatchObject({ lane: "fast", thinking: "low", review: false, merge: "auto", models: { coder: "a/b" } });
     await until(() => runnerEnded(record));
   });
 

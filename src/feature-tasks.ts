@@ -1,12 +1,13 @@
 /** The tasks: start, look at, steer and remove them (`core-tasks.ts`). */
-import { TASK_ROLES } from "./task-shape.ts";
+import { TASK_LANES, TASK_ROLES } from "./task-shape.ts";
+import { THINKING_LEVELS } from "./waves.ts";
 import { plural } from "./agent-view.ts";
 import { card, decision, taskCard, taskState } from "./cards.ts";
 import { TASK_HANDLERS, type TaskView } from "./core-tasks.ts";
 import { isFinal } from "./state.ts";
 import { taskCause } from "./decisions.ts";
 import { feature, ID, REPO, spec, TAG, TAG_FILTER } from "./feature.ts";
-import { schemaOf } from "./settings.ts";
+import { schemaOf, TIERS } from "./settings.ts";
 import type { Handlers } from "./feature.ts";
 import { short } from "./util.ts";
 
@@ -41,10 +42,13 @@ export const TASKS = feature({
       {
         repo: REPO,
         title: { type: "string", description: "A short title of the task" },
-        request: { type: "string", description: "The full, self-contained task for the coder" },
+        request: { type: "string", description: "The full, self-contained task for the task's agent" },
         overrides: { type: "object", description: "Settings over the repository's stored ones", properties: schemaOf("task") },
         tag: { ...TAG, description: `${String(TAG.description)}. Default: the system user` },
         role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
+        lane: { type: "string", enum: [...TASK_LANES], description: "fast: a reduced prompt, no review, merged without gates and type-checked after the merge; standard (default)" },
+        tier: { type: "string", enum: [...TIERS], description: "The coder tier; default the last of roles.coder" },
+        thinking: { type: "string", enum: [...THINKING_LEVELS], description: "The agent's thinking level; default Pi's" },
       },
       ["repo", "title", "request"],
       true,

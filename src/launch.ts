@@ -13,7 +13,8 @@ import { basename, dirname, join, resolve } from "node:path";
 import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
 import { agentMap, mapFactsOf, mapStore } from "./repo-map.ts";
-import type { ContractRef, TaskRole } from "./task-shape.ts";
+import type { ContractRef, TaskLane, TaskRole } from "./task-shape.ts";
+import type { ThinkingLevel } from "./waves.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
 import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
@@ -24,7 +25,7 @@ import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
 import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type TaskRecord } from "./tasks.ts";
 import { slotPool, slotWaiting } from "./test-slots.ts";
 import { TASK_WAVE_ENV, waveDir } from "./wave-poke.ts";
-import { errorText, FactoryError, isBusy, outputTail, short } from "./util.ts";
+import { errorText, FactoryError, ifMissing, isBusy, outputTail, short } from "./util.ts";
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory, and a runner would not start.
 const RUNNER_PATH = join(import.meta.dirname, "runner.ts");
@@ -134,6 +135,8 @@ async function afterCreateUnlessPackaged(exec: Exec, worktree: string, id: strin
   await appendFile(taskLogPath(id), "hooks.after_create skipped: agent-worktree cloned packages matching the lockfiles\n");
 }
 
+const MODULE_MAP_PATH = ".docs/module-map.md";
+
 const MAP_FACTS_HEADING = "## The map facts your task names\nA fact marked [stale cites a file that changed since it was written: check it against the code before you rely on it.";
 
 /**
@@ -141,7 +144,8 @@ const MAP_FACTS_HEADING = "## The map facts your task names\nA fact marked [stal
  * so the map (up to `maxMapChars`) never goes into the task record.
  */
 export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<string> {
-  const mapPart = await coderMapPart(payload.facts ?? [], cwd);
+  const moduleMap = payload.settings.lane === "fast" ? await ifMissing(readFile(join(cwd, MODULE_MAP_PATH), "utf8"), undefined) : undefined;
+  const mapPart = moduleMap === undefined ? await coderMapPart(payload.facts ?? [], cwd) : `## The module map\n\n${moduleMap}`;
   const parts = [mapPart, payload.prefix].filter((part) => part !== undefined);
   if (parts.length === 0) return payload.request;
   return [...parts, "## Your task", payload.request].join("\n\n");
@@ -197,6 +201,10 @@ export interface LaunchInput {
   tier?: Tier;
   /** Which system prompt the task's agent starts with; absent: coder. */
   role?: TaskRole;
+  /** fast: reduced prompt, merged without review; absent: standard. */
+  lane?: TaskLane;
+  /** The agent's thinking level; absent: Pi's default. */
+  thinking?: ThinkingLevel;
   /** The wave the task belongs to: only `waves.start`/`waves.add` (the scheduler) give one, never `tasks.start`. */
   wave?: string;
   /** The task's id, declared with a wave's task; default a new one. */
@@ -229,7 +237,12 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   const resolved = resolveSettings([stored, overrides]);
   const { merge, maxRounds, review } = resolved;
   // DECISION GATE: Task settings: factory, coder model from the caller's tier, reviewer model, rounds limit and review from resolved settings
-  const settings: Settings = { branch: input.target, merge, maxRounds, review, models: { coder: roleModel(resolved, "coder", input.tier), reviewer: roleModel(resolved, "reviewer") } };
+  const models = { coder: roleModel(resolved, "coder", input.tier), reviewer: roleModel(resolved, "reviewer") };
+  const thinking = input.thinking === undefined ? {} : { thinking: input.thinking };
+  const settings: Settings =
+    input.lane === "fast"
+      ? { branch: input.target, merge: "auto", maxRounds, review: false, models, lane: "fast", ...thinking }
+      : { branch: input.target, merge, maxRounds, review, models, ...thinking };
   const contractNames = input.contracts ?? [];
   const contractRefs = input.references?.contracts ?? [];
   const hasContracts = contractNames.length > 0 || contractRefs.length > 0;

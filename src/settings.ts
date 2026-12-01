@@ -70,7 +70,7 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
 export type TierModels = Record<Tier, string>;
 export type Roles = { coder: Tier[] } & Record<Exclude<ModelRole, "coder">, Tier>;
 /** Settings as stored or given: every key optional. */
-export type StoredSettings = Partial<Omit<Settings, "models" | "branch">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean; maxMapChars?: number; extensions?: string[] };
+export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean; maxMapChars?: number; extensions?: string[] };
 export type ModelSettings = { models: TierModels; roles: Roles };
 export type ResolvedSettings = Required<Omit<StoredSettings, "extensions" | keyof ModelSettings>> & Pick<StoredSettings, "extensions"> & ModelSettings;
 

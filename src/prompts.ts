@@ -12,6 +12,7 @@ import { basename, join } from "node:path";
 // Registers the brainstorm logs, which the role prompts' placeholders name.
 import "./brainstorm.ts";
 import { fillPlaceholders, type DiffWatch } from "./records.ts";
+import type { TaskRole } from "./task-shape.ts";
 
 const PROMPTS_DIR = join(homedir(), ".agents", "prompts");
 const PROMPT_PATHS = {
@@ -232,6 +233,13 @@ Principles:
 - Interface segregation: no caller depends on what it does not use
 - YAGNI: nothing without a present consumer`;
 
+const PROMPT_FAST_LANE = `## Fast lane
+- Make the edit as requested, guided by the module map in your first message
+- When your turn ends the factory commits and merges the change, then runs the type check
+- Do not commit, and run no tests or gates`;
+
+const FAST_LANE_RULES: Record<TaskRole, string> = { coder: PROMPT_CODE_QUALITY, documenter: PROMPT_DOCUMENTATION };
+
 const ROLE_PROMPTS = {
   coder: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_CODER],
   documenter: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, PROMPT_DOCUMENTER],
@@ -254,6 +262,11 @@ function joinPrompts(parts: string[]): string {
 /** The system prompt of a `role` child started in the checkout `root`: its prompts, then the repository's rules. */
 export function agentPrompt(role: keyof typeof ROLE_PROMPTS, root: string): string {
   return joinPrompts([...ROLE_PROMPTS[role], repositoryRules(root)]);
+}
+
+/** A fast-lane task agent's system prompt: the core, its role's rules, the fast lane's, then the repository's rules. */
+export function fastLanePrompt(role: TaskRole, root: string): string {
+  return joinPrompts([PROMPT_CORE, FAST_LANE_RULES[role], PROMPT_FAST_LANE, repositoryRules(root)]);
 }
 
 /** A role child's system prompt: its prompts and the repository's role prompt filled, the repository's rules not. */

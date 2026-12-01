@@ -7,8 +7,10 @@
  * - Provides the round budget, the `/factory start` payload check and the feedback texts the coder reads
  */
 import type { CommitMessage } from "./commitmsg.ts";
+import type { TaskLane } from "./task-shape.ts";
 import type { CommandResult, Timeout } from "./run.ts";
 import type { Usage } from "./util.ts";
+import type { ThinkingLevel } from "./waves.ts";
 
 /**
  * `waiting_answer`: the coder asked the supervisor (`factory-question`); the next message answers it. `reviewing`: a
@@ -43,6 +45,10 @@ export interface Settings {
   review: boolean;
   /** The models this task's roles run with (`roleModel`); a role without one runs with the session's. */
   models: { coder?: string; reviewer?: string };
+  /** Given only by the start; absent: standard. */
+  lane?: TaskLane;
+  /** Given only by the start; absent: Pi's default level. */
+  thinking?: ThinkingLevel;
 }
 
 export interface StartPayload {

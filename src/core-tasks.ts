@@ -6,7 +6,7 @@
  * - A task of a wave is continued only while its wave builds (invariant 2); a task outside a wave never targets an
  *   open wave's branch (invariant 13)
  */
-import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
+import { TASK_LANES, TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -31,13 +31,13 @@ import { readFactoryStates, sessionEntries, sessionFilePath, taskMainBranch } fr
 import { runCommand, type Timeout } from "./run.ts";
 import { lastReviewerWrite, taskReviewsDir } from "./review.ts";
 import { requireModels } from "./models.ts";
-import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel } from "./settings.ts";
+import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel, TIERS } from "./settings.ts";
 import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type NoteData, type ReviewData, type Settings, type Snapshot, type Spent, type State } from "./state.ts";
 import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { addUsage, cents, FactoryError, isRecord, jsonLines, piUsage, short, writeAtomic, type Usage } from "./util.ts";
-import { listWaves, readWave, waveFinal, type WaveStage } from "./waves.ts";
+import { listWaves, readWave, THINKING_LEVELS, waveFinal, type WaveStage } from "./waves.ts";
 import { pokeWave } from "./wave-poke.ts";
 import { cancelScouts, scoutUsage } from "./scouts.ts";
 import { type SlotName, slotWaitingFor } from "./test-slots.ts";
@@ -111,6 +111,13 @@ export interface TaskView {
   flaky: string[];
   /** The task actions the core would accept now (`remove` maybe only with `force`). */
   actions: TaskActionName[];
+}
+
+/** A `tasks.start` enum param: undefined when absent, refused when not a member. */
+function enumParam<T extends string>(name: string, value: unknown, members: readonly T[]): T | undefined {
+  if (value === undefined) return undefined;
+  if (!members.includes(value as T)) throw new FactoryError("invalid", `tasks.start: ${name} must be one of ${members.join(", ")}`);
+  return value as T;
 }
 
 const TASK_ACTIONS = ["tasks.approve", "tasks.retry", "tasks.cancel", "tasks.remove", "tasks.message"] as const;
@@ -596,20 +603,22 @@ export const TASK_HANDLERS = {
     if (title === undefined) throw new FactoryError("invalid", "tasks.start needs a title that is not empty");
     requireConventionalTitle("tasks.start: title", title);
     if (request === undefined) throw new FactoryError("invalid", "tasks.start needs a request that is not empty");
-    const role = params.role as TaskRole | undefined;
-    if (role !== undefined && !TASK_ROLES.includes(role)) throw new FactoryError("invalid", `tasks.start: role must be one of ${TASK_ROLES.join(", ")}`);
+    const role = enumParam("role", params.role, TASK_ROLES);
+    const lane = enumParam("lane", params.lane, TASK_LANES);
+    const tier = enumParam("tier", params.tier, TIERS);
+    const thinking = enumParam("thinking", params.thinking, THINKING_LEVELS);
     const tag = tagParam("tasks.start", params.tag);
     const overrides = checkSettings(params.overrides, "task", "overrides.");
     const repo = await primaryOf(params.repo as string, cwd);
     const stored = await loadSettings(repo);
     const resolved = resolveSettings([stored, overrides]);
-    // DECISION GATE: Task coder and reviewer models: factory, from the resolved settings' role tiers
-    await requireModels({ coder: roleModel(resolved, "coder"), reviewer: roleModel(resolved, "reviewer") });
+    // DECISION GATE: Task coder and reviewer models: factory, from the resolved settings' role tiers; the supervisor's per-call tier and thinking level
+    await requireModels({ coder: roleModel(resolved, "coder", tier), reviewer: roleModel(resolved, "reviewer") });
     const target = await checkedOutBranch(runCommand, cwd);
     await requireNoOpenWaveBranch(repo, target);
     // Again once the worktree exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.
     const beforeRecord = (branch: string) => requireNoOpenWaveBranch(repo, branch);
-    return taskView(await launchTask({ repo, title, request, overrides, target, ...(role === undefined ? {} : { role }), tag, origin: origin ?? null, signal, env, beforeRecord }));
+    return taskView(await launchTask({ repo, title, request, overrides, target, role, lane, tier, thinking, tag, origin: origin ?? null, signal, env, beforeRecord }));
   },
 
   "tasks.approve": async (params, { env }) => {

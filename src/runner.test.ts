@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from "node:path";
 import { caseDir, fakeRecord, ID_1, ID_2, ID_3, noted, until, useCoreFixture } from "./core-test-kit.ts";
 import { sendCommand } from "./launch.ts";
+import { taskSettings } from "./runner.ts";
 import { saveSettings } from "./settings.ts";
 import { lockTask, taskLockPath, taskLogPath, type TaskRecord } from "./tasks.ts";
 
@@ -97,6 +98,25 @@ describe("runner", () => {
       await until(() => !alive(piPid), 2000);
     }, 15_000);
   }
+});
+
+describe("taskSettings", () => {
+  test("takes the start payload's settings, else the recorded factory-task entry's", async () => {
+    const recorded = task(ID_1);
+    const settings = (lane: string, thinking: string) => ({ branch: "main", merge: "auto", maxRounds: 3, review: false, models: {}, lane, thinking });
+    mkdirSync(recorded.sessionDir, { recursive: true });
+    const header = JSON.stringify({ type: "session", version: 3, id: recorded.sessionId, cwd: recorded.worktree });
+    const data = { title: "t", request: "r", settings: settings("fast", "high"), branch: "b", mainBranch: "main", baseSha: "0".repeat(40) };
+    const entry = JSON.stringify({ type: "custom", customType: "factory-task", timestamp: "2026-01-01T00:00:00.000Z", data });
+    writeFileSync(join(recorded.sessionDir, `2026-01-01T00-00-00-000Z_${recorded.sessionId}.jsonl`), `${header}\n${entry}\n`);
+    const start = `/factory start ${JSON.stringify({ title: "t", request: "r", settings: settings("fast", "low") })}`;
+    const unrecorded = task(ID_2);
+    restingIn(unrecorded, "running");
+
+    expect(await taskSettings(recorded.sessionDir, recorded.sessionId, start)).toMatchObject({ lane: "fast", thinking: "low" });
+    expect(await taskSettings(recorded.sessionDir, recorded.sessionId, "a follow-up")).toMatchObject({ lane: "fast", thinking: "high" });
+    expect(await taskSettings(unrecorded.sessionDir, unrecorded.sessionId, "a follow-up")).toBeUndefined();
+  });
 });
 
 describe("sendCommand", () => {

@@ -85,6 +85,14 @@ Invariants every step keeps:
    the same session: its worktree (made again off the target's tip when it is gone) gets new rounds that merge as a new
    commit, and the task ends `done` again. A `done` task of a wave takes no message: more work goes to `waves.add`
 
+**The fast lane.** `tasks.start {lane: "fast", role, tier, thinking, ...}` runs one agent of the role with a reduced system
+prompt (`fastLanePrompt` in `src/prompts.ts`) and, in its first message, the module map (`.docs/module-map.md`, else the
+rendered map). It has no review and runs no gates or tests in its round: as soon as the agent ends, the change merges onto
+the branch checked out where `tasks.start` ran. The type check (`gates`) runs after the merge (`runMerge` in
+`src/pipeline.ts`); a failure resumes the same session as the next round, whose fix merges the same way; a failure that
+persists blocks the task (`max_rounds: gates`, the supervisor's notice). `tier` and `thinking` are chosen per call, on any
+`tasks.start`; the lane lives only in the task's `Settings` (`TASK_LANES` in `src/task-shape.ts`).
+
 ## How a wave runs
 
 Titles of a wave and of its tasks are conventional commit subjects (`type(scope): text` or `type: text`): `waves.start`, `waves.add`, `waves.update`, `tasks.start` and `tasks.update` refuse any other, so a squashed task commits under its own title and the coder is not asked for one. Tasks the factory adds itself (conflict and fix tasks) are titled `fix: ...`.

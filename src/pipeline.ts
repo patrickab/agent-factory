@@ -6,6 +6,7 @@
  *   ends `blocked` without feedback to the coder
  * - A merge gate whose failing tests fail on the task's base too is the base's failure: the task rests
  *   `waiting_approve`, `base is red: <files>`, uncharged; an approve runs its merge again
+ * - A fast-lane task runs no gates before its merge, then `config.gates` (the type check) after it: a failure is a `gates` round
  */
 import { COMMIT_MESSAGE_PROMPT, commitMessageFallback, parseCommitMessage } from "./commitmsg.ts";
 import { protectedPaths, type FactoryConfig } from "./config.ts";
@@ -145,8 +146,19 @@ export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps:
       return [...drafts, stateDraft("blocked", round, "dirty")];
     case "merged": {
       const { merge } = result;
+      drafts.push(customDraft("factory-merge", merge));
+      if (snapshot.task.settings.lane === "fast") {
+        for (const argv of config.gates) {
+          steps.status(`round ${round}: type check ${argv.join(" ")}`);
+          const { result: check, flaky } = await runGateStep(argv, (env) => steps.runCommand(argv, env), steps.cancelled, slotPool("gates"));
+          drafts.push(customDraft("factory-gate", gateData(round, "gates", argv, check, flaky)));
+          if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];
+          if (check.exitCode === INFRA_EXIT && !check.killed) return [...drafts, stateDraft("blocked", round, `infra: ${lastLine(check.output)}`)];
+          if (!passed(check)) return problem("gates", `After the merge onto ${snapshot.task.mainBranch}: ${commandFeedback(round, argv, check)}`);
+        }
+      }
       // A failed `after_merge` hook cannot undo the merge: the task is done, and says what is left to do.
-      return [...drafts, customDraft("factory-merge", merge), stateDraft("done", round, merge.error ? "merged, after_merge failed" : "merged")];
+      return [...drafts, stateDraft("done", round, merge.error ? "merged, after_merge failed" : "merged")];
     }
     case "failed":
       drafts.push(customDraft("factory-merge", result.merge));
@@ -178,7 +190,8 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     const conflicts = await steps.openRebase();
     if (conflicts) return problem("conflict", conflictFeedback(round, task.mainBranch, conflicts, true));
     const gates: GateData[] = [];
-    for (const argv of config.gates) {
+    const roundGates = task.settings.lane === "fast" ? [] : config.gates;
+    for (const argv of roundGates) {
       steps.status(`round ${round}: gates ${argv.join(" ")}`);
       // A failed gate runs once more before it counts (`runGateStep`). Each run waits for a slot of the gates queue.
       const { result, flaky } = await runGateStep(argv, (env) => steps.runCommand(argv, env), steps.cancelled, slotPool("gates"));

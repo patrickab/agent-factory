@@ -73,6 +73,7 @@ Where a model, tier or thinking level is chosen or whether a stage runs is decid
 - Model of a role: `src/settings.ts` `roleModel`; rounds limit: `MAX_ROUNDS_LIMIT`/`maxRounds` setting
 - Coder tier per task: `src/core-settings.ts` `coderModels` (spec `model`); change: `src/core-plan.ts` (tasks.update)
 - Task models and settings: `src/launch.ts` (settings), `src/core-tasks.ts` (requireModels)
+- Task tier and thinking level chosen by the supervisor per call: `src/core-tasks.ts` `tasks.start` handler; `--thinking` passed in `src/runner.ts`
 - Wave models, rounds, review and thinking: `src/wave-start.ts` waves.start; default level: `src/waves.ts` `DEFAULT_THINKING`
 - Orchestrator thinking and model: `src/orchestrator.ts` `TURN_THINKING`, turn launch
 - Planner model and thinking: `src/planner.ts` turn launch; architect: `src/architect.ts` `architectTurnResult`
@@ -144,6 +145,6 @@ model or the network.
     scout states and caller kinds: `ScoutState`, `ScoutCallerKind` in `src/scouts.ts`
   - model roles: `MODEL_ROLES` in `src/settings.ts`; planner turn states and causes: `PlannerTurnState`,
     `PlannerCause` in `src/planner.ts`
-  - test kinds: `TEST_KINDS` in `src/task-shape.ts`; task roles: `TASK_ROLES` in `src/task-shape.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
+  - test kinds: `TEST_KINDS` in `src/task-shape.ts`; task roles: `TASK_ROLES` in `src/task-shape.ts`; task lanes: `TASK_LANES` in `src/task-shape.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
   - thinking levels: `THINKING_LEVELS` in `src/waves.ts`; level per orchestrator turn: `TURN_THINKING` in
     `src/orchestrator.ts`

@@ -280,4 +280,31 @@ describe("coderFirstMessage", () => {
 
     expect(await coderFirstMessage({ request: "REQUEST", title: "t", settings: {} as never }, repo)).toBe("REQUEST");
   });
+
+  test("puts the module map first for a fast task when the file exists, else the map part", async () => {
+    const bin = join(caseDir, "store-bin");
+    writeFakeMemoryStore(bin);
+    Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    const withModuleMap = makeRepo(true, "with-module-map");
+    const withoutModuleMap = makeRepo(true, "without-module-map");
+    for (const repo of [withModuleMap, withoutModuleMap]) {
+      const head = git(repo, "rev-parse", "HEAD");
+      writeStore(join(caseDir, "stores"), basename(repo), { memories: { "map/area/x": [`X-CURRENT\n(explored at ${head})`] }, docs: {}, dirs: ["map"], descriptions: { "map/area/x": "X" } });
+    }
+    mkdirSync(join(withModuleMap, ".docs"));
+    writeFileSync(join(withModuleMap, ".docs", "module-map.md"), "MODULE-MAP");
+    const fast = { request: "REQUEST", title: "t", settings: { lane: "fast" } as never };
+    const standard = { request: "REQUEST", title: "t", settings: {} as never };
+    const cases = [
+      { payload: fast, repo: withModuleMap, start: "## The module map\n\nMODULE-MAP", absent: "X-CURRENT" },
+      { payload: fast, repo: withoutModuleMap, start: "## The repository's map", absent: "MODULE-MAP" },
+      { payload: standard, repo: withModuleMap, start: "## The repository's map", absent: "MODULE-MAP" },
+    ];
+    for (const { payload, repo, start, absent } of cases) {
+      const message = await coderFirstMessage(payload, repo);
+      expect(message.startsWith(start)).toBe(true);
+      expect(message).not.toContain(absent);
+      expect(message.endsWith("## Your task\n\nREQUEST")).toBe(true);
+    }
+  });
 });

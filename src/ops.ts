@@ -233,7 +233,9 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       };
       const message = session.snapshot?.commitMessage ?? commitMessageFallback(task.title);
       // A wave's task: the type check and the repository's `task_gates`; the wave runs the suites once, before its reviewer.
-      const gates = wave !== null ? { gates: [...config.gates, ...config.task_gates], baseEnv: true } : {};
+      // A fast-lane task: no merge gate; the pipeline type-checks once the merge landed.
+      const laneGates = task.settings.lane === "fast" ? { gates: [] } : {};
+      const gates = wave !== null ? { gates: [...config.gates, ...config.task_gates], baseEnv: true } : laneGates;
       return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
     },
     failingOnBase: async (argv, output) => ((await deps.wave()) === null ? [] : failingOnBase(runner, root, task, argv, output, taskFilesNow.config.hooks.after_create)),

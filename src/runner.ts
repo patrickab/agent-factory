@@ -12,9 +12,9 @@ import { existsSync } from "node:fs";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { contractCheck } from "./contracts.ts";
-import { agentPrompt } from "./prompts.ts";
+import { agentPrompt, fastLanePrompt } from "./prompts.ts";
 import { agentDir } from "./settings.ts";
-import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
+import { rebuild, isResting, type Settings, type StartPayload, type StateData } from "./state.ts";
 import { unlockFile } from "./lock.ts";
 import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
 import { errorText, ifMissing, isRecord, jsonLines, writeAtomic } from "./util.ts";
@@ -59,6 +59,13 @@ export async function readFactoryStates(sessionDir: string, sessionId: string): 
 /** The branch the task merges into (`Task.mainBranch`), `undefined` before its `factory-task` entry is written. */
 export async function taskMainBranch(sessionDir: string, sessionId: string): Promise<string | undefined> {
   return rebuild(await sessionEntries(await sessionFilePath(sessionDir, sessionId), "factory-task"))?.task.mainBranch;
+}
+
+/** The task's Settings: the `/factory start` payload's in `message`, else the recorded `factory-task` entry's; undefined before either. */
+export async function taskSettings(sessionDir: string, sessionId: string, message: string): Promise<Settings | undefined> {
+  const text = message.trimStart();
+  if (text.startsWith(START_PREFIX)) return (JSON.parse(text.slice(START_PREFIX.length)) as Partial<StartPayload>).settings;
+  return rebuild(await sessionEntries(await sessionFilePath(sessionDir, sessionId), "factory-task"))?.task.settings;
 }
 
 /** The data of the last `factory-state` entry of the session file, `undefined` before the first. */
@@ -124,12 +131,13 @@ const START_PREFIX = "/factory start ";
  * plugin, one `-e` per listed source, and no skills, prompt templates or themes. An `npm:` source installed for the user
  * goes as its directory: Pi would install it again at every start, into one temporary directory all starts share.
  */
-function piArgs(worktree: string, sessionDir: string, sessionId: string, role: TaskRole, message: string): string[] {
-  const args = ["--mode", "rpc", "--session-dir", sessionDir, "--session-id", sessionId, "--no-context-files", "--append-system-prompt", agentPrompt(role, worktree)];
+function piArgs(worktree: string, sessionDir: string, sessionId: string, role: TaskRole, message: string, settings: Settings | undefined): string[] {
+  const systemPrompt = settings?.lane === "fast" ? fastLanePrompt(role, worktree) : agentPrompt(role, worktree);
+  const args = ["--mode", "rpc", "--session-dir", sessionDir, "--session-id", sessionId, "--no-context-files", "--append-system-prompt", systemPrompt];
+  if (settings?.thinking !== undefined) args.push("--thinking", settings.thinking);
   const extensions = process.env[CODER_EXTENSIONS_ENV];
   if (extensions) args.push("-ne", ...[PLUGIN_PATH, ...(JSON.parse(extensions) as string[]).map(installedSource)].flatMap((source) => ["-e", source]), "--no-skills", "--no-prompt-templates", "--no-themes");
-  const text = message.trimStart();
-  const model = text.startsWith(START_PREFIX) ? (JSON.parse(text.slice(START_PREFIX.length)) as Partial<StartPayload>).settings?.models.coder : undefined;
+  const model = message.trimStart().startsWith(START_PREFIX) ? settings?.models.coder : undefined;
   return model ? [...args, "--model", model] : args;
 }
 
@@ -164,7 +172,7 @@ export async function runTaskCommand(worktree: string, sessionDir: string, sessi
   const message = startNotes === null ? command : `${command}\n\n${startNotes}`;
   const mustLeave = plain || LEAVES_REST.test(message.trim());
   let inboxOffset = await readInboxOffset(inboxPath);
-  const pi = Bun.spawn(["pi", ...piArgs(worktree, sessionDir, sessionId, role, message)], {
+  const pi = Bun.spawn(["pi", ...piArgs(worktree, sessionDir, sessionId, role, message, await taskSettings(sessionDir, sessionId, message))], {
     cwd: worktree,
     env: { ...process.env, [TASK_SESSION_ENV]: "1", [AGENT_HELD_ENV]: "1", [TASK_WAVE_ENV]: undefined, [CODER_EXTENSIONS_ENV]: undefined },
     stdin: "pipe",
