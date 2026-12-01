@@ -33,7 +33,7 @@ import { waveContractName } from "./core-contracts.ts";
 import { freeSlots, slotPool } from "./test-slots.ts";
 import type { Exec } from "./run.ts";
 import { messageText } from "./state.ts";
-import { CONTRACT_DIR, contractNote, readContract } from "./contracts.ts";
+import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "./contracts.ts";
 import { jsonLines, short } from "./util.ts";
 import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
 import { waveDir } from "./wave-poke.ts";
@@ -81,20 +81,25 @@ export type OrchestratingSituation = {
   running: { wave: string; key: string; state: string; files: string[] }[];
 };
 
-/** The contracts' section: every fact of the contracts the wave lists, then the names of its own and of the store's others. */
-async function contractsSection(fold: WaveFold & { plan: string }, worktree: string): Promise<string[]> {
-  const listed = fold.contracts ?? [];
+/** The contracts' section: every fact of the contracts the wave lists. */
+async function contractsSection(fold: WaveFold & { plan: string }): Promise<string[]> {
+  const listed = contractsByStability(fold.contracts ?? []);
   const contractTexts = await Promise.all(
     listed.map(async (name) => {
       const facts = await readContract(fold.plan, name);
       return [`### ${name}`, "", ...[...facts].map(([path, text]) => `#### ${path}\n\n${text}\n`)];
     }),
   );
+  return listed.length === 0 ? ["(none listed)", ""] : contractTexts.flat();
+}
+
+/** The lines naming the wave's own contract and the store's contracts it does not list. */
+async function waveContractLines(fold: WaveFold & { plan: string }, worktree: string): Promise<string[]> {
+  const listed = fold.contracts ?? [];
   const entries = await ls(fold.plan, CONTRACT_DIR, worktree);
   const allNames = [...(entries?.dirs ?? []), ...(entries?.facts ?? [])].map((path) => basename(path, ".md"));
   const otherNames = allNames.filter((name) => !listed.includes(name));
   return [
-    ...(listed.length === 0 ? ["(none listed)", ""] : contractTexts.flat()),
     `The wave's own contract (where orchestration_done stores your decisions): ${waveContractName(fold.tag)}`,
     `The store's other contracts: ${otherNames.join(", ") || "(none)"}`,
   ];
@@ -124,7 +129,7 @@ async function earlierContractsSection(fold: WaveFold & { plan: string }): Promi
   const sections = await Promise.all(
     fold.after.map(async (id) => {
       const earlier = (await readWave(id)).fold;
-      const names = (earlier.contracts ?? []).filter((name) => !ownContracts.includes(name));
+      const names = contractsByStability(earlier.contracts ?? []).filter((name) => !ownContracts.includes(name));
       const contracts = await Promise.all(names.map(async (name) => [`#### ${name}`, "", ...[...(await readContract(fold.plan, name))].map(([path, text]) => `##### ${path}\n\n${text}\n`)]));
       const facts = contracts.flat();
       return [`### ${earlier.tag}`, "", ...(facts.length === 0 ? ["(no contract beside yours)", ""] : facts)];
@@ -195,14 +200,15 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: s
     "",
     planDocument ?? `The store ${fold.plan} has no plan record.`,
     "",
+    ...earlierContracts,
     "## Your contracts",
     "",
-    ...(await contractsSection(fold, worktree)),
+    ...(await contractsSection(fold)),
     "",
-    ...earlierContracts,
     `# Wave ${fold.tag}: ${fold.title}`,
     "",
     `The code is in ${worktree} (the wave's branch, read only). The memory store ${fold.plan} is the plan's (contracts, run/); the map is the repository's, read it with map_read.`,
+    ...(await waveContractLines(fold, worktree)),
     "",
     "## Goal",
     "",

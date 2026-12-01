@@ -10,7 +10,7 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { CONTRACT_DIR, readContract } from "./contracts.ts";
+import { CONTRACT_DIR, contractsByStability, readContract } from "./contracts.ts";
 import { plannedStates, readExecutionPlan } from "./execution-plan.ts";
 import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
@@ -80,7 +80,7 @@ async function contractsSection(store: string, worktree: string): Promise<string
   const entries = await ls(store, CONTRACT_DIR, worktree);
   const names = [...(entries?.dirs ?? []), ...(entries?.facts ?? [])].map((path) => basename(path, ".md"));
   if (names.length === 0) return ["(none)"];
-  const texts = await Promise.all(names.map(async (name) => [`### ${name}`, "", ...[...(await readContract(store, name))].map(([path, text]) => `#### ${path}\n\n${text}\n`)]));
+  const texts = await Promise.all(contractsByStability(names).map(async (name) => [`### ${name}`, "", ...[...(await readContract(store, name))].map(([path, text]) => `#### ${path}\n\n${text}\n`)]));
   return texts.flat();
 }
 

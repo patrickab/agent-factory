@@ -250,10 +250,10 @@ test("the brief puts the parts shared by the plan's waves first and the wave's o
   const brief = briefOf(id);
   const waveStart = brief.indexOf("# Wave plan/w2");
   const shared = brief.slice(0, waveStart);
-  const sharedOrder = ["MAP-FACT", "## The plan", "PLAN-DOC", "## Your contracts", "OWN-FACT", "## The contracts of the waves you come after", "PRED-FACT"].map((text) => shared.indexOf(text));
+  const sharedOrder = ["MAP-FACT", "## The plan", "PLAN-DOC", "## The contracts of the waves you come after", "PRED-FACT", "## Your contracts", "OWN-FACT"].map((text) => shared.indexOf(text));
   expect(sharedOrder.every((position, index) => position >= 0 && (index === 0 || position > sharedOrder[index - 1]))).toBe(true);
   for (const text of ["plan/w2", repo, "The wave serves the goals"]) expect(shared).not.toContain(text);
-  for (const text of ["OWN-GOAL", "The wave serves the goals: g1", "## What runs now", "## The plan's scouts"]) expect(brief.indexOf(text)).toBeGreaterThan(waveStart);
+  for (const text of ["OWN-GOAL", "The wave serves the goals: g1", "## What runs now", "## The plan's scouts", "The wave's own contract"]) expect(brief.indexOf(text)).toBeGreaterThan(waveStart);
 }, 30_000);
 
 test("the brief of a first turn holds the wave's tasks and the tasks running on its target", async () => {

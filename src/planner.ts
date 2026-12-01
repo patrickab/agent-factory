@@ -165,6 +165,7 @@ function brainstormSection(repo: string): string[] {
 
 async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<string> {
   return [
+    ...brainstormSection(input.repo),
     ...mapSection(await agentMap(worktree)),
     "",
     "## The plan",
@@ -187,7 +188,6 @@ async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<
     "",
     ...(await scoutsSection(input.store)),
     "",
-    ...brainstormSection(input.repo),
     "## Agent capacity",
     "",
     await freeSlotLine(),

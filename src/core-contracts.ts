@@ -6,7 +6,7 @@
  *   is stored either way, so `contractCheck` says it once. An orchestrator's write (`writeWaveContract`) carries its wave as `orchestrator`,
  *   so the change reaches every other orchestrator whose wave lists the contract and never the writer. The answer and the wave's event name the changed parts (`contractChanges`). Pending tasks read the contract at their launch
  */
-import { contractKind, type ContractChange, contractNote, CONTRACT_DIR, contractChanges, isContractName, readContract, reportContractChange, stampOf, withContractsLock } from "./contracts.ts";
+import { contractKind, type ContractChange, contractNote, CONTRACT_DIR, contractChanges, isContractName, readContract, reportContractChange, stampOf, WAVE_CONTRACT_PREFIX, withContractsLock } from "./contracts.ts";
 import { apply, memoryStoreOnPath } from "./store.ts";
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { messageTask } from "./launch.ts";
@@ -105,7 +105,7 @@ async function notifyTask(found: TaskRecord, name: string, stamp: ReturnType<typ
 
 /** The contract of the wave's own decisions and file ownership: `wave-` + its tag in the contract alphabet. */
 export function waveContractName(tag: string): string {
-  return `wave-${tag.replace(/[^A-Za-z0-9._-]/g, "-")}`;
+  return `${WAVE_CONTRACT_PREFIX}${tag.replace(/[^A-Za-z0-9._-]/g, "-")}`;
 }
 
 /** The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on. */

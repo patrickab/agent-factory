@@ -25,6 +25,7 @@ import { appendWaveEvent, listWaves } from "./waves.ts";
 import { pokeWave } from "./wave-poke.ts";
 
 export const CONTRACT_DIR = "run/contract";
+export const WAVE_CONTRACT_PREFIX = "wave-";
 const CONTRACT_NAME = /^[A-Za-z0-9._-]+$/;
 const LOCK_WAIT_MS = 30_000;
 
@@ -73,19 +74,31 @@ export function stampOf(facts: ContractFacts): ContractStamp {
   return { hash: sha256(JSON.stringify(sorted)), facts: Object.fromEntries(sorted.map(([path, text]) => [path, sha256(text)])) };
 }
 
+/**
+ * The plan's contracts by name, then the wave contracts by name: a wave's own contract changes during the wave, and
+ * name order renders the same bytes for the same contracts (the prompt cache).
+ */
+export function contractsByStability(names: readonly string[]): string[] {
+  const byName = (a: string, b: string) => a.localeCompare(b);
+  const isWaveContract = (name: string) => name.startsWith(WAVE_CONTRACT_PREFIX);
+  const planContracts = names.filter((name) => !isWaveContract(name)).sort(byName);
+  const waveContracts = names.filter(isWaveContract).sort(byName);
+  return [...planContracts, ...waveContracts];
+}
+
 /** The contracts part of a coder's first message: the referenced facts in full, the wave's other contracts with their read command. */
 export function contractsPrefix(store: string, contracts: ReadonlyMap<string, ContractFacts>, refs: readonly ContractRef[]): string {
-  const referencedNames = [...new Set(refs.map((ref) => ref.name))];
+  const referencedNames = contractsByStability([...new Set(refs.map((ref) => ref.name))]);
   const referencedSections = referencedNames.map((name) => {
     const facts = contracts.get(name);
     if (facts === undefined) return `### ${name} (missing from memory-store ${store})`;
     const namesWholeContract = refs.some((ref) => ref.name === name && ref.fact === undefined);
-    const factPaths = namesWholeContract ? [...facts.keys()].sort() : [...new Set(refs.filter((ref) => ref.name === name).map((ref) => `${contractDir(name)}/${ref.fact}`))];
+    const factPaths = namesWholeContract ? [...facts.keys()].sort() : [...new Set(refs.filter((ref) => ref.name === name).map((ref) => `${contractDir(name)}/${ref.fact}`))].sort();
     const factSections = factPaths.map((path) => (facts.has(path) ? `#### ${path}\n\n${facts.get(path)}` : `#### ${path} (missing from the contract)`));
     return [`### ${name}`, ...factSections].join("\n\n");
   });
-  const unreferenced = [...contracts.entries()].filter(([name]) => !referencedNames.includes(name));
-  const readCommands = unreferenced.map(([name, facts]) => `- ${name}: memory-store read ${store} ${[...facts.keys()].sort().join(" ")}`);
+  const unreferenced = contractsByStability([...contracts.keys()].filter((name) => !referencedNames.includes(name)));
+  const readCommands = unreferenced.map((name) => `- ${name}: memory-store read ${store} ${[...contracts.get(name)!.keys()].sort().join(" ")}`);
   const readList = readCommands.length === 0 ? [] : [["Not in this message, read each before you start:", ...readCommands].join("\n")];
   const heading = `## Your contracts (memory-store ${store})\nThey win over the task below. A change to them reaches you as a follow-up.`;
   return [heading, ...referencedSections, ...readList].join("\n\n");

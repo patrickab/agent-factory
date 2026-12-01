@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { oneLine } from "./core-shared.ts";
 import { loadTaskFiles } from "./config.ts";
 import { readFile } from "node:fs/promises";
-import { readContract, stampOf, type ContractFacts } from "./contracts.ts";
+import { contractsByStability, readContract, stampOf, type ContractFacts } from "./contracts.ts";
 import { proofView } from "./gates-prove.ts";
 import { changeId, git, snapshotTree, taskBase, treeDiff, type TaskDiff } from "./git.ts";
 import { liveRunners, messageTask, type RunnerEnv } from "./launch.ts";
@@ -40,10 +40,6 @@ export interface ReviewEachDeps {
   delivered: Map<string, { tries: number; why: string | null }>;
 }
 
-/**
- * The wave's contracts as prompt lines (none without contracts, a pointer when their text is unchanged since the
- * last review) and the hash of their text (null: none).
- */
 /** The tests the gate proof of the wave's base found flaky: their failures are no finding against the wave. */
 async function proofFlakySection(fold: WaveFold): Promise<string[]> {
   const flaky = fold.proof === undefined ? [] : (await proofView(fold.proof)).flaky;
@@ -51,12 +47,16 @@ async function proofFlakySection(fold: WaveFold): Promise<string[]> {
   return ["", `## Flaky on ${fold.target} before the wave (its gate proof)`, "", ...flaky.map((name) => `- ${name}`)];
 }
 
+/**
+ * The wave's contracts as prompt lines (none without contracts, a pointer when their text is unchanged since the
+ * last review) and the hash of their text (null: none).
+ */
 async function contractsSection(fold: WaveFold): Promise<{ lines: string[]; hash: string | null }> {
   const names = fold.contracts ?? [];
   if (fold.plan === null || names.length === 0) return { lines: [], hash: null };
   const all: ContractFacts = new Map();
   const blocks: string[] = [];
-  for (const name of names) {
+  for (const name of contractsByStability(names)) {
     const facts = await readContract(fold.plan, name);
     for (const [path, text] of [...facts.entries()].sort(([a], [b]) => a.localeCompare(b))) {
       all.set(path, text);

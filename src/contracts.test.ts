@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { contractChanges, contractCheck, contractsForLaunch, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
+import { contractChanges, contractCheck, contractsForLaunch, contractsPrefix, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
 import { waveContracts, writeWaveContract } from "./core-contracts.ts";
 import { callAction } from "./core.ts";
 import { caseDir, expectError, fakeRecord, makeRepo, prompts, RUN, scratch, testPath, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
@@ -333,4 +333,15 @@ describe("the changed parts of a contract", () => {
     await contractCheck(blocked.sessionId);
     expect((await readWave(wave)).events.length).toBe(eventCount);
   });
+});
+
+test("contractsPrefix renders the plan's contracts before the wave's, whatever order they were listed in", () => {
+  const api: ContractFacts = new Map([["run/contract/api/b", "B"], ["run/contract/api/a", "A"]]);
+  const wave: ContractFacts = new Map([["run/contract/wave-x/f", "F"]]);
+  const other: ContractFacts = new Map([["run/contract/other/o", "O"]]);
+  const forward = contractsPrefix(STORE, new Map([["wave-x", wave], ["api", api], ["other", other]]), [{ name: "wave-x" }, { name: "api", fact: "b" }, { name: "api", fact: "a" }]);
+  const backward = contractsPrefix(STORE, new Map([["other", other], ["api", api], ["wave-x", wave]]), [{ name: "api", fact: "a" }, { name: "api", fact: "b" }, { name: "wave-x" }]);
+  expect(backward).toBe(forward);
+  expect(forward.indexOf("### api")).toBeLessThan(forward.indexOf("### wave-x"));
+  expect(forward).toContain(`- other: memory-store read ${STORE} run/contract/other/o`);
 });

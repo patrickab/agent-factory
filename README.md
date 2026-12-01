@@ -275,7 +275,11 @@ repository's role prompt (the reviewer's; the coder's is a Pi section), then the
 Every role child's first context runs from the most to the least stable part: the system prompt above; in the first
 message or brief the map, then the plan and the contracts, then the agent's own part (its header with paths and ids,
 why it gets the turn, its task, the wave's state). Sessions of one role and repository thus carry the same bytes up to
-the plan part, so a cache that matches prefixes can reuse them. No saving beyond that is claimed: Pi's system prompt
+the plan part, so a cache that matches prefixes can reuse them. Inside the parts the order is fixed too, so a part's
+bytes depend only on what it holds, not on the order a wave listed it: contracts go by name, the plan's before the wave
+contracts, in every first context. The orchestrator's plan part puts the contracts of the waves it comes after before
+its own and names its own contract only in its own part. The planner's brainstorm line comes before the map. The
+rendered map's order is already fixed (see the map paragraph). No saving beyond that is claimed: Pi's system prompt
 ends with each session's cwd, so today the Anthropic cache shares no system prompt between sessions.
 
 The map is the repository's: the memory store named by the repository's directory, files `map/<area>/<subject>`,
