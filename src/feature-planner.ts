@@ -22,7 +22,7 @@ import { runCommand } from "./run.ts";
 import { withLock } from "./lock.ts";
 import { PLAN_HANDLERS } from "./core-plan.ts";
 import { readExecutionPlan } from "./execution-plan.ts";
-import { flushPlanFile, goalMarkdown, pendingChanges, readPlanFile, type PlanFile, type WrittenTask } from "./plan-file.ts";
+import { goalMarkdown, readPlanFile, type PlanFile, type WrittenTask } from "./plan-file.ts";
 import { plannerDue, readPlannerLog, startPlanner } from "./planner.ts";
 import { factoryHome, WAVE_TIERS } from "./settings.ts";
 import { TASK_BODY_PROPERTIES, TASK_ROLES } from "./task-shape.ts";
@@ -155,9 +155,6 @@ export async function declarePlanned(store: string, context: PlanContext): Promi
         (entry) => entry.state === "planned" && !tried.has(entry.tag) && entry.waits.every((wait) => isMergeOnly(entry, wait)),
       );
       if (startable.length === 0) return result;
-      const pendingGoals = new Set((await pendingChanges(store)).map((change) => change.goal));
-      const isStartingChangedGoal = startable.some((entry) => entry.goals.some((goal) => pendingGoals.has(goal)));
-      if (isStartingChangedGoal) await flushPlanFile(store);
       const plan = await readPlan(store);
       const file = await readPlanFile(store);
       if (plan === undefined || file === null) return result;

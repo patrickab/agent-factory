@@ -1,9 +1,7 @@
 import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { lockFile } from "./lock.ts";
 import { orchestratorHome } from "./orchestrator.ts";
-import { plannerDir, plannerLockPath } from "./planner.ts";
 import { callAction } from "./core.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { caseDir, caseTests, expectError, fakeRecord, makeRepo, RUN, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
@@ -84,12 +82,9 @@ describe("pending changes", () => {
 
   /**
    * A started plan with the applied goals a and b, and pending changes to both.
-   * - Holds the planner's lock: a planner runner started by a write would flush the pending changes before its turn
    */
   async function pendingPlan() {
     const plan = await startedPlan();
-    mkdirSync(plannerDir(plan.store), { recursive: true });
-    await lockFile(plannerLockPath(plannerDir(plan.store)), "held by the test");
     const call = async (action: string, params: Record<string, unknown> = {}) => callAction(action, { plan: plan.store, ...params }, { cwd: plan.repo });
     await call("plans.write", { goals: [goal("a"), goal("b")] });
     const applied = (await call("plans.get")) as PlanGoals;

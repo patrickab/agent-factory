@@ -182,32 +182,22 @@ describe("pending changes", () => {
   const briefOf = (plan: Plan, turn: TurnEvent) => readFileSync(join(plannerDir(plan.store), turn.id, "brief.md"), "utf8");
   const goalA = (requirement: string) => ({ id: "a", title: "Goal a", requirements: [requirement] });
 
-  test("an asked turn flushes them first and plans them", async () => {
+  test("a due turn leaves them pending and sees the applied version; a flush then gives the turn on the change", async () => {
     const plan = await startedPlan();
-    await writePending(plan, "REQ-FLUSHED");
+    await writePending(plan, "REQ-NEW");
     await plannedTurn(plan);
     const turn = (await turns(plan)).at(-1) as TurnEvent;
-    const planFile = await readPlanFile(plan.store);
-    expect(turn.cause).toEqual({ kind: "plan_file", changes: [{ goal: "a", old: goalA("REQ-A"), new: goalA("REQ-FLUSHED") }] });
-    expect([turn.planFileAt, planFile!.goals[0]!.requirements]).toEqual([planFile!.at, ["REQ-FLUSHED"]]);
+    expect(turn.cause).toEqual({ kind: "asked" });
     const brief = briefOf(plan, turn);
-    expect([brief.includes("REQ-FLUSHED"), brief.includes("REQ-A")]).toEqual([true, true]);
-    expect(await pendingOf(plan)).toEqual([]);
-  });
+    expect([brief.includes("REQ-A"), brief.includes("REQ-NEW")]).toEqual([true, false]);
+    expect(await pendingOf(plan)).toHaveLength(1);
+    expect((await readPlanFile(plan.store))!.goals[0]!.requirements).toEqual(["REQ-A"]);
 
-  test("a flush at a milestone's end gives one milestone turn with the changes", async () => {
-    const plan = await startedPlan();
-    const lastTurnAt = Date.parse((await turns(plan)).at(-1)!.at);
-    await waveAt(plan, "m1/a", [{ stage: "merged", at: new Date(lastTurnAt + 1).toISOString() }]);
-    await writePending(plan, "REQ-FLUSHED");
-    await plannedTurn(plan);
-    const planTurns = await turns(plan);
-    expect(planTurns).toHaveLength(2);
-    const turn = planTurns[1]!;
-    expect(turn.cause).toMatchObject({ kind: "milestone", changes: [{ goal: "a", old: goalA("REQ-A"), new: goalA("REQ-FLUSHED") }] });
-    expect(briefOf(plan, turn).includes("REQ-FLUSHED")).toBe(true);
+    await callAction("plans.flush", { plan: plan.store }, { cwd: plan.repo });
+    await until(async () => (await ends(plan)).length === 3, 30_000);
+    const flushedTurn = (await turns(plan)).at(-1) as TurnEvent;
+    expect(flushedTurn.cause).toEqual({ kind: "plan_file", changes: [{ goal: "a", old: goalA("REQ-A"), new: goalA("REQ-NEW") }] });
     expect(await pendingOf(plan)).toEqual([]);
-    expect(await plannerDue(plan.store)).toBeNull();
   });
 
   test("cost no planner turn until flushed, then one turn on all of them", async () => {

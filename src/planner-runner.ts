@@ -2,7 +2,7 @@
  * `bun planner-runner.ts <the planner's directory> <origin> <"asked" or "">`: the planner's detached runner
  * (`startPlanner` spawns it, holding its lock).
  * - Runs a turn while one is due (`plannerDue`; the first one `asked` when nothing is), writing an approved plan's
- *   specifications as goals and flushing the plan file's pending changes before each, so the turn plans them;
+ *   specifications as goals (pending plan-file changes wait for `plans.flush`);
  *   each turn is followed by the architect's turn when its execution plan asks for one (`architectPending`; a failed
  *   one fails the planner's turn), then `declarePlanned` and its `end`: `done` with what could not be declared, else `failed`
  *   with why, which ends the loop
@@ -17,7 +17,7 @@ import { flushApprovedPlan } from "./feature-brainstorm.ts";
 import { declarePlanned, rewriteStaleMap } from "./feature-planner.ts";
 import { readPlan } from "./feature-plans.ts";
 import { lockFile, unlockFile } from "./lock.ts";
-import { flushPlanFile, readPlanFile } from "./plan-file.ts";
+import { readPlanFile } from "./plan-file.ts";
 import { appendPlannerEvent, plannerDue, plannerLockPath, runPlannerTurn, type PlannerCause } from "./planner.ts";
 import { runCommand } from "./run.ts";
 import { errorText, isBusy } from "./util.ts";
@@ -69,13 +69,10 @@ async function pokeLanding(store: string): Promise<void> {
 }
 
 // DECISION GATE: Whether the planner loop takes another turn: factory, from plannerDue or an `asked` start
-/** The cause of the next turn, null: none; a due turn first flushes the pending plan-file changes. */
+/** The cause of the next turn, null: none; pending plan-file changes wait for plans.flush. */
 async function nextCause(store: string, isAsked: boolean): Promise<PlannerCause | null> {
   await flushApprovedPlan(store);
-  const due = (await plannerDue(store)) ?? (isAsked ? { kind: "asked" as const } : null);
-  if (due === null) return null;
-  const { changed } = await flushPlanFile(store);
-  return changed ? await plannerDue(store) : due;
+  return (await plannerDue(store)) ?? (isAsked ? { kind: "asked" as const } : null);
 }
 
 async function plan(store: string, lock: string, origin: string | null, asked: boolean): Promise<void> {
