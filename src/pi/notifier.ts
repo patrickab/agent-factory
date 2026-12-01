@@ -24,6 +24,7 @@ import { openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type N
 import { card, notice as buildNotice } from "../cards.ts";
 import { callerKey, scoutDirs, scoutsDir, scoutView, type ScoutView } from "../scouts.ts";
 import { proofsDir, proofsOf } from "../gates-prove.ts";
+import { endedLandHooksOf, landHooksDir } from "../land-hook.ts";
 import { settingsPath } from "../settings.ts";
 import { memoryStoreRoot } from "../store.ts";
 import { tasksDir } from "../tasks.ts";
@@ -257,7 +258,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     const open = openWork(tasks, waves);
     const peerNotes = [...peerNotices(origin, open, waves, peers), ...(await settingsNotes(new Set(open.map((work) => work.repo)))), ...factoryNote()];
     // First: a look's last message starts its turn, a peer note never does.
-    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, planner: await plannerNoticeItems(planners) }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
+    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, planner: await plannerNoticeItems(planners), plans: await endedLandHooksOf(origin) }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
     const now = Date.now();
     const due = notices.flatMap((notice) => {
       const sending = delivered.get(notice.key);
@@ -315,6 +316,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
   watchDir(wavesDir(), relevant);
   watchDir(join(scoutsDir(), callerKey(scoutCaller)), relevant);
   watchDir(proofsDir(), relevant);
+  watchDir(landHooksDir(), relevant);
   const fallback = setInterval(() => void look(), FALLBACK_MS);
   fallback.unref?.();
   void look();

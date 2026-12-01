@@ -9,8 +9,11 @@ import type { Exec } from "./run.ts";
 import { errorText, isRecord } from "./util.ts";
 
 export interface FactoryConfig {
-  /** `after_create`: once, in a new task worktree (`launch.ts`). */
-  hooks: { after_create: string[][]; after_merge: string[][] };
+  /**
+   * `after_create`: once, in a new task worktree (`launch.ts`). `after_land`: detached, in the main checkout once
+   * `plans.finish` landed a plan (`land-hook.ts`).
+   */
+  hooks: { after_create: string[][]; after_merge: string[][]; after_land: string[][] };
   /** After every coder turn: cheap checks (lint, types). */
   gates: string[][];
   /**
@@ -48,7 +51,7 @@ function argvList(value: unknown, key: string): string[][] {
 /** `raw` is the parsed YAML document. A missing or empty file (`undefined`, `null`) means no hooks and no gates. */
 export function parseFactoryConfig(raw: unknown): FactoryConfig {
   if (raw === undefined || raw === null) {
-    return { hooks: { after_create: [], after_merge: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED };
+    return { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED };
   }
   if (!isRecord(raw)) throw new Error("factory.yaml: the document must be a mapping");
   const unknown = Object.keys(raw).filter((key) => !KNOWN_KEYS.includes(key));
@@ -63,6 +66,7 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
     hooks: {
       after_create: argvList(hooks.after_create, "hooks.after_create"),
       after_merge: argvList(hooks.after_merge, "hooks.after_merge"),
+      after_land: argvList(hooks.after_land, "hooks.after_land"),
     },
     gates: argvList(raw.gates, "gates"),
     merge_gates: raw.merge_gates === undefined ? argvList(raw.gates, "gates") : argvList(raw.merge_gates, "merge_gates"),

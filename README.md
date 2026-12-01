@@ -259,6 +259,7 @@ Read from a commit of the target branch, never from the coder's tree. Example: `
 |---|---|
 | `hooks.after_create` | argv lists run in every worktree the factory makes (install packages here); one launch at a time per repository |
 | `hooks.after_merge` | run in the main checkout after a merge that changed a lockfile |
+| `hooks.after_land` | argv lists run in order, detached, in the main checkout once `plans.finish` landed a plan (not when it answers `alreadyLanded`); env `FACTORY_REPO`, `FACTORY_BRANCH` (the target), `FACTORY_COMMIT` (the landed commit), `FACTORY_PLAN` (the plan store); output in `<factory home>/land-hooks/<id>.log`, the declaring session gets one notice at the end with the exit code and the last 10 lines |
 | `gates` | fast checks only (types, lint), after every coder turn and at a wave task's merge (a command also listed in `merge_gates` holds a gates slot at every merge; only gate reviews and proofs (`gates.prove`) use the test slot) |
 | `task_gates` | optional, empty by default: extra commands at a wave task's merge into the wave's branch, after `gates`; env `FACTORY_BASE` = the commit its change sits on |
 | `merge_gates` | every check and the whole suite(s), once per wave at its review (again at its merge only when the target moved) and at a lone task's merge (default: `gates`); `gates.prove` runs them on a branch |

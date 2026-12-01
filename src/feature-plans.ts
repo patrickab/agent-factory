@@ -4,7 +4,7 @@
  */
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
-import { card } from "./cards.ts";
+import { card, notice } from "./cards.ts";
 import { loadTaskFiles } from "./config.ts";
 import { nonEmpty, primaryOf, type CallContext, type Handler } from "./core-shared.ts";
 import { waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
@@ -14,13 +14,15 @@ import { baseProof, failingProof, proofView } from "./gates-prove.ts";
 import { commitDecisionsFile } from "./decisions-file.ts";
 import { checkedOutBranch, git } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
+import { startLandHook, type LandHookEnd } from "./land-hook.ts";
 import { mergeTask, type MergeResult } from "./merge.ts";
+import type { Notice } from "./notify.ts";
 import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { apply, create, ls, memoryStoreOnPath, read } from "./store.ts";
 import type { State } from "./state.ts";
-import { cents, FactoryError, short } from "./util.ts";
+import { cents, errorText, FactoryError, short } from "./util.ts";
 import { listWaves, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
 import { plannedStates, readExecutionPlan, type ExecutionPlan, type PlannedState, type PlannedTask } from "./execution-plan.ts";
 import { changesMarkdown, flushPlanFile, goalMarkdown, pendingChanges, readPlanFile, writePlanFile, type Goal, type PlanChange, type PlanFile } from "./plan-file.ts";
@@ -126,7 +128,25 @@ async function landPlan(plan: Plan, { env, origin }: CallContext) {
     const removal = await runCommand(["git", "worktree", "remove", path], { cwd: plan.repo });
     if (removal.exitCode !== 0) keptWorktrees.push(path);
   }
-  return { store: plan.store, branch: plan.branch, target, commit: result.merge.commit, stashConflicts: result.merge.stashConflicts ?? [], keptWorktrees, alreadyLanded: false };
+  const commit = result.merge.commit;
+  if (config.hooks.after_land.length > 0) {
+    const hook = { repo: plan.repo, branch: target, commit, plan: plan.store, origin: origin ?? null, commands: config.hooks.after_land };
+    await startLandHook(hook, env ?? process.env).catch((error: unknown) => {
+      throw new FactoryError("failed", `plans.finish: ${plan.branch} landed on ${target} at ${commit}, but hooks.after_land did not start: ${errorText(error)}`);
+    });
+  }
+  return { store: plan.store, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], keptWorktrees, alreadyLanded: false };
+}
+
+/** An ended `hooks.after_land` of a Pi session, told once: key `land-hook:<id>:ended`. */
+function landHookNotice(hook: LandHookEnd): Notice {
+  const title = `hooks.after_land of plan ${hook.plan} exited ${hook.exitCode}`;
+  const tone = hook.exitCode === 0 ? "quiet" : "attention";
+  const rows = [
+    { label: "landed", text: `${hook.branch} at ${short(hook.commit)}` },
+    { label: "log", text: hook.log },
+  ];
+  return notice(`land-hook:${hook.id}:ended`, hook.origin, title, () => card("action", tone, title, { text: hook.tail, rows }));
 }
 
 /** The plan of the store `params.plan` and its waves, oldest first; `not_found` when the store is no plan. */
@@ -375,4 +395,5 @@ export const PLANS = feature({
   get handlers(): Handlers {
     return { "plans.get": getPlan, "plans.write": writePlan, "plans.pending": showPending, "plans.flush": flushPlan, "plans.start": startPlan, "plans.finish": finishPlan };
   },
+  notices: (items) => (items as readonly LandHookEnd[]).map(landHookNotice),
 });

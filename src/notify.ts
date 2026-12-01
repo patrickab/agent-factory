@@ -208,8 +208,8 @@ export function scoutNoticeKey(id: string): string {
 
 /**
  * The notices of the events in `tasks`, `waves` and the items of the features (`looked`, by feature name: `scouts`,
- * `gates` the gate proofs), delivered or not: waves first, then tasks, then each feature's in the features' order
- * (`features.ts`).
+ * `gates` the gate proofs, `plans` the ended `hooks.after_land` runs), delivered or not: waves first, then tasks, then
+ * each feature's in the features' order (`features.ts`).
  */
 export function pendingNotices(tasks: readonly TaskView[], waves: readonly NoticeWave[], looked: Readonly<Record<string, readonly unknown[]>> = {}): Notice[] {
   const notices: Notice[] = [];

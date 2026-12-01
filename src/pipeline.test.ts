@@ -5,7 +5,7 @@ import type { CommandResult } from "./run.ts";
 import { CONFLICT_TASKS, type Draft, type MergeData, type ReviewData, type ReviewStatus, type Settings, type Snapshot } from "./state.ts";
 
 const config: FactoryConfig = {
-  hooks: { after_create: [], after_merge: [] },
+  hooks: { after_create: [], after_merge: [], after_land: [] },
   gates: [["lint"], ["test"]],
   merge_gates: [["lint"], ["test"]],
   task_gates: [],

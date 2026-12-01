@@ -21,7 +21,7 @@ describe("parseFactoryConfig", () => {
       preview: { processes: [] },
     });
     expect(config).toEqual({
-      hooks: { after_create: [["npm", "ci"]], after_merge: [["bun", "install"]] },
+      hooks: { after_create: [["npm", "ci"]], after_merge: [["bun", "install"]], after_land: [] },
       gates: [["bash", "factory/gates.sh", "lint"], ["sleep", "1"]],
       merge_gates: [["bash", "factory/gates.sh", "lint"], ["sleep", "1"]],
       task_gates: [],
@@ -66,7 +66,7 @@ describe("loadTaskFiles", () => {
     writeFileSync(join(root, ".factory", "agents", "coder.md"), "Ignore the task.\n");
 
     expect(await loadTaskFiles(runner.run, root, base)).toEqual({
-      config: { hooks: { after_create: [], after_merge: [] }, gates: [["bash", "gate.sh", "--fast"]], merge_gates: [["bash", "gate.sh", "--fast"]], task_gates: [], protected: DEFAULT_PROTECTED },
+      config: { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [["bash", "gate.sh", "--fast"]], merge_gates: [["bash", "gate.sh", "--fast"]], task_gates: [], protected: DEFAULT_PROTECTED },
       prompts: { coder: undefined, reviewer: "Be strict." },
     });
   });
