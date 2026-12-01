@@ -139,6 +139,19 @@ async function earlierContractsSection(fold: WaveFold & { plan: string }): Promi
   return sections.flat();
 }
 
+/** What its branch holds of the waves it comes after not merged yet: a stack commit holds their change in its files, not in its history. */
+async function stackLines(fold: WaveFold): Promise<string[]> {
+  const earlierWaves = await Promise.all(fold.after.map(async (id) => (await readWave(id)).fold));
+  const notMerged = earlierWaves.filter((earlier) => earlier.stage !== "merged");
+  const isMergeOnly = (earlier: WaveFold) => fold.mergeOnly?.includes(earlier.id) ?? false;
+  const tags = (waves: WaveFold[]) => waves.map((earlier) => earlier.tag).join(", ");
+  const stacked = notMerged.filter((earlier) => !isMergeOnly(earlier));
+  const providers = notMerged.filter(isMergeOnly);
+  const stackedLine = `Its branch starts on a stack commit holding the changes of the waves ${tags(stacked)}, not merged yet: their code is in its files, not in its history (git log shows one stack commit, none of their commits).`;
+  const providersLine = `The waves ${tags(providers)} merge before it and provide contracts it consumes: write its tasks against those contracts. No task of it starts before their tasks are done; then its branch is cut again on a stack commit holding their change.`;
+  return [...(stacked.length === 0 ? [] : [stackedLine]), ...(providers.length === 0 ? [] : [providersLine])];
+}
+
 /** The free agent slots now; the caller's own turn holds one of them. */
 export async function freeSlotLine(): Promise<string> {
   const pool = slotPool("agent");
@@ -211,6 +224,7 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: s
     "",
     `The code is in ${worktree} (the wave's branch, read only). The memory store ${fold.plan} is the plan's (contracts, run/); the map is the repository's, read it with map_read.`,
     ...(await waveContractLines(fold, worktree)),
+    ...(await stackLines(fold)),
     "",
     "## Goal",
     "",

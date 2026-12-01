@@ -187,6 +187,8 @@ export type WaveEvent =
   | { at: string; kind: "stage"; stage: WaveStage; reason: WaveReason | null; detail?: string }
   /** A queued wave starts: its branch is on `base`, the target's tip or a stack commit on it (`startQueuedWave`), it builds. */
   | { at: string; kind: "start"; base: string }
+  /** A started wave with merge-only waves, before its first task: its branch is cut again on `base` (`mergeOnlyWaveStarts`). */
+  | { at: string; kind: "recut"; base: string }
   /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given (absent in an older log: the declared goal). */
   | { at: string; kind: "orchestrated"; summary: string; goal?: string }
   | ({ kind: "gate"; commit?: string } & WaveGate)
@@ -543,6 +545,9 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         fold.reason = null;
         fold.detail = null;
         fold.heldBy = [];
+        break;
+      case "recut":
+        fold.base = event.base;
         break;
       case "orchestrated":
         if (event.goal === undefined || event.goal === fold.goal) fold.orchestration = event.summary;

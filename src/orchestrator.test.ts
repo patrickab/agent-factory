@@ -274,6 +274,18 @@ test("the brief of a wave declared after another holds the facts of the contract
   expect(briefOf(a.id).split("PRED-FACT")).toHaveLength(2);
 }, 30_000);
 
+test("the wave's own part names the waves it comes after not merged, whose change its branch holds in a stack commit", async () => {
+  const store = `plan-${crypto.randomUUID()}`;
+  const earlier = await orchestrateableWave("GOAL", [{ kind: "stage", stage: "reviewing", reason: null }], store, undefined, undefined, "plan/earlier");
+  const { id, repo } = await orchestrateableWave("GOAL", [], store, [earlier.id], undefined, "plan/w2");
+  const ownPart = () => briefOf(id).slice(briefOf(id).indexOf("# Wave plan/w2"));
+  await orchestrate(id, repo);
+  expect(ownPart()).toContain("plan/earlier");
+  await appendWaveEvent(earlier.id, { kind: "stage", stage: "merged", reason: null });
+  await orchestrate(id, repo);
+  expect(ownPart()).not.toContain("plan/earlier");
+}, 30_000);
+
 test("the brief puts the parts shared by the plan's waves first and the wave's own part last", async () => {
   const store = `plan-${crypto.randomUUID()}`;
   const before = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], done: [] }], store);

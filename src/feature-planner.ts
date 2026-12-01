@@ -133,7 +133,7 @@ export async function rewriteStaleMap(plan: Plan, env: RunnerEnv): Promise<strin
 // DECISION GATE: Whether a wave gets an orchestrator and its thinking: the planner's entry (`orchestrated`, `thinking`); a goal is set only when orchestrated
 /**
  * Declares, in the plan's order and under the plan's advance lock, every entry whose remaining waits are merge-only:
- * declared waves providing a contract it consumes (passed as `mergeOnly`; it builds at once and merges after them).
+ * declared waves providing a contract it consumes (passed as `mergeOnly`; it orchestrates at once, starts its tasks once they merged theirs and merges after them).
  * Repeats until a pass declares nothing new, so a provider declared in this call lets its consumer follow. Idempotent.
  */
 export async function declarePlanned(store: string, context: PlanContext): Promise<Declared> {

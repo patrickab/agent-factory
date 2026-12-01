@@ -355,18 +355,27 @@ describe("waves", () => {
       expect((await getWave(declared.id)).stackedOn).toEqual([]);
     }, 40_000);
 
-    test("a merge-only predecessor: it starts at once on the target's tip, stackedOn names it, and its cancel cancels the wave", async () => {
+    test("a merge-only predecessor: it starts at once, its first task only once the predecessor reviews, on a branch holding its change; its cancel cancels the wave", async () => {
       const repo = await registeredRepo();
       const p1 = await predecessor(repo, "factory/p1", 1);
       await appendWaveEvent(p1, { kind: "stage", stage: "building", reason: null });
       const declared = await startWithMergeOnly(repo, ["factory/p1"]);
-      await until(async () => taskOf(await getWave(declared.id), "a").taskId !== null, 40_000);
+      await until(async () => (await getWave(declared.id)).stage === "building", 40_000);
+      await stopWaveRunners(declared.id);
       const main = git(repo, "rev-parse", "main");
-      const file = await readWave(declared.id);
-      expect([file.fold.started, file.fold.base, git(repo, "rev-parse", "refs/heads/main-factory-w3")]).toEqual([true, main, main]);
-      expect(git(repo, "ls-tree", "--name-only", "main-factory-w3")).not.toContain("1.txt");
+      expect([(await readWave(declared.id)).fold.base, git(repo, "rev-parse", "refs/heads/main-factory-w3")]).toEqual([main, main]);
+      expect(await startWaveTasks(declared.id)).toEqual([]);
+      expect(taskOf(await getWave(declared.id), "a").taskId).toBeNull();
+      await appendWaveEvent(p1, { kind: "stage", stage: "reviewing", reason: null });
+      expect(await startWaveTasks(declared.id)).toEqual(["a"]);
+      const tip = git(repo, "rev-parse", "refs/heads/main-factory-w3");
+      expect(git(repo, "show", `${tip}:1.txt`)).toBe("1");
+      expect((await readWave(declared.id)).fold.base).toBe(tip);
+      const record = await recordById(taskOf(await getWave(declared.id), "a").taskId);
+      expect(git(record.worktree, "show", "HEAD:1.txt")).toBe("1");
       expect((await getWave(declared.id)).stackedOn).toEqual([p1]);
       await callAction("waves.cancel", { id: p1 });
+      await pokeWave(declared.id);
       await until(async () => (await getWave(declared.id)).stage === "cancelled", 40_000);
     }, 40_000);
 

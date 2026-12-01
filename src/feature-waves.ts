@@ -42,7 +42,7 @@ export const WAVES = feature({
           type: "array",
           items: { type: "string" },
           description:
-            "Tags or ids of waves in after that this one starts without waiting for: it starts on the target's tip without a stack commit, and reviews and merges only after they merged",
+            "Tags or ids of waves in after that this one starts without waiting for: it starts on the target's tip, starts its tasks only once they merged their tasks (its branch cut again on a stack commit of their change), and reviews and merges only after they merged",
         },
         contracts: {
           type: "array",

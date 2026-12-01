@@ -56,7 +56,7 @@ async function freeCancelledWavesBranch(repo: string, branch: string, target: st
   if (freed.exitCode !== 0) throw new FactoryError("failed", `${repo}: freeing the wave branch ${branch} failed: ${oneLine(freed.output)}`);
 }
 
-type AfterLook = { waiting: string[]; stackedOn: string[]; never: string | null };
+type AfterLook = { waiting: string[]; stackedOn: string[]; providing: string[]; never: string | null };
 
 /**
  * A queued wave that can start and that nothing starts: every wave it names is merged, its proof rests, and neither its
@@ -74,6 +74,7 @@ export async function queueStalled(fold: WaveFold, look: AfterLook, running: boo
  * One walk over the waves `fold` names, in `after` order. `waiting`: those that keep a wave not started from starting
  * (tasks not merged); `stackedOn`: those it would start on, or for a started wave every one not merged (its stack,
  * or a merge-only wave it reviews after). A merge-only wave (`mergeOnly`) is in neither for a wave not started;
+ * `providing`: the merge-only waves whose tasks are not merged yet (no task of `fold` starts before they are);
  * `never`: why it can never start or merge (a named wave cancelled, or removed before it started), else null. A
  * removed wave counts as merged for a started wave: the removal guard lets only a merged wave go under it. `all`: the
  * waves read already (else each is read).
@@ -81,6 +82,7 @@ export async function queueStalled(fold: WaveFold, look: AfterLook, running: boo
 export async function afterLook(fold: WaveFold, all?: readonly WaveFile[]): Promise<AfterLook> {
   const waiting: string[] = [];
   const stackedOn: string[] = [];
+  const providing: string[] = [];
   for (const id of fold.after) {
     const shown = short(id);
     let file = all?.find((candidate) => candidate.declaration.id === id);
@@ -90,26 +92,27 @@ export async function afterLook(fold: WaveFold, all?: readonly WaveFile[]): Prom
       } catch (error) {
         if (!(error instanceof FactoryError && error.code === "not_found")) throw error;
         if (fold.started) continue;
-        return { waiting, stackedOn, never: `it waits for wave ${shown}, which was removed: it can never start; waves.cancel or waves.remove it` };
+        return { waiting, stackedOn, providing, never: `it waits for wave ${shown}, which was removed: it can never start; waves.cancel or waves.remove it` };
       }
     }
     const named = file.fold;
+    const isMergeOnly = fold.mergeOnly?.includes(id) ?? false;
     if (named.stage === "cancelled") {
-      const isMergeOnly = fold.mergeOnly?.includes(id) ?? false;
       const startedNever = isMergeOnly
         ? `it merges after wave ${named.tag} (${shown}), which was cancelled: it can never merge`
         : `it is stacked on wave ${named.tag} (${shown}), which was cancelled: its branch holds that wave's change, which never merges`;
       const never = fold.started
         ? startedNever
         : `it waits for wave ${named.tag} (${shown}), which was cancelled: it can never start; waves.cancel or waves.remove it`;
-      return { waiting, stackedOn, never };
+      return { waiting, stackedOn, providing, never };
     }
     if (named.stage === "merged") continue;
-    if (!fold.started && fold.mergeOnly?.includes(id)) continue;
+    if (isMergeOnly && !waveTasksMerged(named.stage)) providing.push(id);
+    if (!fold.started && isMergeOnly) continue;
     if (fold.started || waveTasksMerged(named.stage)) stackedOn.push(id);
     else waiting.push(id);
   }
-  return { waiting, stackedOn, never: null };
+  return { waiting, stackedOn, providing, never: null };
 }
 
 /** Records why the queued wave can never start (one `stage` event, still `queued`, once). True when it never can. */
@@ -143,23 +146,33 @@ export async function startQueuedWave(id: string): Promise<boolean> {
       return block(`the gate proof ${short(proof.id)} of ${fold.target} ${failure}; fix the target, then waves.cancel and start the wave again`, "gates");
     }
   }
-  const { repo, branch, target } = fold;
-  let base: string;
+  let base: string | null;
   try {
-    const tip = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${target}^{commit}`]);
-    // Still empty: its tip is its base (a stacked start's commit) or on the target.
-    const isAtBase = (await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`])) === fold.base;
-    const isOnTarget = isAtBase || (await runCommand(["git", "merge-base", "--is-ancestor", branch, tip], { cwd: repo })).exitCode === 0;
-    if (!isOnTarget) throw new Error(`it holds commits ${target} lacks`);
-    const stack = stackedOn.length === 0 ? tip : await waveStackCommit(repo, target, stackedOn);
-    if (stack === null) return false;
-    base = stack;
-    await git(runCommand, repo, ["branch", "--force", branch, base]);
+    base = await cutWaveBranch(fold, stackedOn);
   } catch (error) {
-    return block(`its branch ${branch} cannot start on ${target}: ${oneLine(errorText(error))}; waves.retry`);
+    return block(`its branch ${fold.branch} cannot start on ${fold.target}: ${oneLine(errorText(error))}; waves.retry`);
   }
+  if (base === null) return false;
   await appendWaveEvents(id, (now) => (now.stage === "queued" ? [{ kind: "start", base }] : null));
   return true;
+}
+
+/**
+ * Moves the wave's still empty branch (at its base, or on the target) to the target's tip, or to a stack commit of
+ * the changes of the waves `stackedOn` on it; resolves with that commit, null when the stack cannot be built yet.
+ * Throws when the branch holds commits of its own or the move fails.
+ */
+async function cutWaveBranch(fold: WaveFold, stackedOn: readonly string[]): Promise<string | null> {
+  const { repo, branch, target } = fold;
+  const tip = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${target}^{commit}`]);
+  // Still empty: its tip is its base (a stacked start's commit) or on the target.
+  const isAtBase = (await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`])) === fold.base;
+  const isOnTarget = isAtBase || (await runCommand(["git", "merge-base", "--is-ancestor", branch, tip], { cwd: repo })).exitCode === 0;
+  if (!isOnTarget) throw new Error(`it holds commits ${target} lacks`);
+  const base = stackedOn.length === 0 ? tip : await waveStackCommit(repo, target, stackedOn);
+  if (base === null) return null;
+  await git(runCommand, repo, ["branch", "--force", branch, base]);
+  return base;
 }
 
 /** The stack commit on `target` of the changes of the waves `ids`, in order; null when they conflict or a branch is gone. */
@@ -190,6 +203,28 @@ export async function pokeQueuedAfter(id: string, env?: RunnerEnv): Promise<stri
 }
 
 /**
+ * Whether a wave with merge-only waves may start tasks: not before each has merged its tasks. Before its first task
+ * its branch is cut again on a stack commit of the waves it comes after not merged (the target's tip when all are),
+ * so its coders start on the code they consume; not while it orchestrates, the orchestrator's worktree holding the
+ * branch. A branch that cannot move: `failed`.
+ */
+async function mergeOnlyWaveStarts(fold: WaveFold, isFirstTask: boolean): Promise<boolean> {
+  const { providing, stackedOn } = await afterLook(fold);
+  if (providing.length > 0) return false;
+  if (!isFirstTask) return true;
+  if (fold.stage !== "building") return false;
+  let base: string | null;
+  try {
+    base = await cutWaveBranch(fold, stackedOn);
+  } catch (error) {
+    throw new FactoryError("failed", `its branch ${fold.branch} cannot move onto the waves it merges after: ${oneLine(errorText(error))}`);
+  }
+  if (base === null) return false;
+  if (base !== fold.base) await appendWaveEvent(fold.id, { kind: "recut", base });
+  return true;
+}
+
+/**
  * The scheduler: starts every pending task of the wave whose stack (`stackOf`) has passed its review, through
  * `launchTask` with the wave's branch as target; a stacked task on a `stackCommit` of its stack's reviewed changes
  * (skipped this step when they conflict), the others on the branch's tip; its tag, plan and id, and records a `task` event for each. Only the wave's runner calls
@@ -199,7 +234,8 @@ export async function pokeQueuedAfter(id: string, env?: RunnerEnv): Promise<stri
  * ended, throws (`refused` or `failed`) naming every key whose launch failed, the others recorded.
  * `signal` (the runner stops): every launch in flight is undone (`launchTask`), and it resolves with the keys started.
  * A conflict task (`conflictTask`) starts on the wave's branch moved to the target's tip it
- * recorded, its worktree holding the wave's change merged onto that tip with the markers left.
+ * recorded, its worktree holding the wave's change merged onto that tip with the markers left. A wave with merge-only
+ * waves starts none before they merged their tasks (`mergeOnlyWaveStarts`).
  */
 export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: AbortSignal): Promise<string[]> {
   const { declaration, fold } = await readWave(id);
@@ -211,6 +247,8 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
   const overrides: StoredSettings = { models, roles, maxRounds, review, merge: "auto" };
   const named = new Set(fold.tasks.map((task) => task.taskId));
   const orphans = (await listTasks()).filter((record) => record.wave === id && !named.has(record.id));
+  const isFirstTask = !fold.tasks.some((task) => task.taskId !== null) && orphans.length === 0;
+  if (fold.mergeOnly !== undefined && !(await mergeOnlyWaveStarts(fold, isFirstTask && startableKeys(fold, states).length > 0))) return [];
   // Prepared one after another (a conflict task's branch move must not race a worktree branching off it), then launched together.
   const launches: { key: string; launch: () => Promise<TaskRecord> }[] = [];
   const failures: { key: string; error: unknown }[] = [];
