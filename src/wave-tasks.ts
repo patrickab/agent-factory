@@ -2,7 +2,7 @@
  * A wave's tasks: when each may start (from the wave's fold and its tasks' states) and the checks of the task specs a
  * wave declares or adds. Pure: reads nothing from disk.
  */
-import { TIERS, type Tier } from "./settings.ts";
+import { WAVE_TIERS, type Tier } from "./settings.ts";
 import { isFactoryTurn, isFinal, isResting, type State } from "./state.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { checkTaskBody, TASK_ROLES, type TaskRole } from "./task-shape.ts";
@@ -138,7 +138,7 @@ export function waveCounts(fold: WaveFold, states: TaskStates): { total: number;
 
 /**
  * Checks task specs a wave adds against the keys it has: an object each, unique key of `[A-Za-z0-9._-]+`, non-empty
- * title, a body (`checkTaskBody`), `after` naming keys of the wave (existing or added), no cycle, `model` one of `TIERS` when
+ * title, a body (`checkTaskBody`), `after` naming keys of the wave (existing or added), no cycle, `model` one of `WAVE_TIERS` when
  * given (never a concrete model: the wave's settings name those). Gives each a new task id. Throws a `FactoryError` `invalid`.
  */
 export function validateTaskSpecs(raw: unknown, existing: readonly { key: string; after?: readonly string[] }[] = []): WaveTaskEntry[] {
@@ -155,8 +155,8 @@ export function validateTaskSpecs(raw: unknown, existing: readonly { key: string
     requireConventionalTitle(`tasks[${index}].title`, title);
     const body = checkTaskBody(item, `tasks[${index}]`);
     if (!Array.isArray(after) || !after.every((name) => typeof name === "string")) throw invalid(`tasks[${index}].after must be an array of keys`);
-    if (model !== null && !TIERS.includes(model as Tier)) {
-      throw invalid(`tasks[${index}].model must be a tier (${TIERS.join(", ")}), not ${JSON.stringify(model)}`);
+    if (model !== null && !WAVE_TIERS.includes(model as Tier)) {
+      throw invalid(`tasks[${index}].model must be a tier (${WAVE_TIERS.join(", ")}), not ${JSON.stringify(model)}`);
     }
     if (files !== undefined && !(Array.isArray(files) && files.every((path) => typeof path === "string" && path.trim() !== ""))) {
       throw invalid(`tasks[${index}].files must be an array of repository paths (a directory ends in /)`);

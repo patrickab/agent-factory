@@ -6,7 +6,7 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { callAction } from "../core.ts";
 import { primaryOf } from "../core-shared.ts";
 import { loadModels } from "../models.ts";
-import { MODEL_ROLES, registeredRepos, TIERS, type ModelRole, type StoredSettings, type Tier } from "../settings.ts";
+import { MODEL_ROLES, registeredRepos, TIERS, WAVE_TIERS, type ModelRole, type StoredSettings, type Tier } from "../settings.ts";
 import { errorText } from "../util.ts";
 
 const FACTORY_DEFAULT = "factory default";
@@ -43,7 +43,7 @@ export async function defaultsCommand(ctx: ExtensionCommandContext): Promise<voi
       const model = await ctx.ui.select(`Model of the ${pick.tier} tier`, [FACTORY_DEFAULT, ...(await loadModels())]);
       if (model !== undefined) await storeDefault(repo, stored, "models", pick.tier, model === FACTORY_DEFAULT ? undefined : model);
     } else {
-      const options = pick.role === "coder" ? CODER_TIERS.map((tiers) => tiers.join(", ")) : [...TIERS];
+      const options = pick.role === "coder" ? CODER_TIERS.map((tiers) => tiers.join(", ")) : [...WAVE_TIERS];
       const tiers = await ctx.ui.select(pick.role === "coder" ? "Tiers a task may name (the last is its default)" : `Tier of the ${pick.role}`, [FACTORY_DEFAULT, ...options]);
       if (tiers === undefined) return;
       const value = pick.role === "coder" ? tiers.split(", ") : tiers;

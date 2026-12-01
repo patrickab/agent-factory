@@ -91,7 +91,9 @@ rendered map). It has no review and runs no gates or tests in its round: as soon
 the branch checked out where `tasks.start` ran. The type check (`gates`) runs after the merge (`runMerge` in
 `src/pipeline.ts`); a failure resumes the same session as the next round, whose fix merges the same way; a failure that
 persists blocks the task (`max_rounds: gates`, the supervisor's notice). `tier` and `thinking` are chosen per call, on any
-`tasks.start`; the lane lives only in the task's `Settings` (`TASK_LANES` in `src/task-shape.ts`).
+`tasks.start`; the lane lives only in the task's `Settings` (`TASK_LANES` in `src/task-shape.ts`). A `tasks.start` tier
+is one of its role's (`TASK_TIERS` in `src/settings.ts`), mini, small or big for `coder` and `documenter` alike,
+whatever `roles.coder` lists; any other is refused naming the role's tiers.
 
 ## How a wave runs
 
@@ -228,17 +230,19 @@ The supervisor's loop:
   in the origin session as `factory-notice` messages with `details {key, card}`. Commands: `/factory init` (a draft
   `factory.yaml`), `/factory models [add|remove|set ...]`, `/factory waves` (the widget's rows: all open, all closed, the default), `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | planner <plan store>`, and in a
   task's session `/factory start|approve|retry|cancel`
-- **`/factory-defaults`** (`src/pi/defaults-command.ts`): for the repository of the session's directory, lists the three tiers with their model and each role with its tier, each marked `factory default` or `repository`. A pick of a tier then a factory model, or of a role then its tier (the coder: the tiers a task may name), is stored through `settings.set` with every other stored setting kept; the entry `factory default` removes the repository's own value. Outside a registered repository it says so
+- **`/factory-defaults`** (`src/pi/defaults-command.ts`): for the repository of the session's directory, lists the four tiers with their model and each role with its tier, each marked `factory default` or `repository`. A pick of a tier then a factory model, or of a role then its tier (the coder: the tiers a task may name), is stored through `settings.set` with every other stored setting kept; the entry `factory default` removes the repository's own value. Outside a registered repository it says so
 - **Session entries** a task's Pi session holds (`src/state.ts`): `factory-task`, `-round`, `-gate`, `-review`,
   `-merge-intent`, `-merge`, `-state`, `-commit-message`, `-question`
 - **Settings** (`settings.get`/`settings.set`, the table `SETTINGS` in `src/settings.ts`): `merge`
   (`auto` | `review`), `maxRounds`, `review`, `models`, `roles`, `preview` (stored for clients),
   `squash`, `fixMinors`, `maxMapChars` (characters of the rendered map agents get whole; a larger map reaches them as its listing and their reading list; default 200,000), `extensions` (a coder's Pi loads only the factory's plugin and the listed sources, no skills, prompt templates or themes; MCP, codemode and tool search only as `builtin:<name>`; an `npm:` source installed for the user, under `<agent dir>/npm/node_modules`, loads from there instead of being installed at every start). Tasks and waves take some as `overrides`. A model must be on the factory models list
   (`models.get`/`models.set`)
-- **Model tiers**: `models` names three tiers (`small`, `big`, `huge`), `roles` the tier each role runs on: `coder`
-  (a list: the tiers a task's `model` may name, the last its default), `reviewer`, `orchestrator`, `scout`, `planner`, `architect`. Both merge per
+- **Model tiers**: `models` names four tiers (`mini`, `small`, `big`, `huge`), `roles` the tier each role runs on: `coder`
+  (a list: the tiers a task's `model` may name, the last its default), `reviewer`, `orchestrator`, `scout`, `planner`, `architect`. `mini` is no
+  role's tier and no wave task's `model` (`WAVE_TIERS`): only the supervisor names it, for a `tasks.start` task and for its own
+  scouts (`scouts.start` `tier`: `mini` or `small`; a factory agent's scout takes no tier and runs on `roles.scout`). Both merge per
   name: `defaults.yaml` < the repository's stored settings < overrides; a wave resolves them once at its declaration.
-  `roleModel` in `src/settings.ts` is the only place that picks a role's model; a task's tier outside `roles.coder` is
+  `roleModel` in `src/settings.ts` is the only place that picks a role's model; a wave task's tier outside `roles.coder` is
   refused. No role names a model id: a stored `models.reviewer` is not read and is dropped at the next `settings.set`.
   Names stored before the rename of the advisor are still read: a stored `roles.advisor` is read as `roles.orchestrator`, and wave logs, advisor directories and execution plans written before it are read in today's names.
 - **Environment**: `PI_CODING_AGENT_DIR` (the agent dir, default `~/.pi/agent`), `MEMORY_STORE_ROOT` (default

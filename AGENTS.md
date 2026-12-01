@@ -73,11 +73,12 @@ Where a model, tier or thinking level is chosen or whether a stage runs is decid
 - Model of a role: `src/settings.ts` `roleModel`; rounds limit: `MAX_ROUNDS_LIMIT`/`maxRounds` setting
 - Coder tier per task: `src/core-settings.ts` `coderModels` (spec `model`); change: `src/core-plan.ts` (tasks.update)
 - Task models and settings: `src/launch.ts` (settings), `src/core-tasks.ts` (requireModels)
-- Task tier and thinking level chosen by the supervisor per call: `src/core-tasks.ts` `tasks.start` handler; `--thinking` passed in `src/runner.ts`
+- Task tier and thinking level chosen by the supervisor per call: `src/core-tasks.ts` `tasks.start` handler; `--thinking` passed in `src/runner.ts`; tiers allowed per role: `src/settings.ts` `TASK_TIERS`, `taskCoderModel`
 - Wave models, rounds, review and thinking: `src/wave-start.ts` waves.start; default level: `src/waves.ts` `DEFAULT_THINKING`
 - Orchestrator thinking and model: `src/orchestrator.ts` `TURN_THINKING`, turn launch
 - Planner model and thinking: `src/planner.ts` turn launch; architect: `src/architect.ts` `architectTurnResult`
 - Reviewer and scout models: `src/review-each.ts`, `src/core-scouts.ts` `scoutModel`
+- Scout tier: the supervisor's `mini` or `small`, refused for a factory agent's scout: `src/core-scouts.ts` `scoutTier`
 - Whether a wave is orchestrated: `src/execution-plan.ts` entry `orchestrated`, `src/feature-planner.ts` `declarePlanned`
 - Whether the planner runs: `src/planner.ts` `plannerDue`, `startPlanner`; `src/planner-runner.ts` loop and architect turn (`architectPending` in `src/architect.ts`)
 - Which wave stage runs: `src/wave-runner.ts` `step`; orchestrator ruling: `src/waves.ts` `awaitsWaveRuling`

@@ -31,7 +31,7 @@ import { readFactoryStates, sessionEntries, sessionFilePath, taskMainBranch } fr
 import { runCommand, type Timeout } from "./run.ts";
 import { lastReviewerWrite, taskReviewsDir } from "./review.ts";
 import { requireModels } from "./models.ts";
-import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel, TIERS } from "./settings.ts";
+import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel, taskCoderModel, type Tier } from "./settings.ts";
 import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type NoteData, type ReviewData, type Settings, type Snapshot, type Spent, type State } from "./state.ts";
 import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
@@ -605,7 +605,8 @@ export const TASK_HANDLERS = {
     if (request === undefined) throw new FactoryError("invalid", "tasks.start needs a request that is not empty");
     const role = enumParam("role", params.role, TASK_ROLES);
     const lane = enumParam("lane", params.lane, TASK_LANES);
-    const tier = enumParam("tier", params.tier, TIERS);
+    // Checked against the role's tiers by `taskCoderModel`.
+    const tier = params.tier as Tier | undefined;
     const thinking = enumParam("thinking", params.thinking, THINKING_LEVELS);
     const tag = tagParam("tasks.start", params.tag);
     const overrides = checkSettings(params.overrides, "task", "overrides.");
@@ -613,7 +614,7 @@ export const TASK_HANDLERS = {
     const stored = await loadSettings(repo);
     const resolved = resolveSettings([stored, overrides]);
     // DECISION GATE: Task coder and reviewer models: factory, from the resolved settings' role tiers; the supervisor's per-call tier and thinking level
-    await requireModels({ coder: roleModel(resolved, "coder", tier), reviewer: roleModel(resolved, "reviewer") });
+    await requireModels({ coder: taskCoderModel(resolved, role ?? "coder", tier), reviewer: roleModel(resolved, "reviewer") });
     const target = await checkedOutBranch(runCommand, cwd);
     await requireNoOpenWaveBranch(repo, target);
     // Again once the worktree exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.

@@ -1,6 +1,8 @@
 # The factory's default model tiers and the tier each role runs on; a repository's settings resolve over them.
-# roles.coder: the tiers a task's `model` may name, the last one its default.
+# roles.coder: the tiers a task's `model` may name, the last one its default. mini is no role's tier: only supervisor
+# scouts and `tasks.start` tasks name it.
 models:
+  mini: anthropic/claude-haiku-5-5
   small: anthropic/claude-sonnet-5-5
   big: anthropic/claude-opus-5-5
   huge: anthropic/claude-fable-5-2

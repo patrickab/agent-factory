@@ -1,5 +1,5 @@
 /** `tasks.update`, `waves.update`: a declared plan adjusted (`core-plan.ts`). */
-import { TIERS } from "./settings.ts";
+import { WAVE_TIERS } from "./settings.ts";
 import { decision, waveCard } from "./cards.ts";
 import { PLAN_HANDLERS } from "./core-plan.ts";
 import { taskCause, waveCause } from "./decisions.ts";
@@ -21,7 +21,7 @@ export const PLAN = feature({
         title: { type: "string" },
         ...TASK_BODY_PROPERTIES,
         after: { type: "array", items: { type: "string" }, description: "Keys of the wave this task waits for" },
-        model: { type: "string", enum: [...TIERS], description: "The tier its coder runs on, one of the wave's roles.coder" },
+        model: { type: "string", enum: [...WAVE_TIERS], description: "The tier its coder runs on, one of the wave's roles.coder" },
       },
       [],
       true,

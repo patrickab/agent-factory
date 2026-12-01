@@ -3,8 +3,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction, type TaskView } from "./core.ts";
 import { caseDir, expectError, fakeRecord, git, ID_1, ID_2, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
-import { sendScout, waitForScout } from "./core-scouts.ts";
-import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
+import { scoutTier, sendScout, waitForScout } from "./core-scouts.ts";
+import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutCallerKind, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
+import type { Tier } from "./settings.ts";
+import { FactoryError } from "./util.ts";
 import { readStore, writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { PLANNER_PLAN_ENV } from "./planner.ts";
 import { signalRunner } from "./spawn.ts";
@@ -49,6 +51,23 @@ describe("scouts.start", () => {
     const [args] = noted<string[]>("argv");
     // Read-only: the reading tools and its map tools, nothing that edits or runs.
     expect(new Set(args[args.indexOf("--tools") + 1].split(","))).toEqual(new Set(["read", "grep", "find", "ls", "map_read", "map_write", "map_retire"]));
+  });
+
+  test("only the supervisor picks a scout's tier, mini or small; a factory agent's scout runs on the scout role's", () => {
+    const cases: [ScoutCallerKind, unknown, Tier | undefined | null][] = [
+      ["session", undefined, undefined],
+      ["session", "mini", "mini"],
+      ["session", "small", "small"],
+      ["session", "big", null],
+      ["task", undefined, undefined],
+      ["task", "mini", null],
+      ["wave", "mini", null],
+      ["plan", "small", null],
+    ];
+    for (const [caller, tier, picked] of cases) {
+      if (picked === null) expect(() => scoutTier(caller, tier)).toThrow(FactoryError);
+      else expect(scoutTier(caller, tier)).toBe(picked);
+    }
   });
 
   test("a scout without writes, or with a path that is not map/<area>/<subject>, is refused", async () => {

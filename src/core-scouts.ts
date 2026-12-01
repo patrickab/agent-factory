@@ -3,7 +3,7 @@
  * - `scouts.start`: the caller is the orchestrator's wave or the planner's plan (by env), else the task whose worktree holds `cwd`, else the wave whose review worktree holds it,
  *   else the calling session. Its store is the repository's map (`mapStore`), its `writes` the map paths it may write
  * - A caller joins a queued or running scout of the same map on the same concern instead of starting one, whatever its plan
- * - The scout runs on its role's model: the wave's settings, else the repository's
+ * - The scout runs on its role's model: the wave's settings, else the repository's; the supervisor may pick mini or small (`scoutTier`)
  */
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
@@ -17,8 +17,8 @@ import { waveReviewWorktree } from "./core-waves.ts";
 import { git } from "./git.ts";
 import { lockHeld } from "./lock.ts";
 import { runCommand } from "./run.ts";
-import { cancelScouts, readScout, scoutDirs, scoutLockPath, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutView } from "./scouts.ts";
-import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
+import { cancelScouts, readScout, scoutDirs, scoutLockPath, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutCallerKind, type ScoutView } from "./scouts.ts";
+import { loadSettings, resolveSettings, roleModel, type Tier } from "./settings.ts";
 import { listTasks } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
 import { listWaves } from "./waves.ts";
@@ -55,10 +55,23 @@ async function callerOf(dir: string, origin: string | undefined): Promise<{ call
   return { caller: { kind: "session", id: origin ?? null }, plan: null, wave: null };
 }
 
-async function scoutModel(repo: string, waveId: string | null): Promise<string> {
+/** The tiers the supervisor may pick for its scouts. */
+export const SUPERVISOR_SCOUT_TIERS = ["mini", "small"] as const satisfies readonly Tier[];
+
+// DECISION GATE: Scout tier: the supervisor (a session caller) picks mini or small; a factory agent's scout picks none and runs on the `scout` role's tier
+/** The tier `tier` a scout of a `caller` runs on; undefined: the `scout` role's. */
+export function scoutTier(caller: ScoutCallerKind, tier: unknown): Tier | undefined {
+  if (tier === undefined) return undefined;
+  if (caller !== "session") throw new FactoryError("refused", `a ${caller}'s scout runs on the scout role's tier: only the supervisor picks a scout's tier`);
+  if (!SUPERVISOR_SCOUT_TIERS.includes(tier as never)) throw new FactoryError("invalid", `scouts.start: tier must be one of ${SUPERVISOR_SCOUT_TIERS.join(", ")}`);
+  return tier as Tier;
+}
+
+async function scoutModel(repo: string, waveId: string | null, tier: Tier | undefined): Promise<string> {
   const wave = waveId === null ? undefined : (await listWaves()).find((file) => file.declaration.id === waveId);
-  // DECISION GATE: Scout model: factory, from the calling wave's overrides, else the repo's `scout` role tier
-  return roleModel(resolveSettings([wave?.declaration.overrides ?? (await loadSettings(repo))]), "scout");
+  const settings = resolveSettings([wave?.declaration.overrides ?? (await loadSettings(repo))]);
+  // DECISION GATE: Scout model: factory, the supervisor's tier, else the calling wave's overrides, else the repo's `scout` role tier
+  return tier === undefined ? roleModel(settings, "scout") : settings.models[tier];
 }
 
 function requireMemoryStore(): void {
@@ -109,7 +122,8 @@ async function requireWrites(writes: unknown, store: string, dir: string): Promi
   );
 }
 
-export type ScoutRequest = { caller: ScoutCaller; plan: string | null; wave: string | null; dir: string; concern: string; questions: string[]; writes: string[] };
+/** `tier`: the supervisor's pick (`scoutTier`); absent: the `scout` role's. */
+export type ScoutRequest = { caller: ScoutCaller; plan: string | null; wave: string | null; dir: string; concern: string; questions: string[]; writes: string[]; tier?: Tier };
 
 /** The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the scout's directory. */
 export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise<{ dir: string; joined: boolean }> {
@@ -123,7 +137,7 @@ export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise
     throw new FactoryError("refused", `${request.dir} has no commit to stamp the map's facts with`);
   });
   const { caller, plan, wave, dir, concern, questions } = request;
-  const model = await scoutModel(repo, wave);
+  const model = await scoutModel(repo, wave, request.tier);
   const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, plan, writes, commit, model, createdAt: new Date().toISOString() };
   try {
     return { dir: await startScout(declaration, env), joined: false };
@@ -146,7 +160,8 @@ export const SCOUT_HANDLERS = {
     requireMemoryStore();
     const writes = await requireWrites(params.writes, mapStore(await primaryOf(dir, undefined)), dir);
     const { caller, plan, wave } = await callerOf(dir, origin);
-    const sent = await sendScout({ caller, plan, wave, dir, concern, questions, writes }, env);
+    const tier = scoutTier(caller.kind, params.tier);
+    const sent = await sendScout({ caller, plan, wave, dir, concern, questions, writes, tier }, env);
     if (params.wait !== true) return { scout: await scoutView(sent.dir), timedOut: false, joined: sent.joined };
     return { ...(await waitForScout(sent.dir, signal)), joined: sent.joined };
   },

@@ -18,7 +18,7 @@ import type { ThinkingLevel } from "./waves.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
 import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
-import { factoryHome, loadSettings, repoDirName, resolveSettings, roleModel, type Tier, type StoredSettings } from "./settings.ts";
+import { factoryHome, loadSettings, repoDirName, resolveSettings, roleModel, taskCoderModel, type Tier, type StoredSettings } from "./settings.ts";
 import { isFinal, type Settings, type StartPayload, type State } from "./state.ts";
 import { lockRunner, startRunner, unlockFile, withLock } from "./lock.ts";
 import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
@@ -197,7 +197,7 @@ export interface LaunchInput {
   /** Aborting it before the runner wrote its first state kills the running hook or runner and undoes the launch. */
   signal?: AbortSignal;
   env?: RunnerEnv;
-  /** The coder's tier (a wave task's `model`); default the last of `roles.coder`. */
+  /** The coder's tier: a wave task's `model` is one of `roles.coder`, a `tasks.start` task's one of its role's `TASK_TIERS`; default the last of `roles.coder`. */
   tier?: Tier;
   /** Which system prompt the task's agent starts with; absent: coder. */
   role?: TaskRole;
@@ -237,7 +237,8 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   const resolved = resolveSettings([stored, overrides]);
   const { merge, maxRounds, review } = resolved;
   // DECISION GATE: Task settings: factory, coder model from the caller's tier, reviewer model, rounds limit and review from resolved settings
-  const models = { coder: roleModel(resolved, "coder", input.tier), reviewer: roleModel(resolved, "reviewer") };
+  const coder = input.wave === undefined ? taskCoderModel(resolved, input.role ?? "coder", input.tier) : roleModel(resolved, "coder", input.tier);
+  const models = { coder, reviewer: roleModel(resolved, "reviewer") };
   const thinking = input.thinking === undefined ? {} : { thinking: input.thinking };
   const settings: Settings =
     input.lane === "fast"

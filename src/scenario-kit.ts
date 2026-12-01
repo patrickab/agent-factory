@@ -194,7 +194,7 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
       git(repo, "add", "-A");
       git(repo, "commit", "--quiet", "-m", "init");
       // Every tier on the fake model: the defaults name models Pi cannot reach offline.
-      await saveSettings(repo, { models: { small: "fake/m", big: "fake/m", huge: "fake/m" } });
+      await saveSettings(repo, { models: { mini: "fake/m", small: "fake/m", big: "fake/m", huge: "fake/m" } });
       const origin = crypto.randomUUID();
       const notifier = startNotifier({ origin, send: (_text, notice) => notices.push(notice), isTaskSession: () => false, factoryCheckout: dir });
       const act = (action: string, params: Record<string, unknown> = {}) => callAction(action, params, { cwd: repo, origin });

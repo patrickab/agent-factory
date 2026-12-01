@@ -7,7 +7,7 @@ import { TASK_HANDLERS, type TaskView } from "./core-tasks.ts";
 import { isFinal } from "./state.ts";
 import { taskCause } from "./decisions.ts";
 import { feature, ID, REPO, spec, TAG, TAG_FILTER } from "./feature.ts";
-import { schemaOf, TIERS } from "./settings.ts";
+import { schemaOf, TASK_TIERS, TIERS } from "./settings.ts";
 import type { Handlers } from "./feature.ts";
 import { short } from "./util.ts";
 
@@ -47,7 +47,11 @@ export const TASKS = feature({
         tag: { ...TAG, description: `${String(TAG.description)}. Default: the system user` },
         role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
         lane: { type: "string", enum: [...TASK_LANES], description: "fast: a reduced prompt, no review, merged without gates and type-checked after the merge; standard (default)" },
-        tier: { type: "string", enum: [...TIERS], description: "The coder tier; default the last of roles.coder" },
+        tier: {
+          type: "string",
+          enum: [...TIERS],
+          description: `The agent's tier, by role: ${TASK_ROLES.map((role) => `${role} ${TASK_TIERS[role].join("|")}`).join("; ")}; default the last of roles.coder. mini for plain, local edits (a key, a label, a style value, a docs line); small when the change needs judgement`,
+        },
         thinking: { type: "string", enum: [...THINKING_LEVELS], description: "The agent's thinking level; default Pi's" },
       },
       ["repo", "title", "request"],

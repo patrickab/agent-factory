@@ -6,7 +6,7 @@
  *   the registry)
  * - An action without a view is never offered to an agent and prints as JSON
  */
-import { TIERS } from "./settings.ts";
+import { WAVE_TIERS } from "./settings.ts";
 import { TASK_BODY_PROPERTIES, TASK_ROLES } from "./task-shape.ts";
 import type { FactoryCard } from "./cards.ts";
 import type { CallContext, Handler, Params } from "./core-shared.ts";
@@ -63,7 +63,7 @@ export const WAVE_TASK_ITEM: Schema = {
     title: { type: "string" },
     ...TASK_BODY_PROPERTIES,
     after: { type: "array", items: { type: "string" } },
-    model: { type: "string", enum: [...TIERS], description: "The tier this task's coder runs on, one of the wave's roles.coder (default its last): small for easy tasks" },
+    model: { type: "string", enum: [...WAVE_TIERS], description: "The tier this task's coder runs on, one of the wave's roles.coder (default its last): small for easy tasks" },
     role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
     files: {
       type: "array",

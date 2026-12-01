@@ -7,7 +7,7 @@ import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "./core-test-kit.ts";
-import { loadSettings, resolveSettings, saveSettings, TIERS } from "./settings.ts";
+import { loadSettings, resolveSettings, saveSettings, WAVE_TIERS } from "./settings.ts";
 import { orchestratorHome, turnSubject } from "./orchestrator.ts";
 import { sessionWave } from "./core-waves.ts";
 import { failingProof, proofsDir, proofView } from "./gates-prove.ts";
@@ -100,7 +100,7 @@ describe("waves", () => {
     try {
       await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
       const settings = resolveSettings([await loadSettings(repo)]);
-      const newTier = TIERS.find((tier) => tier !== settings.roles.orchestrator && settings.models[tier] !== settings.models[settings.roles.orchestrator]);
+      const newTier = WAVE_TIERS.find((tier) => tier !== settings.roles.orchestrator && settings.models[tier] !== settings.models[settings.roles.orchestrator]);
       if (!newTier) throw new Error("the default settings hold no tier with a model other than the orchestrator's");
       await saveSettings(repo, { roles: { orchestrator: newTier } });
       process.env.FAKE_ORCHESTRATION = "orchestrated";

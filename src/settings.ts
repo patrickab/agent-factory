@@ -11,19 +11,24 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Schema } from "./feature.ts";
 import type { Settings } from "./state.ts";
+import type { TaskRole } from "./task-shape.ts";
 import { errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
 
 // DECISION GATE: Rounds limit: user settings `maxRounds` (default 2, at most MAX_ROUNDS_LIMIT)
 export const MAX_ROUNDS_LIMIT = 20;
 /** The model tiers a project names; `roles` say which role runs on which. */
-export const TIERS = ["small", "big", "huge"] as const;
+export const TIERS = ["mini", "small", "big", "huge"] as const;
 export type Tier = (typeof TIERS)[number];
+/** The tiers a role and a wave's task may run on: mini serves only supervisor scouts and `tasks.start` tasks. */
+export const WAVE_TIERS = ["small", "big", "huge"] as const satisfies readonly Tier[];
+/** The tiers a `tasks.start` task may name, by its role. */
+export const TASK_TIERS: Record<TaskRole, readonly Tier[]> = { coder: ["mini", "small", "big"], documenter: ["mini", "small", "big"] };
 export const MODEL_ROLES = ["coder", "reviewer", "orchestrator", "scout", "planner", "architect"] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
 
 export type Scope = "repo" | "task" | "wave";
 const MODEL: Schema = { type: "string", pattern: "^[^/\\s]+/\\S+$", description: "provider/model; absent: Pi's session model" };
-const TIER: Schema = { type: "string", enum: [...TIERS] };
+const TIER: Schema = { type: "string", enum: [...WAVE_TIERS] };
 const ALL: Scope[] = ["repo", "task", "wave"];
 
 /** Every setting, once: its schema, its default (none: resolved elsewhere), the scopes that take it. */
@@ -239,4 +244,12 @@ export function roleModel(settings: ModelSettings, role: ModelRole, tier?: Tier)
   const picked = tier ?? tiers.at(-1);
   if (picked === undefined || !tiers.includes(picked)) throw new FactoryError("invalid", `a task's model must be one of the coder's tiers [${tiers.join(", ")}], not ${picked}`);
   return settings.models[picked];
+}
+
+// DECISION GATE: Coder model of a `tasks.start` task: factory, the supervisor's tier when its role's TASK_TIERS has it, else the `coder` role's default
+export function taskCoderModel(settings: ModelSettings, role: TaskRole, tier?: Tier): string {
+  if (tier === undefined) return roleModel(settings, "coder");
+  const allowed = TASK_TIERS[role];
+  if (!allowed.includes(tier)) throw new FactoryError("invalid", `a ${role} task's tier must be one of ${allowed.join(", ")}, not ${tier}`);
+  return settings.models[tier];
 }

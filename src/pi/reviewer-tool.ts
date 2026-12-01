@@ -15,7 +15,7 @@
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) gets the same guard, `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each wave's contracts
  */
-import { TIERS, type Tier } from "../settings.ts";
+import { WAVE_TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { turnDiffMessage } from "./brainstorm-session.ts";
@@ -211,7 +211,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
         tests: TASK_BODY_PROPERTIES.tests,
         files: { type: "array", items: { type: "string" }, description: "The repository paths it changes (a directory ends in /)" },
         after: { type: "array", items: { type: "string" }, description: "Keys of the wave's tasks it waits for" },
-        model: { type: "string", enum: [...TIERS], description: "The coder's tier, one of the wave's roles.coder, default its last" },
+        model: { type: "string", enum: [...WAVE_TIERS], description: "The coder's tier, one of the wave's roles.coder, default its last" },
         role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
         replaces: { type: "string", description: "The key of the blocked task it takes the place of" },
       },
@@ -395,7 +395,7 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
       properties: {
         title: { type: "string", description: "A conventional commit title, e.g. `fix(api): handle empty input`" },
         request: { type: "string", description: "The complete request for the task's coder, who sees nothing else" },
-        model: { type: "string", enum: [...TIERS], description: "Default: the last tier of roles.coder; a lighter tier for a small fix" },
+        model: { type: "string", enum: [...WAVE_TIERS], description: "Default: the last tier of roles.coder; a lighter tier for a small fix" },
       },
     } as never,
     async execute(_toolCallId, params: unknown) {
@@ -403,7 +403,7 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
       const request = nonEmptyString(isRecord(params) ? params.request : undefined);
       if (title === undefined || request === undefined) return toolError(`${FIX_TOOL}: title and request must not be empty`);
       try {
-        const model = isRecord(params) && TIERS.includes(params.model as Tier) ? (params.model as Tier) : undefined;
+        const model = isRecord(params) && WAVE_TIERS.includes(params.model as Tier) ? (params.model as Tier) : undefined;
         const key = await startReviewerFix(ids.wave, { title, request, ...(model ? { model } : {}) });
         return toolText(`Task ${key} added to the wave; it starts at once. Go on with the review.`, { key });
       } catch (error) {

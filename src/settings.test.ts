@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { checkSettings, loadDefaults, loadSettings, resolveSettings, roleModel, saveSettings, type ModelRole, type StoredSettings, type Tier } from "./settings.ts";
+import { checkSettings, loadDefaults, loadSettings, resolveSettings, roleModel, saveSettings, taskCoderModel, type ModelRole, type StoredSettings, type Tier } from "./settings.ts";
+import type { TaskRole } from "./task-shape.ts";
 import { FactoryError } from "./util.ts";
 import { restoreEnv } from "./core-test-kit.ts";
 
@@ -58,6 +59,25 @@ test("roleModel: defaults < stored < overrides per name; a coder's tier must be 
   ];
   for (const [role, tier, model] of cases) expect(roleModel(resolved, role, tier)).toBe(model);
   expect(() => roleModel(resolveSettings([{ roles: { coder: ["big"] } }]), "coder", "small")).toThrow(FactoryError);
+});
+
+test("taskCoderModel: a tasks.start tier is one of its role's tiers, roles.coder aside; mini is no role's tier", () => {
+  const resolved = resolveSettings([{ models: { mini: "s/mini", small: "s/small", big: "s/big", huge: "s/huge" }, roles: { coder: ["small", "big"] } }]);
+  const cases: [TaskRole, Tier, string | null][] = [
+    ["coder", "mini", "s/mini"],
+    ["coder", "big", "s/big"],
+    ["coder", "huge", null],
+    ["documenter", "mini", "s/mini"],
+    ["documenter", "big", "s/big"],
+    ["documenter", "huge", null],
+  ];
+  for (const [role, tier, model] of cases) {
+    if (model === null) expect(() => taskCoderModel(resolved, role, tier)).toThrow("mini, small, big");
+    else expect(taskCoderModel(resolved, role, tier)).toBe(model);
+  }
+  expect(taskCoderModel(resolved, "documenter")).toBe("s/big");
+  expect(() => checkSettings({ roles: { coder: ["mini"] } }, "repo")).toThrow(FactoryError);
+  expect(() => checkSettings({ roles: { scout: "mini" } }, "repo")).toThrow(FactoryError);
 });
 
 test("two concurrent saves leave one valid file; repos differing only in / and - have their own", async () => {

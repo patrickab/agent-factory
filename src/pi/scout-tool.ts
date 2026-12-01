@@ -26,6 +26,7 @@ export const SCOUT_TOOL_DESCRIPTION = [
   "Send a read-only scout into your working directory: it answers a concern (and questions) from the repository's map, explores where the map is not current, writes what it learns to the map paths you give it (writes) and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY.",
   "wait: true returns the report (after 15 minutes at the latest with what it wrote so far); wait: false returns its id at once and the report follows: to a coder as a message before its turn ends, to a supervisor as a factory report.",
   "At most four of yours run at once, more queue. A concern a scout of the same repository is working on is joined, whoever started it: you get that scout's report.",
+  "tier: mini for lookups (where a key, a label, a style value or a docs line lives); small (default) when the answer needs judgement.",
 ].join(" ");
 
 const POLL_MS = 1_000;
@@ -134,7 +135,8 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
 export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, review?: { repo(): Promise<string> }): void {
   if (process.env[SCOUT_ID_ENV] !== undefined) return;
   const { properties, required } = ACTIONS["scouts.start"].params as { properties: Record<string, unknown>; required: string[] };
-  const { wait: _wait, repo: _repo, ...reviewProperties } = properties;
+  // A factory agent's scout runs on the scout role's tier: it picks none.
+  const { wait: _wait, repo: _repo, tier: _tier, ...reviewProperties } = properties;
   const variant =
     review === undefined
       ? { description: SCOUT_TOOL_DESCRIPTION, promptSnippet: "Ask a read-only scout about the code; wait for its report or let it follow", properties, params: async (params: unknown) => params, late: undefined }
