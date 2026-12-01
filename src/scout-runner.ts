@@ -1,7 +1,7 @@
 /**
  * `bun scout-runner.ts <scout dir>`: one scout's detached runner (`scouts.ts` spawns it).
  * - Queues for an agent slot (`test-slots.ts`; an agent's own scout runs on the agent's) and while `SCOUT_LIMIT`
- *   scouts of its caller run, then runs `pi -p` with read-only tools and the map tools, no
+ *   scouts of its caller run, then runs `pi -p` with read-only tools, a read-only `git` and the map tools, no
  *   other extension, skill or template
  * - Every assistant message appends the running usage totals: a killed scout's cost stays in its record
  * - Imports only Bun, `node:` and plain plugin modules
@@ -47,14 +47,14 @@ export function scoutPrompt(declaration: ScoutDeclaration, map: { files: MapFile
 
 1. ${firstStep}
 2. Facts not marked [stale are current: answer from them without exploring again
-3. Else explore with read, grep, find and ls, and write what you learn with map_write to one of your paths: a fact is what the code does, each claim with file:line. An existing file is extended: add a fact, do not repeat what it holds
+3. Else explore with read, grep, find and ls, the history with git (read-only: log, show, diff, blame, ...), and write what you learn with map_write to one of your paths: a fact is what the code does, each claim with file:line. An existing file is extended: add a fact, do not repeat what it holds
 4. A fact marked [stale, or one you find wrong: check it against the code and replace it (map_write with its id), or retire it when it no longer holds (map_retire)
 5. Facts only: no design, decision, proposal or plan goes into the map; what the caller must decide goes into the report's DECISIONS
-6. You cannot change files, run commands or start scouts
+6. You cannot change files, run other commands or start scouts
 
 ## Your last message
 
-The report, complete and untruncated, in exactly this shape:
+The report, complete and short. Answer the questions first and directly, then the sections below in this order with exactly these names. Each section at most about 5 one-line bullets; do not restate the concern; omit a section with nothing in it.
 
 MISSING
 1. what the caller's plan or request does not cover, numbered
@@ -63,7 +63,7 @@ DECISIONS
 - what the caller must rule on, with the options
 
 KEY FACTS
-- at most ten, each with file:line
+- only what answers a question, each with path:line
 
 FILES
 - the files an orchestrator should read for the concern, most important first, each with one reason
@@ -117,7 +117,7 @@ async function main(dir: string): Promise<void> {
 
   const promptFile = join(dir, "prompt.md");
   await writeFile(promptFile, scoutPrompt(declaration, await agentMap(declaration.cwd)));
-  const argv = ["pi", "--mode", "json", "-p", "--tools", "read,grep,find,ls,map_read,map_write,map_retire", "-ne", "-e", SCOUT_EXTENSION_PATH];
+  const argv = ["pi", "--mode", "json", "-p", "--tools", "read,grep,find,ls,git,map_read,map_write,map_retire", "-ne", "-e", SCOUT_EXTENSION_PATH];
   argv.push("--no-context-files", "--append-system-prompt", agentPrompt("scout", declaration.cwd));
   argv.push("--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", join(dir, "session"));
   if (declaration.model !== null) argv.push("--model", declaration.model);

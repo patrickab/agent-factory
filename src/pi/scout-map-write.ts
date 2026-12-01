@@ -3,12 +3,15 @@
  *
  * - Provides `map_read`, `map_write`, `map_retire` (`map-tools.ts`) on the repository's map: the store, the commit and
  *   the scout's directory come from its environment, the paths it may write from its record (`readScout`)
+ * - Provides the read-only `git` tool (`git-tool.ts`) for the history
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_STORE_ENV, readScout } from "../scouts.ts";
+import { registerGitTool } from "./git-tool.ts";
 import { registerMapTools } from "./map-tools.ts";
 
 export default function (pi: ExtensionAPI) {
+  registerGitTool(pi);
   registerMapTools(pi, ["map_read", "map_write", "map_retire"], async () => {
     const store = process.env[SCOUT_STORE_ENV];
     const commit = process.env[SCOUT_COMMIT_ENV];
