@@ -183,7 +183,7 @@ function tagTree(waves: readonly TreeWave[], planned: readonly PlannedRow[]): It
 }
 
 function agentNumbers(agent: AgentRow): Pick<TreeRow, "time" | "context" | "tier" | "cost" | "status" | "type"> {
-  return { time: agent.time, context: agent.context, tier: agent.tier, cost: agent.usage?.cost ?? null, status: agent.status, type: agent.type };
+  return { time: agent.time, context: agent.context, tier: agent.agent?.tier ?? null, cost: agent.usage?.cost ?? null, status: agent.status, type: agent.type };
 }
 
 function waveAgentMark(agent: AgentRow): TreeMark {
@@ -217,10 +217,10 @@ function taskRow(task: WaveView["tasks"][number], agents: readonly AgentRow[]): 
   const base = { ...EMPTY_ROW, id: `task:${task.id}`, kind: "task" as const, type: task.role, mark: taskMark(task), name: oneLine(task.key), description: oneLine(task.title) };
   if (task.state === "pending") {
     const facts = task.after.length > 0 ? [`after ${task.after.join(", ")}`] : [];
-    return { ...base, tier: task.model ?? null, facts, status: "pending" };
+    return { ...base, tier: null, facts, status: "pending" };
   }
   const agent = agents.find((row) => row.id === `${task.role}:${task.id}`);
-  const numbers = agent === undefined ? { tier: task.model ?? null, status: task.state } : agentNumbers(agent);
+  const numbers = agent === undefined ? { tier: null, status: task.state } : agentNumbers(agent);
   const facts = task.stackedOn.length > 0 ? [`stacked on ${task.stackedOn.map(oneLine).join(", ")}`] : [];
   return { ...base, ...numbers, facts, detail: { kind: "task", id: task.id } };
 }

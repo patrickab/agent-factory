@@ -409,6 +409,7 @@ const PERCENT = 100;
 
 function sortValue(row: AgentRowData, column: AgentColumn): string | number | null {
   if (column === "cost") return row.usage?.cost ?? null;
+  if (column === "tier") return row.agent?.tier ?? null;
   return row[column];
 }
 
@@ -432,7 +433,7 @@ function agentCells(row: AgentRowData): Record<AgentColumn, string> {
     started: clockTime(row.started),
     time: timeText(row.time),
     type: row.type,
-    tier: row.tier,
+    tier: row.agent?.tier ?? "",
     wave: row.wave ?? "-",
     cost: row.usage === null ? "" : dollars(row.usage.cost),
     context: row.context === null ? "" : kiloTokens(row.context),

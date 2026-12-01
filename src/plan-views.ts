@@ -3,10 +3,9 @@ import { type PendingPlan, type PlannedRow } from "./view-rows.ts";
 import { plannedStates, readExecutionPlan } from "./execution-plan.ts";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { readPlan } from "./feature-plans.ts";
 import { plannersRoot, plannerDir, plannerLockPath, readPlannerLog, type PlannerCause, type PlannerTurnState } from "./planner.ts";
 import { sessionSummary } from "./core-tasks.ts";
-import { loadSettings, resolveSettings, type Tier } from "./settings.ts";
+import { type AgentLaunch } from "./state.ts";
 import { architectDir, readArchitectLog } from "./architect.ts";
 import { addUsage, cents, type Usage } from "./util.ts";
 import { lockHeld } from "./lock.ts";
@@ -22,7 +21,8 @@ import { type AgentRow, byStarted, readScouts, rowUsage, scoutAgentRow } from ".
  */
 export interface PlannerView {
   plan: string;
-  tier: Tier;
+  /** The `agent` of its log's last `launch` event; null before one. */
+  agent: AgentLaunch | null;
   usage: Usage | null;
   context: number | null;
   /** Its turns' wall time in ms. */
@@ -39,7 +39,8 @@ export interface PlannerView {
 
 /** The plan's architect: its turns' sessions and wall time (ms), cost in dollars rounded to cents. */
 export interface ArchitectView {
-  tier: Tier;
+  /** The `agent` of its log's last `launch` event; null before one. */
+  agent: AgentLaunch | null;
   usage: Usage | null;
   context: number | null;
   /** Its turns' first-turn usages summed. */
@@ -91,15 +92,13 @@ export async function plannerView(store: string): Promise<PlannerView | null> {
   const architect = await architectView(store);
   const usage = addUsage(addUsage(turnsUsage, await scoutUsage({ kind: "plan", id: store })), architect?.usage ?? null);
   const latest = turns.at(-1)!;
-  const plan = await readPlan(store);
-  const roles = resolveSettings(plan === undefined ? [] : [await loadSettings(plan.repo)]).roles;
-  const tier = roles.planner;
+  const agent = events.findLast((event) => event.kind === "launch")?.agent ?? null;
   const plannerRow: AgentRow = {
     id: `planner:${store}`,
     type: "planner",
     started: turns[0]!.at,
     time,
-    tier,
+    agent,
     wave: null,
     ...rowUsage(turnsUsage),
     context: summaries.at(-1)!.context,
@@ -110,10 +109,10 @@ export async function plannerView(store: string): Promise<PlannerView | null> {
     description: latest.state === "running" ? latest.cause : (latest.error ?? latest.state),
   };
   const architectRows = architect === null ? [] : [architectAgentRow(store, architect)];
-  const agents = byStarted([plannerRow, ...architectRows, ...scouts.map((scout) => scoutAgentRow(scout, roles.scout, null))]);
+  const agents = byStarted([plannerRow, ...architectRows, ...scouts.map((scout) => scoutAgentRow(scout, null))]);
   return {
     plan: store,
-    tier,
+    agent,
     usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
     context: summaries.at(-1)!.context,
     time,
@@ -144,9 +143,8 @@ export async function architectView(store: string): Promise<ArchitectView | null
   const summaries = await Promise.all(starts.map(async (start) => sessionSummary(await turnSession(join(architectDir(store), start.id)))));
   const usage = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.usage), null);
   const firstTurn = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.firstTurnUsage), null);
-  const plan = await readPlan(store);
-  const tier = resolveSettings(plan === undefined ? [] : [await loadSettings(plan.repo)]).roles.architect;
-  return { tier, usage: usage === null ? null : { ...usage, cost: cents(usage.cost) }, context: summaries.at(-1)!.context, firstTurn, time, turns };
+  const agent = events.findLast((event) => event.kind === "launch")?.agent ?? null;
+  return { agent, usage: usage === null ? null : { ...usage, cost: cents(usage.cost) }, context: summaries.at(-1)!.context, firstTurn, time, turns };
 }
 
 function architectAgentRow(store: string, architect: ArchitectView): AgentRow {
@@ -156,7 +154,7 @@ function architectAgentRow(store: string, architect: ArchitectView): AgentRow {
     type: "architect",
     started: architect.turns[0]!.at,
     time: architect.time,
-    tier: architect.tier,
+    agent: architect.agent,
     wave: null,
     ...rowUsage(architect.usage),
     context: architect.context,

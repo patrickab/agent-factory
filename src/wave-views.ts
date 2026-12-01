@@ -10,8 +10,8 @@ import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, turnSubject } from "./orchest
 import { sessionEntries } from "./runner.ts";
 import { nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type SessionSummary, type TaskView } from "./core-tasks.ts";
-import { loadSettings, resolveSettings, type ModelRole, type Tier } from "./settings.ts";
-import { isFinal, messageText, minorFindings, type MinorFinding } from "./state.ts";
+import { type ModelRole } from "./settings.ts";
+import { type AgentLaunch, isFinal, messageText, minorFindings, type MinorFinding } from "./state.ts";
 import { listTasks, tagInGroup, tasksById } from "./tasks.ts";
 import { taskMarkdown, type TaskRole } from "./task-shape.ts";
 import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage, type Usage } from "./util.ts";
@@ -42,7 +42,8 @@ export interface AgentRow {
   started: string;
   /** Its own wall time at work so far, ms. */
   time: number;
-  tier: Tier;
+  /** Its latest recorded launch; null while none is recorded (a wave reviewer before its first review). */
+  agent: AgentLaunch | null;
   /** Its wave's tag; null for an agent outside a wave: a planner and its scouts, a task started outside a wave with its reviewer and scouts, a scout a Pi session sent itself. */
   wave: string | null;
   /** Its own model calls only, `cost` in dollars rounded to cents; null before its first call. */
@@ -107,7 +108,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const notes = fold.tasks.flatMap((task) => (views.get(task.key)?.notes ?? []).map((note) => ({ ...note, task: task.key })));
   // The wave's own scouts (its reviewer's), then its tasks' (in their usage already).
   usage = addUsage(usage, await scoutUsage({ kind: "wave", id: fold.id }));
-  const orchestrator = await readWaveOrchestrator(full);
+  const orchestrator = await readWaveOrchestrator(full, file.events);
   const orchestratorUsage = orchestrator?.summary.usage ?? null;
   usage = addUsage(usage, orchestratorUsage);
   const waveScoutReads = await readScouts({ kind: "wave", id: fold.id });
@@ -146,26 +147,23 @@ async function waveAgents(
   orchestrator: WaveOrchestrator | null,
   waveScoutReads: ScoutRead[],
 ): Promise<AgentRow[]> {
-  const roles = resolveSettings([fold.overrides]).roles;
-  const repoRoles = resolveSettings([await loadSettings(fold.repo)]).roles;
   const rows: AgentRow[] = [];
   if (orchestrator !== null) rows.push(orchestratorRow(view, orchestrator));
   const reviewerSessionPath = await reviewerSession(waveReviewsDir(fold.id), fold.id);
-  if (reviewerSessionPath !== null) rows.push(reviewerRow(fold, view, tasks.views, await sessionSummary(reviewerSessionPath), repoRoles.reviewer));
+  if (reviewerSessionPath !== null) rows.push(reviewerRow(fold, view, tasks.views, await sessionSummary(reviewerSessionPath)));
   const scoutReads = [...waveScoutReads];
   for (const task of fold.tasks) {
     const taskView = tasks.views.get(task.key);
     if (taskView === undefined) continue;
-    const tier = task.model ?? roles.coder.at(-1)!;
-    rows.push(coderRow(task.key, taskView, tasks.ownUsages.get(task.key) ?? null, tasks.firstTurns.get(task.key) ?? null, tasks.spents.get(task.key)?.running ?? 0, tier, fold.tag));
+    rows.push(coderRow(task.key, taskView, tasks.ownUsages.get(task.key) ?? null, tasks.firstTurns.get(task.key) ?? null, tasks.spents.get(task.key)?.running ?? 0, fold.tag));
     scoutReads.push(...(await readScouts({ kind: "task", id: taskView.id })));
   }
-  rows.push(...scoutReads.map((scout) => scoutAgentRow(scout, roles.scout, fold.tag)));
+  rows.push(...scoutReads.map((scout) => scoutAgentRow(scout, fold.tag)));
   return byStarted(rows);
 }
 
 function orchestratorRow(view: WaveView, orchestrator: WaveOrchestrator): AgentRow {
-  const { turns, summary, subject, tier } = orchestrator;
+  const { turns, summary, subject, agent } = orchestrator;
   const idle = waveFinal(view.stage) ? "done" : "idle";
   const status = subject === null ? idle : typeof subject === "object" ? "answering" : subject;
   const description = subject === null ? "idle" : typeof subject === "object" ? `answering ${subject.task}` : subject;
@@ -174,7 +172,7 @@ function orchestratorRow(view: WaveView, orchestrator: WaveOrchestrator): AgentR
     type: "orchestrator",
     started: turns[0]?.began ?? summary.started ?? view.createdAt,
     time: turnsTime(turns),
-    tier,
+    agent,
     wave: view.tag,
     ...rowUsage(summary.usage),
     context: summary.context,
@@ -186,8 +184,8 @@ function orchestratorRow(view: WaveView, orchestrator: WaveOrchestrator): AgentR
   };
 }
 
-/** The wave's reviewer: one session for its task reviews and its fit passes; its time the `wallMs` of each. */
-function reviewerRow(fold: WaveFold, view: WaveView, taskViews: Map<string, TaskView>, summary: SessionSummary, tier: Tier): AgentRow {
+/** The wave's reviewer: one session for its task reviews and its fit passes; its time the `wallMs` of each, its launch the latest pass's. */
+function reviewerRow(fold: WaveFold, view: WaveView, taskViews: Map<string, TaskView>, summary: SessionSummary): AgentRow {
   const active = view.silentSince !== null;
   const reviewedTask = fold.tasks.find((task) => {
     const taskView = taskViews.get(task.key);
@@ -195,12 +193,13 @@ function reviewerRow(fold: WaveFold, view: WaveView, taskViews: Map<string, Task
   });
   const description = reviewedTask !== undefined ? `reviewing ${reviewedTask.key}` : fold.stage === "reviewing" ? "reviewing the wave" : "idle";
   const passes = [...fold.taskReviews, ...fold.reviews];
+  const latestPass = passes.toSorted((a, b) => a.at.localeCompare(b.at)).at(-1);
   return {
     id: `reviewer:${fold.id}`,
     type: "reviewer",
     started: summary.started ?? fold.createdAt,
     time: passes.reduce((total, pass) => total + pass.wallMs, 0),
-    tier,
+    agent: latestPass?.agent ?? null,
     wave: fold.tag,
     ...rowUsage(summary.usage),
     context: summary.context,
@@ -213,13 +212,13 @@ function reviewerRow(fold: WaveFold, view: WaveView, taskViews: Map<string, Task
 }
 
 /** A started task's agent (coder or documenter), named by its key: its own usage (`ownUsage`) and its time in state `running` (`runningMs`). */
-function coderRow(key: string, task: TaskView, ownUsage: Usage | null, firstTurn: Usage | null, runningMs: number, tier: Tier, wave: string | null): AgentRow {
+function coderRow(key: string, task: TaskView, ownUsage: Usage | null, firstTurn: Usage | null, runningMs: number, wave: string | null): AgentRow {
   return {
     id: `${task.role}:${task.id}`,
     type: task.role,
     started: task.createdAt,
     time: runningMs,
-    tier,
+    agent: task.agents?.coder ?? null,
     wave,
     ...rowUsage(ownUsage),
     context: task.context,
@@ -231,14 +230,14 @@ function coderRow(key: string, task: TaskView, ownUsage: Usage | null, firstTurn
   };
 }
 
-export function scoutAgentRow({ view, context, firstTurn }: ScoutRead, tier: Tier, wave: string | null): AgentRow {
+export function scoutAgentRow({ view, context, firstTurn }: ScoutRead, wave: string | null): AgentRow {
   const endedAt = view.endedAt ?? new Date().toISOString();
   return {
     id: `scout:${view.id}`,
     type: "scout",
     started: view.createdAt,
     time: view.runningSince === null ? 0 : Date.parse(endedAt) - Date.parse(view.runningSince),
-    tier,
+    agent: view.agent,
     wave,
     ...rowUsage(view.usage),
     context,
@@ -295,16 +294,17 @@ function orchestratorTurns(entries: Record<string, unknown>[]): OrchestratorTurn
   return turns;
 }
 
-/** A wave's orchestrator session as read once per look: its turns, its summary, its running turn's subject, its tier. */
-type WaveOrchestrator = { turns: OrchestratorTurn[]; summary: SessionSummary; subject: ReturnType<typeof turnSubject>; tier: Tier };
+/** A wave's orchestrator session as read once per look: its turns, its summary, its running turn's subject, its last recorded launch. */
+type WaveOrchestrator = { turns: OrchestratorTurn[]; summary: SessionSummary; subject: ReturnType<typeof turnSubject>; agent: AgentLaunch | null };
 
-/** The orchestrator of `wave`, null before its first turn. */
-async function readWaveOrchestrator(wave: WaveDeclaration): Promise<WaveOrchestrator | null> {
+/** The orchestrator of `wave`, null before its first turn; `events`: the wave's log. */
+async function readWaveOrchestrator(wave: WaveDeclaration, events: WaveEvent[]): Promise<WaveOrchestrator | null> {
   const { dir, sessionId } = orchestratorHome(wave.id);
   const sessionPath = await reviewerSession(dir, sessionId);
   if (sessionPath === null) return null;
   const turns = orchestratorTurns(await sessionEntries(sessionPath));
-  return { turns, summary: await sessionSummary(sessionPath), subject: await runningTurnSubject(dir, turns), tier: await orchestratorTier(wave) };
+  const launch = events.findLast((event) => event.kind === "orchestrator_launch");
+  return { turns, summary: await sessionSummary(sessionPath), subject: await runningTurnSubject(dir, turns), agent: launch?.agent ?? null };
 }
 
 function turnsTime(turns: OrchestratorTurn[]): number {
@@ -327,7 +327,8 @@ export interface OrchestratorView {
   wave: string;
   tag: string;
   plan: string;
-  tier: Tier;
+  /** Its last recorded launch. */
+  agent: AgentLaunch | null;
   /** `cost` in cents. */
   usage: Usage | null;
   context: number | null;
@@ -345,7 +346,7 @@ function orchestratorViews(looks: readonly WaveLook[]): OrchestratorView[] {
   return looks.flatMap(({ view, orchestrator }) => (orchestrator === null || view.plan === null ? [] : [orchestratorView(view, view.plan, orchestrator)]));
 }
 
-function orchestratorView({ id, tag }: WaveView, plan: string, { turns, summary, subject, tier }: WaveOrchestrator): OrchestratorView {
+function orchestratorView({ id, tag }: WaveView, plan: string, { turns, summary, subject, agent }: WaveOrchestrator): OrchestratorView {
   const { usage, context } = summary;
   const calls = turns.flatMap((turn) => turn.calls);
   const questions = turns.flatMap((turn) => {
@@ -356,7 +357,7 @@ function orchestratorView({ id, tag }: WaveView, plan: string, { turns, summary,
     wave: id,
     tag,
     plan,
-    tier,
+    agent,
     usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
     context,
     time: turnsTime(turns),
@@ -365,11 +366,6 @@ function orchestratorView({ id, tag }: WaveView, plan: string, { turns, summary,
     tasks: calls.filter((call) => call.name === "add_task").map((call) => ({ key: String(call.arguments.key), title: String(call.arguments.title) })),
     questions,
   };
-}
-
-/** The tier the orchestrator runs on for `wave`: the repository's stored settings now, as each turn resolves it. */
-async function orchestratorTier(wave: WaveDeclaration): Promise<Tier> {
-  return resolveSettings([await loadSettings(wave.repo)]).roles.orchestrator;
 }
 
 // A recorded verdict (held for a stacked task, or on its way to it) is no reviewer at work.
@@ -388,33 +384,30 @@ async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<s
 
 /**
  * The agents of the Pi session `origin` that belong to no wave, by `started`: per task it started outside a wave the
- * coder, the reviewer (once it reviewed) and the task's scouts; the scouts the session sent itself. Tiers from the
- * repository's stored settings, as their launches resolve them.
+ * coder, the reviewer (once it reviewed) and the task's scouts; the scouts the session sent itself.
  */
 export async function sessionAgents(origin: string): Promise<AgentRow[]> {
   const records = (await listTasks()).filter((record) => record.origin === origin && record.wave === null);
-  const rolesOf = async (repo: string) => resolveSettings([await loadSettings(repo)]).roles;
   const taskRows = records.map(async (record) => {
-    const roles = await rolesOf(record.repo);
     const { view, ownUsage, firstTurnUsage, reviews, spent } = await taskLook(record);
-    const rows = [coderRow(record.tag, view, ownUsage, firstTurnUsage, spent.running ?? 0, roles.coder.at(-1)!, null)];
-    if (reviews !== null) rows.push(taskReviewerRow(view, reviews, roles.reviewer));
+    const rows = [coderRow(record.tag, view, ownUsage, firstTurnUsage, spent.running ?? 0, null)];
+    if (reviews !== null) rows.push(taskReviewerRow(view, reviews));
     const scouts = await readScouts({ kind: "task", id: record.id });
-    return [...rows, ...scouts.map((scout) => scoutAgentRow(scout, roles.scout, null))];
+    return [...rows, ...scouts.map((scout) => scoutAgentRow(scout, null))];
   });
-  const ownScouts = (await readScouts({ kind: "session", id: origin })).map(async (scout) => scoutAgentRow(scout, (await rolesOf(scout.view.repo)).scout, null));
-  return byStarted([...(await Promise.all(taskRows)).flat(), ...(await Promise.all(ownScouts))]);
+  const ownScouts = (await readScouts({ kind: "session", id: origin })).map((scout) => scoutAgentRow(scout, null));
+  return byStarted([...(await Promise.all(taskRows)).flat(), ...ownScouts]);
 }
 
 /** The reviewer of a task outside a wave: each review a session of its own, one row for all of them. */
-function taskReviewerRow(task: TaskView, reviews: ReviewTotal, tier: Tier): AgentRow {
+function taskReviewerRow(task: TaskView, reviews: ReviewTotal): AgentRow {
   const isReviewing = task.state === "reviewing";
   return {
     id: `reviewer:${task.id}`,
     type: "reviewer",
     started: new Date(reviews.began).toISOString(),
     time: reviews.wallMs,
-    tier,
+    agent: task.agents?.reviewer ?? null,
     wave: null,
     ...rowUsage(reviews.usage),
     context: null,
@@ -487,7 +480,7 @@ export async function noticeInputs(
 export const WAVE_VIEW_HANDLERS = {
   "waves.get": async (params) => {
     const file = await findWave(params.id);
-    const { view } = await lookWave(file.declaration.id);
+    const { view, agents } = await lookWave(file.declaration.id);
     const { fold } = await readWave(view.id);
     const taskReviews = fold.taskReviews.map((review) => ({ ...review, usage: { ...review.usage, cost: cents(review.usage.cost) } }));
     const tasks = view.tasks.map((task) => {
@@ -495,7 +488,7 @@ export const WAVE_VIEW_HANDLERS = {
       const { files } = folded;
       return { ...task, request: taskMarkdown(folded), ...(files === undefined ? {} : { files }) };
     });
-    return { wave: { ...view, tasks, taskReviews, contracts: fold.contracts ?? [], feedback: await waveFeedback(file.declaration.plan, view.id) } };
+    return { wave: { ...view, tasks, taskReviews, contracts: fold.contracts ?? [], feedback: await waveFeedback(file.declaration.plan, view.id) }, agents };
   },
 
   "sessions.cost": async (params, { origin }) => {

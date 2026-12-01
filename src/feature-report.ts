@@ -8,7 +8,7 @@ import { card } from "./cards.ts";
 import type { Handler } from "./core-shared.ts";
 import { TASK_HANDLERS, type TimelineEntry } from "./core-tasks.ts";
 import { waveTaskViews } from "./core-waves.ts";
-import { lookWave, type AgentRow } from "./wave-views.ts";
+import { lookWave, readScouts, type AgentRow } from "./wave-views.ts";
 import { plannerView } from "./plan-views.ts";
 import { feature, spec, type Handlers } from "./feature.ts";
 import { goalRow, goalState, planWaves, servedGoals, type GoalState } from "./feature-plans.ts";
@@ -17,11 +17,13 @@ import { waveFeedback } from "./feedback.ts";
 import { withLock } from "./lock.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { factoryHome, MODEL_ROLES, type ModelRole } from "./settings.ts";
-import type { Spent, State } from "./state.ts";
+import { readArchitectLog, type ArchitectEvent } from "./architect.ts";
+import { readPlannerLog, type PlannerEvent } from "./planner.ts";
+import type { AgentLaunch, Spent, State, TaskAgents } from "./state.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
 import { addUsage, cacheHitRate, cents, dollars, kiloTokens, short, writeAtomic, type Usage } from "./util.ts";
-import { DEFAULT_THINKING, listWaves, type ThinkingLevel, type WaveFile, type WaveStage, type WaveTime } from "./waves.ts";
+import { listWaves, type WaveFile, type WaveStage, type WaveTime } from "./waves.ts";
 
 export type TaskReport = {
   key: string;
@@ -33,16 +35,19 @@ export type TaskReport = {
   timeMs: Spent<State | "gates">["ms"];
   timeouts: number;
   flaky: string[];
+  agents: TaskAgents | null;
 };
 
 export type WaveReport = {
   id: string;
   tag: string;
   stage: WaveStage;
-  /** Its orchestrator's level; null for a wave without a goal: it has no orchestrator. */
-  thinking: ThinkingLevel | null;
-  /** Its orchestrator's session, every turn: output tokens, and cost in cents; zeros without a session. */
-  orchestrator: { output: number; cost: number };
+  /** Its orchestrator's session, every turn: output tokens, cost in cents (zeros without a session) and its distinct launches. */
+  orchestrator: { output: number; cost: number; launches: AgentLaunch[] };
+  /** The distinct launches of its reviewer, task reviews and wave reviews by time. */
+  reviewer: { launches: AgentLaunch[] };
+  /** Every scout of the wave and of its tasks, oldest first: each is one launch. */
+  scouts: { id: string; concern: string; agent: AgentLaunch }[];
   cost: number;
   timeMs: WaveTime;
   /** How many reviews of the whole wave ran, whatever their verdict. */
@@ -53,9 +58,15 @@ export type WaveReport = {
   tasks: TaskReport[];
 };
 
+/** Each distinct launch (same tier, model and thinking) in order of first use. */
+function distinctLaunches(launches: readonly AgentLaunch[]): AgentLaunch[] {
+  const isSame = (first: AgentLaunch, second: AgentLaunch) => first.tier === second.tier && first.model === second.model && first.thinking === second.thinking;
+  return launches.filter((launch, index) => launches.findIndex((earlier) => isSame(earlier, launch)) === index);
+}
+
 /** The numbers of `wave` and its agents; `all` and `records` are a listing's shared reads. */
 async function waveReport({ declaration, fold }: WaveFile, all: readonly WaveFile[], records: ReadonlyMap<string, TaskRecord>): Promise<{ report: WaveReport; agents: AgentRow[] }> {
-  const { view, orchestratorUsage, agents } = await lookWave(declaration.id, all, { records });
+  const { view, events, orchestratorUsage, agents } = await lookWave(declaration.id, all, { records });
   const { views, usages, spents } = await waveTaskViews(fold, { records });
   type Review = { round: number; verdict: string; findings: { file: string }[] };
   const cited = (review: Review, task: string | null) => ({ task, round: review.round, files: [...new Set(review.findings.map((finding) => finding.file))] });
@@ -63,15 +74,21 @@ async function waveReport({ declaration, fold }: WaveFile, all: readonly WaveFil
   const rejectedWaveReviews = fold.reviews.filter((review) => review.verdict === "rejected").map((review) => cited(review, null));
   const tasks = view.tasks.map(({ key, state }): TaskReport => {
     const task = views.get(key);
-    return { key, state, cost: usages.get(key)?.cost ?? 0, rounds: task?.round ?? null, timeMs: spents.get(key) ?? {}, timeouts: task?.timeouts?.length ?? 0, flaky: task?.flaky ?? [] };
+    return { key, state, cost: usages.get(key)?.cost ?? 0, rounds: task?.round ?? null, timeMs: spents.get(key) ?? {}, timeouts: task?.timeouts?.length ?? 0, flaky: task?.flaky ?? [], agents: task?.agents ?? null };
   });
+  const orchestratorLaunches = events.flatMap((event) => (event.kind === "orchestrator_launch" ? [event.agent] : []));
+  const reviews = [...fold.taskReviews, ...fold.reviews].sort((first, second) => first.at.localeCompare(second.at));
+  const taskScoutReads = await Promise.all(fold.tasks.flatMap((task) => (task.taskId === null ? [] : [readScouts({ kind: "task", id: task.taskId })])));
+  const scoutViews = [...(await readScouts({ kind: "wave", id: fold.id })), ...taskScoutReads.flat()].map((scout) => scout.view);
+  scoutViews.sort((first, second) => first.createdAt.localeCompare(second.createdAt));
   const flaky = [...new Set([...view.gates.flatMap((gate) => gate.flaky ?? []), ...tasks.flatMap((task) => task.flaky)])];
   const report: WaveReport = {
     id: declaration.id,
     tag: declaration.tag,
     stage: view.stage,
-    thinking: fold.goal === undefined ? null : (fold.thinking ?? DEFAULT_THINKING),
-    orchestrator: { output: orchestratorUsage?.output ?? 0, cost: cents(orchestratorUsage?.cost ?? 0) },
+    orchestrator: { output: orchestratorUsage?.output ?? 0, cost: cents(orchestratorUsage?.cost ?? 0), launches: distinctLaunches(orchestratorLaunches) },
+    reviewer: { launches: distinctLaunches(reviews.map((review) => review.agent)) },
+    scouts: scoutViews.map(({ id, concern, agent }) => ({ id, concern, agent })),
     cost: view.usage?.cost ?? 0,
     timeMs: view.time,
     reviews: fold.reviews.length,
@@ -119,12 +136,13 @@ const reportPlan: Handler = async (params) => {
   const planner = await plannerView(plan.store);
   const plannerCost = planner?.usage?.cost ?? 0;
   const architectCost = planner?.architect?.usage?.cost ?? 0;
+  const launchesOf = (log: readonly (PlannerEvent | ArchitectEvent)[]) => distinctLaunches(log.flatMap((event) => (event.kind === "launch" ? [event.agent] : [])));
   return {
     store: plan.store,
     cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, plannerCost)),
     orchestrator: { cost: orchestrator },
-    architect: { cost: architectCost },
-    planner: { cost: cents(plannerCost - architectCost) },
+    architect: { cost: architectCost, launches: launchesOf(await readArchitectLog(plan.store)) },
+    planner: { cost: cents(plannerCost - architectCost), launches: launchesOf(await readPlannerLog(plan.store)) },
     cache: firstTurnCache([...waveAgents, ...(planner?.agents ?? [])]),
     goals: (file?.goals ?? []).map((goal) => ({ id: goal.id, title: goal.title, ...goalState(goal, waveReports) })),
     waves: waveReports,
@@ -133,7 +151,8 @@ const reportPlan: Handler = async (params) => {
 };
 
 function waveReportMarkdown(wave: WaveReport): string[] {
-  const orchestrator = wave.thinking === null ? "none" : `thinking ${wave.thinking}, ${kiloTokens(wave.orchestrator.output)} output tokens, ${dollars(wave.orchestrator.cost)}`;
+  const launchText = (launch: AgentLaunch) => `${launch.tier} ${launch.model} thinking ${launch.thinking ?? "default"}`;
+  const orchestrator = wave.orchestrator.launches.length === 0 ? "none" : `${wave.orchestrator.launches.map(launchText).join(", ")}, ${kiloTokens(wave.orchestrator.output)} output tokens, ${dollars(wave.orchestrator.cost)}`;
   const rejection = (rejected: WaveReport["rejections"][number]) => {
     const files = rejected.files.length === 0 ? "" : `: ${rejected.files.join(", ")}`;
     return `  - ${rejected.task ?? "the wave"}, round ${rejected.round}${files}`;
@@ -183,7 +202,7 @@ export const REPORT = feature({
   name: "report",
   actions: {
     "plans.report": spec(
-      "Read-only numbers of a plan for the retro, by goal and per wave and task: per goal of the plan file its waves and their summed cost (a wave serving several goals counts whole in each, so the goals need not add up to the total); per wave its id, its orchestrator's thinking level (null without an orchestrator), its orchestrator's output tokens and cost, cost (the orchestrator's turns in the waves they served), time per stage, the count of wave reviews, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries, and every task of the wave with its state (pending before it started), rounds, time, questions asked, timeouts and flaky tests; and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total, every wave, the planner and the architect once), orchestrator {cost}, architect {cost} (its turns), planner {cost} (its turns and its scouts), cache {coder, reviewer, orchestrator, scout, planner, architect} (per role the share of first-turn input tokens read from the cache, summed over the first assistant message of each of its session files, 0..1; null without one), goals {id, title, cost, waves}[], waves {id, tag, stage, thinking, orchestrator {output, cost}, cost, timeMs, reviews, rejections, timeouts, flaky, goals, feedback, tasks}[], points {open, closed}}",
+      "Read-only numbers of a plan for the retro, by goal and per wave and task: per goal of the plan file its waves and their summed cost (a wave serving several goals counts whole in each, so the goals need not add up to the total); per wave its id, its orchestrator's output tokens, cost and distinct launches (tier, model, thinking; in order of first use), its reviewer's distinct launches, every scout of the wave and its tasks with its launch, cost (the orchestrator's turns in the waves they served), time per stage, the count of wave reviews, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries, and every task of the wave with its state (pending before it started), rounds, time, questions asked, timeouts, flaky tests and recorded agents (coder and reviewer launches); and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total, every wave, the planner and the architect once), orchestrator {cost}, architect {cost, launches} (its turns), planner {cost, launches} (its turns and its scouts), cache {coder, reviewer, orchestrator, scout, planner, architect} (per role the share of first-turn input tokens read from the cache, summed over the first assistant message of each of its session files, 0..1; null without one), goals {id, title, cost, waves}[], waves {id, tag, stage, orchestrator {output, cost, launches}, reviewer {launches}, scouts {id, concern, agent}[], cost, timeMs, reviews, rejections, timeouts, flaky, goals, feedback, tasks {key, state, cost, rounds, timeMs, timeouts, flaky, questions, agents}[]}[], points {open, closed}}",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       false,

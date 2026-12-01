@@ -21,7 +21,7 @@ import type { ExecutionPlan, PlannedState } from "./execution-plan.ts";
 import { plannedMarkdown } from "./feature-plans.ts";
 import { changesMarkdown, type PlanChange } from "./plan-file.ts";
 import type { WaveReview, WaveTaskReview, WaveView } from "./waves.ts";
-import { isFinal, type Finding } from "./state.ts";
+import { type AgentLaunch, isFinal, type Finding } from "./state.ts";
 import { dollars, kiloTokens } from "./util.ts";
 
 /** Lines of a failed gate's output shown. */
@@ -87,10 +87,16 @@ export function taskDetail(view: TaskView, entries: readonly TimelineEntry[], na
   ].join("\n\n");
 }
 
+/** A recorded launch as facts: tier, model, thinking when passed. */
+function launchFacts(agent: AgentLaunch | null): string[] {
+  if (agent === null) return [];
+  return [agent.tier, agent.model, ...(agent.thinking === null ? [] : [`thinking ${agent.thinking}`])];
+}
+
 export function orchestratorDetail(view: OrchestratorView): string {
   return [
     `# Orchestrator of wave ${view.tag}`,
-    [view.tier, ...(view.usage ? [dollars(view.usage.cost), `${kiloTokens(view.usage.output)} out`] : [])].join(" · "),
+    [...launchFacts(view.agent), ...(view.usage ? [dollars(view.usage.cost), `${kiloTokens(view.usage.output)} out`] : [])].join(" · "),
     ...section("Contracts", view.contracts.map((contract) => `**${contract.name}**\n\n\`\`\`\n${JSON.stringify(contract.op, null, 2)}\n\`\`\``)),
     ...section("Tasks", view.tasks.map((task) => `- **${task.key}** ${task.title}`)),
     ...section("Questions", view.questions.map((asked) => `**← task ${asked.task} asks**\n\n${asked.question.trim()}\n\n**→ answer**\n\n${asked.answer.trim() || "_none yet_"}`)),

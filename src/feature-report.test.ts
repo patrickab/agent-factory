@@ -3,13 +3,16 @@ import { expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
-import { caseDir, caseTests, fakeRecord, makeRepo, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { caseDir, caseTests, fakeRecord, makeRepo, TASK_AGENTS, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { writePlanReport } from "./feature-report.ts";
+import type { AgentLaunch } from "./state.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { writeTask } from "./tasks.ts";
 import { appendWaveEvent, createWave } from "./waves.ts";
+import { appendPlannerEvent } from "./planner.ts";
+import { scoutDir, writeScoutDeclaration } from "./scouts.ts";
 
 useCoreFixture();
 
@@ -44,13 +47,43 @@ async function planWithTwoWaves(): Promise<{ store: string; orchestrated: string
   return { store, orchestrated, plain };
 }
 
-test("plans.report answers each wave's thinking level, orchestrator output and cost, reviews and every task with its state", async () => {
+test("plans.report answers each wave's orchestrator output and cost, reviews and every task with its state", async () => {
   const { store, orchestrated, plain } = await planWithTwoWaves();
-  type Wave = { id: string; thinking: string | null; orchestrator: { output: number; cost: number }; reviews: number; tasks: { key: string; state: string; questions: number }[] };
+  type Wave = { id: string; orchestrator: { output: number; cost: number }; reviews: number; tasks: { key: string; state: string; questions: number }[] };
   const report = (await callAction("plans.report", { plan: store })) as { waves: Wave[] };
   const waveOf = (id: string) => report.waves.find((wave) => wave.id === id);
-  expect(waveOf(orchestrated)).toMatchObject({ thinking: "low", orchestrator: { output: ORCHESTRATOR_OUTPUT, cost: ORCHESTRATOR_COST }, reviews: 0, tasks: [{ key: "lone", state: "pending", questions: 0 }] });
-  expect(waveOf(plain)).toMatchObject({ thinking: null, orchestrator: { output: 0, cost: 0 } });
+  expect(waveOf(orchestrated)).toMatchObject({ orchestrator: { output: ORCHESTRATOR_OUTPUT, cost: ORCHESTRATOR_COST }, reviews: 0, tasks: [{ key: "lone", state: "pending", questions: 0 }] });
+  expect(waveOf(plain)).toMatchObject({ orchestrator: { output: 0, cost: 0 } });
+});
+
+test("plans.report answers the distinct recorded launches of orchestrator, reviewer and planner, the scouts and the tasks' agents", async () => {
+  const { store, orchestrated } = await planWithTwoWaves();
+  const launch = (tier: string, model: string, thinking: string | null) => ({ tier, model, thinking }) as AgentLaunch;
+  const [huge, big] = [launch("huge", "m1", "high"), launch("big", "m2", "medium")];
+  for (const agent of [huge, huge, big]) await appendWaveEvent(orchestrated, { kind: "orchestrator_launch", agent });
+  const [firstReviewer, secondReviewer] = [launch("small", "r1", null), launch("big", "r2", null)];
+  const review = (agent: AgentLaunch, round: number) => ({ round, sessionId: null, agent, verdict: "approved", status: "ok", findings: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 1 });
+  const taskReview = { key: "lone", taskId: crypto.randomUUID(), tree: "t", base: "b", change: "c", contracts: null };
+  await appendWaveEvent(orchestrated, { kind: "task_review", ...review(firstReviewer, 1), ...taskReview } as Parameters<typeof appendWaveEvent>[1]);
+  await appendWaveEvent(orchestrated, { kind: "review", ...review(secondReviewer, 1) } as Parameters<typeof appendWaveEvent>[1]);
+  const record = { ...fakeRecord(crypto.randomUUID(), makeRepo(true, "coded")), wave: orchestrated, plan: store };
+  await writeTask(record);
+  writeSession(record, [TASK_ENTRY]);
+  await appendWaveEvent(orchestrated, { kind: "task", key: "lone", taskId: record.id, sessionId: record.sessionId });
+  const scoutAgent = launch("mini", "m3", null);
+  const scoutId = crypto.randomUUID();
+  const caller = { kind: "wave" as const, id: orchestrated };
+  await writeScoutDeclaration(scoutDir(caller, scoutId), { id: scoutId, caller, repo: caseDir, cwd: caseDir, concern: "CONCERN", questions: [], store: "s", plan: store, writes: ["map/a/b"], commit: "abc", agent: scoutAgent, createdAt: new Date().toISOString() });
+  for (const id of ["t1", "t2"]) await appendPlannerEvent(store, { kind: "launch", id, agent: huge });
+  type Wave = { id: string; orchestrator: { launches: AgentLaunch[] }; reviewer: { launches: AgentLaunch[] }; scouts: unknown[]; tasks: { agents: unknown }[] };
+  const report = (await callAction("plans.report", { plan: store })) as { waves: Wave[]; planner: { launches: AgentLaunch[] } };
+  const wave = report.waves.find((candidate) => candidate.id === orchestrated)!;
+  expect(wave.orchestrator.launches).toEqual([huge, big]);
+  expect(wave.reviewer.launches).toEqual([firstReviewer, secondReviewer]);
+  expect(wave.scouts).toEqual([{ id: scoutId, concern: "CONCERN", agent: scoutAgent }]);
+  expect(wave.tasks[0]!.agents).toEqual(TASK_AGENTS);
+  expect(report.planner.launches).toEqual([huge]);
+  expect(report.waves.some((candidate) => "thinking" in candidate)).toBe(false);
 });
 
 test("plans.report answers per role the cache share of the first assistant message of each session", async () => {
@@ -67,9 +100,10 @@ test("plans.report answers per role the cache share of the first assistant messa
   expect(cache).toEqual({ orchestrator: expect.closeTo(0.6), coder: expect.closeTo(0.6), reviewer: null, planner: null, architect: null, scout: null });
 });
 
-test("writePlanReport writes a section per wave with its level, tasks and rejections, and nothing for a store without a directory", async () => {
+test("writePlanReport writes a section per wave with its orchestrator's launches, tasks and rejections, and nothing for a store without a directory", async () => {
   const { store, orchestrated } = await planWithTwoWaves();
   const rejection = { round: 3, sessionId: null, agent: { tier: "small", model: "test/reviewer", thinking: null }, verdict: "rejected", status: "ok", findings: [{ file: "src/a.ts", severity: "major", text: "x" }], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 1 };
+  await appendWaveEvent(orchestrated, { kind: "orchestrator_launch", agent: { tier: "big", model: "test/low", thinking: "low" } });
   await appendWaveEvent(orchestrated, { kind: "review", ...rejection } as Parameters<typeof appendWaveEvent>[1]);
   mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
   await writePlanReport(store);
@@ -77,7 +111,7 @@ test("writePlanReport writes a section per wave with its level, tasks and reject
   const sections = document.split(/^## /m);
   const first = sections.find((section) => section.startsWith("plan/w1")) ?? "";
   expect(sections.some((section) => section.startsWith("plan/w2"))).toBe(true);
-  for (const fact of ["low", "lone", "pending", "round 3", "src/a.ts"]) expect(first).toContain(fact);
+  for (const fact of ["big test/low thinking low", "lone", "pending", "round 3", "src/a.ts"]) expect(first).toContain(fact);
 
   const absent = `absent-${crypto.randomUUID()}`;
   await writePlanReport(absent);

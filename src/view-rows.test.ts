@@ -37,7 +37,7 @@ describe("factoryTree planners", () => {
       const base = plannerView({ plan });
       const turn = { id: "arch-1", at: base.turns[0]!.at, origin: null, state, error: state === "failed" ? "no architect_done" : null };
       const architectAgent = agent({ id: `architect:${plan}`, type: "architect", wave: null, started: turn.at, status: state, description: turn.error ?? state });
-      return plannerView({ plan, architect: { tier: "big", usage: usage(0.25), context: 100, firstTurn: null, time: 1000, turns: [turn] }, agents: [...base.agents, architectAgent] });
+      return plannerView({ plan, architect: { agent: { tier: "big", model: "test/big", thinking: null }, usage: usage(0.25), context: 100, firstTurn: null, time: 1000, turns: [turn] }, agents: [...base.agents, architectAgent] });
     };
     const planners = [withArchitect("x/done", "failed"), withArchitect("x/open", "done")];
     const { rows } = factoryTree({ waves: [done, open], planners, planned: [], others: [], pending: [], brainstorm: null }, NOW);
@@ -91,14 +91,14 @@ describe("factoryTree rows", () => {
     const coderTask = waveTask("code", "running");
     const view = wave({ tasks: [documenter, pendingDocumenter, coderTask] });
     const agents = [
-      agent({ id: `documenter:${documenter.id}`, type: "documenter", tier: "small", status: "running" }),
-      agent({ id: `coder:${coderTask.id}`, type: "coder", tier: "big", status: "running" }),
+      agent({ id: `documenter:${documenter.id}`, type: "documenter", agent: { tier: "small", model: "test/small", thinking: null }, status: "running" }),
+      agent({ id: `coder:${coderTask.id}`, type: "coder", agent: { tier: "big", model: "test/big", thinking: null }, status: "running" }),
     ];
     const [waveRow] = factoryTree({ waves: [waveLook({ view, agents })], planners: [], planned: [], others: [], pending: [], brainstorm: null }, NOW).rows;
     const byName = new Map(waveRow!.rows.map((row) => [row.name, row]));
 
     expect(byName.get("guide")).toMatchObject({ type: "documenter", tier: "small", status: "running" });
-    expect(byName.get("readme")).toMatchObject({ type: "documenter", status: "pending" });
+    expect(byName.get("readme")).toMatchObject({ type: "documenter", tier: null, status: "pending" });
     expect(byName.get("code")).toMatchObject({ type: "coder", tier: "big" });
   });
 
@@ -107,7 +107,7 @@ describe("factoryTree rows", () => {
     const base = waveLook({ view, began: minutesBeforeNow(45) });
     const finishedScout = agent({ id: "scout:finished", type: "scout", status: "done", started: minutesBeforeNow(1) });
     const running = base.agents.find((candidate) => candidate.id === `coder:${view.tasks[1]!.id}`)!;
-    const coder = { ...running, time: 7 * MINUTE, context: 1234, tier: "small", status: "running", usage: usage(0.75) } satisfies AgentRow;
+    const coder = { ...running, time: 7 * MINUTE, context: 1234, agent: { tier: "small", model: "test/small", thinking: null }, status: "running", usage: usage(0.75) } satisfies AgentRow;
     const agents = [...base.agents.map((candidate) => (candidate.id === coder.id ? coder : candidate)), finishedScout];
     const [waveRow] = factoryTree({ waves: [{ ...base, agents }], planners: [], planned: [], others: [], pending: [], brainstorm: null }, NOW).rows;
 

@@ -487,7 +487,7 @@ test("a planner's view holds its architect: its turns, its agent row and its cos
   await appendArchitectEvent(plan.store, { kind: "end", id: architectTurn, state: "done", decisions: [], waves: [] });
 
   const view = (await plannerView(plan.store))!;
-  expect(view.architect).toMatchObject({ tier: "big", usage: { cost: 0.25 }, turns: [{ id: architectTurn, state: "done", error: null }] });
+  expect(view.architect).toMatchObject({ agent: null, usage: { cost: 0.25 }, turns: [{ id: architectTurn, state: "done", error: null }] });
   expect(view.architect!.context).not.toBeNull();
   expect(view.agents.find((agent) => agent.type === "architect")).toMatchObject({ id: `architect:${plan.store}`, wave: null, status: "done", usage: { cost: 0.25 } });
   expect(view.usage?.cost).toBe(0.75);
@@ -495,4 +495,28 @@ test("a planner's view holds its architect: its turns, its agent row and its cos
   const wavesCost = report.waves.reduce((sum, wave) => sum + wave.cost, 0);
   expect([report.architect.cost, report.planner.cost]).toEqual([0.25, 0.5]);
   expect(report.cost).toBeCloseTo(wavesCost + 0.75, 2);
+});
+
+test("a planner's view answers the planner's and the architect's last recorded launch, not the tiers the settings name now", async () => {
+  const plan = await emptyPlan();
+  await saveSettings(plan.repo, { roles: { planner: "small", architect: "small" } });
+  const launches = [
+    { tier: "small" as const, model: "x/p1", thinking: "high" as const },
+    { tier: "big" as const, model: "x/p2", thinking: "high" as const },
+  ];
+  for (const agent of launches) {
+    const id = crypto.randomUUID();
+    await appendPlannerEvent(plan.store, { kind: "turn", id, cause: { kind: "asked" }, planFileAt: new Date().toISOString(), origin: null });
+    await appendPlannerEvent(plan.store, { kind: "launch", id, agent });
+    await appendPlannerEvent(plan.store, { kind: "end", id, state: "done" });
+  }
+  const architectTurn = crypto.randomUUID();
+  const architectLaunch = { tier: "huge" as const, model: "x/a", thinking: "medium" as const };
+  await appendArchitectEvent(plan.store, { kind: "turn", id: architectTurn, executionPlanAt: new Date().toISOString(), origin: null });
+  await appendArchitectEvent(plan.store, { kind: "launch", id: architectTurn, agent: architectLaunch });
+  await appendArchitectEvent(plan.store, { kind: "end", id: architectTurn, state: "done", decisions: [], waves: [] });
+
+  const view = (await plannerView(plan.store))!;
+  const rowAgent = (type: string) => view.agents.find((agent) => agent.type === type)?.agent;
+  expect([view.agent, rowAgent("planner"), view.architect?.agent, rowAgent("architect")]).toEqual([launches[1], launches[1], architectLaunch, architectLaunch]);
 });

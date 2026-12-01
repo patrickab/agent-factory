@@ -72,7 +72,7 @@ export const WAVES = feature({
       },
       (params) => waveCause(params.id, ["rejected", "blocked"]),
     ),
-    "waves.get": spec("One wave: declaration, stage, contracts, tasks with request (the task's text as markdown), files, state and usage, counts, reviews, merge, usage. Answers {wave}", { id: WAVE_ID }, ["id"], false, (_params, result: { wave: WaveView }) =>
+    "waves.get": spec("One wave: declaration, stage, contracts, tasks with request (the task's text as markdown), files, state and usage, counts, reviews, merge, usage; and its agents (AgentRow each with its recorded launch). Answers {wave, agents}", { id: WAVE_ID }, ["id"], false, (_params, result: { wave: WaveView }) =>
       waveCard(result.wave, `wave ${result.wave.tag}`),
     ),
     "sessions.cost": spec(

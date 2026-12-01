@@ -180,7 +180,7 @@ export function agent(over: Partial<AgentRow> & Pick<AgentRow, "id" | "type">): 
   return {
     started: "2025-01-02T10:01:00.000Z",
     time: 60_000,
-    tier: "big",
+    agent: { tier: "big", model: "test/big", thinking: null },
     wave: "factory/w1",
     usage: { input: 100, output: 2000, cacheRead: 300, cacheWrite: 0, cost: 1.5 },
     context: 4000,
@@ -217,7 +217,7 @@ export function plannerView(over: Partial<PlannerView> = {}): PlannerView {
   const turns: PlannerView["turns"] = [{ id: "turn-1", at: "2025-01-02T09:50:00.000Z", origin: SESSION, cause: "asked", state: "done", error: null, undeclared: [] }];
   return {
     plan: PLAN,
-    tier: "big",
+    agent: { tier: "big", model: "test/big", thinking: null },
     usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, cost: 2 },
     context: 9000,
     time: 300_000,

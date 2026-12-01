@@ -5,12 +5,12 @@ import { join } from "node:path";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { markBrainstormSession, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
-import { caseDir, caseSerial, caseTests, expectError, fakeRecord, makeRepo, registeredRepo, RUN, spec, startWave, taskId, until, TASK_ENTRY, useCoreFixture, waveId, writeExecutionPlanFile, type Listing, writeSession } from "./core-test-kit.ts";
+import { caseDir, caseSerial, caseTests, expectError, fakeRecord, makeRepo, registeredRepo, RUN, spec, startWave, taskId, until, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, writeExecutionPlanFile, type Listing, writeSession } from "./core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { lookWave, sessionAgents, type OrchestratorView } from "./wave-views.ts";
 import type { FactoryTree } from "./view-rows.ts";
 import { recordScoutState, recordScoutUsage, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
-import { resolveSettings } from "./settings.ts";
+import { saveSettings } from "./settings.ts";
 import { writeTask } from "./tasks.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvent, createWave, type WaveView } from "./waves.ts";
@@ -120,14 +120,13 @@ describe("waves", () => {
     await scout({ kind: "wave", id }, at(4), 0.1);
     await scout({ kind: "task", id: record.id }, at(5), 0.25);
 
-    const roles = resolveSettings([{}]).roles;
     const building = await lookWave(id);
-    expect(building.agents.map((agent) => [agent.type, agent.wave, agent.tier, agent.usage?.cost, agent.active])).toEqual([
-      ["orchestrator", "plan/w3", roles.orchestrator, 0.5, false],
-      ["coder", "plan/w3", roles.coder.at(-1), 1, false],
-      ["reviewer", "plan/w3", roles.reviewer, 2, false],
-      ["scout", "plan/w3", roles.scout, 0.1, false],
-      ["scout", "plan/w3", roles.scout, 0.25, false],
+    expect(building.agents.map((agent) => [agent.type, agent.wave, agent.agent?.tier ?? null, agent.usage?.cost, agent.active])).toEqual([
+      ["orchestrator", "plan/w3", null, 0.5, false],
+      ["coder", "plan/w3", TASK_AGENTS.coder.tier, 1, false],
+      ["reviewer", "plan/w3", "small", 2, false],
+      ["scout", "plan/w3", "small", 0.1, false],
+      ["scout", "plan/w3", "small", 0.25, false],
     ]);
     const coder = building.agents[1]!;
     expect([coder.status, coder.cacheHit]).toEqual(["blocked", 30 / (20 + 30)]);
@@ -173,6 +172,46 @@ describe("waves", () => {
       [expect.stringMatching(/^scout:/), null, 0.25],
     ]);
     expect(agents[1]).toMatchObject({ started: at(3), time: 2000, context: null });
+  });
+
+  test("lookWave(id).agents and sessionAgents(origin) answer each agent's recorded launch, never the tier the current settings name", async () => {
+    const repo = makeRepo();
+    await saveSettings(repo, { roles: { coder: ["small", "big"], orchestrator: "huge", reviewer: "big", scout: "small" } });
+    const id = waveId(7, 4);
+    const at = (second: number) => `2026-01-01T00:00:0${second}.000Z`;
+    const assistant = (timestamp: string) => ({ type: "message", timestamp, message: { role: "assistant", content: [{ type: "text", text: "ok" }], usage: { input: 1, output: 1, cost: { total: 0.1 } } } });
+    await createWave({ id, repo, tag: "plan/w4", plan: "plan-store", goal: "GOAL", title: "feat: w", request: "r", branch: "main-plan-w4", target: "main", base: "abc", origin: null, createdAt: at(0), overrides: {} });
+    const orchestratorLaunch = { tier: "big" as const, model: "x/o", thinking: "low" as const };
+    await appendWaveEvent(id, { kind: "orchestrator_launch", agent: orchestratorLaunch });
+    const orchestrator = orchestratorHome(id);
+    mkdirSync(orchestrator.dir, { recursive: true });
+    const orchestratorTurn = [{ type: "message", timestamp: at(1), message: { role: "user", content: [{ type: "text", text: "A wave needs orchestrating" }] } }, assistant(at(1))];
+    writeFileSync(join(orchestrator.dir, `0_${orchestrator.sessionId}.jsonl`), orchestratorTurn.map((entry) => JSON.stringify(entry)).join("\n"));
+    const record = { ...fakeRecord(taskId(1), repo), wave: id, createdAt: at(2) };
+    await writeTask(record);
+    await appendWaveEvent(id, { kind: "tasks", tasks: [{ key: "t", title: record.title, request: "r", after: [], id: record.id }] });
+    await appendWaveEvent(id, { kind: "task", key: "t", taskId: record.id, sessionId: record.sessionId });
+    const reviewerLaunch = { tier: "small" as const, model: "x/r", thinking: null };
+    const review = { round: 1, at: at(3), sessionId: id, agent: reviewerLaunch, verdict: "approved" as const, status: "ok", findings: [], usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.1 }, wallMs: 1000 };
+    await appendWaveEvent(id, { kind: "task_review", ...review, key: "t", taskId: record.id, tree: "tree", base: "abc", change: "change", contracts: null });
+    mkdirSync(waveReviewsDir(id), { recursive: true });
+    writeFileSync(join(waveReviewsDir(id), `0_${id}.jsonl`), `${JSON.stringify(assistant(at(3)))}\n`);
+    const coderLaunch = { tier: "small" as const, model: "x/c", thinking: "high" as const };
+    writeSession(record, [{ ...TASK_ENTRY, data: { ...TASK_ENTRY.data, agents: { ...TASK_AGENTS, coder: coderLaunch } } }, assistant(at(2))]);
+    const scoutLaunch = { tier: "mini" as const, model: "x/s", thinking: null };
+    const scoutId = crypto.randomUUID();
+    await writeScoutDeclaration(scoutDir({ kind: "wave", id }, scoutId), { id: scoutId, caller: { kind: "wave", id }, repo, cwd: repo, concern: "c", questions: [], store: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: scoutLaunch, createdAt: at(4) });
+    const sessionTask = { ...fakeRecord(taskId(2), repo), origin: "session-launch", createdAt: at(5) };
+    await writeTask(sessionTask);
+    const fastCoder = { tier: "small" as const, model: "x/f", thinking: null };
+    const fastSettings = { ...TASK_ENTRY.data.settings, merge: "auto", review: false, lane: "fast" };
+    writeSession(sessionTask, [{ ...TASK_ENTRY, data: { ...TASK_ENTRY.data, settings: fastSettings, agents: { ...TASK_AGENTS, coder: fastCoder } } }]);
+
+    const { agents } = await lookWave(id);
+    const agentOf = (type: string) => agents.find((agent) => agent.type === type)?.agent;
+    expect([agentOf("orchestrator"), agentOf("reviewer"), agentOf("coder"), agentOf("scout")]).toEqual([orchestratorLaunch, reviewerLaunch, coderLaunch, scoutLaunch]);
+    const sessionRows = await sessionAgents("session-launch");
+    expect(sessionRows.map((row) => [row.type, row.agent])).toEqual([["coder", fastCoder]]);
   });
 
   test("waves.list answers the tree with planned entries and the agents table, with origin also the session's agents outside its waves", async () => {
