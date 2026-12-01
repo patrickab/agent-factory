@@ -18,7 +18,7 @@ const LOCK_WAIT_MS = 30_000;
 const WATCH_INTERVAL_MS = 100;
 
 type FieldKind = "line" | "text" | "number" | "priority" | "refs" | "choice" | "lines";
-type FieldOptions = { describe?: string; editable?: boolean; required?: boolean; nullable?: boolean };
+type FieldOptions = { describe?: string; editable?: boolean; required?: boolean; nullable?: boolean; initial?: unknown };
 /** The value type of a field, widened by null when its options say `nullable: true`. */
 type Typed<Value, Options extends FieldOptions> = Options extends { nullable: true } ? Value | null : Value;
 
@@ -45,7 +45,7 @@ function field<Value>(kind: FieldKind, initial: Value | undefined, isValid: (val
     required: options.required ?? false,
     nullable,
     options: choices,
-    initial: nullable ? (null as Value) : initial,
+    initial: nullable ? (null as Value) : ((options.initial as Value | undefined) ?? initial),
     check(value) {
       if (nullable && value === null) return value as Value;
       if (!isValid(value)) throw new FactoryError("invalid", `field ${this.name}: ${JSON.stringify(value)} is not a valid ${kind}`);

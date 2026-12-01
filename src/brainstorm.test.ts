@@ -10,6 +10,12 @@ const newRepo = (): string => mkdtempSync(join(tmpdir(), "brainstorm-repo-"));
 const openQuestion = { title: "p", text: "", idea: [], state: "open" as const };
 const stateOf = async (log: { get(id: string): Promise<{ state: string } | undefined> }, id: string) => (await log.get(id))?.state;
 
+test("a question added without a state is open", async () => {
+  const { logs } = await openBrainstorm(newRepo());
+  await logs.question.add({ title: "p", text: "", idea: [] }, "supervisor");
+  expect(await stateOf(logs.question, "question-1")).toBe("open");
+});
+
 test("a decision answers the open questions it names, on add and on edit", async () => {
   const { logs } = await openBrainstorm(newRepo());
   await logs.question.add(openQuestion, "supervisor");

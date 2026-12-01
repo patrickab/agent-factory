@@ -29,7 +29,7 @@ const questionRecord = record("question", {
     title: line({ describe: "the question in one line" }),
     text: text({ describe: "what must be settled" }),
     idea: refs(ideaRecord, { describe: "ids of the ideas the question belongs to" }),
-    state: choice(["open", "answered"], { describe: "open until a decision answers it" }),
+    state: choice(["open", "answered"], { describe: "open until a decision answers it", initial: "open" }),
   },
 });
 
