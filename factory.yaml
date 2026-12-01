@@ -4,6 +4,9 @@ hooks:
   # A worktree the factory adds itself (a merge request) has no node_modules.
   after_create:
     - [bun, install, --frozen-lockfile]
+  # Once a plan has landed: push it and deploy only what it changed (gigachad-bot's redeploy.sh, see its .docs/deployment.md).
+  after_land:
+    - [bash, -c, 'exec "$HOME/git/gigachad-bot/redeploy.sh" landed factory "$FACTORY_REPO" "$FACTORY_BRANCH" "$FACTORY_COMMIT"']
   after_merge:
     - [bun, install, --frozen-lockfile]
 # After every coder turn and at a task's merge into its wave's branch: types only, in the gates queue.
