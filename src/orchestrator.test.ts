@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { waveDir } from "./wave-poke.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
-import { roleCwd, saveSettings } from "./settings.ts";
+import { roleCwd } from "./settings.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { lockFile } from "./lock.ts";
 import { runCommand } from "./run.ts";
@@ -215,7 +215,7 @@ function lastSystemPromptFile(): string {
   return argv[argv.indexOf("--append-system-prompt") + 1];
 }
 
-test("a map that fits ends the system prompt without stale facts, after the repository's rules, and stays out of the brief", async () => {
+test("the system prompt ends with the reading list's files whole and the listing of the others, after the repository's rules; the brief holds no map", async () => {
   const listed = await readingListWave();
   const { fold } = await readWave(listed.id);
   // The map in the system prompt is stale-marked at the wave's base: a wave declared after the fact commits.
@@ -225,10 +225,16 @@ test("a map that fits ends the system prompt without stale facts, after the repo
   writeFileSync(join(repo, "AGENTS.md"), "REPO-RULES\n");
   await orchestrate(id, repo);
   const systemPrompt = readFileSync(lastSystemPromptFile(), "utf8");
-  const brief = briefOf(id);
-  expect(systemPrompt.indexOf("CURRENT-FACT")).toBeGreaterThan(systemPrompt.indexOf("REPO-RULES"));
+  const factLines = systemPrompt.split("\n").filter((line) => line.includes("-FACT at"));
+  expect(factLines.find((line) => line.includes("STALE-FACT"))).toStartWith("- [f1] [stale");
+  expect(factLines.find((line) => line.includes("CURRENT-FACT"))).toStartWith("- [f0] CURRENT-FACT");
+  expect(systemPrompt).toContain("map/area/gone (missing from the map)");
+  expect(systemPrompt.split("\n").some((line) => line.startsWith("- map/area/other"))).toBe(true);
+  expect(systemPrompt).not.toContain("FACT-OTHER");
   expect(systemPrompt.indexOf("REPO-RULES")).toBeGreaterThan(-1);
-  expect([systemPrompt.includes("STALE-FACT"), brief.includes("CURRENT-FACT"), brief.includes("STALE-FACT"), brief.includes("## The map")]).toEqual([false, false, false, false]);
+  expect(systemPrompt.indexOf("CURRENT-FACT")).toBeGreaterThan(systemPrompt.indexOf("REPO-RULES"));
+  const brief = briefOf(id);
+  expect([brief.includes("## The map"), brief.includes("-FACT at")]).toEqual([false, false]);
 }, 30_000);
 
 test("two waves of one repository from the same base run in the shared cwd with byte-identical system prompt files", async () => {
@@ -247,28 +253,8 @@ test("two waves of one repository from the same base run in the shared cwd with 
     expect(header.cwd).toBe(roleCwd("orchestrator", first.repo));
     expect(files.at(-1)?.startsWith(dir)).toBe(true);
   }
-  expect(readFileSync(files[0], "utf8")).toContain("MAP-FACT");
+  expect(readFileSync(files[0], "utf8")).toContain("- map/area/a");
   expect(readFileSync(files[0], "utf8")).toBe(readFileSync(files[1], "utf8"));
-}, 30_000);
-
-test("above maxMapChars the system prompt holds the facts of the wave's reading list whole with their ids, a stale one marked, and lists the rest; the brief holds no map", async () => {
-  const listed = await readingListWave();
-  const { fold } = await readWave(listed.id);
-  // The map in the system prompt is stale-marked at the wave's base: a wave declared after the fact commits.
-  const id = crypto.randomUUID();
-  const repo = listed.repo;
-  await createWave({ ...fold, id, plan: fold.plan as string, base: git(repo, "rev-parse", "HEAD"), origin: null, createdAt: new Date().toISOString(), overrides: {} });
-  await saveSettings(repo, { maxMapChars: 1 });
-  await orchestrate(id, repo);
-  const systemPrompt = readFileSync(lastSystemPromptFile(), "utf8");
-  const factLines = systemPrompt.split("\n").filter((line) => line.includes("-FACT at"));
-  expect(factLines.find((line) => line.includes("STALE-FACT"))).toStartWith("- [f1] [stale");
-  expect(factLines.find((line) => line.includes("CURRENT-FACT"))).toStartWith("- [f0] CURRENT-FACT");
-  expect(systemPrompt).toContain("map/area/gone (missing from the map)");
-  expect(systemPrompt.split("\n").some((line) => line.startsWith("- map/area/other"))).toBe(true);
-  expect(systemPrompt).not.toContain("FACT-OTHER");
-  const brief = briefOf(id);
-  expect([brief.includes("## The repository's map"), brief.includes("-FACT at")]).toEqual([false, false]);
 }, 30_000);
 
 test("the brief of a wave declared after another holds the facts of the contracts that wave lists", async () => {

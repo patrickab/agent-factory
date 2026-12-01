@@ -1,7 +1,7 @@
 /**
  * A wave's orchestrator: turns the wave's goal into its contracts and tasks. One Pi session per orchestrated wave, stored in the
  * wave's own directory (`orchestratorHome`) but run in the repository's shared cwd (`roleCwd`), with the map at the wave's base
- * ending its system prompt (over `maxMapChars` its execution-plan entry's reading list whole, the rest listed), so the system blocks of a repository's orchestrators are byte-identical; resumed for every turn
+ * ending its system prompt (the module map, the listing of every map file and its execution-plan entry's reading list whole), so the system blocks of a repository's orchestrators are byte-identical; resumed for every turn
  * on that wave. The wave's runner calls its turns one after another; the sessions of a plan's waves run side by side, each turn holding an agent slot.
  * - Launched like the reviewer (`runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
  *   switched by `ORCHESTRATOR_PLAN_ENV`; a worktree it changed is put back and its turn is void
@@ -25,7 +25,7 @@ import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { withLock } from "./lock.ts";
 import { runRoleChild } from "./review.ts";
-import { readExecutionPlan } from "./execution-plan.ts";
+import { waveReading } from "./execution-plan.ts";
 import { compose } from "./context-launcher.ts";
 import { ls } from "./store.ts";
 import { planScouts, type PlanScout } from "./scouts.ts";
@@ -252,7 +252,7 @@ async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, w
     // DECISION GATE: Orchestrator tier, model and thinking: factory, the repo's `orchestrator` role tier at each turn and TURN_THINKING
     const agent = await orchestratorAgent(fold.repo, TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING));
     await appendWaveEvent(fold.id, { kind: "orchestrator_launch", agent });
-    const reading = (await readExecutionPlan(fold.plan))?.waves.find((wave) => wave.tag === fold.tag)?.reading ?? [];
+    const reading = await waveReading(fold.plan, fold.tag);
     const launch = { cwd: roleCwd("orchestrator", fold.repo), map: { commit: fold.base, named: reading }, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, agent, rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
     const run = await runRoleChild(exec, "orchestrator", launch);
     if (run === null || run.child.killed || deps.cancelled()) return null;

@@ -3,13 +3,15 @@
  * - Queues for an agent slot (`test-slots.ts`; an agent's own scout runs on the agent's) and while `SCOUT_LIMIT`
  *   scouts of its caller run, then runs `pi -p` with read-only tools, a read-only `git` and the map tools, no
  *   other extension, skill or template
+ * - The brief is written to `prompt.md` and passed as `@<path>`: Pi inlines it whole into the first message, and a
+ *   file keeps a large brief under the argv string limit
  * - Every assistant message appends the running usage totals: a killed scout's cost stays in its record
  * - Imports only Bun, `node:` and plain plugin modules
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { compose } from "./context-launcher.ts";
-import { agentMap, mapListing } from "./repo-map.ts";
+import { workMap } from "./repo-map.ts";
 import {
   callerKey,
   FINAL_SCOUT_STATES,
@@ -35,10 +37,9 @@ const POLL_MS = 1_000;
 
 /** The scout's brief: the declaration's parts, filled with the map's listing, its paths, concern and numbered questions. */
 export async function scoutBrief(declaration: ScoutDeclaration): Promise<string> {
-  const { files } = await agentMap(declaration.cwd);
   const questions = declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n");
   const paths = `You write only to: ${declaration.writes.join(", ")}. The code is at commit ${declaration.commit}; it is stamped on your facts for you.`;
-  const inputs = { mapListing: mapListing(files).trim() || "(empty)", paths, concern: declaration.concern, questions };
+  const inputs = { mapListing: (await workMap(declaration.cwd, [])).listing, paths, concern: declaration.concern, questions };
   return (await compose("scout", { root: declaration.cwd, ...inputs })).first;
 }
 
@@ -81,7 +82,7 @@ async function main(dir: string): Promise<void> {
   argv.push("--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", join(dir, "session"));
   argv.push("--model", declaration.agent.model);
   if (declaration.agent.thinking !== null) argv.push("--thinking", declaration.agent.thinking);
-  argv.push(`Your brief as a scout is in ${promptFile}: read it with the read tool, follow it, and end with the report it describes.`);
+  argv.push(`@${promptFile}`, "The file above (prompt.md) is your brief as a scout: follow it and end with the report it describes.");
   const env = { ...process.env, [SCOUT_DIR_ENV]: dir, [SCOUT_STORE_ENV]: declaration.store, [SCOUT_COMMIT_ENV]: declaration.commit };
   if (stopping) return;
   child = Bun.spawn(argv, { cwd: declaration.cwd, env, stdin: "ignore", stdout: "pipe", stderr: "inherit" });

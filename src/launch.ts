@@ -13,7 +13,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
 import { compose } from "./context-launcher.ts";
-import { mapPart } from "./repo-map.ts";
+import { workMap } from "./repo-map.ts";
 import type { ContractRef, TaskLane, TaskRole } from "./task-shape.ts";
 import type { ThinkingLevel } from "./waves.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
@@ -137,21 +137,21 @@ async function afterCreateUnlessPackaged(exec: Exec, worktree: string, id: strin
 }
 
 /**
- * The coder's first message (`context-launcher.ts`): the map, its contracts, the request under `## Your task`. Built in
- * the coder's session, so the map (up to `maxMapChars`) never goes into the task record.
+ * The coder's first message (`context-launcher.ts`): the module map part, its contracts, the request under `## Your task`.
+ * Built in the coder's session, so the map never goes into the task record.
  */
 export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<string> {
   const role = payload.settings.lane === "fast" ? "fast-coder" : "coder";
-  const map = await coderMap(payload.facts ?? [], cwd);
-  return (await compose(role, { root: cwd, map, contracts: payload.prefix, request: payload.request })).first;
+  const { listing, named } = await coderMap(payload.facts ?? [], cwd);
+  return (await compose(role, { root: cwd, mapListing: listing, mapFiles: named, contracts: payload.prefix, request: payload.request })).first;
 }
 
-/** The map with the task's named files; an unreadable map (no memory-store) must not fail the start: that would block the whole wave. */
-async function coderMap(facts: readonly string[], cwd: string): Promise<string> {
+/** The map's listing and the task's named files; an unreadable map (no memory-store) must not fail the start: that would block the whole wave. */
+async function coderMap(facts: readonly string[], cwd: string): Promise<{ listing: string; named: string }> {
   try {
-    return await mapPart(cwd, facts);
+    return await workMap(cwd, facts);
   } catch (error) {
-    return `The map could not be read (${errorText(error)}): read it with map_read.`;
+    return { listing: `The map could not be read (${errorText(error)}): read it with map_read.`, named: "" };
   }
 }
 

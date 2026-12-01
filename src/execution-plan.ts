@@ -110,6 +110,12 @@ export async function readExecutionPlan(
   return { at: last.at, by: last.by as ExecutionPlan["by"], waves: JSON.parse(last.waves) as PlannedWave[], architect: last.architect === "true" };
 }
 
+/** The map files a wave's execution-plan entry reads; [] without a plan or an entry. */
+export async function waveReading(plan: string | null, tag: string): Promise<string[]> {
+  if (plan === null) return [];
+  return (await readExecutionPlan(plan))?.waves.find((wave) => wave.tag === tag)?.reading ?? [];
+}
+
 /** The entries of the last version with their state, in its order; [] without one. */
 export async function plannedStates(store: string): Promise<PlannedState[]> {
   const plan = await readExecutionPlan(store);

@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
-import { agentMap, mapFacts, mapFactsOf, mapListing, mapMove, mapPart, mapRetire, mapWrite, RENDERED_MAP_NOTE, readMap } from "./repo-map.ts";
+import { agentMap, mapFacts, mapFactsOf, mapListing, mapMove, mapPart, workMap, mapRetire, mapWrite, RENDERED_MAP_NOTE, readMap } from "./repo-map.ts";
 import { saveSettings } from "./settings.ts";
 
 useCoreFixture();
@@ -218,5 +218,27 @@ describe("mapPart", () => {
     expect(over).toContain("### map/area/missing (missing from the map)");
     expect(over).toContain("- map/area/two — two · 1 facts");
     expect(over).not.toContain("FACT-TWO");
+  });
+});
+
+describe("workMap", () => {
+  test("lists every file and renders the named ones whole, a missing one named; nothing named renders nothing", async () => {
+    const { repo, first, head } = repoWithChange();
+    mapWith(
+      { "map/area/one": [stamped("CURRENT-ONE b.txt:1", head), stamped("STALE-ONE a.txt:1", first)], "map/area/two": [stamped("FACT-TWO b.txt:1", head)] },
+      { "map/area/one": "one", "map/area/two": "two" },
+    );
+
+    const withNamed = await workMap(repo, ["map/area/one", "map/x/missing"]);
+    expect(withNamed.listing).toContain("- map/area/one — one · 2 facts [stale: 1 of 2]");
+    expect(withNamed.listing).toContain("- map/area/two — two · 1 facts");
+    const [one] = await readMap(STORE, repo, ["map/area/one"]);
+    for (const fact of one.facts) expect(withNamed.named).toContain(`[${fact.id}]`);
+    expect(withNamed.named).toContain("[stale: changed a.txt] STALE-ONE");
+    expect(withNamed.named).toContain("### map/x/missing (missing from the map)");
+    expect(withNamed.named).not.toContain("FACT-TWO");
+
+    const withoutNamed = await workMap(repo, []);
+    expect(withoutNamed).toEqual({ listing: withNamed.listing, named: "" });
   });
 });

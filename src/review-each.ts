@@ -23,6 +23,7 @@ import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
 import { errorText, isBusy, NO_USAGE } from "./util.ts";
 import { taskMarkdown } from "./task-shape.ts";
 import { loadSettings, resolveSettings, roleCwd, roleTier } from "./settings.ts";
+import { waveReading } from "./execution-plan.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveFold, type WaveTaskReview } from "./waves.ts";
 import { stackOf, type TaskStates } from "./wave-tasks.ts";
@@ -95,7 +96,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   const settings = resolveSettings([await loadSettings(fold.repo)]);
   const tier = roleTier(settings, "reviewer");
   const agent = { tier, model: settings.models[tier], thinking: null };
-  const run = await runReviewer(deps.exec, { cwd: roleCwd("reviewer", fold.repo), map: { commit: fold.base, named: [] }, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, agent, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
+  const run = await runReviewer(deps.exec, { cwd: roleCwd("reviewer", fold.repo), map: { commit: fold.base, named: await waveReading(fold.plan, fold.tag) }, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, agent, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
   if (run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
 }

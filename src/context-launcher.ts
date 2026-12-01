@@ -20,11 +20,11 @@ import {
   PROMPT_DOCUMENTATION,
   PROMPT_DOCUMENTER,
   PROMPT_FAST_LANE,
+  PROMPT_MAP_LISTING,
   PROMPT_ORCHESTRATOR,
   PROMPT_PLANNER,
   PROMPT_REVIEWER,
   PROMPT_SCOUT,
-  PROMPT_SCOUT_MAP,
   PROMPT_TASKS,
 } from "./prompts.ts";
 import { fillPlaceholders, type DiffWatch } from "./records.ts";
@@ -69,6 +69,7 @@ export type ContextInput =
   | "gates"
   | "flaky"
   | "mapListing"
+  | "mapFiles"
   | "paths"
   | "concern"
   | "questions";
@@ -85,11 +86,14 @@ export type ContextInputs = { root: string; repo?: string } & Partial<Record<Con
 const REPOSITORY_RULES: ContextPart = { file: ["AGENTS.md", "CLAUDE.md"], heading: "## The repository's rules ({file})" };
 const MAP: ContextPart = { input: "map", heading: "## The repository's map" };
 const MODULE_MAP: ContextPart = { file: [".docs/module-map.md"], heading: "## The module map" };
+const MAP_LISTING: ContextPart = { input: "mapListing", heading: PROMPT_MAP_LISTING };
+const MAP_FILES: ContextPart = { input: "mapFiles", heading: "## The map files of your work" };
+const MODULE_MAP_PART: readonly ContextPart[] = [MODULE_MAP, MAP_LISTING, MAP_FILES];
 const ROLE_PROMPT: ContextPart = { input: "rolePrompt" };
 
-const TASK_FIRST: readonly ContextPart[] = [MAP, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
-const FAST_TASK_FIRST: readonly ContextPart[] = [{ ...MODULE_MAP, otherwise: MAP }, ...TASK_FIRST.slice(1)];
-const REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_REVIEWER, ROLE_PROMPT, REPOSITORY_RULES, MAP];
+const TASK_FIRST: readonly ContextPart[] = [...MODULE_MAP_PART, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
+const TASK_REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_REVIEWER, ROLE_PROMPT, REPOSITORY_RULES];
+const REVIEWER_SYSTEM: readonly ContextPart[] = [...TASK_REVIEWER_SYSTEM, ...MODULE_MAP_PART];
 
 const CONTEXTS: Record<ContextRole, RoleContext> = {
   // The repository's coder role prompt reaches coder and documenter as Pi's `factory_role` section (pi/index.ts), not from here.
@@ -101,8 +105,8 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, PROMPT_DOCUMENTER, REPOSITORY_RULES],
     first: TASK_FIRST,
   },
-  "fast-coder": { system: [PROMPT_CORE, PROMPT_CODE_QUALITY, PROMPT_FAST_LANE, REPOSITORY_RULES], first: FAST_TASK_FIRST },
-  "fast-documenter": { system: [PROMPT_CORE, PROMPT_DOCUMENTATION, PROMPT_FAST_LANE, REPOSITORY_RULES], first: FAST_TASK_FIRST },
+  "fast-coder": { system: [PROMPT_CORE, PROMPT_CODE_QUALITY, PROMPT_FAST_LANE, REPOSITORY_RULES], first: TASK_FIRST },
+  "fast-documenter": { system: [PROMPT_CORE, PROMPT_DOCUMENTATION, PROMPT_FAST_LANE, REPOSITORY_RULES], first: TASK_FIRST },
   reviewer: {
     system: REVIEWER_SYSTEM,
     first: [
@@ -125,9 +129,9 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "instruction" },
     ],
   },
-  "task-reviewer": { system: REVIEWER_SYSTEM, first: [{ input: "instruction" }, { input: "gates" }] },
+  "task-reviewer": { system: TASK_REVIEWER_SYSTEM, first: [{ input: "instruction" }, { input: "gates" }] },
   orchestrator: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, MAP],
+    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ...MODULE_MAP_PART],
     first: [
       { input: "plan", heading: "## The plan" },
       { input: "earlierContracts", heading: "## The contracts of the waves you come after" },
@@ -172,8 +176,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
     first: [
       PROMPT_SCOUT,
       MODULE_MAP,
-      PROMPT_SCOUT_MAP,
-      { input: "mapListing" },
+      MAP_LISTING,
       { input: "paths" },
       { input: "concern", heading: "## Concern" },
       { input: "questions", heading: "## Questions" },

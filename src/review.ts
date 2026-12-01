@@ -12,7 +12,7 @@ import { access, mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { git, nulList, primaryCheckout, snapshotTree, type TaskDiff } from "./git.ts";
 import { compose } from "./context-launcher.ts";
-import { mapPart } from "./repo-map.ts";
+import { workMap } from "./repo-map.ts";
 import { runCommand, type CommandResult, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type AgentLaunch, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
@@ -176,7 +176,7 @@ export interface RoleLaunch {
   agent: AgentLaunch;
   /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
-  /** The map at the end of the system prompt: stale-marked against `commit`, `named` files whole over the limit; absent: no map. */
+  /** The module map part ending the system prompt: the listing stale-marked against `commit`, the `named` files whole; absent: no map. */
   map?: { commit: string; named: readonly string[] };
   prompt: string;
   env?: Record<string, string>;
@@ -252,8 +252,8 @@ async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | 
   const startsSession = !input.sessionId || (await reviewerSession(input.dir, input.sessionId)) === null;
   const isFileMissing = await access(systemPromptFile).then(() => false, () => true);
   const isFileDue = startsSession || isFileMissing;
-  const map = isFileDue && input.map ? await mapPart(input.worktree, input.map.named, input.map.commit) : undefined;
-  const context = await compose(role, { root: input.worktree, repo, rolePrompt: input.rolePrompt, map });
+  const map = isFileDue && input.map ? await workMap(input.worktree, input.map.named, input.map.commit) : undefined;
+  const context = await compose(role, { root: input.worktree, repo, rolePrompt: input.rolePrompt, mapListing: map?.listing, mapFiles: map?.named });
   if (isFileDue) await writeFile(systemPromptFile, context.system);
   argv.push("--append-system-prompt", systemPromptFile);
   argv.push(input.prompt);

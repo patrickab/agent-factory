@@ -39,7 +39,8 @@ import { listWaves, type WaveView } from "./waves.ts";
  *   `FAKE_PI_START_END`: the state a start rests in (default `waiting_approve`)
  * - `FAKE_RATE_LIMIT=<n>`: the first n `json` calls note `rate_limited` and end on a 429 assistant error (exit 0, no tool call)
  * - `json` with `map_write` and without `orchestration_done` (a scout's child): loads its extension, writes `$FAKE_SCOUT.writes`, then holds (`hold`)
- *   or ends with `report`; each assistant message costs `$FAKE_SCOUT.cost`
+ *   or ends with `report`; each assistant message costs `$FAKE_SCOUT.cost`; notes `prompt` with the first prompt as Pi
+ *   assembles it: each `@path` argument's file content inlined, then the message arguments
  * - `json` else (a reviewer): notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
  *   sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the
  *   verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`; the last one repeats) and notes the call (`reviewed`) with
@@ -88,6 +89,9 @@ if (option("--mode") === "json" && option("--tools").includes("map_write") && !o
   const tools = {};
   (await import(option("-e"))).default({ registerTool: (tool) => (tools[tool.name] = tool) });
   const plan = JSON.parse(env.FAKE_SCOUT ?? "{}");
+  const firstFile = args.findIndex((arg) => arg.startsWith("@"));
+  const messages = firstFile < 0 ? [args.at(-1)] : args.slice(firstFile);
+  note("prompt", messages.map((arg) => (arg.startsWith("@") ? \`<file name="\${arg.slice(1)}">\n\${readFileSync(arg.slice(1), "utf8")}\n</file>\` : arg)).join("\\n"));
   const message = (text) => emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], usage: usage(plan.cost ?? 0.25) } });
   for (const write of plan.writes ?? []) {
     await tools.map_write.execute("call", write);

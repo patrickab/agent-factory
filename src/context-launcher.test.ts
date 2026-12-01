@@ -19,41 +19,32 @@ function writeRoot(files: Record<string, string>): void {
   }
 }
 
-test("a task's context: module map or map, inputs without heading when empty, the rules file found, the request last", async () => {
-  const cases: { role: "coder" | "fast-coder"; files: Record<string, string>; inputs: Partial<ContextInputs>; first: { has: string[]; lacks: string[] }; rules: string | null }[] = [
-    {
-      role: "fast-coder",
-      files: { ".docs/module-map.md": "MODULE-MAP", "AGENTS.md": "AGENTS-RULES", "CLAUDE.md": "CLAUDE-RULES" },
-      inputs: { map: "MAP", contracts: "CONTRACTS", request: "REQUEST" },
-      first: { has: ["## The module map\n\nMODULE-MAP"], lacks: ["\n\nMAP\n\n", "## The repository's map"] },
-      rules: "## The repository's rules (AGENTS.md)\n\nAGENTS-RULES",
-    },
-    {
-      role: "fast-coder",
-      files: { "CLAUDE.md": "CLAUDE-RULES" },
-      inputs: { map: "MAP", contracts: "CONTRACTS", request: "REQUEST" },
-      first: { has: ["## The repository's map\n\nMAP\n\nCONTRACTS\n\n## Your task\n\nREQUEST"], lacks: ["## The module map"] },
-      rules: "## The repository's rules (CLAUDE.md)\n\nCLAUDE-RULES",
-    },
-    {
-      role: "coder",
-      files: {},
-      inputs: { map: undefined, contracts: "", request: "REQUEST" },
-      first: { has: ["## Your task\n\nREQUEST"], lacks: ["## The repository's map", "## The module map"] },
-      rules: null,
-    },
-  ];
-  for (const { role, files, inputs, first, rules } of cases) {
-    rmSync(root, { recursive: true, force: true });
-    mkdirSync(root);
-    writeRoot(files);
-    const context = await compose(role, { root, ...inputs });
-    expect(context.first.startsWith("## ")).toBe(true);
-    for (const text of first.has) expect(context.first).toContain(text);
-    for (const text of first.lacks) expect(context.first).not.toContain(text);
-    if (rules === null) expect(context.system).not.toContain("## The repository's rules");
-    else expect(context.system).toContain(rules);
+test("the module map part: tasks' first message, the end of orchestrator and wave reviewer system prompts, none for the task reviewer", async () => {
+  writeRoot({ ".docs/module-map.md": "MODULE-MAP", "AGENTS.md": "AGENTS-RULES" });
+  const inputs = { root, mapListing: "LISTING", mapFiles: "MAP-FILES", contracts: "CONTRACTS", request: "REQUEST" };
+  const inOrder = (text: string, parts: string[]): void => {
+    const positions = parts.map((part) => text.indexOf(part));
+    expect(positions.every((position) => position >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+  };
+  for (const role of ["coder", "fast-coder"] as const) {
+    const { first } = await compose(role, inputs);
+    inOrder(first, ["## The module map\n\nMODULE-MAP", "LISTING", "## The map files of your work\n\nMAP-FILES", "CONTRACTS", "## Your task\n\nREQUEST"]);
   }
+  for (const role of ["orchestrator", "reviewer"] as const) {
+    const { system } = await compose(role, inputs);
+    inOrder(system, ["AGENTS-RULES", "## The module map\n\nMODULE-MAP", "LISTING", "MAP-FILES"]);
+    expect(system.endsWith("MAP-FILES")).toBe(true);
+  }
+  const { system } = await compose("task-reviewer", inputs);
+  expect(system).not.toContain("MODULE-MAP");
+  expect(system).not.toContain("LISTING");
+});
+
+test("a task's context without map inputs, contracts or rules files: the request under its heading", async () => {
+  const context = await compose("coder", { root, contracts: "", request: "REQUEST" });
+  expect(context.first.startsWith("## Your task\n\nREQUEST")).toBe(true);
+  expect(context.system).not.toContain("## The repository's rules");
 });
 
 const contextRecord = record("context-test", { describe: "A note.", fields: { title: line({ describe: "short name" }) } });
@@ -63,9 +54,9 @@ registerLog(contextRecord, () => new Log(contextRecord, contextLogFile, { user: 
 test("with a repo the role prompt's placeholders are filled and watched, the map's text stays literal", async () => {
   contextLogFile = join(root, "context.jsonl");
   await new Log(contextRecord, contextLogFile, { user: schema({ fields: [contextRecord.fields.title] }) }).add({ title: "note" }, "user");
-  const context = await compose("reviewer", { root, repo: root, rolePrompt: "ROLE {{context-test.user.diff}} END", map: "MAP {{context-test.user}}" });
+  const context = await compose("reviewer", { root, repo: root, rolePrompt: "ROLE {{context-test.user.diff}} END", mapListing: "MAP {{context-test.user}}" });
   expect(context.system).toContain("ROLE  END");
   expect(context.system).not.toContain("{{context-test.user.diff}}");
-  expect(context.system).toContain("## The repository's map\n\nMAP {{context-test.user}}");
+  expect(context.system).toContain("MAP {{context-test.user}}");
   expect(context.watch.diffs).toEqual([{ log: "context-test", schema: "user" }]);
 });

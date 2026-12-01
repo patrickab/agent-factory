@@ -266,7 +266,7 @@ FILES
 MEMORY
 - the map paths you wrote`;
 
-/** The scout's map intro, before the map's listing. */
-export const PROMPT_SCOUT_MAP = `## The map
+/** The map listing's intro, before the map's listing. */
+export const PROMPT_MAP_LISTING = `## The map
 
-The repository's map keeps what was learned about its code, a file per subject with several facts. Its files:`;
+The repository's map keeps what was learned about its code, a file per subject with several facts. Read any file's facts with map_read. Its files:`;

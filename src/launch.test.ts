@@ -249,66 +249,25 @@ describe("unmergedWork", () => {
 describe("coderFirstMessage", () => {
   const TASK_END = `## Your task\n\nREQUEST\n\n${CODER_REQUEST_LINE}`;
 
-  test("puts the rendered map between contracts and task, over the limit the named files whole", async () => {
+  test("holds the listing of every map file and the named files whole, before the contracts and the task", async () => {
     const bin = join(caseDir, "store-bin");
     writeFakeMemoryStore(bin);
     Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
     const repo = makeRepo();
     const head = git(repo, "rev-parse", "HEAD");
-    const unknownCommit = "0123456789abcdef0123456789abcdef01234567";
     writeStore(join(caseDir, "stores"), basename(repo), {
-      memories: { "map/area/x": [`X-CURRENT\n(explored at ${head})`], "map/area/y": [`Y-STALE\n(explored at ${unknownCommit})`] },
+      memories: { "map/area/a": [`A-CURRENT\n(explored at ${head})`], "map/area/b": [`B-CURRENT\n(explored at ${head})`] },
       docs: {},
       dirs: ["map"],
-      descriptions: { "map/area/x": "X", "map/area/y": "Y" },
+      descriptions: { "map/area/a": "A", "map/area/b": "B" },
     });
-    const payload = { request: "REQUEST", title: "t", settings: {} as never, agents: {} as never, prefix: "CONTRACTS", facts: ["map/area/y"] };
+    const payload = { request: "REQUEST", title: "t", settings: {} as never, agents: {} as never, prefix: "CONTRACTS", facts: ["map/area/a"] };
 
-    const rendered = await coderFirstMessage(payload, repo);
-    expect(rendered.startsWith("## The repository's map")).toBe(true);
-    expect(rendered).toContain("\n\nCONTRACTS\n\n## Your task");
-    expect(rendered).toContain("X-CURRENT");
-    expect(rendered).not.toContain("Y-STALE");
-    expect(rendered.endsWith(TASK_END)).toBe(true);
-
-    await saveSettings(repo, { maxMapChars: 1 });
-    const overLimit = await coderFirstMessage(payload, repo);
-    expect(overLimit.startsWith("## The repository's map\n\nThe map is over its size limit")).toBe(true);
-    expect(overLimit).toContain("- map/area/x — X · 1 facts");
-    expect(overLimit).toContain("\n\nCONTRACTS\n\n## Your task");
-    expect(overLimit).toContain("### map/area/y");
-    expect(overLimit).toContain("[stale");
-    expect(overLimit).toContain("Y-STALE");
-    expect(overLimit).not.toContain("X-CURRENT");
-    expect(overLimit.endsWith(TASK_END)).toBe(true);
-
-    expect((await coderFirstMessage({ request: "REQUEST", title: "t", settings: {} as never, agents: {} as never }, repo)).endsWith(TASK_END)).toBe(true);
-  });
-
-  test("puts the module map first for a fast task when the file exists, else the map part", async () => {
-    const bin = join(caseDir, "store-bin");
-    writeFakeMemoryStore(bin);
-    Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
-    const withModuleMap = makeRepo(true, "with-module-map");
-    const withoutModuleMap = makeRepo(true, "without-module-map");
-    for (const repo of [withModuleMap, withoutModuleMap]) {
-      const head = git(repo, "rev-parse", "HEAD");
-      writeStore(join(caseDir, "stores"), basename(repo), { memories: { "map/area/x": [`X-CURRENT\n(explored at ${head})`] }, docs: {}, dirs: ["map"], descriptions: { "map/area/x": "X" } });
-    }
-    mkdirSync(join(withModuleMap, ".docs"));
-    writeFileSync(join(withModuleMap, ".docs", "module-map.md"), "MODULE-MAP");
-    const fast = { request: "REQUEST", title: "t", settings: { lane: "fast" } as never, agents: {} as never };
-    const standard = { request: "REQUEST", title: "t", settings: {} as never, agents: {} as never };
-    const cases = [
-      { payload: fast, repo: withModuleMap, start: "## The module map\n\nMODULE-MAP", absent: "X-CURRENT" },
-      { payload: fast, repo: withoutModuleMap, start: "## The repository's map", absent: "MODULE-MAP" },
-      { payload: standard, repo: withModuleMap, start: "## The repository's map", absent: "MODULE-MAP" },
-    ];
-    for (const { payload, repo, start, absent } of cases) {
-      const message = await coderFirstMessage(payload, repo);
-      expect(message.startsWith(start)).toBe(true);
-      expect(message).not.toContain(absent);
-      expect(message.endsWith(TASK_END)).toBe(true);
-    }
+    const message = await coderFirstMessage(payload, repo);
+    expect(message).toContain("- map/area/b — B · 1 facts");
+    expect(message).toContain("A-CURRENT");
+    expect(message).not.toContain("B-CURRENT");
+    expect(message.indexOf("A-CURRENT")).toBeLessThan(message.indexOf("\n\nCONTRACTS\n\n## Your task"));
+    expect(message.endsWith(TASK_END)).toBe(true);
   });
 });

@@ -12,6 +12,7 @@ import { PLANNER_PLAN_ENV } from "./planner.ts";
 import { ORCHESTRATOR_WAVE_ENV } from "./orchestrator.ts";
 import { createWave } from "./waves.ts";
 import type { AgentLaunch } from "./state.ts";
+import { PROMPT_SCOUT } from "./prompts.ts";
 import { signalRunner } from "./spawn.ts";
 import { writeTask } from "./tasks.ts";
 
@@ -67,7 +68,17 @@ describe("scouts.start", () => {
     const message = args.at(-1)!;
     expect(message).toContain("why the cache misses");
     expect(message).toContain("1. how big is the map?");
-    expect(readFileSync(join(scoutDir({ kind: "session", id: "session-1" }, result.scout.id), "prompt.md"), "utf8")).not.toContain("why the cache misses");
+  });
+
+  test("the scout's first prompt holds its role text, then its concern, then its questions", async () => {
+    const repo = makeRepo();
+    await callAction("repos.add", { repo });
+    await callAction("scouts.start", { concern: "CONCERN-X", questions: ["QUESTION-Y"], writes: ["map/a/b"], wait: true }, { cwd: repo, origin: "session-1" });
+    const [prompt] = noted<string>("prompt");
+    const roleAt = prompt.indexOf(PROMPT_SCOUT.slice(0, 40));
+    expect(roleAt).toBeGreaterThanOrEqual(0);
+    expect(prompt.indexOf("CONCERN-X")).toBeGreaterThan(roleAt);
+    expect(prompt.indexOf("QUESTION-Y")).toBeGreaterThan(prompt.indexOf("CONCERN-X"));
   });
 
   test("the scout's view records the tier picked and the model it resolved to", async () => {

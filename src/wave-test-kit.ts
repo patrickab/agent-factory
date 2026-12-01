@@ -106,8 +106,8 @@ export async function waveRepo(config = 'gates:\n  - ["true"]\n', state = "done"
 }
 
 /** A wave whose tasks `keys` each rest in `state` in a worktree off the wave's branch holding an uncommitted `<key>.txt`. */
-export async function eachWave(keys: string[], state = "reviewing"): Promise<string> {
-  const repo = await declareWave('gates:\n  - ["true"]\n', keys.map((key) => ({ key, after: [] })), {});
+export async function eachWave(keys: string[], state = "reviewing", plan: string | null = null): Promise<string> {
+  const repo = await declareWave('gates:\n  - ["true"]\n', keys.map((key) => ({ key, after: [] })), {}, undefined, plan);
   for (const [index, key] of keys.entries()) {
     const record = taskRecord(repo, key, index + 1);
     git(repo, "worktree", "add", "--quiet", "-b", record.branch, record.worktree, BRANCH);

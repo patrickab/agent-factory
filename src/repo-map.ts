@@ -224,11 +224,29 @@ export async function mapPart(cwd: string, named: readonly string[], tip?: strin
   const { files, rendered } = await agentMap(cwd, tip);
   if (rendered !== null) return rendered;
   const namedPaths = new Set(named.map((path) => mapPathOrNull(path) ?? path));
-  const namedFiles = files.filter((file) => namedPaths.has(file.path));
   const otherFiles = files.filter((file) => !namedPaths.has(file.path));
-  const missing = named.filter((path) => !namedFiles.some((file) => file.path === (mapPathOrNull(path) ?? path)));
-  const namedPart = [mapFacts(namedFiles), ...missing.map((path) => `### ${path} (missing from the map)`)].filter((part) => part !== "");
-  return [OVER_LIMIT_LINE, ...namedPart, mapListing(otherFiles) || "(empty)"].join("\n\n");
+  const namedPart = namedFilesWhole(files, named);
+  return [OVER_LIMIT_LINE, ...(namedPart === "" ? [] : [namedPart]), mapListing(otherFiles) || "(empty)"].join("\n\n");
+}
+
+/** The `named` files of `files` whole (`mapFacts`), a path that is no map file named as missing; "" for none. */
+function namedFilesWhole(files: readonly MapFile[], named: readonly string[]): string {
+  const namedPaths = named.map((path) => mapPathOrNull(path) ?? path);
+  const namedFiles = files.filter((file) => namedPaths.includes(file.path));
+  const missing = named.filter((_, index) => !namedFiles.some((file) => file.path === namedPaths[index]));
+  const missingHeadings = missing.map((path) => `### ${path} (missing from the map)`);
+  return [mapFacts(namedFiles), ...missingHeadings].filter((part) => part !== "").join("\n\n");
+}
+
+/**
+ * The map as a module map part reads it, from one readMap of `cwd`'s repository (stale-marked against `tip`, default HEAD).
+ * - listing: every map file's listing line, "(empty)" without files
+ * - named: the `named` files whole, a missing one named; "" when `named` is empty
+ */
+export async function workMap(cwd: string, named: readonly string[], tip?: string): Promise<{ listing: string; named: string }> {
+  const { primary } = await primaryCheckout(runCommand, cwd);
+  const files = await readMap(mapStore(primary), cwd, undefined, tip);
+  return { listing: mapListing(files) || "(empty)", named: namedFilesWhole(files, named) };
 }
 
 function staleMark(fact: MapFact): string {
