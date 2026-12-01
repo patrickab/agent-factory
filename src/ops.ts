@@ -214,7 +214,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
         followUps: deps.followUps(),
         diff,
         gates,
-        model: task.agents.reviewer.model,
+        agent: task.agents.reviewer,
         rolePrompt: taskFilesNow.prompts.reviewer,
         reviewsDir: taskReviewsDir(deps.sessionId()),
         cancelled: () => runner.cancelled,

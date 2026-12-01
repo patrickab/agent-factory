@@ -14,7 +14,7 @@ import { mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { Log, record } from "./records.ts";
 import { join } from "node:path";
 import type { Tier, StoredSettings } from "./settings.ts";
-import { closeSpan, isFinal, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
+import { closeSpan, isFinal, type AgentLaunch, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
 import type { SlotName } from "./test-slots.ts";
 import { withLock } from "./lock.ts";
 import type { Timeout } from "./run.ts";
@@ -151,7 +151,7 @@ export type WaveReview = {
   round: number;
   at: string;
   sessionId: string | null;
-  model: string | null;
+  agent: AgentLaunch;
   verdict: "approved" | "rejected" | "failed";
   status: string;
   findings: Finding[];
@@ -215,6 +215,8 @@ export type WaveEvent =
   | { at: string; kind: "message"; text: string }
   /** A turn of the orchestrator on the wave was given `count` messages it had not been told, and `contracts` contract events (absent: none). */
   | { at: string; kind: "told"; count: number; contracts?: number }
+  /** A turn of the orchestrator launched on `agent`; a rate-limit rerun is the same launch. */
+  | { at: string; kind: "orchestrator_launch"; agent: AgentLaunch }
   /** The orchestrator's `add_task` did not add the task `key`: the open waves `by` (ids) hold its files. */
   | { at: string; kind: "held"; key: string; by: string[] }
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
@@ -584,6 +586,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
       case "ruling":
       case "message":
       case "told":
+      case "orchestrator_launch":
         break;
       case "conflict": {
         const { kind: _kind, ...conflict } = event;

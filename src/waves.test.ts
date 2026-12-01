@@ -104,7 +104,7 @@ describe("foldWave", () => {
     const review = {
       round: 1,
       sessionId: "r-1",
-      model: "anthropic/claude",
+      agent: { tier: "big" as const, model: "anthropic/claude", thinking: null },
       verdict: "rejected" as const,
       status: "ok",
       findings: [{ severity: "major" as const, file: "src/a.ts", line: 3, text: "wrong" }],

@@ -118,7 +118,7 @@ describe("runReview", () => {
       gates: [],
       followUps,
       diff: { base: "tree", paths: ["src/cart.js"], patch },
-      model: "anthropic/claude-haiku-5-5",
+      agent: { tier: "small", model: "anthropic/claude-haiku-5-5", thinking: null },
       rolePrompt: "Be strict.",
       reviewsDir,
       cancelled: () => cancelled,
@@ -203,7 +203,7 @@ describe("runReview", () => {
           return child();
         },
         "reviewer",
-        { cwd: join(dir, "cwd"), worktree: root, dir, sessionId, tools: "read", model: null, rolePrompt: "Be strict.", prompt: "go", log: () => {}, cancelled: () => false, takesAgentSlot: false },
+        { cwd: join(dir, "cwd"), worktree: root, dir, sessionId, tools: "read", agent: { tier: "small", model: "test/reviewer", thinking: null }, rolePrompt: "Be strict.", prompt: "go", log: () => {}, cancelled: () => false, takesAgentSlot: false },
       );
       expect(calls[0][calls[0].indexOf("--append-system-prompt") + 1]).toBe(file);
       const text = readFileSync(file, "utf8");

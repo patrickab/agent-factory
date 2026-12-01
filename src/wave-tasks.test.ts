@@ -70,7 +70,7 @@ describe("scheduling", () => {
   });
 
   test("passedReview: merging or reviewing with the last review approved", async () => {
-    const review = (verdict: "approved" | "rejected"): WaveEvent => ({ at: "t3", kind: "task_review", key: "a", taskId: "id-a", round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: null, model: null, verdict, status: "ok", findings: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 0 });
+    const review = (verdict: "approved" | "rejected"): WaveEvent => ({ at: "t3", kind: "task_review", key: "a", taskId: "id-a", round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: null, agent: { tier: "small", model: "test/reviewer", thinking: null }, verdict, status: "ok", findings: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 0 });
     const wave = (started: boolean, verdicts: ("approved" | "rejected")[]) => {
       const events: WaveEvent[] = [{ at: "t1", kind: "tasks", tasks: [spec("a")] }];
       if (started) events.push({ at: "t2", kind: "task", key: "a", taskId: "id-a", sessionId: "s-a" });
@@ -93,7 +93,7 @@ describe("scheduling", () => {
   });
 
   test("startableKeys: unstarted tasks whose stack has passed its review", async () => {
-    const approved = (key: string): WaveEvent => ({ at: "t3", kind: "task_review", key, taskId: `id-${key}`, round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: null, model: null, verdict: "approved", status: "ok", findings: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 0 });
+    const approved = (key: string): WaveEvent => ({ at: "t3", kind: "task_review", key, taskId: `id-${key}`, round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: null, agent: { tier: "small", model: "test/reviewer", thinking: null }, verdict: "approved", status: "ok", findings: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 0 });
     const started = (key: string): WaveEvent => ({ at: "t2", kind: "task", key, taskId: `id-${key}`, sessionId: `s-${key}` });
     const pair = (reviewed: boolean) => read([{ at: "t1", kind: "tasks", tasks: [spec("a"), spec("b", ["a"])] }, started("a"), ...(reviewed ? [approved("a")] : [])]);
     const pairCases: [State, boolean, boolean][] = [

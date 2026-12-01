@@ -69,7 +69,7 @@ test("plans.report answers per role the cache share of the first assistant messa
 
 test("writePlanReport writes a section per wave with its level, tasks and rejections, and nothing for a store without a directory", async () => {
   const { store, orchestrated } = await planWithTwoWaves();
-  const rejection = { round: 3, sessionId: null, model: null, verdict: "rejected", status: "ok", findings: [{ file: "src/a.ts", severity: "major", text: "x" }], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 1 };
+  const rejection = { round: 3, sessionId: null, agent: { tier: "small", model: "test/reviewer", thinking: null }, verdict: "rejected", status: "ok", findings: [{ file: "src/a.ts", severity: "major", text: "x" }], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 1 };
   await appendWaveEvent(orchestrated, { kind: "review", ...rejection } as Parameters<typeof appendWaveEvent>[1]);
   mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
   await writePlanReport(store);

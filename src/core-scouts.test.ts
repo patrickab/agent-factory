@@ -9,6 +9,9 @@ import type { Tier } from "./settings.ts";
 import { FactoryError } from "./util.ts";
 import { readStore, writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { PLANNER_PLAN_ENV } from "./planner.ts";
+import { ORCHESTRATOR_WAVE_ENV } from "./orchestrator.ts";
+import { createWave } from "./waves.ts";
+import type { AgentLaunch } from "./state.ts";
 import { signalRunner } from "./spawn.ts";
 import { writeTask } from "./tasks.ts";
 
@@ -46,7 +49,7 @@ describe("scouts.start", () => {
       timedOut: boolean;
     };
     expect(result.timedOut).toBe(false);
-    expect(result.scout).toMatchObject({ state: "done", caller: { kind: "session", id: "session-1" }, concern: "how a.txt is made", questions: ["who writes it?"], store: MAP_STORE, model: "a/b" });
+    expect(result.scout).toMatchObject({ state: "done", caller: { kind: "session", id: "session-1" }, concern: "how a.txt is made", questions: ["who writes it?"], store: MAP_STORE, agent: { tier: "small", model: "a/b", thinking: null } });
     expect(result.scout.report).toContain("KEY FACTS\n- a.txt:1 holds a");
     const [args] = noted<string[]>("argv");
     // Read-only: the reading tools, read-only git and its map tools, nothing that edits or runs.
@@ -58,13 +61,34 @@ describe("scouts.start", () => {
     await callAction("repos.add", { repo });
     await callAction("settings.set", { repo, settings: { models: { mini: "a/b" } } });
     const result = (await callAction("scouts.start", { concern: "why the cache misses", questions: ["how big is the map?"], tier: "mini", writes: ["map/a/b"], wait: true }, { cwd: repo, origin: "session-1" })) as { scout: ScoutView };
-    expect(result.scout).toMatchObject({ state: "done", model: "a/b" });
+    expect(result.scout).toMatchObject({ state: "done", agent: { tier: "mini", model: "a/b" } });
     expect(result.scout.usage?.cost).toBeGreaterThan(0);
     const [args] = noted<string[]>("argv");
     const message = args.at(-1)!;
     expect(message).toContain("why the cache misses");
     expect(message).toContain("1. how big is the map?");
     expect(readFileSync(join(scoutDir({ kind: "session", id: "session-1" }, result.scout.id), "prompt.md"), "utf8")).not.toContain("why the cache misses");
+  });
+
+  test("the scout's view records the tier picked and the model it resolved to", async () => {
+    const repo = makeRepo();
+    await callAction("repos.add", { repo });
+    await callAction("settings.set", { repo, settings: { models: { mini: "c/d" } } });
+    const waveId = ID_1;
+    await createWave({ id: waveId, repo, tag: "factory/w1", plan: null, title: "feat: w", request: "r", branch: "main-factory-w1", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: { roles: { scout: "big" }, models: { big: "a/b" } } });
+    const cases: [string, Record<string, unknown>, string | undefined, AgentLaunch][] = [
+      ["the supervisor asks for mini", { tier: "mini" }, undefined, { tier: "mini", model: "c/d", thinking: null }],
+      ["a wave's orchestrator asks for none: the overrides' scout tier", {}, waveId, { tier: "big", model: "a/b", thinking: null }],
+    ];
+    for (const [, extra, orchestratedWave, expected] of cases) {
+      if (orchestratedWave !== undefined) process.env[ORCHESTRATOR_WAVE_ENV] = orchestratedWave;
+      try {
+        const result = (await callAction("scouts.start", { concern: `c ${expected.tier}`, questions: [], writes: ["map/a/b"], wait: true, ...extra }, { cwd: repo, origin: "session-1" })) as { scout: ScoutView };
+        expect(result.scout.agent).toEqual(expected);
+      } finally {
+        delete process.env[ORCHESTRATOR_WAVE_ENV];
+      }
+    }
   });
 
   test("only the supervisor picks a scout's tier, mini or small; a factory agent's scout runs on the scout role's", () => {
@@ -231,14 +255,14 @@ describe("scout records", () => {
     plan: null,
     writes: ["map/a/b"],
     commit: "c",
-    model: null,
+    agent: { tier: "small", model: "a/b", thinking: null },
     createdAt: "2026-01-01T00:00:00.000Z",
     ...changes,
   });
 
   test.each([
     ["nulls", declaration({})],
-    ["set values", declaration({ caller: { kind: "plan", id: "repo/one" }, plan: "repo/one", model: "p/m", questions: ["why?", "how?"], writes: ["map/a/b", "map/c/d"] })],
+    ["set values", declaration({ caller: { kind: "plan", id: "repo/one" }, plan: "repo/one", agent: { tier: "big", model: "p/m", thinking: null }, questions: ["why?", "how?"], writes: ["map/a/b", "map/c/d"] })],
   ])("a declaration with %s reads back the same, queued", async (_name, written) => {
     const dir = scoutDir(written.caller, written.id);
     await writeScoutDeclaration(dir, written);

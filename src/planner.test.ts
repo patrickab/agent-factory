@@ -15,7 +15,7 @@ import { readPlan } from "./feature-plans.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutView, writeScoutDeclaration } from "./scouts.ts";
 import { appendPlannerEvent, plannerDir, plannerDue, plannerLockPath, readPlannerLog, startPlanner, type PlannerCause, type PlannerEvent } from "./planner.ts";
-import { saveSettings } from "./settings.ts";
+import { loadSettings, resolveSettings, saveSettings } from "./settings.ts";
 import { stopWaveRunners } from "./wave-poke.ts";
 import { appendWaveEvent, createWave, type WaveStage, type WaveView } from "./waves.ts";
 
@@ -123,6 +123,16 @@ describe("startPlanner", () => {
     } finally {
       await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
     }
+  });
+
+  test("a turn records its launch: the repository's planner tier, its model, thinking high", async () => {
+    const plan = await startedPlan();
+    await plannedTurn(plan);
+    const settings = resolveSettings([await loadSettings(plan.repo)]);
+    const tier = settings.roles.planner;
+    const turn = (await turns(plan)).at(-1) as TurnEvent;
+    const launches = (await readPlannerLog(plan.store)).filter((event) => event.kind === "launch");
+    expect(launches).toMatchObject([{ id: turn.id, agent: { tier, model: settings.models[tier], thinking: "high" } }]);
   });
 
   test("every turn is a fresh session", async () => {
@@ -447,7 +457,7 @@ test("a planner's view answers the planner and its scouts as agent rows, each wi
   const scoutId = crypto.randomUUID();
   const caller = { kind: "plan" as const, id: plan.store };
   const dir = scoutDir(caller, scoutId);
-  await writeScoutDeclaration(dir, { id: scoutId, caller, repo: plan.repo, cwd: plan.repo, concern: "the map", questions: [], store: "map", plan: plan.store, writes: ["map/a/b"], commit: "c", model: null, createdAt: new Date().toISOString() });
+  await writeScoutDeclaration(dir, { id: scoutId, caller, repo: plan.repo, cwd: plan.repo, concern: "the map", questions: [], store: "map", plan: plan.store, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt: new Date().toISOString() });
   await recordScoutUsage(dir, { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.25 });
   await recordScoutState(dir, "done");
 

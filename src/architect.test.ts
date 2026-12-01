@@ -125,6 +125,7 @@ describe("runArchitect", () => {
     expect(settings.roles.architect).toBe("big");
     expect(option(argv, "--model")).toBe(settings.models.big);
     expect(option(argv, "--thinking")).toBe("medium");
+    expect(log.filter((event) => event.kind === "launch")).toMatchObject([{ id: turn.id, agent: { tier: "big", model: settings.models.big, thinking: "medium" } }]);
     expect(option(argv, "--tools")).toBe("read,grep,find,ls,map_read,contract_write,architect_done");
     expect(git(plan.repo, "worktree", "list")).not.toContain("architect-");
   });

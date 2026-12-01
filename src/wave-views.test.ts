@@ -95,7 +95,7 @@ describe("waves", () => {
     await appendWaveEvent(id, { kind: "tasks", tasks: [{ key: "t", title: record.title, request: "r", after: [], id: record.id }] });
     await appendWaveEvent(id, { kind: "task", key: "t", taskId: record.id, sessionId: record.sessionId });
     await appendWaveEvent(id, { kind: "stage", stage: "building", reason: null });
-    const review = { round: 1, at: at(3), sessionId: id, model: null, verdict: "approved" as const, status: "ok", findings: [], usage: usage(100, 0, 2), wallMs: 1000 };
+    const review = { round: 1, at: at(3), sessionId: id, agent: { tier: "small" as const, model: "test/reviewer", thinking: null }, verdict: "approved" as const, status: "ok", findings: [], usage: usage(100, 0, 2), wallMs: 1000 };
     await appendWaveEvent(id, { kind: "task_review", ...review, key: "t", taskId: record.id, tree: "tree", base: "abc", change: "change", contracts: null });
     writeSession(record, [
       TASK_ENTRY,
@@ -113,7 +113,7 @@ describe("waves", () => {
     const scout = async (caller: ScoutCaller, createdAt: string, cost: number) => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
-      await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], store: "map", plan: null, writes: ["map/a/b"], commit: "c", model: null, createdAt });
+      await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], store: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt });
       await recordScoutUsage(dir, usage(1, 0, cost));
       await recordScoutState(dir, "done");
     };
@@ -159,7 +159,7 @@ describe("waves", () => {
     const scout = async (caller: ScoutCaller, createdAt: string) => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
-      await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], store: "map", plan: null, writes: ["map/a/b"], commit: "c", model: null, createdAt });
+      await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], store: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt });
       await recordScoutUsage(dir, { ...reviewUsage, cost: 0.25 });
     };
     await scout({ kind: "task", id: own.id }, at(4));

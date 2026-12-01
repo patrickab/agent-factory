@@ -13,9 +13,10 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { lockFile, lockHeld, lockRunner, startRunner, unlockFile } from "./lock.ts";
 import { choice, line, lines, Log, number, record, StaleEdit, text, type Item } from "./records.ts";
-import { factoryHome } from "./settings.ts";
+import { factoryHome, TIERS } from "./settings.ts";
 import { stopProcesses, type RunnerEnv } from "./spawn.ts";
-import { messageText } from "./state.ts";
+import { messageText, type AgentLaunch } from "./state.ts";
+import { THINKING_LEVELS } from "./waves.ts";
 import { addUsage, cents, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage, type Usage } from "./util.ts";
 
 export const SCOUT_LIMIT = 4;
@@ -53,8 +54,7 @@ export interface ScoutDeclaration {
   writes: string[];
   /** `HEAD` of `cwd` when the scout started: the stamp of its facts. */
   commit: string;
-  /** `provider/model`, null for Pi's default. */
-  model: string | null;
+  agent: AgentLaunch;
   createdAt: string;
 }
 
@@ -119,7 +119,9 @@ const scout = record("scout", {
     commit: line(fixed),
     created_at: line(fixed),
     plan: line(nullableLine),
-    model: line(nullableLine),
+    tier: choice(TIERS, fixed),
+    model: line(fixed),
+    thinking: choice(THINKING_LEVELS, nullableLine),
     concern: text(fixed),
     questions: lines(fixed),
     writes: lines(fixed),
@@ -158,9 +160,9 @@ export async function writeScoutDeclaration(dir: string, declaration: ScoutDecla
   await mkdir(dir, { recursive: true });
   const log = scoutLog(dir);
   if ((await log.state()).length > 0) throw new FactoryError("invalid", `scout ${declaration.id} exists in ${dir}`);
-  const { caller, createdAt, questions, id: _id, ...rest } = declaration;
+  const { caller, createdAt, questions, agent, id: _id, ...rest } = declaration;
   const oneLineQuestions = questions.map((question) => question.replace(/\s*\n\s*/g, " "));
-  await log.add({ ...rest, caller_kind: caller.kind, caller_id: caller.id, created_at: createdAt, questions: oneLineQuestions, state: "queued" }, writer());
+  await log.add({ ...rest, caller_kind: caller.kind, caller_id: caller.id, tier: agent.tier, model: agent.model, thinking: agent.thinking, created_at: createdAt, questions: oneLineQuestions, state: "queued" }, writer());
 }
 
 function scoutDeclaration(dir: string, item: Item<typeof scout.fields>): ScoutDeclaration {
@@ -175,7 +177,7 @@ function scoutDeclaration(dir: string, item: Item<typeof scout.fields>): ScoutDe
     plan: item.plan,
     writes: item.writes,
     commit: item.commit,
-    model: item.model,
+    agent: { tier: item.tier, model: item.model, thinking: item.thinking },
     createdAt: item.created_at,
   };
 }

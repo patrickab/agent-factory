@@ -33,10 +33,10 @@ import { planScouts, type PlanScout } from "./scouts.ts";
 import { waveContractName } from "./core-contracts.ts";
 import { freeSlots, slotPool } from "./test-slots.ts";
 import type { Exec } from "./run.ts";
-import { messageText } from "./state.ts";
+import { messageText, type AgentLaunch } from "./state.ts";
 import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "./contracts.ts";
 import { jsonLines, short } from "./util.ts";
-import { loadSettings, resolveSettings, roleCwd, roleModel } from "./settings.ts";
+import { loadSettings, resolveSettings, roleCwd, roleTier } from "./settings.ts";
 import { waveDir } from "./wave-poke.ts";
 import { appendWaveEvent, readWave, untoldContractChanges, untoldMessages, DEFAULT_THINKING, THINKING_LEVELS, type ThinkingLevel, type WaveFold } from "./waves.ts";
 
@@ -265,6 +265,13 @@ type TurnKind = keyof typeof TURN_THINKING;
 
 type TurnDeps = { cancelled: () => boolean; signal: AbortSignal; log: (text: string) => void };
 
+/** The launch of an orchestrator turn: the repo's `orchestrator` role tier now. */
+async function orchestratorAgent(repo: string, thinking: ThinkingLevel): Promise<AgentLaunch> {
+  const settings = resolveSettings([await loadSettings(repo)]);
+  const tier = roleTier(settings, "orchestrator");
+  return { tier, model: settings.models[tier], thinking };
+}
+
 /** One turn of the wave's orchestrator in its session; `questionTask`: the task whose coder's question it answers. Null when cut short; `stdout` empty unless its pi exited 0. */
 async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, worktree: string, turn: { kind: TurnKind; prompt: string; questionTask: string | null }, deps: TurnDeps): Promise<{ stdout: string; edited: string[]; exitCode: number | null } | null> {
   const { dir, sessionId } = orchestratorHome(fold.id);
@@ -279,9 +286,10 @@ async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, w
     const contractSection = contractChanges.length === 0 ? [] : ["", "## Contract changes (not told before)", "", ...contractNotes];
     const prompt = [turn.prompt, ...messageSection, ...contractSection].join("\n");
     const env = { PI_CACHE_RETENTION: "short", [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: worktree, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
-    // DECISION GATE: Orchestrator model and thinking: factory, from the repo's `orchestrator` role tier and TURN_THINKING
-    const model = roleModel(resolveSettings([await loadSettings(fold.repo)]), "orchestrator");
-    const launch = { cwd: roleCwd("orchestrator", fold.repo), mapCommit: fold.base, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, model, thinking: TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING), rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
+    // DECISION GATE: Orchestrator tier, model and thinking: factory, the repo's `orchestrator` role tier at each turn and TURN_THINKING
+    const agent = await orchestratorAgent(fold.repo, TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING));
+    await appendWaveEvent(fold.id, { kind: "orchestrator_launch", agent });
+    const launch = { cwd: roleCwd("orchestrator", fold.repo), mapCommit: fold.base, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, agent, rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
     const run = await runRoleChild(exec, "orchestrator", launch);
     if (run === null || run.child.killed || deps.cancelled()) return null;
     const { child, edited } = run;

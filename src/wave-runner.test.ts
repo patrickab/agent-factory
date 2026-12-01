@@ -105,7 +105,7 @@ describe("a task after one that passed its review", () => {
     const tree = git(work, "rev-parse", "HEAD^{tree}");
     git(repo, "worktree", "remove", "--force", work);
     const aId = (await getWave()).tasks.find((task) => task.key === "a")?.id as string;
-    await appendWaveEvent(WAVE(), { kind: "task_review", key: "a", taskId: aId, round: 1, tree, base, change: "c", contracts: null, sessionId: null, model: null, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 0 });
+    await appendWaveEvent(WAVE(), { kind: "task_review", key: "a", taskId: aId, round: 1, tree, base, change: "c", contracts: null, sessionId: null, agent: { tier: "small", model: "test/reviewer", thinking: null }, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 0 });
     await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "c", title: "feat: Task c", request: "do c", after: ["a"], id: crypto.randomUUID() }] });
     return repo;
   };
@@ -169,7 +169,7 @@ describe("the wave's view", () => {
     await waveRepo(undefined, "reviewing");
     setState("a", "merging");
     const bId = (await getWave()).tasks.find((task) => task.key === "b")?.id as string;
-    if (isVerdictRecorded) await appendWaveEvent(WAVE(), { kind: "task_review", key: "b", taskId: bId, round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: null, model: null, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 0 });
+    if (isVerdictRecorded) await appendWaveEvent(WAVE(), { kind: "task_review", key: "b", taskId: bId, round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: null, agent: { tier: "small", model: "test/reviewer", thinking: null }, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 0 });
     mkdirSync(waveReviewsDir(WAVE()), { recursive: true });
     writeFileSync(join(waveReviewsDir(WAVE()), "reviewer.jsonl"), "{}\n");
     const end = join(caseDir, "runner-end");

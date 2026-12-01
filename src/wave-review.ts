@@ -155,8 +155,8 @@ export async function review(fold: WaveFold): Promise<Chooser | null> {
     const fit = await reviewFit(fold, { root, round, diff, gates: gates.map((run) => gateData(round, "merge_gates", run.argv, run.result, run.flaky)) }, { ...reviewEachDeps, log: (text) => log(id, text) });
     // Cut short: the step runs again (or the stage moved on, or the runner stops).
     if (fit === null) return null;
-    const { sessionId, model, verdict, status, findings, usage, wallMs } = fit;
-    const event: Extract<NewWaveEvent, { kind: "review" }> = { kind: "review", round, sessionId, model, verdict, status, findings, usage, wallMs };
+    const { sessionId, agent, verdict, status, findings, usage, wallMs } = fit;
+    const event: Extract<NewWaveEvent, { kind: "review" }> = { kind: "review", round, sessionId, agent, verdict, status, findings, usage, wallMs };
     if (verdict === "failed") {
       const why = fit.edited.length > 0 ? `the reviewer changed its worktree (${fit.edited.join(", ")}), its verdict is void` : `the reviewer gave no verdict (${status})`;
       return choice("blocked", "review_failed", why, [event]);

@@ -16,10 +16,11 @@ import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
 import { mapSection, plannerDir } from "./planner.ts";
 import { Log, record } from "./records.ts";
+import type { AgentLaunch } from "./state.ts";
 import { agentMap, mapFacts, type MapFile } from "./repo-map.ts";
 import { runRoleChild } from "./review.ts";
 import { runCommand, type Exec } from "./run.ts";
-import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
+import { loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import { ls } from "./store.ts";
 import { jsonLines } from "./util.ts";
 
@@ -31,6 +32,7 @@ export type WaveContracts = { tag: string; provides: string[]; consumes: string[
 type Decision = { decision: string; reason: string };
 type ArchitectDone = { decisions: Decision[]; waves: WaveContracts[] };
 export type ArchitectEvent =
+  | { at: string; kind: "launch"; id: string; agent: AgentLaunch }
   | { at: string; kind: "turn"; id: string; executionPlanAt: string; origin: string | null }
   | ({ at: string; kind: "end"; id: string; state: "done" } & ArchitectDone)
   | { at: string; kind: "end"; id: string; state: "failed"; error: string };
@@ -130,11 +132,14 @@ async function architectTurnResult(input: ArchitectInput, turn: string, log: (te
     await git(runCommand, input.repo, ["worktree", "add", "--quiet", "--detach", worktree, input.branch]);
     const briefFile = join(dir, "brief.md");
     await writeFile(briefFile, await architectBrief(input, worktree));
-    // DECISION GATE: Architect model and thinking: factory, from the repo's `architect` role tier; thinking fixed at medium
-    const model = roleModel(resolveSettings([await loadSettings(input.repo)]), "architect");
+    // DECISION GATE: Architect tier and thinking: factory, from the repo's `architect` role tier; thinking fixed at medium
+    const settings = resolveSettings([await loadSettings(input.repo)]);
+    const tier = roleTier(settings, "architect");
+    const agent: AgentLaunch = { tier, model: settings.models[tier], thinking: "medium" };
     const env = { PI_CACHE_RETENTION: "short", [ARCHITECT_PLAN_ENV]: input.store };
     const prompt = `The plan needs your architecture: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { cwd: worktree, worktree, dir, tools: ARCHITECT_TOOLS, model, thinking: "medium" as const, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
+    const launch = { cwd: worktree, worktree, dir, tools: ARCHITECT_TOOLS, agent, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
+    await appendArchitectEvent(input.store, { kind: "launch", id: turn, agent });
     const run = await runRoleChild(exec, "architect", launch);
     if (run === null) return "the architect got no agent slot";
     if (run.child.exitCode !== 0) return `the architect exited with ${run.child.exitCode}`;

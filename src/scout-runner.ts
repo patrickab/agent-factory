@@ -122,7 +122,8 @@ async function main(dir: string): Promise<void> {
   const argv = ["pi", "--mode", "json", "-p", "--tools", "read,grep,find,ls,git,map_read,map_write,map_retire", "-ne", "-e", SCOUT_EXTENSION_PATH];
   argv.push("--no-context-files", "--append-system-prompt", agentPrompt("scout", declaration.cwd));
   argv.push("--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", join(dir, "session"));
-  if (declaration.model !== null) argv.push("--model", declaration.model);
+  argv.push("--model", declaration.agent.model);
+  if (declaration.agent.thinking !== null) argv.push("--thinking", declaration.agent.thinking);
   argv.push(scoutMessage(declaration, promptFile));
   const env = { ...process.env, [SCOUT_DIR_ENV]: dir, [SCOUT_STORE_ENV]: declaration.store, [SCOUT_COMMIT_ENV]: declaration.commit };
   if (stopping) return;

@@ -15,7 +15,7 @@ import { stopRunners } from "./launch.ts";
 import { lastFactoryState, sessionFilePath } from "./runner.ts";
 import { listTasks, taskLockPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { liveWaveRunners, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, listWaves, readWave, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, DEFAULT_THINKING, listWaves, readWave, type WaveView } from "./waves.ts";
 
 useCoreFixture();
 
@@ -109,6 +109,35 @@ describe("waves", () => {
       const [first, second] = orchestratorCalls();
       expect(optionOf(second, "--model")).toBe(settings.models[newTier]);
       expect(optionOf(second, "--session-id")).toBe(optionOf(first, "--session-id"));
+    } finally {
+      await stopWaveRunners(wave.id);
+    }
+  }, 60_000);
+
+  test("each orchestrator turn records its launch: the tier the repository's settings name at that turn, its model, the wave's thinking level", async () => {
+    writeFakeMemoryStore(join(caseDir, "bin"));
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    delete process.env.FAKE_ORCHESTRATION;
+    const repo = await registeredRepo();
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RETRIED", plan: store });
+    const orchestratorCalls = () => noted<string[]>("argv").filter((argv) => argv.some((arg) => arg.includes("orchestration_done")));
+    try {
+      await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
+      const settings = resolveSettings([await loadSettings(repo)]);
+      const newTier = WAVE_TIERS.find((tier) => tier !== settings.roles.orchestrator && settings.models[tier] !== settings.models[settings.roles.orchestrator]);
+      if (!newTier) throw new Error("the default settings hold no tier with a model other than the orchestrator's");
+      await saveSettings(repo, { roles: { orchestrator: newTier } });
+      process.env.FAKE_ORCHESTRATION = "orchestrated";
+      await callAction("waves.retry", { id: wave.id }, { cwd: repo });
+      await until(() => orchestratorCalls().length === 2, 60_000);
+      const oldTier = settings.roles.orchestrator;
+      const launches = (await readWave(wave.id)).events.filter((event) => event.kind === "orchestrator_launch");
+      expect(launches.map((event) => event.agent)).toEqual([
+        { tier: oldTier, model: settings.models[oldTier], thinking: DEFAULT_THINKING },
+        { tier: newTier, model: settings.models[newTier], thinking: DEFAULT_THINKING },
+      ]);
     } finally {
       await stopWaveRunners(wave.id);
     }

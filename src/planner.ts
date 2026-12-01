@@ -19,10 +19,11 @@ import { findBrainstorm } from "./brainstorm.ts";
 import { runRoleChild } from "./review.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { agentMap, mapListing, type MapFile } from "./repo-map.ts";
-import { factoryHome, loadSettings, resolveSettings, roleModel } from "./settings.ts";
+import { factoryHome, loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { jsonLines } from "./util.ts";
 import { Log, record } from "./records.ts";
+import type { AgentLaunch } from "./state.ts";
 import { listWaves, milestoneEnded, tagPrefix, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
 
 /** Set on the planner's child: the store of the plan it plans. */
@@ -39,6 +40,7 @@ export type PlannerCause =
   | { kind: "asked" };
 export type PlannerTurnState = "running" | "done" | "failed" | "interrupted";
 export type PlannerEvent =
+  | { at: string; kind: "launch"; id: string; agent: AgentLaunch }
   | { at: string; kind: "turn"; id: string; cause: PlannerCause; planFileAt: string; origin: string | null }
   | { at: string; kind: "end"; id: string; state: "done" | "failed"; error?: string; undeclared?: { tag: string; error: string }[] };
 
@@ -217,11 +219,14 @@ export async function runPlannerTurn(exec: Exec, input: PlannerTurnInput, log: (
     await git(runCommand, input.repo, ["worktree", "add", "--quiet", "--detach", worktree, input.branch]);
     const briefFile = join(dir, "brief.md");
     await writeFile(briefFile, await plannerBrief(input, worktree));
-    // DECISION GATE: Planner model and thinking: factory, from the repo's `planner` role tier; thinking fixed at high
-    const model = roleModel(resolveSettings([await loadSettings(input.repo)]), "planner");
+    // DECISION GATE: Planner tier and thinking: factory, from the repo's `planner` role tier; thinking fixed at high
+    const settings = resolveSettings([await loadSettings(input.repo)]);
+    const tier = roleTier(settings, "planner");
+    const agent: AgentLaunch = { tier, model: settings.models[tier], thinking: "high" };
     const env = { PI_CACHE_RETENTION: "short", [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo };
     const prompt = `The plan needs your planning: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { cwd: worktree, worktree, dir, tools: [PLANNER_TOOLS, ...brainstormToolNames(input.repo)].join(","), model, thinking: "high" as const, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
+    const launch = { cwd: worktree, worktree, dir, tools: [PLANNER_TOOLS, ...brainstormToolNames(input.repo)].join(","), agent, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
+    await appendPlannerEvent(input.store, { kind: "launch", id: input.turn, agent });
     const run = await runRoleChild(exec, "planner", launch);
     if (run === null) return "the planner got no agent slot";
     return failure(run.child, run.edited);

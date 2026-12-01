@@ -21,7 +21,7 @@ import { approvedFrom, type Task, followUpMessages, type GateData, rejectingLine
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
 import { errorText, isBusy, NO_USAGE } from "./util.ts";
 import { taskMarkdown } from "./task-shape.ts";
-import { loadSettings, resolveSettings, roleCwd, roleModel } from "./settings.ts";
+import { loadSettings, resolveSettings, roleCwd, roleTier } from "./settings.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveFold, type WaveTaskReview } from "./waves.ts";
 import { stackOf, type TaskStates } from "./wave-tasks.ts";
@@ -90,9 +90,11 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   const env: Record<string, string> = { PI_CACHE_RETENTION: "long", FACTORY_REVIEW_WAVE: fold.id };
   if (taskId !== null) env.FACTORY_REVIEW_TASK = taskId;
   if (fold.plan !== null) env.FACTORY_REVIEW_PLAN = fold.plan;
-  // DECISION GATE: Wave reviewer model: factory, from the repo's `reviewer` role tier; no thinking level (Pi default)
-  const model = roleModel(resolveSettings([await loadSettings(fold.repo)]), "reviewer");
-  const run = await runReviewer(deps.exec, { cwd: roleCwd("reviewer", fold.repo), mapCommit: fold.base, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, model, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
+  // DECISION GATE: Wave reviewer tier: factory, the repo's `reviewer` role tier at each resume; no thinking level (Pi default)
+  const settings = resolveSettings([await loadSettings(fold.repo)]);
+  const tier = roleTier(settings, "reviewer");
+  const agent = { tier, model: settings.models[tier], thinking: null };
+  const run = await runReviewer(deps.exec, { cwd: roleCwd("reviewer", fold.repo), mapCommit: fold.base, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, agent, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
   if (run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
 }
@@ -115,8 +117,8 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const approved = reviews.find((review) => review.verdict === "approved" && review.change === change);
   if (approved !== undefined) {
     deps.log(`task ${key} round ${round}: its change is the one approved in round ${approved.round}`);
-    const { contracts, sessionId, model, status, findings } = approved;
-    return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts, sessionId, model, verdict: "approved", status, findings, usage: NO_USAGE, wallMs: 0 };
+    const { contracts, sessionId, agent, status, findings } = approved;
+    return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts, sessionId, agent, verdict: "approved", status, findings, usage: NO_USAGE, wallMs: 0 };
   }
   const previous = reviews.at(-1);
   const since = previous !== undefined && previous.base === base ? previous : null;
@@ -144,8 +146,8 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   deps.log(`review of task ${key}, round ${round}`);
   const run = await runWaveReviewer(fold, prompt, { diff, diffName: `${key}-round-${round}`, worktree, base }, record.id, deps);
   if (run === null) return null;
-  const { sessionId, model, verdict, status, findings, usage, wallMs } = run;
-  return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts: contracts.hash, sessionId, model, verdict, status, findings, usage, wallMs };
+  const { sessionId, agent, verdict, status, findings, usage, wallMs } = run;
+  return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts: contracts.hash, sessionId, agent, verdict, status, findings, usage, wallMs };
 }
 
 /**
@@ -191,7 +193,7 @@ export function reviewedCommand(review: WaveTaskReview, sessionFilePath: string 
     status: review.status as ReviewStatus,
     approved: review.verdict === "approved",
     findings: review.findings,
-    model: review.model,
+    model: review.agent.model,
     sessionFile: sessionFilePath,
     usage: review.usage,
     wallMs: review.wallMs,

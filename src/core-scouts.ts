@@ -14,11 +14,12 @@ import { mapListing, mapPath, mapStore, readMap } from "./repo-map.ts";
 import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from "./core-shared.ts";
 import type { RunnerEnv } from "./launch.ts";
 import { waveReviewWorktree } from "./core-waves.ts";
+import type { AgentLaunch } from "./state.ts";
 import { git } from "./git.ts";
 import { lockHeld } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { cancelScouts, readScout, scoutDirs, scoutLockPath, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutCallerKind, type ScoutView } from "./scouts.ts";
-import { loadSettings, resolveSettings, roleModel, type Tier } from "./settings.ts";
+import { loadSettings, resolveSettings, roleTier, type Tier } from "./settings.ts";
 import { listTasks } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
 import { listWaves } from "./waves.ts";
@@ -67,11 +68,12 @@ export function scoutTier(caller: ScoutCallerKind, tier: unknown): Tier | undefi
   return tier as Tier;
 }
 
-async function scoutModel(repo: string, waveId: string | null, tier: Tier | undefined): Promise<string> {
+async function scoutAgent(repo: string, waveId: string | null, tier: Tier | undefined): Promise<AgentLaunch> {
   const wave = waveId === null ? undefined : (await listWaves()).find((file) => file.declaration.id === waveId);
   const settings = resolveSettings([wave?.declaration.overrides ?? (await loadSettings(repo))]);
   // DECISION GATE: Scout model: factory, the supervisor's tier, else the calling wave's overrides, else the repo's `scout` role tier
-  return tier === undefined ? roleModel(settings, "scout") : settings.models[tier];
+  const launchTier = tier ?? roleTier(settings, "scout");
+  return { tier: launchTier, model: settings.models[launchTier], thinking: null };
 }
 
 function requireMemoryStore(): void {
@@ -137,8 +139,8 @@ export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise
     throw new FactoryError("refused", `${request.dir} has no commit to stamp the map's facts with`);
   });
   const { caller, plan, wave, dir, concern, questions } = request;
-  const model = await scoutModel(repo, wave, request.tier);
-  const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, plan, writes, commit, model, createdAt: new Date().toISOString() };
+  const agent = await scoutAgent(repo, wave, request.tier);
+  const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, plan, writes, commit, agent, createdAt: new Date().toISOString() };
   try {
     return { dir: await startScout(declaration, env), joined: false };
   } catch (error) {

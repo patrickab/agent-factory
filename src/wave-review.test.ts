@@ -185,7 +185,7 @@ describe("resuming from the log", () => {
 /** The log of a wave whose review approved it: the runner resumes at the merge. */
 async function approvedForMerge(): Promise<void> {
   await appendWaveEvent(WAVE(), { kind: "stage", stage: "reviewing", reason: null });
-  await appendWaveEvent(WAVE(), { kind: "review", round: 1, sessionId: null, model: null, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 1 });
+  await appendWaveEvent(WAVE(), { kind: "review", round: 1, sessionId: null, agent: { tier: "small", model: "test/reviewer", thinking: null }, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 1 });
   await appendWaveEvent(WAVE(), { kind: "stage", stage: "merging", reason: null });
 }
 

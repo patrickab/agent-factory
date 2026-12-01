@@ -15,8 +15,7 @@ import { roleChildPrompt } from "./prompts.ts";
 import { agentMap } from "./repo-map.ts";
 import { runCommand, type CommandResult, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
-import { approvedFrom, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
-import type { ThinkingLevel } from "./waves.ts";
+import { approvedFrom, type AgentLaunch, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
 import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
 import { addUsage, jsonLines, NO_USAGE, piUsage, type Usage } from "./util.ts";
 
@@ -155,7 +154,8 @@ export interface ReviewerRun {
   findings: Finding[];
   sessionId: string | null;
   sessionFile: string | null;
-  model: string | null;
+  /** The launch it ran with. */
+  agent: AgentLaunch;
   usage: Usage;
   wallMs: number;
   /** What the reviewer changed in its worktree (put back, `status` failed): paths, or that HEAD moved; empty: nothing. */
@@ -172,10 +172,8 @@ export interface RoleLaunch {
   /** Resume (or create) this session; absent: a new one. */
   sessionId?: string;
   tools: string;
-  /** `provider/model` for the child, null for its own default. */
-  model: string | null;
-  /** Pi's thinking level; absent: its default. */
-  thinking?: ThinkingLevel;
+  /** Its tier, model and thinking level: the argv's `--model` and `--thinking`. */
+  agent: AgentLaunch;
   /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
   /** The commit the repository's rendered map at the end of the system prompt is stale-marked against; absent: no map. */
@@ -247,8 +245,8 @@ async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | 
   await mkdir(input.cwd, { recursive: true });
   const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
   if (input.sessionId) argv.push("--session-id", input.sessionId);
-  if (input.model) argv.push("--model", input.model);
-  if (input.thinking) argv.push("--thinking", input.thinking);
+  argv.push("--model", input.agent.model);
+  if (input.agent.thinking !== null) argv.push("--thinking", input.agent.thinking);
   const repo = (await primaryCheckout(runCommand, input.worktree)).primary;
   const systemPromptFile = resolve(input.dir, SYSTEM_PROMPT_FILE);
   const startsSession = !input.sessionId || (await reviewerSession(input.dir, input.sessionId)) === null;
@@ -301,7 +299,7 @@ export async function runReviewer(exec: Exec, input: ReviewerLaunch): Promise<Re
     findings: status === "ok" ? (output.findings ?? []) : [],
     sessionId: output.sessionId,
     sessionFile: output.sessionId === null ? null : await reviewerSession(input.dir, output.sessionId),
-    model: input.model,
+    agent: input.agent,
     usage: isFollowUpDue ? addUsage(firstOutput.usage, output.usage) : output.usage,
     wallMs: isFollowUpDue ? first.child.durationMs + child.durationMs : child.durationMs,
     edited,
@@ -317,7 +315,7 @@ function isVerdictMissing(run: RoleRun, output: ReviewerOutput, input: ReviewerL
 }
 
 function abortedRun(input: ReviewerLaunch): ReviewerRun {
-  return { status: "aborted", findings: [], sessionId: null, sessionFile: null, model: input.model, usage: NO_USAGE, wallMs: 0, edited: [] };
+  return { status: "aborted", findings: [], sessionId: null, sessionFile: null, agent: input.agent, usage: NO_USAGE, wallMs: 0, edited: [] };
 }
 
 export interface ReviewInput {
@@ -330,7 +328,7 @@ export interface ReviewInput {
   diff: TaskDiff;
   /** The gates this round passed before the review. */
   gates: GateData[];
-  model: string | null;
+  agent: AgentLaunch;
   rolePrompt: string | undefined;
   /** Holds this task's reviewer sessions, request and diff files. */
   reviewsDir: string;
@@ -350,7 +348,8 @@ export function gatesSection(gates: GateData[]): string[] {
 
 /** A task's own review (outside a wave): a fresh reviewer on the task's request and its diff. */
 export async function runReview(input: ReviewInput): Promise<ReviewData> {
-  const { round, model, reviewsDir } = input;
+  const { round, agent, reviewsDir } = input;
+  const model = agent.model;
   if (input.diff.patch.trim() === "") {
     return { round, status: "no_diff", approved: false, findings: [], model, sessionFile: null, usage: NO_USAGE, wallMs: 0 };
   }
@@ -364,7 +363,7 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
     `Follow-up messages from the user in the task file are part of the task: a change one of them asks for is on-request.` +
     gatesSection(input.gates).join("\n");
   const tools = `read,grep,find,ls,bash,read_diff,${VERDICT_TOOL}`;
-  const launch = { cwd: input.root, worktree: input.root, base: input.diff.base, dir: reviewsDir, tools, model, rolePrompt: input.rolePrompt, prompt, diff: input.diff, diffName: `round-${round}` };
+  const launch = { cwd: input.root, worktree: input.root, base: input.diff.base, dir: reviewsDir, tools, agent, rolePrompt: input.rolePrompt, prompt, diff: input.diff, diffName: `round-${round}` };
   // A task outside a wave: its Pi's stderr is the task's log.
   const run = await runReviewer(input.exec, { ...launch, cancelled: input.cancelled, takesAgentSlot: false, log: (text) => console.error(`review: ${text}`) });
   const { status, findings, sessionFile, usage, wallMs } = run;
