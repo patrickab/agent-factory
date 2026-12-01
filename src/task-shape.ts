@@ -10,6 +10,9 @@ import { FactoryError, isRecord } from "./util.ts";
 
 export const TEST_KINDS = ["acceptance", "unit", "integration"] as const;
 export type TestKind = (typeof TEST_KINDS)[number];
+/** Which system prompt a task's agent starts with; absent: coder. */
+export const TASK_ROLES = ["coder", "documenter"] as const;
+export type TaskRole = (typeof TASK_ROLES)[number];
 /** One test the task asks for. */
 export type TaskTest = { file: string; interface: string; given: string; when: string; then: string };
 /** What the task builds against: a contract of the plan, or one fact of it. */

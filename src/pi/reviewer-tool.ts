@@ -33,7 +33,7 @@ import { facts } from "../store.ts";
 import { mapOf } from "../repo-map.ts";
 import { registerMapTools } from "./map-tools.ts";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
-import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
+import { TASK_BODY_PROPERTIES, TASK_ROLES } from "../task-shape.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { DIFF_WATCH_ENV, REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { listTasks } from "../tasks.ts";
@@ -212,6 +212,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
         files: { type: "array", items: { type: "string" }, description: "The repository paths it changes (a directory ends in /)" },
         after: { type: "array", items: { type: "string" }, description: "Keys of the wave's tasks it waits for" },
         model: { type: "string", enum: [...TIERS], description: "The coder's tier, one of the wave's roles.coder, default its last" },
+        role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
         replaces: { type: "string", description: "The key of the blocked task it takes the place of" },
       },
     } as never,

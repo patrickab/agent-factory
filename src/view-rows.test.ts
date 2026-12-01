@@ -85,6 +85,23 @@ describe("factoryTree header pending", () => {
 });
 
 describe("factoryTree rows", () => {
+  test("a documenter task's row is typed by its role and finds its agent by the role", () => {
+    const documenter = { ...waveTask("guide", "running"), role: "documenter" as const };
+    const pendingDocumenter = { ...waveTask("readme", "pending"), role: "documenter" as const };
+    const coderTask = waveTask("code", "running");
+    const view = wave({ tasks: [documenter, pendingDocumenter, coderTask] });
+    const agents = [
+      agent({ id: `documenter:${documenter.id}`, type: "documenter", tier: "small", status: "running" }),
+      agent({ id: `coder:${coderTask.id}`, type: "coder", tier: "big", status: "running" }),
+    ];
+    const [waveRow] = factoryTree({ waves: [waveLook({ view, agents })], planners: [], planned: [], others: [], pending: [], brainstorm: null }, NOW).rows;
+    const byName = new Map(waveRow!.rows.map((row) => [row.name, row]));
+
+    expect(byName.get("guide")).toMatchObject({ type: "documenter", tier: "small", status: "running" });
+    expect(byName.get("readme")).toMatchObject({ type: "documenter", status: "pending" });
+    expect(byName.get("code")).toMatchObject({ type: "coder", tier: "big" });
+  });
+
   test("a wave's rows: orchestrator, reviewer, open tasks in order, live scouts, then the finished tasks folded", () => {
     const view = wave({ tasks: [waveTask("record", "done"), waveTask("actions", "running", ["record"]), waveTask("docs", "pending", ["actions"])] });
     const base = waveLook({ view, began: minutesBeforeNow(45) });

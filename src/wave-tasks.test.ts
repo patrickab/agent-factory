@@ -3,6 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
+import type { TaskRole } from "./task-shape.ts";
 import type { WaveEvent } from "./waves.ts";
 import { allCancelled, passedReview, stackOf, strandedKeys, checkFileOverlaps, fileHolders, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState } from "./wave-tasks.ts";
 import { folded, held, read, spec, stage, states } from "./wave-test-kit.ts";
@@ -185,6 +186,20 @@ test("validateTaskSpecs refuses each malformed spec, a repeated key, an unknown 
     }
   };
   expect(rows.map(code)).toEqual(rows.map(() => "invalid"));
+});
+
+test("validateTaskSpecs keeps a task role when given and refuses an unknown one", () => {
+  const cases: { role?: string; expected: TaskRole | undefined | "invalid" }[] = [{ role: "documenter", expected: "documenter" }, { expected: undefined }, { role: "writer", expected: "invalid" }];
+  for (const { role, expected } of cases) {
+    const raw = [{ key: "a", title: "feat: Task a", request: "do a", ...(role === undefined ? {} : { role }) }];
+    if (expected === "invalid") {
+      expect(() => validateTaskSpecs(raw)).toThrow(expect.objectContaining({ code: "invalid" }));
+      continue;
+    }
+    const [entry] = validateTaskSpecs(raw);
+    expect(entry!.role).toBe(expected);
+    expect("role" in entry!).toBe(expected !== undefined);
+  }
 });
 
 test("validateTaskSpecs normalises a structured body and refuses change without tests", () => {

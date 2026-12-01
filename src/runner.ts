@@ -7,6 +7,7 @@
  *   that came after stdin closed is the sender's to deliver (`messageTask`)
  * - Imports nothing outside node built-ins and the plain plugin modules: the deployed plugin has no `node_modules`
  */
+import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { existsSync } from "node:fs";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -123,8 +124,8 @@ const START_PREFIX = "/factory start ";
  * plugin, one `-e` per listed source, and no skills, prompt templates or themes. An `npm:` source installed for the user
  * goes as its directory: Pi would install it again at every start, into one temporary directory all starts share.
  */
-function piArgs(worktree: string, sessionDir: string, sessionId: string, message: string): string[] {
-  const args = ["--mode", "rpc", "--session-dir", sessionDir, "--session-id", sessionId, "--no-context-files", "--append-system-prompt", agentPrompt("coder", worktree)];
+function piArgs(worktree: string, sessionDir: string, sessionId: string, role: TaskRole, message: string): string[] {
+  const args = ["--mode", "rpc", "--session-dir", sessionDir, "--session-id", sessionId, "--no-context-files", "--append-system-prompt", agentPrompt(role, worktree)];
   const extensions = process.env[CODER_EXTENSIONS_ENV];
   if (extensions) args.push("-ne", ...[PLUGIN_PATH, ...(JSON.parse(extensions) as string[]).map(installedSource)].flatMap((source) => ["-e", source]), "--no-skills", "--no-prompt-templates", "--no-themes");
   const text = message.trimStart();
@@ -152,7 +153,7 @@ async function contractNotes(sessionId: string): Promise<string | null> {
  * Runs the message to the task's rest, sending the lines of `inboxPath` meanwhile, and resolves with the runner's exit
  * code.
  */
-export async function runTaskCommand(worktree: string, sessionDir: string, sessionId: string, inboxPath: string, command: string): Promise<number> {
+export async function runTaskCommand(worktree: string, sessionDir: string, sessionId: string, inboxPath: string, role: TaskRole, command: string): Promise<number> {
   const startCount = (await readFactoryStates(sessionDir, sessionId)).count;
   /** Not a command: a message for the coder, which the factory plugin opens a run for (a `factory-state` entry). */
   const plain = !command.trimStart().startsWith("/");
@@ -163,7 +164,7 @@ export async function runTaskCommand(worktree: string, sessionDir: string, sessi
   const message = startNotes === null ? command : `${command}\n\n${startNotes}`;
   const mustLeave = plain || LEAVES_REST.test(message.trim());
   let inboxOffset = await readInboxOffset(inboxPath);
-  const pi = Bun.spawn(["pi", ...piArgs(worktree, sessionDir, sessionId, message)], {
+  const pi = Bun.spawn(["pi", ...piArgs(worktree, sessionDir, sessionId, role, message)], {
     cwd: worktree,
     env: { ...process.env, [TASK_SESSION_ENV]: "1", [AGENT_HELD_ENV]: "1", [TASK_WAVE_ENV]: undefined, [CODER_EXTENSIONS_ENV]: undefined },
     stdin: "pipe",
@@ -422,12 +423,12 @@ async function pokeTaskWave(sessionDir: string, sessionId: string): Promise<void
 }
 
 if (import.meta.main) {
-  const [worktree, sessionDir, sessionId, inboxPath, message] = process.argv.slice(2);
-  if (!worktree || !sessionDir || !sessionId || !inboxPath || message === undefined) {
-    console.error("usage: bun runner.ts <worktree> <sessionDir> <sessionId> <inboxPath> <message>");
+  const [worktree, sessionDir, sessionId, inboxPath, role, message] = process.argv.slice(2);
+  if (!worktree || !sessionDir || !sessionId || !inboxPath || !TASK_ROLES.includes(role as TaskRole) || message === undefined) {
+    console.error(`usage: bun runner.ts <worktree> <sessionDir> <sessionId> <inboxPath> <${TASK_ROLES.join("|")}> <message>`);
     process.exit(2);
   }
-  runTaskCommand(worktree, sessionDir, sessionId, inboxPath, message)
+  runTaskCommand(worktree, sessionDir, sessionId, inboxPath, role as TaskRole, message)
     .catch((error: unknown) => {
       console.error(`runner: ${errorText(error)}`);
       return 1;

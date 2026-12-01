@@ -25,7 +25,7 @@ import { readExecutionPlan } from "./execution-plan.ts";
 import { flushPlanFile, goalMarkdown, pendingChanges, readPlanFile, type PlanFile, type WrittenTask } from "./plan-file.ts";
 import { plannerDue, readPlannerLog, startPlanner } from "./planner.ts";
 import { factoryHome, TIERS } from "./settings.ts";
-import { TASK_BODY_PROPERTIES } from "./task-shape.ts";
+import { TASK_BODY_PROPERTIES, TASK_ROLES } from "./task-shape.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { errorText, FactoryError } from "./util.ts";
 import { listWaves, THINKING_LEVELS, waveFinal } from "./waves.ts";
@@ -50,6 +50,7 @@ const PLANNED_TASK: Schema = {
     files: { ...STRINGS, description: "The repository paths it changes (a directory ends in /)" },
     after: { ...STRINGS, description: "Keys of the wave's tasks it waits for, written tasks or tasks written here" },
     model: { type: "string", enum: [...TIERS], description: "The coder's tier, one of the wave's roles.coder, default its last" },
+    role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
   },
 };
 

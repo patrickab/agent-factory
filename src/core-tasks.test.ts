@@ -112,6 +112,16 @@ describe("task actions", () => {
     expect(git(repo, "branch", "--list", "add-b-*")).toBe("");
   });
 
+  test("tasks.start stores a known role on the task record and refuses an unknown one", async () => {
+    const repo = makeRepo();
+    await expectError(callAction("tasks.start", { title: "feat: Add c", request: "add c.txt", role: "writer" }, { cwd: repo }), "invalid");
+    expect(await listTasks()).toEqual([]);
+    const started = (await callAction("tasks.start", { title: "feat: Add b", request: "add b.txt", role: "documenter" }, { cwd: repo })) as TaskView;
+    const record = await recordOf(started);
+    expect(record.role).toBe("documenter");
+    await until(() => runnerEnded(record));
+  });
+
   test("start returns once the runner is spawned; get, approve, then remove", async () => {
     const repo = makeRepo();
     const started = (await callAction("tasks.start", { title: "feat: Add b", request: "add b.txt", repo: "." }, { cwd: repo })) as TaskView;

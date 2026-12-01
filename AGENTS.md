@@ -144,6 +144,6 @@ model or the network.
     scout states and caller kinds: `ScoutState`, `ScoutCallerKind` in `src/scouts.ts`
   - model roles: `MODEL_ROLES` in `src/settings.ts`; planner turn states and causes: `PlannerTurnState`,
     `PlannerCause` in `src/planner.ts`
-  - test kinds: `TEST_KINDS` in `src/task-shape.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
+  - test kinds: `TEST_KINDS` in `src/task-shape.ts`; task roles: `TASK_ROLES` in `src/task-shape.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
   - thinking levels: `THINKING_LEVELS` in `src/waves.ts`; level per orchestrator turn: `TURN_THINKING` in
     `src/orchestrator.ts`

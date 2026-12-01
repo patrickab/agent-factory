@@ -13,12 +13,13 @@ import type { Item as BrainstormItem } from "./records.ts";
 import type { AgentRow, WaveLook } from "./wave-views.ts";
 import type { PlannerView } from "./plan-views.ts";
 import type { ModelRole, Tier } from "./settings.ts";
+import type { TaskRole } from "./task-shape.ts";
 import { cents, kiloTokens } from "./util.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
 export type TreeRowKind = "planner" | "architect" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item";
 /** The type column: an agent's role, or the stage of a row that is no single agent. */
-export type TreeRowType = ModelRole | "plan" | "milestone" | "wave";
+export type TreeRowType = ModelRole | TaskRole | "plan" | "milestone" | "wave";
 export type TreeMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
 /** `<done>/<total> tasks` or `<done>/<total> waves`. */
 export type TreeCount = { done: number; total: number; of: "tasks" | "waves" };
@@ -78,7 +79,7 @@ export interface AgentTable {
   /** Every agent given, by `started`, oldest first. */
   rows: AgentRow[];
   /** One per type that has a row, in the order of the type's first row: count, summed cost (cents) and time (ms). */
-  foot: { type: ModelRole; count: number; cost: number; time: number }[];
+  foot: { type: AgentRow["type"]; count: number; cost: number; time: number }[];
 }
 
 const ATTENTION_TASK_STATES: readonly string[] = ["blocked", "waiting_approve"];
@@ -213,15 +214,15 @@ function waveStatus(view: WaveView): string {
 }
 
 function taskRow(task: WaveView["tasks"][number], agents: readonly AgentRow[]): TreeRow {
-  const base = { ...EMPTY_ROW, id: `task:${task.id}`, kind: "task" as const, type: "coder" as const, mark: taskMark(task), name: oneLine(task.key), description: oneLine(task.title) };
+  const base = { ...EMPTY_ROW, id: `task:${task.id}`, kind: "task" as const, type: task.role, mark: taskMark(task), name: oneLine(task.key), description: oneLine(task.title) };
   if (task.state === "pending") {
     const facts = task.after.length > 0 ? [`after ${task.after.join(", ")}`] : [];
     return { ...base, tier: task.model ?? null, facts, status: "pending" };
   }
-  const coder = agents.find((agent) => agent.id === `coder:${task.id}`);
-  const numbers = coder === undefined ? { tier: task.model ?? null, status: task.state } : agentNumbers(coder);
+  const agent = agents.find((row) => row.id === `${task.role}:${task.id}`);
+  const numbers = agent === undefined ? { tier: task.model ?? null, status: task.state } : agentNumbers(agent);
   const facts = task.stackedOn.length > 0 ? [`stacked on ${task.stackedOn.map(oneLine).join(", ")}`] : [];
-  return { ...base, ...numbers, facts, type: "coder", detail: { kind: "task", id: task.id } };
+  return { ...base, ...numbers, facts, detail: { kind: "task", id: task.id } };
 }
 
 function waveChildren({ view, agents }: TreeWave): TreeRow[] {
@@ -522,7 +523,7 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
 export function agentTable(waves: readonly Pick<WaveLook, "agents">[], planners: readonly PlannerView[], others: readonly AgentRow[]): AgentTable {
   const all = [...waves.flatMap((wave) => wave.agents), ...planners.flatMap((planner) => planner.agents), ...others];
   const rows = all.sort((a, b) => a.started.localeCompare(b.started));
-  const foot = new Map<ModelRole, AgentTable["foot"][number]>();
+  const foot = new Map<AgentRow["type"], AgentTable["foot"][number]>();
   for (const row of rows) {
     const entry = foot.get(row.type) ?? { type: row.type, count: 0, cost: 0, time: 0 };
     foot.set(row.type, entry);

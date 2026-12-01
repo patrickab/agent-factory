@@ -13,7 +13,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
 import { agentMap, mapFactsOf, mapStore } from "./repo-map.ts";
-import type { ContractRef } from "./task-shape.ts";
+import type { ContractRef, TaskRole } from "./task-shape.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
 import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
@@ -195,6 +195,8 @@ export interface LaunchInput {
   env?: RunnerEnv;
   /** The coder's tier (a wave task's `model`); default the last of `roles.coder`. */
   tier?: Tier;
+  /** Which system prompt the task's agent starts with; absent: coder. */
+  role?: TaskRole;
   /** The wave the task belongs to: only `waves.start`/`waves.add` (the scheduler) give one, never `tasks.start`. */
   wave?: string;
   /** The task's id, declared with a wave's task; default a new one. */
@@ -265,6 +267,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
         origin: input.origin ?? null,
         start: startCommand(input.title, input.request, settings, contracts?.prefix, input.references?.facts),
         ...(contracts === undefined ? {} : { contracts: contracts.stamps }),
+        ...(input.role === undefined ? {} : { role: input.role }),
       };
       // The record only once its runner holds the task: a record without a state and without a runner reads interrupted.
       await lockTask(id);
@@ -318,7 +321,7 @@ export async function sendCommand(record: TaskRecord, message: string, env: Runn
   const { extensions } = await loadSettings(record.repo);
   await startRunner({
     lock: taskLockPath(record.id),
-    argv: [RUNNER_PATH, record.worktree, record.sessionDir, record.sessionId, taskInboxPath(record.id), message],
+    argv: [RUNNER_PATH, record.worktree, record.sessionDir, record.sessionId, taskInboxPath(record.id), record.role ?? "coder", message],
     env,
     // A task runs without pauses, so the default short prompt cache is enough and the dearer long cache writes are not.
     vars: {

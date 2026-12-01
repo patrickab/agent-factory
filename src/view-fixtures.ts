@@ -13,6 +13,7 @@ export const SESSION = "0197c0de-5555-7666-8777-888899990000";
 export function task(over: Partial<TaskView> = {}): TaskView {
   return {
     id: TASK_ID,
+    role: "coder",
     repo: "/home/me/git/app",
     worktree: "/home/me/git/worktrees/app/feat-x",
     branch: "feat-x",
@@ -54,6 +55,7 @@ export const waveTask = (key: string, state: WaveTask["state"], after: string[] 
   after,
   stackedOn: [],
   model: "big",
+  role: "coder",
   taskId: state === "pending" ? null : taskId,
   sessionId: state === "pending" ? null : SESSION,
   state,

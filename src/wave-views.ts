@@ -13,7 +13,7 @@ import { refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type Ses
 import { loadSettings, resolveSettings, type ModelRole, type Tier } from "./settings.ts";
 import { isFinal, messageText, minorFindings, type MinorFinding } from "./state.ts";
 import { listTasks, tagInGroup, tasksById } from "./tasks.ts";
-import { taskMarkdown } from "./task-shape.ts";
+import { taskMarkdown, type TaskRole } from "./task-shape.ts";
 import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage, type Usage } from "./util.ts";
 import { listWaves, readWave, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type ScoutRow, type WaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveView } from "./waves.ts";
 import { stackOf, stuckKeys, waveCounts, waveTaskState } from "./wave-tasks.ts";
@@ -35,9 +35,9 @@ export type WaveLook = { view: WaveView; events: WaveEvent[]; orchestratorUsage:
 
 /** One agent of a wave or a plan as one row (contract views-data/agent-row). */
 export interface AgentRow {
-  /** `<type>:<id>`; id = the plan's store (planner), the wave's id (orchestrator, a wave's reviewer), the task's id (coder, the reviewer of a task outside a wave), the scout's id. */
+  /** `<type>:<id>`; id = the plan's store (planner), the wave's id (orchestrator, a wave's reviewer), the task's id (the task's agent, typed by its role, the reviewer of a task outside a wave), the scout's id. */
   id: string;
-  type: ModelRole;
+  type: ModelRole | TaskRole;
   /** ISO time its first call began. */
   started: string;
   /** Its own wall time at work so far, ms. */
@@ -97,7 +97,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
     usage = addUsage(usage, usages.get(task.key) ?? null);
     const state = waveTaskState(task, states);
     const isStacked = task.taskId !== null && state !== "done" && state !== "cancelled";
-    return { key: task.key, title: task.title, after: task.after, stackedOn: isStacked ? stackOf(full, task.key, states) : [], model: task.model, taskId: task.taskId, sessionId: task.sessionId, state, interrupted: views.get(task.key)?.interrupted ?? false, usage: views.get(task.key)?.usage ?? null, context: views.get(task.key)?.context ?? null, time: Object.values(spents.get(task.key) ?? {}).reduce((total, ms) => total + ms, 0), id: task.taskId ?? task.id };
+    return { key: task.key, title: task.title, after: task.after, stackedOn: isStacked ? stackOf(full, task.key, states) : [], model: task.model, role: task.role ?? "coder", taskId: task.taskId, sessionId: task.sessionId, state, interrupted: views.get(task.key)?.interrupted ?? false, usage: views.get(task.key)?.usage ?? null, context: views.get(task.key)?.context ?? null, time: Object.values(spents.get(task.key) ?? {}).reduce((total, ms) => total + ms, 0), id: task.taskId ?? task.id };
   });
   for (const review of fold.reviews) usage = addUsage(usage, review.usage);
   const minors: MinorFinding[] = [
@@ -212,11 +212,11 @@ function reviewerRow(fold: WaveFold, view: WaveView, taskViews: Map<string, Task
   };
 }
 
-/** A started task's coder, named by its key: its own usage (`ownUsage`) and its time in state `running` (`runningMs`). */
+/** A started task's agent (coder or documenter), named by its key: its own usage (`ownUsage`) and its time in state `running` (`runningMs`). */
 function coderRow(key: string, task: TaskView, ownUsage: Usage | null, firstTurn: Usage | null, runningMs: number, tier: Tier, wave: string | null): AgentRow {
   return {
-    id: `coder:${task.id}`,
-    type: "coder",
+    id: `${task.role}:${task.id}`,
+    type: task.role,
     started: task.createdAt,
     time: runningMs,
     tier,

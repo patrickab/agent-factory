@@ -14,7 +14,7 @@ import { line, Log, record, text } from "./records.ts";
 import { FactoryError, isRecord } from "./util.ts";
 import { waveTasksMerged } from "./waves.ts";
 import type { Tier } from "./settings.ts";
-import type { StructuredBody } from "./task-shape.ts";
+import type { StructuredBody, TaskRole } from "./task-shape.ts";
 import {
   isThinkingLevel,
   listWaves,
@@ -42,6 +42,7 @@ export type PlannedTask = {
   title: string;
   after: string[];
   model?: Tier;
+  role?: TaskRole;
   files?: string[];
 } & StructuredBody;
 

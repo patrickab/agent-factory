@@ -5,7 +5,7 @@
 import { TIERS, type Tier } from "./settings.ts";
 import { isFactoryTurn, isFinal, isResting, type State } from "./state.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
-import { checkTaskBody } from "./task-shape.ts";
+import { checkTaskBody, TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { FactoryError, isRecord } from "./util.ts";
 import type { FoldedTask, WaveFold, WaveStage, WaveTaskEntry, WaveTaskReview } from "./waves.ts";
 
@@ -148,7 +148,7 @@ export function validateTaskSpecs(raw: unknown, existing: readonly { key: string
   const specs: WaveTaskEntry[] = [];
   for (const [index, item] of raw.entries()) {
     if (!isRecord(item)) throw invalid(`tasks[${index}] must be an object`);
-    const { key, title, after = [], model = null, files } = item;
+    const { key, title, after = [], model = null, role, files } = item;
     if (typeof key !== "string" || !TASK_KEY.test(key)) throw invalid(`tasks[${index}].key must be a string of A-Z a-z 0-9 . _ -`);
     if (keys.has(key)) throw invalid(`task key ${key} is not unique in the wave`);
     if (typeof title !== "string" || title.trim() === "") throw invalid(`tasks[${index}].title must be a non-empty string`);
@@ -162,7 +162,10 @@ export function validateTaskSpecs(raw: unknown, existing: readonly { key: string
       throw invalid(`tasks[${index}].files must be an array of repository paths (a directory ends in /)`);
     }
     keys.add(key);
-    specs.push({ key, title, ...body, after: [...new Set(after as string[])], ...(model === null ? {} : { model: model as Tier }), ...(files === undefined ? {} : { files: files as string[] }), id: crypto.randomUUID() });
+    if (role !== undefined && !TASK_ROLES.includes(role as TaskRole)) {
+      throw invalid(`tasks[${index}].role must be one of ${TASK_ROLES.join(", ")}`);
+    }
+    specs.push({ key, title, ...body, after: [...new Set(after as string[])], ...(model === null ? {} : { model: model as Tier }), ...(role === undefined ? {} : { role: role as TaskRole }), ...(files === undefined ? {} : { files: files as string[] }), id: crypto.randomUUID() });
   }
   checkTaskGraph([...specs, ...existing]);
   return specs;

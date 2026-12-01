@@ -18,7 +18,7 @@ import { closeSpan, isFinal, type Finding, type MergeData, type MinorFinding, ty
 import type { SlotName } from "./test-slots.ts";
 import { withLock } from "./lock.ts";
 import type { Timeout } from "./run.ts";
-import { type StructuredBody, type TaskBody } from "./task-shape.ts";
+import { type StructuredBody, type TaskBody, type TaskRole } from "./task-shape.ts";
 import { FactoryError, ifMissing, type Usage } from "./util.ts";
 import { isWaveId, waveDir, waveHome, waveLockPath, waveLogLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
 import type { FeedbackEntry } from "./feedback.ts";
@@ -36,7 +36,7 @@ export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_fail
  * of the wave's `roles.coder`, resolved against the wave's stored settings when the task starts. `id`: the task's id,
  * given when it is declared and taken by its launch.
  */
-export type WaveTaskEntry = { key: string; title: string; after: string[]; model?: Tier; files?: string[]; id: string } & TaskBody;
+export type WaveTaskEntry = { key: string; title: string; after: string[]; model?: Tier; role?: TaskRole; files?: string[]; id: string } & TaskBody;
 
 /**
  * One row per stage: `rests`: no runner drives it (`queued` too: a merge of a wave it waits for pokes it,
@@ -282,6 +282,7 @@ export type FoldedTask = {
   after: string[];
   /** The tier this task's coder runs on; absent: the last of the wave's `roles.coder`. */
   model?: Tier;
+  role?: TaskRole;
   /** Paths it declared it changes; a directory ends in `/`. */
   files?: string[];
   taskId: string | null;
@@ -367,7 +368,7 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, an agent slot for its reviewer; absent otherwise. */
   waitingForSlot?: SlotName;
   /** `id`: the task's id, a pending one's too (declared with it). `time`: its wall time so far in ms (`spentUntil`), 0 before it started. `stackedOn`: `stackOf` of a started task neither done nor cancelled, else []. */
-  tasks: { key: string; title: string; after: string[]; stackedOn: string[]; model?: Tier; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string }[];
+  tasks: { key: string; title: string; after: string[]; stackedOn: string[]; model?: Tier; role: TaskRole; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string }[];
   /** Its scouts (the reviewer's and the orchestrator's for it) while one runs or the wave is `orchestrating`, else `[]`: then only in `usage`. */
   scouts: ScoutRow[];
   counts: { total: number; done: number };
@@ -501,8 +502,8 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         for (const spec of event.tasks) {
           // Validation keeps keys unique; a repeated key in a hand-edited log keeps its first declaration.
           if (fold.tasks.some((task) => task.key === spec.key)) continue;
-          const { key, title, after, model, files, id, ...body } = spec;
-          fold.tasks.push({ key, title, ...body, after: [...after], ...(model === undefined ? {} : { model }), ...(files === undefined ? {} : { files }), taskId: null, sessionId: null, id });
+          const { key, title, after, model, role, files, id, ...body } = spec;
+          fold.tasks.push({ key, title, ...body, after: [...after], ...(model === undefined ? {} : { model }), ...(role === undefined ? {} : { role }), ...(files === undefined ? {} : { files }), taskId: null, sessionId: null, id });
         }
         if (event.by === "reviewer") fold.fixes += event.tasks.length;
         break;

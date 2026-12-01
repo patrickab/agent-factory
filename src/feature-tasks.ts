@@ -1,4 +1,5 @@
 /** The tasks: start, look at, steer and remove them (`core-tasks.ts`). */
+import { TASK_ROLES } from "./task-shape.ts";
 import { plural } from "./agent-view.ts";
 import { card, decision, taskCard, taskState } from "./cards.ts";
 import { TASK_HANDLERS, type TaskView } from "./core-tasks.ts";
@@ -43,6 +44,7 @@ export const TASKS = feature({
         request: { type: "string", description: "The full, self-contained task for the coder" },
         overrides: { type: "object", description: "Settings over the repository's stored ones", properties: schemaOf("task") },
         tag: { ...TAG, description: `${String(TAG.description)}. Default: the system user` },
+        role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
       },
       ["repo", "title", "request"],
       true,

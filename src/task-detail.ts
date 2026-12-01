@@ -14,6 +14,7 @@
  * - A plan's pending changes (`pendingDetail`): old and new text per goal, as `plans.pending` writes it
  */
 import type { TaskView, TimelineEntry } from "./core-tasks.ts";
+import type { TaskRole } from "./task-shape.ts";
 import type { OrchestratorView } from "./wave-views.ts";
 import type { ArchitectEvent } from "./architect.ts";
 import type { ExecutionPlan, PlannedState } from "./execution-plan.ts";
@@ -44,7 +45,7 @@ function section(title: string, items: string[]): string[] {
 }
 
 /** The messages section's blocks: heading line, then text. */
-function messages(entries: readonly TimelineEntry[]): string[] {
+function messages(entries: readonly TimelineEntry[], role: TaskRole): string[] {
   const blocks: string[] = [];
   const block = (entry: TimelineEntry, who: string, text: string) => blocks.push(`**${who}**${clock(entry.at)}\n\n${text.trim()}`);
   let users = 0;
@@ -52,12 +53,12 @@ function messages(entries: readonly TimelineEntry[]): string[] {
     const text = field<string>(entry.data, "text") ?? "";
     if (entry.kind === "user") {
       // the first one is the request: the brief
-      if (users++ > 0) block(entry, "→ to the coder", text);
+      if (users++ > 0) block(entry, `→ to the ${role}`, text);
     } else if (entry.kind === "question") {
-      block(entry, "← the coder asks", text);
+      block(entry, `← the ${role} asks`, text);
     } else if (entry.kind === "coder") {
       // what ended a turn: the last of the coder's messages in a row
-      if (entries[index + 1]?.kind !== "coder") block(entry, "← from the coder", text);
+      if (entries[index + 1]?.kind !== "coder") block(entry, `← from the ${role}`, text);
     } else if (entry.kind === "gate" && field<number | null>(entry.data, "exitCode") !== 0) {
       const tail = (field<string>(entry.data, "outputTail") ?? "").trimEnd().split("\n").slice(-GATE_TAIL_LINES).join("\n");
       block(entry, `→ gate failed: \`${(field<string[]>(entry.data, "argv") ?? []).join(" ")}\``, `\`\`\`\n${tail}\n\`\`\``);
@@ -73,7 +74,7 @@ export function taskDetail(view: TaskView, entries: readonly TimelineEntry[], na
   const task = entries.find((entry) => entry.kind === "task");
   const state = view.interrupted ? "interrupted" : (view.state ?? "starting").replace(/_/g, " ");
   const facts = [...(name === undefined ? [] : [name]), state, ...(view.round ? [`round ${view.round}`] : []), ...(view.usage ? [dollars(view.usage.cost)] : []), view.tag];
-  const said = messages(entries);
+  const said = messages(entries, view.role);
   return [
     `# ${view.title}`,
     facts.join(" · "),

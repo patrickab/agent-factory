@@ -20,7 +20,7 @@ function task(id = ID_1): TaskRecord & { inbox: string } {
 /** A runner for `message`, its fake `pi` playing `script` (null: the command's own steps). */
 function startRunner(c: ReturnType<typeof task>, script: string[] | null, message = "/factory start {}") {
   const env = { ...process.env, FAKE_PI_SCRIPT: script === null ? undefined : JSON.stringify(script) };
-  return Bun.spawn(["bun", RUNNER, c.worktree, c.sessionDir, c.sessionId, c.inbox, message], { env, stdout: "pipe", stderr: "pipe" });
+  return Bun.spawn(["bun", RUNNER, c.worktree, c.sessionDir, c.sessionId, c.inbox, "coder", message], { env, stdout: "pipe", stderr: "pipe" });
 }
 
 /** A session file in which the task rests in `state`, as an earlier command left it. */

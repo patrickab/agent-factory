@@ -6,6 +6,7 @@
  * - A task of a wave is continued only while its wave builds (invariant 2); a task outside a wave never targets an
  *   open wave's branch (invariant 13)
  */
+import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -44,6 +45,8 @@ import { type SlotName, slotWaitingFor } from "./test-slots.ts";
 /** A task as every client sees it. `running`: a live runner holds the task. */
 export interface TaskView {
   id: string;
+  /** What its agent does: code or documentation. */
+  role: TaskRole;
   repo: string;
   worktree: string;
   branch: string;
@@ -280,6 +283,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   const { sessionDir: _dir, contracts: _contracts, contractNotes: _notes, start: _start, ...fields } = record;
   const view: Omit<TaskView, "actions"> = {
     ...fields,
+    role: record.role ?? "coder",
     sessionPath,
     state: last?.state ?? null,
     round: last?.round ?? null,
@@ -592,6 +596,8 @@ export const TASK_HANDLERS = {
     if (title === undefined) throw new FactoryError("invalid", "tasks.start needs a title that is not empty");
     requireConventionalTitle("tasks.start: title", title);
     if (request === undefined) throw new FactoryError("invalid", "tasks.start needs a request that is not empty");
+    const role = params.role as TaskRole | undefined;
+    if (role !== undefined && !TASK_ROLES.includes(role)) throw new FactoryError("invalid", `tasks.start: role must be one of ${TASK_ROLES.join(", ")}`);
     const tag = tagParam("tasks.start", params.tag);
     const overrides = checkSettings(params.overrides, "task", "overrides.");
     const repo = await primaryOf(params.repo as string, cwd);
@@ -603,7 +609,7 @@ export const TASK_HANDLERS = {
     await requireNoOpenWaveBranch(repo, target);
     // Again once the worktree exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.
     const beforeRecord = (branch: string) => requireNoOpenWaveBranch(repo, branch);
-    return taskView(await launchTask({ repo, title, request, overrides, target, tag, origin: origin ?? null, signal, env, beforeRecord }));
+    return taskView(await launchTask({ repo, title, request, overrides, target, ...(role === undefined ? {} : { role }), tag, origin: origin ?? null, signal, env, beforeRecord }));
   },
 
   "tasks.approve": async (params, { env }) => {

@@ -3,6 +3,7 @@
  * - The task lock `<id>.lock` (`lock.ts`): whoever checks a task's state and then acts on it holds it, and a spawned
  *   runner holds it until it exits
  */
+import type { TaskRole } from "./task-shape.ts";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";
@@ -36,6 +37,8 @@ export interface TaskRecord {
    * the session's first user message holds the same text.
    */
   start: string;
+  /** Which system prompt the task's agent starts with, on every runner start; absent: coder. */
+  role?: TaskRole;
   /**
    * A wave's task with contracts (`contracts.ts`): each contract's stamp (its hash and its facts' hashes) as the task
    * last saw it. Absent: no contracts.

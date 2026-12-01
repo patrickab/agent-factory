@@ -10,13 +10,13 @@ import { dirname, join } from "node:path";
 import { isContractName } from "./contracts.ts";
 import { choice, Log, record, text } from "./records.ts";
 import type { Tier } from "./settings.ts";
-import type { ContractRef, TaskTest, TestKind, TextBody } from "./task-shape.ts";
+import type { ContractRef, TaskTest, TestKind, TextBody, TaskRole } from "./task-shape.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { FactoryError, isRecord } from "./util.ts";
 import { validateTaskSpecs } from "./wave-tasks.ts";
 
 /** A task the supervisor wrote itself: placed into a wave as it is, never rewritten. The fields of a `waves.start` task without `replaces`. */
-export type WrittenTask = { key: string; title: string; after?: string[]; model?: Tier; files?: string[] } & (
+export type WrittenTask = { key: string; title: string; after?: string[]; model?: Tier; role?: TaskRole; files?: string[] } & (
   | TextBody
   | { change: string; contracts?: ContractRef[]; facts?: string[]; tests: Partial<Record<TestKind, TaskTest[]>> }
 );
