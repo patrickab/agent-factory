@@ -49,7 +49,7 @@ const yDiffs: string[] = [];
 scenario(
   "S4b a task after another starts on its reviewed change and lands after it",
   ({ role, prompt }) => {
-    if (role === "reviewer") return prompt.startsWith("Review task y") ? [{ name: "read_diff", args: {} }] : verdict();
+    if (role === "reviewer") return /^Review task y/m.test(prompt) ? [{ name: "read_diff", args: {} }] : verdict();
     if (prompt.includes("EDIT b.txt")) return [write("b.txt", "edited by y\n")];
     return writesNamed({ role, prompt, request: "" });
   },
@@ -147,7 +147,7 @@ scenario(
   120_000,
 );
 
-const taskReviewCalls = (c: { calls: { role: string; prompt: string }[] }) => c.calls.filter((call) => call.role === "reviewer" && call.prompt.startsWith("Review task")).length;
+const taskReviewCalls = (c: { calls: { role: string; prompt: string }[] }) => c.calls.filter((call) => call.role === "reviewer" && /^Review task/m.test(call.prompt)).length;
 /** Fails the first two runs in each worktree (a run and its rerun): every task's first merge gets a `gates` round. */
 const TASK_GATE_FAILS_ONCE = `task_gates:\n  - [sh, -c, 'f="$HOME/gate-$(basename "$PWD")"; n=$(cat "$f" 2>/dev/null || echo 0); echo $((n+1)) > "$f"; test "$n" -ge 2']\n`;
 

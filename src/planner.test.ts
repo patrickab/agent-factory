@@ -107,6 +107,8 @@ describe("startPlanner", () => {
       expect(noted<{ cacheRetention: string }>("planning").map((call) => call.cacheRetention)).toEqual(["short"]);
       expect(git(plan.repo, "worktree", "list")).not.toContain("planner-");
       expect(brief.split("## What each started wave was given\n\n")[1]?.startsWith("(none)")).toBe(true);
+      const plannerOrder = ["## The repository's map", "## The plan\n", "## What each started wave was given", "# Planning the plan", "The code is in", "## Agent capacity"].map((part) => brief.indexOf(part));
+      expect(plannerOrder.every((index, at) => index >= 0 && (at === 0 || index > plannerOrder[at - 1]!))).toBe(true);
 
       await Promise.all((await planWaves(plan)).map((wave) => stopWaveRunners(wave.id)));
       await saveSettings(plan.repo, { maxMapChars: 1 });

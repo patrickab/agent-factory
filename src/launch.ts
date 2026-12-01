@@ -137,12 +137,12 @@ async function afterCreateUnlessPackaged(exec: Exec, worktree: string, id: strin
 const MAP_FACTS_HEADING = "## The map facts your task names\nA fact marked [stale cites a file that changed since it was written: check it against the code before you rely on it.";
 
 /**
- * The coder's first message: its contracts, the map and `## Your task`, then the request. Built in the coder's session,
+ * The coder's first message: the map, its contracts and `## Your task`, then the request. Built in the coder's session,
  * so the map (up to `maxMapChars`) never goes into the task record.
  */
 export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<string> {
   const mapPart = await coderMapPart(payload.facts ?? [], cwd);
-  const parts = [payload.prefix, mapPart].filter((part) => part !== undefined);
+  const parts = [mapPart, payload.prefix].filter((part) => part !== undefined);
   if (parts.length === 0) return payload.request;
   return [...parts, "## Your task", payload.request].join("\n\n");
 }

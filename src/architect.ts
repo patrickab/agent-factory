@@ -89,20 +89,20 @@ async function architectBrief(input: ArchitectInput, worktree: string): Promise<
   // A rendered map holds the reading lists' files already; the plan names each wave's list.
   const readingLists = map.rendered === null ? await readingListSection(input.store, map.files) : [];
   return [
-    `# Architecting the plan ${input.store}`,
+    ...mapSection(map),
     "",
-    `The code is in ${worktree} (the plan's central branch, read only).`,
-    "",
+    ...readingLists,
     "## The plan",
     "",
     input.planDocument,
     "",
-    ...mapSection(map),
-    "",
-    ...readingLists,
     "## The plan's contracts",
     "",
     ...(await contractsSection(input.store, worktree)),
+    "",
+    `# Architecting the plan ${input.store}`,
+    "",
+    `The code is in ${worktree} (the plan's central branch, read only).`,
     "",
     `Write the contracts between the waves with contract_write, then end the turn with ${ARCHITECT_DONE_TOOL}.`,
   ].join("\n");

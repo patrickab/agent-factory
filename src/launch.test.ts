@@ -262,14 +262,16 @@ describe("coderFirstMessage", () => {
     const payload = { request: "REQUEST", title: "t", settings: {} as never, prefix: "CONTRACTS", facts: ["map/area/y"] };
 
     const rendered = await coderFirstMessage(payload, repo);
-    expect(rendered.startsWith("CONTRACTS\n\n## The repository's map")).toBe(true);
+    expect(rendered.startsWith("## The repository's map")).toBe(true);
+    expect(rendered).toContain("\n\nCONTRACTS\n\n## Your task");
     expect(rendered).toContain("X-CURRENT");
     expect(rendered).not.toContain("Y-STALE");
     expect(rendered.endsWith("## Your task\n\nREQUEST")).toBe(true);
 
     await saveSettings(repo, { maxMapChars: 1 });
     const overLimit = await coderFirstMessage(payload, repo);
-    expect(overLimit.startsWith("CONTRACTS\n\n## The map facts your task names")).toBe(true);
+    expect(overLimit.startsWith("## The map facts your task names")).toBe(true);
+    expect(overLimit).toContain("\n\nCONTRACTS\n\n## Your task");
     expect(overLimit).toContain("### map/area/y");
     expect(overLimit).toContain("[stale");
     expect(overLimit).toContain("Y-STALE");

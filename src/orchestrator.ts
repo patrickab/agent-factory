@@ -81,13 +81,6 @@ export type OrchestratingSituation = {
   running: { wave: string; key: string; state: string; files: string[] }[];
 };
 
-/** The plan's section: the goals the wave serves, then the plan document (`plans.get`'s text; null: no plan record). */
-function planSection(fold: WaveFold, planDocument: string | null): string[] {
-  const goals = fold.goals ?? [];
-  const servedLine = goals.length === 0 ? [] : [`The wave serves the goals: ${goals.join(", ")}`, ""];
-  return [...servedLine, planDocument ?? `The store ${fold.plan} has no plan record.`];
-}
-
 /** The contracts' section: every fact of the contracts the wave lists, then the names of its own and of the store's others. */
 async function contractsSection(fold: WaveFold & { plan: string }, worktree: string): Promise<string[]> {
   const listed = fold.contracts ?? [];
@@ -193,7 +186,20 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: s
       : isGoalChanged
         ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; change_task for a task of yours whose fields change; message_task for a started task the changed goal affects without changing its fields; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
         : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`;
+  const goals = fold.goals ?? [];
+  const servedLine = goals.length === 0 ? [] : [`The wave serves the goals: ${goals.join(", ")}`, ""];
   return [
+    ...(await mapSection(fold, worktree)),
+    "",
+    "## The plan",
+    "",
+    planDocument ?? `The store ${fold.plan} has no plan record.`,
+    "",
+    "## Your contracts",
+    "",
+    ...(await contractsSection(fold, worktree)),
+    "",
+    ...earlierContracts,
     `# Wave ${fold.tag}: ${fold.title}`,
     "",
     `The code is in ${worktree} (the wave's branch, read only). The memory store ${fold.plan} is the plan's (contracts, run/); the map is the repository's, read it with map_read.`,
@@ -202,20 +208,10 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: s
     "",
     fold.goal,
     "",
+    ...servedLine,
     ...detailSection,
     ...goalBeforeSection,
     ...tasksSection,
-    "## The plan",
-    "",
-    ...planSection(fold, planDocument),
-    "",
-    "## Your contracts",
-    "",
-    ...(await contractsSection(fold, worktree)),
-    "",
-    ...earlierContracts,
-    ...(await mapSection(fold, worktree)),
-    "",
     "## What runs now",
     "",
     ...(await runningSection(situation.running)),

@@ -23,7 +23,7 @@ const test = caseTests();
 const deps = { cancelled: () => false, signal: new AbortController().signal, log: () => {} };
 
 /** A wave of the plan `plan` (default: its own) with goal `goal`, `events` in its log, declared `after` those waves; its worktree a fresh repo. */
-async function orchestrateableWave(goal: string, events: NewWaveEvent[], plan?: string, after?: string[], thinking?: ThinkingLevel) {
+async function orchestrateableWave(goal: string, events: NewWaveEvent[], plan?: string, after?: string[], thinking?: ThinkingLevel, tag = "plan/w1") {
   writeFakeMemoryStore(join(caseDir, "bin"));
   mkdirSync(join(caseDir, "stores"), { recursive: true });
   Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated" });
@@ -32,7 +32,7 @@ async function orchestrateableWave(goal: string, events: NewWaveEvent[], plan?: 
   const base = git(repo, "rev-parse", "main");
   const store = plan ?? `plan-${id}`;
   writeStore(join(caseDir, "stores"), store, { memories: {}, docs: {} });
-  await createWave({ id, repo, tag: "plan/w1", plan: store, title: "feat: w", request: "r", goal, branch: "main-plan-w1", target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {}, ...(after === undefined ? {} : { after }), ...(thinking === undefined ? {} : { thinking }) });
+  await createWave({ id, repo, tag, plan: store, title: "feat: w", request: "r", goal, branch: "main-plan-w1", target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {}, ...(after === undefined ? {} : { after }), ...(thinking === undefined ? {} : { thinking }) });
   for (const event of events) await appendWaveEvent(id, event);
   return { id, repo };
 }
@@ -237,6 +237,23 @@ test("the brief of a wave declared after another holds the facts of the contract
   expect(briefOf(b.id)).toContain("PRED-FACT");
   await orchestrate(a.id, a.repo);
   expect(briefOf(a.id).split("PRED-FACT")).toHaveLength(2);
+}, 30_000);
+
+test("the brief puts the parts shared by the plan's waves first and the wave's own part last", async () => {
+  const store = `plan-${crypto.randomUUID()}`;
+  const before = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], done: [] }], store);
+  const { id, repo } = await orchestrateableWave("OWN-GOAL", [{ kind: "contract", name: "own", paths: ["run/contract/own/f"], done: [] }], store, [before.id], undefined, "plan/w2");
+  await appendWaveEvent(id, { at: new Date().toISOString(), kind: "update", goals: ["g1"] });
+  writeStore(join(caseDir, "stores"), store, { memories: { "run/contract/api/f": ["PRED-FACT"], "run/contract/own/f": ["OWN-FACT"] }, docs: {} });
+  writeMap(repo, { "map/area/a": [`MAP-FACT at src/a.ts:1\n(explored at ${git(repo, "rev-parse", "HEAD")})`] });
+  await orchestrate(id, repo, {}, "PLAN-DOC");
+  const brief = briefOf(id);
+  const waveStart = brief.indexOf("# Wave plan/w2");
+  const shared = brief.slice(0, waveStart);
+  const sharedOrder = ["MAP-FACT", "## The plan", "PLAN-DOC", "## Your contracts", "OWN-FACT", "## The contracts of the waves you come after", "PRED-FACT"].map((text) => shared.indexOf(text));
+  expect(sharedOrder.every((position, index) => position >= 0 && (index === 0 || position > sharedOrder[index - 1]))).toBe(true);
+  for (const text of ["plan/w2", repo, "The wave serves the goals"]) expect(shared).not.toContain(text);
+  for (const text of ["OWN-GOAL", "The wave serves the goals: g1", "## What runs now", "## The plan's scouts"]) expect(brief.indexOf(text)).toBeGreaterThan(waveStart);
 }, 30_000);
 
 test("the brief of a first turn holds the wave's tasks and the tasks running on its target", async () => {
