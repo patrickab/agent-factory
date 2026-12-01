@@ -20,7 +20,7 @@ export const MAX_ROUNDS_LIMIT = 20;
 export const TIERS = ["mini", "small", "big", "huge"] as const;
 export type Tier = (typeof TIERS)[number];
 /** The tiers a role and a wave's task may run on: mini serves only supervisor scouts and `tasks.start` tasks. */
-export const WAVE_TIERS = ["small", "big", "huge"] as const satisfies readonly Tier[];
+export const WAVE_TIERS: readonly Tier[] = ["small", "big", "huge"];
 /** The tiers a `tasks.start` task may name, by its role. */
 export const TASK_TIERS: Record<TaskRole, readonly Tier[]> = { coder: ["mini", "small", "big"], documenter: ["mini", "small", "big"] };
 export const MODEL_ROLES = ["coder", "reviewer", "orchestrator", "scout", "planner", "architect"] as const;
