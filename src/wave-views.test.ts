@@ -246,7 +246,8 @@ describe("waves", () => {
 
     const sessionB = await list({ origin: "session-b" });
     expect(sessionB.waves).toEqual([]);
-    expect(sessionB.tree).toMatchObject({ rows: [], header: { costPerTask: null, timePerTask: null } });
+    expect(sessionB.tree).toMatchObject({ header: { costPerTask: null, timePerTask: null } });
+    expect(sessionB.tree.rows.map((row) => row.kind)).toEqual(["tasks"]);
     expect(sessionB.agents.rows.map((agent) => agent.id)).toEqual([`coder:${outsideB.id}`]);
   });
 

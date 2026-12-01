@@ -64,8 +64,7 @@ describe("scouts.start", () => {
     const result = (await callAction("scouts.start", { concern: "why the cache misses", questions: ["how big is the map?"], tier: "mini", writes: ["map/a/b"], wait: true }, { cwd: repo, origin: "session-1" })) as { scout: ScoutView };
     expect(result.scout).toMatchObject({ state: "done", agent: { tier: "mini", model: "a/b" } });
     expect(result.scout.usage?.cost).toBeGreaterThan(0);
-    const [args] = noted<string[]>("argv");
-    const message = args.at(-1)!;
+    const [message] = noted<string>("prompt");
     expect(message).toContain("why the cache misses");
     expect(message).toContain("1. how big is the map?");
   });
