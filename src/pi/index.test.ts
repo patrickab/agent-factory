@@ -12,7 +12,7 @@ import factory from "./index.ts";
 import { BRAINSTORM_DIFF } from "./brainstorm-session.ts";
 import { brainstormStore, markBrainstormSession, openBrainstorm } from "../brainstorm.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
-import { coderRequest } from "../ops.ts";
+import { CODER_REQUEST_LINE } from "../prompts.ts";
 import { until } from "../core-test-kit.ts";
 import { modelsCommand } from "../models.ts";
 import type { Draft, Settings, TaskAgents } from "../state.ts";
@@ -190,9 +190,7 @@ describe("/factory start", () => {
     expect(pi.of("factory-task")[0]).toMatchObject({ branch: "task", mainBranch: "main", baseSha: gitIn(repo, "rev-parse", "HEAD") });
     expect(pi.messages).toHaveLength(1);
     const prompt = String(pi.messages[0]);
-    expect(prompt.endsWith(String(coderRequest("Add task.txt")))).toBe(true);
-    expect(prompt).toContain("## Your task");
-    expect(prompt.indexOf("## Your task")).toBeLessThan(prompt.lastIndexOf(String(coderRequest("Add task.txt"))));
+    expect(prompt.endsWith(`## Your task\n\nAdd task.txt\n\n${CODER_REQUEST_LINE}`)).toBe(true);
     expect(pi.notes).toHaveLength(1);
   });
 

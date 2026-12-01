@@ -8,8 +8,8 @@
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { agentPrompt } from "./prompts.ts";
-import { agentMap, mapListing, type MapFile } from "./repo-map.ts";
+import { compose } from "./context-launcher.ts";
+import { agentMap, mapListing } from "./repo-map.ts";
 import {
   callerKey,
   FINAL_SCOUT_STATES,
@@ -33,56 +33,13 @@ import { errorText } from "./util.ts";
 
 const POLL_MS = 1_000;
 
-/** The scout's brief, most stable first: the role text and the report's shape, the map (rendered when it fits, else its listing), then its paths. */
-export function scoutPrompt(declaration: ScoutDeclaration, map: { files: MapFile[]; rendered: string | null }): string {
-  const mapPart = map.rendered === null ? `Its files:\n\n${mapListing(map.files).trim() || "(empty)"}` : `Its current facts:\n\n${map.rendered}`;
-  const firstStep =
-    map.rendered === null
-      ? "Read the listing below, then with map_read the files on the concern"
-      : "Read the map below, then with map_read the files you write to and the files on the concern it lacks (they show the stale facts the map leaves out)";
-  return `You are a scout: you explore the code in your working directory, read-only, for a caller who needs one concern answered.
-
-## How you work
-
-1. ${firstStep}
-2. Facts not marked [stale are current: answer from them without exploring again
-3. Else explore with read, grep, find and ls, the history with git (read-only: log, show, diff, blame, ...), and write what you learn with map_write to one of your paths: a fact is what the code does, each claim with file:line. An existing file is extended: add a fact, do not repeat what it holds
-4. A fact marked [stale, or one you find wrong: check it against the code and replace it (map_write with its id), or retire it when it no longer holds (map_retire)
-5. Facts only: no design, decision, proposal or plan goes into the map; what the caller must decide goes into the report's DECISIONS
-6. You cannot change files, run other commands or start scouts
-
-## Your last message
-
-The report, complete and untruncated: answer the questions first and directly, then the sections below in this order with exactly these names. Bringing things to the point is valuable; do not restate the concern; leave out a section with nothing in it.
-
-MISSING
-1. what the caller's plan or request does not cover, numbered
-
-DECISIONS
-- what the caller must rule on, with the options
-
-KEY FACTS
-- each with file:line
-
-FILES
-- the files an orchestrator should read for the concern, most important first, each with one reason
-
-MEMORY
-- the map paths you wrote
-
-## The map
-
-The repository's map keeps what was learned about its code, a file per subject with several facts. ${mapPart}
-
-You write only to: ${declaration.writes.join(", ")}. The code is at commit ${declaration.commit}; it is stamped on your facts for you.
-`;
-}
-
-/** The first message: the concern and questions travel here, not in the brief file, whose map can exceed what `read` returns at once. */
-export function scoutMessage(declaration: ScoutDeclaration, promptFile: string): string {
+/** The scout's brief: the declaration's parts, filled with the map's listing, its paths, concern and numbered questions. */
+export async function scoutBrief(declaration: ScoutDeclaration): Promise<string> {
+  const { files } = await agentMap(declaration.cwd);
   const questions = declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n");
-  const questionsPart = declaration.questions.length === 0 ? "" : `\n\n## Questions\n\n${questions}`;
-  return `## Concern\n\n${declaration.concern}${questionsPart}\n\nYour brief as a scout is in ${promptFile}: read it whole with the read tool (continue with offset when it is cut), follow it, and end with the report it describes.`;
+  const paths = `You write only to: ${declaration.writes.join(", ")}. The code is at commit ${declaration.commit}; it is stamped on your facts for you.`;
+  const inputs = { mapListing: mapListing(files).trim() || "(empty)", paths, concern: declaration.concern, questions };
+  return (await compose("scout", { root: declaration.cwd, ...inputs })).first;
 }
 
 async function finalState(dir: string): Promise<boolean> {
@@ -118,13 +75,13 @@ async function main(dir: string): Promise<void> {
   if (!(await takeSlot(dir, declaration))) return;
 
   const promptFile = join(dir, "prompt.md");
-  await writeFile(promptFile, scoutPrompt(declaration, await agentMap(declaration.cwd)));
+  await writeFile(promptFile, await scoutBrief(declaration));
   const argv = ["pi", "--mode", "json", "-p", "--tools", "read,grep,find,ls,git,map_read,map_write,map_retire", "-ne", "-e", SCOUT_EXTENSION_PATH];
-  argv.push("--no-context-files", "--append-system-prompt", agentPrompt("scout", declaration.cwd));
+  argv.push("--no-context-files", "--append-system-prompt", (await compose("scout", { root: declaration.cwd })).system);
   argv.push("--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", join(dir, "session"));
   argv.push("--model", declaration.agent.model);
   if (declaration.agent.thinking !== null) argv.push("--thinking", declaration.agent.thinking);
-  argv.push(scoutMessage(declaration, promptFile));
+  argv.push(`Your brief as a scout is in ${promptFile}: read it with the read tool, follow it, and end with the report it describes.`);
   const env = { ...process.env, [SCOUT_DIR_ENV]: dir, [SCOUT_STORE_ENV]: declaration.store, [SCOUT_COMMIT_ENV]: declaration.commit };
   if (stopping) return;
   child = Bun.spawn(argv, { cwd: declaration.cwd, env, stdin: "ignore", stdout: "pipe", stderr: "inherit" });

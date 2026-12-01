@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
-import { agentMap, mapFacts, mapFactsOf, mapListing, mapMove, mapRetire, mapWrite, RENDERED_MAP_NOTE, readMap } from "./repo-map.ts";
+import { agentMap, mapFacts, mapFactsOf, mapListing, mapMove, mapPart, mapRetire, mapWrite, RENDERED_MAP_NOTE, readMap } from "./repo-map.ts";
 import { saveSettings } from "./settings.ts";
 
 useCoreFixture();
@@ -192,5 +192,31 @@ describe("agentMap", () => {
     const after = (await agentMap(repo)).rendered as string;
     const [, sectionC, sectionA] = before.split("\n\n");
     expect(after).toBe([RENDERED_MAP_NOTE, sectionA, `${sectionC.replace("[f0]", "[f1]")}\n- [f0] ${stamped("c newer", head)}`].join("\n\n"));
+  });
+});
+
+describe("mapPart", () => {
+  test("is the rendered map within the limit; over it the named files whole, a missing one named, the others listed", async () => {
+    const { repo, first, head } = repoWithChange();
+    mapWith(
+      { "map/area/one": [stamped("CURRENT-ONE b.txt:1", head), stamped("STALE-ONE a.txt:1", first)], "map/area/two": [stamped("FACT-TWO b.txt:1", head)] },
+      { "map/area/one": "one", "map/area/two": "two" },
+    );
+    const named = ["map/area/one", "map/area/missing"];
+
+    const within = await mapPart(repo, named);
+    expect(within.startsWith(RENDERED_MAP_NOTE)).toBe(true);
+    expect(within).toContain("CURRENT-ONE");
+    expect(within).not.toContain("STALE-ONE");
+
+    await saveSettings(repo, { maxMapChars: 1 });
+    const over = await mapPart(repo, named);
+    const [one] = await readMap(STORE, repo, ["map/area/one"]);
+    for (const fact of one.facts) expect(over).toContain(`[${fact.id}]`);
+    expect(over).toContain("CURRENT-ONE");
+    expect(over).toContain("[stale: changed a.txt] ");
+    expect(over).toContain("### map/area/missing (missing from the map)");
+    expect(over).toContain("- map/area/two — two · 1 facts");
+    expect(over).not.toContain("FACT-TWO");
   });
 });

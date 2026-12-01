@@ -12,7 +12,8 @@ import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
-import { agentMap, mapFactsOf, mapStore } from "./repo-map.ts";
+import { compose } from "./context-launcher.ts";
+import { mapPart } from "./repo-map.ts";
 import type { ContractRef, TaskLane, TaskRole } from "./task-shape.ts";
 import type { ThinkingLevel } from "./waves.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
@@ -25,7 +26,7 @@ import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
 import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type TaskRecord } from "./tasks.ts";
 import { slotPool, slotWaiting } from "./test-slots.ts";
 import { TASK_WAVE_ENV, waveDir } from "./wave-poke.ts";
-import { errorText, FactoryError, ifMissing, isBusy, outputTail, short } from "./util.ts";
+import { errorText, FactoryError, isBusy, outputTail, short } from "./util.ts";
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory, and a runner would not start.
 const RUNNER_PATH = join(import.meta.dirname, "runner.ts");
@@ -135,32 +136,21 @@ async function afterCreateUnlessPackaged(exec: Exec, worktree: string, id: strin
   await appendFile(taskLogPath(id), "hooks.after_create skipped: agent-worktree cloned packages matching the lockfiles\n");
 }
 
-const MODULE_MAP_PATH = ".docs/module-map.md";
-
-const MAP_FACTS_HEADING = "## The map facts your task names\nA fact marked [stale cites a file that changed since it was written: check it against the code before you rely on it.";
-
 /**
- * The coder's first message: the map, its contracts and `## Your task`, then the request. Built in the coder's session,
- * so the map (up to `maxMapChars`) never goes into the task record.
+ * The coder's first message (`context-launcher.ts`): the map, its contracts, the request under `## Your task`. Built in
+ * the coder's session, so the map (up to `maxMapChars`) never goes into the task record.
  */
 export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<string> {
-  const moduleMap = payload.settings.lane === "fast" ? await ifMissing(readFile(join(cwd, MODULE_MAP_PATH), "utf8"), undefined) : undefined;
-  const mapPart = moduleMap === undefined ? await coderMapPart(payload.facts ?? [], cwd) : `## The module map\n\n${moduleMap}`;
-  const parts = [mapPart, payload.prefix].filter((part) => part !== undefined);
-  if (parts.length === 0) return payload.request;
-  return [...parts, "## Your task", payload.request].join("\n\n");
+  const role = payload.settings.lane === "fast" ? "fast-coder" : "coder";
+  const map = await coderMap(payload.facts ?? [], cwd);
+  return (await compose(role, { root: cwd, map, contracts: payload.prefix, request: payload.request })).first;
 }
 
-/** The rendered map; over the limit the named map files whole; undefined without either. */
-async function coderMapPart(facts: readonly string[], cwd: string): Promise<string | undefined> {
+/** The map with the task's named files; an unreadable map (no memory-store) must not fail the start: that would block the whole wave. */
+async function coderMap(facts: readonly string[], cwd: string): Promise<string> {
   try {
-    const { rendered } = await agentMap(cwd);
-    if (rendered !== null) return `## The repository's map\n\n${rendered}`;
-    if (facts.length === 0) return undefined;
-    const { primary } = await primaryCheckout(runCommand, cwd);
-    return `${MAP_FACTS_HEADING}\n\n${await mapFactsOf(mapStore(primary), cwd, facts)}`;
+    return await mapPart(cwd, facts);
   } catch (error) {
-    // An unreadable map (no memory-store) must not fail the start: that would block the whole wave.
     return `The map could not be read (${errorText(error)}): read it with map_read.`;
   }
 }

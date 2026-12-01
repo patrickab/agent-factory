@@ -18,7 +18,8 @@ import { changesMarkdown, planFileChanges, readPlanFile, type PlanChange } from 
 import { findBrainstorm } from "./brainstorm.ts";
 import { runRoleChild } from "./review.ts";
 import { runCommand, type Exec } from "./run.ts";
-import { agentMap, mapListing, type MapFile } from "./repo-map.ts";
+import { mapPart } from "./repo-map.ts";
+import { compose } from "./context-launcher.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { jsonLines } from "./util.ts";
@@ -139,11 +140,6 @@ function changesLines(changes: PlanChange[]): string[] {
   return markdown === "" ? [] : markdown.split("\n");
 }
 
-export function mapSection(map: { files: MapFile[]; rendered: string | null }): string[] {
-  if (map.rendered !== null) return ["## The repository's map", "", map.rendered];
-  return ["## The repository's map (files marked [stale] hold facts citing files changed since)", "", mapListing(map.files) || "(empty)", "", "Read a file's facts with map_read."];
-}
-
 /** What each open wave of the plan holds now: its orchestrator's goal, else its request. */
 async function startedWavesSection(store: string): Promise<string[]> {
   const open = (await listWaves()).filter((wave) => wave.declaration.plan === store && !waveFinal(wave.fold.stage));
@@ -166,36 +162,20 @@ function brainstormSection(repo: string): string[] {
 }
 
 async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<string> {
-  return [
-    ...brainstormSection(input.repo),
-    ...mapSection(await agentMap(worktree)),
-    "",
-    "## The plan",
-    "",
-    input.planDocument,
-    "",
-    "## What each started wave was given",
-    "",
-    ...(await startedWavesSection(input.store)),
-    "",
-    `# Planning the plan ${input.store}`,
-    "",
-    `The code is in ${worktree} (the plan's central branch, read only). This turn plans the waves not started.`,
-    "",
-    "## Why you get this turn",
-    "",
-    ...causeSection(input.cause, input.changedFiles),
-    "",
-    "## The plan's scouts",
-    "",
-    ...(await scoutsSection(input.store)),
-    "",
-    "## Agent capacity",
-    "",
-    await freeSlotLine(),
-    "",
-    `First curate the map and make sure it covers the plan: merge files on one subject (map_move), retire facts that no longer hold (map_retire), scout the stale facts the plan needs and what it lacks. Then end the turn with ${PLAN_DONE_TOOL}.`,
-  ].join("\n");
+  const lines = (section: string[]): string => section.join("\n").trim();
+  const context = await compose("planner", {
+    root: worktree,
+    brainstorm: lines(brainstormSection(input.repo)),
+    map: await mapPart(worktree, []),
+    plan: input.planDocument,
+    startedWaves: lines(await startedWavesSection(input.store)),
+    header: `# Planning the plan ${input.store}\n\nThe code is in ${worktree} (the plan's central branch, read only). This turn plans the waves not started.`,
+    why: lines(causeSection(input.cause, input.changedFiles)),
+    scouts: lines(await scoutsSection(input.store)),
+    capacity: await freeSlotLine(),
+    instruction: `First curate the map and make sure it covers the plan: merge files on one subject (map_move), retire facts that no longer hold (map_retire), scout the stale facts the plan needs and what it lacks. Then end the turn with ${PLAN_DONE_TOOL}.`,
+  });
+  return context.first;
 }
 
 type PlannerOutputEvent = { type?: string; toolName?: string; isError?: boolean };

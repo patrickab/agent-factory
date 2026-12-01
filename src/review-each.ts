@@ -7,6 +7,7 @@
  *   resume, so the cached prefix holds. A review the runner's stop cut short records nothing
  */
 import { join } from "node:path";
+import { compose } from "./context-launcher.ts";
 import { oneLine } from "./core-shared.ts";
 import { loadTaskFiles } from "./config.ts";
 import { readFile } from "node:fs/promises";
@@ -94,7 +95,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   const settings = resolveSettings([await loadSettings(fold.repo)]);
   const tier = roleTier(settings, "reviewer");
   const agent = { tier, model: settings.models[tier], thinking: null };
-  const run = await runReviewer(deps.exec, { cwd: roleCwd("reviewer", fold.repo), mapCommit: fold.base, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, agent, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
+  const run = await runReviewer(deps.exec, { cwd: roleCwd("reviewer", fold.repo), map: { commit: fold.base, named: [] }, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, agent, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
   if (run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
 }
@@ -128,21 +129,21 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   // The gates of the task's last gated round: the state under review passed them.
   const gates = entries.filter((entry) => entry.customType === "factory-gate").map((entry) => entry.data!);
   const lastGates = gates.filter((gate) => gate.round === gates.at(-1)?.round);
-  const prompt = [
-    ...contracts.lines,
-    "",
-    "## The task's request",
-    "",
-    taskMarkdown(spec),
-    ...(followUps.length === 0 ? [] : ["", "## The supervisor's messages to the task (part of the task: they win over the request where they differ)", "", ...followUps.flatMap((text, index) => [`### Message ${index + 1}`, "", text, ""])]),
-    ...gatesSection(lastGates),
-    ...(await proofFlakySection(fold)),
-    "",
-    `Review task ${key} "${spec.title}", round ${round}, of the wave "${fold.title}" (it merges into ${fold.branch}).`,
-    `Its worktree is ${worktree}: read its files there by absolute path. read_diff shows ${since === null ? "its whole change against its base" : `what changed since the tree you judged in its round ${since.round}`}; it is the only diff you get.`,
-    `Earlier tool results in this session are stubs starting with ${STUB_PREFIX}: judge this task from read_diff and its files. Your own earlier verdicts on it stay above.`,
-    `Only blocker and major findings send the task back to its coder; minor ones are kept and never start a round. Finish with ${VERDICT_TOOL}.`,
-  ].join("\n").trimStart();
+  const text = (lines: string[]): string => lines.join("\n").trim();
+  const { first: prompt } = await compose("reviewer", {
+    root: worktree,
+    contracts: text(contracts.lines),
+    request: taskMarkdown(spec),
+    followUps: followUps.map((message, index) => `### Message ${index + 1}\n\n${message}`).join("\n\n"),
+    gates: text(gatesSection(lastGates)),
+    flaky: text(await proofFlakySection(fold)),
+    instruction: text([
+      `Review task ${key} "${spec.title}", round ${round}, of the wave "${fold.title}" (it merges into ${fold.branch}).`,
+      `Its worktree is ${worktree}: read its files there by absolute path. read_diff shows ${since === null ? "its whole change against its base" : `what changed since the tree you judged in its round ${since.round}`}; it is the only diff you get.`,
+      `Earlier tool results in this session are stubs starting with ${STUB_PREFIX}: judge this task from read_diff and its files. Your own earlier verdicts on it stay above.`,
+      `Only blocker and major findings send the task back to its coder; minor ones are kept and never start a round. Finish with ${VERDICT_TOOL}.`,
+    ]),
+  });
   deps.log(`review of task ${key}, round ${round}`);
   const run = await runWaveReviewer(fold, prompt, { diff, diffName: `${key}-round-${round}`, worktree, base }, record.id, deps);
   if (run === null) return null;
@@ -156,24 +157,21 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
  */
 export async function reviewFit(fold: WaveFold, input: { root: string; round: number; diff: TaskDiff; gates: GateData[] }, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
   const contracts = await contractsSection(fold);
-  const prompt = [
-    ...contracts.lines,
-    "",
-    "## The wave's request",
-    "",
-    fold.request,
-    "",
-    "## The wave's tasks",
-    "",
-    ...fold.tasks.filter((task) => task.taskId !== null).map((task) => `- ${task.key}: ${task.title}`),
-    ...gatesSection(input.gates),
-    ...(await proofFlakySection(fold)),
-    "",
-    `Review how the tasks of the wave "${fold.title}" fit together (wave review round ${input.round}): every task is done and merged into ${fold.branch}, the wave is rebased onto ${fold.target} and its merge_gates passed.`,
-    `Its review worktree is ${input.root}: read its files there by absolute path. read_diff shows the wave's whole change against ${fold.target}; it is the only diff you get.`,
-    `You judged each task on its own above (earlier tool results are stubs starting with ${STUB_PREFIX}). Judge now only what lies between the tasks: interfaces that do not match, the same thing built twice, one task undoing another, a piece of the request no task covered.`,
-    `Only blocker and major findings count; the factory turns them into one fix: task of the wave, so do not call start_fix in this pass. Finish with ${VERDICT_TOOL}.`,
-  ].join("\n").trimStart();
+  const text = (lines: string[]): string => lines.join("\n").trim();
+  const { first: prompt } = await compose("reviewer-fit", {
+    root: input.root,
+    contracts: text(contracts.lines),
+    request: fold.request,
+    tasks: fold.tasks.filter((task) => task.taskId !== null).map((task) => `- ${task.key}: ${task.title}`).join("\n"),
+    gates: text(gatesSection(input.gates)),
+    flaky: text(await proofFlakySection(fold)),
+    instruction: text([
+      `Review how the tasks of the wave "${fold.title}" fit together (wave review round ${input.round}): every task is done and merged into ${fold.branch}, the wave is rebased onto ${fold.target} and its merge_gates passed.`,
+      `Its review worktree is ${input.root}: read its files there by absolute path. read_diff shows the wave's whole change against ${fold.target}; it is the only diff you get.`,
+      `You judged each task on its own above (earlier tool results are stubs starting with ${STUB_PREFIX}). Judge now only what lies between the tasks: interfaces that do not match, the same thing built twice, one task undoing another, a piece of the request no task covered.`,
+      `Only blocker and major findings count; the factory turns them into one fix: task of the wave, so do not call start_fix in this pass. Finish with ${VERDICT_TOOL}.`,
+    ]),
+  });
   deps.log(`fit pass, wave review round ${input.round}`);
   return runWaveReviewer(fold, prompt, { diff: input.diff, diffName: `wave-round-${input.round}`, worktree: input.root, base: input.diff.base }, null, deps);
 }

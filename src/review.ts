@@ -11,8 +11,8 @@
 import { access, mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { git, nulList, primaryCheckout, snapshotTree, type TaskDiff } from "./git.ts";
-import { roleChildPrompt } from "./prompts.ts";
-import { agentMap } from "./repo-map.ts";
+import { compose } from "./context-launcher.ts";
+import { mapPart } from "./repo-map.ts";
 import { runCommand, type CommandResult, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type AgentLaunch, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
@@ -176,8 +176,8 @@ export interface RoleLaunch {
   agent: AgentLaunch;
   /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
-  /** The commit the repository's rendered map at the end of the system prompt is stale-marked against; absent: no map. */
-  mapCommit?: string;
+  /** The map at the end of the system prompt: stale-marked against `commit`, `named` files whole over the limit; absent: no map. */
+  map?: { commit: string; named: readonly string[] };
   prompt: string;
   env?: Record<string, string>;
   /** The wave's or the task's log. */
@@ -252,16 +252,16 @@ async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | 
   const startsSession = !input.sessionId || (await reviewerSession(input.dir, input.sessionId)) === null;
   const isFileMissing = await access(systemPromptFile).then(() => false, () => true);
   const isFileDue = startsSession || isFileMissing;
-  const map = isFileDue && input.mapCommit !== undefined ? (await agentMap(input.worktree, input.mapCommit)).rendered : null;
-  const systemPrompt = await roleChildPrompt(role, input.worktree, repo, input.rolePrompt, map);
-  if (isFileDue) await writeFile(systemPromptFile, systemPrompt.text);
+  const map = isFileDue && input.map ? await mapPart(input.worktree, input.map.named, input.map.commit) : undefined;
+  const context = await compose(role, { root: input.worktree, repo, rolePrompt: input.rolePrompt, map });
+  if (isFileDue) await writeFile(systemPromptFile, context.system);
   argv.push("--append-system-prompt", systemPromptFile);
   argv.push(input.prompt);
   // The worktree as it starts, its own uncommitted work included (a task's change is not committed before its merge).
   // `runCommand`: what a cancel does not stop, so a changed worktree is always put back.
   const head = () => git(runCommand, input.worktree, ["rev-parse", "HEAD"]);
   const start = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
-  const watchEnv: Record<string, string> = systemPrompt.watch.diffs.length > 0 ? { [DIFF_WATCH_ENV]: JSON.stringify(systemPrompt.watch) } : {};
+  const watchEnv: Record<string, string> = context.watch.diffs.length > 0 ? { [DIFF_WATCH_ENV]: JSON.stringify(context.watch) } : {};
   const env = { ...input.env, ...watchEnv, [AGENT_HELD_ENV]: "1" };
   const child = await exec(argv, { cwd: input.cwd, env, maxStdoutChars: REVIEWER_STDOUT_MAX_CHARS });
   const end = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
@@ -357,11 +357,14 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
   // The request goes into a file: as an argument a long one would exceed the argv limit.
   const requestFile = join(reviewsDir, `round-${round}.request.md`);
   await writeFile(requestFile, reviewRequest(input.task, input.followUps));
-  const prompt =
-    `Review the change of a task. The task is in ${requestFile}: read it with the read tool; read_diff shows its diff. Its worktree is the current directory. ` +
-    `Look at the surrounding code where the diff alone is not enough, then finish with ${VERDICT_TOOL}. ` +
-    `Follow-up messages from the user in the task file are part of the task: a change one of them asks for is on-request.` +
-    gatesSection(input.gates).join("\n");
+  const { first: prompt } = await compose("task-reviewer", {
+    root: input.root,
+    instruction:
+      `Review the change of a task. The task is in ${requestFile}: read it with the read tool; read_diff shows its diff. Its worktree is the current directory. ` +
+      `Look at the surrounding code where the diff alone is not enough, then finish with ${VERDICT_TOOL}. ` +
+      `Follow-up messages from the user in the task file are part of the task: a change one of them asks for is on-request.`,
+    gates: gatesSection(input.gates).join("\n").trim(),
+  });
   const tools = `read,grep,find,ls,bash,read_diff,${VERDICT_TOOL}`;
   const launch = { cwd: input.root, worktree: input.root, base: input.diff.base, dir: reviewsDir, tools, agent, rolePrompt: input.rolePrompt, prompt, diff: input.diff, diffName: `round-${round}` };
   // A task outside a wave: its Pi's stderr is the task's log.

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, wr
 import { userInfo } from "node:os";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, runnerEnded, scratch, testPath, until, useCoreFixture } from "./core-test-kit.ts";
+import { CODER_REQUEST_LINE } from "./prompts.ts";
 import { coderFirstMessage, deleteTask, launchTask, stackCommit, taskInboxPath, unmergedWork } from "./launch.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { runCommand } from "./run.ts";
@@ -246,6 +247,8 @@ describe("unmergedWork", () => {
 });
 
 describe("coderFirstMessage", () => {
+  const TASK_END = `## Your task\n\nREQUEST\n\n${CODER_REQUEST_LINE}`;
+
   test("puts the rendered map between contracts and task, over the limit the named files whole", async () => {
     const bin = join(caseDir, "store-bin");
     writeFakeMemoryStore(bin);
@@ -266,19 +269,20 @@ describe("coderFirstMessage", () => {
     expect(rendered).toContain("\n\nCONTRACTS\n\n## Your task");
     expect(rendered).toContain("X-CURRENT");
     expect(rendered).not.toContain("Y-STALE");
-    expect(rendered.endsWith("## Your task\n\nREQUEST")).toBe(true);
+    expect(rendered.endsWith(TASK_END)).toBe(true);
 
     await saveSettings(repo, { maxMapChars: 1 });
     const overLimit = await coderFirstMessage(payload, repo);
-    expect(overLimit.startsWith("## The map facts your task names")).toBe(true);
+    expect(overLimit.startsWith("## The repository's map\n\nThe map is over its size limit")).toBe(true);
+    expect(overLimit).toContain("- map/area/x — X · 1 facts");
     expect(overLimit).toContain("\n\nCONTRACTS\n\n## Your task");
     expect(overLimit).toContain("### map/area/y");
     expect(overLimit).toContain("[stale");
     expect(overLimit).toContain("Y-STALE");
     expect(overLimit).not.toContain("X-CURRENT");
-    expect(overLimit.endsWith("## Your task\n\nREQUEST")).toBe(true);
+    expect(overLimit.endsWith(TASK_END)).toBe(true);
 
-    expect(await coderFirstMessage({ request: "REQUEST", title: "t", settings: {} as never, agents: {} as never }, repo)).toBe("REQUEST");
+    expect((await coderFirstMessage({ request: "REQUEST", title: "t", settings: {} as never, agents: {} as never }, repo)).endsWith(TASK_END)).toBe(true);
   });
 
   test("puts the module map first for a fast task when the file exists, else the map part", async () => {
@@ -304,7 +308,7 @@ describe("coderFirstMessage", () => {
       const message = await coderFirstMessage(payload, repo);
       expect(message.startsWith(start)).toBe(true);
       expect(message).not.toContain(absent);
-      expect(message.endsWith("## Your task\n\nREQUEST")).toBe(true);
+      expect(message.endsWith(TASK_END)).toBe(true);
     }
   });
 });

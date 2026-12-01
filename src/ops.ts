@@ -59,14 +59,6 @@ export const STATUS_KEY = "factory";
 /** pi-host keeps a session with this status from idle eviction. A merge sets it: `/factory approve` starts no agent run. */
 export const LIVENESS_KEY = "session-liveness";
 
-/** The line every request reaches the coder with, after it (`coderRequest`). The task records the request without it. */
-export const CODER_REQUEST_LINE = "This request names what to read; read no other documentation. Ignore diagnostics about lines you did not change.";
-
-/** The request as the coder's first prompt: the request, then `CODER_REQUEST_LINE`. */
-export function coderRequest(request: string): string {
-  return `${request}\n\n${CODER_REQUEST_LINE}`;
-}
-
 export type OpResult = { ok: true; message?: string } | { ok: false; error: string };
 
 /** What a run opens with: `conflict`, the feedback of a rebase that conflicts (the run opens with a `conflict` round), or `failed`, why none opens. */
@@ -364,7 +356,7 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
       record(deps, "factory-state", { state: "running", round: 1, reason: "start" });
       // Everything that can fail from here on runs after this prompt: entries reach the file only once a message exists.
       // A wave task's contracts and the map go before the request in this first message only; the task records the request without them.
-      deps.sendUserMessage(coderRequest(await coderFirstMessage(payload, deps.cwd)));
+      deps.sendUserMessage(await coderFirstMessage(payload, deps.cwd));
       return { ok: true };
     } finally {
       session.starting = false;

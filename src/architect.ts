@@ -14,10 +14,11 @@ import { CONTRACT_DIR, contractsByStability, readContract } from "./contracts.ts
 import { plannedStates, readExecutionPlan } from "./execution-plan.ts";
 import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
-import { mapSection, plannerDir } from "./planner.ts";
+import { plannerDir } from "./planner.ts";
+import { compose } from "./context-launcher.ts";
 import { Log, record } from "./records.ts";
 import type { AgentLaunch } from "./state.ts";
-import { agentMap, mapFacts, type MapFile } from "./repo-map.ts";
+import { mapPart } from "./repo-map.ts";
 import { runRoleChild } from "./review.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { loadSettings, resolveSettings, roleTier } from "./settings.ts";
@@ -69,14 +70,6 @@ export async function architectWaveContracts(store: string): Promise<Map<string,
   return new Map(lastDone.waves.map(({ tag, provides, consumes }) => [tag, { provides, consumes }]));
 }
 
-/** The map files the reading lists of the entries not declared yet name, whole. */
-async function readingListSection(store: string, mapFiles: MapFile[]): Promise<string[]> {
-  const planned = (await plannedStates(store)).filter((entry) => entry.state === "planned");
-  const reading = new Set(planned.flatMap((entry) => entry.reading));
-  const files = mapFiles.filter((file) => reading.has(file.path));
-  return ["## The reading lists of the waves not started", "", mapFacts(files) || "(none)", ""];
-}
-
 /** Every contract of the store with its facts. */
 async function contractsSection(store: string, worktree: string): Promise<string[]> {
   const entries = await ls(store, CONTRACT_DIR, worktree);
@@ -87,27 +80,17 @@ async function contractsSection(store: string, worktree: string): Promise<string
 }
 
 async function architectBrief(input: ArchitectInput, worktree: string): Promise<string> {
-  const map = await agentMap(worktree);
-  // A rendered map holds the reading lists' files already; the plan names each wave's list.
-  const readingLists = map.rendered === null ? await readingListSection(input.store, map.files) : [];
-  return [
-    ...mapSection(map),
-    "",
-    ...readingLists,
-    "## The plan",
-    "",
-    input.planDocument,
-    "",
-    "## The plan's contracts",
-    "",
-    ...(await contractsSection(input.store, worktree)),
-    "",
-    `# Architecting the plan ${input.store}`,
-    "",
-    `The code is in ${worktree} (the plan's central branch, read only).`,
-    "",
-    `Write the contracts between the waves with contract_write, then end the turn with ${ARCHITECT_DONE_TOOL}.`,
-  ].join("\n");
+  const planned = (await plannedStates(input.store)).filter((entry) => entry.state === "planned");
+  const reading = [...new Set(planned.flatMap((entry) => entry.reading))];
+  const context = await compose("architect", {
+    root: worktree,
+    map: await mapPart(worktree, reading),
+    plan: input.planDocument,
+    planContracts: (await contractsSection(input.store, worktree)).join("\n").trim(),
+    header: `# Architecting the plan ${input.store}\n\nThe code is in ${worktree} (the plan's central branch, read only).`,
+    instruction: `Write the contracts between the waves with contract_write, then end the turn with ${ARCHITECT_DONE_TOOL}.`,
+  });
+  return context.first;
 }
 
 type ArchitectOutputEvent = { type?: string; toolName?: string; isError?: boolean; result?: { details?: ArchitectDone } };

@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { contractCheck } from "./contracts.ts";
-import { agentPrompt, fastLanePrompt } from "./prompts.ts";
+import { compose, type ContextRole } from "./context-launcher.ts";
 import { agentDir } from "./settings.ts";
 import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
 import { unlockFile } from "./lock.ts";
@@ -134,8 +134,9 @@ const START_PREFIX = "/factory start ";
  * plugin, one `-e` per listed source, and no skills, prompt templates or themes. An `npm:` source installed for the user
  * goes as its directory: Pi would install it again at every start, into one temporary directory all starts share.
  */
-function piArgs(worktree: string, sessionDir: string, sessionId: string, role: TaskRole, message: string, launch: TaskLaunch | undefined): string[] {
-  const systemPrompt = launch?.settings?.lane === "fast" ? fastLanePrompt(role, worktree) : agentPrompt(role, worktree);
+async function piArgs(worktree: string, sessionDir: string, sessionId: string, role: TaskRole, message: string, launch: TaskLaunch | undefined): Promise<string[]> {
+  const contextRole: ContextRole = launch?.settings?.lane === "fast" ? `fast-${role}` : role;
+  const systemPrompt = (await compose(contextRole, { root: worktree })).system;
   const args = ["--mode", "rpc", "--session-dir", sessionDir, "--session-id", sessionId, "--no-context-files", "--append-system-prompt", systemPrompt];
   const coder = launch?.agents?.coder;
   if (coder?.thinking) args.push("--thinking", coder.thinking);
@@ -176,7 +177,7 @@ export async function runTaskCommand(worktree: string, sessionDir: string, sessi
   const message = startNotes === null ? command : `${command}\n\n${startNotes}`;
   const mustLeave = plain || LEAVES_REST.test(message.trim());
   let inboxOffset = await readInboxOffset(inboxPath);
-  const pi = Bun.spawn(["pi", ...piArgs(worktree, sessionDir, sessionId, role, message, await taskLaunch(sessionDir, sessionId, message))], {
+  const pi = Bun.spawn(["pi", ...(await piArgs(worktree, sessionDir, sessionId, role, message, await taskLaunch(sessionDir, sessionId, message)))], {
     cwd: worktree,
     env: { ...process.env, [TASK_SESSION_ENV]: "1", [AGENT_HELD_ENV]: "1", [TASK_WAVE_ENV]: undefined, [CODER_EXTENSIONS_ENV]: undefined },
     stdin: "pipe",

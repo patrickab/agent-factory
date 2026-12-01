@@ -251,16 +251,24 @@ test("two waves of one repository from the same base run in the shared cwd with 
   expect(readFileSync(files[0], "utf8")).toBe(readFileSync(files[1], "utf8"));
 }, 30_000);
 
-test("above maxMapChars the brief holds the facts of the wave's reading list whole with their ids, a stale one marked, and lists the rest", async () => {
-  const { id, repo } = await readingListWave();
+test("above maxMapChars the system prompt holds the facts of the wave's reading list whole with their ids, a stale one marked, and lists the rest; the brief holds no map", async () => {
+  const listed = await readingListWave();
+  const { fold } = await readWave(listed.id);
+  // The map in the system prompt is stale-marked at the wave's base: a wave declared after the fact commits.
+  const id = crypto.randomUUID();
+  const repo = listed.repo;
+  await createWave({ ...fold, id, plan: fold.plan as string, base: git(repo, "rev-parse", "HEAD"), origin: null, createdAt: new Date().toISOString(), overrides: {} });
   await saveSettings(repo, { maxMapChars: 1 });
   await orchestrate(id, repo);
-  const brief = briefOf(id);
-  const factLines = brief.split("\n").filter((line) => line.includes("-FACT at"));
+  const systemPrompt = readFileSync(lastSystemPromptFile(), "utf8");
+  const factLines = systemPrompt.split("\n").filter((line) => line.includes("-FACT at"));
   expect(factLines.find((line) => line.includes("STALE-FACT"))).toStartWith("- [f1] [stale");
   expect(factLines.find((line) => line.includes("CURRENT-FACT"))).toStartWith("- [f0] CURRENT-FACT");
-  for (const text of ["map/area/other", "map/area/gone"]) expect(brief).toContain(text);
-  expect(brief).not.toContain("FACT-OTHER");
+  expect(systemPrompt).toContain("map/area/gone (missing from the map)");
+  expect(systemPrompt.split("\n").some((line) => line.startsWith("- map/area/other"))).toBe(true);
+  expect(systemPrompt).not.toContain("FACT-OTHER");
+  const brief = briefOf(id);
+  expect([brief.includes("## The repository's map"), brief.includes("-FACT at")]).toEqual([false, false]);
 }, 30_000);
 
 test("the brief of a wave declared after another holds the facts of the contracts that wave lists", async () => {

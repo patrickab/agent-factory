@@ -212,6 +212,25 @@ export async function agentMap(cwd: string, tip?: string): Promise<{ files: MapF
   return { files, rendered: rendered.length <= maxMapChars ? rendered : null };
 }
 
+const OVER_LIMIT_LINE = "The map is over its size limit: read a file's facts with map_read.";
+
+/**
+ * The map as an agent's context, the body under the one heading the context declarations give it.
+ * - Within `maxMapChars`: the rendered map (current facts only)
+ * - Over it: the `named` files whole (a missing one named), then the listing of the others
+ * `tip`: the commit facts are stale-marked against, default HEAD of `cwd`.
+ */
+export async function mapPart(cwd: string, named: readonly string[], tip?: string): Promise<string> {
+  const { files, rendered } = await agentMap(cwd, tip);
+  if (rendered !== null) return rendered;
+  const namedPaths = new Set(named.map((path) => mapPathOrNull(path) ?? path));
+  const namedFiles = files.filter((file) => namedPaths.has(file.path));
+  const otherFiles = files.filter((file) => !namedPaths.has(file.path));
+  const missing = named.filter((path) => !namedFiles.some((file) => file.path === (mapPathOrNull(path) ?? path)));
+  const namedPart = [mapFacts(namedFiles), ...missing.map((path) => `### ${path} (missing from the map)`)].filter((part) => part !== "");
+  return [OVER_LIMIT_LINE, ...namedPart, mapListing(otherFiles) || "(empty)"].join("\n\n");
+}
+
 function staleMark(fact: MapFact): string {
   if (fact.commit === null) return "[stale: no stamp] ";
   if (fact.changed.length === 0) return "[stale: its commit is unknown here] ";

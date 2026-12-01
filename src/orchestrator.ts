@@ -1,14 +1,13 @@
 /**
  * A wave's orchestrator: turns the wave's goal into its contracts and tasks. One Pi session per orchestrated wave, stored in the
  * wave's own directory (`orchestratorHome`) but run in the repository's shared cwd (`roleCwd`), with the map at the wave's base
- * ending its system prompt, so the system blocks of a repository's orchestrators are byte-identical; resumed for every turn
+ * ending its system prompt (over `maxMapChars` its execution-plan entry's reading list whole, the rest listed), so the system blocks of a repository's orchestrators are byte-identical; resumed for every turn
  * on that wave. The wave's runner calls its turns one after another; the sessions of a plan's waves run side by side, each turn holding an agent slot.
  * - Launched like the reviewer (`runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
  *   switched by `ORCHESTRATOR_PLAN_ENV`; a worktree it changed is put back and its turn is void
  * - An orchestrating turn's brief (`brief.md`) holds the documents its session starts from: the goal, the wave's tasks with
  *   their states, the plan document (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave
- *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, the
- *   repository's map only over `maxMapChars` (its execution-plan entry's reading list whole, the rest listed), what runs
+ *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, what runs
  *   now (free agent slots, the started tasks of the open waves on its target), the plan's scouts
  * - Its turn ends with `orchestration_done {summary}`; the wave runner (`wave-build.ts`) moves the stage
  * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
@@ -27,7 +26,7 @@ import { basename, join } from "node:path";
 import { withLock } from "./lock.ts";
 import { runRoleChild } from "./review.ts";
 import { readExecutionPlan } from "./execution-plan.ts";
-import { agentMap, mapFacts, mapListing } from "./repo-map.ts";
+import { compose } from "./context-launcher.ts";
 import { ls } from "./store.ts";
 import { planScouts, type PlanScout } from "./scouts.ts";
 import { waveContractName } from "./core-contracts.ts";
@@ -106,24 +105,6 @@ async function waveContractLines(fold: WaveFold & { plan: string }, worktree: st
   ];
 }
 
-/**
- * The map's section, read in `worktree` (stale marked against its HEAD): none when the map fits (it ends the system prompt). Else with a reading list in the wave's execution-plan
- * entry: its files whole (a missing one named), then the listing of the other files; without one the whole listing.
- */
-async function mapSection(fold: WaveFold & { plan: string }, worktree: string): Promise<string[]> {
-  const { files, rendered } = await agentMap(worktree);
-  if (rendered !== null) return [];
-  const heading = ["## The map (the repository's; facts marked [stale] cite files changed since; read facts with map_read)", ""];
-  const entry = (await readExecutionPlan(fold.plan))?.waves.find((wave) => wave.tag === fold.tag);
-  const reading = entry?.reading ?? [];
-  if (reading.length === 0) return [...heading, mapListing(files) || "(empty)"];
-  const readFiles = files.filter((file) => reading.includes(file.path));
-  const otherFiles = files.filter((file) => !reading.includes(file.path));
-  const missingLines = reading.filter((path) => !readFiles.some((file) => file.path === path)).map((path) => `### ${path} (missing from the map)`);
-  const readFacts = [mapFacts(readFiles), ...missingLines].filter((part) => part !== "").join("\n\n");
-  return [...heading, "Your reading list:", "", readFacts, "", "The other files:", "", mapListing(otherFiles) || "(none)"];
-}
-
 /** Per wave this one comes after: its tag and every fact of the contracts it lists that this wave does not. */
 async function earlierContractsSection(fold: WaveFold & { plan: string }): Promise<string[]> {
   const ownContracts = fold.contracts ?? [];
@@ -193,11 +174,7 @@ export async function scoutsSection(store: string): Promise<string[]> {
 async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: string, planDocument: string | null, situation: OrchestratingSituation): Promise<string> {
   const { before, tasks } = situation;
   const isGoalChanged = before !== null && before !== fold.goal;
-  const detailSection = fold.detail === null ? [] : ["## Why you get this turn", "", fold.detail, ""];
-  const goalBeforeSection = isGoalChanged ? ["## The goal before (your last finished turn was given it)", "", before, ""] : [];
   const isTasksShown = before !== null || tasks.length > 0;
-  const tasksSection = !isTasksShown ? [] : ["## The wave's tasks", "", tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`).join("\n") || "(none)", ""];
-  const earlierContracts = fold.after.length === 0 ? [] : ["## The contracts of the waves you come after", "", ...(await earlierContractsSection(fold)), ""];
   const startNowFirst = "Write first the tasks that can start now (they wait for no task, and no running task holds their files), the longest first, then those that wait.";
   const instruction =
     before === null
@@ -206,44 +183,30 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: s
         ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; change_task for a task of yours whose fields change; message_task for a started task the changed goal affects without changing its fields; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
         : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`;
   const goals = fold.goals ?? [];
-  const servedLine = goals.length === 0 ? [] : [`The wave serves the goals: ${goals.join(", ")}`, ""];
-  const mapSectionLines = await mapSection(fold, worktree);
-  const mapLines = mapSectionLines.length === 0 ? [] : [...mapSectionLines, ""];
-  return [
-    ...mapLines,
-    "## The plan",
-    "",
-    planDocument ?? `The store ${fold.plan} has no plan record.`,
-    "",
-    ...earlierContracts,
-    "## Your contracts",
-    "",
-    ...(await contractsSection(fold)),
-    "",
+  const header = [
     `# Wave ${fold.tag}: ${fold.title}`,
     "",
     `The code is in ${worktree} (the wave's branch, read only). The memory store ${fold.plan} is the plan's (contracts, run/); the map is the repository's, read it with map_read.`,
     ...(await waveContractLines(fold, worktree)),
     ...(await stackLines(fold)),
-    "",
-    "## Goal",
-    "",
-    fold.goal,
-    "",
-    ...servedLine,
-    ...detailSection,
-    ...goalBeforeSection,
-    ...tasksSection,
-    "## What runs now",
-    "",
-    ...(await runningSection(situation.running)),
-    "",
-    "## The plan's scouts",
-    "",
-    ...(await scoutsSection(fold.plan)),
-    "",
+  ];
+  const lines = (section: string[]): string => section.join("\n").trim();
+  const context = await compose("orchestrator", {
+    root: worktree,
+    plan: planDocument ?? `The store ${fold.plan} has no plan record.`,
+    earlierContracts: fold.after.length === 0 ? undefined : lines(await earlierContractsSection(fold)),
+    ownContracts: lines(await contractsSection(fold)),
+    header: lines(header),
+    goal: fold.goal,
+    servedGoals: goals.length === 0 ? undefined : `The wave serves the goals: ${goals.join(", ")}`,
+    why: fold.detail ?? undefined,
+    goalBefore: isGoalChanged ? before : undefined,
+    tasks: isTasksShown ? tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`).join("\n") || "(none)" : undefined,
+    running: lines(await runningSection(situation.running)),
+    scouts: lines(await scoutsSection(fold.plan)),
     instruction,
-  ].join("\n");
+  });
+  return context.first;
 }
 
 /** The lower of two thinking levels, by the order of `THINKING_LEVELS`. */
@@ -289,7 +252,8 @@ async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, w
     // DECISION GATE: Orchestrator tier, model and thinking: factory, the repo's `orchestrator` role tier at each turn and TURN_THINKING
     const agent = await orchestratorAgent(fold.repo, TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING));
     await appendWaveEvent(fold.id, { kind: "orchestrator_launch", agent });
-    const launch = { cwd: roleCwd("orchestrator", fold.repo), mapCommit: fold.base, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, agent, rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
+    const reading = (await readExecutionPlan(fold.plan))?.waves.find((wave) => wave.tag === fold.tag)?.reading ?? [];
+    const launch = { cwd: roleCwd("orchestrator", fold.repo), map: { commit: fold.base, named: reading }, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, agent, rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
     const run = await runRoleChild(exec, "orchestrator", launch);
     if (run === null || run.child.killed || deps.cancelled()) return null;
     const { child, edited } = run;
