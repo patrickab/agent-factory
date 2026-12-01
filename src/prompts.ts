@@ -244,7 +244,8 @@ export function agentPrompt(role: keyof typeof ROLE_PROMPTS, root: string): stri
 }
 
 /** A role child's system prompt: its prompts and the repository's role prompt filled, the repository's rules not. */
-export async function roleChildPrompt(role: keyof typeof ROLE_PROMPTS, root: string, repo: string, rolePrompt: string | undefined): Promise<{ text: string; watch: DiffWatch }> {
+export async function roleChildPrompt(role: keyof typeof ROLE_PROMPTS, root: string, repo: string, rolePrompt: string | undefined, map: string | null): Promise<{ text: string; watch: DiffWatch }> {
   const filled = await fillPlaceholders(joinPrompts([...ROLE_PROMPTS[role], rolePrompt ?? ""]), repo);
-  return { text: joinPrompts([filled.text, repositoryRules(root)]), watch: filled.watch };
+  const mapPart = map === null ? "" : `## The map (the repository's)\n\n${map}`;
+  return { text: joinPrompts([filled.text, repositoryRules(root), mapPart]), watch: filled.watch };
 }

@@ -150,23 +150,26 @@ export async function changedPaths(cwd: string, commit: string, tip: string): Pr
   return new Set(result.stdout.split("\n").filter((line) => line !== ""));
 }
 
-/** The map's files with their active facts, each marked against HEAD of `cwd`; `paths`: only these, in their order, a missing one left out. */
-export async function readMap(store: string, cwd: string, paths?: readonly string[]): Promise<MapFile[]> {
+/**
+ * The map's files with their active facts, each marked against `tip` (a commit; default HEAD of `cwd`); `paths`: only
+ * these, in their order, a missing one left out.
+ */
+export async function readMap(store: string, cwd: string, paths?: readonly string[], tip?: string): Promise<MapFile[]> {
   await ensureMap(store);
-  const tip = await git(runCommand, cwd, ["rev-parse", "HEAD"]);
+  const head = tip ?? (await git(runCommand, cwd, ["rev-parse", "HEAD"]));
   const memories = await listMemories(store, MAP_DIR);
   const wanted = paths === undefined ? [...memories.keys()] : paths.map(mapPath).filter((path) => memories.has(path));
   const factsByPath = await readFacts(store, wanted);
   const changedByCommit = new Map<string, Promise<Set<string> | null>>();
   const changedSince = (commit: string) => {
-    if (!changedByCommit.has(commit)) changedByCommit.set(commit, changedPaths(cwd, commit, tip));
+    if (!changedByCommit.has(commit)) changedByCommit.set(commit, changedPaths(cwd, commit, head));
     return changedByCommit.get(commit) as Promise<Set<string> | null>;
   };
   const markFact = async ({ id, text }: StoredFact): Promise<MapFact> => {
     const commit = COMMIT_STAMP.exec(text.split("\n").at(-1) ?? "")?.[1] ?? null;
     const cites = [...new Set(Array.from(text.matchAll(FILE_REFERENCE), (match) => match[1]))];
     if (commit === null) return { id, text, commit, cites, changed: [], stale: true };
-    if (commit === tip) return { id, text, commit, cites, changed: [], stale: false };
+    if (commit === head) return { id, text, commit, cites, changed: [], stale: false };
     const changedSinceCommit = await changedSince(commit);
     const changed = changedSinceCommit === null ? [] : cites.filter((file) => changedSinceCommit.has(file.replace(/^\.\//, "")));
     return { id, text, commit, cites, changed, stale: changedSinceCommit === null || changed.length > 0 };
@@ -197,10 +200,13 @@ export function renderMap(files: readonly MapFile[]): string {
   return [RENDERED_MAP_NOTE, sections.length === 0 ? "(no current facts)" : sections.join("\n\n")].join("\n\n");
 }
 
-/** The map of the repository `cwd` is a checkout of: its files, and its rendering when within `maxMapChars`, else null. */
-export async function agentMap(cwd: string): Promise<{ files: MapFile[]; rendered: string | null }> {
+/**
+ * The map of the repository `cwd` is a checkout of: its files, and its rendering when within `maxMapChars`, else null.
+ * `tip`: the commit facts are stale-marked against; default HEAD of `cwd`.
+ */
+export async function agentMap(cwd: string, tip?: string): Promise<{ files: MapFile[]; rendered: string | null }> {
   const { primary } = await primaryCheckout(runCommand, cwd);
-  const files = await readMap(mapStore(primary), cwd);
+  const files = await readMap(mapStore(primary), cwd, undefined, tip);
   const rendered = renderMap(files);
   const { maxMapChars } = resolveSettings([await loadSettings(primary)]);
   return { files, rendered: rendered.length <= maxMapChars ? rendered : null };

@@ -8,7 +8,7 @@
 import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import type { Schema } from "./feature.ts";
 import type { Settings } from "./state.ts";
 import { errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
@@ -159,6 +159,16 @@ export function agentDir(): string {
 
 export function factoryHome(): string {
   return join(agentDir(), "factory");
+}
+
+/** Pi's directory name of a path (`/a/b` -> `--a-b--`): one sessions folder per repository, as pi-host names it. */
+export function repoDirName(repo: string): string {
+  return `--${resolve(repo).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
+}
+
+/** Shared process cwd of every session of `role` for the repository `repo` (a primary checkout); the factory writes nothing into it. */
+export function roleCwd(role: "orchestrator" | "reviewer", repo: string): string {
+  return join(factoryHome(), "cwd", role, repoDirName(repo));
 }
 
 function reposDir(): string {

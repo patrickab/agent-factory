@@ -17,7 +17,7 @@ import type { ContractRef } from "./task-shape.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
 import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
-import { factoryHome, loadSettings, resolveSettings, roleModel, type Tier, type StoredSettings } from "./settings.ts";
+import { factoryHome, loadSettings, repoDirName, resolveSettings, roleModel, type Tier, type StoredSettings } from "./settings.ts";
 import { isFinal, type Settings, type StartPayload, type State } from "./state.ts";
 import { lockRunner, startRunner, unlockFile, withLock } from "./lock.ts";
 import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
@@ -499,9 +499,4 @@ export async function deleteTask(record: TaskRecord): Promise<void> {
   await removeTask(record.id);
   await rm(taskInboxPath(record.id), { force: true });
   await rm(inboxReadPath(taskInboxPath(record.id)), { force: true });
-}
-
-/** Pi's directory name of a path (`/a/b` -> `--a-b--`): one sessions folder per repository, as pi-host names it. */
-function repoDirName(repo: string): string {
-  return `--${resolve(repo).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 }

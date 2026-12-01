@@ -5,11 +5,14 @@
  * - The reviewer has no time limit: it runs until it answers or is cancelled
  * - It has a shell but never edits: a worktree it changed is put back and its verdict is void (`failed`)
  * - A role child's run that ends on the provider's rate limit runs again after a wait (`runRoleChild`)
+ * - A role child's system prompt is a file in its session dir, written when its session starts: a resumed session
+ *   keeps the system prompt it started with
  */
-import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { access, mkdir, readdir, stat, writeFile } from "node:fs/promises";
+import { join, resolve } from "node:path";
 import { git, nulList, primaryCheckout, snapshotTree, type TaskDiff } from "./git.ts";
 import { roleChildPrompt } from "./prompts.ts";
+import { agentMap } from "./repo-map.ts";
 import { runCommand, type CommandResult, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
@@ -27,6 +30,8 @@ export const VERDICT_TOOL = "submit_verdict";
 export const REVIEW_DIFF_ENV = "FACTORY_REVIEW_DIFF";
 /** How an earlier review's tool result reaches the reviewer's model (`pi/reviewer-tool.ts`). */
 export const STUB_PREFIX = "[reviewed]";
+/** The role child's system prompt in its session dir, passed by path to `--append-system-prompt`. */
+const SYSTEM_PROMPT_FILE = "system-prompt.md";
 const REVIEWER_TOOL_EXTENSION = join(import.meta.dirname, "pi", "reviewer-tool.ts");
 const SEVERITIES: readonly Severity[] = ["blocker", "major", "minor"];
 const PATCH_MAX_CHARS = 200_000;
@@ -162,7 +167,7 @@ export interface RoleLaunch {
   cwd: string;
   /** The worktree it reads, compared before and after the run. */
   worktree: string;
-  /** The session directory. */
+  /** The session directory; holds the system prompt file. */
   dir: string;
   /** Resume (or create) this session; absent: a new one. */
   sessionId?: string;
@@ -173,6 +178,8 @@ export interface RoleLaunch {
   thinking?: ThinkingLevel;
   /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
+  /** The commit the repository's rendered map at the end of the system prompt is stale-marked against; absent: no map. */
+  mapCommit?: string;
   prompt: string;
   env?: Record<string, string>;
   /** The wave's or the task's log. */
@@ -237,13 +244,20 @@ export const DIFF_WATCH_ENV = "FACTORY_DIFF_WATCH";
 
 async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | "planner" | "architect", input: RoleLaunch): Promise<RoleRun> {
   await mkdir(input.dir, { recursive: true });
+  await mkdir(input.cwd, { recursive: true });
   const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
   if (input.sessionId) argv.push("--session-id", input.sessionId);
   if (input.model) argv.push("--model", input.model);
   if (input.thinking) argv.push("--thinking", input.thinking);
   const repo = (await primaryCheckout(runCommand, input.worktree)).primary;
-  const systemPrompt = await roleChildPrompt(role, input.worktree, repo, input.rolePrompt);
-  argv.push("--append-system-prompt", systemPrompt.text);
+  const systemPromptFile = resolve(input.dir, SYSTEM_PROMPT_FILE);
+  const startsSession = !input.sessionId || (await reviewerSession(input.dir, input.sessionId)) === null;
+  const isFileMissing = await access(systemPromptFile).then(() => false, () => true);
+  const isFileDue = startsSession || isFileMissing;
+  const map = isFileDue && input.mapCommit !== undefined ? (await agentMap(input.worktree, input.mapCommit)).rendered : null;
+  const systemPrompt = await roleChildPrompt(role, input.worktree, repo, input.rolePrompt, map);
+  if (isFileDue) await writeFile(systemPromptFile, systemPrompt.text);
+  argv.push("--append-system-prompt", systemPromptFile);
   argv.push(input.prompt);
   // The worktree as it starts, its own uncommitted work included (a task's change is not committed before its merge).
   // `runCommand`: what a cancel does not stop, so a changed worktree is always put back.

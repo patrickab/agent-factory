@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseFindings, RATE_LIMIT_RETRIES, rateLimitError, readReviewerOutput, runReview } from "./review.ts";
+import { parseFindings, RATE_LIMIT_RETRIES, rateLimitError, readReviewerOutput, runReview, runRoleChild } from "./review.ts";
 import type { CommandOptions, CommandResult } from "./run.ts";
 import type { Finding, Task } from "./state.ts";
 
@@ -181,6 +181,34 @@ describe("runReview", () => {
       const calls: { argv: string[]; options: CommandOptions }[] = [];
       expect(await review(rateLimited(0), calls)).toMatchObject({ status: "failed", approved: false, findings: [] });
       expect(calls.length).toBe(1 + RATE_LIMIT_RETRIES);
+    });
+  });
+
+  describe("the system prompt file", () => {
+    const SESSION_ID = "S";
+    test.each([
+      ["a new session rewrites it", undefined, false, "OLD"],
+      ["a session id without its session writes it", SESSION_ID, false, null],
+      ["a resumed session keeps it", SESSION_ID, true, "KEPT"],
+    ] as const)("%s", async (_name, sessionId, hasSessionFile, existing) => {
+      const dir = mkdtempSync(join(reviewsDir, "session-"));
+      const file = join(dir, "system-prompt.md");
+      if (existing !== null) writeFileSync(file, existing);
+      if (hasSessionFile) writeFileSync(join(dir, `2026-01-01T00-00-00-000Z_${SESSION_ID}.jsonl`), "");
+      const calls: string[][] = [];
+      await runRoleChild(
+        async (argv) => {
+          calls.push(argv);
+          return child();
+        },
+        "reviewer",
+        { cwd: join(dir, "cwd"), worktree: root, dir, sessionId, tools: "read", model: null, rolePrompt: "Be strict.", prompt: "go", log: () => {}, cancelled: () => false, takesAgentSlot: false },
+      );
+      expect(calls[0][calls[0].indexOf("--append-system-prompt") + 1]).toBe(file);
+      const text = readFileSync(file, "utf8");
+      if (existing === "KEPT") expect(text).toBe("KEPT");
+      else expect(text).toContain("Be strict.");
+      expect(text).not.toBe("OLD");
     });
   });
 });

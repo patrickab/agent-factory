@@ -138,7 +138,7 @@ async function stopAll(): Promise<void> {
 export interface Setup {
   /** `factory.yaml` of the repo. */
   factory?: string;
-  /** The memory store `plan`, behind a fake `memory-store` CLI on PATH. */
+  /** The memory store `plan` (default: empty), behind the fake `memory-store` CLI on PATH. */
   store?: FakeStore;
   /** Answers a request that ends on a tool result (default: "done"). */
   afterTool?: Script;
@@ -180,13 +180,12 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
       // The real `pi` first; never the real `agent-worktree`: the factory makes the worktree with git.
       const worktreeTool = dirname(Bun.which("agent-worktree") ?? "/nonexistent/x");
       process.env.PATH = [PI_DIR ?? "", ...(process.env.PATH ?? "").split(":")].filter((path) => path !== "" && path !== worktreeTool).join(":");
-      if (setup.store !== undefined) {
-        writeFakeMemoryStore(join(dir, "bin"));
-        process.env.PATH = `${join(dir, "bin")}:${process.env.PATH}`;
-        process.env.FAKE_STORE_ROOT = join(dir, "stores");
-        process.env.MEMORY_STORE_ROOT = join(dir, "memory-store");
-        writeStore(join(dir, "stores"), "plan", setup.store);
-      }
+      // Every case fakes `memory-store`: a wave reviewer's launch reads the repository's map through it.
+      writeFakeMemoryStore(join(dir, "bin"));
+      process.env.PATH = `${join(dir, "bin")}:${process.env.PATH}`;
+      process.env.FAKE_STORE_ROOT = join(dir, "stores");
+      process.env.MEMORY_STORE_ROOT = join(dir, "memory-store");
+      writeStore(join(dir, "stores"), "plan", setup.store ?? { memories: {}, docs: {} });
       const repo = join(dir, "repo");
       mkdirSync(repo);
       git(repo, "init", "--quiet", "-b", "main");

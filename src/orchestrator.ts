@@ -1,13 +1,14 @@
 /**
- * A wave's orchestrator: turns the wave's goal into its contracts and tasks. One Pi session per orchestrated wave, in the wave's
- * own directory (`orchestratorHome`), resumed for every turn on that wave. The wave's runner calls its turns one after another;
- * the sessions of a plan's waves run side by side, each turn holding an agent slot.
+ * A wave's orchestrator: turns the wave's goal into its contracts and tasks. One Pi session per orchestrated wave, stored in the
+ * wave's own directory (`orchestratorHome`) but run in the repository's shared cwd (`roleCwd`), with the map at the wave's base
+ * ending its system prompt, so the system blocks of a repository's orchestrators are byte-identical; resumed for every turn
+ * on that wave. The wave's runner calls its turns one after another; the sessions of a plan's waves run side by side, each turn holding an agent slot.
  * - Launched like the reviewer (`runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
  *   switched by `ORCHESTRATOR_PLAN_ENV`; a worktree it changed is put back and its turn is void
  * - An orchestrating turn's brief (`brief.md`) holds the documents its session starts from: the goal, the wave's tasks with
  *   their states, the plan document (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave
  *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, the
- *   repository's map (`agentMap` in the worktree: rendered when it fits, else its execution-plan entry's reading list whole, the rest listed), what runs
+ *   repository's map only over `maxMapChars` (its execution-plan entry's reading list whole, the rest listed), what runs
  *   now (free agent slots, the started tasks of the open waves on its target), the plan's scouts
  * - Its turn ends with `orchestration_done {summary}`; the wave runner (`wave-build.ts`) moves the stage
  * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
@@ -35,7 +36,7 @@ import type { Exec } from "./run.ts";
 import { messageText } from "./state.ts";
 import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "./contracts.ts";
 import { jsonLines, short } from "./util.ts";
-import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
+import { loadSettings, resolveSettings, roleCwd, roleModel } from "./settings.ts";
 import { waveDir } from "./wave-poke.ts";
 import { appendWaveEvent, readWave, untoldContractChanges, untoldMessages, DEFAULT_THINKING, THINKING_LEVELS, type ThinkingLevel, type WaveFold } from "./waves.ts";
 
@@ -106,12 +107,12 @@ async function waveContractLines(fold: WaveFold & { plan: string }, worktree: st
 }
 
 /**
- * The map's section, read in `worktree` (stale marked against its HEAD): the rendered map when it fits. Else with a reading list in the wave's execution-plan
+ * The map's section, read in `worktree` (stale marked against its HEAD): none when the map fits (it ends the system prompt). Else with a reading list in the wave's execution-plan
  * entry: its files whole (a missing one named), then the listing of the other files; without one the whole listing.
  */
 async function mapSection(fold: WaveFold & { plan: string }, worktree: string): Promise<string[]> {
   const { files, rendered } = await agentMap(worktree);
-  if (rendered !== null) return ["## The map (the repository's)", "", rendered];
+  if (rendered !== null) return [];
   const heading = ["## The map (the repository's; facts marked [stale] cite files changed since; read facts with map_read)", ""];
   const entry = (await readExecutionPlan(fold.plan))?.waves.find((wave) => wave.tag === fold.tag);
   const reading = entry?.reading ?? [];
@@ -193,9 +194,10 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, worktree: s
         : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`;
   const goals = fold.goals ?? [];
   const servedLine = goals.length === 0 ? [] : [`The wave serves the goals: ${goals.join(", ")}`, ""];
+  const mapSectionLines = await mapSection(fold, worktree);
+  const mapLines = mapSectionLines.length === 0 ? [] : [...mapSectionLines, ""];
   return [
-    ...(await mapSection(fold, worktree)),
-    "",
+    ...mapLines,
     "## The plan",
     "",
     planDocument ?? `The store ${fold.plan} has no plan record.`,
@@ -265,7 +267,7 @@ async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, w
     const env = { PI_CACHE_RETENTION: "short", [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: worktree, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
     // DECISION GATE: Orchestrator model and thinking: factory, from the repo's `orchestrator` role tier and TURN_THINKING
     const model = roleModel(resolveSettings([await loadSettings(fold.repo)]), "orchestrator");
-    const launch = { cwd: dir, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, model, thinking: TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING), rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
+    const launch = { cwd: roleCwd("orchestrator", fold.repo), mapCommit: fold.base, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, model, thinking: TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING), rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
     const run = await runRoleChild(exec, "orchestrator", launch);
     if (run === null || run.child.killed || deps.cancelled()) return null;
     const { child, edited } = run;

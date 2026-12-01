@@ -21,7 +21,7 @@ import { approvedFrom, type Task, followUpMessages, type GateData, rejectingLine
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
 import { errorText, isBusy, NO_USAGE } from "./util.ts";
 import { taskMarkdown } from "./task-shape.ts";
-import { loadSettings, resolveSettings, roleModel } from "./settings.ts";
+import { loadSettings, resolveSettings, roleCwd, roleModel } from "./settings.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveFold, type WaveTaskReview } from "./waves.ts";
 import { stackOf, type TaskStates } from "./wave-tasks.ts";
@@ -92,7 +92,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   if (fold.plan !== null) env.FACTORY_REVIEW_PLAN = fold.plan;
   // DECISION GATE: Wave reviewer model: factory, from the repo's `reviewer` role tier; no thinking level (Pi default)
   const model = roleModel(resolveSettings([await loadSettings(fold.repo)]), "reviewer");
-  const run = await runReviewer(deps.exec, { cwd: dir, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, model, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
+  const run = await runReviewer(deps.exec, { cwd: roleCwd("reviewer", fold.repo), mapCommit: fold.base, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, model, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
   if (run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
 }

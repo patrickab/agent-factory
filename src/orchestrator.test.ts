@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { waveDir } from "./wave-poke.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
-import { saveSettings } from "./settings.ts";
+import { roleCwd, saveSettings } from "./settings.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { lockFile } from "./lock.ts";
 import { runCommand } from "./run.ts";
@@ -176,7 +176,7 @@ function writeMap(repo: string, memories: Record<string, string[]>) {
   writeStore(join(caseDir, "stores"), basename(repo), { memories, docs: {}, dirs: ["map"] });
 }
 
-test("the brief holds the plan document, the listed contracts' facts, the other contracts, the map's listing and the plan's scouts", async () => {
+test("the brief holds the plan document, the listed contracts' facts, the other contracts and the plan's scouts", async () => {
   const store = `plan-${crypto.randomUUID()}`;
   const { id, repo } = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], done: [] }], store);
   const head = git(repo, "rev-parse", "HEAD");
@@ -187,7 +187,7 @@ test("the brief holds the plan document, the listed contracts' facts, the other 
   const [finished] = await planScouts(store);
   await orchestrate(id, repo, {}, "PLAN-DOC");
   const brief = readFileSync(join(orchestratorHome(id).dir, "brief.md"), "utf8");
-  for (const text of ["PLAN-DOC", "FACT-TEXT", "OTHER-CONTRACT", "wave-plan-w1", "map/area/a", "CONCERN-X", finished.reportPath as string]) expect(brief).toContain(text);
+  for (const text of ["PLAN-DOC", "FACT-TEXT", "OTHER-CONTRACT", "wave-plan-w1", "CONCERN-X", finished.reportPath as string]) expect(brief).toContain(text);
 }, 30_000);
 
 /** A wave whose reading list names `map/area/listed` (a current and a stale fact) and `map/area/gone` (missing); `map/area/other` is not on it. */
@@ -209,11 +209,46 @@ async function readingListWave(): Promise<{ id: string; repo: string }> {
   return { id, repo };
 }
 
-test("the brief holds the rendered map without stale facts or a reading list when it fits", async () => {
-  const { id, repo } = await readingListWave();
+/** The system prompt file the last launch named after `--append-system-prompt`. */
+function lastSystemPromptFile(): string {
+  const argv = noted<string[]>("argv").at(-1) as string[];
+  return argv[argv.indexOf("--append-system-prompt") + 1];
+}
+
+test("a map that fits ends the system prompt without stale facts, after the repository's rules, and stays out of the brief", async () => {
+  const listed = await readingListWave();
+  const { fold } = await readWave(listed.id);
+  // The map in the system prompt is stale-marked at the wave's base: a wave declared after the fact commits.
+  const id = crypto.randomUUID();
+  const repo = listed.repo;
+  await createWave({ ...fold, id, plan: fold.plan as string, base: git(repo, "rev-parse", "HEAD"), origin: null, createdAt: new Date().toISOString(), overrides: {} });
+  writeFileSync(join(repo, "AGENTS.md"), "REPO-RULES\n");
   await orchestrate(id, repo);
+  const systemPrompt = readFileSync(lastSystemPromptFile(), "utf8");
   const brief = briefOf(id);
-  expect([brief.includes("CURRENT-FACT"), brief.includes("STALE-FACT"), brief.includes("Your reading list:")]).toEqual([true, false, false]);
+  expect(systemPrompt.indexOf("CURRENT-FACT")).toBeGreaterThan(systemPrompt.indexOf("REPO-RULES"));
+  expect(systemPrompt.indexOf("REPO-RULES")).toBeGreaterThan(-1);
+  expect([systemPrompt.includes("STALE-FACT"), brief.includes("CURRENT-FACT"), brief.includes("STALE-FACT"), brief.includes("## The map")]).toEqual([false, false, false, false]);
+}, 30_000);
+
+test("two waves of one repository from the same base run in the shared cwd with byte-identical system prompt files", async () => {
+  const first = await orchestrateableWave("GOAL", []);
+  const { fold } = await readWave(first.id);
+  writeMap(first.repo, { "map/area/a": [`MAP-FACT at src/a.ts:1\n(explored at ${fold.base})`] });
+  const secondId = crypto.randomUUID();
+  await createWave({ ...fold, id: secondId, tag: "plan/w2", plan: fold.plan as string, origin: null, createdAt: new Date().toISOString(), overrides: {} });
+  const files: string[] = [];
+  for (const id of [first.id, secondId]) {
+    await orchestrate(id, first.repo);
+    files.push(lastSystemPromptFile());
+    const { dir } = orchestratorHome(id);
+    const session = readdirSync(dir).find((name) => name.endsWith(".jsonl")) as string;
+    const header = JSON.parse(readFileSync(join(dir, session), "utf8").split("\n")[0]);
+    expect(header.cwd).toBe(roleCwd("orchestrator", first.repo));
+    expect(files.at(-1)?.startsWith(dir)).toBe(true);
+  }
+  expect(readFileSync(files[0], "utf8")).toContain("MAP-FACT");
+  expect(readFileSync(files[0], "utf8")).toBe(readFileSync(files[1], "utf8"));
 }, 30_000);
 
 test("above maxMapChars the brief holds the facts of the wave's reading list whole with their ids, a stale one marked, and lists the rest", async () => {
@@ -245,12 +280,11 @@ test("the brief puts the parts shared by the plan's waves first and the wave's o
   const { id, repo } = await orchestrateableWave("OWN-GOAL", [{ kind: "contract", name: "own", paths: ["run/contract/own/f"], done: [] }], store, [before.id], undefined, "plan/w2");
   await appendWaveEvent(id, { at: new Date().toISOString(), kind: "update", goals: ["g1"] });
   writeStore(join(caseDir, "stores"), store, { memories: { "run/contract/api/f": ["PRED-FACT"], "run/contract/own/f": ["OWN-FACT"] }, docs: {} });
-  writeMap(repo, { "map/area/a": [`MAP-FACT at src/a.ts:1\n(explored at ${git(repo, "rev-parse", "HEAD")})`] });
   await orchestrate(id, repo, {}, "PLAN-DOC");
   const brief = briefOf(id);
   const waveStart = brief.indexOf("# Wave plan/w2");
   const shared = brief.slice(0, waveStart);
-  const sharedOrder = ["MAP-FACT", "## The plan", "PLAN-DOC", "## The contracts of the waves you come after", "PRED-FACT", "## Your contracts", "OWN-FACT"].map((text) => shared.indexOf(text));
+  const sharedOrder = ["## The plan", "PLAN-DOC", "## The contracts of the waves you come after", "PRED-FACT", "## Your contracts", "OWN-FACT"].map((text) => shared.indexOf(text));
   expect(sharedOrder.every((position, index) => position >= 0 && (index === 0 || position > sharedOrder[index - 1]))).toBe(true);
   for (const text of ["plan/w2", repo, "The wave serves the goals"]) expect(shared).not.toContain(text);
   for (const text of ["OWN-GOAL", "The wave serves the goals: g1", "## What runs now", "## The plan's scouts", "The wave's own contract"]) expect(brief.indexOf(text)).toBeGreaterThan(waveStart);
