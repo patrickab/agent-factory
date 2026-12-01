@@ -7,6 +7,7 @@
  * - Provides the round budget, the `/factory start` payload check and the feedback texts the coder reads
  */
 import type { CommitMessage } from "./commitmsg.ts";
+import type { Tier } from "./settings.ts";
 import type { TaskLane } from "./task-shape.ts";
 import type { CommandResult, Timeout } from "./run.ts";
 import type { Usage } from "./util.ts";
@@ -43,18 +44,30 @@ export interface Settings {
   merge: "auto" | "review";
   maxRounds: number;
   review: boolean;
-  /** The models this task's roles run with (`roleModel`); a role without one runs with the session's. */
-  models: { coder?: string; reviewer?: string };
   /** Given only by the start; absent: standard. */
   lane?: TaskLane;
-  /** Given only by the start; absent: Pi's default level. */
-  thinking?: ThinkingLevel;
+}
+
+/** One agent launch as recorded: the tier picked, the model id that tier resolved to then, the thinking level passed. */
+export interface AgentLaunch {
+  tier: Tier;
+  /** Provider/model id. */
+  model: string;
+  /** null: no `--thinking` passed, Pi's default. */
+  thinking: ThinkingLevel | null;
+}
+
+/** A task's launches, written once by `launchTask`: they do not change between rounds. */
+export interface TaskAgents {
+  coder: AgentLaunch;
+  reviewer: AgentLaunch;
 }
 
 export interface StartPayload {
   request: string;
   title: string;
   settings: Settings;
+  agents: TaskAgents;
   /** Only in the payload, never recorded: a wave task's contracts part, before the map in the coder's first message. */
   prefix?: string;
   /** Only in the payload: the task's named map paths, shown whole when the map is too long to render. */
@@ -178,7 +191,7 @@ export function spentUntil(snapshot: Snapshot, interrupted: boolean, now: string
 }
 
 /** The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise it with every change of Snapshot or of the summary. */
-export const SNAPSHOT_VERSION = 7;
+export const SNAPSHOT_VERSION = 8;
 
 /** What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. */
 export interface Snapshot {
@@ -475,7 +488,7 @@ export function rejectingLines(findings: readonly Finding[]): string {
 /** The payload of `/factory start <json>`, which `launchTask` wrote from resolved settings. Throws on a wrong one. */
 export function parseStartPayload(text: string): StartPayload {
   const raw = JSON.parse(text) as Partial<StartPayload> | null;
-  if (typeof raw?.request !== "string" || raw.request.trim() === "" || typeof raw.title !== "string" || raw.title.trim() === "" || !raw.settings) throw new Error("the payload needs a request, a title and settings");
-  const { request, title, settings, prefix, facts } = raw;
-  return { request, title, settings, ...(prefix?.trim() ? { prefix } : {}), ...(facts?.length ? { facts } : {}) };
+  if (typeof raw?.request !== "string" || raw.request.trim() === "" || typeof raw.title !== "string" || raw.title.trim() === "" || !raw.settings || !raw.agents) throw new Error("the payload needs a request, a title, settings and agents");
+  const { request, title, settings, agents, prefix, facts } = raw;
+  return { request, title, settings, agents, ...(prefix?.trim() ? { prefix } : {}), ...(facts?.length ? { facts } : {}) };
 }

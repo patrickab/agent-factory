@@ -12,7 +12,7 @@ import { abortLeftoverRebase, snapshotTree, taskBase, taskGit, treeDiff } from "
 import { STACK_SUBJECT } from "./launch.ts";
 import { MERGE_ATTEMPTS, mergeTask, rebaseWorktree, squashCommit, type MergeInput, type MergeOutcome } from "./merge.ts";
 import { joinQueue, leaveQueue } from "./queue.ts";
-import { caseSerial, caseTests, restoreEnv, until } from "./core-test-kit.ts";
+import { caseSerial, caseTests, restoreEnv, TASK_AGENTS, until } from "./core-test-kit.ts";
 import { CommandRunner, type Exec } from "./run.ts";
 import { slotPool, withSlot } from "./test-slots.ts";
 import type { MergeData, Settings, Task } from "./state.ts";
@@ -26,7 +26,7 @@ const scratch = realpathSync(mkdtempSync(join(tmpdir(), "factory-merge-test-")))
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 const runner = new CommandRunner();
-const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false, models: {} };
+const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false };
 const noGates: FactoryConfig = { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED };
 /** `noGates` whose round and merge gates are both `gates`, as a `factory.yaml` without `merge_gates` reads. */
 const gated = (gates: string[][], rest: Partial<FactoryConfig> = {}): FactoryConfig => ({ ...noGates, gates, merge_gates: gates, ...rest });
@@ -62,7 +62,7 @@ function addWorktree(branch: string): string {
 }
 
 async function taskIn(root: string, title = "Task title"): Promise<Task> {
-  return { title, request: "do it", settings, ...(await taskGit(runner.run, root, "main")) };
+  return { title, request: "do it", settings, agents: TASK_AGENTS, ...(await taskGit(runner.run, root, "main")) };
 }
 
 function input(root: string, task: Task, config: FactoryConfig, round = 1): MergeInput {

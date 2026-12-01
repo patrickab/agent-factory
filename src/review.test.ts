@@ -88,7 +88,8 @@ describe("runReview", () => {
   const task: Task = {
     title: "Fix the cart",
     request: "The total is off by one.",
-    settings: { branch: "main", merge: "auto", maxRounds: 3, review: true, models: {} },
+    settings: { branch: "main", merge: "auto", maxRounds: 3, review: true },
+    agents: { coder: { tier: "big", model: "test/coder", thinking: null }, reviewer: { tier: "huge", model: "test/reviewer", thinking: null } },
     branch: "task",
     mainBranch: "main",
     baseSha: "abc",

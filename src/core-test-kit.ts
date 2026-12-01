@@ -9,6 +9,7 @@
  * - `caseTests`: a `test` whose body runs in a scope of its own, so an id built from `caseSerial()` stays the test's
  *   even when the body outlives its timeout and the next test has started
  */
+import type { TaskAgents } from "./state.ts";
 import { loadDefaults } from "./settings.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
@@ -220,7 +221,7 @@ for (const step of script) {
   } else if (name === "stubborn") {
     stubborn = true;
     process.on("SIGTERM", () => note("sigterm", "ignored"));
-  } else if (name === "task") appendFileSync(file, JSON.stringify({ type: "custom", customType: "factory-task", data: { mainBranch: "main", settings: JSON.parse(message.slice("/factory start ".length)).settings } }) + "\\n");
+  } else if (name === "task") appendFileSync(file, JSON.stringify({ type: "custom", customType: "factory-task", data: { mainBranch: "main", ...JSON.parse(message.slice("/factory start ".length)) } }) + "\\n");
   else if (name === "fix") writeFileSync("fix.txt", "fixed in round " + round + "\\n");
   else state(name, detail);
 }
@@ -453,12 +454,15 @@ export function fakeRecord(id: string, repo: string): TaskRecord {
     plan: null,
     wave: null,
     origin: null,
-    start: `/factory start ${JSON.stringify({ request: "r", title: `feat: task ${id.slice(0, 8)}`, settings: TASK_ENTRY.data.settings })}`,
+    start: `/factory start ${JSON.stringify({ request: "r", title: `feat: task ${id.slice(0, 8)}`, settings: TASK_ENTRY.data.settings, agents: TASK_AGENTS })}`,
   };
 }
 
 /** A session's first entry, as the plugin writes it: a state needs a task. */
-export const TASK_ENTRY = { type: "custom", customType: "factory-task", timestamp: "2026-01-01T00:00:00.000Z", data: { mainBranch: "main", settings: { branch: "main", merge: "auto", maxRounds: 2, review: true, models: {} } } };
+/** The launches of a test task's agents. */
+export const TASK_AGENTS: TaskAgents = { coder: { tier: "big", model: "test/coder", thinking: null }, reviewer: { tier: "huge", model: "test/reviewer", thinking: null } };
+
+export const TASK_ENTRY = { type: "custom", customType: "factory-task", timestamp: "2026-01-01T00:00:00.000Z", data: { mainBranch: "main", settings: { branch: "main", merge: "auto", maxRounds: 2, review: true }, agents: TASK_AGENTS } };
 
 export function writeSession(record: TaskRecord, entries: object[]): string {
   mkdirSync(record.sessionDir, { recursive: true });

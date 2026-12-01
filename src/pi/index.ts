@@ -226,7 +226,6 @@ export default function (pi: ExtensionAPI) {
     },
     hasPendingMessages: () => ctx.hasPendingMessages(),
     followUps: () => followUpMessages(ctx.sessionManager.getBranch()),
-    sessionModel: () => (ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : null),
     sessionId: () => ctx.sessionManager.getSessionId(),
     wave: () => sessionWave(ctx.sessionManager.getSessionId()),
   });

@@ -5,14 +5,14 @@ import { type FactoryConfig } from "./config.ts";
 import { oneLine } from "./core-shared.ts";
 import { git, removeUntracked, stackBase, taskBase, treeDiff, worktreeChanges } from "./git.ts";
 import { failingTests, innerReruns, runGateStep } from "./flaky-rerun.ts";
-import { mergeTask, rebaseWorktree, squashSubjects, type SquashLanding } from "./merge.ts";
+import { mergeTask, rebaseWorktree, squashSubjects, type MergedTask, type SquashLanding } from "./merge.ts";
 import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { conflictTask, REVIEWER_FIX_CAP, reviewerFixEvents } from "./wave-fixes.ts";
 import { recordWavePoints } from "./feature-points.ts";
 import { fitFix, reviewFit } from "./review-each.ts";
 import { type CommandResult } from "./run.ts";
-import { CONFLICT_TASKS, INFRA_EXIT, gateData, passed, type GateData, type Task } from "./state.ts";
+import { CONFLICT_TASKS, INFRA_EXIT, gateData, passed, type GateData } from "./state.ts";
 import { errorText, ifMissing, outputTail } from "./util.ts";
 import { waveDir } from "./wave-poke.ts";
 import { testFiles } from "./task-shape.ts";
@@ -20,11 +20,11 @@ import { appendWaveEvents, type NewWaveEvent, type WaveDeclaration, type WaveFol
 import { runner, stopping, log, type StageChoice, type Chooser, choice, targetConfig, ensureWorktree, removeWorktree, reviewEachDeps } from "./wave-process.ts";
 
 /** The wave as a `Task` for the pure steps: its branch merges into its target, its request is the reviewer's. */
-function waveTask(declaration: WaveFold): Task {
+function waveTask(declaration: WaveFold): MergedTask {
   return {
     title: declaration.title,
     request: declaration.request,
-    settings: { branch: declaration.target, merge: declaration.overrides.merge ?? "auto", maxRounds: 1, review: true, models: {} },
+    settings: { branch: declaration.target, merge: declaration.overrides.merge ?? "auto", maxRounds: 1, review: true },
     branch: declaration.branch,
     mainBranch: declaration.target,
     baseSha: declaration.base,

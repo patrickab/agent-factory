@@ -15,8 +15,8 @@ import { TASK_SESSION_ENV } from "../runner.ts";
 import { coderRequest } from "../ops.ts";
 import { until } from "../core-test-kit.ts";
 import { modelsCommand } from "../models.ts";
-import type { Draft, Settings } from "../state.ts";
-import { restoreEnv } from "../core-test-kit.ts";
+import type { Draft, Settings, TaskAgents } from "../state.ts";
+import { restoreEnv, TASK_AGENTS } from "../core-test-kit.ts";
 
 const savedEnv = { ...process.env };
 afterAll(() => restoreEnv(savedEnv));
@@ -101,7 +101,7 @@ function session(cwd: string, branch: Entry[] = [], stored: Record<string, unkno
       notify: (text: string, level: string) => notes.push(`${level}: ${text}`),
     },
     model: undefined,
-    modelRegistry: { find: () => undefined },
+    modelRegistry: { find: (provider: string, id: string) => (provider === "nobody" ? undefined : { provider, id }), hasConfiguredAuth: () => true },
     sessionManager: {
       getSessionId: () => "test-session",
       getBranch: () => [...branch.map((entry) => ({ type: "custom", ...entry })), ...stored],
@@ -128,8 +128,8 @@ function session(cwd: string, branch: Entry[] = [], stored: Record<string, unkno
     /** The names of the tools registered so far. */
     toolNames: () => [...toolDefs.keys()],
     of: (customType: string) => entries.filter((entry) => entry.customType === customType).map((entry) => entry.data),
-    start: (settings: Partial<Settings> = {}) =>
-      commandHandler(`start ${JSON.stringify({ request: "Add task.txt", title: "feat: add task file", settings: { branch: "main", merge: "auto", maxRounds: 3, review: false, models: {}, ...settings } })}`, ctx),
+    start: (settings: Partial<Settings> = {}, agents: TaskAgents = TASK_AGENTS) =>
+      commandHandler(`start ${JSON.stringify({ request: "Add task.txt", title: "feat: add task file", settings: { branch: "main", merge: "auto", maxRounds: 3, review: false, ...settings }, agents })}`, ctx),
     /** The boundary after a coder turn. Pi commits the drafts it returns, so they join the entries. */
     boundary: async () => {
       const result = ((await emit("agent_before_settle", { outcome: "completed", entries: [] })) ?? { entries: [] }) as { entries: Draft[]; continue?: boolean };
@@ -152,7 +152,7 @@ test("the answer to the commit message ask is the commit message, also when the 
     const pi = session(worktree, branch);
     const { readTask, writeTask } = await import("../tasks.ts");
     await writeTask({ id: "43000000-0000-4000-8000-0000000000aa", repo, worktree, branch: "task", title: "Add task file", sessionId: "test-session", sessionDir: scratch, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/title", plan: null, wave, origin: null, start: "" });
-    await pi.command(`start ${JSON.stringify({ request: "Add task.txt", title: "Add task file", settings: { branch: "main", merge: "review", maxRounds: 3, review: false, models: {} } })}`);
+    await pi.command(`start ${JSON.stringify({ request: "Add task.txt", title: "Add task file", settings: { branch: "main", merge: "review", maxRounds: 3, review: false }, agents: TASK_AGENTS })}`);
     writeFileSync(join(worktree, "task.txt"), "done\n");
     expect(await pi.boundary()).toBe(true);
     expect(pi.of("factory-commit-ask")).toHaveLength(1);
@@ -174,7 +174,7 @@ describe("/factory start", () => {
     const worktree = addTaskWorktree();
     const pi = session(worktree);
     await pi.command("start {not json");
-    await pi.start({ models: { coder: "nobody/nothing" } });
+    await pi.start({}, { ...TASK_AGENTS, coder: { ...TASK_AGENTS.coder, model: "nobody/nothing" } });
     await pi.start({ branch: "absent" });
     await pi.start({ branch: "task" });
     await pi.command("approve");
@@ -321,7 +321,7 @@ describe("a task that waits for approve", () => {
 });
 
 describe("a resumed task", () => {
-  const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false, models: {} };
+  const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false };
 
   test("retry on a rebase left open in the worktree keeps it and opens a conflict round with feedback", async () => {
     const worktree = addTaskWorktree();
@@ -474,7 +474,7 @@ test("an ordinary task still commits its untracked files, a gate's output too, a
 });
 
 describe("factory_note kind left", () => {
-  const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false, models: {} };
+  const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false };
 
   test("is recorded for a point the request lists and refused otherwise", async () => {
     const worktree = addTaskWorktree();

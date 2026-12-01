@@ -18,8 +18,8 @@ import type { ThinkingLevel } from "./waves.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
 import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
 import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
-import { factoryHome, loadSettings, repoDirName, resolveSettings, roleModel, taskCoderModel, type Tier, type StoredSettings } from "./settings.ts";
-import { isFinal, type Settings, type StartPayload, type State } from "./state.ts";
+import { factoryHome, loadSettings, repoDirName, resolveSettings, roleTier, taskCoderTier, type Tier, type StoredSettings } from "./settings.ts";
+import { isFinal, type Settings, type StartPayload, type TaskAgents, type State } from "./state.ts";
 import { lockRunner, startRunner, unlockFile, withLock } from "./lock.ts";
 import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
 import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type TaskRecord } from "./tasks.ts";
@@ -50,8 +50,8 @@ export async function requireTarget(repo: string, branch: string): Promise<void>
 }
 
 /** The prompt that starts a task in its session; `prefix` (its contracts) and `facts` go into the coder's first message only. */
-function startCommand(title: string, request: string, settings: Settings, prefix?: string, facts?: readonly string[]): string {
-  const payload: StartPayload = { request, title, settings, ...(prefix === undefined ? {} : { prefix }), ...(facts?.length ? { facts: [...facts] } : {}) };
+function startCommand(title: string, request: string, settings: Settings, agents: TaskAgents, prefix?: string, facts?: readonly string[]): string {
+  const payload: StartPayload = { request, title, settings, agents, ...(prefix === undefined ? {} : { prefix }), ...(facts?.length ? { facts: [...facts] } : {}) };
   return `/factory start ${JSON.stringify(payload)}`;
 }
 
@@ -236,14 +236,15 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   await requireTarget(repo, input.target);
   const resolved = resolveSettings([stored, overrides]);
   const { merge, maxRounds, review } = resolved;
-  // DECISION GATE: Task settings: factory, coder model from the caller's tier, reviewer model, rounds limit and review from resolved settings
-  const coder = input.wave === undefined ? taskCoderModel(resolved, input.role ?? "coder", input.tier) : roleModel(resolved, "coder", input.tier);
-  const models = { coder, reviewer: roleModel(resolved, "reviewer") };
-  const thinking = input.thinking === undefined ? {} : { thinking: input.thinking };
+  // DECISION GATE: Task settings: factory, coder tier from the caller's tier, reviewer tier, rounds limit and review from resolved settings
+  const coderTier = input.wave === undefined ? taskCoderTier(resolved, input.role ?? "coder", input.tier) : roleTier(resolved, "coder", input.tier);
+  const reviewerTier = roleTier(resolved, "reviewer");
+  const agents: TaskAgents = {
+    coder: { tier: coderTier, model: resolved.models[coderTier], thinking: input.thinking ?? null },
+    reviewer: { tier: reviewerTier, model: resolved.models[reviewerTier], thinking: null },
+  };
   const settings: Settings =
-    input.lane === "fast"
-      ? { branch: input.target, merge: "auto", maxRounds, review: false, models, lane: "fast", ...thinking }
-      : { branch: input.target, merge, maxRounds, review, models, ...thinking };
+    input.lane === "fast" ? { branch: input.target, merge: "auto", maxRounds, review: false, lane: "fast" } : { branch: input.target, merge, maxRounds, review };
   const contractNames = input.contracts ?? [];
   const contractRefs = input.references?.contracts ?? [];
   const hasContracts = contractNames.length > 0 || contractRefs.length > 0;
@@ -279,7 +280,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
         plan: input.plan ?? null,
         wave: input.wave ?? null,
         origin: input.origin ?? null,
-        start: startCommand(input.title, input.request, settings, contracts?.prefix, input.references?.facts),
+        start: startCommand(input.title, input.request, settings, agents, contracts?.prefix, input.references?.facts),
         ...(contracts === undefined ? {} : { contracts: contracts.stamps }),
         ...(input.role === undefined ? {} : { role: input.role }),
       };

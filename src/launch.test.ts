@@ -259,7 +259,7 @@ describe("coderFirstMessage", () => {
       dirs: ["map"],
       descriptions: { "map/area/x": "X", "map/area/y": "Y" },
     });
-    const payload = { request: "REQUEST", title: "t", settings: {} as never, prefix: "CONTRACTS", facts: ["map/area/y"] };
+    const payload = { request: "REQUEST", title: "t", settings: {} as never, agents: {} as never, prefix: "CONTRACTS", facts: ["map/area/y"] };
 
     const rendered = await coderFirstMessage(payload, repo);
     expect(rendered.startsWith("## The repository's map")).toBe(true);
@@ -278,7 +278,7 @@ describe("coderFirstMessage", () => {
     expect(overLimit).not.toContain("X-CURRENT");
     expect(overLimit.endsWith("## Your task\n\nREQUEST")).toBe(true);
 
-    expect(await coderFirstMessage({ request: "REQUEST", title: "t", settings: {} as never }, repo)).toBe("REQUEST");
+    expect(await coderFirstMessage({ request: "REQUEST", title: "t", settings: {} as never, agents: {} as never }, repo)).toBe("REQUEST");
   });
 
   test("puts the module map first for a fast task when the file exists, else the map part", async () => {
@@ -293,8 +293,8 @@ describe("coderFirstMessage", () => {
     }
     mkdirSync(join(withModuleMap, ".docs"));
     writeFileSync(join(withModuleMap, ".docs", "module-map.md"), "MODULE-MAP");
-    const fast = { request: "REQUEST", title: "t", settings: { lane: "fast" } as never };
-    const standard = { request: "REQUEST", title: "t", settings: {} as never };
+    const fast = { request: "REQUEST", title: "t", settings: { lane: "fast" } as never, agents: {} as never };
+    const standard = { request: "REQUEST", title: "t", settings: {} as never, agents: {} as never };
     const cases = [
       { payload: fast, repo: withModuleMap, start: "## The module map\n\nMODULE-MAP", absent: "X-CURRENT" },
       { payload: fast, repo: withoutModuleMap, start: "## The repository's map", absent: "MODULE-MAP" },

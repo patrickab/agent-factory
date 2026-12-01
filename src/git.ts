@@ -155,7 +155,7 @@ export async function taskBase(exec: Exec, root: string, task: TaskBaseInput, he
 }
 
 /** Whether the target branch holds commits the task branch does not build on yet. */
-export async function targetMoved(exec: Exec, root: string, task: Task): Promise<boolean> {
+export async function targetMoved(exec: Exec, root: string, task: Pick<Task, "mainBranch">): Promise<boolean> {
   return !(await isAncestor(exec, root, `refs/heads/${task.mainBranch}`, "HEAD"));
 }
 

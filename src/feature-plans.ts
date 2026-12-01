@@ -114,7 +114,7 @@ async function landPlan(plan: Plan, { env, origin }: CallContext) {
   }
 
   const { config } = await loadTaskFiles(runCommand, plan.worktree, tip);
-  const settings = { branch: target, merge: "auto" as const, maxRounds: 1, review: true, models: {} };
+  const settings = { branch: target, merge: "auto" as const, maxRounds: 1, review: true };
   // The plan branched off its target: its base is on the target, so the landing replays every commit of the plan.
   const baseSha = await git(runCommand, plan.repo, ["merge-base", tip, `refs/heads/${target}`]);
   const task = { title: `merge plan ${plan.store}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha };

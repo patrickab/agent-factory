@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import factory from "./index.ts";
-import { restoreEnv } from "../core-test-kit.ts";
+import { restoreEnv, TASK_AGENTS } from "../core-test-kit.ts";
 
 const savedEnv = { ...process.env };
 afterAll(() => restoreEnv(savedEnv));
@@ -99,7 +99,7 @@ function session(cwd: string, branch: { customType: string; data: unknown }[]) {
 
 const custom = (customType: string, data: unknown) => ({ customType, data });
 const taskEntry = () =>
-  custom("factory-task", { title: "Add a", request: "add a", settings: { branch: "main", merge: "auto", maxRounds: 3, review: false, models: {} }, branch: "task", mainBranch: "main", baseSha: "x" });
+  custom("factory-task", { title: "Add a", request: "add a", settings: { branch: "main", merge: "auto", maxRounds: 3, review: false }, agents: TASK_AGENTS, branch: "task", mainBranch: "main", baseSha: "x" });
 describe("factory_ask_supervisor", () => {
   test("records the question and waiting_answer and ends the turn; refused outside a running coder turn or without a question", async () => {
     const worktree = repoWithTask();

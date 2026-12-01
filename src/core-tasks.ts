@@ -31,8 +31,8 @@ import { readFactoryStates, sessionEntries, sessionFilePath, taskMainBranch } fr
 import { runCommand, type Timeout } from "./run.ts";
 import { lastReviewerWrite, taskReviewsDir } from "./review.ts";
 import { requireModels } from "./models.ts";
-import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel, taskCoderModel, type Tier } from "./settings.ts";
-import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type NoteData, type ReviewData, type Settings, type Snapshot, type Spent, type State } from "./state.ts";
+import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel, taskCoderTier, type Tier } from "./settings.ts";
+import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type NoteData, type ReviewData, type RoundData, type Settings, type AgentLaunch, type TaskAgents, type Trigger, type Snapshot, type Spent, type State } from "./state.ts";
 import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
@@ -83,6 +83,10 @@ export interface TaskView {
   timeouts?: Timeout[];
   /** The settings of the session's `factory-task` entry, null before it. */
   settings: Settings | null;
+  /** The task's recorded launches (`factory-task` entry), null before it. */
+  agents: TaskAgents | null;
+  /** One per `factory-round` entry, oldest first; [] before the first. */
+  rounds: TaskRound[];
   /** Coder messages, reviews and the task's scouts together; `input` is uncached input tokens. Null before any. */
   usage: Usage | null;
   /** The coder's last message (its text), null before one. The answer to the commit message ask does not count. */
@@ -111,6 +115,15 @@ export interface TaskView {
   flaky: string[];
   /** The task actions the core would accept now (`remove` maybe only with `force`). */
   actions: TaskActionName[];
+}
+
+/** A round of a task and the agents it ran with. */
+export interface TaskRound {
+  round: number;
+  trigger: Trigger;
+  coder: AgentLaunch;
+  /** The task's own reviewer when it reviewed this round; null without a review, and for a wave task (the wave reviews it). */
+  reviewer: AgentLaunch | null;
 }
 
 /** A `tasks.start` enum param: undefined when absent, refused when not a member. */
@@ -186,6 +199,8 @@ export interface SessionSummary {
   lastMessage: string | null;
   /** The tokens the session holds now: the input side of its last model request (input + cache read + cache write). */
   context: number | null;
+  /** One per `factory-round` entry, oldest first; `reviewed`: a `factory-review` entry for that round followed. */
+  rounds: (RoundData & { reviewed: boolean })[];
   /** When the coder's turn ended (its last message is a finished assistant message; compaction and custom entries after it do not reopen the turn), null while it is open. */
   turnEnded: string | null;
 }
@@ -202,11 +217,15 @@ export function summarize(entries: Record<string, unknown>[]): SessionSummary {
   let lastMessage: string | null = null;
   let context: number | null = null;
   let answeringCommitAsk = false;
+  const rounds: SessionSummary["rounds"] = [];
   for (const entry of entries) {
+    if (entry.type === "custom" && entry.customType === "factory-round") rounds.push({ ...(entry.data as RoundData), reviewed: false });
     if (entry.type === "custom_message" && entry.customType === COMMIT_ASK_TYPE) answeringCommitAsk = true;
     if (entry.type === "custom" && entry.customType === "factory-round") answeringCommitAsk = false;
     if (entry.type === "custom" && entry.customType === "factory-review") {
       const review = entry.data as ReviewData;
+      const reviewedRound = rounds.findLast((round) => round.round === review.round);
+      if (reviewedRound) reviewedRound.reviewed = true;
       usage = addUsage(usage, review.usage);
       const earlier = reviews as ReviewTotal | null;
       const began = earlier?.began ?? Date.parse(String(entry.timestamp)) - review.wallMs;
@@ -228,7 +247,7 @@ export function summarize(entries: Record<string, unknown>[]): SessionSummary {
   const lastMessageRecord = lastMessageEntry?.message as Record<string, unknown> | undefined;
   const isTurnEnded = lastMessageRecord?.role === "assistant" && lastMessageRecord.stopReason !== "toolUse";
   const started = entries.length === 0 ? null : String(entries[0].timestamp);
-  return { snapshot: rebuild(entries), usage, ownUsage, firstTurnUsage, started, reviews, lastMessage, context, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
+  return { snapshot: rebuild(entries), usage, ownUsage, firstTurnUsage, started, reviews, lastMessage, context, rounds, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
 }
 
 /** Where the summary of the session file `sessionPath` is kept once its task finished: `cache/sessions/<file name>.json`. */
@@ -283,7 +302,9 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   const running = runners.length > 0;
   const waitingForSlot = await slotWaitingFor(runners);
   const sessionPath = (await sessionFilePath(record.sessionDir, record.sessionId)) ?? null;
-  const { snapshot, usage: sessionUsage, ownUsage, firstTurnUsage, reviews, lastMessage, context, turnEnded } = await sessionSummary(sessionPath);
+  const { snapshot, usage: sessionUsage, ownUsage, firstTurnUsage, reviews, lastMessage, context, rounds, turnEnded } = await sessionSummary(sessionPath);
+  const agents = snapshot?.task.agents ?? null;
+  const isOwnReviewer = record.wave === null;
   const usage = addUsage(sessionUsage, await scoutUsage({ kind: "task", id: record.id }));
   // The task has a state once it wrote a `factory-state` entry.
   const last = snapshot?.at ? snapshot : null;
@@ -300,6 +321,8 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
     running,
     interrupted: (last === null || !isResting(last.state)) && !running,
     settings: snapshot?.task.settings ?? null,
+    agents,
+    rounds: agents === null ? [] : rounds.map(({ round, trigger, reviewed }) => ({ round, trigger, coder: agents.coder, reviewer: reviewed && isOwnReviewer ? agents.reviewer : null })),
     usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
     lastMessage,
     context,
@@ -605,7 +628,7 @@ export const TASK_HANDLERS = {
     if (request === undefined) throw new FactoryError("invalid", "tasks.start needs a request that is not empty");
     const role = enumParam("role", params.role, TASK_ROLES);
     const lane = enumParam("lane", params.lane, TASK_LANES);
-    // Checked against the role's tiers by `taskCoderModel`.
+    // Checked against the role's tiers by `taskCoderTier`.
     const tier = params.tier as Tier | undefined;
     const thinking = enumParam("thinking", params.thinking, THINKING_LEVELS);
     const tag = tagParam("tasks.start", params.tag);
@@ -614,7 +637,7 @@ export const TASK_HANDLERS = {
     const stored = await loadSettings(repo);
     const resolved = resolveSettings([stored, overrides]);
     // DECISION GATE: Task coder and reviewer models: factory, from the resolved settings' role tiers; the supervisor's per-call tier and thinking level
-    await requireModels({ coder: taskCoderModel(resolved, role ?? "coder", tier), reviewer: roleModel(resolved, "reviewer") });
+    await requireModels({ coder: resolved.models[taskCoderTier(resolved, role ?? "coder", tier)], reviewer: roleModel(resolved, "reviewer") });
     const target = await checkedOutBranch(runCommand, cwd);
     await requireNoOpenWaveBranch(repo, target);
     // Again once the worktree exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.

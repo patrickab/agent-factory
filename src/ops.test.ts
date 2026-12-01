@@ -11,8 +11,8 @@ import { loadTaskFiles } from "./config.ts";
 import { applyReviewed, approveTask, askSupervisor, cancelTask, openRun, newTaskSession, pipelineSteps, record, resumeAnswered, startTask, type CoderMessage, type OpsDeps } from "./ops.ts";
 import { CommandRunner } from "./run.ts";
 import { until } from "./core-test-kit.ts";
-import { type Settings, type State, type Task } from "./state.ts";
-import { restoreEnv } from "./core-test-kit.ts";
+import { type Settings, type State, type Task, type TaskAgents } from "./state.ts";
+import { restoreEnv, TASK_AGENTS } from "./core-test-kit.ts";
 
 const savedEnv = { ...process.env };
 afterAll(() => restoreEnv(savedEnv));
@@ -26,8 +26,8 @@ function gitIn(repo: string, ...args: string[]): string {
   return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
-const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false, models: {} };
-const payload = (overrides: Partial<Settings> = {}) => JSON.stringify({ request: "Add task.txt", title: "Add task file", settings: { ...settings, ...overrides } });
+const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false };
+const payload = (overrides: Partial<Settings> = {}, agents: TaskAgents = TASK_AGENTS) => JSON.stringify({ request: "Add task.txt", title: "Add task file", settings: { ...settings, ...overrides }, agents });
 
 let counter = 0;
 let dir: string;
@@ -74,14 +74,13 @@ function fake(cwd: string) {
     setModel: async () => flags.modelAvailable,
     hasPendingMessages: () => false,
     followUps: () => [],
-    sessionModel: () => null,
     sessionId: () => "ops-test",
     wave: async () => null,
   };
   const states = () => entries.filter((entry) => entry.customType === "factory-state").map((entry) => `${entry.data.state}/${entry.data.reason}`);
   /** Puts a task in `state` into the session, as its entries would. */
   const holdTask = (state: State) => {
-    const task: Task = { title: "t", request: "r", settings, branch: "task", mainBranch: "main", baseSha: "0".repeat(40) };
+    const task: Task = { title: "t", request: "r", settings, agents: TASK_AGENTS, branch: "task", mainBranch: "main", baseSha: "0".repeat(40) };
     record(deps, "factory-task", task);
     record(deps, "factory-state", { state, round: 1, reason: "test" });
   };
@@ -102,7 +101,7 @@ describe("startTask", () => {
     expect(await startTask(fake(repo).deps, payload())).toMatchObject({ ok: false });
     const noModel = fake(addTaskWorktree());
     noModel.flags.modelAvailable = false;
-    expect(await startTask(noModel.deps, payload({ models: { coder: "nobody/nothing" } }))).toMatchObject({ ok: false });
+    expect(await startTask(noModel.deps, payload({}, { ...TASK_AGENTS, coder: { ...TASK_AGENTS.coder, model: "nobody/nothing" } }))).toMatchObject({ ok: false });
     expect([...busy.entries, ...invalid.entries, ...noModel.entries, ...noModel.userMessages]).toEqual([]);
     expect(noModel.deps.session.starting).toBe(false);
   });
@@ -249,7 +248,7 @@ describe("openRun on a stacked task", () => {
     gitIn(repo, "commit", "--quiet", "--allow-empty", "-m", "target moved");
     writeFileSync(join(worktree, "work.txt"), "work\n");
     const pi = fake(worktree);
-    const task: Task = { title: "t", request: "r", settings, branch: "task", mainBranch: "main", baseSha: stack };
+    const task: Task = { title: "t", request: "r", settings, agents: TASK_AGENTS, branch: "task", mainBranch: "main", baseSha: stack };
     record(pi.deps, "factory-task", task);
     record(pi.deps, "factory-state", { state: "blocked", round: 1, reason: "test" });
 

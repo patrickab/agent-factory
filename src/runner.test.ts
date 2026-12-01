@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from "node:path";
 import { caseDir, fakeRecord, ID_1, ID_2, ID_3, noted, until, useCoreFixture } from "./core-test-kit.ts";
 import { sendCommand } from "./launch.ts";
-import { taskSettings } from "./runner.ts";
+import { taskLaunch } from "./runner.ts";
 import { saveSettings } from "./settings.ts";
 import { lockTask, taskLockPath, taskLogPath, type TaskRecord } from "./tasks.ts";
 
@@ -100,22 +100,23 @@ describe("runner", () => {
   }
 });
 
-describe("taskSettings", () => {
-  test("takes the start payload's settings, else the recorded factory-task entry's", async () => {
+describe("taskLaunch", () => {
+  test("takes the start payload's settings and agents, else the recorded factory-task entry's", async () => {
     const recorded = task(ID_1);
-    const settings = (lane: string, thinking: string) => ({ branch: "main", merge: "auto", maxRounds: 3, review: false, models: {}, lane, thinking });
+    const settings = { branch: "main", merge: "auto", maxRounds: 3, review: false, lane: "fast" };
+    const agents = (thinking: string) => ({ coder: { tier: "small", model: "a/b", thinking }, reviewer: { tier: "huge", model: "c/d", thinking: null } });
     mkdirSync(recorded.sessionDir, { recursive: true });
     const header = JSON.stringify({ type: "session", version: 3, id: recorded.sessionId, cwd: recorded.worktree });
-    const data = { title: "t", request: "r", settings: settings("fast", "high"), branch: "b", mainBranch: "main", baseSha: "0".repeat(40) };
+    const data = { title: "t", request: "r", settings, agents: agents("high"), branch: "b", mainBranch: "main", baseSha: "0".repeat(40) };
     const entry = JSON.stringify({ type: "custom", customType: "factory-task", timestamp: "2026-01-01T00:00:00.000Z", data });
     writeFileSync(join(recorded.sessionDir, `2026-01-01T00-00-00-000Z_${recorded.sessionId}.jsonl`), `${header}\n${entry}\n`);
-    const start = `/factory start ${JSON.stringify({ title: "t", request: "r", settings: settings("fast", "low") })}`;
+    const start = `/factory start ${JSON.stringify({ title: "t", request: "r", settings, agents: agents("low") })}`;
     const unrecorded = task(ID_2);
     restingIn(unrecorded, "running");
 
-    expect(await taskSettings(recorded.sessionDir, recorded.sessionId, start)).toMatchObject({ lane: "fast", thinking: "low" });
-    expect(await taskSettings(recorded.sessionDir, recorded.sessionId, "a follow-up")).toMatchObject({ lane: "fast", thinking: "high" });
-    expect(await taskSettings(unrecorded.sessionDir, unrecorded.sessionId, "a follow-up")).toBeUndefined();
+    expect(await taskLaunch(recorded.sessionDir, recorded.sessionId, start)).toMatchObject({ settings: { lane: "fast" }, agents: { coder: { thinking: "low" } } });
+    expect(await taskLaunch(recorded.sessionDir, recorded.sessionId, "a follow-up")).toMatchObject({ settings: { lane: "fast" }, agents: { coder: { thinking: "high" } } });
+    expect(await taskLaunch(unrecorded.sessionDir, unrecorded.sessionId, "a follow-up")).toBeUndefined();
   });
 });
 

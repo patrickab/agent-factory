@@ -102,8 +102,6 @@ export interface OpsDeps {
   hasPendingMessages(): boolean;
   /** The user's messages after the request, for the reviewer. */
   followUps(): string[];
-  /** The session's model as `provider/id`, the reviewer's fallback. */
-  sessionModel(): string | null;
   sessionId(): string;
   /**
    * The wave this task belongs to, null outside a wave, and why the task's merge must not land now (its wave's review
@@ -216,7 +214,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
         followUps: deps.followUps(),
         diff,
         gates,
-        model: task.settings.models.reviewer ?? deps.sessionModel(),
+        model: task.agents.reviewer.model,
         rolePrompt: taskFilesNow.prompts.reviewer,
         reviewsDir: taskReviewsDir(deps.sessionId()),
         cancelled: () => runner.cancelled,
@@ -357,9 +355,9 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
       const payload = parseStartPayload(json);
       const taskGitFacts = await taskGit(session.runner.run, deps.cwd, payload.settings.branch);
       const loaded = await loadTaskFiles(session.runner.run, deps.cwd, taskGitFacts.baseSha);
-      const coder = payload.settings.models.coder;
-      if (coder && !(await deps.setModel(coder))) return { ok: false, error: `model ${coder} is not available` };
-      const task: Task = { title: payload.title, request: payload.request, settings: payload.settings, ...taskGitFacts };
+      const coder = payload.agents.coder.model;
+      if (!(await deps.setModel(coder))) return { ok: false, error: `model ${coder} is not available` };
+      const task: Task = { title: payload.title, request: payload.request, settings: payload.settings, agents: payload.agents, ...taskGitFacts };
       session.files = Promise.resolve(loaded);
       record(deps, "factory-task", task);
       record(deps, "factory-round", { round: 1, trigger: "start" });

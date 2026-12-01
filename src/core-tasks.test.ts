@@ -9,14 +9,14 @@ import { stopRunners, taskInboxPath } from "./launch.ts";
 import { lastFactoryState, takeInboxLine } from "./runner.ts";
 import { listTasks, lockTask, taskLockPath, taskLogPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
-import { factoryHome, saveSettings } from "./settings.ts";
-import { SNAPSHOT_VERSION, type StartPayload } from "./state.ts";
+import { factoryHome, loadSettings, resolveSettings, saveSettings } from "./settings.ts";
+import { SNAPSHOT_VERSION, type AgentLaunch, type StartPayload, type TaskAgents } from "./state.ts";
 
 useCoreFixture();
 
 describe("task reads", () => {
   const sessionEntries = [
-    { type: "custom", customType: "factory-task", timestamp: "t1", data: { mainBranch: "main", settings: { branch: "main", merge: "auto", maxRounds: 2, review: true, models: {} } } },
+    { type: "custom", customType: "factory-task", timestamp: "t1", data: { mainBranch: "main", settings: { branch: "main", merge: "auto", maxRounds: 2, review: true } } },
     { type: "message", timestamp: "t2", message: { role: "user", content: "add b.txt" } },
     { type: "custom", customType: "factory-round", timestamp: "t3", data: { round: 1, trigger: "start" } },
     {
@@ -43,6 +43,26 @@ describe("task reads", () => {
       usage: { input: 111, output: 56, cacheRead: 3500, cacheWrite: 20, cost: 1.75 },
       actions: ["tasks.retry", "tasks.cancel", "tasks.remove", "tasks.message"],
     });
+  });
+
+  test("tasks.get: the recorded agents, and per round the coder and the task's own reviewer when it reviewed that round", async () => {
+    const record = fakeRecord(ID_1, "/r");
+    await writeTask(record);
+    const coder: AgentLaunch = { tier: "small", model: "a/b", thinking: "low" };
+    const reviewer: AgentLaunch = { tier: "huge", model: "c/d", thinking: null };
+    const agents: TaskAgents = { coder, reviewer };
+    writeSession(record, [
+      { ...TASK_ENTRY, data: { ...TASK_ENTRY.data, agents } },
+      { type: "custom", customType: "factory-round", timestamp: "t2", data: { round: 1, trigger: "start" } },
+      { type: "custom", customType: "factory-review", timestamp: "t3", data: { round: 1, status: "ok", approved: false, findings: [], model: "c/d", sessionFile: null, wallMs: 1, usage: null } },
+      { type: "custom", customType: "factory-round", timestamp: "t4", data: { round: 2, trigger: "review" } },
+    ]);
+    const view = (await callAction("tasks.get", { id: ID_1 })) as TaskView;
+    expect(view.agents).toEqual(agents);
+    expect(view.rounds).toEqual([
+      { round: 1, trigger: "start", coder, reviewer },
+      { round: 2, trigger: "review", coder, reviewer: null },
+    ]);
   });
 
   test("summarize: own usage holds only the assistant messages, started is the first entry's timestamp", () => {
@@ -133,7 +153,11 @@ describe("task actions", () => {
     const started = (await callAction("tasks.start", params, { cwd: repo })) as TaskView;
     const record = await recordOf(started);
     const payload = JSON.parse(record.start.slice("/factory start ".length)) as StartPayload;
-    expect(payload.settings).toMatchObject({ lane: "fast", thinking: "low", review: false, merge: "auto", models: { coder: "a/b" } });
+    expect(payload.settings).toMatchObject({ lane: "fast", review: false, merge: "auto" });
+    expect(payload.settings).not.toHaveProperty("models");
+    expect(payload.settings).not.toHaveProperty("thinking");
+    expect(payload.agents.coder).toEqual({ tier: "small", model: "a/b", thinking: "low" });
+    expect(payload.agents.reviewer.tier).toBe(resolveSettings([await loadSettings(repo)]).roles.reviewer);
     await until(() => runnerEnded(record));
   });
 

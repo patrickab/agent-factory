@@ -31,6 +31,9 @@ import { timedOut, type CommandResult, type Exec } from "./run.ts";
 import { gateData, passed, type GateData, type MergeData, type MergeIntentData, type Task } from "./state.ts";
 import { ERROR_TAIL_CHARS, errorText, outputTail } from "./util.ts";
 
+/** A task as `mergeTask` takes it, also a wave or a plan landing: its agents play no part in a merge. */
+export type MergedTask = Omit<Task, "agents">;
+
 /** How long a merge waits for the merge lock, polling once a second. */
 const LOCK_WAIT_MS = 60_000;
 /** `flock -n -E` exit code of a lock someone else holds. */
@@ -66,7 +69,8 @@ export interface MergeInput {
   cleanup: Exec;
   root: string;
   round: number;
-  task: Task;
+  /** What a merge reads of a task: its agents play no part. */
+  task: MergedTask;
   config: FactoryConfig;
   /** Called with the intent right before the merge's irreversible step. */
   intent: (data: MergeIntentData) => void;
@@ -122,7 +126,7 @@ export interface MergeOutcome {
 }
 
 /** Commits the task's worktree (`commitWorktree`) and squashes its branch onto its base (`squashOntoBase`). */
-export async function prepareTaskBranch(exec: Exec, root: string, task: Task, protectedGlobs: string[], message = task.title): Promise<void> {
+export async function prepareTaskBranch(exec: Exec, root: string, task: MergedTask, protectedGlobs: string[], message = task.title): Promise<void> {
   await commitWorktree(exec, root, message, protectedGlobs);
   await squashOntoBase(exec, root, task, message);
 }
@@ -182,7 +186,7 @@ async function continueResolved(exec: Exec, cleanup: Exec, root: string, upstrea
  * Makes the task branch one commit on top of its base (`taskBase`), of the tree it holds now. A rebase then conflicts
  * only on what the task changes in net, and a merge of the main branch the coder made is folded in.
  */
-async function squashOntoBase(exec: Exec, root: string, task: Task, message: string): Promise<void> {
+async function squashOntoBase(exec: Exec, root: string, task: MergedTask, message: string): Promise<void> {
   const head = await git(exec, root, ["rev-parse", "HEAD"]);
   const base = await taskBase(exec, root, task);
   if (head === base) return;

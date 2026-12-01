@@ -17,7 +17,8 @@ function snapshotOf(settings: Partial<Settings> = {}, round = 1, runFirstRound =
     task: {
       title: "T",
       request: "R",
-      settings: { branch: "main", merge: "auto", maxRounds: 3, review: true, models: {}, ...settings },
+      settings: { branch: "main", merge: "auto", maxRounds: 3, review: true, ...settings },
+      agents: { coder: { tier: "big", model: "test/coder", thinking: null }, reviewer: { tier: "huge", model: "test/reviewer", thinking: null } },
       branch: "task",
       mainBranch: "main",
       baseSha: "abc",

@@ -237,19 +237,24 @@ export function resolveSettings(layers: readonly StoredSettings[]): ResolvedSett
 }
 
 // DECISION GATE: Model of a role: factory, the given tier or the role's default tier, resolved from the settings' models
-/** The model `role` runs on. `tier`: a task's `model`, one of `roles.coder` (refused otherwise), absent its last. */
-export function roleModel(settings: ModelSettings, role: ModelRole, tier?: Tier): string {
-  if (role !== "coder") return settings.models[settings.roles[role]];
+/** The tier `role` runs on. `tier`: a task's `model`, one of `roles.coder` (refused otherwise), absent its last. */
+export function roleTier(settings: ModelSettings, role: ModelRole, tier?: Tier): Tier {
+  if (role !== "coder") return settings.roles[role];
   const tiers = settings.roles.coder;
   const picked = tier ?? tiers.at(-1);
   if (picked === undefined || !tiers.includes(picked)) throw new FactoryError("invalid", `a task's model must be one of the coder's tiers [${tiers.join(", ")}], not ${picked}`);
-  return settings.models[picked];
+  return picked;
 }
 
-// DECISION GATE: Coder model of a `tasks.start` task: factory, the supervisor's tier when its role's TASK_TIERS has it, else the `coder` role's default
-export function taskCoderModel(settings: ModelSettings, role: TaskRole, tier?: Tier): string {
-  if (tier === undefined) return roleModel(settings, "coder");
+/** The model `role` runs on: the model of its `roleTier`. */
+export function roleModel(settings: ModelSettings, role: ModelRole, tier?: Tier): string {
+  return settings.models[roleTier(settings, role, tier)];
+}
+
+// DECISION GATE: Coder tier of a `tasks.start` task: factory, the supervisor's tier when its role's TASK_TIERS has it, else the `coder` role's default
+export function taskCoderTier(settings: ModelSettings, role: TaskRole, tier?: Tier): Tier {
+  if (tier === undefined) return roleTier(settings, "coder");
   const allowed = TASK_TIERS[role];
   if (!allowed.includes(tier)) throw new FactoryError("invalid", `a ${role} task's tier must be one of ${allowed.join(", ")}, not ${tier}`);
-  return settings.models[tier];
+  return tier;
 }
