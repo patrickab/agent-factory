@@ -313,7 +313,7 @@ into a brief or a coder's first message, never stored. `mapPart` renders the cur
 orchestrators `map_read`, `map_write`, `map_retire`; coders `map_read`, `map_write`; the planner `map_read`,
 `map_move`, `map_retire`. Every role runs on the short cache.
 
-`src/role-settings.ts` is the one place that says, per role (`ROLE_SETTINGS`), the tools the agent sees and its cache retention (short for all), and, once for all roles, the extension set every factory pi loads (`FACTORY_EXTENSIONS`). A launcher passes `extensionArgs()` and `agentEnv(role)`, never `--tools`. The factory entry `src/pi/factory-agent.ts` makes every other loaded tool invisible to the model and refuses calls to it.
+`src/role-settings.ts` is the one place that says, per role (`ROLE_SETTINGS`), the tools the agent sees and its cache retention (long for the orchestrator, short for the others), and, once for all roles, the extension set every factory pi loads (`FACTORY_EXTENSIONS`). A launcher passes `extensionArgs()` and `agentEnv(role)`, never `--tools`. The factory entry `src/pi/factory-agent.ts` makes every other loaded tool invisible to the model and refuses calls to it.
 
 A scout's report has the sections MISSING, DECISIONS, KEY FACTS, FILES and MEMORY. `FILES` lists the files an orchestrator
 should read for the concern, most important first, each with one reason.

@@ -25,7 +25,7 @@ import type { WaveFile } from "./waves.ts";
 export const SESSION_ROLES = ["coder", "documenter", "reviewer", "orchestrator", "scout", "planner", "architect"] as const satisfies readonly AgentRole[];
 export type SessionRole = (typeof SESSION_ROLES)[number];
 
-const CACHE_LIFETIME_MS: Record<RoleSettings["cacheRetention"], number> = { short: 5 * 60_000 };
+const CACHE_LIFETIME_MS: Record<RoleSettings["cacheRetention"], number> = { short: 5 * 60_000, long: 60 * 60_000 };
 
 export interface ColdResume {
   at: string;

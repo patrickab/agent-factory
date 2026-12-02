@@ -15,7 +15,7 @@ export type AgentRole = (typeof AGENT_ROLES)[number];
 export interface RoleSettings {
   factoryTools: readonly string[];
   otherTools: readonly string[] | "every-loaded";
-  cacheRetention: "short";
+  cacheRetention: "short" | "long";
 }
 
 export const LENS_READING_TOOLS = ["symbol_search", "module_report", "read_symbol", "read_enclosing", "project_report"] as const;
@@ -50,7 +50,7 @@ export const ROLE_SETTINGS: Readonly<Record<AgentRole, RoleSettings>> = {
       "add_task", "change_task", "retry_task", "message_task", "order_wave", "ask_supervisor", "orchestration_done",
     ],
     otherTools: READING_AND_BASH_TOOLS,
-    cacheRetention: "short",
+    cacheRetention: "long",
   },
   // brainstorm is loaded only when the repository has a brainstorm store
   planner: { factoryTools: ["scout", "map_read", "map_move", "map_retire", "plan_done", "brainstorm"], otherTools: READING_TOOLS, cacheRetention: "short" },

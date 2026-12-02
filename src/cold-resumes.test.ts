@@ -46,11 +46,11 @@ describe("coldResumes", () => {
   const causes: [string, SessionRole, Record<string, unknown>[], string][] = [
     ["tool_wait", "coder", [toolResult("t", 10)], "tool_wait"],
     ["factory-state retry", "coder", [{ type: "custom", customType: "factory-state", id: "f", timestamp: time(9), data: { reason: "retry" } }, user("u2", 10)], "retry"],
-    ["orchestrator question", "orchestrator", [user("u2", 10, "The coder of task t1 (abc) of wave w/1 asks, and waits for your answer:\n\nWhy?\n\nAnswer from the code.")], "question"],
+    ["orchestrator question", "orchestrator", [user("u2", 70, "The coder of task t1 (abc) of wave w/1 asks, and waits for your answer:\n\nWhy?\n\nAnswer from the code.")], "question"],
     ["wave reviewer", "reviewer", [user("u2", 10)], "next_review"],
   ];
   test.each(causes)("cause %s", (_name, role, between, cause) => {
-    const entries = [header, request("a1", 1, { cacheWrite: 1000 }), ...between, request("a2", 11, { cacheWrite: 1000 })];
+    const entries = [header, request("a1", 1, { cacheWrite: 1000 }), ...between, request("a2", 71, { cacheWrite: 1000 })];
     expect(coldResumes(entries, role).map((resume) => resume.cause)).toEqual([cause]);
   });
 });
