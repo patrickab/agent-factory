@@ -205,6 +205,9 @@ describe("reviewer tools", () => {
       expect(Object.keys(readStore(root, "plan-adv").docs)).toEqual(["run/contract/api-doc.md"]);
       expect((await call(contractWrite, { name: "api-doc", op: { op: "write_doc", text: "second" } })).isError).toBeUndefined();
       expect(readStore(root, "plan-adv").docs["run/contract/api-doc.md"]).toBe("second");
+      expect((await call(contractWrite, { name: "api-doc.md", op: { op: "write_doc", text: "third" } })).isError).toBeUndefined();
+      expect(Object.keys(readStore(root, "plan-adv").docs)).toEqual(["run/contract/api-doc.md"]);
+      expect(readStore(root, "plan-adv").docs["run/contract/api-doc.md"]).toBe("third");
       expect((await call(contractWrite, { name: "api-doc", op: { op: "add", path: "x", description: "d", text: "t" } })).isError).toBe(true);
       const added = await call(contractWrite, { name: "shared", op: { op: "add", path: "shape", description: "the shape", text: "t" } });
       expect(added.isError).toBeUndefined();
@@ -309,7 +312,7 @@ describe("reviewer tools", () => {
   });
 
   test("the orchestrator's order_wave queues a wave of its plan after other waves and refuses one of another plan or with a started task", async () => {
-    const { ids: [wave, holder, sibling, foreign, started], tools: registered, done } = await orchestratorWorld(["plan-adv", "plan-adv", "plan-adv", "plan-other", "plan-adv"]);
+    const { ids: [wave, holder, sibling, foreign, started, tagged], tools: registered, done } = await orchestratorWorld(["plan-adv", "plan-adv", "plan-adv", "plan-other", "plan-adv", "plan-adv"]);
     try {
       await appendWaveEvent(started, { kind: "tasks", tasks: [{ key: "s", title: "feat: s", request: "r", after: [], files: ["src/s.ts"], id: crypto.randomUUID() }] });
       const taskId = crypto.randomUUID();
@@ -318,6 +321,7 @@ describe("reviewer tools", () => {
       const table: [Record<string, unknown>, string, boolean][] = [
         [{ after: ["rt/a1"], why: "REASON-1" }, wave, true],
         [{ wave: sibling.slice(0, 8), after: ["rt/a1"], why: "REASON-2" }, sibling, true],
+        [{ wave: "rt/a5", after: ["rt/a1"], why: "REASON-TAG" }, tagged, true],
         [{ wave: foreign, after: ["rt/a1"], why: "REASON-3" }, foreign, false],
         [{ wave: started, after: ["rt/a1"], why: "REASON-4" }, started, false],
       ];

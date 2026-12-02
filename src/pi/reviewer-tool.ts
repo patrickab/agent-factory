@@ -26,7 +26,7 @@ import { findWave, noteToSupervisor } from "../core-waves.ts";
 import { wavesHolding } from "../wave-start.ts";
 import { REVIEWER_FIX_CAP, startReviewerFix } from "../wave-fixes.ts";
 import { orderWave } from "../core-plan.ts";
-import { appendWaveEvents, readWave } from "../waves.ts";
+import { appendWaveEvents, listWaves, readWave } from "../waves.ts";
 import { validateTaskSpecs } from "../wave-tasks.ts";
 import { waveContractName, writePlanContract, writeWaveContract } from "../core-contracts.ts";
 import { CONTRACT_DIR, contractKind } from "../contracts.ts";
@@ -138,7 +138,7 @@ function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<type
       },
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
-      const name = nonEmptyString(isRecord(params) ? params.name : undefined);
+      const name = nonEmptyString(isRecord(params) ? params.name : undefined)?.replace(/\.md$/, "");
       if (name === undefined) return toolError("contract_write: name must not be empty");
       try {
         const result = await write(name, isRecord(params) ? params.op : undefined);
@@ -244,7 +244,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       type: "object",
       required: ["after", "why"],
       properties: {
-        wave: { type: "string", description: "Id or unique id prefix of a wave of the plan, default the wave of this turn" },
+        wave: { type: "string", description: "Tag, id or unique id prefix of a wave of the plan, default the wave of this turn" },
         after: { type: "array", items: { type: "string" }, description: "Tags or ids of the waves it waits for" },
         why: { type: "string", description: "Why it waits, for the supervisor" },
       },
@@ -255,7 +255,9 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       const after = Array.isArray(record.after) && record.after.every((name) => typeof name === "string") ? (record.after as string[]) : undefined;
       if (why === undefined || after === undefined) return toolError("order_wave: why must not be empty and after must be a list of tags or ids");
       try {
-        const wave = await findWave(nonEmptyString(record.wave) ?? ids.wave);
+        const named = nonEmptyString(record.wave);
+        const newestOfTag = named === undefined ? undefined : (await listWaves()).filter((file) => file.fold.tag === named && file.fold.stage !== "cancelled").at(-1);
+        const wave = newestOfTag ?? (await findWave(named ?? ids.wave));
         if (wave.declaration.plan !== ids.plan) return toolError(`order_wave: wave ${wave.fold.tag} is not of this plan`);
         await orderWave(wave.fold.id, after, why, agentChildEnv());
         return toolText(`Wave ${wave.fold.tag} queued: it starts on the target's tip once those waves are merged and gets its orchestrating turn then. The supervisor is told.`);
