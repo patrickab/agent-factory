@@ -51,7 +51,8 @@ import { listWaves, type WaveView } from "./waves.ts";
  *   counted per role over the log, so one warm pi in host mode shares each role's count across its assignments
  * - scout: notes `prompt` (each `@path` argument's file inlined, then the message arguments), writes
  *   `$FAKE_SCOUT.writes` through the real `map_write`, then holds (`hold`) or ends with `report`; each assistant
- *   message costs `$FAKE_SCOUT.cost`
+ *   message costs `$FAKE_SCOUT.cost`; for each path of `$FAKE_SCOUT.read` (relative to its cwd) it appends
+ *   `read <path>: <content>` (or `read <path>: missing`) to the report
  * - reviewer, task reviewer: notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
  *   sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`;
  *   the last one repeats) and notes the call (`reviewed`) with its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first
@@ -128,7 +129,10 @@ const playScout = async (prompt, values, session) => {
     message("", plan.cost ?? 0.25);
     return session.isHost ? holdUntilAborted(session) : forever();
   }
-  message(plan.report ?? "MISSING\\n1. nothing\\n\\nDECISIONS\\n- none\\n\\nKEY FACTS\\n- a.txt:1 holds a\\n\\nMEMORY\\n- none", plan.cost ?? 0.25);
+  const report = plan.report ?? "MISSING\\n1. nothing\\n\\nDECISIONS\\n- none\\n\\nKEY FACTS\\n- a.txt:1 holds a\\n\\nMEMORY\\n- none";
+  const contentOf = (path) => (existsSync(join(process.cwd(), path)) ? readFileSync(join(process.cwd(), path), "utf8") : "missing");
+  const reads = (plan.read ?? []).map((path) => \`\\nread \${path}: \${contentOf(path)}\`).join("");
+  message(report + reads, plan.cost ?? 0.25);
 };
 
 const playPlanner = async (prompt, values) => {

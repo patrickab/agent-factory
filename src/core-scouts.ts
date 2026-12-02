@@ -13,10 +13,10 @@ import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from 
 import type { RunnerEnv } from "./launch.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import type { AgentLaunch } from "./state.ts";
-import { git } from "./git.ts";
+import { git, snapshotCommit } from "./git.ts";
 import { lockHeld } from "./lock.ts";
 import { runCommand } from "./run.ts";
-import { cancelScouts, readScout, scoutDirs, scoutLockPath, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutCallerKind, type ScoutView } from "./scouts.ts";
+import { cancelScouts, readScout, scoutDirs, scoutLockPath, scoutSnapshotRef, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutCallerKind, type ScoutView } from "./scouts.ts";
 import { loadSettings, resolveSettings, roleTier, type Tier } from "./settings.ts";
 import { readTask } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
@@ -138,9 +138,15 @@ export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise
   const { caller, plan, wave, dir, concern, questions } = request;
   const agent = await scoutAgent(repo, wave, request.tier);
   const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, plan, writes, commit, agent, createdAt: new Date().toISOString() };
+  // The toplevel, not `dir`: snapshotTree stages `.` relative to its root, so a subdir would miss files.
+  const toplevel = await git(runCommand, dir, ["rev-parse", "--show-toplevel"]);
+  const snapshot = await snapshotCommit(runCommand, toplevel, `chore: the folder of scout ${declaration.id}`);
+  const ref = scoutSnapshotRef(declaration.id);
+  await git(runCommand, repo, ["update-ref", ref, snapshot]);
   try {
     return { dir: await startScout(declaration, env), joined: false };
   } catch (error) {
+    await git(runCommand, repo, ["update-ref", "-d", ref]);
     throw new FactoryError("failed", `the scout did not start (${errorText(error)})`);
   }
 }

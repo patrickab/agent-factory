@@ -13,7 +13,7 @@
 import { randomUUID } from "node:crypto";
 import { access, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { git, nulList, primaryCheckout, snapshotTree, type TaskDiff } from "./git.ts";
+import { git, nulList, primaryCheckout, snapshotCommit, snapshotTree, type TaskDiff } from "./git.ts";
 import { compose } from "./context-launcher.ts";
 import { startAgent, type AgentRun, type Assignment, type PiEvent, type RunEnd } from "./pi-slot-host.ts";
 import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slots.ts";
@@ -431,7 +431,7 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
       `Follow-up messages from the user in the task file are part of the task: a change one of them asks for is on-request.`,
     gates: gatesSection(input.gates).join("\n").trim(),
   });
-  const reviewed = await reviewedCommit(input.exec, input.root);
+  const reviewed = await snapshotCommit(input.exec, input.root, "chore: the reviewed state");
   const repo = (await primaryCheckout(input.exec, input.root)).primary;
   const owner = await taskOwner(input.root);
   const slotRequest = { repo, checkout: { commit: reviewed }, owner, child: true, cancelled: input.cancelled };
@@ -441,13 +441,6 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
   const run = (await withRoleSlot(slotRequest, (slot) => runReviewer({ ...launch, slot, cancelled: input.cancelled, log }))) ?? abortedRun(agent);
   const { status, findings, sessionFile, usage, wallMs } = run;
   return { round, status, approved: approvedFrom(status, findings), findings, model, sessionFile, usage, wallMs };
-}
-
-/** The state the round reviews, uncommitted work included, as a commit on HEAD; no branch or index is touched. */
-async function reviewedCommit(exec: Exec, root: string): Promise<string> {
-  const tree = await snapshotTree(exec, root);
-  const head = await git(exec, root, ["rev-parse", "HEAD"]);
-  return await git(exec, root, ["commit-tree", "--no-gpg-sign", tree, "-p", head, "-m", "chore: the reviewed state"]);
 }
 
 /** The task owner of the pi-slot whose dir is `root`: the task whose run holds it. */

@@ -139,6 +139,24 @@ describe("scouts.start", () => {
     expect(scout.written).toEqual(["map/a/b"]);
   });
 
+  test("a scout sees its caller's folder with uncommitted and new files, and leaves that folder and the repository as they were", async () => {
+    const repo = makeRepo();
+    writeFileSync(join(repo, "staged.txt"), "staged\n");
+    git(repo, "add", "staged.txt");
+    writeFileSync(join(repo, "a.txt"), "a changed\n");
+    writeFileSync(join(repo, "new.txt"), "new\n");
+    const callerState = () => ({ head: git(repo, "rev-parse", "HEAD"), branch: git(repo, "branch", "--show-current"), status: git(repo, "status", "--porcelain"), staged: git(repo, "diff", "--cached") });
+    const before = callerState();
+    scoutPlan({ read: ["a.txt", "new.txt"] });
+    const { scout } = (await callAction("scouts.start", { concern: "a", writes: WRITES, wait: true }, { cwd: repo, origin: "s" })) as { scout: ScoutView };
+    expect(scout.report).toContain("read a.txt: a changed\n");
+    expect(scout.report).toContain("read new.txt: new\n");
+    const [dir] = await scoutDirs();
+    expect((await readScout(dir)).declaration.commit).toBe(before.head);
+    expect(callerState()).toEqual(before);
+    await until(() => git(repo, "for-each-ref", "refs/factory/scouts") === "");
+  });
+
   test("a fifth scout of a caller queues until one of the four ends", async () => {
     const repo = makeRepo();
     scoutPlan({ hold: true });

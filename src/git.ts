@@ -105,6 +105,13 @@ export async function snapshotTree(exec: Exec, root: string): Promise<string> {
   }
 }
 
+/** The working tree of `root` (`snapshotTree`) as a commit on HEAD; no branch, index or file is touched. */
+export async function snapshotCommit(exec: Exec, root: string, message: string): Promise<string> {
+  const tree = await snapshotTree(exec, root);
+  const head = await git(exec, root, ["rev-parse", "HEAD"]);
+  return await git(exec, root, ["commit-tree", "--no-gpg-sign", tree, "-p", head, "-m", message]);
+}
+
 /**
  * The task's git identity. Throws when `cwd` is not the root of a linked git worktree on a branch with at least one
  * commit, or the branch it merges into (`target`, `settings.branch`) does not exist. A task never runs in the

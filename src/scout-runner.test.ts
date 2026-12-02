@@ -2,12 +2,12 @@
 import { beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
+import { caseDir, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { scoutBrief } from "./scout-runner.ts";
 import { waitForScout } from "./core-scouts.ts";
 import { lookPiSlots } from "./pi-slots.ts";
-import { scoutDir, startScout, type ScoutDeclaration } from "./scouts.ts";
+import { scoutDir, scoutSnapshotRef, startScout, type ScoutDeclaration } from "./scouts.ts";
 
 useCoreFixture();
 
@@ -63,6 +63,7 @@ test("a scout run end to end through startScout with the host's fake pi", async 
   git(repo, "add", "later.txt");
   git(repo, "commit", "-qm", "later");
 
+  git(repo, "update-ref", scoutSnapshotRef(declaration.id), declaration.commit);
   const dir = await startScout(declaration);
   const { scout } = await waitForScout(dir);
 
@@ -75,5 +76,6 @@ test("a scout run end to end through startScout with the host's fake pi", async 
   const { slots } = await lookPiSlots();
   expect(slots.find(({ slot }) => slot.dir === slotDir)).toBeDefined();
   expect(git(slotDir, "rev-parse", "HEAD")).toBe(declaration.commit);
+  await until(() => git(repo, "for-each-ref", "refs/factory/scouts") === "");
   expect(slots.filter(({ owner }) => owner?.kind === "scout")).toEqual([]);
 });

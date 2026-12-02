@@ -1,7 +1,7 @@
 /**
  * `bun scout-runner.ts <scout dir>`: one scout's detached runner (`scouts.ts` spawns it).
- * - Waits while `SCOUT_LIMIT` scouts of its caller run, then runs the scout in a pi-slot at the declaration's commit
- *   (`withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`role-settings.ts`)
+ * - Waits while `SCOUT_LIMIT` scouts of its caller run, then runs the scout in a pi-slot at the snapshot of its caller's
+ *   folder (`scoutSnapshotRef`, deleted on the way out; `withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`role-settings.ts`)
  * - The brief is the first message itself (the host has no `@file` inlining); `prompt.md` keeps it for the record
  * - Every assistant message records the running usage totals: a killed scout's cost stays in its record
  */
@@ -19,6 +19,7 @@ import {
   runningScouts,
   SCOUT_LIMIT,
   scoutLockPath,
+  scoutSnapshotRef,
   scoutsDir,
   SCOUT_COMMIT_ENV,
   SCOUT_DIR_ENV,
@@ -27,7 +28,9 @@ import {
   ScoutOutput,
   type ScoutDeclaration,
 } from "./scouts.ts";
+import { git } from "./git.ts";
 import { unlockFile, withLock } from "./lock.ts";
+import { runCommand } from "./run.ts";
 import { errorText } from "./util.ts";
 
 const POLL_MS = 1_000;
@@ -36,7 +39,7 @@ const BRIEF_INSTRUCTION = "The text above is your brief as a scout: follow it an
 /** The scout's brief: the declaration's parts, filled with the map's listing, its paths, concern and numbered questions. */
 export async function scoutBrief(declaration: ScoutDeclaration, root: string): Promise<string> {
   const questions = declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n");
-  const paths = `You write only to: ${declaration.writes.join(", ")}. The code is at commit ${declaration.commit}; it is stamped on your facts for you.`;
+  const paths = `You write only to: ${declaration.writes.join(", ")}. Your folder holds your caller's folder as it is: commit ${declaration.commit} plus its uncommitted and new files; that commit is stamped on your facts for you.`;
   const inputs = { mapListing: (await workMap(root, [])).listing, paths, concern: declaration.concern, questions };
   return (await compose("scout", { root, ...inputs })).first;
 }
@@ -66,9 +69,10 @@ async function main(dir: string): Promise<void> {
   process.on("SIGTERM", () => (isStopping = true));
   if (!(await takeSlot(dir, declaration))) return;
 
+  const snapshot = await git(runCommand, declaration.repo, ["rev-parse", scoutSnapshotRef(declaration.id)]);
   const output = new ScoutOutput();
   const run = await withRoleSlot(
-    { repo: declaration.repo, checkout: { commit: declaration.commit }, owner: { kind: "scout", id: declaration.id }, child: declaration.caller.kind !== "session", cancelled: () => isStopping },
+    { repo: declaration.repo, checkout: { commit: snapshot }, owner: { kind: "scout", id: declaration.id }, child: declaration.caller.kind !== "session", cancelled: () => isStopping },
     async (slot) => {
       const brief = await scoutBrief(declaration, slot.dir);
       await writeFile(join(dir, "prompt.md"), brief);
@@ -112,6 +116,12 @@ if (import.meta.main) {
       return true;
     },
   );
-  await unlockFile(scoutLockPath(dir));
+  try {
+    const { declaration } = await readScout(dir);
+    // Deleting a ref that is already gone succeeds.
+    await git(runCommand, declaration.repo, ["update-ref", "-d", scoutSnapshotRef(declaration.id)]);
+  } finally {
+    await unlockFile(scoutLockPath(dir));
+  }
   process.exit(failed ? 1 : 0);
 }

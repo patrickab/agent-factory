@@ -30,6 +30,11 @@ export const SCOUT_DIR_ENV = "FACTORY_SCOUT_DIR";
 export const SCOUT_STORE_ENV = "FACTORY_SCOUT_STORE";
 export const SCOUT_COMMIT_ENV = "FACTORY_SCOUT_COMMIT";
 
+/** The ref that keeps a scout's snapshot of its caller's folder alive while the scout runs. */
+export function scoutSnapshotRef(id: string): string {
+  return `refs/factory/scouts/${id}`;
+}
+
 export type ScoutCallerKind = "task" | "wave" | "session" | "plan";
 /** `id`: the task's, the wave's, the session's, or the plan's store (its planner's scouts) (null for a caller without one: the CLI). */
 export type ScoutCaller = { kind: ScoutCallerKind; id: string | null };
