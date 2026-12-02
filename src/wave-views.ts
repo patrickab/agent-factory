@@ -23,6 +23,7 @@ import { lockHeld } from "./lock.ts";
 import { scoutDirs, scoutUsage, scoutView, type ScoutCaller, type ScoutView } from "./scouts.ts";
 import { waveFeedback } from "./feedback.ts";
 import { slotWaitingFor } from "./test-slots.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import { type ListingReads, type WaveActionName, findWave, removalBlockers, waveTaskViews } from "./core-waves.ts";
 import { afterLook, queueStalled } from "./wave-start.ts";
 import { type PlannerView, pendingPlans, plannedRows, plannerView, plannerViews, startedPlans } from "./plan-views.ts";
@@ -86,7 +87,8 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const { overrides: _overrides, base: _base, contracts: _contracts, conflicts: _conflicts, taskReviews: _taskReviews, fixes: _fixes, reviewBegan: _began, gatedCommit: _gated, started: _started, spent: _spent, ...fold } = full;
   const { states, views, usages, ownUsages, firstTurns, spents } = await waveTaskViews(full, read);
   const running = runners.length > 0;
-  const waitingForSlot = await slotWaitingFor(runners);
+  const isWaitingForPiSlot = (await lookPiSlots()).waiting.some((owner) => owner.kind === "wave" && owner.id === id);
+  const waitingForSlot = (await slotWaitingFor(runners)) ?? (isWaitingForPiSlot ? "agent" : null);
   const waves = all ?? (await listWaves());
   const look = full.started || fold.stage === "queued" ? await afterLook(full, waves) : null;
   const stackedOn = full.started && !waveFinal(fold.stage) ? (look?.stackedOn ?? []) : [];

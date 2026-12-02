@@ -131,21 +131,21 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
 
 /**
  * Registers `scout`; answers the tracker the extension holds the turn end with.
- * `review`: a wave's reviewer's scout, which always waits and explores `review.repo()`.
+ * `isReview`: a factory agent's scout, which always waits and explores the agent's own folder (its pi-slot).
  */
-export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, review?: { repo(): Promise<string> }): void {
+export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, isReview = false): void {
   const { properties, required } = ACTIONS["scouts.start"].params as { properties: Record<string, unknown>; required: string[] };
   // A factory agent's scout runs on the scout role's tier: it picks none.
   const { wait: _wait, repo: _repo, tier: _tier, ...reviewProperties } = properties;
   const variant =
-    review === undefined
+    !isReview
       ? { description: SCOUT_TOOL_DESCRIPTION, promptSnippet: "Ask a read-only scout about the code; wait for its report or let it follow", properties, params: async (params: unknown) => params, late: undefined }
       : {
           description:
             "Send a read-only scout into the work under review: it answers a concern (and questions) from the repository's map, explores where the map is not current, writes what it learns to the map paths you give it (writes) and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY. The call waits for the report, 15 minutes at the latest.",
           promptSnippet: "Ask a read-only scout about the code and wait for its report",
           properties: reviewProperties,
-          params: async (params: unknown) => ({ ...(isRecord(params) ? params : {}), repo: await review.repo(), wait: true }),
+          params: async (params: unknown) => ({ ...(isRecord(params) ? params : {}), wait: true }),
           // Instead of where its report would arrive: a reviewer cannot read it later.
           late: "its report did not arrive in time: go on without it",
         };

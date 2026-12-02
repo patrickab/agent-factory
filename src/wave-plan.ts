@@ -33,11 +33,10 @@ export async function landFinishedPlan(fold: WaveFold): Promise<void> {
   if (!isPlanEnded || isLandingNoted) return;
   try {
     const { result } = await callFactoryTool({ action: "plans.finish", plan: fold.plan }, false, { origin: fold.origin ?? undefined });
-    const { target, commit, keptWorktrees, alreadyLanded } = result as { target: string; commit: string; keptWorktrees: string[]; alreadyLanded: boolean };
+    const { target, commit, alreadyLanded } = result as { target: string; commit: string; alreadyLanded: boolean };
     // Another wave's runner landed it while this one waited for the plan's lock.
     if (alreadyLanded) return;
-    const kept = keptWorktrees.length === 0 ? "" : `; worktrees kept: ${keptWorktrees.join(", ")}`;
-    await noteToSupervisor(fold.id, `plan ${fold.plan} landed on ${target} at ${commit}${kept}`, null, "plan");
+    await noteToSupervisor(fold.id, `plan ${fold.plan} landed on ${target} at ${commit}`, null, "plan");
   } catch (error) {
     await noteToSupervisor(fold.id, `plans.finish of ${fold.plan} did not land: ${errorText(error)}`, null, "plan_failed");
   }

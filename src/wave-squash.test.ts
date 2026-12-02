@@ -4,7 +4,7 @@
  * reviewer a fake `pi` on PATH that approves.
  */
 import { describe, expect } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { wavePath } from "./wave-poke.ts";
@@ -12,7 +12,7 @@ import { git } from "./core-test-kit.ts";
 import { runWave } from "./wave-runner.ts";
 import { waveCommitsRef } from "./wave-review.ts";
 import { writeTask } from "./tasks.ts";
-import { BRANCH, caseDir, commit, getWave, holding, reviewWorktree, setState, TAG, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, getWave, holding, waveHeldSlots, setState, TAG, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { appendWaveEvent, readWave } from "./waves.ts";
 
 const test = useWaveFixture();
@@ -47,7 +47,7 @@ async function expectLanded(repo: string, from: string, subjects: string[], land
   expect(git(repo, "log", "--reverse", "--format=%s", `${from}..${REF()}`)).toBe(subjects.join("\n"));
   expect(git(repo, "rev-parse", "main^{tree}")).toBe(git(repo, "rev-parse", `${REF()}^{tree}`));
   expect(branchExists(repo)).toBe(false);
-  expect(existsSync(reviewWorktree(repo))).toBe(false);
+  expect(await waveHeldSlots()).toEqual([]);
   expect(wave.merge).toEqual({ at: expect.any(String), from, to: main, ref: REF(), commits: subjects.length, subjects, ...landing });
   expect((await kinds()).filter((kind) => kind === "merge")).toHaveLength(1);
 }

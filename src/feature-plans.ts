@@ -2,12 +2,11 @@
  * Plans: a plan's memory store with its central branch and worktree. Its one record is `run/plan.md` in the store
  * (repository, branch, worktree, target lines); nothing lives in the factory home. `waves.start` reads `planBranch`.
  */
-import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { card, notice } from "./cards.ts";
 import { loadTaskFiles } from "./config.ts";
 import { nonEmpty, primaryOf, type CallContext, type Handler } from "./core-shared.ts";
-import { waveReviewWorktree, waveTaskViews } from "./core-waves.ts";
+import { waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { feature, REPO, spec, WAVE_TASK_ITEM, type Handlers, type Schema } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
@@ -102,7 +101,7 @@ async function landPlan(plan: Plan, { env, origin }: CallContext) {
   const centralTip = () => git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
   let tip = await centralTip();
   const isLanded = (await runCommand(["git", "merge-base", "--is-ancestor", tip, `refs/heads/${target}`], { cwd: plan.repo })).exitCode === 0;
-  if (isLanded) return { store: plan.store, branch: plan.branch, target, commit: tip, stashConflicts: [], keptWorktrees: [], alreadyLanded: true };
+  if (isLanded) return { store: plan.store, branch: plan.branch, target, commit: tip, stashConflicts: [], alreadyLanded: true };
   if (await commitDecisionsFile(plan)) tip = await centralTip();
   const proofId = await baseProof(plan.repo, plan.branch, tip, origin ?? null, env ?? process.env);
   // baseProof answers a passed proof of the tip or a running one; a failed one is never reused, so a new proof runs.
@@ -121,13 +120,6 @@ async function landPlan(plan: Plan, { env, origin }: CallContext) {
   const { result } = await mergeTask({ exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
   if (result.kind !== "merged") throw new FactoryError("failed", `plans.finish: ${plan.branch} did not land on ${target}: ${landingFailure(result)}`);
 
-  const keptWorktrees: string[] = [];
-  for (const { declaration } of waves) {
-    const path = waveReviewWorktree(declaration);
-    if (!existsSync(path)) continue;
-    const removal = await runCommand(["git", "worktree", "remove", path], { cwd: plan.repo });
-    if (removal.exitCode !== 0) keptWorktrees.push(path);
-  }
   // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.
   const commit = result.merge.commit as string;
   if (config.hooks.after_land.length > 0) {
@@ -136,7 +128,7 @@ async function landPlan(plan: Plan, { env, origin }: CallContext) {
       throw new FactoryError("failed", `plans.finish: ${plan.branch} landed on ${target} at ${commit}, but hooks.after_land did not start: ${errorText(error)}`);
     });
   }
-  return { store: plan.store, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], keptWorktrees, alreadyLanded: false };
+  return { store: plan.store, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], alreadyLanded: false };
 }
 
 /** An ended `hooks.after_land` of a Pi session, told once: key `land-hook:<id>:ended`. */
@@ -333,7 +325,7 @@ export const PLANS = feature({
         }),
     ),
     "plans.finish": spec(
-      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Commits the decisions of the repository's brainstorm to DECISIONS.md on the central branch when they changed, so the target carries them; proves the central tip green (refused while the proof runs; a failed proof is answered with its gate and log and proven again), lands the central branch on the plan's target branch (rebase onto a moved target, autostash of a dirty checkout) and removes the review worktrees of the plan's waves; the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, keptWorktrees, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
+      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Commits the decisions of the repository's brainstorm to DECISIONS.md on the central branch when they changed, so the target carries them; proves the central tip green (refused while the proof runs; a failed proof is answered with its gate and log and proven again), lands the central branch on the plan's target branch (rebase onto a moved target, autostash of a dirty checkout); the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       true,

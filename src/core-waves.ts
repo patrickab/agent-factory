@@ -4,12 +4,13 @@
  * - A stage change is a compare-and-append on the log (`waves.ts`), then a poke; `WaveView.actions` holds the same
  *   predicates
  */
-import { existsSync } from "node:fs";
+import { realpath } from "node:fs/promises";
 import { withContractsLock } from "./contracts.ts";
 import { byId, oneLine, type Handler } from "./core-shared.ts";
 import { approveRestingTask, cancelTask, droppedWork, refusal, retryRestingTask, taskLook, taskView, withTaskLock, type TaskView } from "./core-tasks.ts";
-import { dropPackageSnapshots, git, worktreeChanges } from "./git.ts";
-import { deleteTask, localBranchExists, type RunnerEnv, worktreePath } from "./launch.ts";
+import { git } from "./git.ts";
+import { deleteTask, localBranchExists, type RunnerEnv } from "./launch.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import { runCommand } from "./run.ts";
 import { BASE_RED } from "./pipeline.ts";
 import { isFinal, type Spent, type State } from "./state.ts";
@@ -33,9 +34,22 @@ function requireRemovable(view: TaskView): void {
   if (refused !== null) throw refused;
 }
 
-/** The wave's review worktree (`wave-process.ts`): one per wave, next to the tasks' worktrees. */
-export function waveReviewWorktree(declaration: Pick<WaveDeclaration, "id" | "repo">): string {
-  return worktreePath(declaration.repo, `wave-${short(declaration.id)}-review`);
+/**
+ * Detaches HEAD in the pi-slot folder that has `branch` checked out while no live process holds its lease (a wave
+ * runner died holding its review folder), so `git branch -D` may delete the branch.
+ */
+export async function detachOrphanedBranch(repo: string, branch: string): Promise<void> {
+  const list = await git(runCommand, repo, ["worktree", "list", "--porcelain"]);
+  const holder = list.split("\n\n").find((block) => block.split("\n").includes(`branch refs/heads/${branch}`));
+  if (holder === undefined) return;
+  const folder = holder.split("\n")[0].replace(/^worktree /, "");
+  const { slots } = await lookPiSlots();
+  const resolvedFolder = await realpath(folder);
+  const isOrphanedSlot = (
+    await Promise.all(slots.map(async ({ slot, owner }) => owner === null && (await realpath(slot.dir)) === resolvedFolder))
+  ).some(Boolean);
+  if (!isOrphanedSlot) return;
+  await git(runCommand, folder, ["checkout", "--quiet", "--detach"]);
 }
 
 /**
@@ -277,14 +291,6 @@ export const WAVE_HANDLERS = {
           throw error;
         }
       }
-      // A review worktree a block left behind: removed with the wave, unless it holds somebody's work (without force).
-      const review = waveReviewWorktree(declaration);
-      const hasReview = existsSync(review);
-      if (hasReview && params.force !== true && (await worktreeChanges(runCommand, review, true))) {
-        throw new FactoryError("refused", `wave ${shown}: its review worktree ${review} holds uncommitted changes, commit or remove them there, or give force: true to remove it anyway`, {
-          force: true,
-        });
-      }
       for (const record of records) {
         await withTaskLock(
           record,
@@ -296,11 +302,7 @@ export const WAVE_HANDLERS = {
         );
       }
       // Before the branch: `git branch -D` refuses a branch a worktree has checked out.
-      if (hasReview) {
-        await dropPackageSnapshots(runCommand, review);
-        const removed = await runCommand(["git", "worktree", "remove", ...(params.force === true ? ["--force"] : []), review], { cwd: repo });
-        if (removed.exitCode !== 0) throw new FactoryError("failed", `wave ${shown}: removing its review worktree ${review} failed: ${oneLine(removed.output)}`);
-      }
+      await detachOrphanedBranch(repo, declaration.branch);
       // Only a branch the target has all of: a merged wave's (a `squash` wave's runner deleted it already, its commits
       // stay under their ref, which the factory never deletes), or an empty one of a wave that never started. Any other
       // branch may hold work nobody merged.

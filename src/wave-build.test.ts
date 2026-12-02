@@ -159,10 +159,11 @@ describe("a task stacked on a cancelled one", () => {
 
   test("on a blocked one keeps its state and raises no note", async () => {
     await stackedWave("blocked");
-    process.env.FAKE_REVIEW_SLEEP = "120000";
+    // Held until aborted: the reviewer's prompt waits for a gate that never opens.
+    process.env.FAKE_PI_GATE = join(caseDir, "never");
     expect(await pokeWave(WAVE())).toBe(true);
     // The step reached the review: it passed where stranded tasks are stopped.
-    await until(() => noted("reviewing").length > 0);
+    await until(() => noted<{ type: string }>("rpc").some((command) => command.type === "prompt"));
     const [pid] = await liveWaveRunners(WAVE());
     process.kill(pid, "SIGTERM");
     await until(async () => (await liveWaveRunners(WAVE())).length === 0);

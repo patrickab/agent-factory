@@ -7,8 +7,8 @@
 # Commands run in the task's worktree: after_create once it exists, and
 # after_merge in the main checkout after a merge that changed a lockfile.
 #
-# The factory makes some worktrees itself, not with agent-worktree: a wave's review worktree and the worktree of
-# gates.prove. Nothing copies packages into them: they get them only from after_create, so install them there.
+# The factory makes the worktree of gates.prove itself, not with agent-worktree. Nothing copies packages into it:
+# it gets them only from after_create, so install them there.
 hooks:
   after_create: []
   # after_create:

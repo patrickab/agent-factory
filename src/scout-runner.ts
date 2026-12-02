@@ -1,17 +1,14 @@
 /**
  * `bun scout-runner.ts <scout dir>`: one scout's detached runner (`scouts.ts` spawns it).
- * - Queues for an agent slot (`test-slots.ts`; an agent's own scout runs on the agent's) and while `SCOUT_LIMIT`
- *   scouts of its caller run, then runs `pi -p` with the factory's extensions and the scout's role env
- *   (`role-settings.ts`: read-only tools, a read-only `git` and the map tools)
- * - The brief is written to `prompt.md` and passed as `@<path>`: Pi inlines it whole into the first message, and a
- *   file keeps a large brief under the argv string limit
- * - Every assistant message appends the running usage totals: a killed scout's cost stays in its record
- * - Imports only Bun, `node:` and plain plugin modules
+ * - Waits while `SCOUT_LIMIT` scouts of its caller run, then runs the scout in a pi-slot at the declaration's commit
+ *   (`withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`role-settings.ts`)
+ * - The brief is the first message itself (the host has no `@file` inlining); `prompt.md` keeps it for the record
+ * - Every assistant message records the running usage totals: a killed scout's cost stays in its record
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { compose } from "./context-launcher.ts";
-import { agentEnv, extensionArgs } from "./role-settings.ts";
+import { runRoleChild, withRoleSlot } from "./review.ts";
 import { workMap } from "./repo-map.ts";
 import {
   callerKey,
@@ -25,22 +22,23 @@ import {
   scoutsDir,
   SCOUT_COMMIT_ENV,
   SCOUT_DIR_ENV,
+  SCOUT_ID_ENV,
   SCOUT_STORE_ENV,
   ScoutOutput,
   type ScoutDeclaration,
 } from "./scouts.ts";
 import { unlockFile, withLock } from "./lock.ts";
-import { AGENT_HELD_ENV, slotPool, takeSlot as takeAgentSlot } from "./test-slots.ts";
 import { errorText } from "./util.ts";
 
 const POLL_MS = 1_000;
+const BRIEF_INSTRUCTION = "The text above is your brief as a scout: follow it and end with the report it describes.";
 
 /** The scout's brief: the declaration's parts, filled with the map's listing, its paths, concern and numbered questions. */
-export async function scoutBrief(declaration: ScoutDeclaration): Promise<string> {
+export async function scoutBrief(declaration: ScoutDeclaration, root: string): Promise<string> {
   const questions = declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n");
   const paths = `You write only to: ${declaration.writes.join(", ")}. The code is at commit ${declaration.commit}; it is stamped on your facts for you.`;
-  const inputs = { mapListing: (await workMap(declaration.cwd, [])).listing, paths, concern: declaration.concern, questions };
-  return (await compose("scout", { root: declaration.cwd, ...inputs })).first;
+  const inputs = { mapListing: (await workMap(root, [])).listing, paths, concern: declaration.concern, questions };
+  return (await compose("scout", { root, ...inputs })).first;
 }
 
 async function finalState(dir: string): Promise<boolean> {
@@ -64,50 +62,40 @@ async function takeSlot(dir: string, declaration: ScoutDeclaration): Promise<boo
 
 async function main(dir: string): Promise<void> {
   const { declaration } = await readScout(dir);
-  let child: ReturnType<typeof Bun.spawn> | undefined;
-  let stopping = false;
-  process.on("SIGTERM", () => {
-    stopping = true;
-    child?.kill("SIGTERM");
-    if (child === undefined) process.exit(0);
-  });
-  // Held until this runner exits (a holder that ends frees its slot).
-  if (!process.env[AGENT_HELD_ENV]) await takeAgentSlot(slotPool("agent"));
+  let isStopping = false;
+  process.on("SIGTERM", () => (isStopping = true));
   if (!(await takeSlot(dir, declaration))) return;
 
-  const promptFile = join(dir, "prompt.md");
-  await writeFile(promptFile, await scoutBrief(declaration));
-  const argv = ["pi", "--mode", "json", "-p", ...extensionArgs()];
-  argv.push("--append-system-prompt", (await compose("scout", { root: declaration.cwd })).system);
-  argv.push("--session-dir", join(dir, "session"));
-  argv.push("--model", declaration.agent.model);
-  if (declaration.agent.thinking !== null) argv.push("--thinking", declaration.agent.thinking);
-  argv.push(`@${promptFile}`, "The file above (prompt.md) is your brief as a scout: follow it and end with the report it describes.");
-  const env = { ...process.env, [SCOUT_DIR_ENV]: dir, [SCOUT_STORE_ENV]: declaration.store, [SCOUT_COMMIT_ENV]: declaration.commit, ...agentEnv("scout") };
-  if (stopping) return;
-  child = Bun.spawn(argv, { cwd: declaration.cwd, env, stdin: "ignore", stdout: "pipe", stderr: "inherit" });
-
   const output = new ScoutOutput();
-  let buffer = "";
-  const decoder = new TextDecoder();
-  for await (const chunk of child.stdout as ReadableStream<Uint8Array>) {
-    buffer += decoder.decode(chunk, { stream: true });
-    let newline = buffer.indexOf("\n");
-    while (newline >= 0) {
-      const line = buffer.slice(0, newline);
-      buffer = buffer.slice(newline + 1);
-      if (output.line(line)) await recordScoutUsage(dir, output.usage);
-      newline = buffer.indexOf("\n");
-    }
-  }
-  if (buffer.trim() !== "" && output.line(buffer)) await recordScoutUsage(dir, output.usage);
-  const exitCode = await child.exited;
-  if (stopping || (await finalState(dir))) {
-    if (!(await finalState(dir))) await recordScoutState(dir, "cancelled");
+  const run = await withRoleSlot(
+    { repo: declaration.repo, checkout: { commit: declaration.commit }, owner: { kind: "scout", id: declaration.id }, child: declaration.caller.kind !== "session", cancelled: () => isStopping },
+    async (slot) => {
+      const brief = await scoutBrief(declaration, slot.dir);
+      await writeFile(join(dir, "prompt.md"), brief);
+      return runRoleChild("scout", {
+        slot,
+        dir: join(dir, "session"),
+        sessionId: crypto.randomUUID(),
+        agentRole: "scout",
+        agent: declaration.agent,
+        rolePrompt: undefined,
+        prompt: `${brief}\n\n${BRIEF_INSTRUCTION}`,
+        values: { [SCOUT_DIR_ENV]: dir, [SCOUT_STORE_ENV]: declaration.store, [SCOUT_COMMIT_ENV]: declaration.commit, [SCOUT_ID_ENV]: declaration.id },
+        log: (text) => console.error(text),
+        cancelled: () => isStopping,
+        onEvent: async (event) => {
+          if (output.event(event)) await recordScoutUsage(dir, output.usage);
+        },
+      });
+    },
+  );
+  if (await finalState(dir)) return;
+  if (isStopping || run === null || run.end.kind === "cancelled") {
+    await recordScoutState(dir, "cancelled");
     return;
   }
-  if (exitCode !== 0 || output.lastText === "") {
-    await recordScoutState(dir, "failed", exitCode !== 0 ? `pi exited with ${exitCode}` : "the scout ended without a report");
+  if (run.end.kind !== "settled" || output.lastText === "") {
+    await recordScoutState(dir, "failed", run.end.kind !== "settled" ? (run.end.error ?? `the scout's run ended ${run.end.kind}`) : "the scout ended without a report");
     return;
   }
   await writeFile(join(dir, "report.md"), `${output.lastText}\n`);

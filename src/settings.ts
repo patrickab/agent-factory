@@ -162,11 +162,6 @@ export function repoDirName(repo: string): string {
   return `--${resolve(repo).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;
 }
 
-/** Shared process cwd of every session of `role` for the repository `repo` (a primary checkout); the factory writes nothing into it. */
-export function roleCwd(role: "orchestrator" | "reviewer", repo: string): string {
-  return join(factoryHome(), "cwd", role, repoDirName(repo));
-}
-
 function reposDir(): string {
   return join(factoryHome(), "repos");
 }

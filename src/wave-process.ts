@@ -1,18 +1,14 @@
 /**
- * What the wave runner process's steps share: its `CommandRunner` and stop flag, the log, stage changes and the review
- * worktree. Imported only by the runner's modules: its state is the process's.
+ * What the wave runner process's steps share: its `CommandRunner` and stop flag, the log, stage changes and the held
+ * review pi-slot. Imported only by the runner's modules: its state is the process's.
  * - A stage change is a compare-and-append on the stage it left: a `waves.add` that came first wins
  */
-import { existsSync, realpathSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { withoutPaths } from "./agent-view.ts";
 import { loadTaskFiles } from "./config.ts";
-import { abortLeftoverRebase, dropPackageSnapshots, git, worktreeChanges } from "./git.ts";
-import { runAfterCreate } from "./launch.ts";
-import { waveReviewWorktree } from "./core-waves.ts";
+import { abortLeftoverRebase, git } from "./git.ts";
+import { acquireSlot, type PiSlot, type SlotLease } from "./pi-slots.ts";
 import { type ReviewEachDeps } from "./review-each.ts";
 import { CommandRunner } from "./run.ts";
-import { outputTail } from "./util.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveDeclaration, type WaveFold, type WaveReason, type WaveStage } from "./waves.ts";
 
 /** How often the wait looks for the poke marker. */
@@ -27,6 +23,9 @@ export let stopping = false;
 
 /** Aborted when the runner stops: the launch of a task in progress is undone, no further one starts. */
 export const stopped = new AbortController();
+
+/** The lease of the wave's review folder while the wave reviews or merges. */
+let reviewLease: SlotLease | null = null;
 
 export function log(id: string, text: string): void {
   console.error(`${new Date().toISOString()} wave ${id.slice(0, 8)}: ${text}`);
@@ -75,13 +74,12 @@ export async function moveStage(fold: WaveFold, from: WaveStage, choose: Chooser
 }
 
 /**
- * `detail` as the stage event stores it: no path (invariant 10). The review worktree is named by its wave, a path in
+ * `detail` as the stage event stores it: no path (invariant 10). The review folder is named by its wave, a path in
  * the repository is made relative, any other absolute path is `<path>`; the text with its paths goes to the log.
  */
 function pathFree(declaration: WaveDeclaration, detail: string): string {
-  const relative = detail
-    .split(waveReviewWorktree(declaration))
-    .join(`the review worktree of wave ${declaration.id.slice(0, 8)}`)
+  const reviewFolderNamed = reviewLease === null ? detail : detail.split(reviewLease.slot.dir).join(`the review folder of wave ${declaration.id.slice(0, 8)}`);
+  const relative = reviewFolderNamed
     .split(`${declaration.repo}/`)
     .join("")
     .split(declaration.repo)
@@ -99,60 +97,23 @@ export async function targetConfig(declaration: WaveDeclaration, root: string) {
 }
 
 /**
- * The review worktree on the wave's branch: the existing one (a run before this one left it), else a new one with the
- * `after_create` hooks of the target's tip. A new one whose hooks fail is removed again (as `launchTask` does for a
- * task): a later run prepares a fresh one rather than reuse one the hooks never finished. A rebase a dead run left in
- * progress is aborted. A directory at its path that is no valid worktree of the repository (a runner killed while git
- * added or removed it left it without a usable `.git`) is removed first and the worktree list pruned.
+ * The review folder: the pi-slot this process holds for the wave, else one leased on the wave's branch. Null when the
+ * runner stops while queued. A rebase a dead run left in progress is aborted. No agent runs in it.
  */
-export async function ensureWorktree(declaration: WaveFold): Promise<string> {
-  const path = waveReviewWorktree(declaration);
-  if (existsSync(path) && !(await validWorktree(declaration.repo, path))) {
-    log(declaration.id, `the review worktree ${path} is no valid worktree of the repository: removed`);
-    await rm(path, { recursive: true, force: true });
-    await git(runner.cleanup, declaration.repo, ["worktree", "prune"]);
-  }
-  if (!existsSync(path)) {
-    await git(runner.cleanup, declaration.repo, ["worktree", "prune"]);
-    await git(runner.cleanup, declaration.repo, ["worktree", "add", "--quiet", path, declaration.branch]);
-    try {
-      const { config } = await targetConfig(declaration, path);
-      await runAfterCreate(runner.run, path, config.hooks.after_create);
-    } catch (error) {
-      await dropPackageSnapshots(runner.cleanup, path);
-      await runner.cleanup(["git", "worktree", "remove", "--force", path], { cwd: declaration.repo });
-      await runner.cleanup(["git", "worktree", "prune"], { cwd: declaration.repo });
-      throw error;
-    }
-  }
-  await abortLeftoverRebase(runner.cleanup, path);
-  return path;
+export async function holdReviewSlot(fold: WaveFold): Promise<PiSlot | null> {
+  if (reviewLease !== null) return reviewLease.slot;
+  const lease = await acquireSlot({ repo: fold.repo, checkout: { branch: fold.branch }, owner: { kind: "wave", id: fold.id }, stop: () => stopping });
+  if (lease === null) return null;
+  reviewLease = lease;
+  await abortLeftoverRebase(runner.cleanup, lease.slot.dir);
+  return lease.slot;
 }
 
-/** Whether `path` is a worktree git lists for `repo` (not prunable) and whose top level git resolves to `path`. */
-async function validWorktree(repo: string, path: string): Promise<boolean> {
-  const real = realpathSync(path);
-  const list = await git(runner.cleanup, repo, ["worktree", "list", "--porcelain"]);
-  const entry = list.split("\n\n").find((block) => {
-    const listed = block.split("\n")[0].replace(/^worktree /, "");
-    return existsSync(listed) && realpathSync(listed) === real;
-  });
-  if (entry === undefined || entry.split("\n").some((line) => line.startsWith("prunable"))) return false;
-  const top = await git(runner.cleanup, path, ["rev-parse", "--show-toplevel"]).catch(() => null);
-  return top !== null && top !== "" && existsSync(top) && realpathSync(top) === real;
-}
-
-/**
- * Removes the review worktree unless it holds anything uncommitted: then it stays, nothing is deleted. (A stopping
- * runner's steps leave it to the resume.)
- */
-export async function removeWorktree(declaration: WaveDeclaration): Promise<void> {
-  const path = waveReviewWorktree(declaration);
-  if (!existsSync(path)) return;
-  // Only a worktree git will remove: one that stays keeps its packages.
-  if (!(await worktreeChanges(runner.cleanup, path, true).catch(() => true))) await dropPackageSnapshots(runner.cleanup, path);
-  const result = await runner.cleanup(["git", "worktree", "remove", path], { cwd: declaration.repo });
-  if (result.exitCode !== 0) log(declaration.id, `the review worktree ${path} stays: ${outputTail(result.output)}`);
+/** Releases the held review folder, its HEAD detached so the branch is free; idempotent. */
+export async function releaseReviewSlot(): Promise<void> {
+  const lease = reviewLease;
+  reviewLease = null;
+  await lease?.release();
 }
 
 /** Stops the process's steps: the stop flag, the running agents' signal and the running commands. */

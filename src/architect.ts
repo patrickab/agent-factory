@@ -5,7 +5,8 @@
  * by `ARCHITECT_PLAN_ENV`).
  * - Its records live beside the planner's, in `<factory home>/planners/<store URI-encoded>/architect/`: `log.jsonl`
  *   (turns and their ends) and one directory per turn (its fresh Pi session and `brief.md`)
- * - A turn runs inside the planner's runner, under its lock, in a detached worktree of its own, removed after the turn
+ * - A turn runs inside the planner's runner, under its lock, in a pi-slot of its own at the central branch's tip
+ *   (detached), released after the turn
  * - Imports no feature module: `feature-planner.ts` and `planner-runner.ts` import it
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -13,17 +14,16 @@ import { basename, join } from "node:path";
 import { CONTRACT_DIR, contractsByStability, readContract } from "./contracts.ts";
 import { plannedStates, readExecutionPlan } from "./execution-plan.ts";
 import { git } from "./git.ts";
-import { worktreePath } from "./launch.ts";
 import { plannerDir } from "./planner.ts";
 import { compose } from "./context-launcher.ts";
 import { Log, record } from "./records.ts";
 import type { AgentLaunch } from "./state.ts";
 import { mapPart } from "./repo-map.ts";
-import { runRoleChild } from "./review.ts";
-import { runCommand, type Exec } from "./run.ts";
+import type { PiEvent } from "./pi-slot-host.ts";
+import { runRoleChild, withRoleSlot } from "./review.ts";
+import { runCommand } from "./run.ts";
 import { loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import { ls } from "./store.ts";
-import { jsonLines } from "./util.ts";
 
 export const ARCHITECT_PLAN_ENV = "FACTORY_ARCHITECT_PLAN";
 export const ARCHITECT_DONE_TOOL = "architect_done";
@@ -94,10 +94,10 @@ async function architectBrief(input: ArchitectInput, worktree: string): Promise<
 
 type ArchitectOutputEvent = { type?: string; toolName?: string; isError?: boolean; result?: { details?: ArchitectDone } };
 
-/** The details of the last successful `architect_done` in the child's JSONL stdout, null when none. */
-function architectDone(stdout: string): ArchitectDone | null {
+/** The details of the last successful `architect_done` in the child's events, null when none. */
+function architectDone(events: readonly PiEvent[]): ArchitectDone | null {
   let done: ArchitectDone | null = null;
-  for (const event of jsonLines<ArchitectOutputEvent>(stdout)) {
+  for (const event of events as ArchitectOutputEvent[]) {
     if (event.type === "tool_execution_end" && event.toolName === ARCHITECT_DONE_TOOL && !event.isError) done = event.result?.details ?? null;
   }
   return done;
@@ -105,39 +105,37 @@ function architectDone(stdout: string): ArchitectDone | null {
 
 type ArchitectInput = { store: string; repo: string; branch: string; planDocument: string; origin: string | null };
 
-/** One turn: its directory, worktree and child; the done call's details, or why it failed. */
-async function architectTurnResult(input: ArchitectInput, turn: string, log: (text: string) => void, exec: Exec): Promise<ArchitectDone | string> {
+/** One turn: its directory, pi-slot and child; the done call's details, or why it failed. */
+async function architectTurnResult(input: ArchitectInput, turn: string, log: (text: string) => void): Promise<ArchitectDone | string> {
   const dir = join(architectDir(input.store), turn);
-  const worktree = worktreePath(input.repo, `architect-${turn.slice(0, 8)}`);
-  try {
-    await mkdir(dir, { recursive: true });
-    await git(runCommand, input.repo, ["worktree", "add", "--quiet", "--detach", worktree, input.branch]);
+  await mkdir(dir, { recursive: true });
+  const tip = await git(runCommand, input.repo, ["rev-parse", `${input.branch}^{commit}`]);
+  // DECISION GATE: Architect tier and thinking: factory, from the repo's `architect` role tier; thinking fixed at medium
+  const settings = resolveSettings([await loadSettings(input.repo)]);
+  const tier = roleTier(settings, "architect");
+  const agent: AgentLaunch = { tier, model: settings.models[tier], thinking: "medium" };
+  const values = { [ARCHITECT_PLAN_ENV]: input.store };
+  const slotRequest = { repo: input.repo, checkout: { commit: tip }, owner: { kind: "plan" as const, id: input.store }, child: false, cancelled: () => false };
+  const run = await withRoleSlot(slotRequest, async (slot) => {
     const briefFile = join(dir, "brief.md");
-    await writeFile(briefFile, await architectBrief(input, worktree));
-    // DECISION GATE: Architect tier and thinking: factory, from the repo's `architect` role tier; thinking fixed at medium
-    const settings = resolveSettings([await loadSettings(input.repo)]);
-    const tier = roleTier(settings, "architect");
-    const agent: AgentLaunch = { tier, model: settings.models[tier], thinking: "medium" };
-    const env = { [ARCHITECT_PLAN_ENV]: input.store };
+    await writeFile(briefFile, await architectBrief(input, slot.dir));
     const prompt = `The plan needs your architecture: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { cwd: worktree, worktree, dir, agentRole: "architect" as const, agent, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
+    const launch = { slot, dir, sessionId: crypto.randomUUID(), agentRole: "architect" as const, agent, rolePrompt: undefined, prompt, values, log, cancelled: () => false };
     await appendArchitectEvent(input.store, { kind: "launch", id: turn, agent });
-    const run = await runRoleChild(exec, "architect", launch);
-    if (run === null) return "the architect got no agent slot";
-    if (run.child.exitCode !== 0) return `the architect exited with ${run.child.exitCode}`;
-    if (run.edited.length > 0) return `the architect changed its worktree (${run.edited.join(", ")})`;
-    return architectDone(run.child.stdout) ?? `the architect ended without ${ARCHITECT_DONE_TOOL}`;
-  } finally {
-    await runCommand(["git", "worktree", "remove", "--force", worktree], { cwd: input.repo });
-  }
+    return await runRoleChild("architect", launch);
+  });
+  if (run === null) return "the architect got no agent slot";
+  if (run.end.kind !== "settled") return `the architect's run ended ${run.end.kind}: ${run.end.error}`;
+  if (run.edited.length > 0) return `the architect changed its worktree (${run.edited.join(", ")})`;
+  return architectDone(run.events) ?? `the architect ended without ${ARCHITECT_DONE_TOOL}`;
 }
 
 /** Runs one architect turn between its `turn` and `end` events; answers why it failed, null when done. */
-export async function runArchitect(exec: Exec, input: ArchitectInput, log: (text: string) => void): Promise<string | null> {
+export async function runArchitect(input: ArchitectInput, log: (text: string) => void): Promise<string | null> {
   const id = crypto.randomUUID();
   const executionPlanAt = (await readExecutionPlan(input.store))?.at ?? "";
   await appendArchitectEvent(input.store, { kind: "turn", id, executionPlanAt, origin: input.origin });
-  const result = await architectTurnResult(input, id, log, exec).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
+  const result = await architectTurnResult(input, id, log).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
   if (typeof result === "string") {
     await appendArchitectEvent(input.store, { kind: "end", id, state: "failed", error: result });
     return result;

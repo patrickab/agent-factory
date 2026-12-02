@@ -79,7 +79,8 @@ const UNIX_SOCKET_PATH_LIMIT = 108;
 const HOST_START_TIMEOUT_MS = 60_000;
 const HOST_POLL_MS = 50;
 const LOG_TAIL_LINES = 20;
-const RUNNER_PATH = join(import.meta.dir, "pi-slot-host-runner.ts");
+// `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory.
+const RUNNER_PATH = join(import.meta.dirname, "pi-slot-host-runner.ts");
 
 /** The files of a slot's host, all in its own folder `dirname(hostLock)`. */
 export function hostPaths(hostLock: string) {
@@ -99,7 +100,7 @@ export function codeStamp(): string {
   const pi = onPath("pi");
   if (pi === null) throw new FactoryError("failed", "pi is not on PATH");
   const piPath = realpathSync(pi);
-  const head = Bun.spawnSync(["git", "-C", import.meta.dir, "rev-parse", "HEAD"]).stdout.toString().trim();
+  const head = Bun.spawnSync(["git", "-C", import.meta.dirname, "rev-parse", "HEAD"]).stdout.toString().trim();
   return [`pi ${piPath} ${statSync(piPath).mtimeMs}`, `factory ${head}`, ...FACTORY_EXTENSIONS.map(extensionStamp)].join("\n");
 }
 

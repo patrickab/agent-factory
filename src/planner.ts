@@ -4,8 +4,8 @@
  * (`pi/reviewer-tool.ts`, switched by `PLANNER_PLAN_ENV`).
  * - Its records live in `<factory home>/planners/<store URI-encoded>/`: `log.jsonl` (turns and their ends), one
  *   directory per turn (its fresh Pi session and `brief.md`) and `lock`, the runner's pid lock
- * - A turn runs in a detached worktree of its own at the central branch's tip, removed after the turn: `runRoleChild`
- *   resets a changed worktree, and the plan's central worktree moves with every merged wave
+ * - A turn runs in a pi-slot of its own at the central branch's tip (detached), released after the turn: `runRoleChild`
+ *   resets a changed folder, and the plan's central worktree moves with every merged wave
  * - Imported by `core-scouts.ts` and the role child's extension: no feature module, no action registry
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -14,17 +14,16 @@ import { CONTRACT_DIR, readContract } from "./contracts.ts";
 import { ls } from "./store.ts";
 import { freeSlotLine, scoutsSection } from "./orchestrator.ts";
 import { git } from "./git.ts";
-import { worktreePath } from "./launch.ts";
 import { lockFile, startRunner } from "./lock.ts";
 import { changesMarkdown, planFileChanges, readPlanFile, type PlanChange } from "./plan-file.ts";
 import { findBrainstorm } from "./brainstorm.ts";
-import { runRoleChild } from "./review.ts";
-import { runCommand, type Exec } from "./run.ts";
+import type { PiEvent, RunEnd } from "./pi-slot-host.ts";
+import { runRoleChild, withRoleSlot } from "./review.ts";
+import { runCommand } from "./run.ts";
 import { mapPart } from "./repo-map.ts";
 import { compose } from "./context-launcher.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import type { RunnerEnv } from "./spawn.ts";
-import { jsonLines } from "./util.ts";
 import { Log, record } from "./records.ts";
 import type { AgentLaunch } from "./state.ts";
 import { listWaves, milestoneEnded, tagPrefix, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
@@ -191,37 +190,35 @@ async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<
 
 type PlannerOutputEvent = { type?: string; toolName?: string; isError?: boolean };
 
-const isPlanStored = (stdout: string) => jsonLines<PlannerOutputEvent>(stdout).some((event) => event.type === "tool_execution_end" && event.toolName === PLAN_DONE_TOOL && !event.isError);
+const isPlanStored = (events: readonly PiEvent[]) => (events as PlannerOutputEvent[]).some((event) => event.type === "tool_execution_end" && event.toolName === PLAN_DONE_TOOL && !event.isError);
 
 /** Why the child's run planned nothing, null when it stored a plan. */
-function failure(child: { exitCode: number | null; stdout: string }, edited: string[]): string | null {
-  if (child.exitCode !== 0) return `the planner exited with ${child.exitCode}`;
-  if (edited.length > 0) return `the planner changed its worktree (${edited.join(", ")})`;
-  if (!isPlanStored(child.stdout)) return `the planner ended without ${PLAN_DONE_TOOL}`;
+function failure(run: { end: RunEnd; events: readonly PiEvent[]; edited: string[] }): string | null {
+  if (run.end.kind !== "settled") return `the planner's run ended ${run.end.kind}: ${run.end.error}`;
+  if (run.edited.length > 0) return `the planner changed its worktree (${run.edited.join(", ")})`;
+  if (!isPlanStored(run.events)) return `the planner ended without ${PLAN_DONE_TOOL}`;
   return null;
 }
 
-/** One planner turn in a fresh session holding an agent slot; answers why it failed, null when it stored a plan. */
-export async function runPlannerTurn(exec: Exec, input: PlannerTurnInput, log: (text: string) => void): Promise<string | null> {
+/** One planner turn in a fresh session, in a pi-slot at the central branch's tip; answers why it failed, null when it stored a plan. */
+export async function runPlannerTurn(input: PlannerTurnInput, log: (text: string) => void): Promise<string | null> {
   const dir = join(plannerDir(input.store), input.turn);
-  const worktree = worktreePath(input.repo, `planner-${input.turn.slice(0, 8)}`);
-  try {
-    await mkdir(dir, { recursive: true });
-    await git(runCommand, input.repo, ["worktree", "add", "--quiet", "--detach", worktree, input.branch]);
+  await mkdir(dir, { recursive: true });
+  const tip = await git(runCommand, input.repo, ["rev-parse", `${input.branch}^{commit}`]);
+  // DECISION GATE: Planner tier and thinking: factory, from the repo's `planner` role tier; thinking fixed at high
+  const settings = resolveSettings([await loadSettings(input.repo)]);
+  const tier = roleTier(settings, "planner");
+  const agent: AgentLaunch = { tier, model: settings.models[tier], thinking: "high" };
+  const values = { [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo };
+  const slotRequest = { repo: input.repo, checkout: { commit: tip }, owner: { kind: "plan" as const, id: input.store }, child: false, cancelled: () => false };
+  const run = await withRoleSlot(slotRequest, async (slot) => {
     const briefFile = join(dir, "brief.md");
-    await writeFile(briefFile, await plannerBrief(input, worktree));
-    // DECISION GATE: Planner tier and thinking: factory, from the repo's `planner` role tier; thinking fixed at high
-    const settings = resolveSettings([await loadSettings(input.repo)]);
-    const tier = roleTier(settings, "planner");
-    const agent: AgentLaunch = { tier, model: settings.models[tier], thinking: "high" };
-    const env = { [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo };
+    await writeFile(briefFile, await plannerBrief(input, slot.dir));
     const prompt = `The plan needs your planning: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { cwd: worktree, worktree, dir, agentRole: "planner" as const, agent, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
+    const launch = { slot, dir, sessionId: crypto.randomUUID(), agentRole: "planner" as const, agent, rolePrompt: undefined, prompt, values, log, cancelled: () => false };
     await appendPlannerEvent(input.store, { kind: "launch", id: input.turn, agent });
-    const run = await runRoleChild(exec, "planner", launch);
-    if (run === null) return "the planner got no agent slot";
-    return failure(run.child, run.edited);
-  } finally {
-    await runCommand(["git", "worktree", "remove", "--force", worktree], { cwd: input.repo });
-  }
+    return await runRoleChild("planner", launch);
+  });
+  if (run === null) return "the planner got no agent slot";
+  return failure(run);
 }

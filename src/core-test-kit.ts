@@ -158,9 +158,11 @@ const playArchitect = async (prompt, values) => {
 const playReviewer = async (prompt, values, role, session) => {
   const key = (/Review task (\\S+)/.exec(prompt) ?? [, "wave"])[1];
   note("reviewing", key);
-  while (values.FAKE_REVIEW_GATE && !existsSync(values.FAKE_REVIEW_GATE)) await sleep(20);
+  while (values.FAKE_REVIEW_GATE && !existsSync(values.FAKE_REVIEW_GATE) && !session.isAborted()) await sleep(20);
   const start = Date.now();
-  if (values.FAKE_REVIEW_SLEEP) await sleep(Number(values.FAKE_REVIEW_SLEEP));
+  const sleepEnd = start + Number(values.FAKE_REVIEW_SLEEP ?? 0);
+  while (Date.now() < sleepEnd && !session.isAborted()) await sleep(Math.min(20, sleepEnd - Date.now()));
+  if (session.isAborted()) return;
   if (values.FAKE_REVIEW_WRITE) writeFileSync(values.FAKE_REVIEW_WRITE, "edited by the reviewer\\n");
   const verdicts = (values["FAKE_VERDICT_" + key] ?? "approve").split(" ");
   const verdict = verdicts[Math.min(noted("reviewed").filter((call) => call.key === key).length, verdicts.length - 1)];

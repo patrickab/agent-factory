@@ -4,21 +4,28 @@
  * without a verdict call gets one follow-up message in the same session.
  * - The reviewer has no time limit: it runs until it answers or is cancelled
  * - It has a shell but never edits: a worktree it changed is put back and its verdict is void (`failed`)
+ * - Every role child runs in a pi-slot (`withRoleSlot`) at a detached checkout, as an assignment of the slot's warm pi
+ *   (`pi-slot-host.ts`); a run is its events and how it ended
  * - A role child's run that ends on the provider's rate limit runs again after a wait (`runRoleChild`)
  * - A role child's system prompt is a file in its session dir, written when its session starts: a resumed session
  *   keeps the system prompt it started with
  */
-import { access, mkdir, readdir, stat, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { randomUUID } from "node:crypto";
+import { access, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { git, nulList, primaryCheckout, snapshotTree, type TaskDiff } from "./git.ts";
 import { compose } from "./context-launcher.ts";
+import { startAgent, type AgentRun, type Assignment, type PiEvent, type RunEnd } from "./pi-slot-host.ts";
+import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slots.ts";
+import type { SlotCheckout } from "./pi-slots-folder.ts";
 import { workMap } from "./repo-map.ts";
-import { agentEnv, extensionArgs, type AgentRole } from "./role-settings.ts";
-import { runCommand, type CommandResult, type Exec } from "./run.ts";
+import type { AgentRole } from "./role-settings.ts";
+import { runCommand, type Exec } from "./run.ts";
+import { moveSession } from "./session-move.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type AgentLaunch, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
-import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
-import { addUsage, jsonLines, NO_USAGE, piUsage, type Usage } from "./util.ts";
+import { listTasks } from "./tasks.ts";
+import { addUsage, FactoryError, NO_USAGE, piUsage, type Usage } from "./util.ts";
 
 /** Runs again after a rate limit; the n-th wait is `firstWaitMs * 2 ** n`: about 31 minutes in all. */
 export const RATE_LIMIT_RETRIES = 5;
@@ -30,13 +37,11 @@ export const VERDICT_TOOL = "submit_verdict";
 export const REVIEW_DIFF_ENV = "FACTORY_REVIEW_DIFF";
 /** How an earlier review's tool result reaches the reviewer's model (`pi/reviewer-tool.ts`). */
 export const STUB_PREFIX = "[reviewed]";
-/** The role child's system prompt in its session dir, passed by path to `--append-system-prompt`. */
+/** The role child's system prompt in its session dir: written when its session starts, the assignment's `systemPrompt`. */
 const SYSTEM_PROMPT_FILE = "system-prompt.md";
 const SEVERITIES: readonly Severity[] = ["blocker", "major", "minor"];
 const PATCH_MAX_CHARS = 200_000;
 const PATHS_MAX = 500;
-/** The child's JSONL stream: the session line, the verdict call and the usage of every message. */
-const REVIEWER_STDOUT_MAX_CHARS = 32_000_000;
 
 /**
  * The patch as the reviewer gets it: every changed path first, then the patch cut at `maxChars` with a line that
@@ -112,15 +117,13 @@ export function parseFindings(value: unknown): Finding[] | string {
 export interface ReviewerOutput {
   /** Findings of the last valid `submit_verdict` call, null without one. */
   findings: Finding[] | null;
-  sessionId: string | null;
   usage: Usage;
 }
 
-/** Reads the reviewer's JSONL stdout. Lines that are not JSON are skipped (a killed run ends mid-line). */
-export function readReviewerOutput(stdout: string): ReviewerOutput {
-  const output: ReviewerOutput = { findings: null, sessionId: null, usage: NO_USAGE };
-  for (const event of jsonLines<any>(stdout)) {
-    if (event.type === "session" && typeof event.id === "string") output.sessionId = event.id;
+/** Reads the reviewer's run: its last valid verdict call and the usage of every message. */
+export function readReviewerOutput(events: readonly PiEvent[]): ReviewerOutput {
+  const output: ReviewerOutput = { findings: null, usage: NO_USAGE };
+  for (const event of events as any[]) {
     if (event.type === "tool_execution_end" && event.toolName === VERDICT_TOOL && !event.isError) {
       const findings = parseFindings(event.result?.details?.findings);
       if (typeof findings !== "string") output.findings = findings;
@@ -162,35 +165,34 @@ export interface ReviewerRun {
   edited: string[];
 }
 
-/** A read-only role child (`pi/reviewer-tool.ts`) in a worktree it may read, not change. */
+/** A read-only role child (`pi/reviewer-tool.ts`) in a pi-slot it may read, not change. */
 export interface RoleLaunch {
-  cwd: string;
-  /** The worktree it reads, compared before and after the run. */
-  worktree: string;
+  /** Its folder (the pi's cwd), at a detached checkout; compared before and after the run. */
+  slot: PiSlot;
   /** The session directory; holds the system prompt file. */
   dir: string;
-  /** Resume (or create) this session; absent: a new one. */
-  sessionId?: string;
-  /** The role whose tools, extensions and env the child gets. */
+  /** Continue (or create) this session. */
+  sessionId: string;
+  /** The role whose tools and settings the child gets. */
   agentRole: AgentRole;
-  /** Its tier, model and thinking level: the argv's `--model` and `--thinking`. */
+  /** Its tier, model and thinking level. */
   agent: AgentLaunch;
   /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
   /** The module map part ending the system prompt: the listing stale-marked against `commit`, the `named` files whole; absent: no map. */
   map?: { commit: string; named: readonly string[] };
   prompt: string;
-  env?: Record<string, string>;
+  /** The agent values its tools read. */
+  values?: Record<string, string>;
   /** The wave's or the task's log. */
   log: (text: string) => void;
-  /** Ends a wait for an agent slot or a rate-limit wait early. */
+  /** Aborts the run, or ends a rate-limit wait early. */
   cancelled: () => boolean;
-  /** Take an agent slot for each run; false: the calling process holds one (a task's own reviewer, launched from the coder's Pi). */
-  takesAgentSlot: boolean;
+  onEvent?: (event: PiEvent) => void | Promise<void>;
 }
 
 export interface ReviewerLaunch extends RoleLaunch {
-  /** The commit the reviewed change starts at: `FACTORY_BASE` in the reviewer's environment. */
+  /** The commit the reviewed change starts at: the reviewer's `FACTORY_BASE`. */
   base: string;
   diff: Pick<TaskDiff, "paths" | "patch">;
   /** The diff file's name in `dir`, without `.diff.json`. */
@@ -198,10 +200,10 @@ export interface ReviewerLaunch extends RoleLaunch {
 }
 
 /** The provider's rate-limit error that ended the child's run, null when its run did not end on one. */
-export function rateLimitError(stdout: string): string | null {
+export function rateLimitError(events: readonly PiEvent[]): string | null {
   type MessageEnd = { type?: string; message?: { role?: string; stopReason?: string; errorMessage?: unknown } };
   let last: MessageEnd["message"] = undefined;
-  for (const event of jsonLines<MessageEnd>(stdout)) if (event.type === "message_end" && event.message?.role === "assistant") last = event.message;
+  for (const event of events as MessageEnd[]) if (event.type === "message_end" && event.message?.role === "assistant") last = event.message;
   if (last?.stopReason !== "error" || typeof last.errorMessage !== "string") return null;
   return RATE_LIMIT_PATTERN.test(last.errorMessage) ? last.errorMessage : null;
 }
@@ -216,21 +218,58 @@ async function waitUnlessCancelled(ms: number, cancelled: () => boolean): Promis
   return !cancelled();
 }
 
-type RoleRun = { child: CommandResult; edited: string[] };
+/** A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing). */
+export interface RoleRun {
+  events: PiEvent[];
+  end: RunEnd;
+  durationMs: number;
+  edited: string[];
+}
+
+export interface RoleSlotRequest {
+  repo: string;
+  checkout: SlotCheckout;
+  owner: SlotOwner;
+  /** An agent its waiting parent started: never queues for the cap. */
+  child: boolean;
+  /** The session the launch continues: its last slot is preferred. */
+  session?: { dir: string; id: string };
+  cancelled: () => boolean;
+}
+
+/** Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued. */
+export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSlot) => Promise<T>): Promise<T | null> {
+  const prefer = request.session === undefined ? undefined : await sessionSlotId(request.session);
+  const lease = await acquireSlot({ repo: request.repo, checkout: request.checkout, owner: request.owner, prefer, child: request.child, stop: request.cancelled });
+  if (lease === null) return null;
+  try {
+    return await run(lease.slot);
+  } finally {
+    await lease.release();
+  }
+}
+
+/** The pi-slot whose dir is the session file's header cwd, undefined without such a file or slot. */
+async function sessionSlotId(session: { dir: string; id: string }): Promise<string | undefined> {
+  const file = await reviewerSession(session.dir, session.id);
+  if (file === null) return undefined;
+  const cwd = sessionCwd(await readFile(file, "utf8"));
+  const { slots } = await lookPiSlots();
+  return slots.find(({ slot }) => slot.dir === cwd)?.slot.id;
+}
+
+const sessionCwd = (text: string): string => (JSON.parse(text.split("\n", 1)[0]) as { cwd: string }).cwd;
 
 /**
- * A read-only role child: its JSONL stdout and what it changed in its worktree (put back: paths, or that HEAD moved;
- * empty: nothing). No `timeoutMs`: it takes as long as its work needs; only a cancel ends it early.
- * - A run that ends on a rate limit runs again in the same session after a growing wait, holding no agent slot while
- *   it waits; after `RATE_LIMIT_RETRIES` the last run is answered as it is
- * - Null: cancelled while waiting for a slot or between runs
+ * A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early.
+ * - A run that ends on a rate limit runs again in the same session and slot after a growing wait; after
+ *   `RATE_LIMIT_RETRIES` the last run is answered as it is
+ * - Null: cancelled between runs
  */
-export async function runRoleChild(exec: Exec, role: "reviewer" | "orchestrator" | "planner" | "architect", input: RoleLaunch): Promise<RoleRun | null> {
+export async function runRoleChild(role: "reviewer" | "orchestrator" | "planner" | "architect" | "scout", input: RoleLaunch): Promise<RoleRun | null> {
   for (let retry = 0; ; retry++) {
-    const release = input.takesAgentSlot ? await takeSlot(slotPool("agent"), input.cancelled) : async () => {};
-    if (release === null) return null;
-    const run = await runRoleChildOnce(exec, role, input).finally(release);
-    const error = rateLimitError(run.child.stdout);
+    const run = await runRoleChildOnce(role, input);
+    const error = rateLimitError(run.events);
     if (error === null || retry === RATE_LIMIT_RETRIES) return run;
     const waitMs = (Number(process.env.FACTORY_RATE_LIMIT_WAIT_MS) || FIRST_RATE_LIMIT_WAIT_MS) * 2 ** retry;
     input.log(`the ${role} hit a rate limit (${error}): retry ${retry + 1} of ${RATE_LIMIT_RETRIES} in ${Math.round(waitMs / 1000)}s`);
@@ -241,69 +280,96 @@ export async function runRoleChild(exec: Exec, role: "reviewer" | "orchestrator"
 /** The watch (`DiffWatch`) of a role child whose prompt names a diff placeholder; its plugin injects the diff each turn. */
 export const DIFF_WATCH_ENV = "FACTORY_DIFF_WATCH";
 
-async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | "planner" | "architect", input: RoleLaunch): Promise<RoleRun> {
+async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "planner" | "architect" | "scout", input: RoleLaunch): Promise<RoleRun> {
+  const folder = input.slot.dir;
   await mkdir(input.dir, { recursive: true });
-  await mkdir(input.cwd, { recursive: true });
-  const argv = ["pi", "--mode", "json", "-p", ...extensionArgs(), "--session-dir", input.dir];
-  if (input.sessionId) argv.push("--session-id", input.sessionId);
-  argv.push("--model", input.agent.model);
-  if (input.agent.thinking !== null) argv.push("--thinking", input.agent.thinking);
-  const repo = (await primaryCheckout(runCommand, input.worktree)).primary;
-  const systemPromptFile = resolve(input.dir, SYSTEM_PROMPT_FILE);
-  const startsSession = !input.sessionId || (await reviewerSession(input.dir, input.sessionId)) === null;
+  // A branch checked out here could be moved by a merge during the run and read as the child's edit.
+  const headName = await git(runCommand, folder, ["rev-parse", "--abbrev-ref", "HEAD"]);
+  if (headName !== "HEAD") throw new FactoryError("failed", `the ${role}'s pi-slot ${folder} has branch ${headName} checked out; a role child runs at a detached checkout`);
+  const repo = (await primaryCheckout(runCommand, folder)).primary;
+  const systemPromptFile = join(input.dir, SYSTEM_PROMPT_FILE);
+  const sessionFile = await reviewerSession(input.dir, input.sessionId);
   const isFileMissing = await access(systemPromptFile).then(() => false, () => true);
-  const isFileDue = startsSession || isFileMissing;
-  const map = isFileDue && input.map ? await workMap(input.worktree, input.map.named, input.map.commit) : undefined;
-  const context = await compose(role, { root: input.worktree, repo, rolePrompt: input.rolePrompt, mapListing: map?.listing, mapFiles: map?.named });
+  const isFileDue = sessionFile === null || isFileMissing;
+  const map = isFileDue && input.map ? await workMap(folder, input.map.named, input.map.commit) : undefined;
+  const context = await compose(role, { root: folder, repo, rolePrompt: input.rolePrompt, mapListing: map?.listing, mapFiles: map?.named });
   if (isFileDue) await writeFile(systemPromptFile, context.system);
-  argv.push("--append-system-prompt", systemPromptFile);
-  argv.push(input.prompt);
-  // The worktree as it starts, its own uncommitted work included (a task's change is not committed before its merge).
-  // `runCommand`: what a cancel does not stop, so a changed worktree is always put back.
-  const head = () => git(runCommand, input.worktree, ["rev-parse", "HEAD"]);
-  const start = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
-  const watchEnv: Record<string, string> = context.watch.diffs.length > 0 ? { [DIFF_WATCH_ENV]: JSON.stringify(context.watch) } : {};
-  const env = { ...input.env, ...agentEnv(input.agentRole), ...watchEnv, [AGENT_HELD_ENV]: "1" };
-  const child = await exec(argv, { cwd: input.cwd, env, maxStdoutChars: REVIEWER_STDOUT_MAX_CHARS });
-  const end = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
-  const edited = nulList(await git(runCommand, input.worktree, ["diff", "--name-only", "-z", start.tree, end.tree]));
-  if (end.head !== start.head) edited.push(`HEAD moved to ${end.head.slice(0, 12)}`);
+  const systemPrompt = await readFile(systemPromptFile, "utf8");
+  if (sessionFile !== null) await moveSession(sessionFile, folder);
+  // The folder as it starts. `runCommand`: what a cancel does not stop, so a changed folder is always put back.
+  const head = () => git(runCommand, folder, ["rev-parse", "HEAD"]);
+  const start = { head: await head(), tree: await snapshotTree(runCommand, folder) };
+  const watchValues: Record<string, string> = context.watch.diffs.length > 0 ? { [DIFF_WATCH_ENV]: JSON.stringify(context.watch) } : {};
+  const assignment = { role: input.agentRole, agent: input.agent, systemPrompt, session: { dir: input.dir, id: input.sessionId }, values: { ...input.values, ...watchValues }, message: input.prompt };
+  const startedAt = Date.now();
+  const { events, end } = await runInHost(input, assignment);
+  const durationMs = Date.now() - startedAt;
+  const finish = { head: await head(), tree: await snapshotTree(runCommand, folder) };
+  const edited = nulList(await git(runCommand, folder, ["diff", "--name-only", "-z", start.tree, finish.tree]));
+  if (finish.head !== start.head) edited.push(`HEAD moved to ${finish.head.slice(0, 12)}`);
   if (edited.length > 0) {
-    for (const args of [["reset", "--quiet", "--hard", start.head], ["clean", "-fdq"], ["read-tree", "--reset", "-u", "HEAD", start.tree], ["reset", "--quiet"]]) await git(runCommand, input.worktree, args);
+    // The folder is detached: none of these moves a branch.
+    for (const args of [["checkout", "--quiet", "--force", "--detach", start.head], ["clean", "-fdq"], ["read-tree", "--reset", "-u", "HEAD", start.tree], ["reset", "--quiet"]]) await git(runCommand, folder, args);
     input.log(`the ${role} changed its worktree (${edited.join(", ")}): put back, its run is void`);
   }
-  return { child, edited };
+  return { events, end, durationMs, edited };
 }
 
-/** One run of a reviewer child: the diff behind `read_diff`, the verdict read from its stdout. */
-export async function runReviewer(exec: Exec, input: ReviewerLaunch): Promise<ReviewerRun> {
+/** One assignment in the slot's host: every event, and how it ended; a refused start ends `failed`. */
+async function runInHost(input: RoleLaunch, assignment: Assignment): Promise<{ events: PiEvent[]; end: RunEnd }> {
+  const events: PiEvent[] = [];
+  let run: AgentRun;
+  try {
+    run = await startAgent({ slot: input.slot, release: async () => {} }, assignment);
+  } catch (error) {
+    if (!(error instanceof FactoryError)) throw error;
+    return { events, end: { kind: "failed", error: error.message } };
+  }
+  const collected = (async () => {
+    for await (const event of run.events()) {
+      events.push(event);
+      await input.onEvent?.(event);
+    }
+  })();
+  let isIdle = false;
+  const abortOnCancel = async (): Promise<RunEnd> => {
+    while (!isIdle && !input.cancelled()) await Bun.sleep(CANCEL_POLL_MS);
+    if (!isIdle) run.abort();
+    return run.idle();
+  };
+  const end = await Promise.race([run.idle(), abortOnCancel()]).finally(() => (isIdle = true));
+  await run.close();
+  await collected;
+  return { events, end };
+}
+
+/** One run of a reviewer child: the diff behind `read_diff`, the verdict read from its events. */
+export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun> {
   await mkdir(input.dir, { recursive: true });
   const diffFile = join(input.dir, `${input.diffName}.diff.json`);
   await writeFile(diffFile, JSON.stringify({ paths: input.diff.paths, patch: input.diff.patch }));
-  const env = { ...input.env, [REVIEW_DIFF_ENV]: diffFile, FACTORY_BASE: input.base };
-  const first = await runRoleChild(exec, "reviewer", { ...input, env });
-  if (first === null) return abortedRun(input);
-  const firstOutput = readReviewerOutput(first.child.stdout);
-  const sessionId = firstOutput.sessionId ?? input.sessionId ?? null;
-  const isFollowUpDue = sessionId !== null && isVerdictMissing(first, firstOutput, input);
-  const last = isFollowUpDue ? await runRoleChild(exec, "reviewer", { ...input, env, sessionId, prompt: VERDICT_FOLLOW_UP }) : first;
-  if (last === null) return abortedRun(input);
-  const { child, edited } = last;
-  const output = isFollowUpDue ? readReviewerOutput(child.stdout) : firstOutput;
-  // A killed or failed run never yields a verdict, even when a verdict call is already in the stream.
+  const values = { ...input.values, [REVIEW_DIFF_ENV]: diffFile, FACTORY_BASE: input.base };
+  const first = await runRoleChild("reviewer", { ...input, values });
+  if (first === null) return abortedRun(input.agent);
+  const firstOutput = readReviewerOutput(first.events);
+  const isFollowUpDue = isVerdictMissing(first, firstOutput, input);
+  const last = isFollowUpDue ? await runRoleChild("reviewer", { ...input, values, prompt: VERDICT_FOLLOW_UP }) : first;
+  if (last === null) return abortedRun(input.agent);
+  const output = isFollowUpDue ? readReviewerOutput(last.events) : firstOutput;
+  // A cancelled or failed run never yields a verdict, even when a verdict call is already in the stream.
   let status: ReviewStatus = "ok";
-  if (child.killed || input.cancelled()) status = "aborted";
-  else if (child.exitCode !== 0 || edited.length > 0 || rateLimitError(child.stdout) !== null) status = "failed";
+  if (last.end.kind === "cancelled" || input.cancelled()) status = "aborted";
+  else if (last.end.kind !== "settled" || last.edited.length > 0 || rateLimitError(last.events) !== null) status = "failed";
   else if (output.findings === null) status = "malformed";
   return {
     status,
     findings: status === "ok" ? (output.findings ?? []) : [],
-    sessionId: output.sessionId,
-    sessionFile: output.sessionId === null ? null : await reviewerSession(input.dir, output.sessionId),
+    sessionId: input.sessionId,
+    sessionFile: await reviewerSession(input.dir, input.sessionId),
     agent: input.agent,
     usage: isFollowUpDue ? addUsage(firstOutput.usage, output.usage) : output.usage,
-    wallMs: isFollowUpDue ? first.child.durationMs + child.durationMs : child.durationMs,
-    edited,
+    wallMs: isFollowUpDue ? first.durationMs + last.durationMs : last.durationMs,
+    edited: last.edited,
   };
 }
 
@@ -311,12 +377,12 @@ const VERDICT_FOLLOW_UP = `You ended without calling \`${VERDICT_TOOL}\`. Call i
 
 /** A run that ended cleanly, edited nothing, did not end on a rate limit and gave no valid verdict call. */
 function isVerdictMissing(run: RoleRun, output: ReviewerOutput, input: ReviewerLaunch): boolean {
-  const isCleanEnd = !run.child.killed && !input.cancelled() && run.child.exitCode === 0 && run.edited.length === 0 && rateLimitError(run.child.stdout) === null;
+  const isCleanEnd = run.end.kind === "settled" && !input.cancelled() && run.edited.length === 0 && rateLimitError(run.events) === null;
   return isCleanEnd && output.findings === null;
 }
 
-function abortedRun(input: ReviewerLaunch): ReviewerRun {
-  return { status: "aborted", findings: [], sessionId: null, sessionFile: null, agent: input.agent, usage: NO_USAGE, wallMs: 0, edited: [] };
+function abortedRun(agent: AgentLaunch): ReviewerRun {
+  return { status: "aborted", findings: [], sessionId: null, sessionFile: null, agent, usage: NO_USAGE, wallMs: 0, edited: [] };
 }
 
 export interface ReviewInput {
@@ -366,9 +432,28 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
       `Follow-up messages from the user in the task file are part of the task: a change one of them asks for is on-request.`,
     gates: gatesSection(input.gates).join("\n").trim(),
   });
-  const launch = { cwd: input.root, worktree: input.root, base: input.diff.base, dir: reviewsDir, agentRole: "task-reviewer" as const, agent, rolePrompt: input.rolePrompt, prompt, diff: input.diff, diffName: `round-${round}` };
+  const reviewed = await reviewedCommit(input.exec, input.root);
+  const repo = (await primaryCheckout(input.exec, input.root)).primary;
+  const owner = await taskOwner(input.root);
+  const slotRequest = { repo, checkout: { commit: reviewed }, owner, child: true, cancelled: input.cancelled };
+  const launch = { dir: reviewsDir, sessionId: randomUUID(), base: input.diff.base, agentRole: "task-reviewer" as const, agent, rolePrompt: input.rolePrompt, prompt, diff: input.diff, diffName: `round-${round}` };
   // A task outside a wave: its Pi's stderr is the task's log.
-  const run = await runReviewer(input.exec, { ...launch, cancelled: input.cancelled, takesAgentSlot: false, log: (text) => console.error(`review: ${text}`) });
+  const log = (text: string) => console.error(`review: ${text}`);
+  const run = (await withRoleSlot(slotRequest, (slot) => runReviewer({ ...launch, slot, cancelled: input.cancelled, log }))) ?? abortedRun(agent);
   const { status, findings, sessionFile, usage, wallMs } = run;
   return { round, status, approved: approvedFrom(status, findings), findings, model, sessionFile, usage, wallMs };
+}
+
+/** The state the round reviews, uncommitted work included, as a commit on HEAD; no branch or index is touched. */
+async function reviewedCommit(exec: Exec, root: string): Promise<string> {
+  const tree = await snapshotTree(exec, root);
+  const head = await git(exec, root, ["rev-parse", "HEAD"]);
+  return await git(exec, root, ["commit-tree", "--no-gpg-sign", tree, "-p", head, "-m", "chore: the reviewed state"]);
+}
+
+/** The slot owner of the task whose worktree is `root`. */
+async function taskOwner(root: string): Promise<SlotOwner> {
+  const task = (await listTasks()).find((record) => record.worktree === root);
+  if (task === undefined) throw new FactoryError("not_found", `no task works in ${root}`);
+  return { kind: "task", id: task.id };
 }

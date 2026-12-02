@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction, type TaskView } from "./core.ts";
 import { caseDir, expectError, fakeRecord, git, ID_1, ID_2, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
@@ -8,8 +8,7 @@ import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, rec
 import type { Tier } from "./settings.ts";
 import { FactoryError } from "./util.ts";
 import { readStore, writeFakeMemoryStore } from "./fake-memory-store.ts";
-import { PLANNER_PLAN_ENV } from "./planner.ts";
-import { ORCHESTRATOR_WAVE_ENV } from "./orchestrator.ts";
+import { acquireSlot, type SlotLease, type SlotOwner } from "./pi-slots.ts";
 import { createWave } from "./waves.ts";
 import type { AgentLaunch } from "./state.ts";
 import { PROMPT_SCOUT } from "./prompts.ts";
@@ -30,6 +29,13 @@ const WRITES = ["map/a/b"];
 const storeRoot = () => join(caseDir, "stores");
 
 const scoutPlan = (plan: object) => (process.env.FAKE_SCOUT = JSON.stringify(plan));
+
+/** A pi-slot of `repo` at its HEAD, leased by `owner` for this test process. */
+async function leaseSlot(repo: string, owner: SlotOwner): Promise<SlotLease> {
+  const lease = await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner, stop: () => false });
+  if (lease === null) throw new Error("the pi-slot was not leased");
+  return lease;
+}
 
 async function scouts(): Promise<ScoutView[]> {
   return Promise.all((await scoutDirs()).map((dir) => scoutView(dir)));
@@ -88,12 +94,13 @@ describe("scouts.start", () => {
       ["a wave's orchestrator asks for none: the overrides' scout tier", {}, waveId, { tier: "big", model: "a/b", thinking: null }],
     ];
     for (const [, extra, orchestratedWave, expected] of cases) {
-      if (orchestratedWave !== undefined) process.env[ORCHESTRATOR_WAVE_ENV] = orchestratedWave;
+      const lease = orchestratedWave === undefined ? undefined : await leaseSlot(repo, { kind: "wave", id: orchestratedWave });
       try {
-        const result = (await callAction("scouts.start", { concern: `c ${expected.tier}`, questions: [], writes: ["map/a/b"], wait: true, ...extra }, { cwd: repo, origin: "session-1" })) as { scout: ScoutView };
+        const cwd = lease?.slot.dir ?? repo;
+        const result = (await callAction("scouts.start", { concern: `c ${expected.tier}`, questions: [], writes: ["map/a/b"], wait: true, ...extra }, { cwd, origin: "session-1" })) as { scout: ScoutView };
         expect(result.scout.agent).toEqual(expected);
       } finally {
-        delete process.env[ORCHESTRATOR_WAVE_ENV];
+        await lease?.release();
       }
     }
   });
@@ -232,12 +239,28 @@ describe("shared scouts of a repository", () => {
     expect(listed[0].reportPath).not.toBeNull();
   });
 
-  test("the planner's scout is a scout of its plan on the repository's map", async () => {
+  test("scouts.start with cwd inside a leased pi-slot is a scout of the slot's owner", async () => {
     const repo = makeRepo();
-    process.env[PLANNER_PLAN_ENV] = PLAN;
-    const { scout } = await start({ concern: "how the plan is cut", writes: WRITES }, repo);
-    expect(scout).toMatchObject({ caller: { kind: "plan", id: PLAN }, plan: PLAN, store: MAP_STORE });
-    expect((await planScouts(PLAN)).map((listed) => listed.id)).toEqual([scout.id]);
+    await writeTask({ ...fakeRecord(ID_2, repo), plan: PLAN, wave: "W2" });
+    const owners: SlotOwner[] = [{ kind: "wave", id: ID_1 }, { kind: "plan", id: OTHER_PLAN }, { kind: "task", id: ID_2 }];
+    const leases: SlotLease[] = [];
+    try {
+      for (const owner of owners) leases.push(await leaseSlot(repo, owner));
+      const callers = [];
+      for (const [index, lease] of leases.entries()) {
+        const cwd = index === 0 ? join(lease.slot.dir, "sub") : lease.slot.dir;
+        mkdirSync(cwd, { recursive: true });
+        const { scout } = (await callAction("scouts.start", { concern: `owner ${index}`, writes: WRITES }, { cwd, origin: "session-1" })) as { scout: ScoutView };
+        callers.push({ caller: scout.caller, plan: scout.plan });
+      }
+      expect(callers).toEqual([
+        { caller: { kind: "wave", id: ID_1 }, plan: null },
+        { caller: { kind: "plan", id: OTHER_PLAN }, plan: OTHER_PLAN },
+        { caller: { kind: "task", id: ID_2 }, plan: PLAN },
+      ]);
+    } finally {
+      for (const lease of leases) await lease.release();
+    }
   });
 
   test("sendScout and waitForScout run a scout for a caller inside the factory", async () => {

@@ -14,6 +14,7 @@ import { readDiffText } from "./review.ts";
 import { lockTask, taskLockPath, tasksById } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import { reviewEachDeps } from "./wave-process.ts";
 import { runWave } from "./wave-runner.ts";
 import { caseDir, eachWave, sessionPath, TAG, useWaveFixture, WAVE } from "./wave-test-kit.ts";
@@ -60,9 +61,7 @@ describe("review per task", () => {
     const explored = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
     writeStore(join(caseDir, "stores"), basename(repo), { memories: { "map/area/listed": [`READ-FACT at a.txt:1\n(explored at ${explored})`] }, docs: {}, dirs: ["map"] });
     expect(await runWave(WAVE())).toBe(0);
-    const promptFiles = noted<string[]>("argv").filter((args) => args.includes("--append-system-prompt")).map((args) => args[args.indexOf("--append-system-prompt") + 1]!)
-      .filter((value) => existsSync(value));
-    expect(promptFiles.map((file) => readFileSync(file, "utf8")).some((text) => text.includes("READ-FACT"))).toBe(true);
+    expect(readFileSync(join(waveReviewsDir(WAVE()), "system-prompt.md"), "utf8")).toContain("READ-FACT");
   });
 
   test("a task's review records the reviewer's launch: the repository's reviewer tier, its model, no thinking level", async () => {
@@ -118,14 +117,17 @@ describe("review per task", () => {
     expect([diff.includes("a.txt"), diff.includes("loose.txt")]).toEqual([true, false]);
   });
 
-  test("a reviewer that changes the worktree: put back with the task's own work, its verdict void, the log names the file", async () => {
+  test("a reviewer that changes its folder: put back, the task's own work untouched, its verdict void, the log names the file", async () => {
     await eachWave(["a"]);
     const { worktree } = (await tasksById()).values().next().value!;
-    process.env.FAKE_REVIEW_WRITE = join(worktree, "edit.txt");
+    // Relative: the reviewer's cwd is its pi-slot.
+    process.env.FAKE_REVIEW_WRITE = "edit.txt";
     const logged: string[] = [];
     const { fold } = await readWave(WAVE());
     expect(await reviewNext(fold, new Map([["a", "reviewing"]]), { ...reviewEachDeps, env: process.env, log: (text) => logged.push(text) })).toBe(true);
     expect([existsSync(join(worktree, "edit.txt")), readFileSync(join(worktree, "a.txt"), "utf8")]).toEqual([false, "a one\n"]);
+    const [reviewSlot] = (await lookPiSlots()).slots;
+    expect(existsSync(join(reviewSlot!.slot.dir, "edit.txt"))).toBe(false);
     expect((await taskReviews()).map((review) => review.verdict)).toEqual(["failed"]);
     expect(logged.some((line) => line.includes("edit.txt") && !line.includes(caseDir))).toBe(true);
   });

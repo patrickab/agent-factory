@@ -5,10 +5,9 @@ import { basename, join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { waveDir } from "./wave-poke.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
-import { roleCwd } from "./settings.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { lockFile } from "./lock.ts";
-import { runCommand } from "./run.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { writeExecutionPlan } from "./execution-plan.ts";
 import { writePlanFile } from "./plan-file.ts";
@@ -30,6 +29,7 @@ async function orchestrateableWave(goal: string, events: NewWaveEvent[], plan?: 
   const id = crypto.randomUUID();
   const repo = makeRepo(true, `repo-${id}`);
   const base = git(repo, "rev-parse", "main");
+  git(repo, "branch", "main-plan-w1");
   const store = plan ?? `plan-${id}`;
   writeStore(join(caseDir, "stores"), store, { memories: {}, docs: {} });
   await createWave({ id, repo, tag, plan: store, title: "feat: w", request: "r", goal, branch: "main-plan-w1", target: "main", base, origin: null, createdAt: new Date().toISOString(), overrides: {}, ...(after === undefined ? {} : { after }), ...(thinking === undefined ? {} : { thinking }) });
@@ -39,7 +39,7 @@ async function orchestrateableWave(goal: string, events: NewWaveEvent[], plan?: 
 
 async function orchestrate(id: string, repo: string, situation: Partial<OrchestratingSituation> = {}, planDocument: string | null = null) {
   const { fold } = await readWave(id);
-  return runOrchestrator(runCommand, { ...fold, plan: fold.plan as string }, repo, planDocument, deps, { before: null, tasks: [], running: [], ...situation });
+  return runOrchestrator({ ...fold, plan: fold.plan as string }, planDocument, deps, { before: null, tasks: [], running: [], ...situation });
 }
 
 const briefOf = (id: string) => readFileSync(join(orchestratorHome(id).dir, "brief.md"), "utf8");
@@ -88,7 +88,7 @@ test("contract changes of others reach the next turn once, its own never", async
   expect(lastPrompt()).not.toContain("FACT-OWN");
   expect((await toldEvents(id)).at(-1)).toMatchObject({ contracts: 1 });
   const { fold } = await readWave(id);
-  await answerQuestion(runCommand, { ...fold, plan: fold.plan as string }, repo, { id: "task-1", key: "a", question: "Which?" }, deps);
+  await answerQuestion({ ...fold, plan: fold.plan as string }, { id: "task-1", key: "a", question: "Which?" }, deps);
   for (const text of ["FACT-OTHER", "FACT-OWN"]) expect(lastPrompt()).not.toContain(text);
 }, 30_000);
 
@@ -106,7 +106,7 @@ const relay = async () => {
   const { id, repo } = await waveWithContractChanges();
   await appendWaveEvent(id, { kind: "message", text: "RELAY-MESSAGE" });
   const { fold } = await readWave(id);
-  const relayed = await relayChanges(runCommand, { ...fold, plan: fold.plan as string }, repo, [{ key: "api-task", title: "t", state: "running" }], deps);
+  const relayed = await relayChanges({ ...fold, plan: fold.plan as string }, [{ key: "api-task", title: "t", state: "running" }], deps);
   return { id, relayed };
 };
 
@@ -130,7 +130,7 @@ test("relayChanges: a failed turn answers false and tells nothing", async () => 
 test("a question turn is given the messages too", async () => {
   const { id, repo } = await orchestrateableWave("GOAL", [{ kind: "message", text: "ANSWER-3" }]);
   const { fold } = await readWave(id);
-  await answerQuestion(runCommand, { ...fold, plan: fold.plan as string }, repo, { id: "task-1", key: "a", question: "Which?" }, deps);
+  await answerQuestion({ ...fold, plan: fold.plan as string }, { id: "task-1", key: "a", question: "Which?" }, deps);
   const prompt = lastPrompt();
   expect(prompt).toContain("ANSWER-3");
   expect(turnSubject(prompt)).toEqual({ task: "a", question: "Which?" });
@@ -154,7 +154,7 @@ test("each wave of a plan has its own orchestrator session and brief, none in th
   const b = await orchestrateableWave("GOAL-B", [], "plan-shared");
   await orchestrate(a.id, a.repo);
   const { fold } = await readWave(a.id);
-  await answerQuestion(runCommand, { ...fold, plan: "plan-shared" }, a.repo, { id: "task-1", key: "a", question: "Which?" }, deps);
+  await answerQuestion({ ...fold, plan: "plan-shared" }, { id: "task-1", key: "a", question: "Which?" }, deps);
   await orchestrate(b.id, b.repo);
   for (const id of [a.id, b.id]) {
     const files = readdirSync(orchestratorHome(id).dir);
@@ -209,11 +209,8 @@ async function readingListWave(): Promise<{ id: string; repo: string }> {
   return { id, repo };
 }
 
-/** The system prompt file the last launch named after `--append-system-prompt`. */
-function lastSystemPromptFile(): string {
-  const argv = noted<string[]>("argv").at(-1) as string[];
-  return argv[argv.indexOf("--append-system-prompt") + 1];
-}
+/** The system prompt file of the orchestrator of wave `id`. */
+const systemPromptFile = (id: string): string => join(orchestratorHome(id).dir, "system-prompt.md");
 
 test("the system prompt ends with the reading list's files whole and the listing of the others, after the repository's rules; the brief holds no map", async () => {
   const listed = await readingListWave();
@@ -223,8 +220,11 @@ test("the system prompt ends with the reading list's files whole and the listing
   const repo = listed.repo;
   await createWave({ ...fold, id, plan: fold.plan as string, base: git(repo, "rev-parse", "HEAD"), origin: null, createdAt: new Date().toISOString(), overrides: {} });
   writeFileSync(join(repo, "AGENTS.md"), "REPO-RULES\n");
+  git(repo, "add", "AGENTS.md");
+  git(repo, "commit", "--quiet", "-m", "rules");
+  git(repo, "branch", "--force", fold.branch, "HEAD");
   await orchestrate(id, repo);
-  const systemPrompt = readFileSync(lastSystemPromptFile(), "utf8");
+  const systemPrompt = readFileSync(systemPromptFile(id), "utf8");
   const factLines = systemPrompt.split("\n").filter((line) => line.includes("-FACT at"));
   expect(factLines.find((line) => line.includes("STALE-FACT"))).toStartWith("- [f1] [stale");
   expect(factLines.find((line) => line.includes("CURRENT-FACT"))).toStartWith("- [f0] CURRENT-FACT");
@@ -237,7 +237,7 @@ test("the system prompt ends with the reading list's files whole and the listing
   expect([brief.includes("## The map"), brief.includes("-FACT at")]).toEqual([false, false]);
 }, 30_000);
 
-test("two waves of one repository from the same base run in the shared cwd with byte-identical system prompt files", async () => {
+test("two waves of one repository from the same base run in its pi-slot with byte-identical system prompt files", async () => {
   const first = await orchestrateableWave("GOAL", []);
   const { fold } = await readWave(first.id);
   writeMap(first.repo, { "map/area/a": [`MAP-FACT at src/a.ts:1\n(explored at ${fold.base})`] });
@@ -246,11 +246,11 @@ test("two waves of one repository from the same base run in the shared cwd with 
   const files: string[] = [];
   for (const id of [first.id, secondId]) {
     await orchestrate(id, first.repo);
-    files.push(lastSystemPromptFile());
+    files.push(systemPromptFile(id));
     const { dir } = orchestratorHome(id);
     const session = readdirSync(dir).find((name) => name.endsWith(".jsonl")) as string;
     const header = JSON.parse(readFileSync(join(dir, session), "utf8").split("\n")[0]);
-    expect(header.cwd).toBe(roleCwd("orchestrator", first.repo));
+    expect((await lookPiSlots()).slots.map((entry) => entry.slot.dir)).toEqual([header.cwd]);
     expect(files.at(-1)?.startsWith(dir)).toBe(true);
   }
   expect(readFileSync(files[0], "utf8")).toContain("- map/area/a");
@@ -321,10 +321,7 @@ test("each kind of turn runs at the level its wave's level gives it", async () =
     ["high", ["high", "medium", "medium", "high"]],
     [undefined, ["medium", "medium", "medium", "high"]],
   ];
-  const lastThinking = () => {
-    const argv = noted<string[]>("argv").at(-1) as string[];
-    return argv[argv.indexOf("--thinking") + 1];
-  };
+  const lastThinking = () => noted<{ type: string; level: string }>("rpc").findLast((command) => command.type === "set_thinking_level")?.level as string;
   for (const [thinking, expected] of cases) {
     const { id, repo } = await orchestrateableWave("GOAL", [], undefined, undefined, thinking);
     const { fold } = await readWave(id);
@@ -332,11 +329,11 @@ test("each kind of turn runs at the level its wave's level gives it", async () =
     const levels: string[] = [];
     await orchestrate(id, repo);
     levels.push(lastThinking());
-    await answerQuestion(runCommand, planned, repo, { id: "task-1", key: "a", question: "Which?" }, deps);
+    await answerQuestion(planned, { id: "task-1", key: "a", question: "Which?" }, deps);
     levels.push(lastThinking());
-    await ruleOn(runCommand, planned, repo, { id: "task-1", key: "a" }, "blocked", deps);
+    await ruleOn(planned, { id: "task-1", key: "a" }, "blocked", deps);
     levels.push(lastThinking());
-    await ruleOn(runCommand, planned, repo, null, "rejected", deps);
+    await ruleOn(planned, null, "rejected", deps);
     levels.push(lastThinking());
     expect(levels).toEqual(expected);
   }
@@ -347,7 +344,7 @@ test("a ruling on the wave opens differently for failed suites and a rejection, 
   const { fold } = await readWave(id);
   const prompts: string[] = [];
   for (const [stage, detail] of [["blocked", "SUITES-DETAIL"], ["rejected", "REJECTION-DETAIL"]] as const) {
-    await ruleOn(runCommand, { ...fold, stage, plan: fold.plan as string }, repo, null, detail, deps);
+    await ruleOn({ ...fold, stage, plan: fold.plan as string }, null, detail, deps);
     prompts.push(lastPrompt());
     expect(prompts.at(-1)).toContain(detail);
     expect(turnSubject(prompts.at(-1) as string)).toBe("ruling");

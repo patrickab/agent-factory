@@ -15,6 +15,7 @@ import { lockFile, lockHeld, lockRunner, startRunner, unlockFile } from "./lock.
 import { choice, line, lines, Log, number, record, StaleEdit, text, type Item } from "./records.ts";
 import { factoryHome, TIERS } from "./settings.ts";
 import { stopProcesses, type RunnerEnv } from "./spawn.ts";
+import type { PiEvent } from "./pi-slot-host.ts";
 import { messageText, type AgentLaunch } from "./state.ts";
 import { THINKING_LEVELS } from "./waves.ts";
 import { addUsage, cents, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage, type Usage } from "./util.ts";
@@ -326,19 +327,13 @@ export async function startScout(declaration: ScoutDeclaration, env: RunnerEnv =
   return dir;
 }
 
-/** The report of the child's `--mode json` stdout lines: the running usage totals and the last assistant text. */
+/** The report of the scout's events: the running usage totals and the last assistant text. */
 export class ScoutOutput {
   usage = NO_USAGE;
   lastText = "";
 
-  /** Reads one stdout line; true when it changed the usage. */
-  line(line: string): boolean {
-    let event: unknown;
-    try {
-      event = JSON.parse(line);
-    } catch {
-      return false;
-    }
+  /** Reads one event of the scout's pi; true when it changed the usage. */
+  event(event: PiEvent): boolean {
     if (!isRecord(event) || event.type !== "message_end" || !isRecord(event.message) || event.message.role !== "assistant") return false;
     const text = messageText(event.message).trim();
     if (text !== "") this.lastText = text;

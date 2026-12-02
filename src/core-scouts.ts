@@ -1,26 +1,24 @@
 /**
  * The core's scout actions (`scouts.*`) over `scouts.ts`.
- * - `scouts.start`: the caller is the orchestrator's wave or the planner's plan (by env), else the task whose worktree holds `cwd`, else the wave whose review worktree holds it,
- *   else the calling session. Its store is the repository's map (`mapStore`), its `writes` the map paths it may write
+ * - `scouts.start`: the caller is the owner of the pi-slot whose folder holds `cwd` (a task, wave or plan), else the task whose
+ *   worktree holds it, else the calling session. Its store is the repository's map (`mapStore`), its `writes` the map paths it may write
  * - A caller joins a queued or running scout of the same map on the same concern instead of starting one, whatever its plan
  * - The scout runs on its role's model: the wave's settings, else the repository's; the supervisor may pick mini or small (`scoutTier`)
  */
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_WAVE_ENV } from "./orchestrator.ts";
-import { PLANNER_PLAN_ENV } from "./planner.ts";
 import { memoryStoreOnPath } from "./store.ts";
 import { mapListing, mapPath, mapStore, readMap } from "./repo-map.ts";
 import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from "./core-shared.ts";
 import type { RunnerEnv } from "./launch.ts";
-import { waveReviewWorktree } from "./core-waves.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import type { AgentLaunch } from "./state.ts";
 import { git } from "./git.ts";
 import { lockHeld } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { cancelScouts, readScout, scoutDirs, scoutLockPath, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutCallerKind, type ScoutView } from "./scouts.ts";
 import { loadSettings, resolveSettings, roleTier, type Tier } from "./settings.ts";
-import { listTasks } from "./tasks.ts";
+import { listTasks, readTask } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
 import { listWaves } from "./waves.ts";
 
@@ -44,15 +42,15 @@ function inside(dir: string, root: string): boolean {
 
 /** The caller of a scout started in `dir`, the store of its plan and the wave whose models it runs on. */
 async function callerOf(dir: string, origin: string | undefined): Promise<{ caller: ScoutCaller; plan: string | null; wave: string | null }> {
-  // The orchestrator works in its own directory: its scouts are the wave's it orchestrates.
-  const orchestratedWave = process.env[ORCHESTRATOR_WAVE_ENV];
-  if (orchestratedWave !== undefined) return { caller: { kind: "wave", id: orchestratedWave }, plan: process.env[ORCHESTRATOR_PLAN_ENV] ?? null, wave: orchestratedWave };
-  const plannedStore = process.env[PLANNER_PLAN_ENV];
-  if (plannedStore !== undefined) return { caller: { kind: "plan", id: plannedStore }, plan: plannedStore, wave: null };
-  const task = (await listTasks()).find((record) => inside(dir, record.worktree));
+  const owner = (await lookPiSlots()).slots.find(({ slot }) => inside(dir, slot.dir))?.owner;
+  if (owner?.kind === "wave") {
+    const wave = (await listWaves()).find((file) => file.declaration.id === owner.id);
+    return { caller: { kind: "wave", id: owner.id }, plan: wave?.declaration.plan ?? null, wave: owner.id };
+  }
+  if (owner?.kind === "plan") return { caller: { kind: "plan", id: owner.id }, plan: owner.id, wave: null };
+  // Until coders run in pi-slots, a coder's folder is its task worktree.
+  const task = owner?.kind === "task" ? await readTask(owner.id) : (await listTasks()).find((record) => inside(dir, record.worktree));
   if (task) return { caller: { kind: "task", id: task.id }, plan: task.plan, wave: task.wave };
-  const wave = (await listWaves()).find((file) => inside(dir, waveReviewWorktree(file.declaration)));
-  if (wave) return { caller: { kind: "wave", id: wave.declaration.id }, plan: wave.declaration.plan, wave: wave.declaration.id };
   return { caller: { kind: "session", id: origin ?? null }, plan: null, wave: null };
 }
 

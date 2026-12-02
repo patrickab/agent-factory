@@ -2,7 +2,6 @@
  * Declaring a wave (`waves.start`), adding its tasks (`waves.add`), starting a queued wave and the wave's tasks.
  * - `waves.start` declares a wave in full or not at all: a step that fails leaves no branch, no record, no task
  */
-import { existsSync } from "node:fs";
 import { realpath, rm } from "node:fs/promises";
 import { baseProof, proofNeedsAttention, proofRests, proofView } from "./gates-prove.ts";
 import { waveContracts } from "./core-contracts.ts";
@@ -11,7 +10,7 @@ import { launchSpec } from "./core-plan.ts";
 import { nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { coderModels } from "./core-settings.ts";
 import { cancelTask, findTask, taskView } from "./core-tasks.ts";
-import { checkedOutBranch, dropPackageSnapshots, git, taskBase } from "./git.ts";
+import { checkedOutBranch, git, taskBase } from "./git.ts";
 import { deleteTask, launchTask, localBranchExists, type RunnerEnv, requireTarget, stackCommit } from "./launch.ts";
 import { runCommand } from "./run.ts";
 import { requireModels } from "./models.ts";
@@ -24,7 +23,7 @@ import { appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, rem
 import { passedReview, stackOf, startableKeys, startsTasks, unreachableKeys, validateTaskSpecs, checkFileOverlaps, fileHolders, type TaskStates } from "./wave-tasks.ts";
 import { liveWaveRunners, pokeWave, stopWaveRunners, waveDir } from "./wave-poke.ts";
 import { requireGoals } from "./plan-file.ts";
-import { findWave, pokeWaveRunner, waveRecords, waveReviewWorktree, waveTaskViews, wavesAfter } from "./core-waves.ts";
+import { detachOrphanedBranch, findWave, pokeWaveRunner, waveRecords, waveTaskViews, wavesAfter } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { conflictBranch, conflictTask, markersCommit } from "./wave-fixes.ts";
 
@@ -40,15 +39,7 @@ async function freeCancelledWavesBranch(repo: string, branch: string, target: st
   if (holders.length === 0 || holders.some(({ fold }) => fold.stage !== "cancelled")) {
     throw new FactoryError("refused", `${repo}: the wave branch ${branch} exists already (another wave of tag ${tag} on ${target}?)`);
   }
-  for (const { declaration } of holders) {
-    const review = waveReviewWorktree(declaration);
-    if (!existsSync(review)) continue;
-    await dropPackageSnapshots(runCommand, review);
-    const removed = await runCommand(["git", "worktree", "remove", review], { cwd: repo });
-    if (removed.exitCode !== 0) {
-      throw new FactoryError("refused", `${repo}: the cancelled wave ${short(declaration.id)} keeps its review worktree ${review} (${oneLine(removed.output)}), give waves.remove of it force: true first`);
-    }
-  }
+  await detachOrphanedBranch(repo, branch);
   const isEmpty = (await runCommand(["git", "merge-base", "--is-ancestor", branch, target], { cwd: repo })).exitCode === 0;
   const newest = holders.reduce((latest, wave) => (wave.fold.createdAt > latest.fold.createdAt ? wave : latest)).declaration.id;
   const command = isEmpty ? ["git", "branch", "-D", branch] : ["git", "branch", "-m", branch, `${branch}-${newest.slice(0, 8)}`];

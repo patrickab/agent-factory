@@ -17,7 +17,7 @@ import { loadSettings, resolveSettings } from "./settings.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
 import { appendWaveEvents, awaitsRuling, isRoundsBlock, orchestratedGoal, readWave, listWaves, waveFinal, untoldContractChanges, untoldMessages, type NewWaveEvent, type WaveFold, type WaveReason, type WaveStage } from "./waves.ts";
 import { allCancelled, readyForReview, validateTaskSpecs, stackOf, strandedKeys, stuckKeys, type TaskStates, waveTaskState } from "./wave-tasks.ts";
-import { MARKER_POLL_MS, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, ensureWorktree, removeWorktree, reviewEachDeps } from "./wave-process.ts";
+import { MARKER_POLL_MS, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, reviewEachDeps } from "./wave-process.ts";
 import { wavePlanDocument, rewritePlanReport } from "./wave-plan.ts";
 
 /**
@@ -40,20 +40,12 @@ export async function orchestrate(fold: WaveFold): Promise<Next> {
     await moveStage(fold, "orchestrating", choice("blocked", "infra", `the plan's document: ${oneLine(errorText(error))}; waves.retry`));
     return "again";
   }
-  let worktree: string;
-  try {
-    worktree = await ensureWorktree(fold);
-  } catch (error) {
-    await moveStage(fold, "orchestrating", choice("blocked", "infra", `the orchestrator's worktree: ${oneLine(errorText(error))}; waves.retry`));
-    return "again";
-  }
   let isOrchestrating = true;
   const launching = launchWhileOrchestrating(id, () => isOrchestrating);
-  const run = await runOrchestrator(runner.run, { ...fold, plan: fold.plan as string }, worktree, planDocument, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(id, text) }, situation).finally(() => {
+  const run = await runOrchestrator({ ...fold, plan: fold.plan as string }, planDocument, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(id, text) }, situation).finally(() => {
     isOrchestrating = false;
   });
   await launching;
-  if (!stopping) await removeWorktree(fold);
   if (run === null) return "wait";
   const blocked = (why: string) => choice("blocked", "infra", `the orchestrator ${why}; waves.retry runs its turn again`);
   let choose: Chooser;
@@ -198,10 +190,7 @@ async function relayUntoldChanges(fold: WaveFold, states: Parameters<typeof wave
   const isAnythingUntold = untoldMessages(events).length > 0 || untoldContractChanges(events, fold.id).length > 0;
   if (!isAnythingUntold) return undefined;
   const tasks = fold.tasks.map((task) => ({ key: task.key, title: task.title, state: waveTaskState(task, states) }));
-  const worktree = await ensureWorktree(fold);
-  const relayed = await relayChanges(runner.run, { ...fold, plan: fold.plan }, worktree, tasks, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(fold.id, text) });
-  if (!stopping) await removeWorktree(fold);
-  return relayed;
+  return await relayChanges({ ...fold, plan: fold.plan }, tasks, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(fold.id, text) });
 }
 
 /**
@@ -217,9 +206,7 @@ async function answerQuestions(fold: WaveFold, views: ReadonlyMap<string, TaskVi
   if (asked === undefined) return false;
   const [key, task] = asked;
   const question = { id: task.id, key, question: task.question as string };
-  const worktree = await ensureWorktree(fold);
-  const turn = await answerQuestion(runner.run, { ...fold, plan: fold.plan }, worktree, question, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(fold.id, text) });
-  if (!stopping) await removeWorktree(fold);
+  const turn = await answerQuestion({ ...fold, plan: fold.plan }, question, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(fold.id, text) });
   if (turn === null || turn.passedOn) return true;
   if (turn.answer === "" || turn.edited.length > 0) {
     await noteToSupervisor(fold.id, `The orchestrator gave no answer to: ${question.question}`, task.id, "orchestrator");
@@ -278,9 +265,7 @@ async function ruleOnBlockedTask(fold: WaveFold, views: ReadonlyMap<string, Task
  * once it ended: what it left unruled then reaches the supervisor (`notify.ts`). A turn cut short runs again.
  */
 export async function rule(fold: WaveFold, task: { id: string; key: string } | null, detail: string): Promise<void> {
-  const worktree = await ensureWorktree(fold);
-  const ran = await ruleOn(runner.run, { ...fold, plan: fold.plan as string }, worktree, task, detail, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(fold.id, text) });
-  if (!stopping) await removeWorktree(fold);
+  const ran = await ruleOn({ ...fold, plan: fold.plan as string }, task, detail, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(fold.id, text) });
   if (ran) await appendWaveEvents(fold.id, [{ kind: "ruling", key: task?.key ?? null }]);
 }
 

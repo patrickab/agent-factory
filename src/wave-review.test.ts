@@ -7,9 +7,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { expectError, git, noted, until } from "./core-test-kit.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import { liveWaveRunners } from "./wave-poke.ts";
 import { runWave } from "./wave-runner.ts";
-import { BRANCH, caseDir, commit, getWave, holding, reviewWorktree, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, getWave, holding, waveHeldSlots, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { appendWaveEvent, readWave, type WaveView } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
 
@@ -136,15 +137,14 @@ describe("the wave runner", () => {
     }, 30_000);
   });
 
-  test("a failing after_create hook blocks it (infra) and removes the review worktree it created: waves.retry prepares a fresh one", async () => {
+  test("a failing after_create hook blocks it (infra) and leaves no review folder: waves.retry prepares a fresh one", async () => {
     const mark = join(caseDir, "hook-may-pass");
     const repo = await waveRepo(`hooks:\n  after_create:\n    - ["test", "-e", "${mark}"]\ngates: []\n`);
     await runWave(WAVE());
     const blocked = await getWave();
     expect([blocked.stage, blocked.reason]).toEqual(["blocked", "infra"]);
-    expect(existsSync(reviewWorktree(repo))).toBe(false);
     expect(git(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
-    // The hook passes now: the retry creates the worktree again, its hook runs, the wave merges.
+    // The hook passes now: the retry prepares a review folder again, its hook runs, the wave merges.
     writeFileSync(mark, "");
     await callAction("waves.retry", { id: WAVE() });
     await until(async () => (await getWave()).stage === "merged");
@@ -161,14 +161,34 @@ describe("the wave runner", () => {
     expect([wave.stage, wave.reason, wave.timeouts.map((timeout) => timeout.ms)]).toEqual(["blocked", "infra", [200]]);
   });
 
-  test("a dirty review worktree blocks it with reason dirty; the file and the worktree stay", async () => {
+  test("a dirty review folder blocks it with reason dirty; the file stays in its slot", async () => {
     const repo = await waveRepo('hooks:\n  after_create:\n    - ["sh", "-c", "echo x > stray.txt"]\ngates: []\n');
     await runWave(WAVE());
     expect([(await getWave()).stage, (await getWave()).reason]).toEqual(["blocked", "dirty"]);
-    expect(readFileSync(join(reviewWorktree(repo), "stray.txt"), "utf8")).toBe("x\n");
+    const [slot] = (await lookPiSlots()).slots;
+    expect(readFileSync(join(slot.slot.dir, "stray.txt"), "utf8")).toBe("x\n");
     expect(git(repo, "log", "--format=%s", "main")).toBe("init");
   });
 
+});
+
+describe("the review folder is a pi-slot", () => {
+  test("the merge runs in the wave's slot on its branch, the fit pass in another slot at its HEAD; none stays held", async () => {
+    const seen = join(caseDir, "merge-folder");
+    const repo = await waveRepo(`gates: []\nmerge_gates:\n  - ["sh", "-c", "pwd > ${seen}; git symbolic-ref HEAD >> ${seen}"]\n`);
+    await appendWaveEvent(WAVE(), { kind: "stage", stage: "reviewing", reason: null });
+    await runWave(WAVE());
+    const wave = await getWave();
+    expect([wave.stage, wave.reviews.at(-1)?.verdict]).toEqual(["merged", "approved"]);
+    const [mergeDir, mergeHead] = readFileSync(seen, "utf8").trim().split("\n");
+    expect(mergeHead).toBe(`refs/heads/${BRANCH}`);
+    const fitSlots = (await lookPiSlots()).slots.filter(({ slot }) => slot.dir !== mergeDir);
+    expect(fitSlots).toHaveLength(1);
+    const fitDir = fitSlots[0].slot.dir;
+    expect([git(fitDir, "rev-parse", "HEAD"), git(fitDir, "rev-parse", "--abbrev-ref", "HEAD")]).toEqual([git(repo, "rev-parse", "main"), "HEAD"]);
+    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
+    expect(await waveHeldSlots()).toEqual([]);
+  }, 30_000);
 });
 
 describe("resuming from the log", () => {
@@ -178,7 +198,7 @@ describe("resuming from the log", () => {
     expect(await runWave(WAVE())).toBe(0);
     expect((await getWave()).stage).toBe("merged");
     expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
-    expect(existsSync(reviewWorktree(repo))).toBe(false);
+    expect(await waveHeldSlots()).toEqual([]);
   });
 });
 
@@ -189,19 +209,7 @@ async function approvedForMerge(): Promise<void> {
   await appendWaveEvent(WAVE(), { kind: "stage", stage: "merging", reason: null });
 }
 
-describe("the merge takes the review worktree as it is (invariant 2)", () => {
-  test("a worktree that holds anything but its commit before the merge blocks it as dirty, named; the file stays, the target unmoved", async () => {
-    const repo = await waveRepo();
-    git(repo, "worktree", "add", "--quiet", reviewWorktree(repo), BRANCH);
-    writeFileSync(join(reviewWorktree(repo), "notes.txt"), "mine\n");
-    await approvedForMerge();
-    await runWave(WAVE());
-    expect([(await getWave()).stage, (await getWave()).reason, (await getWave()).merge]).toEqual(["blocked", "dirty", null]);
-    expect((await timeline()).at(-1)?.detail).toContain("notes.txt");
-    expect(readFileSync(join(reviewWorktree(repo), "notes.txt"), "utf8")).toBe("mine\n");
-    expect(git(repo, "log", "--format=%s", "main")).toBe("init");
-  });
-
+describe("the merge takes the review folder as it is (invariant 2)", () => {
   test("a merge gate that rewrites a tracked file blocks it as dirty: the gated tree is not the one that would merge", async () => {
     const repo = await waveRepo('gates: []\nmerge_gates:\n  - ["sh", "-c", "echo changed > b.txt"]\n');
     await approvedForMerge();
@@ -212,15 +220,13 @@ describe("the merge takes the review worktree as it is (invariant 2)", () => {
     expect(git(repo, "rev-parse", `refs/heads/${BRANCH}`)).not.toBe(git(repo, "rev-parse", "main"));
   });
 
-  test("what a merge gate leaves untracked is removed: the target gets the wave's commits only, the worktree goes", async () => {
+  test("what a merge gate leaves untracked is removed: the target gets the wave's commits only", async () => {
     const repo = await waveRepo('gates: []\nmerge_gates:\n  - ["sh", "-c", "echo x > out.log"]\n');
     await approvedForMerge();
     await runWave(WAVE());
     expect([(await getWave()).stage, (await getWave()).gates.map((gate) => [gate.phase, gate.passed])]).toEqual(["merged", [["merge", true]]]);
     expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
     expect(git(repo, "ls-tree", "-r", "--name-only", "main")).toBe("a.txt\nb.txt\nc.txt\nfactory.yaml");
-    // `git worktree remove` (never forced) refuses a worktree with untracked files: it went, so out.log was gone.
-    expect(existsSync(reviewWorktree(repo))).toBe(false);
   });
 
   test("the merge removes the acceptance test files the wave's tasks name; the lasting ones land", async () => {
@@ -228,9 +234,11 @@ describe("the merge takes the review worktree as it is (invariant 2)", () => {
     const proof = { file: "proof.test.ts", interface: "i", given: "g", when: "w", then: "t" };
     const tests = { acceptance: [proof], unit: [], integration: [] };
     await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "p", title: "feat: Prove", change: "prove", contracts: [], facts: [], tests, after: [], id: crypto.randomUUID() }] });
-    git(repo, "worktree", "add", "--quiet", reviewWorktree(repo), BRANCH);
-    commit(reviewWorktree(repo), "proof.test.ts", "proof\n", "test: add proof");
-    commit(reviewWorktree(repo), "lasting.test.ts", "lasting\n", "test: add lasting");
+    const work = join(caseDir, "work-tests");
+    git(repo, "worktree", "add", "--quiet", work, BRANCH);
+    commit(work, "proof.test.ts", "proof\n", "test: add proof");
+    commit(work, "lasting.test.ts", "lasting\n", "test: add lasting");
+    git(repo, "worktree", "remove", work);
     await approvedForMerge();
     await runWave(WAVE());
     expect((await getWave()).stage).toBe("merged");

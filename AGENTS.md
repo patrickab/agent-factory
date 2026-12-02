@@ -120,7 +120,7 @@ model or the network.
   - `src/plan-views.ts`: a plan's planner and planned waves as clients see them
   - `src/wave-fixes.ts`: conflict tasks and the reviewer's `fix:` tasks
   - `src/wave-runner.ts`: the runner's entry (`bun wave-runner.ts <wave id>`) and its step loop
-  - `src/wave-process.ts`: the runner process's state (`CommandRunner`, stop flag), log, stage changes, review worktree
+  - `src/wave-process.ts`: the runner process's state (`CommandRunner`, stop flag), log, stage changes, held review pi-slot
   - `src/wave-build.ts`: the stages orchestrating and building: orchestrator turn, rulings, relays
   - `src/wave-review.ts`: the stages reviewing and merging
   - `src/wave-plan.ts`: a plan's advance, landing and report after a wave ends

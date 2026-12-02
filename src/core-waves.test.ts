@@ -77,9 +77,8 @@ describe("waves", () => {
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RATE-LIMITED", plan: store });
     try {
       await until(async () => (await readWave(wave.id)).events.some((event) => event.kind === "orchestrated"), 60_000);
-      const orchestratorArgv = noted<string[]>("argv").filter((argv) => argv.includes(orchestratorHome(wave.id).dir));
-      const sessionIds = orchestratorArgv.map((argv) => argv[argv.indexOf("--session-id") + 1]);
-      expect([noted("rate_limited").length, sessionIds.length, new Set(sessionIds).size]).toEqual([1, 2, 1]);
+      const sessionPaths = orchestratorSessions(wave.id);
+      expect([noted("rate_limited").length, sessionPaths.length, new Set(sessionPaths).size]).toEqual([1, 2, 1]);
       const stages = (await readWave(wave.id)).events.filter((event) => event.kind === "stage").map((event) => event.stage);
       expect(stages).not.toContain("blocked");
     } finally {
@@ -95,8 +94,6 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RETRIED", plan: store });
-    const orchestratorCalls = () => noted<string[]>("argv").filter((argv) => argv.includes(orchestratorHome(wave.id).dir));
-    const optionOf = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
     try {
       await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
       const settings = resolveSettings([await loadSettings(repo)]);
@@ -105,10 +102,10 @@ describe("waves", () => {
       await saveSettings(repo, { roles: { orchestrator: newTier } });
       process.env.FAKE_ORCHESTRATION = "orchestrated";
       await callAction("waves.retry", { id: wave.id }, { cwd: repo });
-      await until(() => orchestratorCalls().length === 2, 60_000);
-      const [first, second] = orchestratorCalls();
-      expect(optionOf(second, "--model")).toBe(settings.models[newTier]);
-      expect(optionOf(second, "--session-id")).toBe(optionOf(first, "--session-id"));
+      await until(() => orchestratorSessions(wave.id).length === 2, 60_000);
+      const model = noted<{ type: string; provider: string; modelId: string }>("rpc").findLast((command) => command.type === "set_model")!;
+      expect(`${model.provider}/${model.modelId}`).toBe(settings.models[newTier]);
+      expect(new Set(orchestratorSessions(wave.id)).size).toBe(1);
     } finally {
       await stopWaveRunners(wave.id);
     }
@@ -122,7 +119,6 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RETRIED", plan: store });
-    const orchestratorCalls = () => noted<string[]>("argv").filter((argv) => argv.includes(orchestratorHome(wave.id).dir));
     try {
       await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
       const settings = resolveSettings([await loadSettings(repo)]);
@@ -131,7 +127,7 @@ describe("waves", () => {
       await saveSettings(repo, { roles: { orchestrator: newTier } });
       process.env.FAKE_ORCHESTRATION = "orchestrated";
       await callAction("waves.retry", { id: wave.id }, { cwd: repo });
-      await until(() => orchestratorCalls().length === 2, 60_000);
+      await until(() => orchestratorSessions(wave.id).length === 2, 60_000);
       const oldTier = settings.roles.orchestrator;
       const launches = (await readWave(wave.id)).events.filter((event) => event.kind === "orchestrator_launch");
       expect(launches.map((event) => event.agent)).toEqual([
@@ -827,4 +823,32 @@ describe("waiting on waves and the wave actions", () => {
     expect(readdirSync(join(caseDir, "agent", "factory", "waves"))).toEqual([]);
   });
 
+  test("waves.remove detaches the wave branch in a pi-slot whose holder died, then deletes the branch", async () => {
+    const repo = makeRepo();
+    git(repo, "branch", "main-factory-w1");
+    // Merged: `waves.remove` deletes only a merged or never-started wave's branch.
+    await writtenWave(repo, [], "merged");
+    const script = join(caseDir, "hold-review-slot.ts");
+    writeFileSync(
+      script,
+      `import { acquireSlot } from ${JSON.stringify(join(import.meta.dir, "pi-slots.ts"))};\n` +
+        `const lease = await acquireSlot({ repo: ${JSON.stringify(repo)}, checkout: { branch: "main-factory-w1" }, owner: { kind: "wave", id: ${JSON.stringify(WAVE())} }, stop: () => false });\n` +
+        `console.log(lease!.slot.dir);\n`,
+    );
+    const holder = Bun.spawn(["bun", script], { stdout: "pipe", env: process.env });
+    expect(await holder.exited).toBe(0);
+    const slotDir = (await new Response(holder.stdout).text()).trim();
+    expect(git(slotDir, "symbolic-ref", "HEAD")).toBe("refs/heads/main-factory-w1");
+
+    expect(await callAction("waves.remove", { id: WAVE() })).toEqual({ removed: WAVE() });
+
+    expect([await listWaves(), git(repo, "branch", "--list", "main-factory-w1"), git(slotDir, "rev-parse", "--abbrev-ref", "HEAD")]).toEqual([[], "", "HEAD"]);
+  });
+
 });
+
+/** The session file each orchestrator run of wave `id` switched its pi-slot's pi to, oldest first. */
+function orchestratorSessions(id: string): string[] {
+  const switches = noted<{ type: string; sessionPath: string }>("rpc").filter((command) => command.type === "switch_session");
+  return switches.map((command) => command.sessionPath).filter((path) => path.startsWith(orchestratorHome(id).dir));
+}

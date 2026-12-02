@@ -19,7 +19,6 @@ import { readPlan } from "./feature-plans.ts";
 import { lockFile, unlockFile } from "./lock.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { appendPlannerEvent, plannerDue, plannerLockPath, runPlannerTurn, type PlannerCause } from "./planner.ts";
-import { runCommand } from "./run.ts";
 import { errorText, isBusy } from "./util.ts";
 import { pokeWave } from "./wave-poke.ts";
 import { listWaves, waveFinal } from "./waves.ts";
@@ -31,14 +30,14 @@ async function runTurn(store: string, origin: string | null, turn: string, cause
   const { card } = await callFactoryTool({ action: "plans.get", plan: store }, false, { origin: context.origin });
   const changedFiles = cause.kind === "milestone" ? await rewriteStaleMap(plan, process.env) : undefined;
   const input = { store, repo: plan.repo, branch: plan.branch, planDocument: card.text as string, turn, cause, changedFiles };
-  const error = await runPlannerTurn(runCommand, input, (text) => console.error(text));
+  const error = await runPlannerTurn(input, (text) => console.error(text));
   if (error !== null) return error;
   // DECISION GATE: Whether the architect takes a turn before the planner's: factory, from the planner's pending architect request
   if (await architectPending(store)) {
     // plan_done changed the execution plan: the architect reads the new one.
     const { card: planned } = await callFactoryTool({ action: "plans.get", plan: store }, false, { origin: context.origin });
     const architectInput = { store, repo: plan.repo, branch: plan.branch, planDocument: planned.text as string, origin };
-    const architectError = await runArchitect(runCommand, architectInput, (text) => console.error(text));
+    const architectError = await runArchitect(architectInput, (text) => console.error(text));
     if (architectError !== null) return architectError.startsWith("the architect") ? architectError : `the architect failed: ${architectError}`;
   }
   const { failed } = await declarePlanned(store, context);

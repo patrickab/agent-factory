@@ -11,7 +11,7 @@
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `scout`, `feedback`, `contract_write`,
  *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `order_wave`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
- * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) has `scout` (in the plan's central worktree), `map_read`,
+ * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) has `scout`, `map_read`,
  *   `map_move`, `map_retire` (read in its turn's worktree), `brainstorm` with a brainstorm store and `plan_done`, which stores the execution plan and ends its turn
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each wave's contracts
@@ -21,7 +21,7 @@ import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { turnDiffMessage } from "./brainstorm-session.ts";
 import type { DiffWatch } from "../records.ts";
-import { findWave, noteToSupervisor, waveReviewWorktree } from "../core-waves.ts";
+import { findWave, noteToSupervisor } from "../core-waves.ts";
 import { wavesHolding } from "../wave-start.ts";
 import { REVIEWER_FIX_CAP, startReviewerFix } from "../wave-fixes.ts";
 import { orderWave } from "../core-plan.ts";
@@ -37,10 +37,8 @@ import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_T
 import { TASK_BODY_PROPERTIES, TASK_ROLES } from "../task-shape.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { DIFF_WATCH_ENV, REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
-import { listTasks } from "../tasks.ts";
 import { readExecutionPlan, writeExecutionPlan } from "../execution-plan.ts";
 import { PLANNED_WAVE, returnWaves, WAVE_RETURN } from "../feature-planner.ts";
-import { readPlan } from "../feature-plans.ts";
 import { PLAN_DONE_TOOL, PLANNER_BRAINSTORM_TOOL, PLANNER_PLAN_ENV, PLANNER_REPO_ENV } from "../planner.ts";
 import { findBrainstorm } from "../brainstorm.ts";
 import { FactoryError, isRecord } from "../util.ts";
@@ -154,7 +152,7 @@ function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<type
 /** The plan's orchestrator's tools; `orchestration_done` ends its turn. */
 function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: string }): void {
   const serialized = inBlockOrder();
-  registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), { repo: async () => waveReviewWorktree((await findWave(ids.wave)).declaration) });
+  registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), true);
   registerFeedbackTool(pi, { role: "orchestrator", context: async () => ({ task: null, wave: ids.wave, plan: ids.plan }) });
   pi.registerTool({
     name: ORCHESTRATION_DONE_TOOL,
@@ -356,10 +354,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
 
 /** `scout`, `feedback`, `notify_supervisor` and `start_fix` of a wave's reviewer; none ends the review. */
 export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void {
-  registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), {
-    // The task's worktree, else the wave's review worktree.
-    repo: async () => (ids.task === null ? undefined : (await listTasks()).find((task) => task.id === ids.task))?.worktree ?? waveReviewWorktree((await findWave(ids.wave)).declaration),
-  });
+  registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), true);
   registerFeedbackTool(pi, {
     role: "reviewer",
     context: async () => ({ task: ids.task, wave: ids.wave, plan: ids.plan }),
@@ -441,15 +436,10 @@ const parameters = {
 
 /** The planner's tools; a stored `plan_done` ends its turn. */
 function registerPlannerTools(pi: ExtensionAPI, store: () => string): void {
-  const centralWorktree = async () => {
-    const plan = await readPlan(store());
-    if (plan === undefined) throw new FactoryError("not_found", `the store ${store()} has no plan record`);
-    return plan.worktree;
-  };
   registerPlannerBrainstorm(pi);
   // A warm pi's planner of another repository: registered again with that repository's brainstorm.
   pi.on("session_start", () => registerPlannerBrainstorm(pi));
-  registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), { repo: centralWorktree });
+  registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), true);
   registerMapTools(pi, ["map_read", "map_move", "map_retire"], () => mapOf(process.cwd()));
   pi.registerTool({
     name: PLAN_DONE_TOOL,

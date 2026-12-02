@@ -17,7 +17,7 @@ import { errorText, ifMissing, outputTail } from "./util.ts";
 import { waveDir } from "./wave-poke.ts";
 import { testFiles } from "./task-shape.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveDeclaration, type WaveFold, type WaveMerge, type WaveReason } from "./waves.ts";
-import { runner, stopping, log, type StageChoice, type Chooser, choice, targetConfig, ensureWorktree, removeWorktree, reviewEachDeps } from "./wave-process.ts";
+import { runner, stopping, log, type StageChoice, type Chooser, choice, targetConfig, holdReviewSlot, releaseReviewSlot, reviewEachDeps } from "./wave-process.ts";
 
 /** The wave as a `Task` for the pure steps: its branch merges into its target, its request is the reviewer's. */
 function waveTask(declaration: WaveFold): MergedTask {
@@ -105,9 +105,11 @@ export async function review(fold: WaveFold): Promise<Chooser | null> {
   const task = waveTask(fold);
   let root: string;
   try {
-    root = await ensureWorktree(fold);
+    const slot = await holdReviewSlot(fold);
+    if (slot === null) return null;
+    root = slot.dir;
   } catch (error) {
-    return choice("blocked", "infra", `the review worktree: ${oneLine(errorText(error))}`);
+    return choice("blocked", "infra", `the review folder: ${oneLine(errorText(error))}`);
   }
   try {
     const { config } = await targetConfig(fold, root);
@@ -243,9 +245,9 @@ async function landedSquash(fold: WaveFold): Promise<SquashLanded | null> {
   return { from, to, ref, commits: subjects.length, subjects };
 }
 
-/** Deletes a landed `squash` wave's branch, its review worktree first (git refuses a branch checked out). Logs a failure. */
+/** Deletes a landed `squash` wave's branch, its review folder released first (git refuses a branch checked out). Logs a failure. */
 async function dropBranch(fold: WaveFold): Promise<void> {
-  await removeWorktree(fold);
+  await releaseReviewSlot();
   if ((await runner.cleanup(["git", "rev-parse", "--verify", "--quiet", `refs/heads/${fold.branch}`], { cwd: fold.repo })).exitCode !== 0) return;
   const deleted = await runner.cleanup(["git", "branch", "-D", fold.branch], { cwd: fold.repo });
   if (deleted.exitCode !== 0) log(fold.id, `the branch ${fold.branch} stays: ${outputTail(deleted.output)}`);
@@ -255,7 +257,7 @@ async function dropBranch(fold: WaveFold): Promise<void> {
  * `merging`: the merge queue, merge gates and the fast-forward of the target. The merge gates are skipped on the
  * commit they passed on before the review (`gatedCommit`): they run again only when the target moved since.
  */
-export async function merge(fold: WaveFold): Promise<Chooser> {
+export async function merge(fold: WaveFold): Promise<Chooser | null> {
   const { id } = fold;
   const task = waveTask(fold);
   const squash = fold.overrides.squash === true;
@@ -277,10 +279,12 @@ export async function merge(fold: WaveFold): Promise<Chooser> {
   let root: string;
   let config: FactoryConfig;
   try {
-    root = await ensureWorktree(fold);
+    const slot = await holdReviewSlot(fold);
+    if (slot === null) return null;
+    root = slot.dir;
     config = (await targetConfig(fold, root)).config;
   } catch (error) {
-    return choice("blocked", "infra", `the merge worktree: ${oneLine(errorText(error))}`);
+    return choice("blocked", "infra", `the merge folder: ${oneLine(errorText(error))}`);
   }
   let before: string | null = null;
   const outcome = await mergeTask({

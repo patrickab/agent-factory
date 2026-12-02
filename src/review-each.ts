@@ -3,8 +3,9 @@
  * and hands the verdict to the task (`/factory reviewed`).
  * - The `task_review` event is recorded before the hand-over, so a runner that died after it hands it over again; the
  *   task applies a verdict only while it rests `reviewing` in that round, so a second hand-over changes nothing
- * - One reviewer session per wave (`--session-id` = the wave's id): model, prompt and tools stay the same at every
+ * - One reviewer session per wave (session id = the wave's id): model, prompt and tools stay the same at every
  *   resume, so the cached prefix holds. A review the runner's stop cut short records nothing
+ * - Each run is in a pi-slot of the wave at the reviewed commit (detached), released after the run
  */
 import { join } from "node:path";
 import { compose } from "./context-launcher.ts";
@@ -15,14 +16,14 @@ import { contractsByStability, readContract, stampOf, type ContractFacts } from 
 import { proofView } from "./gates-prove.ts";
 import { changeId, git, taskBase, treeDiff, type TaskDiff } from "./git.ts";
 import { liveRunners, messageTask, type RunnerEnv } from "./launch.ts";
-import { gatesSection, reviewerSession, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "./review.ts";
+import { gatesSection, reviewerSession, runReviewer, STUB_PREFIX, VERDICT_TOOL, withRoleSlot, type ReviewerRun } from "./review.ts";
 import type { Exec } from "./run.ts";
 import { lastFactoryState, sessionEntries, sessionFilePath } from "./runner.ts";
 import { approvedFrom, type Task, followUpMessages, type GateData, rejectingLines, type Finding, type ReviewData, type ReviewStatus } from "./state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
 import { errorText, isBusy, NO_USAGE } from "./util.ts";
 import { taskMarkdown } from "./task-shape.ts";
-import { loadSettings, resolveSettings, roleCwd, roleTier } from "./settings.ts";
+import { loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import { waveReading } from "./execution-plan.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveFold, type WaveTaskReview } from "./waves.ts";
@@ -75,23 +76,28 @@ async function contractsSection(fold: WaveFold): Promise<{ lines: string[]; hash
 export type WaveReviewerRun = ReviewerRun & { verdict: "approved" | "rejected" | "failed" };
 
 /**
- * Resumes the wave's reviewer session on `prompt` with `diff` behind `read_diff`: the same argv, directory, model and
- * tools at every resume. `taskId` the task under review (null: the wave's fit pass) in `worktree`, its change from
- * `base` on. Null when cut short.
+ * Resumes the wave's reviewer session, in a pi-slot at `commit`, on the prompt `prompt` builds for the slot's folder,
+ * with `diff` behind `read_diff`: the same directory, model and tools at every resume. `taskId` the task under review
+ * (null: the wave's fit pass), its change from `base` on. Null when cut short.
  */
-async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: TaskDiff; diffName: string; worktree: string; base: string }, taskId: string | null, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
+async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promise<string>, review: { diff: TaskDiff; diffName: string; commit: string; base: string }, taskId: string | null, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
   const dir = waveReviewsDir(fold.id);
   // The wave's base: the same role prompt at every resume of the session.
   const { prompts } = await loadTaskFiles(deps.exec, fold.repo, fold.base);
-  const env: Record<string, string> = { FACTORY_REVIEW_WAVE: fold.id };
-  if (taskId !== null) env.FACTORY_REVIEW_TASK = taskId;
-  if (fold.plan !== null) env.FACTORY_REVIEW_PLAN = fold.plan;
+  const values: Record<string, string> = { FACTORY_REVIEW_WAVE: fold.id };
+  if (taskId !== null) values.FACTORY_REVIEW_TASK = taskId;
+  if (fold.plan !== null) values.FACTORY_REVIEW_PLAN = fold.plan;
   // DECISION GATE: Wave reviewer tier: factory, the repo's `reviewer` role tier at each resume; no thinking level (Pi default)
   const settings = resolveSettings([await loadSettings(fold.repo)]);
   const tier = roleTier(settings, "reviewer");
   const agent = { tier, model: settings.models[tier], thinking: null };
-  const run = await runReviewer(deps.exec, { cwd: roleCwd("reviewer", fold.repo), map: { commit: fold.base, named: await waveReading(fold.plan, fold.tag) }, dir, sessionId: fold.id, agentRole: "reviewer", agent, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
-  if (run.status === "aborted") return null;
+  const map = { commit: fold.base, named: await waveReading(fold.plan, fold.tag) };
+  const { diff, diffName, base } = review;
+  const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled };
+  const run = await withRoleSlot(slotRequest, async (slot) =>
+    runReviewer({ slot, map, dir, sessionId: fold.id, agentRole: "reviewer", agent, rolePrompt: prompts.reviewer, prompt: await prompt(slot.dir), diff, diffName, base, values, cancelled: deps.cancelled, log: deps.log }),
+  );
+  if (run === null || run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
 }
 
@@ -103,7 +109,6 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const spec = fold.tasks.find((task) => task.key === key);
   if (spec === undefined) return null;
   const { exec } = deps;
-  const worktree = record.worktree;
   const entries = (await sessionEntries(await sessionFilePath(record.sessionDir, record.sessionId))) as { type: string; customType?: string; data?: GateData }[];
   const taskEntry = entries.find((entry) => entry.customType === "factory-task")?.data as Pick<Task, "baseSha"> | undefined;
   const commit = await git(exec, fold.repo, ["rev-parse", `refs/heads/${record.branch}`]);
@@ -126,8 +131,8 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const gates = entries.filter((entry) => entry.customType === "factory-gate").map((entry) => entry.data!);
   const lastGates = gates.filter((gate) => gate.round === gates.at(-1)?.round);
   const text = (lines: string[]): string => lines.join("\n").trim();
-  const { first: prompt } = await compose("reviewer", {
-    root: worktree,
+  const prompt = async (folder: string) => (await compose("reviewer", {
+    root: folder,
     contracts: text(contracts.lines),
     request: taskMarkdown(spec),
     followUps: followUps.map((message, index) => `### Message ${index + 1}\n\n${message}`).join("\n\n"),
@@ -135,13 +140,13 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
     flaky: text(await proofFlakySection(fold)),
     instruction: text([
       `Review task ${key} "${spec.title}", round ${round}, of the wave "${fold.title}" (it merges into ${fold.branch}).`,
-      `Its worktree is ${worktree}: read its files there by absolute path. read_diff shows ${since === null ? "its whole change against its base" : `what changed since the tree you judged in its round ${since.round}`}; it is the only diff you get.`,
+      `Its worktree is ${folder}: read its files there by absolute path. read_diff shows ${since === null ? "its whole change against its base" : `what changed since the tree you judged in its round ${since.round}`}; it is the only diff you get.`,
       `Earlier tool results in this session are stubs starting with ${STUB_PREFIX}: judge this task from read_diff and its files. Your own earlier verdicts on it stay above.`,
       `Only blocker and major findings send the task back to its coder; minor ones are kept and never start a round. Finish with ${VERDICT_TOOL}.`,
     ]),
-  });
+  })).first;
   deps.log(`review of task ${key}, round ${round}`);
-  const run = await runWaveReviewer(fold, prompt, { diff, diffName: `${key}-round-${round}`, worktree, base }, record.id, deps);
+  const run = await runWaveReviewer(fold, prompt, { diff, diffName: `${key}-round-${round}`, commit, base }, record.id, deps);
   if (run === null) return null;
   const { sessionId, agent, verdict, status, findings, usage, wallMs } = run;
   return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts: contracts.hash, sessionId, agent, verdict, status, findings, usage, wallMs };
@@ -154,8 +159,8 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
 export async function reviewFit(fold: WaveFold, input: { root: string; round: number; diff: TaskDiff; gates: GateData[] }, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
   const contracts = await contractsSection(fold);
   const text = (lines: string[]): string => lines.join("\n").trim();
-  const { first: prompt } = await compose("reviewer-fit", {
-    root: input.root,
+  const prompt = async (folder: string) => (await compose("reviewer-fit", {
+    root: folder,
     contracts: text(contracts.lines),
     request: fold.request,
     tasks: fold.tasks.filter((task) => task.taskId !== null).map((task) => `- ${task.key}: ${task.title}`).join("\n"),
@@ -163,13 +168,15 @@ export async function reviewFit(fold: WaveFold, input: { root: string; round: nu
     flaky: text(await proofFlakySection(fold)),
     instruction: text([
       `Review how the tasks of the wave "${fold.title}" fit together (wave review round ${input.round}): every task is done and merged into ${fold.branch}, the wave is rebased onto ${fold.target} and its merge_gates passed.`,
-      `Its review worktree is ${input.root}: read its files there by absolute path. read_diff shows the wave's whole change against ${fold.target}; it is the only diff you get.`,
+      `Its review folder is ${folder}: read its files there by absolute path. read_diff shows the wave's whole change against ${fold.target}; it is the only diff you get.`,
       `You judged each task on its own above (earlier tool results are stubs starting with ${STUB_PREFIX}). Judge now only what lies between the tasks: interfaces that do not match, the same thing built twice, one task undoing another, a piece of the request no task covered.`,
       `Only blocker and major findings count; the factory turns them into one fix: task of the wave, so do not call start_fix in this pass. Finish with ${VERDICT_TOOL}.`,
     ]),
-  });
+  })).first;
   deps.log(`fit pass, wave review round ${input.round}`);
-  return runWaveReviewer(fold, prompt, { diff: input.diff, diffName: `wave-round-${input.round}`, worktree: input.root, base: input.diff.base }, null, deps);
+  // A role folder never has a branch checked out: the fit pass runs in a slot of its own at the review folder's HEAD.
+  const commit = await git(deps.exec, input.root, ["rev-parse", "HEAD"]);
+  return runWaveReviewer(fold, prompt, { diff: input.diff, diffName: `wave-round-${input.round}`, commit, base: input.diff.base }, null, deps);
 }
 
 /** The `fix:` task of a fit pass's blocker and major findings (`start_fix`'s input). */

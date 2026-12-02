@@ -11,7 +11,8 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
-import { stopRunners, worktreePath } from "./launch.ts";
+import { stopRunners } from "./launch.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import { caseDigits, caseSerial, caseTests, git, GIT_ENV, removeHome, restoreEnv, TASK_ENTRY, writeFakePi } from "./core-test-kit.ts";
 import { listTasks, writeTask, type TaskRecord } from "./tasks.ts";
 import { lockWave, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
@@ -130,7 +131,9 @@ export function setState(key: string, state: string, round = 1): void {
 export const getWave = async (): Promise<WaveView> => ((await callAction("waves.get", { id: WAVE() })) as { wave: WaveView }).wave;
 type Event = { at?: string; kind: string; stage?: string; reason?: string | null; detail?: string; dropped?: string[]; key?: string; taskId?: string };
 export const timeline = async (): Promise<Event[]> => (await readWave(WAVE())).events as Event[];
-export const reviewWorktree = (repo: string): string => worktreePath(repo, `wave-${WAVE().slice(0, 8)}-review`);
+/** The dirs of the pi-slots a live process holds for the wave. */
+export const waveHeldSlots = async (): Promise<string[]> =>
+  (await lookPiSlots()).slots.filter(({ owner }) => owner?.kind === "wave" && owner.id === WAVE()).map(({ slot }) => slot.dir);
 
 /** Holds the runner's lock in this process while `act` runs: a poke leaves its marker and starts no runner. */
 export async function holding<T>(act: () => Promise<T>): Promise<T> {

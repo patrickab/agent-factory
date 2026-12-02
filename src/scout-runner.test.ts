@@ -1,11 +1,13 @@
-/** The scout's brief (`scout-runner.ts`): the module map file, the map's listing, then concern and questions. */
+/** The scout's runner (`scout-runner.ts`): its brief, and a run end to end in a pi-slot. */
 import { beforeEach, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { scoutBrief } from "./scout-runner.ts";
-import type { ScoutDeclaration } from "./scouts.ts";
+import { waitForScout } from "./core-scouts.ts";
+import { lookPiSlots } from "./pi-slots.ts";
+import { scoutDir, startScout, type ScoutDeclaration } from "./scouts.ts";
 
 useCoreFixture();
 
@@ -33,7 +35,7 @@ function declarationIn(repo: string): ScoutDeclaration {
     plan: null,
     writes: ["map/area/one"],
     commit,
-    agent: { tier: "small", model: "m", thinking: null },
+    agent: { tier: "small", model: "a/m", thinking: null },
     createdAt: "2000-01-01T00:00:00Z",
   } as ScoutDeclaration;
 }
@@ -41,15 +43,37 @@ function declarationIn(repo: string): ScoutDeclaration {
 test("the module map file comes before the listing, concern and questions; without it the section is absent", async () => {
   const repo = makeRepo();
   const declaration = declarationIn(repo);
-  const without = await scoutBrief(declaration);
+  const without = await scoutBrief(declaration, repo);
   expect(without).not.toContain("## The module map");
   expect(without).toContain("map/area/one");
 
   mkdirSync(join(repo, ".docs"), { recursive: true });
   writeFileSync(join(repo, ".docs", "module-map.md"), "MODULE-MAP\n");
-  const brief = await scoutBrief(declaration);
+  const brief = await scoutBrief(declaration, repo);
   const order = ["## The module map", "MODULE-MAP", "map/area/one", "CONCERN", "QUESTION"].map((text) => brief.indexOf(text));
   expect(order.every((index) => index >= 0)).toBe(true);
   expect(order).toEqual([...order].sort((x, y) => x - y));
   expect(brief).not.toContain("CURRENT-FACT");
+});
+
+test("a scout run end to end through startScout with the host's fake pi", async () => {
+  const repo = makeRepo();
+  const declaration = { ...declarationIn(repo), id: crypto.randomUUID() };
+  writeFileSync(join(repo, "later.txt"), "later\n");
+  git(repo, "add", "later.txt");
+  git(repo, "commit", "-qm", "later");
+
+  const dir = await startScout(declaration);
+  const { scout } = await waitForScout(dir);
+
+  expect(scout).toMatchObject({ state: "done" });
+  expect(scout.usage?.cost).toBeGreaterThan(0);
+  expect(existsSync(join(dir, "report.md"))).toBe(true);
+  const sessionDir = join(scoutDir(declaration.caller, declaration.id), "session");
+  const sessionFile = readdirSync(sessionDir).find((name) => name.endsWith(".jsonl"));
+  const slotDir = (JSON.parse(readFileSync(join(sessionDir, sessionFile!), "utf8").split("\n", 1)[0]) as { cwd: string }).cwd;
+  const { slots } = await lookPiSlots();
+  expect(slots.find(({ slot }) => slot.dir === slotDir)).toBeDefined();
+  expect(git(slotDir, "rev-parse", "HEAD")).toBe(declaration.commit);
+  expect(slots.filter(({ owner }) => owner?.kind === "scout")).toEqual([]);
 });

@@ -12,7 +12,7 @@ import { liveWaveRunners, pokeWave, waveLockPath, wavePokePath, waveReviewsDir }
 import { listTasks, writeTask } from "./tasks.ts";
 import { runWave } from "./wave-runner.ts";
 import { startWaveTasks } from "./wave-start.ts";
-import { BRANCH, caseDir, commit, getWave, holding, reviewWorktree, setState, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, getWave, holding, waveHeldSlots, setState, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { appendWaveEvent, type WaveView } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
 
@@ -48,7 +48,7 @@ describe("the wave runner", () => {
 });
 
 describe("a wave never waits silently (invariant 8)", () => {
-  test("waves.add while it reviews kills the review at once: the runner loses its stage change, removes the worktree, builds on", async () => {
+  test("waves.add while it reviews kills the review at once: the runner loses its stage change, releases the review folder, builds on", async () => {
     const repo = await waveRepo();
     // A record of the added task already exists (as a crashed launch would leave it): the runner adopts it, so nothing launches.
     const record = taskRecord(repo, "x", 3);
@@ -69,13 +69,13 @@ describe("a wave never waits silently (invariant 8)", () => {
     // The killed review recorded no verdict: one review, of the wave with the added task.
     expect((await getWave()).reviews).toHaveLength(1);
     expect((await timeline()).find((event) => event.kind === "task" && event.key === "x")?.taskId).toBe(record.id);
-    expect(existsSync(reviewWorktree(repo))).toBe(false);
+    expect(await waveHeldSlots()).toEqual([]);
     expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
   }, 30_000);
 });
 
 describe("a runner stopped from outside", () => {
-  test("SIGTERM while it reviews leaves the wave interrupted, not blocked: nothing recorded, the worktree kept; a resume reviews again", async () => {
+  test("SIGTERM while it reviews leaves the wave interrupted, not blocked: nothing recorded, the review folder released; a resume reviews again", async () => {
     const repo = await waveRepo();
     process.env.FAKE_REVIEW_SLEEP = "120000";
     await appendWaveEvent(WAVE(), { kind: "stage", stage: "reviewing", reason: null });
@@ -86,7 +86,7 @@ describe("a runner stopped from outside", () => {
     await until(async () => (await liveWaveRunners(WAVE())).length === 0);
     const wave = await getWave();
     expect([wave.stage, wave.reason, wave.interrupted, wave.reviews, wave.actions.includes("waves.retry")]).toEqual(["reviewing", null, true, [], true]);
-    expect(existsSync(reviewWorktree(repo))).toBe(true);
+    expect(await waveHeldSlots()).toEqual([]);
     delete process.env.FAKE_REVIEW_SLEEP;
     expect(await runWave(WAVE())).toBe(0);
     expect((await getWave()).stage).toBe("merged");

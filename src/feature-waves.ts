@@ -126,7 +126,7 @@ export const WAVES = feature({
       (params) => waveCause(params.id),
     ),
     "waves.remove": spec(
-      "Delete a wave's record, its tasks (as tasks.remove does) and a review worktree a block left (one holding uncommitted changes only with force); its branch only when the wave is merged. Refused while the wave or one of its tasks runs. Answers {removed: id}",
+      "Delete a wave's record, its tasks (as tasks.remove does; one with uncommitted work only with force); its branch only when the wave is merged. Refused while the wave or one of its tasks runs. Answers {removed: id}",
       { id: WAVE_ID, force: { type: "boolean", description: "Also drop commits its target branch lacks and uncommitted changes" } },
       ["id"],
       true,

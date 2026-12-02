@@ -1,16 +1,18 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { parseFindings, RATE_LIMIT_RETRIES, rateLimitError, readReviewerOutput, runReview, runRoleChild } from "./review.ts";
-import type { CommandOptions, CommandResult } from "./run.ts";
+import { caseDir, fakeRecord, git, makeRepo, noted, until, useCoreFixture } from "./core-test-kit.ts";
+import { runCommand } from "./run.ts";
+import type { PiEvent } from "./pi-slot-host.ts";
+import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slots.ts";
+import { parseFindings, rateLimitError, readReviewerOutput, runReview, runReviewer, runRoleChild, withRoleSlot, type ReviewerLaunch } from "./review.ts";
 import type { Finding, Task } from "./state.ts";
+import { writeTask } from "./tasks.ts";
 
-const line = (event: unknown) => JSON.stringify(event);
-const verdictEnd = (findings: unknown, isError = false) =>
-  line({ type: "tool_execution_end", toolName: "submit_verdict", isError, result: { details: { findings } } });
-const assistantEnd = (usage: unknown) => line({ type: "message_end", message: { role: "assistant", usage } });
+useCoreFixture();
+
+const verdictEnd = (findings: unknown, isError = false): PiEvent => ({ type: "tool_execution_end", toolName: "submit_verdict", isError, result: { details: { findings } } });
+const assistantEnd = (usage: unknown): PiEvent => ({ type: "message_end", message: { role: "assistant", usage } });
 
 describe("parseFindings", () => {
   test("accepts findings, a missing line becomes null", () => {
@@ -35,181 +37,205 @@ describe("parseFindings", () => {
 describe("readReviewerOutput", () => {
   const finding: Finding = { file: "src/cart.js", line: 5, severity: "blocker", text: "off by one" };
 
-  test("reads session id, the verdict and the summed usage", () => {
-    const stdout = [
-      line({ type: "session", id: "abc-123" }),
+  test("reads the verdict and the summed usage", () => {
+    const events = [
       assistantEnd({ input: 4, output: 100, cacheRead: 10, cacheWrite: 50, cost: { total: 0.001 } }),
-      line({ type: "message_end", message: { role: "user", usage: { input: 999 } } }),
+      { type: "message_end", message: { role: "user", usage: { input: 999 } } },
       assistantEnd({ input: 6, output: 20, cacheRead: 60, cacheWrite: 0, cost: { total: 0.002 } }),
       verdictEnd([finding]),
-    ].join("\n");
-    expect(readReviewerOutput(stdout)).toEqual({
+    ];
+    expect(readReviewerOutput(events)).toEqual({
       findings: [finding],
-      sessionId: "abc-123",
       usage: { input: 10, output: 120, cacheRead: 70, cacheWrite: 50, cost: 0.003 },
     });
   });
 
   test("a rejected call is no verdict, the last valid call wins", () => {
-    expect(readReviewerOutput(verdictEnd([finding], true)).findings).toBeNull();
-    expect(readReviewerOutput([verdictEnd([finding]), verdictEnd([])].join("\n")).findings).toEqual([]);
-    expect(readReviewerOutput([verdictEnd([]), verdictEnd("nonsense")].join("\n")).findings).toEqual([]);
-  });
-
-  test("no call and broken lines give no verdict", () => {
-    const output = readReviewerOutput(`${line({ type: "session", id: "s1" })}\n{"type":"tool_execution_end","toolNa`);
-    expect(output.findings).toBeNull();
-    expect(output.sessionId).toBe("s1");
+    expect(readReviewerOutput([verdictEnd([finding], true)]).findings).toBeNull();
+    expect(readReviewerOutput([verdictEnd([finding]), verdictEnd([])]).findings).toEqual([]);
+    expect(readReviewerOutput([verdictEnd([]), verdictEnd("nonsense")]).findings).toEqual([]);
+    expect(readReviewerOutput([assistantEnd({})]).findings).toBeNull();
   });
 });
 
 const RATE_LIMIT_MESSAGE = '429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed the rate limit"}}';
-const assistantError = (errorMessage: string) => line({ type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage, usage: {} } });
+const assistantError = (errorMessage: string): PiEvent => ({ type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage, usage: {} } });
 
 describe("rateLimitError", () => {
   test.each([
-    ["a 429 error", assistantError(RATE_LIMIT_MESSAGE), RATE_LIMIT_MESSAGE],
-    ["a rate_limit_error", assistantError("rate_limit_error: slow down"), "rate_limit_error: slow down"],
-    ["another error", assistantError("500 internal"), null],
-    ["a 429 followed by a successful turn", [assistantError(RATE_LIMIT_MESSAGE), assistantEnd({})].join("\n"), null],
-    ["no message_end", line({ type: "session", id: "s1" }), null],
-  ] as const)("%s", (_, stdout, expected) => {
-    expect(rateLimitError(stdout)).toBe(expected);
+    ["a 429 error", [assistantError(RATE_LIMIT_MESSAGE)], RATE_LIMIT_MESSAGE],
+    ["a rate_limit_error", [assistantError("rate_limit_error: slow down")], "rate_limit_error: slow down"],
+    ["another error", [assistantError("500 internal")], null],
+    ["a 429 followed by a successful turn", [assistantError(RATE_LIMIT_MESSAGE), assistantEnd({})], null],
+    ["no message_end", [{ type: "agent_start" }], null],
+  ] as const)("%s", (_, events, expected) => {
+    expect(rateLimitError(events)).toBe(expected);
   });
 });
 
-describe("runReview", () => {
-  const reviewsDir = mkdtempSync(join(tmpdir(), "factory-reviews-test-"));
-  // The worktree under review: the reviewer's run compares it before and after.
-  const root = join(reviewsDir, "repo");
-  execFileSync("git", ["init", "--quiet", root]);
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "--allow-empty", "-m", "init"], { cwd: root });
-  afterAll(() => rmSync(reviewsDir, { recursive: true, force: true }));
-  const task: Task = {
-    title: "Fix the cart",
-    request: "The total is off by one.",
-    settings: { branch: "main", merge: "auto", maxRounds: 3, review: true },
-    agents: { coder: { tier: "big", model: "test/coder", thinking: null }, reviewer: { tier: "huge", model: "test/reviewer", thinking: null } },
-    branch: "task",
-    mainBranch: "main",
-    baseSha: "abc",
-  };
-  const blocker: Finding = { file: "src/cart.js", line: 5, severity: "blocker", text: "off by one" };
-  const child = (overrides: Partial<CommandResult> = {}): CommandResult => ({
-    exitCode: 0,
-    killed: false,
-    timedOut: false,
-    durationMs: 42,
-    stdout: [line({ type: "session", id: "abc-123" }), verdictEnd([blocker])].join("\n"),
-    stdoutTruncated: false,
-    output: "",
+const HOST_TEST_TIMEOUT_MS = 60_000;
+const REVIEWER = { tier: "small", model: "test/reviewer", thinking: null } as const;
+const FINDING: Finding = { file: "x.txt", line: 1, severity: "major", text: "x is wrong" };
+
+describe("role children in pi-slots, with the host's fake pi", () => {
+  let repo: string;
+  beforeEach(() => {
+    process.env.FACTORY_PI_SLOTS = "4";
+    repo = makeRepo(true, "repo");
+  });
+
+  const head = () => git(repo, "rev-parse", "HEAD");
+  const slotRequest = (owner: SlotOwner = { kind: "wave", id: "w1" }, cancelled = () => false, session?: { dir: string; id: string }) => ({ repo, checkout: { commit: head() }, owner, child: false, session, cancelled });
+  const reviewerLaunch = (slot: PiSlot, overrides: Partial<ReviewerLaunch> = {}): ReviewerLaunch => ({
+    slot,
+    dir: join(caseDir, "reviews"),
+    sessionId: "wave-session",
+    agentRole: "reviewer",
+    agent: REVIEWER,
+    rolePrompt: "Be strict.",
+    prompt: "review it",
+    base: head(),
+    diff: { paths: ["a.txt"], patch: "diff --git a/a.txt b/a.txt\n" },
+    diffName: "round-1",
+    log: () => {},
+    cancelled: () => false,
     ...overrides,
   });
-  const review = (result: CommandResult | CommandResult[], calls: { argv: string[]; options: CommandOptions }[] = [], patch = "diff --git a/src/cart.js b/src/cart.js\n", followUps: string[] = [], cancelled = false) =>
-    runReview({
-      exec: async (argv, options) => {
-        calls.push({ argv, options });
-        if (!Array.isArray(result)) return result;
-        return result[Math.min(calls.length, result.length) - 1];
-      },
-      root,
-      round: 2,
-      task,
-      gates: [],
-      followUps,
-      diff: { base: "tree", paths: ["src/cart.js"], patch },
-      agent: { tier: "small", model: "anthropic/claude-haiku-5-5", thinking: null },
-      rolePrompt: "Be strict.",
-      reviewsDir,
-      cancelled: () => cancelled,
-    });
+  const sessionText = (dir: string, id: string) => readFileSync(join(dir, readdirSync(dir).find((name) => name.endsWith(`_${id}.jsonl`)) as string), "utf8");
 
-  test("maps the child's verdict", async () => {
-    expect(await review(child())).toMatchObject({ round: 2, status: "ok", approved: false, findings: [blocker] });
+  test(
+    "a session goes on in another slot when its last one is held, its paths moved there",
+    async () => {
+      const launch = (slot: PiSlot) => runReviewer(reviewerLaunch(slot, { values: { FAKE_VERDICT_wave: "reject" } }));
+      const session = { dir: join(caseDir, "reviews"), id: "wave-session" };
+      let slotA = "";
+      await withRoleSlot(slotRequest(), async (slot) => {
+        slotA = slot.dir;
+        return await launch(slot);
+      });
+      expect(JSON.parse(sessionText(session.dir, session.id).split("\n")[0]).cwd).toBe(slotA);
+      const holder = (await acquireSlot({ repo, checkout: { commit: head() }, owner: { kind: "task", id: "other" }, prefer: undefined, stop: () => false }))!;
+      expect(holder.slot.dir).toBe(slotA);
+
+      let slotB = "";
+      const run = await withRoleSlot(slotRequest(undefined, undefined, session), async (slot) => {
+        slotB = slot.dir;
+        return await launch(slot);
+      });
+      await holder.release();
+
+      expect(slotB).not.toBe(slotA);
+      expect(run).toMatchObject({ status: "ok", findings: [FINDING, { severity: "minor" }] });
+      const text = sessionText(session.dir, session.id);
+      expect(JSON.parse(text.split("\n")[0]).cwd).toBe(slotB);
+      expect(text).not.toContain(slotA);
+    },
+    HOST_TEST_TIMEOUT_MS,
+  );
+
+  test("releases the lease whether the run throws or settles", async () => {
+    const thrower = { kind: "wave" as const, id: "throws" };
+    const settler = { kind: "plan" as const, id: "settles" };
+    expect(await withRoleSlot(slotRequest(thrower), async () => Promise.reject(new Error("boom"))).catch((error: Error) => error.message)).toBe("boom");
+    expect(await withRoleSlot(slotRequest(settler), async () => "done")).toBe("done");
+    const owners = (await lookPiSlots()).slots.map((entry) => entry.owner);
+    expect(owners).not.toContainEqual(thrower);
+    expect(owners).not.toContainEqual(settler);
   });
 
-  test.each([
-    ["aborted", { killed: true, exitCode: null }, false],
-    // Cancelled: no verdict, even one the child wrote before it was stopped.
-    ["aborted", {}, true],
-    ["failed", { exitCode: 1 }, false],
-    ["malformed", { stdout: line({ type: "session", id: "abc-123" }) }, false],
-  ] as const)("a child that ends %s yields no findings and no approval", async (status, result, cancelled) => {
-    const calls: { argv: string[]; options: CommandOptions }[] = [];
-    expect(await review(child(result), calls, undefined, [], cancelled)).toMatchObject({ status, approved: false, findings: [] });
-    // Only a clean run without a verdict call gets the follow-up.
-    expect(calls.length).toBe(status === "malformed" ? 2 : 1);
-  });
+  test(
+    "a cancel aborts a held run: the run ends cancelled, the review aborted",
+    async () => {
+      process.env.FAKE_PI_GATE = join(caseDir, "never");
+      let isCancelled = false;
+      const cancelled = () => isCancelled;
+      await withRoleSlot(slotRequest(undefined, cancelled), async (slot) => {
+        const started = Date.now();
+        setTimeout(() => (isCancelled = true), 300);
+        const run = await runRoleChild("reviewer", { ...reviewerLaunch(slot), cancelled });
+        expect(run?.end.kind).toBe("cancelled");
+        expect(Date.now() - started).toBeLessThan(10_000);
 
-  test("a reviewer without a verdict call gets one follow-up in its session", async () => {
-    const calls: { argv: string[]; options: CommandOptions }[] = [];
-    const usage = { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, cost: { total: 0.5 } };
-    const prose = child({ stdout: [line({ type: "session", id: "abc-123" }), assistantEnd(usage)].join("\n") });
-    const verdict = child({ stdout: [line({ type: "session", id: "abc-123" }), assistantEnd(usage), verdictEnd([blocker])].join("\n") });
-    const result = await review([prose, verdict], calls);
-    expect(result).toMatchObject({ status: "ok", findings: [blocker], usage: { input: 2, output: 4, cost: 1 } });
-    expect(calls.length).toBe(2);
-    const flag = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
-    expect(flag(calls[1].argv, "--session-id")).toBe("abc-123");
-    expect(flag(calls[1].argv, "--session-dir")).toBe(flag(calls[0].argv, "--session-dir"));
-  });
+        isCancelled = false;
+        setTimeout(() => (isCancelled = true), 300);
+        expect(await runReviewer(reviewerLaunch(slot, { cancelled }))).toMatchObject({ status: "aborted", findings: [] });
+      });
+    },
+    HOST_TEST_TIMEOUT_MS,
+  );
 
-  test("an empty patch is no_diff and starts no child", async () => {
-    const calls: { argv: string[]; options: CommandOptions }[] = [];
-    expect(await review(child(), calls, "\n")).toMatchObject({ status: "no_diff", approved: false, findings: [], sessionFile: null });
-    expect(calls).toEqual([]);
-  });
+  test(
+    "a branch moved during a run is no edit of the role child",
+    async () => {
+      git(repo, "branch", "B");
+      const gate = join(caseDir, "gate");
+      process.env.FAKE_PI_GATE = gate;
+      const merged = git(repo, "commit-tree", `${head()}^{tree}`, "-p", head(), "-m", "merged");
+      const run = await withRoleSlot({ ...slotRequest(), checkout: { commit: git(repo, "rev-parse", "B") } }, async (slot) => {
+        const running = runRoleChild("reviewer", reviewerLaunch(slot));
+        await until(() => noted("rpc").some((command) => (command as { type: string }).type === "prompt"));
+        git(repo, "update-ref", "refs/heads/B", merged);
+        writeFileSync(gate, "");
+        return await running;
+      });
+      expect(git(repo, "rev-parse", "B")).toBe(merged);
+      expect(run).toMatchObject({ end: { kind: "settled" }, edited: [] });
+    },
+    HOST_TEST_TIMEOUT_MS,
+  );
 
-  describe("a rate-limited run", () => {
-    const waitBefore = process.env.FACTORY_RATE_LIMIT_WAIT_MS;
-    beforeAll(() => {
+  test(
+    "a rate-limited run runs again in the same session and slot",
+    async () => {
       process.env.FACTORY_RATE_LIMIT_WAIT_MS = "1";
-    });
-    afterAll(() => {
-      if (waitBefore === undefined) delete process.env.FACTORY_RATE_LIMIT_WAIT_MS;
-      else process.env.FACTORY_RATE_LIMIT_WAIT_MS = waitBefore;
-    });
-    const rateLimited = (exitCode: number) => child({ exitCode, stdout: [line({ type: "session", id: "abc-123" }), assistantError(RATE_LIMIT_MESSAGE)].join("\n") });
+      const run = await withRoleSlot(slotRequest(), (slot) => runReviewer(reviewerLaunch(slot, { values: { FAKE_RATE_LIMIT: "1" } })));
+      expect(run).toMatchObject({ status: "ok", sessionId: "wave-session" });
+      expect(noted<{ sessionId: string }>("rate_limited").map((call) => call.sessionId)).toEqual(["wave-session"]);
+    },
+    HOST_TEST_TIMEOUT_MS,
+  );
 
-    test.each([0, 1])("with exit code %i runs again with the same argv", async (exitCode) => {
-      const calls: { argv: string[]; options: CommandOptions }[] = [];
-      expect(await review([rateLimited(exitCode), child()], calls)).toMatchObject({ status: "ok", findings: [blocker] });
-      expect(calls.length).toBe(2);
-      expect(calls[1].argv).toEqual(calls[0].argv);
-    });
+  test(
+    "a resumed session keeps its system prompt file",
+    async () => {
+      const file = join(caseDir, "reviews", "system-prompt.md");
+      await withRoleSlot(slotRequest(), (slot) => runReviewer(reviewerLaunch(slot)));
+      expect(readFileSync(file, "utf8")).toContain("Be strict.");
+      writeFileSync(file, "KEPT");
+      await withRoleSlot(slotRequest(), (slot) => runReviewer(reviewerLaunch(slot, { rolePrompt: "Be lenient." })));
+      expect(readFileSync(file, "utf8")).toBe("KEPT");
+    },
+    HOST_TEST_TIMEOUT_MS,
+  );
 
-    test("that lasts is failed after its retries, with no verdict follow-up", async () => {
-      const calls: { argv: string[]; options: CommandOptions }[] = [];
-      expect(await review(rateLimited(0), calls)).toMatchObject({ status: "failed", approved: false, findings: [] });
-      expect(calls.length).toBe(1 + RATE_LIMIT_RETRIES);
-    });
-  });
-
-  describe("the system prompt file", () => {
-    const SESSION_ID = "S";
-    test.each([
-      ["a new session rewrites it", undefined, false, "OLD"],
-      ["a session id without its session writes it", SESSION_ID, false, null],
-      ["a resumed session keeps it", SESSION_ID, true, "KEPT"],
-    ] as const)("%s", async (_name, sessionId, hasSessionFile, existing) => {
-      const dir = mkdtempSync(join(reviewsDir, "session-"));
-      const file = join(dir, "system-prompt.md");
-      if (existing !== null) writeFileSync(file, existing);
-      if (hasSessionFile) writeFileSync(join(dir, `2026-01-01T00-00-00-000Z_${SESSION_ID}.jsonl`), "");
-      const calls: string[][] = [];
-      await runRoleChild(
-        async (argv) => {
-          calls.push(argv);
-          return child();
-        },
-        "reviewer",
-        { cwd: join(dir, "cwd"), worktree: root, dir, sessionId, agentRole: "task-reviewer", agent: { tier: "small", model: "test/reviewer", thinking: null }, rolePrompt: "Be strict.", prompt: "go", log: () => {}, cancelled: () => false, takesAgentSlot: false },
-      );
-      expect(calls[0][calls[0].indexOf("--append-system-prompt") + 1]).toBe(file);
-      const text = readFileSync(file, "utf8");
-      if (existing === "KEPT") expect(text).toBe("KEPT");
-      else expect(text).toContain("Be strict.");
-      expect(text).not.toBe("OLD");
-    });
-  });
+  test(
+    "a task's own review runs on a commit of its folder's state and leaves the folder as it was",
+    async () => {
+      const record = fakeRecord("abc10000-0000-4000-8000-000000000001", repo);
+      git(repo, "worktree", "add", "--quiet", "-b", record.branch, record.worktree);
+      await writeTask(record);
+      writeFileSync(join(record.worktree, "b.txt"), "uncommitted\n");
+      process.env.FAKE_VERDICT_wave = "reject";
+      const task: Task = { title: "Fix", request: "r", settings: { branch: "main", merge: "auto", maxRounds: 3, review: true }, agents: { coder: REVIEWER, reviewer: REVIEWER }, branch: record.branch, mainBranch: "main", baseSha: head() };
+      const review = await runReview({
+        exec: runCommand,
+        root: record.worktree,
+        round: 1,
+        task,
+        followUps: [],
+        diff: { base: head(), paths: ["b.txt"], patch: "diff --git a/b.txt b/b.txt\n" },
+        gates: [],
+        agent: REVIEWER,
+        rolePrompt: undefined,
+        reviewsDir: join(caseDir, "task-reviews"),
+        cancelled: () => false,
+      });
+      expect(review).toMatchObject({ status: "ok", approved: false, findings: [FINDING, { severity: "minor" }] });
+      expect(git(record.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(record.branch);
+      expect(git(record.worktree, "status", "--porcelain")).toBe("?? b.txt");
+      const slots = (await lookPiSlots()).slots;
+      expect(existsSync(join(slots[0]!.slot.dir, "b.txt"))).toBe(true);
+    },
+    HOST_TEST_TIMEOUT_MS,
+  );
 });

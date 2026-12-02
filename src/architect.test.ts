@@ -4,14 +4,14 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { callAction } from "./core.ts";
-import { caseDir, caseTests, git, makeRepo, noted, restoreEnv, useCoreFixture } from "./core-test-kit.ts";
+import { caseDir, caseTests, git, makeRepo, noted, restoreEnv, until, useCoreFixture } from "./core-test-kit.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import { architectDir, architectWaveContracts, readArchitectLog, runArchitect, type ArchitectEvent } from "./architect.ts";
 import { readExecutionPlan, writeExecutionPlan } from "./execution-plan.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { readPlan } from "./feature-plans.ts";
-import { lockFile, unlockFile } from "./lock.ts";
+import { lockFile, lockHeld, unlockFile } from "./lock.ts";
 import { plannerDir, plannerLockPath } from "./planner.ts";
-import { runCommand } from "./run.ts";
 import { loadSettings, resolveSettings } from "./settings.ts";
 import defaultExtension from "./pi/reviewer-tool.ts";
 
@@ -60,11 +60,10 @@ async function plannedPlan(): Promise<Plan> {
 
 async function architect(plan: Plan): Promise<string | null> {
   const record = (await readPlan(plan.store))!;
-  return runArchitect(runCommand, { store: plan.store, repo: plan.repo, branch: record.branch, planDocument: "THE PLAN DOCUMENT", origin: null }, () => {});
+  return runArchitect({ store: plan.store, repo: plan.repo, branch: record.branch, planDocument: "THE PLAN DOCUMENT", origin: null }, () => {});
 }
 
 const ends = async (plan: Plan) => (await readArchitectLog(plan.store)).filter((event) => event.kind === "end");
-const option = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
 
 describe("architect_done", () => {
   test("refuses an incomplete or unknown call without ending the turn and ends it with a valid one", async () => {
@@ -122,11 +121,12 @@ describe("runArchitect", () => {
     const architectOrder = ["## The repository's map", "## The plan\n", "## The plan's contracts", "# Architecting the plan", "The code is in"].map((part) => brief.indexOf(part));
     expect(architectOrder.every((index, at) => index >= 0 && (at === 0 || index > architectOrder[at - 1]!))).toBe(true);
 
-    const argv = noted("argv").findLast((args) => option(args as string[], "--session-dir")?.startsWith(architectDir(plan.store))) as string[];
+    const rpc = noted<{ type: string; provider?: string; modelId?: string; level?: string }>("rpc");
+    const model = rpc.findLast((command) => command.type === "set_model")!;
     const settings = resolveSettings([await loadSettings(plan.repo)]);
     expect(settings.roles.architect).toBe("big");
-    expect(option(argv, "--model")).toBe(settings.models.big);
-    expect(option(argv, "--thinking")).toBe("medium");
+    expect(`${model.provider}/${model.modelId}`).toBe(settings.models.big);
+    expect(rpc.findLast((command) => command.type === "set_thinking_level")?.level).toBe("medium");
     expect(log.filter((event) => event.kind === "launch")).toMatchObject([{ id: turn.id, agent: { tier: "big", model: settings.models.big, thinking: "medium" } }]);
     expect(git(plan.repo, "worktree", "list")).not.toContain("architect-");
   });
@@ -137,6 +137,8 @@ describe("runArchitect", () => {
     expect(await architect(plan)).toBeNull();
     const earlier = await architectWaveContracts(plan.store);
     delete process.env.FAKE_ARCHITECT;
+    // A warm host keeps the environment it started with: the next turn needs a host without the knob.
+    await stopSlotHosts();
 
     const error = await architect(plan);
     expect(error).toContain("architect_done");
@@ -144,3 +146,12 @@ describe("runArchitect", () => {
     expect(await architectWaveContracts(plan.store)).toEqual(earlier);
   });
 });
+
+/** Ends the host of every pi-slot (SIGTERM), waiting until each lock is free. */
+async function stopSlotHosts(): Promise<void> {
+  for (const { slot } of (await lookPiSlots()).slots) {
+    if (!(await lockHeld(slot.hostLock))) continue;
+    process.kill(Number(readFileSync(slot.hostLock, "utf8").split(" ")[0]), "SIGTERM");
+    await until(async () => !(await lockHeld(slot.hostLock)));
+  }
+}

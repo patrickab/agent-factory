@@ -14,7 +14,7 @@ import { errorText, FactoryError, isBusy } from "./util.ts";
 import { clearPoke, lockWave, waveLockPath, wavePokePath } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
 import { appendWaveEvents, awaitsWaveRuling, readWave, waveRests, waveFinal, waveTasksMerged, type WaveFold, type WaveStage } from "./waves.ts";
-import { MARKER_POLL_MS, type Next, runner, stopping, stopRunner, log, choice, landed, moveStage, removeWorktree } from "./wave-process.ts";
+import { MARKER_POLL_MS, type Next, runner, stopping, stopRunner, log, choice, landed, moveStage, releaseReviewSlot } from "./wave-process.ts";
 import { orchestrate, build, findingLine, rule } from "./wave-build.ts";
 import { suiteRulingDetail, review, merge } from "./wave-review.ts";
 import { advanceWavesPlan, landFinishedPlan, rewritePlanReport } from "./wave-plan.ts";
@@ -94,8 +94,8 @@ async function step(id: string): Promise<Next> {
   if (fold.stage === "building") return build(fold);
   const choose = fold.stage === "reviewing" ? await whileAt(id, "reviewing", () => review(fold)) : await merge(fold);
   const chosen = await moveStage(fold, fold.stage, choose);
-  // The review worktree goes unless the wave goes on to merge; a stopping runner leaves it to the resume.
-  if ((!stopping || landed(fold, choose)) && chosen?.to !== "merging") await removeWorktree(fold);
+  // The review folder is released unless the wave goes on to merge, also when the runner is stopping.
+  if (chosen?.to !== "merging") await releaseReviewSlot();
   return "again";
 }
 
@@ -175,6 +175,7 @@ export async function runWave(id: string): Promise<number> {
       }
     }
   } finally {
+    await releaseReviewSlot().catch((error: unknown) => log(id, `releasing the review folder: ${errorText(error)}`));
     await unlockFile(waveLockPath(id)).catch(() => undefined);
     recordTimeoutsIn(() => undefined);
     process.off("SIGTERM", stop);
