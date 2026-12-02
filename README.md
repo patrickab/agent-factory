@@ -234,7 +234,7 @@ The supervisor's loop:
   `-merge-intent`, `-merge`, `-state`, `-commit-message`, `-question`
 - **Settings** (`settings.get`/`settings.set`, the table `SETTINGS` in `src/settings.ts`): `merge`
   (`auto` | `review`), `maxRounds`, `review`, `models`, `roles`, `preview` (stored for clients),
-  `squash`, `fixMinors`, `maxMapChars` (characters of the rendered map the planner and architect get whole; a larger map reaches them as its listing and named files; default 200,000), `extensions` (a coder's Pi loads only the factory's plugin and the listed sources, no skills, prompt templates or themes; MCP, codemode and tool search only as `builtin:<name>`; an `npm:` source installed for the user, under `<agent dir>/npm/node_modules`, loads from there instead of being installed at every start). Tasks and waves take some as `overrides`. A model must be on the factory models list
+  `squash`, `fixMinors`, `maxMapChars` (characters of the rendered map the planner and architect get whole; a larger map reaches them as its listing and named files; default 200,000). Tasks and waves take some as `overrides`. A model must be on the factory models list
   (`models.get`/`models.set`)
 - **Model tiers**: `models` names four tiers (`mini`, `small`, `big`, `huge`), `roles` the tier each role runs on: `coder`
   (a list: the tiers a task's `model` may name, the last its default), `reviewer`, `orchestrator`, `scout`, `planner`, `architect`. `mini` is no
@@ -305,8 +305,9 @@ is stale when a file it cites changed since (no stamp: stale); the mark is compu
 into a brief or a coder's first message, never stored. `mapPart` renders the current facts only (`renderMap`) within `maxMapChars`: one section per file in stored order, files by the time of their last change (`memory-store ls` `updated`) oldest first, so a write moves only its own file to the end; `map_read` still lists every file with stale marks. Writes go under one lock per repository. Tools
 (`src/pi/map-tools.ts`): scouts `map_read`, `map_write`, `map_retire` on the paths they were started with;
 orchestrators `map_read`, `map_write`, `map_retire`; coders `map_read`, `map_write`; the planner `map_read`,
-`map_move`, `map_retire`. Every coder runs on the short cache like the orchestrator and the planner; a wave's reviewer
-on the long one.
+`map_move`, `map_retire`. Every role runs on the short cache.
+
+`src/role-settings.ts` is the one place that says, per role (`ROLE_SETTINGS`), the tools the agent sees and its cache retention (short for all), and, once for all roles, the extension set every factory pi loads (`FACTORY_EXTENSIONS`). A launcher passes `extensionArgs()` and `agentEnv(role)`, never `--tools`. The factory entry `src/pi/factory-agent.ts` makes every other loaded tool invisible to the model and refuses calls to it.
 
 A scout's report has the sections MISSING, DECISIONS, KEY FACTS, FILES and MEMORY. `FILES` lists the files an orchestrator
 should read for the concern, most important first, each with one reason.

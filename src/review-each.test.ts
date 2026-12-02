@@ -42,8 +42,7 @@ describe("review per task", () => {
     const [call] = taskCalls();
     expect(readDiffText(call!.diff!)).toContain("+a one");
     expect(call!.prompt).not.toContain("a one");
-    // The reviewer judges with a shell, it never edits; the task's base is in its environment.
-    expect(call!.tools.split(",").filter((tool) => ["write", "edit", "bash"].includes(tool))).toEqual(["bash"]);
+    // The task's base is in the reviewer's environment.
     expect((await taskReviews()).map((review) => [review.key, review.round, review.verdict, review.base])).toEqual([["a", 1, "approved", call!.base]]);
     // Every task done: the wave then reviews and merges as before.
     expect((await readWave(WAVE())).fold.stage).toBe("merged");

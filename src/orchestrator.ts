@@ -47,7 +47,6 @@ export const ORCHESTRATOR_QUESTION_TASK_ENV = "FACTORY_ORCHESTRATOR_QUESTION_TAS
 export const ORCHESTRATOR_WORKTREE_ENV = "FACTORY_ORCHESTRATOR_WORKTREE";
 /** In the orchestrator's directory: held while a turn runs, so views know one does. */
 export const ORCHESTRATOR_TURN_LOCK = "turn.lock";
-export const ORCHESTRATOR_TOOLS = `read,grep,find,ls,bash,scout,feedback,contract_write,map_read,map_write,map_retire,add_task,change_task,retry_task,message_task,order_wave,ask_supervisor,${ORCHESTRATION_DONE_TOOL}`;
 /** The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's reviews. */
 export function orchestratorHome(waveId: string): { dir: string; sessionId: string } {
   // A wave whose orchestrator began before the rename keeps its `advisor` directory and session.
@@ -248,12 +247,12 @@ async function orchestratorTurn(exec: Exec, fold: WaveFold & { plan: string }, w
     const contractNotes = contractChanges.map((event) => contractNote(event.name, event.changes ?? []));
     const contractSection = contractChanges.length === 0 ? [] : ["", "## Contract changes (not told before)", "", ...contractNotes];
     const prompt = [turn.prompt, ...messageSection, ...contractSection].join("\n");
-    const env = { PI_CACHE_RETENTION: "short", [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: worktree, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
+    const env = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: worktree, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
     // DECISION GATE: Orchestrator tier, model and thinking: factory, the repo's `orchestrator` role tier at each turn and TURN_THINKING
     const agent = await orchestratorAgent(fold.repo, TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING));
     await appendWaveEvent(fold.id, { kind: "orchestrator_launch", agent });
     const reading = await waveReading(fold.plan, fold.tag);
-    const launch = { cwd: roleCwd("orchestrator", fold.repo), map: { commit: fold.base, named: reading }, worktree, dir, sessionId, tools: ORCHESTRATOR_TOOLS, agent, rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
+    const launch = { cwd: roleCwd("orchestrator", fold.repo), map: { commit: fold.base, named: reading }, worktree, dir, sessionId, agentRole: "orchestrator" as const, agent, rolePrompt: undefined, prompt, env, log: deps.log, cancelled: deps.cancelled, takesAgentSlot: true };
     const run = await runRoleChild(exec, "orchestrator", launch);
     if (run === null || run.child.killed || deps.cancelled()) return null;
     const { child, edited } = run;

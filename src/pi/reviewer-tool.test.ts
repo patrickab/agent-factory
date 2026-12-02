@@ -6,6 +6,7 @@ import { basename, join } from "node:path";
 import { existsSync, mkdirSync } from "node:fs";
 import { brainstormStore, openBrainstorm } from "../brainstorm.ts";
 import { PLANNER_BRAINSTORM_TOOL } from "../planner.ts";
+import { ROLE_SETTINGS } from "../role-settings.ts";
 import { memoryStoreRoot } from "../store.ts";
 import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
@@ -19,7 +20,6 @@ import { pendingNotices } from "../notify.ts";
 import { lockFile, unlockFile } from "../lock.ts";
 import { waveLockPath } from "../wave-poke.ts";
 import { appendWaveEvent, createWave, readWave, type WaveView } from "../waves.ts";
-import { ORCHESTRATOR_TOOLS } from "../orchestrator.ts";
 import defaultExtension, { FIX_TOOL, NOTIFY_TOOL, registerReviewerTools, type ReviewerIds } from "./reviewer-tool.ts";
 
 useCoreFixture();
@@ -351,7 +351,7 @@ describe("reviewer tools", () => {
         else process.env[key] = saved[key];
       }
     }
-    const offered = ORCHESTRATOR_TOOLS.split(",");
+    const offered: readonly string[] = ROLE_SETTINGS.orchestrator.factoryTools;
     expect(registered.filter((name) => name !== "submit_verdict" && !offered.includes(name))).toEqual([]);
   });
 

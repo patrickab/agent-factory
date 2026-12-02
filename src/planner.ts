@@ -33,7 +33,6 @@ import { listWaves, milestoneEnded, tagPrefix, waveFinal, type WaveFile, type Wa
 export const PLANNER_PLAN_ENV = "FACTORY_PLANNER_PLAN";
 export const PLANNER_REPO_ENV = "FACTORY_PLANNER_REPO";
 export const PLAN_DONE_TOOL = "plan_done";
-const PLANNER_TOOLS = `read,grep,find,ls,scout,map_read,map_move,map_retire,${PLAN_DONE_TOOL}`;
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory.
 const PLANNER_RUNNER_PATH = join(import.meta.dirname, "planner-runner.ts");
 
@@ -167,11 +166,8 @@ async function contractListingSection(store: string): Promise<string[]> {
 /** The name of the planner's one brainstorm tool; the launch allowlist and the child's registration both read it. */
 export const PLANNER_BRAINSTORM_TOOL = "brainstorm";
 
-/** The planner's brainstorm tool, empty when the repository has no brainstorm. */
-const brainstormToolNames = (repo: string): string[] => (findBrainstorm(repo) ? [PLANNER_BRAINSTORM_TOOL] : []);
-
 function brainstormSection(repo: string): string[] {
-  if (brainstormToolNames(repo).length === 0) return [];
+  if (findBrainstorm(repo) === null) return [];
   return [`The repository's specifications and decisions are read with the \`${PLANNER_BRAINSTORM_TOOL}\` tool (record specification or decision, op list).`, ""];
 }
 
@@ -218,9 +214,9 @@ export async function runPlannerTurn(exec: Exec, input: PlannerTurnInput, log: (
     const settings = resolveSettings([await loadSettings(input.repo)]);
     const tier = roleTier(settings, "planner");
     const agent: AgentLaunch = { tier, model: settings.models[tier], thinking: "high" };
-    const env = { PI_CACHE_RETENTION: "short", [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo };
+    const env = { [PLANNER_PLAN_ENV]: input.store, [PLANNER_REPO_ENV]: input.repo };
     const prompt = `The plan needs your planning: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { cwd: worktree, worktree, dir, tools: [PLANNER_TOOLS, ...brainstormToolNames(input.repo)].join(","), agent, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
+    const launch = { cwd: worktree, worktree, dir, agentRole: "planner" as const, agent, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
     await appendPlannerEvent(input.store, { kind: "launch", id: input.turn, agent });
     const run = await runRoleChild(exec, "planner", launch);
     if (run === null) return "the planner got no agent slot";

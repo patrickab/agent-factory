@@ -17,7 +17,7 @@ import { workMap } from "./repo-map.ts";
 import type { ContractRef, TaskLane, TaskRole } from "./task-shape.ts";
 import type { ThinkingLevel } from "./waves.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
-import { CODER_EXTENSIONS_ENV, inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
+import { inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
 import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
 import { factoryHome, loadSettings, repoDirName, resolveSettings, roleTier, taskCoderTier, type Tier, type StoredSettings } from "./settings.ts";
 import { isFinal, type Settings, type StartPayload, type TaskAgents, type State } from "./state.ts";
@@ -318,21 +318,17 @@ export async function requireRunnerStarted(record: TaskRecord, statesBefore: num
 /**
  * Starts `bun runner.ts` for `message` (`startRunner`), output appended to the task's log, with `env` (default
  * `process.env`) plus the lock path, the task's wave (`TASK_WAVE_ENV`, which the runner pokes when it ends with the
- * task at rest) and the repository's `extensions` setting (`CODER_EXTENSIONS_ENV`). The caller holds the task lock
+ * task at rest). The caller holds the task lock
  * (`lockTask`): it passes to the runner, which removes it when it exits.
  */
 export async function sendCommand(record: TaskRecord, message: string, env: RunnerEnv = process.env): Promise<void> {
   await mkdir(record.sessionDir, { recursive: true });
-  const { extensions } = await loadSettings(record.repo);
   await startRunner({
     lock: taskLockPath(record.id),
     argv: [RUNNER_PATH, record.worktree, record.sessionDir, record.sessionId, taskInboxPath(record.id), record.role ?? "coder", message],
     env,
-    // A task runs without pauses, so the default short prompt cache is enough and the dearer long cache writes are not.
     vars: {
       FACTORY_TASK_LOCK: taskLockPath(record.id),
-      PI_CACHE_RETENTION: "short",
-      [CODER_EXTENSIONS_ENV]: extensions === undefined ? undefined : JSON.stringify(extensions),
       ...(record.wave === null ? {} : { [TASK_WAVE_ENV]: record.wave }),
     },
     log: taskLogPath(record.id),

@@ -38,19 +38,20 @@ import { listWaves, type WaveView } from "./waves.ts";
  *   `FAKE_PI_HOLD=1`: a start runs forever;
  *   `FAKE_PI_START_END`: the state a start rests in (default `waiting_approve`)
  * - `FAKE_RATE_LIMIT=<n>`: the first n `json` calls note `rate_limited` and end on a 429 assistant error (exit 0, no tool call)
- * - `json` with `map_write` and without `orchestration_done` (a scout's child): loads its extension, writes `$FAKE_SCOUT.writes`, then holds (`hold`)
+ * The role of a `json` call is its `FACTORY_AGENT_ROLE`; a role that runs real tools loads the factory entry (the first `-e`).
+ * - `json` of a scout: loads its tools, writes `$FAKE_SCOUT.writes`, then holds (`hold`)
  *   or ends with `report`; each assistant message costs `$FAKE_SCOUT.cost`; notes `prompt` with the first prompt as Pi
  *   assembles it: each `@path` argument's file content inlined, then the message arguments
  * - `json` else (a reviewer): notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
  *   sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the
  *   verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`; the last one repeats) and notes the call (`reviewed`) with
  *   its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first writes that file, as a reviewer that edits
- * - `$FAKE_ORCHESTRATION`: a `json` call with `orchestration_done` among its tools (an orchestrator) ends with that summary, no verdict
- * - `json` with `plan_done` among its tools (a planner): notes `planning` with its prompt and `PI_CACHE_RETENTION`;
- *   with `$FAKE_PLAN` (the JSON of `waves`, or an array of such lists: the n-th planner call takes the n-th, the last repeats) it loads its extension and runs the real `plan_done` with it (`architect` true exactly when `$FAKE_ARCHITECT` is set), emitting that
+ * - `$FAKE_ORCHESTRATION`: a `json` call of an orchestrator ends with that summary, no verdict
+ * - `json` of a planner: notes `planning` with its prompt and `PI_CACHE_RETENTION`;
+ *   with `$FAKE_PLAN` (the JSON of `waves`, or an array of such lists: the n-th planner call takes the n-th, the last repeats) it loads its tools and runs the real `plan_done` with it (`architect` true exactly when `$FAKE_ARCHITECT` is set), emitting that
  *   call's `tool_execution_end` with its error flag; without, it ends with no tool call
- * - `json` with `architect_done` among its tools (an architect): notes `architecting` with its prompt; with
- *   `$FAKE_ARCHITECT` (`{contracts: {name, op}[], done}`) it loads its extension, runs the real `contract_write` per item
+ * - `json` of an architect: notes `architecting` with its prompt; with
+ *   `$FAKE_ARCHITECT` (`{contracts: {name, op}[], done}`) it loads its tools, runs the real `contract_write` per item
  *   and the real `architect_done` with `done`, emitting that call's `tool_execution_end`; without, it ends with no tool call
  */
 const FAKE_PI = `#!/usr/bin/env bun
@@ -85,9 +86,17 @@ if (option("--mode") === "json" && noted("rate_limited").length < Number(env.FAK
   process.exit(0);
 }
 
-if (option("--mode") === "json" && option("--tools").includes("map_write") && !option("--tools").includes("orchestration_done")) {
+const role = env.FACTORY_AGENT_ROLE;
+// The tools the factory entry (the first \`-e\`) registers for the role, by name.
+const loadTools = async () => {
   const tools = {};
-  (await import(option("-e"))).default({ registerTool: (tool) => (tools[tool.name] = tool) });
+  const pi = { registerTool: (tool) => (tools[tool.name] = tool), on: () => {}, getAllTools: () => Object.values(tools), setActiveTools: () => {} };
+  await (await import(option("-e"))).default(pi);
+  return tools;
+};
+
+if (option("--mode") === "json" && role === "scout") {
+  const tools = await loadTools();
   const plan = JSON.parse(env.FAKE_SCOUT ?? "{}");
   const firstFile = args.findIndex((arg) => arg.startsWith("@"));
   const messages = firstFile < 0 ? [args.at(-1)] : args.slice(firstFile);
@@ -105,11 +114,10 @@ if (option("--mode") === "json" && option("--tools").includes("map_write") && !o
   process.exit(0);
 }
 
-if (option("--mode") === "json" && option("--tools").includes("plan_done")) {
+if (option("--mode") === "json" && role === "planner") {
   note("planning", { prompt: args.at(-1), cacheRetention: env.PI_CACHE_RETENTION });
   if (env.FAKE_PLAN !== undefined) {
-    const tools = {};
-    (await import(option("-e"))).default({ registerTool: (tool) => (tools[tool.name] = tool), on: () => {} });
+    const tools = await loadTools();
     const plans = JSON.parse(env.FAKE_PLAN);
     const isSequence = Array.isArray(plans[0]);
     const call = noted("planning").length - 1;
@@ -121,11 +129,10 @@ if (option("--mode") === "json" && option("--tools").includes("plan_done")) {
   process.exit(0);
 }
 
-if (option("--mode") === "json" && option("--tools").includes("architect_done")) {
+if (option("--mode") === "json" && role === "architect") {
   note("architecting", { prompt: args.at(-1) });
   if (env.FAKE_ARCHITECT !== undefined) {
-    const tools = {};
-    (await import(option("-e"))).default({ registerTool: (tool) => (tools[tool.name] = tool), on: () => {} });
+    const tools = await loadTools();
     const architect = JSON.parse(env.FAKE_ARCHITECT);
     for (const contract of architect.contracts) await tools.contract_write.execute("call", contract);
     const result = await tools.architect_done.execute("call", architect.done);
@@ -146,9 +153,9 @@ if (option("--mode") === "json") {
   const verdicts = (env["FAKE_VERDICT_" + key] ?? "approve").split(" ");
   const verdict = verdicts[Math.min(noted("reviewed").filter((call) => call.key === key).length, verdicts.length - 1)];
   const findings = verdict === "reject" ? [{ file: "x.txt", line: 1, severity: "major", text: "x is wrong" }, { file: "x.txt", line: null, severity: "minor", text: "style" }] : [];
-  note("reviewed", { key, prompt, tools: option("--tools"), diff: env.FACTORY_REVIEW_DIFF ? readFileSync(env.FACTORY_REVIEW_DIFF, "utf8") : null, base: env.FACTORY_BASE, start, end: Date.now() });
+  note("reviewed", { key, prompt, role, diff: env.FACTORY_REVIEW_DIFF ? readFileSync(env.FACTORY_REVIEW_DIFF, "utf8") : null, base: env.FACTORY_BASE, start, end: Date.now() });
   emit({ type: "session", id });
-  const isOrchestrating = env.FAKE_ORCHESTRATION !== undefined && option("--tools").includes("orchestration_done");
+  const isOrchestrating = env.FAKE_ORCHESTRATION !== undefined && role === "orchestrator";
   if (isOrchestrating) emit({ type: "tool_execution_end", toolName: "orchestration_done", isError: false, result: { details: { summary: env.FAKE_ORCHESTRATION } } });
   else emit({ type: "tool_execution_end", toolName: "submit_verdict", isError: false, result: { details: { findings } } });
   emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });

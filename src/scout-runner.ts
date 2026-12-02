@@ -1,8 +1,8 @@
 /**
  * `bun scout-runner.ts <scout dir>`: one scout's detached runner (`scouts.ts` spawns it).
  * - Queues for an agent slot (`test-slots.ts`; an agent's own scout runs on the agent's) and while `SCOUT_LIMIT`
- *   scouts of its caller run, then runs `pi -p` with read-only tools, a read-only `git` and the map tools, no
- *   other extension, skill or template
+ *   scouts of its caller run, then runs `pi -p` with the factory's extensions and the scout's role env
+ *   (`role-settings.ts`: read-only tools, a read-only `git` and the map tools)
  * - The brief is written to `prompt.md` and passed as `@<path>`: Pi inlines it whole into the first message, and a
  *   file keeps a large brief under the argv string limit
  * - Every assistant message appends the running usage totals: a killed scout's cost stays in its record
@@ -11,6 +11,7 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { compose } from "./context-launcher.ts";
+import { agentEnv, extensionArgs } from "./role-settings.ts";
 import { workMap } from "./repo-map.ts";
 import {
   callerKey,
@@ -19,7 +20,6 @@ import {
   recordScoutState,
   recordScoutUsage,
   runningScouts,
-  SCOUT_EXTENSION_PATH,
   SCOUT_LIMIT,
   scoutLockPath,
   scoutsDir,
@@ -77,13 +77,13 @@ async function main(dir: string): Promise<void> {
 
   const promptFile = join(dir, "prompt.md");
   await writeFile(promptFile, await scoutBrief(declaration));
-  const argv = ["pi", "--mode", "json", "-p", "--tools", "read,grep,find,ls,git,map_read,map_write,map_retire", "-ne", "-e", SCOUT_EXTENSION_PATH];
-  argv.push("--no-context-files", "--append-system-prompt", (await compose("scout", { root: declaration.cwd })).system);
-  argv.push("--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", join(dir, "session"));
+  const argv = ["pi", "--mode", "json", "-p", ...extensionArgs()];
+  argv.push("--append-system-prompt", (await compose("scout", { root: declaration.cwd })).system);
+  argv.push("--session-dir", join(dir, "session"));
   argv.push("--model", declaration.agent.model);
   if (declaration.agent.thinking !== null) argv.push("--thinking", declaration.agent.thinking);
   argv.push(`@${promptFile}`, "The file above (prompt.md) is your brief as a scout: follow it and end with the report it describes.");
-  const env = { ...process.env, [SCOUT_DIR_ENV]: dir, [SCOUT_STORE_ENV]: declaration.store, [SCOUT_COMMIT_ENV]: declaration.commit };
+  const env = { ...process.env, [SCOUT_DIR_ENV]: dir, [SCOUT_STORE_ENV]: declaration.store, [SCOUT_COMMIT_ENV]: declaration.commit, ...agentEnv("scout") };
   if (stopping) return;
   child = Bun.spawn(argv, { cwd: declaration.cwd, env, stdin: "ignore", stdout: "pipe", stderr: "inherit" });
 

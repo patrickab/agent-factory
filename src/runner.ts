@@ -13,7 +13,7 @@ import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { contractCheck } from "./contracts.ts";
 import { compose, type ContextRole } from "./context-launcher.ts";
-import { agentDir } from "./settings.ts";
+import { agentEnv, extensionArgs } from "./role-settings.ts";
 import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
 import { unlockFile } from "./lock.ts";
 import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
@@ -28,9 +28,6 @@ const KILL_GRACE_MS = 3000;
 const PROMPT_ID = "1";
 /** Set to `1` in the environment of the Pi a runner starts: that Pi holds a task's session (`tool.ts` reads it). */
 export const TASK_SESSION_ENV = "FACTORY_TASK_SESSION";
-/** The repository's `extensions` setting as JSON (`sendCommand`), absent when it has none; Pi never sees it. */
-export const CODER_EXTENSIONS_ENV = "FACTORY_CODER_EXTENSIONS";
-const PLUGIN_PATH = join(import.meta.dirname, "pi", "index.ts");
 
 /** The session file Pi writes for `sessionId` in `sessionDir` (`<timestamp>_<sessionId>.jsonl`), if it exists yet. */
 export async function sessionFilePath(sessionDir: string, sessionId: string): Promise<string | undefined> {
@@ -130,26 +127,16 @@ const START_PREFIX = "/factory start ";
  * Pi's arguments for `message`. `/factory start` whose payload names a coder model: `--model` with it, so the session
  * starts on the coder's model and the plugin need not switch to it (`setModel` fires `model_select`, which an extension
  * such as `@xynogen/pix-models` answers by writing `defaultProvider`/`defaultModel` into `<worktree>/.pi/settings.json`,
- * and the factory's commit of the worktree then took that file). With `CODER_EXTENSIONS_ENV`: `-ne`, the factory's
- * plugin, one `-e` per listed source, and no skills, prompt templates or themes. An `npm:` source installed for the user
- * goes as its directory: Pi would install it again at every start, into one temporary directory all starts share.
+ * and the factory's commit of the worktree then took that file).
  */
-async function piArgs(worktree: string, sessionDir: string, sessionId: string, role: TaskRole, message: string, launch: TaskLaunch | undefined): Promise<string[]> {
-  const contextRole: ContextRole = launch?.settings?.lane === "fast" ? `fast-${role}` : role;
+async function piArgs(worktree: string, sessionDir: string, sessionId: string, contextRole: ContextRole, message: string, launch: TaskLaunch | undefined): Promise<string[]> {
   const systemPrompt = (await compose(contextRole, { root: worktree })).system;
-  const args = ["--mode", "rpc", "--session-dir", sessionDir, "--session-id", sessionId, "--no-context-files", "--append-system-prompt", systemPrompt];
+  const args = ["--mode", "rpc", "--session-dir", sessionDir, "--session-id", sessionId, "--append-system-prompt", systemPrompt];
   const coder = launch?.agents?.coder;
   if (coder?.thinking) args.push("--thinking", coder.thinking);
-  const extensions = process.env[CODER_EXTENSIONS_ENV];
-  if (extensions) args.push("-ne", ...[PLUGIN_PATH, ...(JSON.parse(extensions) as string[]).map(installedSource)].flatMap((source) => ["-e", source]), "--no-skills", "--no-prompt-templates", "--no-themes");
+  args.push(...extensionArgs());
   const model = message.trimStart().startsWith(START_PREFIX) ? coder?.model : undefined;
   return model ? [...args, "--model", model] : args;
-}
-
-/** `npm:<name>` as `<agent dir>/npm/node_modules/<name>` when that is installed, else `source` as it is. */
-function installedSource(source: string): string {
-  const installed = source.startsWith("npm:") ? join(agentDir(), "npm", "node_modules", source.slice("npm:".length)) : null;
-  return installed !== null && existsSync(installed) ? installed : source;
 }
 
 /** The follow-ups of the task's changed contracts (`contractCheck`), null when none; a failed look is logged and says none. */
@@ -177,9 +164,11 @@ export async function runTaskCommand(worktree: string, sessionDir: string, sessi
   const message = startNotes === null ? command : `${command}\n\n${startNotes}`;
   const mustLeave = plain || LEAVES_REST.test(message.trim());
   let inboxOffset = await readInboxOffset(inboxPath);
-  const pi = Bun.spawn(["pi", ...(await piArgs(worktree, sessionDir, sessionId, role, message, await taskLaunch(sessionDir, sessionId, message)))], {
+  const launch = await taskLaunch(sessionDir, sessionId, message);
+  const contextRole: ContextRole = launch?.settings?.lane === "fast" ? `fast-${role}` : role;
+  const pi = Bun.spawn(["pi", ...(await piArgs(worktree, sessionDir, sessionId, contextRole, message, launch))], {
     cwd: worktree,
-    env: { ...process.env, [TASK_SESSION_ENV]: "1", [AGENT_HELD_ENV]: "1", [TASK_WAVE_ENV]: undefined, [CODER_EXTENSIONS_ENV]: undefined },
+    env: { ...process.env, [TASK_SESSION_ENV]: "1", [AGENT_HELD_ENV]: "1", [TASK_WAVE_ENV]: undefined, ...agentEnv(contextRole) },
     stdin: "pipe",
     stdout: "pipe",
     stderr: "inherit",

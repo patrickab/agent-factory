@@ -13,6 +13,7 @@ import { join, resolve } from "node:path";
 import { git, nulList, primaryCheckout, snapshotTree, type TaskDiff } from "./git.ts";
 import { compose } from "./context-launcher.ts";
 import { workMap } from "./repo-map.ts";
+import { agentEnv, extensionArgs, type AgentRole } from "./role-settings.ts";
 import { runCommand, type CommandResult, type Exec } from "./run.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type AgentLaunch, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
@@ -31,7 +32,6 @@ export const REVIEW_DIFF_ENV = "FACTORY_REVIEW_DIFF";
 export const STUB_PREFIX = "[reviewed]";
 /** The role child's system prompt in its session dir, passed by path to `--append-system-prompt`. */
 const SYSTEM_PROMPT_FILE = "system-prompt.md";
-const REVIEWER_TOOL_EXTENSION = join(import.meta.dirname, "pi", "reviewer-tool.ts");
 const SEVERITIES: readonly Severity[] = ["blocker", "major", "minor"];
 const PATCH_MAX_CHARS = 200_000;
 const PATHS_MAX = 500;
@@ -171,7 +171,8 @@ export interface RoleLaunch {
   dir: string;
   /** Resume (or create) this session; absent: a new one. */
   sessionId?: string;
-  tools: string;
+  /** The role whose tools, extensions and env the child gets. */
+  agentRole: AgentRole;
   /** Its tier, model and thinking level: the argv's `--model` and `--thinking`. */
   agent: AgentLaunch;
   /** The repository's own prompt for the role, after the factory's. */
@@ -243,7 +244,7 @@ export const DIFF_WATCH_ENV = "FACTORY_DIFF_WATCH";
 async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | "planner" | "architect", input: RoleLaunch): Promise<RoleRun> {
   await mkdir(input.dir, { recursive: true });
   await mkdir(input.cwd, { recursive: true });
-  const argv = ["pi", "--mode", "json", "-p", "--tools", input.tools, "-ne", "-e", REVIEWER_TOOL_EXTENSION, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes", "--session-dir", input.dir];
+  const argv = ["pi", "--mode", "json", "-p", ...extensionArgs(), "--session-dir", input.dir];
   if (input.sessionId) argv.push("--session-id", input.sessionId);
   argv.push("--model", input.agent.model);
   if (input.agent.thinking !== null) argv.push("--thinking", input.agent.thinking);
@@ -262,7 +263,7 @@ async function runRoleChildOnce(exec: Exec, role: "reviewer" | "orchestrator" | 
   const head = () => git(runCommand, input.worktree, ["rev-parse", "HEAD"]);
   const start = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
   const watchEnv: Record<string, string> = context.watch.diffs.length > 0 ? { [DIFF_WATCH_ENV]: JSON.stringify(context.watch) } : {};
-  const env = { ...input.env, ...watchEnv, [AGENT_HELD_ENV]: "1" };
+  const env = { ...input.env, ...agentEnv(input.agentRole), ...watchEnv, [AGENT_HELD_ENV]: "1" };
   const child = await exec(argv, { cwd: input.cwd, env, maxStdoutChars: REVIEWER_STDOUT_MAX_CHARS });
   const end = { head: await head(), tree: await snapshotTree(runCommand, input.worktree) };
   const edited = nulList(await git(runCommand, input.worktree, ["diff", "--name-only", "-z", start.tree, end.tree]));
@@ -365,8 +366,7 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
       `Follow-up messages from the user in the task file are part of the task: a change one of them asks for is on-request.`,
     gates: gatesSection(input.gates).join("\n").trim(),
   });
-  const tools = `read,grep,find,ls,bash,read_diff,${VERDICT_TOOL}`;
-  const launch = { cwd: input.root, worktree: input.root, base: input.diff.base, dir: reviewsDir, tools, agent, rolePrompt: input.rolePrompt, prompt, diff: input.diff, diffName: `round-${round}` };
+  const launch = { cwd: input.root, worktree: input.root, base: input.diff.base, dir: reviewsDir, agentRole: "task-reviewer" as const, agent, rolePrompt: input.rolePrompt, prompt, diff: input.diff, diffName: `round-${round}` };
   // A task outside a wave: its Pi's stderr is the task's log.
   const run = await runReviewer(input.exec, { ...launch, cancelled: input.cancelled, takesAgentSlot: false, log: (text) => console.error(`review: ${text}`) });
   const { status, findings, sessionFile, usage, wallMs } = run;

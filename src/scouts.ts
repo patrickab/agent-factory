@@ -22,7 +22,6 @@ import { addUsage, cents, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage, 
 export const SCOUT_LIMIT = 4;
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory.
 export const SCOUT_RUNNER_PATH = join(import.meta.dirname, "scout-runner.ts");
-export const SCOUT_EXTENSION_PATH = join(import.meta.dirname, "pi", "scout-map-write.ts");
 /** Set on a scout's runner and child: a scout starts no scout. */
 export const SCOUT_ID_ENV = "FACTORY_SCOUT_ID";
 /** The scout child's environment: its directory, its map's store and the commit it stamps facts with. */

@@ -27,7 +27,6 @@ import { jsonLines } from "./util.ts";
 
 export const ARCHITECT_PLAN_ENV = "FACTORY_ARCHITECT_PLAN";
 export const ARCHITECT_DONE_TOOL = "architect_done";
-const ARCHITECT_TOOLS = `read,grep,find,ls,map_read,contract_write,${ARCHITECT_DONE_TOOL}`;
 
 export type WaveContracts = { tag: string; provides: string[]; consumes: string[] };
 type Decision = { decision: string; reason: string };
@@ -119,9 +118,9 @@ async function architectTurnResult(input: ArchitectInput, turn: string, log: (te
     const settings = resolveSettings([await loadSettings(input.repo)]);
     const tier = roleTier(settings, "architect");
     const agent: AgentLaunch = { tier, model: settings.models[tier], thinking: "medium" };
-    const env = { PI_CACHE_RETENTION: "short", [ARCHITECT_PLAN_ENV]: input.store };
+    const env = { [ARCHITECT_PLAN_ENV]: input.store };
     const prompt = `The plan needs your architecture: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { cwd: worktree, worktree, dir, tools: ARCHITECT_TOOLS, agent, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
+    const launch = { cwd: worktree, worktree, dir, agentRole: "architect" as const, agent, rolePrompt: undefined, prompt, env, log, cancelled: () => false, takesAgentSlot: true };
     await appendArchitectEvent(input.store, { kind: "launch", id: turn, agent });
     const run = await runRoleChild(exec, "architect", launch);
     if (run === null) return "the architect got no agent slot";

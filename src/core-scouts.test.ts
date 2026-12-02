@@ -52,9 +52,6 @@ describe("scouts.start", () => {
     expect(result.timedOut).toBe(false);
     expect(result.scout).toMatchObject({ state: "done", caller: { kind: "session", id: "session-1" }, concern: "how a.txt is made", questions: ["who writes it?"], store: MAP_STORE, agent: { tier: "small", model: "a/b", thinking: null } });
     expect(result.scout.report).toContain("KEY FACTS\n- a.txt:1 holds a");
-    const [args] = noted<string[]>("argv");
-    // Read-only: the reading tools, read-only git and its map tools, nothing that edits or runs.
-    expect(new Set(args[args.indexOf("--tools") + 1].split(","))).toEqual(new Set(["read", "grep", "find", "ls", "git", "map_read", "map_write", "map_retire"]));
   });
 
   test("a mini scout gets its concern and questions in the first message, not behind the map, and its usage is recorded", async () => {

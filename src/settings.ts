@@ -61,23 +61,14 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
     default: 200_000,
     scopes: ["repo"],
   },
-  extensions: {
-    schema: {
-      type: "array",
-      items: { type: "string", minLength: 1 },
-      description:
-        "Extension sources the coder's Pi loads, as Pi's -e takes them (npm:pi-lens, a path, builtin:codemode). Absent: every user extension. Set, an empty list too: Pi starts with the factory's plugin and these only, and without skills, prompt templates and themes; the built-in extensions (mcp, llama.cpp, codemode, tool-search) are off unless listed as builtin:<name>. An npm: source installed for the user (<agent dir>/npm/node_modules/<name>) is loaded from there, not installed at each start",
-    },
-    scopes: ["repo"],
-  },
 };
 
 export type TierModels = Record<Tier, string>;
 export type Roles = { coder: Tier[] } & Record<Exclude<ModelRole, "coder">, Tier>;
 /** Settings as stored or given: every key optional. */
-export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean; maxMapChars?: number; extensions?: string[] };
+export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean; maxMapChars?: number };
 export type ModelSettings = { models: TierModels; roles: Roles };
-export type ResolvedSettings = Required<Omit<StoredSettings, "extensions" | keyof ModelSettings>> & Pick<StoredSettings, "extensions"> & ModelSettings;
+export type ResolvedSettings = Required<Omit<StoredSettings, keyof ModelSettings>> & ModelSettings;
 
 /** The table's schemas of `scope`, for an action's parameters. */
 export function schemaOf(scope: Scope): Record<string, Schema> {

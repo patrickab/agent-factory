@@ -77,7 +77,7 @@ describe("waves", () => {
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RATE-LIMITED", plan: store });
     try {
       await until(async () => (await readWave(wave.id)).events.some((event) => event.kind === "orchestrated"), 60_000);
-      const orchestratorArgv = noted<string[]>("argv").filter((argv) => argv.some((arg) => arg.includes("orchestration_done")));
+      const orchestratorArgv = noted<string[]>("argv").filter((argv) => argv.includes(orchestratorHome(wave.id).dir));
       const sessionIds = orchestratorArgv.map((argv) => argv[argv.indexOf("--session-id") + 1]);
       expect([noted("rate_limited").length, sessionIds.length, new Set(sessionIds).size]).toEqual([1, 2, 1]);
       const stages = (await readWave(wave.id)).events.filter((event) => event.kind === "stage").map((event) => event.stage);
@@ -95,7 +95,7 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RETRIED", plan: store });
-    const orchestratorCalls = () => noted<string[]>("argv").filter((argv) => argv.some((arg) => arg.includes("orchestration_done")));
+    const orchestratorCalls = () => noted<string[]>("argv").filter((argv) => argv.includes(orchestratorHome(wave.id).dir));
     const optionOf = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
     try {
       await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
@@ -122,7 +122,7 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RETRIED", plan: store });
-    const orchestratorCalls = () => noted<string[]>("argv").filter((argv) => argv.some((arg) => arg.includes("orchestration_done")));
+    const orchestratorCalls = () => noted<string[]>("argv").filter((argv) => argv.includes(orchestratorHome(wave.id).dir));
     try {
       await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
       const settings = resolveSettings([await loadSettings(repo)]);
@@ -160,7 +160,7 @@ describe("waves", () => {
   const releaseOrchestrator = () => writeFileSync(reviewGate(), "");
   const holdOrchestrator = () => rmSync(reviewGate(), { force: true });
 
-  const orchestratorCalls = () => noted<{ prompt: string; tools: string }>("reviewed").filter((call) => call.tools.includes("orchestration_done"));
+  const orchestratorCalls = () => noted<{ prompt: string; role: string }>("reviewed").filter((call) => call.role === "orchestrator");
   const briefFile = (prompt: string) => (/its brief is in (\S+),/.exec(prompt) as RegExpExecArray)[1] as string;
   const briefOf = (prompt: string) => readFileSync(briefFile(prompt), "utf8");
   const orchestratingEvents = async (id: string) =>

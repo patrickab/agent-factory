@@ -133,25 +133,4 @@ describe("sendCommand", () => {
     await until(() => !existsSync(taskLockPath(record.id)));
   }, 15_000);
 
-  test("the coder's Pi loads every user extension, or with the repository's `extensions` only the factory's plugin and those, an installed npm one as its directory", async () => {
-    const plugin = join(import.meta.dir, "pi", "index.ts");
-    const installed = join(process.env.PI_CODING_AGENT_DIR as string, "npm", "node_modules", "@scope", "ext");
-    mkdirSync(installed, { recursive: true });
-    for (const [id, extensions, sources] of [
-      [ID_1, undefined, null],
-      [ID_2, [], [plugin]],
-      [ID_3, ["npm:pi-lens", "npm:@scope/ext", "builtin:codemode"], [plugin, "npm:pi-lens", installed, "builtin:codemode"]],
-    ] as const) {
-      const record = task(id);
-      restingIn(record, "waiting_approve");
-      await saveSettings(record.repo, extensions === undefined ? {} : { extensions: [...extensions] });
-      await lockTask(record.id);
-      await sendCommand(record, "/factory approve");
-      await until(() => !existsSync(taskLockPath(record.id)));
-      const args = noted<string[]>("argv").at(-1) as string[];
-      expect(args.includes("-ne") ? new Set(args.filter((_, index) => args[index - 1] === "-e")) : null, JSON.stringify(extensions)).toEqual(sources === null ? null : new Set(sources));
-      for (const flag of ["--no-skills", "--no-prompt-templates", "--no-themes"]) expect(args.includes(flag), `${flag} ${JSON.stringify(extensions)}`).toBe(sources !== null);
-    }
-    expect(existsSync(plugin)).toBe(true);
-  }, 30_000);
 });

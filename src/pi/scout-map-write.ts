@@ -1,5 +1,5 @@
 /**
- * Loaded only by a scout's child (`pi -ne -e scout-map-write.ts`, `scout-runner.ts`), never into a coding session.
+ * Loaded by the factory entry (`factory-agent.ts`) for the scout role only, never into a coding session.
  *
  * - Provides `map_read`, `map_write`, `map_retire` (`map-tools.ts`) on the repository's map: the store, the commit and
  *   the scout's directory come from its environment, the paths it may write from its record (`readScout`)

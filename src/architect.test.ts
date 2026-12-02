@@ -120,13 +120,12 @@ describe("runArchitect", () => {
     const architectOrder = ["## The repository's map", "## The plan\n", "## The plan's contracts", "# Architecting the plan", "The code is in"].map((part) => brief.indexOf(part));
     expect(architectOrder.every((index, at) => index >= 0 && (at === 0 || index > architectOrder[at - 1]!))).toBe(true);
 
-    const argv = noted("argv").findLast((args) => option(args as string[], "--tools")?.includes("architect_done")) as string[];
+    const argv = noted("argv").findLast((args) => option(args as string[], "--session-dir")?.startsWith(architectDir(plan.store))) as string[];
     const settings = resolveSettings([await loadSettings(plan.repo)]);
     expect(settings.roles.architect).toBe("big");
     expect(option(argv, "--model")).toBe(settings.models.big);
     expect(option(argv, "--thinking")).toBe("medium");
     expect(log.filter((event) => event.kind === "launch")).toMatchObject([{ id: turn.id, agent: { tier: "big", model: settings.models.big, thinking: "medium" } }]);
-    expect(option(argv, "--tools")).toBe("read,grep,find,ls,map_read,contract_write,architect_done");
     expect(git(plan.repo, "worktree", "list")).not.toContain("architect-");
   });
 

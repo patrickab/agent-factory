@@ -71,12 +71,6 @@ async function contractsSection(fold: WaveFold): Promise<{ lines: string[]; hash
   return { lines: ["", "## The wave's contracts (they win over the request)", "", blocks.join("\n")], hash };
 }
 
-/**
- * The reviewer's tools, the same in every pass (the prompt cache): `feedback` in the fit pass is the wave's (task null),
- * `start_fix` and `notify_supervisor` work in both.
- */
-export const REVIEWER_TOOLS = `read,grep,find,ls,bash,read_diff,scout,feedback,notify_supervisor,start_fix,${VERDICT_TOOL}`;
-
 /** A run of the wave's reviewer session with its verdict: only a blocker or major finding rejects. */
 export type WaveReviewerRun = ReviewerRun & { verdict: "approved" | "rejected" | "failed" };
 
@@ -89,14 +83,14 @@ async function runWaveReviewer(fold: WaveFold, prompt: string, review: { diff: T
   const dir = waveReviewsDir(fold.id);
   // The wave's base: the same role prompt at every resume of the session.
   const { prompts } = await loadTaskFiles(deps.exec, fold.repo, fold.base);
-  const env: Record<string, string> = { PI_CACHE_RETENTION: "long", FACTORY_REVIEW_WAVE: fold.id };
+  const env: Record<string, string> = { FACTORY_REVIEW_WAVE: fold.id };
   if (taskId !== null) env.FACTORY_REVIEW_TASK = taskId;
   if (fold.plan !== null) env.FACTORY_REVIEW_PLAN = fold.plan;
   // DECISION GATE: Wave reviewer tier: factory, the repo's `reviewer` role tier at each resume; no thinking level (Pi default)
   const settings = resolveSettings([await loadSettings(fold.repo)]);
   const tier = roleTier(settings, "reviewer");
   const agent = { tier, model: settings.models[tier], thinking: null };
-  const run = await runReviewer(deps.exec, { cwd: roleCwd("reviewer", fold.repo), map: { commit: fold.base, named: await waveReading(fold.plan, fold.tag) }, dir, sessionId: fold.id, tools: REVIEWER_TOOLS, agent, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
+  const run = await runReviewer(deps.exec, { cwd: roleCwd("reviewer", fold.repo), map: { commit: fold.base, named: await waveReading(fold.plan, fold.tag) }, dir, sessionId: fold.id, agentRole: "reviewer", agent, rolePrompt: prompts.reviewer, prompt, ...review, env, cancelled: deps.cancelled, takesAgentSlot: true, log: deps.log });
   if (run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
 }
