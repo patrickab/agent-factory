@@ -34,6 +34,12 @@ function requireRemovable(view: TaskView): void {
   if (refused !== null) throw refused;
 }
 
+/** A slot folder that is gone (half removed) matches nothing. */
+function missingFolderAsNull(error: NodeJS.ErrnoException): null {
+  if (error.code !== "ENOENT") throw error;
+  return null;
+}
+
 /**
  * Detaches HEAD in the pi-slot folder that has `branch` checked out while no live process holds its lease (a wave
  * runner died holding its review folder), so `git branch -D` may delete the branch.
@@ -46,7 +52,9 @@ export async function detachOrphanedBranch(repo: string, branch: string): Promis
   const { slots } = await lookPiSlots();
   const resolvedFolder = await realpath(folder);
   const isOrphanedSlot = (
-    await Promise.all(slots.map(async ({ slot, owner }) => owner === null && (await realpath(slot.dir)) === resolvedFolder))
+    await Promise.all(
+      slots.map(async ({ slot, owner }) => owner === null && (await realpath(slot.dir).catch(missingFolderAsNull)) === resolvedFolder),
+    )
   ).some(Boolean);
   if (!isOrphanedSlot) return;
   await git(runCommand, folder, ["checkout", "--quiet", "--detach"]);

@@ -144,6 +144,25 @@ test(
   HOST_TEST_TIMEOUT_MS,
 );
 
+test(
+  "kills a pi that does not settle after the abort, the next run gets a fresh pi",
+  async () => {
+    const lease = leaseOf();
+    process.env.FAKE_PI_GATE = join(caseDir, "gate");
+    process.env.FAKE_PI_IGNORE_ABORT = "1";
+    process.env.FACTORY_PI_SETTLE_MS = "300";
+    const run = await startAgent(lease, assignmentOf());
+    await until(() => rpcOf("prompt").length === 1);
+    run.abort();
+    await run.close();
+    delete process.env.FAKE_PI_GATE;
+    delete process.env.FAKE_PI_IGNORE_ABORT;
+    expect(await runToEnd(lease, assignmentOf())).toEqual({ kind: "settled", error: null });
+    expect(new Set(noted("pid")).size).toBe(2);
+  },
+  HOST_TEST_TIMEOUT_MS,
+);
+
 type ToolEnd = { type: "tool_execution_end"; toolName: string; result: { details?: { summary?: string; findings?: unknown[] } } };
 type AssistantEnd = { type: "message_end"; message: { content?: { text: string }[] } };
 

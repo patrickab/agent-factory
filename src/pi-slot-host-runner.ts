@@ -16,6 +16,7 @@ import { FactoryError, writeAtomic } from "./util.ts";
 
 const HOST_IDLE_MS = 30 * 60_000;
 const PI_STOP_GRACE_MS = 3_000;
+const PI_SETTLE_MS = Number(process.env.FACTORY_PI_SETTLE_MS ?? 30_000);
 
 const [slotDir, hostLock] = process.argv.slice(2);
 const paths = hostPaths(hostLock);
@@ -172,7 +173,14 @@ async function handleCaller(own: Connection, line: CallerLine): Promise<void> {
 async function closeAssignment(own: Connection): Promise<void> {
   if (connection !== own) return;
   await abortRun();
-  if (run.isBusy) await new Promise<void>((resolve) => idleWaiters.push(resolve));
+  if (run.isBusy) {
+    const hasSettled = await Promise.race([
+      new Promise<true>((resolve) => idleWaiters.push(() => resolve(true))),
+      Bun.sleep(PI_SETTLE_MS).then(() => false),
+    ]);
+    // A pi that ignores the abort is killed; the slot then starts a fresh one.
+    if (!hasSettled) return stop(`pi did not settle ${PI_SETTLE_MS} ms after the abort`);
+  }
   await rm(paths.assignment, { force: true });
   connection = null;
   armIdleTimer();

@@ -185,6 +185,28 @@ describe("role children in pi-slots, with the host's fake pi", () => {
   );
 
   test(
+    "the put-back of an edited folder leaves a branch merged during the run at the merged commit",
+    async () => {
+      git(repo, "branch", "B");
+      const gate = join(caseDir, "gate");
+      process.env.FAKE_PI_GATE = gate;
+      const start = head();
+      const merged = git(repo, "commit-tree", `${start}^{tree}`, "-p", start, "-m", "merged");
+      const run = await withRoleSlot({ ...slotRequest(), checkout: { commit: git(repo, "rev-parse", "B") } }, async (slot) => {
+        const running = runRoleChild("reviewer", reviewerLaunch(slot));
+        await until(() => noted("rpc").some((command) => (command as { type: string }).type === "prompt"));
+        git(repo, "update-ref", "refs/heads/B", merged);
+        writeFileSync(join(slot.dir, "edited.txt"), "edit");
+        writeFileSync(gate, "");
+        return await running;
+      });
+      expect(run?.edited).toContain("edited.txt");
+      expect(git(repo, "rev-parse", "B")).toBe(merged);
+    },
+    HOST_TEST_TIMEOUT_MS,
+  );
+
+  test(
     "a rate-limited run runs again in the same session and slot",
     async () => {
       process.env.FACTORY_RATE_LIMIT_WAIT_MS = "1";

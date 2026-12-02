@@ -10,6 +10,8 @@ test.each([
   ["/w/slot-1", "/w/slot-3"],
   ["see /w/slot-1", "see /w/slot-3"],
   ["/w/slot-10/x", "/w/slot-10/x"],
+  ["<cwd>\\n/w/slot-1\\n</cwd>", "<cwd>\\n/w/slot-3\\n</cwd>"],
+  ["<cwd>\\n/w/slot-10\\n</cwd>", "<cwd>\\n/w/slot-10\\n</cwd>"],
   ["/a/w/slot-1/b", "/a/w/slot-1/b"],
 ])("rewrites %s", (text, expected) => {
   expect(rewriteSessionPaths(text, "/w/slot-1", "/w/slot-3")).toBe(expected);

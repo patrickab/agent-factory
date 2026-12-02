@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { procStart } from "./lock.ts";
 import { acquireSlot, lookPiSlots, piSlotCap, type SlotLease, type SlotOwner } from "./pi-slots.ts";
+import { detachOrphanedBranch } from "./core-waves.ts";
 import { writeTask } from "./tasks.ts";
 
 useCoreFixture();
@@ -114,6 +115,28 @@ describe("acquireSlot on temp git repositories", () => {
     expect(existsSync(slotA.slot.dir)).toBe(false);
     expect(git(repoA, "worktree", "list")).not.toContain(slotA.slot.dir);
     expect((await lookPiSlots()).slots.map(({ slot }) => slot.repo)).toEqual([slotB.slot.repo]);
+  });
+
+  test("a child's slot above the cap is removed although its detach fails", async () => {
+    process.env.FACTORY_PI_SLOTS = "1";
+    const repo = makeRepo(true, "a");
+    const holder = (await acquire(repo, { kind: "task", id: "t1" }))!;
+    const child = (await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner: { kind: "scout", id: "s1" }, child: true, stop: never }))!;
+
+    rmSync(child.slot.dir, { recursive: true, force: true });
+    await expect(child.release()).rejects.toThrow();
+
+    expect((await lookPiSlots()).slots.map(({ slot }) => slot.id)).toEqual([holder.slot.id]);
+    await holder.release();
+  });
+
+  test("detachOrphanedBranch skips a registered slot whose folder is missing", async () => {
+    process.env.FACTORY_PI_SLOTS = "2";
+    const repo = makeRepo(true, "a");
+    const lease = (await acquire(repo, { kind: "task", id: "t1" }))!;
+    rmSync(lease.slot.dir, { recursive: true, force: true });
+
+    await detachOrphanedBranch(repo, git(repo, "rev-parse", "--abbrev-ref", "HEAD"));
   });
 
   test("a queued acquire whose stop turns true returns null and leaves the slot alone", async () => {

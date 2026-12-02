@@ -258,7 +258,7 @@ if (option("--mode") === "rpc" && env.FACTORY_PI_SLOT_ASSIGNMENT) {
       note("prompt", text);
       noteEnv(values);
     }
-    while (env.FAKE_PI_GATE && !existsSync(env.FAKE_PI_GATE) && !run.aborted) await sleep(20);
+    while (env.FAKE_PI_GATE && !existsSync(env.FAKE_PI_GATE) && (env.FAKE_PI_IGNORE_ABORT || !run.aborted)) await sleep(20);
     if (run.aborted) return;
     const sessionId = JSON.parse(readFileSync(sessionFile, "utf8").split("\\n")[0]).id;
     const current = run;

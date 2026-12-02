@@ -250,15 +250,18 @@ async function prepareLeased({ state, deadHolder }: Leased, checkout: SlotChecko
     if (isReleased) return;
     isReleased = true;
     try {
-      await git(runCommand, state.dir, ["checkout", "--quiet", "--detach"]);
-    } finally {
       try {
-        await writeAtomic(stateFile(state.id), JSON.stringify({ ...state, owner: null, lastUsedAt: new Date().toISOString() }));
+        await git(runCommand, state.dir, ["checkout", "--quiet", "--detach"]);
       } finally {
-        await unlockFile(leaseLock(state.id));
+        try {
+          await writeAtomic(stateFile(state.id), JSON.stringify({ ...state, owner: null, lastUsedAt: new Date().toISOString() }));
+        } finally {
+          await unlockFile(leaseLock(state.id));
+        }
       }
+    } finally {
+      await withPoolLock(() => shrinkToCap(state));
     }
-    await withPoolLock(() => shrinkToCap(state));
   };
   return { slot: piSlot(state), owner, release };
 }
