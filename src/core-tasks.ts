@@ -41,6 +41,7 @@ import { listWaves, readWave, THINKING_LEVELS, waveFinal, type WaveStage } from 
 import { pokeWave } from "./wave-poke.ts";
 import { cancelScouts, scoutUsage } from "./scouts.ts";
 import { type SlotName, slotWaitingFor } from "./test-slots.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 
 /** A task as every client sees it. `running`: a live runner holds the task. */
 export interface TaskView {
@@ -48,7 +49,6 @@ export interface TaskView {
   /** What its agent does: code or documentation. */
   role: TaskRole;
   repo: string;
-  worktree: string;
   branch: string;
   title: string;
   createdAt: string;
@@ -300,7 +300,8 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   // its last one; read the other way round, a runner that wrote `done` and exited in between looks interrupted.
   const runners = await liveRunners(record);
   const running = runners.length > 0;
-  const waitingForSlot = await slotWaitingFor(runners);
+  const isQueuedForPiSlot = running && (await lookPiSlots()).waiting.some((owner) => owner.kind === "task" && owner.id === record.id);
+  const waitingForSlot = (await slotWaitingFor(runners)) ?? (isQueuedForPiSlot ? "agent" : undefined);
   const sessionPath = (await sessionFilePath(record.sessionDir, record.sessionId)) ?? null;
   const { snapshot, usage: sessionUsage, ownUsage, firstTurnUsage, reviews, lastMessage, context, rounds, turnEnded } = await sessionSummary(sessionPath);
   const agents = snapshot?.task.agents ?? null;
@@ -639,7 +640,7 @@ export const TASK_HANDLERS = {
     await requireModels({ coder: resolved.models[taskCoderTier(resolved, role ?? "coder", tier)], reviewer: roleModel(resolved, "reviewer") });
     const target = await checkedOutBranch(runCommand, cwd);
     await requireNoOpenWaveBranch(repo, target);
-    // Again once the worktree exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.
+    // Again once the branch exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.
     const beforeRecord = (branch: string) => requireNoOpenWaveBranch(repo, branch);
     return taskView(await launchTask({ repo, title, request, overrides, target, role, lane, tier, thinking, tag, origin: origin ?? null, signal, env, beforeRecord }));
   },

@@ -1,33 +1,35 @@
 /**
- * The detached process that holds a task's Pi session (`pi --mode rpc`) for one message, then lets Pi end:
- * `bun runner.ts <worktree> <sessionDir> <sessionId> <inboxPath> <message>`.
- * - Closes Pi's stdin once Pi answered, no run is active, no inbox line is unsent and the task rests after it left its
- *   rest (a command or message starts at rest). A `/` command or message the factory plugin did not handle is refused
+ * The detached process that runs a task's Pi session for one message in a pi-slot, then releases the slot:
+ * `bun runner.ts <taskId> <sessionDir> <sessionId> <inboxPath> <role> <message>`.
+ * - Holds the slot's lease (`acquireSlot`, queued at the cap) and runs the agent in the slot's warm pi (`startAgent`)
+ * - Closes the run once it is idle, no inbox line is unsent and the task rests after it left its rest (a command or
+ *   message starts at rest). A `/` command or message the factory plugin did not handle is refused
+ * - Commits the task's work on its branch (`commitRestingWork`) before it releases the lease
  * - Inbox lines go to Pi as follow-ups; how far it was sent is stored before the send, so no line goes out twice. A line
- *   that came after stdin closed is the sender's to deliver (`messageTask`)
- * - Imports nothing outside node built-ins and the plain plugin modules: the deployed plugin has no `node_modules`
+ *   that came after the run closed is the sender's to deliver (`messageTask`)
+ * - Imports only node built-ins and flat `src/` modules (the pi-slot, host and session-move modules included): the deployed plugin has no `node_modules`
  */
 import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
-import { existsSync } from "node:fs";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { contractCheck } from "./contracts.ts";
 import { compose, type ContextRole } from "./context-launcher.ts";
-import { agentEnv, extensionArgs } from "./role-settings.ts";
+import { acquireSlot, lookPiSlots, type PiSlot } from "./pi-slots.ts";
+import { startAgent, type AgentRun, type Assignment, type PiEvent } from "./pi-slot-host.ts";
+import { moveSession } from "./session-move.ts";
+import { readTask } from "./tasks.ts";
 import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
 import { unlockFile } from "./lock.ts";
 import { commitRestingWork } from "./merge.ts";
 import { runCommand } from "./run.ts";
-import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
-import { errorText, ifMissing, isRecord, jsonLines, writeAtomic } from "./util.ts";
+import { AGENT_HELD_ENV } from "./test-slots.ts";
+import { errorText, FactoryError, ifMissing, isRecord, jsonLines, writeAtomic } from "./util.ts";
 import { pokeWave, TASK_WAVE_ENV } from "./wave-poke.ts";
 import { readWave, waveFinal } from "./waves.ts";
 
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 const CHECK_INTERVAL_MS = 2000;
 const INBOX_POLL_MS = 250;
-const KILL_GRACE_MS = 3000;
-const PROMPT_ID = "1";
 /** Set to `1` in the environment of the Pi a runner starts: that Pi holds a task's session (`tool.ts` reads it). */
 export const TASK_SESSION_ENV = "FACTORY_TASK_SESSION";
 
@@ -89,8 +91,6 @@ export async function lastFactoryState(sessionDir: string, sessionId: string): P
 
 /** The commands that start from a resting state and must leave it before the runner may end. */
 const LEAVES_REST = /^\/factory\s+(approve|retry|reviewed)(\s|$)/;
-/** The commands that start a coder turn: like a plain message, they wait for an agent slot. */
-const STARTS_CODER = /^\/factory\s+(start|retry|reviewed)(\s|$)/;
 
 /** The sidecar of an inbox that holds how many of its bytes have been sent to Pi (`<inbox>.read`). */
 export function inboxReadPath(inboxPath: string): string {
@@ -137,22 +137,6 @@ function inboxLineText(line: string): string | undefined {
 
 const START_PREFIX = "/factory start ";
 
-/**
- * Pi's arguments for `message`. `/factory start` whose payload names a coder model: `--model` with it, so the session
- * starts on the coder's model and the plugin need not switch to it (`setModel` fires `model_select`, which an extension
- * such as `@xynogen/pix-models` answers by writing `defaultProvider`/`defaultModel` into `<worktree>/.pi/settings.json`,
- * and the factory's commit of the worktree then took that file).
- */
-async function piArgs(worktree: string, sessionDir: string, sessionId: string, contextRole: ContextRole, message: string, launch: TaskLaunch | undefined): Promise<string[]> {
-  const systemPrompt = (await compose(contextRole, { root: worktree })).system;
-  const args = ["--mode", "rpc", "--session-dir", sessionDir, "--session-id", sessionId, "--append-system-prompt", systemPrompt];
-  const coder = launch?.agents?.coder;
-  if (coder?.thinking) args.push("--thinking", coder.thinking);
-  args.push(...extensionArgs());
-  const model = message.trimStart().startsWith(START_PREFIX) ? coder?.model : undefined;
-  return model ? [...args, "--model", model] : args;
-}
-
 /** The follow-ups of the task's changed contracts (`contractCheck`), null when none; a failed look is logged and says none. */
 async function contractNotes(sessionId: string): Promise<string | null> {
   try {
@@ -163,233 +147,256 @@ async function contractNotes(sessionId: string): Promise<string | null> {
   }
 }
 
+/** The pi-slot of the task's last run: the one whose dir is the session header's cwd; undefined without either. */
+async function lastSlotId(sessionFile: string | undefined): Promise<string | undefined> {
+  if (sessionFile === undefined) return undefined;
+  const header = JSON.parse((await readFile(sessionFile, "utf8")).split("\n", 1)[0]) as { cwd: string };
+  return (await lookPiSlots()).slots.find(({ slot }) => slot.dir === header.cwd)?.slot.id;
+}
+
 /**
- * Runs the message to the task's rest, sending the lines of `inboxPath` meanwhile, and resolves with the runner's exit
- * code.
+ * Runs the message to the task's rest in a pi-slot, sending the lines of `inboxPath` meanwhile, and resolves with the
+ * runner's exit code. The slot's lease is released only after the task's work is committed on its branch.
  */
-export async function runTaskCommand(worktree: string, sessionDir: string, sessionId: string, inboxPath: string, role: TaskRole, command: string): Promise<number> {
-  const startCount = (await readFactoryStates(sessionDir, sessionId)).count;
-  /** Not a command: a message for the coder, which the factory plugin opens a run for (a `factory-state` entry). */
-  const plain = !command.trimStart().startsWith("/");
-  // Held until this runner exits (a holder that ends frees its slot); a cancel or an approve runs at once.
-  if (plain || STARTS_CODER.test(command.trim())) await takeSlot(slotPool("agent"));
-  // Before a coder turn this runner starts: a changed contract goes with its message (an answer included).
-  const startNotes = plain ? await contractNotes(sessionId) : null;
-  const message = startNotes === null ? command : `${command}\n\n${startNotes}`;
-  const mustLeave = plain || LEAVES_REST.test(message.trim());
-  let inboxOffset = await readInboxOffset(inboxPath);
-  const launch = await taskLaunch(sessionDir, sessionId, message);
-  const contextRole: ContextRole = launch?.settings?.lane === "fast" ? `fast-${role}` : role;
-  const pi = Bun.spawn(["pi", ...(await piArgs(worktree, sessionDir, sessionId, contextRole, message, launch))], {
-    cwd: worktree,
-    env: { ...process.env, [TASK_SESSION_ENV]: "1", [AGENT_HELD_ENV]: "1", [TASK_WAVE_ENV]: undefined, ...agentEnv(contextRole) },
-    stdin: "pipe",
-    stdout: "pipe",
-    stderr: "inherit",
-  });
-  let answered = false;
-  let refused = false;
-  /** The factory command reported an error before Pi answered: it changed nothing and starts no run. */
-  let commandFailed = false;
-  /** A plain message Pi started or queued a run for: the factory plugin must write a `factory-state` entry for it. */
-  let plainRun = false;
-  let runActive = false;
-  /** How many `agent_start` events came so far. */
-  let runsStarted = 0;
-  /** A prompt Pi answered `started` for, whose run has not begun yet. */
-  let runExpected = false;
-  /** The prompts sent and not answered yet, with `runsStarted` when each was sent. */
-  const unanswered = new Map<string, number>();
-  let inboxSent = 0;
-  let stdinClosed = false;
-  let checking = false;
-  let recheck = false;
-
-  const send = (record: Record<string, unknown>) => {
-    if (stdinClosed) return;
-    try {
-      pi.stdin.write(`${JSON.stringify(record)}\n`);
-      void pi.stdin.flush();
-    } catch {
-      // Pi is already gone
-    }
-  };
-  const closeStdin = () => {
-    if (stdinClosed) return;
-    stdinClosed = true;
-    try {
-      void pi.stdin.end();
-    } catch {
-      // Pi is already gone
-    }
-  };
-  const refuse = (why: string) => {
-    refused = true;
-    console.error(`runner: ${why}`);
-    send({ type: "abort" });
-    closeStdin();
-  };
-  const sendPrompt = (id: string, text: string, followUp: boolean) => {
-    unanswered.set(id, runsStarted);
-    send(followUp ? { id, type: "prompt", message: text, streamingBehavior: "followUp" } : { id, type: "prompt", message: text });
-  };
-  /**
-   * Inbox lines go to Pi while the task's run is active and running, or while no run is active and the task rests
-   * after this runner's command left its rest; never while it merges (the plugin would drop them).
-   */
-  const sendInbox = async (state: StateData | undefined, left: boolean): Promise<boolean> => {
-    if (state === undefined || state.state === "merging") return false;
-    const open = runActive ? state.state === "running" : isResting(state.state) && left && !commandFailed;
-    if (!open) return false;
-    const { texts, next } = await unreadInboxLines(inboxPath, inboxOffset);
-    if (next === inboxOffset) return false;
-    // The offset is stored before the lines go out: a line is never sent twice, by this runner or the next.
-    await writeInboxOffset(inboxPath, next);
-    inboxOffset = next;
-    if (texts.length > 0) {
-      const notes = await contractNotes(sessionId);
-      if (notes !== null) texts[texts.length - 1] = `${texts.at(-1)}\n\n${notes}`;
-    }
-    for (const text of texts) sendPrompt(`inbox-${++inboxSent}`, text, true);
-    return texts.length > 0;
-  };
-  const inboxUnread = async (): Promise<boolean> => (await unreadInboxLines(inboxPath, inboxOffset)).next > inboxOffset;
-  /** A coder run began (the plugin's next round, a retry): a changed contract goes to it as a follow-up. */
-  const contractFollowUp = async () => {
-    if ((await lastFactoryState(sessionDir, sessionId).catch(() => undefined))?.state !== "running" || stdinClosed) return;
-    const notes = await contractNotes(sessionId);
-    if (notes !== null) sendPrompt(`contract-${++inboxSent}`, notes, true);
-  };
-  /** One look at the session state and the inbox: sends unread lines, refuses or ends when it is time. */
-  const checkOnce = async () => {
-    const { count, last } = await readFactoryStates(sessionDir, sessionId);
-    if (stdinClosed) return;
-    const left = !mustLeave || count > startCount;
-    if (await sendInbox(last, left)) return;
-    if (runActive || runExpected || unanswered.size > 0) return;
-    if (plainRun && runsStarted > 0 && count === startCount) {
-      return refuse("pi ran the message without the factory plugin (no factory-state entry): is the agent-factory Pi package installed (`pi install <path of the agent-factory clone>`)?");
-    }
-    // A line that came in and cannot go out yet keeps Pi open; one that comes after `closeStdin` goes with the next runner.
-    if (await inboxUnread()) return;
-    if (commandFailed) return closeStdin();
-    const resting = last !== undefined && isResting(last.state);
-    if (resting && left) closeStdin();
-  };
-  const check = async () => {
-    if (!answered || stdinClosed) return;
-    if (checking) {
-      recheck = true;
-      return;
-    }
-    checking = true;
-    try {
-      do {
-        recheck = false;
-        await checkOnce();
-      } while (recheck && !stdinClosed);
-    } catch (error) {
-      console.error(`runner: reading the session state or the inbox: ${errorText(error)}`);
-    } finally {
-      checking = false;
-    }
-  };
-  const onResponse = (id: string, record: Record<string, unknown>) => {
-    const sentAt = unanswered.get(id);
-    unanswered.delete(id);
-    const disposition = isRecord(record.data) ? record.data.disposition : undefined;
-    if (record.success === true && disposition === "started" && sentAt === runsStarted) runExpected = true;
-    if (id !== PROMPT_ID) {
-      if (record.success !== true) console.error(`runner: pi refused an inbox message: ${String(record.error)}`);
-      return;
-    }
-    answered = true;
-    if (record.success !== true) {
-      refused = true;
-      console.error(`runner: pi refused the prompt: ${String(record.error)}`);
-      closeStdin();
-    } else if (plain && (disposition === "started" || disposition === "queued")) {
-      plainRun = true;
-    } else if (disposition !== "handled") {
-      refuse(`pi did not run the prompt as a command (disposition ${String(disposition)}): is the agent-factory Pi package installed (\`pi install <path of the agent-factory clone>\`)?`);
-    }
-  };
-  const onRecord = (record: unknown) => {
-    if (!isRecord(record)) return;
-    if (record.type === "response" && typeof record.id === "string" && (record.id === PROMPT_ID || unanswered.has(record.id))) {
-      onResponse(record.id, record);
-    } else if (record.type === "agent_start") {
-      runActive = true;
-      runsStarted += 1;
-      runExpected = false;
-      void contractFollowUp();
-    } else if (record.type === "agent_settled") {
-      runActive = false;
-    } else if (record.type === "extension_ui_request" && typeof record.method === "string" && DIALOG_METHODS.has(record.method)) {
-      send({ type: "extension_ui_response", id: record.id, cancelled: true });
-    } else if (!answered && record.type === "extension_ui_request" && record.method === "notify" && record.notifyType === "error") {
-      const text = String(record.message);
-      console.error(`runner: ${text}`);
-      if (text.startsWith("factory: ")) commandFailed = true;
-    }
-    void check();
-  };
-
-  let killTimer: ReturnType<typeof setTimeout> | undefined;
+export async function runTaskCommand(taskId: string, sessionDir: string, sessionId: string, inboxPath: string, role: TaskRole, command: string): Promise<number> {
+  const record = await readTask(taskId);
+  let isStopping = false;
+  let run: AgentRun | undefined;
+  let endRun = () => {};
   const stop = (signal: NodeJS.Signals) => {
-    console.error(`runner: ${signal}, stopping pi`);
-    closeStdin();
-    killTimer ??= setTimeout(() => pi.kill("SIGKILL"), KILL_GRACE_MS);
+    console.error(`runner: ${signal}, stopping the agent`);
+    isStopping = true;
+    run?.abort();
+    endRun();
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
-  const tick = setInterval(() => void check(), CHECK_INTERVAL_MS);
-  let inboxSize = -1;
-  const inboxWatch = setInterval(() => {
-    void stat(inboxPath).then(
-      (stats) => {
-        if (stats.size === inboxSize) return;
-        inboxSize = stats.size;
-        if (stats.size > inboxOffset) void check();
-      },
-      () => undefined,
-    );
-  }, INBOX_POLL_MS);
-
-  unanswered.set(PROMPT_ID, 0);
-  send(plain ? { id: PROMPT_ID, type: "prompt", message, streamingBehavior: "followUp" } : { id: PROMPT_ID, type: "prompt", message });
-
-  // Records are split on LF only: a JSON string may hold U+2028/U+2029.
-  const decoder = new TextDecoder();
-  let pending = "";
-  for await (const chunk of pi.stdout) {
-    pending += decoder.decode(chunk, { stream: true });
-    let newline = pending.indexOf("\n");
-    while (newline !== -1) {
-      const line = pending.slice(0, newline).replace(/\r$/, "");
-      pending = pending.slice(newline + 1);
-      newline = pending.indexOf("\n");
-      if (line.trim() === "") continue;
-      try {
-        onRecord(JSON.parse(line));
-      } catch {
-        console.error(`runner: not a protocol record: ${line.slice(0, 200)}`);
-      }
+  try {
+    const sessionFile = await sessionFilePath(sessionDir, sessionId);
+    const prefer = await lastSlotId(sessionFile);
+    const lease = await acquireSlot({ repo: record.repo, checkout: { branch: record.branch }, owner: { kind: "task", id: taskId }, prefer, stop: () => isStopping });
+    if (lease === null) return 0;
+    try {
+      if (sessionFile !== undefined) await moveSession(sessionFile, lease.slot.dir);
+      return await runInSlot(lease.slot);
+    } finally {
+      await commitTaskWork(lease.slot.dir, sessionDir, sessionId);
+      await lease.release();
     }
+  } finally {
+    process.off("SIGTERM", stop);
+    process.off("SIGINT", stop);
   }
-  const exitCode = await pi.exited;
-  clearInterval(tick);
-  clearInterval(inboxWatch);
-  clearTimeout(killTimer);
-  process.off("SIGTERM", stop);
-  process.off("SIGINT", stop);
-  await commitTaskWork(worktree, sessionDir, sessionId);
-  if (!answered) {
-    console.error(`runner: pi exited (${exitCode}) before it answered the prompt`);
-    return exitCode === 0 ? 1 : exitCode;
+
+  /** The command's run in the slot's warm pi, until the task rests after it left its rest; the run is closed after. */
+  async function runInSlot(slot: PiSlot): Promise<number> {
+    const startCount = (await readFactoryStates(sessionDir, sessionId)).count;
+    /** Not a command: a message for the coder, which the factory plugin opens a run for (a `factory-state` entry). */
+    const plain = !command.trimStart().startsWith("/");
+    // Before a coder turn this runner starts: a changed contract goes with its message (an answer included).
+    const startNotes = plain ? await contractNotes(sessionId) : null;
+    const message = startNotes === null ? command : `${command}\n\n${startNotes}`;
+    const mustLeave = plain || LEAVES_REST.test(message.trim());
+    let inboxOffset = await readInboxOffset(inboxPath);
+    const launch = await taskLaunch(sessionDir, sessionId, message);
+    const coder = launch?.agents?.coder;
+    if (coder === undefined) throw new FactoryError("failed", `task ${taskId} has no recorded coder model: its start never ran`);
+    const contextRole: ContextRole = launch?.settings?.lane === "fast" ? `fast-${role}` : role;
+    const assignment: Assignment = {
+      role: contextRole,
+      agent: coder,
+      systemPrompt: (await compose(contextRole, { root: slot.dir })).system,
+      session: { dir: sessionDir, id: sessionId },
+      values: { [TASK_SESSION_ENV]: "1", [AGENT_HELD_ENV]: "1" },
+      message,
+    };
+    if (isStopping) return 0;
+    let agent: AgentRun;
+    try {
+      agent = await startAgent({ slot, release: async () => {} }, assignment);
+    } catch (error) {
+      console.error(`runner: the agent did not start: ${errorText(error)}`);
+      return 1;
+    }
+    run = agent;
+    let answered = false;
+    let refused = false;
+    let isLost = false;
+    /** The factory command reported an error before Pi answered: it changed nothing and starts no run. */
+    let commandFailed = false;
+    /** A plain message Pi started or queued a run for: the factory plugin must write a `factory-state` entry for it. */
+    let plainRun = false;
+    let runActive = false;
+    /** How many `agent_start` events came so far. */
+    let runsStarted = 0;
+    /** Every prompt sent was answered, no agent run is active and nothing is queued (`AgentRun.idle`). */
+    let isIdle = false;
+    let isFinished = false;
+    let checking = false;
+    let recheck = false;
+    let markFinished!: () => void;
+    const finished = new Promise<void>((resolve) => (markFinished = resolve));
+    const finish = () => {
+      isFinished = true;
+      markFinished();
+    };
+    endRun = finish;
+    if (isStopping) finish();
+
+    const watchIdle = () => {
+      void agent.idle().then((end) => {
+        if (end.kind === "lost") {
+          isLost = true;
+          console.error(`runner: the agent's pi is gone: ${end.error}`);
+          return finish();
+        }
+        isIdle = true;
+        void check();
+      });
+    };
+    const refuse = (why: string) => {
+      refused = true;
+      console.error(`runner: ${why}`);
+      agent.abort();
+      finish();
+    };
+    const sendPrompt = (text: string) => {
+      if (isFinished) return;
+      isIdle = false;
+      agent.message(text);
+      watchIdle();
+    };
+    /**
+     * Inbox lines go to Pi while the task's run is active and running, or while no run is active and the task rests
+     * after this runner's command left its rest; never while it merges (the plugin would drop them).
+     */
+    const sendInbox = async (state: StateData | undefined, left: boolean): Promise<boolean> => {
+      if (state === undefined || state.state === "merging") return false;
+      const open = runActive ? state.state === "running" : isResting(state.state) && left && !commandFailed;
+      if (!open) return false;
+      const { texts, next } = await unreadInboxLines(inboxPath, inboxOffset);
+      if (next === inboxOffset) return false;
+      // The offset is stored before the lines go out: a line is never sent twice, by this runner or the next.
+      await writeInboxOffset(inboxPath, next);
+      inboxOffset = next;
+      if (texts.length > 0) {
+        const notes = await contractNotes(sessionId);
+        if (notes !== null) texts[texts.length - 1] = `${texts.at(-1)}\n\n${notes}`;
+      }
+      for (const text of texts) sendPrompt(text);
+      return texts.length > 0;
+    };
+    const inboxUnread = async (): Promise<boolean> => (await unreadInboxLines(inboxPath, inboxOffset)).next > inboxOffset;
+    /** A coder run began (the plugin's next round, a retry): a changed contract goes to it as a follow-up. */
+    const contractFollowUp = async () => {
+      if ((await lastFactoryState(sessionDir, sessionId).catch(() => undefined))?.state !== "running" || isFinished) return;
+      const notes = await contractNotes(sessionId);
+      if (notes !== null) sendPrompt(notes);
+    };
+    /** One look at the session state and the inbox: sends unread lines, refuses or ends when it is time. */
+    const checkOnce = async () => {
+      const { count, last } = await readFactoryStates(sessionDir, sessionId);
+      if (isFinished) return;
+      const left = !mustLeave || count > startCount;
+      if (await sendInbox(last, left)) return;
+      if (!isIdle) return;
+      if (plainRun && runsStarted > 0 && count === startCount) {
+        return refuse("pi ran the message without the factory plugin (no factory-state entry): is the agent-factory Pi package installed (`pi install <path of the agent-factory clone>`)?");
+      }
+      // A line that came in and cannot go out yet keeps the run open; one that comes after the end goes with the next runner.
+      if (await inboxUnread()) return;
+      if (commandFailed) return finish();
+      const resting = last !== undefined && isResting(last.state);
+      if (resting && left) finish();
+    };
+    const check = async () => {
+      if (!answered || isFinished) return;
+      if (checking) {
+        recheck = true;
+        return;
+      }
+      checking = true;
+      try {
+        do {
+          recheck = false;
+          await checkOnce();
+        } while (recheck && !isFinished);
+      } catch (error) {
+        console.error(`runner: reading the session state or the inbox: ${errorText(error)}`);
+      } finally {
+        checking = false;
+      }
+    };
+    /** The first response answers the assignment's message; later ones a follow-up. */
+    const onResponse = (event: PiEvent) => {
+      const disposition = isRecord(event.data) ? event.data.disposition : undefined;
+      if (answered) {
+        if (event.success !== true) console.error(`runner: pi refused an inbox message: ${String(event.error)}`);
+        return;
+      }
+      answered = true;
+      if (event.success !== true) {
+        refused = true;
+        console.error(`runner: pi refused the prompt: ${String(event.error)}`);
+        finish();
+      } else if (plain && (disposition === "started" || disposition === "queued")) {
+        plainRun = true;
+      } else if (disposition !== "handled") {
+        refuse(`pi did not run the prompt as a command (disposition ${String(disposition)}): is the agent-factory Pi package installed (\`pi install <path of the agent-factory clone>\`)?`);
+      }
+    };
+    const onEvent = (event: PiEvent) => {
+      if (event.type === "response") {
+        onResponse(event);
+      } else if (event.type === "agent_start") {
+        runActive = true;
+        runsStarted += 1;
+        void contractFollowUp();
+      } else if (event.type === "agent_settled") {
+        runActive = false;
+      } else if (event.type === "extension_ui_request" && typeof event.method === "string" && DIALOG_METHODS.has(event.method)) {
+        agent.reply({ type: "extension_ui_response", id: event.id, cancelled: true });
+      } else if (!answered && event.type === "extension_ui_request" && event.method === "notify" && event.notifyType === "error") {
+        const text = String(event.message);
+        console.error(`runner: ${text}`);
+        if (text.startsWith("factory: ")) commandFailed = true;
+      }
+      void check();
+    };
+    const readEvents = (async () => {
+      for await (const event of agent.events()) onEvent(event);
+      if (!isFinished) {
+        isLost = true;
+        finish();
+      }
+    })();
+
+    const tick = setInterval(() => void check(), CHECK_INTERVAL_MS);
+    let inboxSize = -1;
+    const inboxWatch = setInterval(() => {
+      void stat(inboxPath).then(
+        (stats) => {
+          if (stats.size === inboxSize) return;
+          inboxSize = stats.size;
+          if (stats.size > inboxOffset) void check();
+        },
+        () => undefined,
+      );
+    }, INBOX_POLL_MS);
+    watchIdle();
+    await finished;
+    // A signal from now on has no work to abort, and the host may be gone.
+    run = undefined;
+    clearInterval(tick);
+    clearInterval(inboxWatch);
+    await agent.close();
+    await readEvents;
+    if (!answered) {
+      console.error("runner: the agent ended before pi answered the prompt");
+      return 1;
+    }
+    return refused || isLost ? 1 : 0;
   }
-  if (refused && exitCode === 0) return 1;
-  return exitCode;
 }
 
 /**
@@ -440,12 +447,12 @@ async function pokeTaskWave(sessionDir: string, sessionId: string): Promise<void
 }
 
 if (import.meta.main) {
-  const [worktree, sessionDir, sessionId, inboxPath, role, message] = process.argv.slice(2);
-  if (!worktree || !sessionDir || !sessionId || !inboxPath || !TASK_ROLES.includes(role as TaskRole) || message === undefined) {
-    console.error(`usage: bun runner.ts <worktree> <sessionDir> <sessionId> <inboxPath> <${TASK_ROLES.join("|")}> <message>`);
+  const [taskId, sessionDir, sessionId, inboxPath, role, message] = process.argv.slice(2);
+  if (!taskId || !sessionDir || !sessionId || !inboxPath || !TASK_ROLES.includes(role as TaskRole) || message === undefined) {
+    console.error(`usage: bun runner.ts <taskId> <sessionDir> <sessionId> <inboxPath> <${TASK_ROLES.join("|")}> <message>`);
     process.exit(2);
   }
-  runTaskCommand(worktree, sessionDir, sessionId, inboxPath, role as TaskRole, message)
+  runTaskCommand(taskId, sessionDir, sessionId, inboxPath, role as TaskRole, message)
     .catch((error: unknown) => {
       console.error(`runner: ${errorText(error)}`);
       return 1;

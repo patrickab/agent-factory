@@ -29,7 +29,6 @@ function record(id: string, overrides: Partial<TaskRecord> = {}): TaskRecord {
   return {
     id,
     repo: "/repo/a",
-    worktree: `/worktrees/a/${id}`,
     branch: `task-${id}`,
     title: `Task ${id}`,
     sessionId: `session-${id}`,

@@ -162,11 +162,11 @@ describe("scouting cost", () => {
   test("a killed scout's cost stays in its task's sum, and cancelling the task's scouts ends them", async () => {
     const repo = makeRepo();
     const record = { ...fakeRecord(ID_1, repo), plan: PLAN };
-    git(repo, "worktree", "add", "--quiet", "-b", record.branch, record.worktree);
     await writeTask(record);
+    const folder = (await leaseSlot(repo, { kind: "task", id: record.id })).slot.dir;
     writeSession(record, [{ type: "message", message: { role: "assistant", content: [], usage: { input: 1, output: 1, cost: { total: 1 } } } }]);
     scoutPlan({ hold: true, cost: 0.5 });
-    const { scout } = (await callAction("scouts.start", { concern: "a", writes: WRITES }, { cwd: record.worktree })) as { scout: ScoutView };
+    const { scout } = (await callAction("scouts.start", { concern: "a", writes: WRITES }, { cwd: folder })) as { scout: ScoutView };
     expect(scout.caller).toEqual({ kind: "task", id: ID_1 });
     expect(scout).toMatchObject({ store: MAP_STORE, plan: PLAN });
     const [dir] = await scoutDirs({ kind: "task", id: ID_1 });
@@ -176,7 +176,7 @@ describe("scouting cost", () => {
     const task = (await callAction("tasks.get", { id: ID_1 })) as TaskView;
     expect(task.usage?.cost).toBe(1.5);
 
-    const second = ((await callAction("scouts.start", { concern: "b", writes: WRITES }, { cwd: record.worktree })) as { scout: ScoutView }).scout;
+    const second = ((await callAction("scouts.start", { concern: "b", writes: WRITES }, { cwd: folder })) as { scout: ScoutView }).scout;
     await until(async () => ((await callAction("scouts.get", { id: second.id })) as { scout: ScoutView }).scout.state === "running");
     await cancelScouts({ kind: "task", id: ID_1 });
     const cancelled = ((await callAction("scouts.get", { id: second.id })) as { scout: ScoutView }).scout;
@@ -186,16 +186,15 @@ describe("scouting cost", () => {
 
 type StartAnswer = { scout: ScoutView; timedOut: boolean; joined: boolean };
 
-/** A task of each plan, in worktrees of one repository. */
+/** A task of each plan, each in a pi-slot of one repository: the slots' folders. */
 async function tasksOfPlans(repo: string, plans: string[]): Promise<string[]> {
-  const worktrees: string[] = [];
+  const folders: string[] = [];
   for (const [index, plan] of plans.entries()) {
     const record = { ...fakeRecord([ID_1, ID_2][index], repo), plan };
-    git(repo, "worktree", "add", "--quiet", "-b", record.branch, record.worktree);
     await writeTask(record);
-    worktrees.push(record.worktree);
+    folders.push((await leaseSlot(repo, { kind: "task", id: record.id })).slot.dir);
   }
-  return worktrees;
+  return folders;
 }
 
 const start = async (params: object, cwd: string, origin?: string) => (await callAction("scouts.start", params, { cwd, origin })) as StartAnswer;

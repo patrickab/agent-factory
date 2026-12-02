@@ -241,13 +241,12 @@ describe("waves", () => {
     const stopped = new AbortController();
     stopped.abort();
     expect(await startWaveTasks(id, undefined, stopped.signal)).toEqual([]);
-    // Stopped while the first launch runs its after_create hook: the hook is killed, its worktree and branch removed.
+    // Stopped while the launch's runner waits for its pi-slot (the pool runs the slow hook): its branch and record are removed.
     const stopping = new AbortController();
     // Any firing time stops the launch: the abort fires long before the 5 s hook could end, before it or while it runs.
     setTimeout(() => stopping.abort(), 500);
     expect(await startWaveTasks(id, undefined, stopping.signal)).toEqual([]);
     expect(await listTasks()).toEqual([]);
-    expect(git(repo, "worktree", "list", "--porcelain").match(/^worktree /gm)).toHaveLength(1);
     expect(git(repo, "branch", "--format=%(refname:short)")).toBe("main\nmain-factory-w9");
     expect((await readWave(id)).fold.tasks.map((task) => task.taskId)).toEqual([null, null]);
     expect(prompts()).toEqual([]);
@@ -335,7 +334,7 @@ describe("waves", () => {
       expect(git(repo, "rev-parse", "refs/heads/main-factory-w3")).toBe(main);
       expect(git(repo, "show", "main-factory-w3:1.txt")).toBe("1");
       const record = await recordById(taskOf(started, "a").taskId);
-      expect(git(record.worktree, "show", "HEAD:1.txt")).toBe("1");
+      expect(git(repo, "show", `${record.branch}:1.txt`)).toBe("1");
     }, 40_000);
 
     test("it starts on a stack commit of a predecessor at reviewing; stackedOn names it until it merged", async () => {
@@ -350,7 +349,7 @@ describe("waves", () => {
       expect((await readWave(declared.id)).fold.base).toBe(tip);
       expect((await getWave(declared.id)).stackedOn).toEqual([p1]);
       const record = await recordById(taskOf(await getWave(declared.id), "a").taskId);
-      expect(git(record.worktree, "show", "HEAD:1.txt")).toBe("1");
+      expect(git(repo, "show", `${record.branch}:1.txt`)).toBe("1");
       await expectError(callAction("waves.remove", { id: p1 }), "refused");
       await appendWaveEvent(p1, { kind: "stage", stage: "building", reason: null });
       expect((await getWave(declared.id)).stackedOn).toEqual([p1]);
@@ -375,7 +374,7 @@ describe("waves", () => {
       expect(git(repo, "show", `${tip}:1.txt`)).toBe("1");
       expect((await readWave(declared.id)).fold.base).toBe(tip);
       const record = await recordById(taskOf(await getWave(declared.id), "a").taskId);
-      expect(git(record.worktree, "show", "HEAD:1.txt")).toBe("1");
+      expect(git(repo, "show", `${record.branch}:1.txt`)).toBe("1");
       expect((await getWave(declared.id)).stackedOn).toEqual([p1]);
       await callAction("waves.cancel", { id: p1 });
       await pokeWave(declared.id);

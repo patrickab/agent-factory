@@ -15,8 +15,7 @@ export interface TaskRecord {
   id: string;
   /** The primary checkout's absolute path. */
   repo: string;
-  worktree: string;
-  /** The task's own branch, checked out in `worktree`. */
+  /** The task's own branch, checked out in the pi-slot of the task's current run. */
   branch: string;
   title: string;
   /** Pi's `--session-id`: the session file in `sessionDir` has it in its name. */
@@ -129,7 +128,7 @@ export async function sessionTask(sessionId: string): Promise<TaskRecord | undef
   return (await listTasks()).find((task) => task.sessionId === sessionId);
 }
 
-/** Removes the record, its runner log and its lock. The worktree, branch and session file stay. */
+/** Removes the record, its runner log and its lock. The branch and session file stay. */
 export async function removeTask(id: string): Promise<void> {
   await rm(taskPath(id), { force: true });
   await rm(taskLogPath(id), { force: true });

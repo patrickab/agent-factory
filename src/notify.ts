@@ -226,8 +226,8 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     const notice = waveNotice(wave, view.origin, interruptedTasks, endsMilestone ? milestone : []);
     // A rejection or failed suites of an orchestrated wave go to its orchestrator first (`wave-runner.ts`).
     const awaitsOrchestrator = awaitsWaveRuling(view.stage, orchestratedWaves.has(view.id), wave.events as readonly WaveEvent[]);
-    if (notice !== null && !awaitsOrchestrator) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(endsMilestone ? { startsTurn: true as const } : {}) });
     notices.push(...(orchestratedWaves.has(view.id) ? unreadNotices(wave, view.origin) : contractNotices(wave, view.origin)), ...reviewerNotices(wave, view.origin));
+    if (notice !== null && !awaitsOrchestrator) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(endsMilestone ? { startsTurn: true as const } : {}) });
     const silent = silenceNotice(`wave:${view.id}`, view.silentSince, view.origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));
     if (silent !== null) notices.push(silent);
   }

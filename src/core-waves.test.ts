@@ -1,6 +1,6 @@
 /** The core's wave actions, `tasks.wait` over waves and what the wave's runner asks (`core-waves.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openBrainstorm } from "./brainstorm.ts";
 import { writeFakeMemoryStore } from "./fake-memory-store.ts";
@@ -512,7 +512,7 @@ describe("waves", () => {
     const { wave, a, c } = await interruptedWave(repo);
     expect((await getWave(wave.id)).interrupted).toBe(true);
     // c's runner cannot start: its retry fails, a's goes on.
-    rmSync(c.worktree, { recursive: true, force: true });
+    git(repo, "update-ref", "-d", `refs/heads/${c.branch}`);
     const answer = (await callAction("waves.retry", { id: wave.id })) as { wave: WaveView; retried: string[]; refused: { id: string; why: string }[] };
     expect(answer.retried).toEqual([a.id]);
     expect(answer.refused).toEqual([{ id: c.id, why: expect.any(String) }]);
@@ -796,7 +796,7 @@ describe("waiting on waves and the wave actions", () => {
     // Then remove: the tasks (no work of theirs), the record; the branch of a wave not merged stays.
     expect(await callAction("waves.remove", { id: started.id })).toEqual({ removed: started.id });
     expect((await listTasks()).filter((record) => record.wave === started.id)).toEqual([]);
-    for (const record of records) expect(existsSync(record.worktree)).toBe(false);
+    for (const record of records) expect(git(repo, "branch", "--list", record.branch)).toBe("");
     expect(git(repo, "branch", "--list", started.branch)).toBe(started.branch);
     const home = readdirSync(join(String(process.env.MEMORY_STORE_ROOT), plan, "run", "waves", "factory", "w1", started.id.slice(0, 8)), { recursive: true }).map(String);
     expect(["wave.jsonl", ...records.map((record) => record.sessionId)].every((name) => home.some((file) => file.includes(name)))).toBe(true);
@@ -806,19 +806,23 @@ describe("waiting on waves and the wave actions", () => {
     const repo = makeRepo();
     git(repo, "branch", "main-factory-w1");
     const [a, b] = await writtenWave(repo, ["done", "waiting_answer"], "merged");
-    for (const record of [a, b]) git(repo, "worktree", "add", "--quiet", "-b", record.branch, record.worktree, "main");
+    for (const record of [a, b]) git(repo, "branch", record.branch, "main");
     await expectError(callAction("waves.remove", { id: WAVE(), force: true }), "refused");
     expect((await getWave()).actions).toEqual([]);
     writeSession(b, [TASK_ENTRY, stateEntry("cancelled")]);
-    writeFileSync(join(b.worktree, "stray.txt"), "x\n");
-    git(b.worktree, "add", "stray.txt");
-    git(b.worktree, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "work of b");
+    const work = join(caseDir, "work-b");
+    git(repo, "worktree", "add", "--quiet", work, b.branch);
+    writeFileSync(join(work, "stray.txt"), "x\n");
+    git(work, "add", "stray.txt");
+    git(work, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "work of b");
+    git(repo, "worktree", "remove", work);
     const refused = await failure(callAction("waves.remove", { id: WAVE() }));
     expect([refused.code, refused.detail]).toEqual(["refused", { force: true }]);
     // Nothing was deleted by the refusal.
-    expect([existsSync(a.worktree), existsSync(b.worktree), (await listTasks()).length, (await listWaves()).length]).toEqual([true, true, 2, 1]);
+    const hasBranch = (record: TaskRecord) => git(repo, "branch", "--list", record.branch) !== "";
+    expect([hasBranch(a), hasBranch(b), (await listTasks()).length, (await listWaves()).length]).toEqual([true, true, 2, 1]);
     expect(await callAction("waves.remove", { id: WAVE(), force: true })).toEqual({ removed: WAVE() });
-    expect([existsSync(a.worktree), existsSync(b.worktree), await listTasks(), await listWaves()]).toEqual([false, false, [], []]);
+    expect([hasBranch(a), hasBranch(b), await listTasks(), await listWaves()]).toEqual([false, false, [], []]);
     expect(git(repo, "branch", "--list", "main-factory-w1")).toBe("");
     expect(readdirSync(join(caseDir, "agent", "factory", "waves"))).toEqual([]);
   });

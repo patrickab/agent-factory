@@ -1,6 +1,6 @@
 /** The core's task actions and `TaskView` (`core-tasks.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { callAction } from "./core.ts";
 import { summarize, type TaskView, type TimelineEntry } from "./core-tasks.ts";
@@ -9,10 +9,27 @@ import { stopRunners, taskInboxPath } from "./launch.ts";
 import { lastFactoryState, takeInboxLine } from "./runner.ts";
 import { listTasks, lockTask, taskLockPath, taskLogPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import { factoryHome, loadSettings, resolveSettings, saveSettings } from "./settings.ts";
 import { SNAPSHOT_VERSION, type AgentLaunch, type StartPayload, type TaskAgents } from "./state.ts";
 
 useCoreFixture();
+
+/** Commits `file` on `branch` through a folder of its own, removed after: the branch is checked out nowhere else. */
+function commitOnBranch(repo: string, branch: string, file: string, text: string): void {
+  const work = join(caseDir, `work-${branch}`);
+  git(repo, "worktree", "add", "--quiet", work, branch);
+  writeFileSync(join(work, file), text);
+  git(work, "add", "-A");
+  git(work, "commit", "--quiet", "-m", file);
+  git(repo, "worktree", "remove", work);
+}
+
+/** The cwd in the header of the task's session file. */
+const sessionCwd = (record: TaskRecord): string => {
+  const name = readdirSync(record.sessionDir).find((file) => file.endsWith(`_${record.sessionId}.jsonl`))!;
+  return (JSON.parse(readFileSync(join(record.sessionDir, name), "utf8").split("\n")[0]!) as { cwd: string }).cwd;
+};
 
 describe("task reads", () => {
   const sessionEntries = [
@@ -123,12 +140,11 @@ describe("task actions", () => {
     expect(await listTasks()).toEqual([]);
   });
 
-  test("tasks.start whose pi exits before it answers fails and leaves no record, worktree or branch", async () => {
+  test("tasks.start whose pi exits before it answers fails and leaves no record or branch", async () => {
     process.env.FAKE_PI_EXIT = "1";
     const repo = makeRepo();
     await expectError(callAction("tasks.start", { title: "feat: Add b", request: "add b.txt" }, { cwd: repo }), "failed");
     expect(await listTasks()).toEqual([]);
-    expect(git(repo, "worktree", "list").split("\n")).toHaveLength(1);
     expect(git(repo, "branch", "--list", "add-b-*")).toBe("");
   });
 
@@ -165,7 +181,6 @@ describe("task actions", () => {
     const repo = makeRepo();
     const started = (await callAction("tasks.start", { title: "feat: Add b", request: "add b.txt", repo: "." }, { cwd: repo })) as TaskView;
     expect(started.repo).toBe(repo);
-    expect(git(started.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(started.branch);
     const record = await recordOf(started);
     await until(async () => (await stateOf(record)) === "waiting_approve");
     await until(() => runnerEnded(record));
@@ -179,7 +194,6 @@ describe("task actions", () => {
     await until(() => runnerEnded(record));
 
     expect(await callAction("tasks.remove", { id: record.id })).toEqual({ removed: record.id, dropped: null });
-    expect(existsSync(record.worktree)).toBe(false);
     expect(git(repo, "branch", "--list", record.branch)).toBe("");
     expect(existsSync(taskLogPath(record.id))).toBe(false);
     expect(await listTasks()).toEqual([]);
@@ -196,12 +210,10 @@ describe("task actions", () => {
     }
   }, 30_000);
 
-  test("tasks.diff: patch and per-file counts of the branch, its worktree gone", async () => {
+  test("tasks.diff: patch and per-file counts of the branch", async () => {
     const repo = makeRepo();
     const record = await restingTask(repo, "waiting_approve");
-    writeFileSync(join(record.worktree, "a.txt"), "a\nmore\n");
-    git(record.worktree, "commit", "--quiet", "-am", "more");
-    git(repo, "worktree", "remove", "--force", record.worktree);
+    commitOnBranch(repo, record.branch, "a.txt", "a\nmore\n");
     const diff = (await callAction("tasks.diff", { id: record.id })) as { diff: string; files: object[] };
     expect(diff.files).toEqual([
       { path: "a.txt", added: 1, removed: 0 },
@@ -235,8 +247,8 @@ describe("task actions", () => {
     await expectError(callAction("tasks.cancel", { id: record.id }), "refused");
   }, 30_000);
 
-  test("with one agent slot a start waits its turn, shown on the task; a cancelled waiting one frees nothing", async () => {
-    process.env.FACTORY_AGENTS = "1";
+  test("with one pi-slot a start waits its turn, shown on the task; a cancelled waiting one frees nothing", async () => {
+    process.env.FACTORY_PI_SLOTS = "1";
     process.env.FAKE_PI_HOLD = "1";
     const repo = makeRepo();
     const first = await startTask(repo, "feat: Add b");
@@ -252,19 +264,28 @@ describe("task actions", () => {
     expect(await waits(third)).toBeUndefined();
   }, 30_000);
 
-  test("remove refuses unmerged commits and uncommitted changes unless force, and says it dropped them", async () => {
+  test("two tasks of a repository one after the other run in the same pi-slot, free after, each branch holding its work", async () => {
+    process.env.FAKE_PI_SCRIPT = JSON.stringify(["task", "running:start", "answer", "run", "fix", "waiting_approve:passed", "settle"]);
+    const repo = makeRepo();
+    const first = await startTask(repo, "feat: Add b");
+    await until(async () => (await stateOf(first)) === "waiting_approve" && (await runnerEnded(first)));
+    const second = await startTask(repo, "feat: Add c");
+    await until(async () => (await stateOf(second)) === "waiting_approve" && (await runnerEnded(second)));
+    const { slots } = await lookPiSlots();
+    expect(slots.map(({ slot, owner }) => [slot.repo, owner])).toEqual([[repo, null]]);
+    expect([sessionCwd(first), sessionCwd(second)]).toEqual([slots[0]!.slot.dir, slots[0]!.slot.dir]);
+    for (const record of [first, second]) expect(git(repo, "show", `refs/heads/${record.branch}:fix.txt`)).toBe("fixed in round 1");
+  }, 30_000);
+
+  test("remove refuses unmerged commits unless force, and says it dropped them", async () => {
     const repo = makeRepo();
     const record = await restingTask(repo, "waiting_approve");
-    writeFileSync(join(record.worktree, "b.txt"), "b\n");
-    git(record.worktree, "add", "-A");
-    git(record.worktree, "commit", "--quiet", "-m", "b");
-    writeFileSync(join(record.worktree, "c.txt"), "c\n");
+    commitOnBranch(repo, record.branch, "b.txt", "b\n");
     const refusal = await failure(callAction("tasks.remove", { id: record.id }));
     expect([refusal.code, refusal.detail]).toEqual(["refused", { force: true }]);
-    expect(existsSync(record.worktree)).toBe(true);
     const removed = (await callAction("tasks.remove", { id: record.id, force: true })) as { removed: string; dropped: string | null };
     expect([removed.removed, removed.dropped === null]).toEqual([record.id, false]);
-    expect(existsSync(record.worktree)).toBe(false);
+    expect(git(repo, "branch", "--list", record.branch)).toBe("");
   }, 30_000);
 
   test("a running task whose runner is gone is interrupted; retry runs it", async () => {
@@ -351,27 +372,6 @@ describe("tasks.message", () => {
     await writeTask(merging);
     writeSession(merging, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "merging", round: 1, reason: "approved" } }]);
     await expectError(callAction("tasks.message", { id: ID_2, text: "hi" }), "refused");
-  }, 30_000);
-
-  test("a done task whose worktree is gone and whose branch holds other work refuses a message, stays done and keeps no line for a later run", async () => {
-    const repo = makeRepo();
-    const record = { ...fakeRecord(ID_1, repo), branch: "taken" };
-    git(repo, "branch", "taken", git(repo, "commit-tree", "main^{tree}", "-p", "main", "-m", "other work"));
-    await writeTask(record);
-    writeSession(record, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "done", round: 1, reason: "merged" } }]);
-    await expectError(callAction("tasks.message", { id: ID_1, text: "more" }), "refused");
-    // A line appended while a runner held the task, which ends without sending it.
-    const end = join(caseDir, "runner-end");
-    const runner = await runnerHolding(taskLockPath(record.id), record.sessionId, { ...process.env, FAKE_RUNNER_END: end });
-    const sent = callAction("tasks.message", { id: ID_1, text: "late note" });
-    await until(() => existsSync(taskInboxPath(record.id)));
-    writeFileSync(end, "");
-    await runner.exited;
-    await expectError(sent, "refused");
-    expect(await takeInboxLine(taskInboxPath(record.id))).toBeUndefined();
-    expect((await lastFactoryState(record.sessionDir, record.sessionId))?.state).toBe("done");
-    expect(existsSync(record.worktree)).toBe(false);
-    expect(prompts()).toEqual([]);
   }, 30_000);
 });
 

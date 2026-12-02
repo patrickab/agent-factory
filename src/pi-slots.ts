@@ -17,12 +17,16 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
+import { commitRestingWork } from "./merge.ts";
 import { lockFile, lockHeld, procAlive, procStart, unlockFile, withLock } from "./lock.ts";
 import { prepareSlotFolder, removeSlotFolder, type SlotCheckout } from "./pi-slots-folder.ts";
 import { runCommand } from "./run.ts";
+import { sessionEntries, sessionFilePath } from "./runner.ts";
+import { rebuild } from "./state.ts";
+import { readTask } from "./tasks.ts";
 import { factoryHome, repoDirName } from "./settings.ts";
 import { stopProcesses } from "./spawn.ts";
-import { isBusy, writeAtomic } from "./util.ts";
+import { errorText, FactoryError, isBusy, writeAtomic } from "./util.ts";
 
 export interface PiSlot {
   id: string;
@@ -93,6 +97,33 @@ async function readStates(): Promise<SlotState[]> {
   return states.filter((text) => text !== null).map((text) => JSON.parse(text) as SlotState);
 }
 
+/** A slot this process just leased, with the owner whose holder died without `release` (null: it was free). */
+interface Leased {
+  state: SlotState;
+  deadHolder: SlotOwner | null;
+}
+
+/**
+ * Commits a dead task holder's work on its branch (contract task-branch) before the pool resets or removes its folder.
+ * A missing task, session or entry, or a checkout not ready, is logged and the changes stay uncommitted.
+ */
+async function saveDeadTaskWork(state: SlotState, deadHolder: SlotOwner | null): Promise<void> {
+  if (deadHolder?.kind !== "task") return;
+  try {
+    const record = await readTask(deadHolder.id).catch(() => undefined);
+    const sessionFile = record === undefined ? undefined : await sessionFilePath(record.sessionDir, record.sessionId);
+    const task = rebuild(await sessionEntries(sessionFile, "factory-task"))?.task;
+    if (task === undefined) {
+      console.error(`pi-slot ${state.id}: no factory-task entry of task ${deadHolder.id}; its work stays uncommitted`);
+      return;
+    }
+    const reason = await commitRestingWork(runCommand, state.dir, task);
+    if (reason !== null) console.error(`pi-slot ${state.id}: the work of task ${deadHolder.id} stays uncommitted: ${reason}`);
+  } catch (error) {
+    throw new FactoryError("failed", `pi-slot folder, commit the dead task holder's work: ${errorText(error)}`);
+  }
+}
+
 /** Takes the slot's lease when no live process holds it: whether it was taken. */
 async function takeLease(id: string): Promise<boolean> {
   try {
@@ -111,20 +142,20 @@ async function takeLease(id: string): Promise<boolean> {
 export async function acquireSlot(input: { repo: string; checkout: SlotCheckout; owner: SlotOwner; prefer?: string; child?: boolean; stop: () => boolean }): Promise<SlotLease | null> {
   const repo = resolve(input.repo);
   const isChild = input.child ?? false;
-  const choose = (): Promise<SlotState | null> => withPoolLock(() => chooseSlot(repo, input.owner, input.prefer, isChild));
+  const choose = (): Promise<Leased | null> => withPoolLock(() => chooseSlot(repo, input.owner, input.prefer, isChild));
   await mkdir(waitingDir(), { recursive: true });
   if (isChild) {
-    const state = await choose();
-    if (state === null) throw new Error(`a child found no pi-slot for ${input.owner.kind} ${input.owner.id}`);
-    return await prepareLeased(state, input.checkout, input.owner);
+    const leased = await choose();
+    if (leased === null) throw new Error(`a child found no pi-slot for ${input.owner.kind} ${input.owner.id}`);
+    return await prepareLeased(leased, input.checkout, input.owner);
   }
   let marker: string | null = null;
   try {
     for (;;) {
       const queue = await liveMarkers();
       const isOurTurn = queue.length === 0 || queue[0]?.name === marker;
-      const state = isOurTurn ? await choose() : null;
-      if (state !== null) return await prepareLeased(state, input.checkout, input.owner);
+      const leased = isOurTurn ? await choose() : null;
+      if (leased !== null) return await prepareLeased(leased, input.checkout, input.owner);
       if (input.stop()) return null;
       if (marker === null) marker = await writeMarker(input.owner);
       else await Bun.sleep(POLL_MS);
@@ -142,12 +173,12 @@ function withPoolLock<T>(run: () => Promise<T>): Promise<T> {
  * Under `pool.lock`: the slot this owner leases now (its lease taken, `slot.json` written), or null when it must queue.
  * A child gets a new slot above the cap instead of null.
  */
-async function chooseSlot(repo: string, owner: SlotOwner, prefer: string | undefined, isChild: boolean): Promise<SlotState | null> {
+async function chooseSlot(repo: string, owner: SlotOwner, prefer: string | undefined, isChild: boolean): Promise<Leased | null> {
   const states = await readStates();
   const ofRepo = states.filter((state) => state.repo === repo);
   const preferred = ofRepo.filter((state) => state.id === prefer);
   for (const state of [...preferred, ...ofRepo]) {
-    if (await takeLease(state.id)) return await writeLeased(state, owner);
+    if (await takeLease(state.id)) return { state: await writeLeased(state, owner), deadHolder: state.owner };
   }
   if (states.length >= piSlotCap(process.env, totalmem())) {
     const evicted = await evictLeastRecentlyUsed(states);
@@ -155,7 +186,7 @@ async function chooseSlot(repo: string, owner: SlotOwner, prefer: string | undef
   }
   const state = newSlotState(repo, ofRepo);
   if (!(await takeLease(state.id))) throw new Error(`the new pi-slot ${state.id} is leased already`);
-  return await writeLeased(state, owner);
+  return { state: await writeLeased(state, owner), deadHolder: null };
 }
 
 function newSlotState(repo: string, ofRepo: SlotState[]): SlotState {
@@ -177,6 +208,12 @@ async function evictLeastRecentlyUsed(states: SlotState[]): Promise<boolean> {
   const oldestFirst = [...states].sort((a, b) => a.lastUsedAt.localeCompare(b.lastUsedAt));
   for (const state of oldestFirst) {
     if (!(await takeLease(state.id))) continue;
+    try {
+      await saveDeadTaskWork(state, state.owner);
+    } catch (error) {
+      await unlockFile(leaseLock(state.id));
+      throw error;
+    }
     await removeSlot(state);
     return true;
   }
@@ -196,8 +233,9 @@ async function lockPid(path: string): Promise<number> {
 }
 
 /** Prepares the leased slot's folder; a failure removes the slot, so the next acquire starts from a new folder. */
-async function prepareLeased(state: SlotState, checkout: SlotCheckout, owner: SlotOwner): Promise<SlotLease> {
+async function prepareLeased({ state, deadHolder }: Leased, checkout: SlotCheckout, owner: SlotOwner): Promise<SlotLease> {
   try {
+    await saveDeadTaskWork(state, deadHolder);
     await prepareSlotFolder(state.repo, state.dir, checkout);
   } catch (error) {
     await withPoolLock(() => removeSlot(state));

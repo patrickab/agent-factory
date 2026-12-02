@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { procStart } from "./lock.ts";
 import { acquireSlot, lookPiSlots, piSlotCap, type SlotLease, type SlotOwner } from "./pi-slots.ts";
+import { writeTask } from "./tasks.ts";
 
 useCoreFixture();
 
@@ -150,6 +151,38 @@ describe("acquireSlot on temp git repositories", () => {
     const lease = (await acquire(repo, { kind: "task", id: "alive" }))!;
 
     expect(lease.slot.id).toBe(deadSlotId);
+    await lease.release();
+  });
+
+  test("a dead task holder's work is committed on its branch before another owner gets the slot", async () => {
+    process.env.FACTORY_PI_SLOTS = "1";
+    const repo = makeRepo(true, "a");
+    const baseSha = git(repo, "rev-parse", "HEAD");
+    const mainBranch = git(repo, "branch", "--show-current");
+    const id = crypto.randomUUID();
+    const branch = `task-${id}`;
+    git(repo, "branch", branch);
+    const sessionDir = join(caseDir, "sessions");
+    mkdirSync(sessionDir, { recursive: true });
+    const taskEntry = { type: "custom", customType: "factory-task", data: { branch, mainBranch, baseSha } };
+    writeFileSync(join(sessionDir, `2026_${id}.jsonl`), `${JSON.stringify(taskEntry)}\n`);
+    await writeTask({ id, repo, branch, title: "feat: dead", sessionId: id, sessionDir, createdAt: "2026-01-01T00:00:00.000Z", tag: "t", plan: null, wave: null, origin: null, start: "" });
+    const script = join(caseDir, "hold-task.ts");
+    writeFileSync(
+      script,
+      `import { writeFileSync } from "node:fs";\n` +
+        `import { acquireSlot } from ${JSON.stringify(join(import.meta.dir, "pi-slots.ts"))};\n` +
+        `const lease = await acquireSlot({ repo: ${JSON.stringify(repo)}, checkout: { branch: ${JSON.stringify(branch)} }, owner: { kind: "task", id: ${JSON.stringify(id)} }, stop: () => false });\n` +
+        `writeFileSync(lease!.slot.dir + "/work.txt", "work");\n`,
+    );
+    expect(await Bun.spawn(["bun", script], { env: process.env }).exited).toBe(0);
+
+    const lease = (await acquire(repo, { kind: "wave", id: "w1" }))!;
+
+    expect(git(repo, "log", "-1", "--format=%s", branch)).toBe("chore: the task's work at rest");
+    expect(git(repo, "show", `${branch}:work.txt`)).toBe("work");
+    expect(git(lease.slot.dir, "status", "--porcelain")).toBe("");
+    expect(git(lease.slot.dir, "rev-parse", "HEAD")).toBe(baseSha);
     await lease.release();
   });
 });

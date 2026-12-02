@@ -15,7 +15,6 @@ export function task(over: Partial<TaskView> = {}): TaskView {
     id: TASK_ID,
     role: "coder",
     repo: "/home/me/git/app",
-    worktree: "/home/me/git/worktrees/app/feat-x",
     branch: "feat-x",
     title: "feat(waves): declare a wave",
     createdAt: "2025-01-02T10:07:16.000Z",

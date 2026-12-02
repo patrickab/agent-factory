@@ -72,11 +72,10 @@ scenario(
     await c.act("tasks.wait", { ids: [task.id], timeoutMs: 30_000 });
     const first = await c.act("tasks.get", { id: task.id });
     expect([first.state, first.actions.includes("tasks.message")]).toEqual(["done", true]);
-    // The target moves on and the worktree is gone: the follow-up starts from the target's tip.
+    // The target moves on: the follow-up starts from the target's tip.
     writeFileSync(join(c.repo, "d.txt"), "d\n");
     c.git("add", "d.txt");
     c.git("commit", "--quiet", "-m", "chore: add d");
-    c.git("worktree", "remove", "--force", first.worktree);
     await c.act("tasks.message", { id: task.id, text: "FOLLOW-C" });
     await c.act("tasks.wait", { ids: [task.id], timeoutMs: 30_000 });
     const done = await c.act("tasks.get", { id: task.id });

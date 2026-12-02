@@ -54,7 +54,7 @@ export interface PipelineSteps {
   merge(config: FactoryConfig): Promise<MergeOutcome>;
   /** The failing test files of a failed merge gate (`argv`, its `output`) that fail on the task's base too; a wave's task only. */
   failingOnBase(argv: string[], output: string): Promise<string[]>;
-  /** The conflicting files of a rebase in progress in the task's worktree, null when none is. */
+  /** The conflicting files of a rebase in progress in the folder of the task's run, null when none is. */
   openRebase(): Promise<string[] | null>;
   /** True when a passed round asks the coder for the commit message before it ends. */
   askCommitMessage(): boolean;

@@ -44,7 +44,6 @@ async function taskOf(n: number, origin: string | null, state: string): Promise<
   const record: TaskRecord = {
     id: ID(n),
     repo: join(scratch, "repo"),
-    worktree: join(scratch, `wt-${n}`),
     branch: `task-${n}`,
     title: `task ${n}`,
     sessionId: `session-${caseSerial()}-${n}`,

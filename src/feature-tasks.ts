@@ -38,7 +38,7 @@ export const TASKS = feature({
       return card("action", "quiet", `${plural(result.files.length, "file")}  +${added} -${removed}`, { rows: result.files.map((file) => ({ label: `+${file.added} -${file.removed}`, text: file.path })) });
     }),
     "tasks.start": spec(
-      "Start a task in its own worktree; answers once its runner is spawned",
+      "Start a task on its own branch, run in a pi-slot; answers once its runner is spawned",
       {
         repo: REPO,
         title: { type: "string", description: "A short title of the task" },
@@ -76,7 +76,7 @@ export const TASKS = feature({
       (params) => taskCause(params.id),
     ),
     "tasks.remove": spec(
-      "Delete a task's worktree, branch and record",
+      "Delete a task's branch and record",
       { id: ID, force: { type: "boolean", description: "Also drop commits its target branch lacks and uncommitted changes" } },
       ["id"],
       true,

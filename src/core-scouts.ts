@@ -18,7 +18,7 @@ import { lockHeld } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { cancelScouts, readScout, scoutDirs, scoutLockPath, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutCallerKind, type ScoutView } from "./scouts.ts";
 import { loadSettings, resolveSettings, roleTier, type Tier } from "./settings.ts";
-import { listTasks, readTask } from "./tasks.ts";
+import { readTask } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
 import { listWaves } from "./waves.ts";
 
@@ -48,8 +48,7 @@ async function callerOf(dir: string, origin: string | undefined): Promise<{ call
     return { caller: { kind: "wave", id: owner.id }, plan: wave?.declaration.plan ?? null, wave: owner.id };
   }
   if (owner?.kind === "plan") return { caller: { kind: "plan", id: owner.id }, plan: owner.id, wave: null };
-  // Until coders run in pi-slots, a coder's folder is its task worktree.
-  const task = owner?.kind === "task" ? await readTask(owner.id) : (await listTasks()).find((record) => inside(dir, record.worktree));
+  const task = owner?.kind === "task" ? await readTask(owner.id) : undefined;
   if (task) return { caller: { kind: "task", id: task.id }, plan: task.plan, wave: task.wave };
   return { caller: { kind: "session", id: origin ?? null }, plan: null, wave: null };
 }

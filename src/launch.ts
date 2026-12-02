@@ -1,8 +1,7 @@
 /**
  * Starts a factory task without an interactive session, and sends its session more messages.
- * - `launchTask`: worktree on a new branch, `hooks.after_create`, the detached runner with `/factory start`, the
- *   `TaskRecord`, the wait until it wrote its first state. A failing or aborted step undoes the earlier ones,
- *   through git only
+ * - `launchTask`: the task's branch, the detached runner with `/factory start`, the `TaskRecord`, the wait until it
+ *   wrote its first state. A failing or aborted step undoes the earlier ones, through git only
  * - `sendCommand` and `messageTask` reach the session through a new runner that takes over the task lock, or through
  *   the inbox of a live one
  * - `deleteTask` removes through git only the task's own branch, never another
@@ -17,14 +16,14 @@ import { workMap } from "./repo-map.ts";
 import type { ContractRef, TaskLane, TaskRole } from "./task-shape.ts";
 import type { ThinkingLevel } from "./waves.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
-import { inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, taskMainBranch, withdrawInboxLine } from "./runner.ts";
-import { CommandRunner, runCommand, timedOut, type Exec } from "./run.ts";
+import { inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, withdrawInboxLine } from "./runner.ts";
+import { runCommand, timedOut, type Exec } from "./run.ts";
 import { factoryHome, loadSettings, repoDirName, resolveSettings, roleTier, taskCoderTier, type Tier, type StoredSettings } from "./settings.ts";
 import { isFinal, type Settings, type StartPayload, type TaskAgents, type State } from "./state.ts";
-import { lockRunner, startRunner, unlockFile, withLock } from "./lock.ts";
+import { lockRunner, startRunner, unlockFile } from "./lock.ts";
 import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
 import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type TaskRecord } from "./tasks.ts";
-import { slotPool, slotWaiting } from "./test-slots.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import { TASK_WAVE_ENV, waveDir } from "./wave-poke.ts";
 import { errorText, FactoryError, isBusy, outputTail, short } from "./util.ts";
 
@@ -126,17 +125,6 @@ export async function runAfterCreate(exec: Exec, worktree: string, hooks?: strin
 }
 
 /**
- * `agent-worktree` writes `agent-worktree.packages` in the worktree's git dir once the packages it cloned match the
- * worktree's lockfiles: then `after_create` (which installs them) has nothing to do and is skipped.
- */
-async function afterCreateUnlessPackaged(exec: Exec, worktree: string, id: string): Promise<void> {
-  const gitDir = (await git(exec, worktree, ["rev-parse", "--absolute-git-dir"])).trim();
-  if (!existsSync(join(gitDir, "agent-worktree.packages"))) return runAfterCreate(exec, worktree);
-  await mkdir(tasksDir(), { recursive: true });
-  await appendFile(taskLogPath(id), "hooks.after_create skipped: agent-worktree cloned packages matching the lockfiles\n");
-}
-
-/**
  * The coder's first message (`context-launcher.ts`): the module map part, its contracts, the request under `## Your task`.
  * Built in the coder's session, so the map never goes into the task record.
  */
@@ -206,13 +194,13 @@ export interface LaunchInput {
   /** A structured task's references: their texts go into the coder's first message, read now. */
   references?: { contracts: readonly ContractRef[]; facts: readonly string[] };
   /**
-   * Checked once the worktree on the target `branch` exists, right before the record
+   * Checked once the task's branch on the target `branch` exists, right before the record
    * is written; a throw undoes the start. `tasks.start` checks there again that no open wave owns the branch (a `waves.start` racing it).
    */
   beforeRecord?: (branch: string) => Promise<void>;
-  /** The commit the worktree starts on (a stack commit); default the tip of the target branch, which the task still targets. */
+  /** The commit the task's branch starts on (a stack commit); default the tip of the target branch, which the task still targets. */
   base?: string;
-  /** The commit the task's change is taken against when its worktree starts above it (a conflict task's target tip). */
+  /** The commit the task's change is taken against when its branch starts above it (a conflict task's target tip). */
   baseSha?: string;
 }
 
@@ -244,63 +232,50 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
 
   const id = input.id ?? crypto.randomUUID();
   const name = `${slug(input.title)}-${id.slice(0, 8)}`;
-  const commands = new CommandRunner();
-  const abort = () => commands.cancel();
   const aborted = () => input.signal?.aborted === true;
-  input.signal?.addEventListener("abort", abort, { once: true });
+  if (aborted()) throw new Error("the start was aborted");
+  await git(runCommand, repo, ["branch", name, input.base ?? settings.branch]);
+  let record: TaskRecord | undefined;
   try {
+    await input.beforeRecord?.(settings.branch);
+    record = {
+      id,
+      repo,
+      branch: name,
+      title: input.title,
+      sessionId: crypto.randomUUID(),
+      sessionDir: input.wave === undefined ? join(factoryHome(), "sessions", repoDirName(repo)) : join(waveDir(input.wave), "sessions"),
+      createdAt: new Date().toISOString(),
+      tag: input.tag ?? systemUser(),
+      plan: input.plan ?? null,
+      wave: input.wave ?? null,
+      origin: input.origin ?? null,
+      start: startCommand(input.title, input.request, settings, agents, contracts?.prefix, input.references?.facts, input.baseSha),
+      ...(contracts === undefined ? {} : { contracts: contracts.stamps }),
+      ...(input.role === undefined ? {} : { role: input.role }),
+    };
+    // The record only once its runner holds the task: a record without a state and without a runner reads interrupted.
+    await lockTask(id);
+    await sendCommand(record, record.start, input.env);
+    await writeTask(record);
+    // A runner whose `pi` exits before it answers (missing, broken, no plugin) leaves a task without any state.
+    await requireRunnerStarted(record, 0, input.signal);
     if (aborted()) throw new Error("the start was aborted");
-    const worktree = await createWorktree(commands.run, repo, name, input.base ?? settings.branch).catch((error: unknown) => {
-      throw aborted() ? new Error("the start was aborted") : error;
-    });
-    let record: TaskRecord | undefined;
-    try {
-      // Package managers race on their shared cache: one repository's hooks run one launch at a time.
-      await withLock(join(factoryHome(), "locks", `${repoDirName(repo)}.hooks`), "hooks are busy", Infinity, () => afterCreateUnlessPackaged(commands.run, worktree, id), input.signal);
-      if (aborted()) throw new Error("the start was aborted");
-      await input.beforeRecord?.(settings.branch);
-      record = {
-        id,
-        repo,
-        worktree,
-        branch: name,
-        title: input.title,
-        sessionId: crypto.randomUUID(),
-        sessionDir: input.wave === undefined ? join(factoryHome(), "sessions", repoDirName(repo)) : join(waveDir(input.wave), "sessions"),
-        createdAt: new Date().toISOString(),
-        tag: input.tag ?? systemUser(),
-        plan: input.plan ?? null,
-        wave: input.wave ?? null,
-        origin: input.origin ?? null,
-        start: startCommand(input.title, input.request, settings, agents, contracts?.prefix, input.references?.facts, input.baseSha),
-        ...(contracts === undefined ? {} : { contracts: contracts.stamps }),
-        ...(input.role === undefined ? {} : { role: input.role }),
-      };
-      // The record only once its runner holds the task: a record without a state and without a runner reads interrupted.
-      await lockTask(id);
-      await sendCommand(record, record.start, input.env);
-      await writeTask(record);
-      // A runner whose `pi` exits before it answers (missing, broken, no plugin) leaves a task without any state.
-      await requireRunnerStarted(record, 0, input.signal);
-      if (aborted()) throw new Error("the start was aborted");
-      return record;
-    } catch (error) {
-      if (record !== undefined) {
-        await stopRunners(record).catch(() => undefined);
-        await removeTask(id).catch(() => undefined);
-      }
-      await removeWorktree(repo, worktree, name).catch(() => undefined);
-      throw aborted() ? new Error("the start was aborted") : error;
+    return record;
+  } catch (error) {
+    if (record !== undefined) {
+      await stopRunners(record).catch(() => undefined);
+      await removeTask(id).catch(() => undefined);
     }
-  } finally {
-    input.signal?.removeEventListener("abort", abort);
+    await removeWorktree(repo, undefined, name).catch(() => undefined);
+    throw aborted() ? new Error("the start was aborted") : error;
   }
 }
 
 /**
  * After a command that starts the task's runner: waits until the session has more than `statesBefore` `factory-state`
  * entries (the runner runs) or the runner ended without one (`failed`, naming the last line of its log). A runner still
- * alive after `RUNNER_START_WAIT_MS` or waiting for an agent slot counts as started; `signal` ends the wait.
+ * alive after `RUNNER_START_WAIT_MS` or waiting for a pi-slot counts as started; `signal` ends the wait.
  */
 export async function requireRunnerStarted(record: TaskRecord, statesBefore: number, signal?: AbortSignal): Promise<void> {
   const deadline = Date.now() + RUNNER_START_WAIT_MS;
@@ -327,7 +302,7 @@ export async function sendCommand(record: TaskRecord, message: string, env: Runn
   await mkdir(record.sessionDir, { recursive: true });
   await startRunner({
     lock: taskLockPath(record.id),
-    argv: [RUNNER_PATH, record.worktree, record.sessionDir, record.sessionId, taskInboxPath(record.id), record.role ?? "coder", message],
+    argv: [RUNNER_PATH, record.id, record.sessionDir, record.sessionId, taskInboxPath(record.id), record.role ?? "coder", message],
     env,
     vars: {
       FACTORY_TASK_LOCK: taskLockPath(record.id),
@@ -350,30 +325,8 @@ export const DONE_REFUSAL = "is done: give the work to its wave with waves.add, 
 export const refusesDone = (state: State | null | undefined, wave: string | null): boolean => state === "done" && wave !== null;
 
 /**
- * Before a follow-up run of a done task outside a wave: a worktree that is gone is made again on the task branch, new
- * off the target's tip. A branch of that name that holds commits the target lacks is not the merged task's: refused.
- */
-async function restoreWorktree(record: TaskRecord): Promise<void> {
-  if (existsSync(record.worktree)) return;
-  const target = `refs/heads/${await taskMainBranch(record.sessionDir, record.sessionId)}`;
-  await git(runCommand, record.repo, ["worktree", "prune"]);
-  const merged = async () => (await runCommand(["git", "merge-base", "--is-ancestor", record.branch, target], { cwd: record.repo })).exitCode === 0;
-  if ((await localBranchExists(record.repo, record.branch)) && !(await merged())) {
-    throw new FactoryError(
-      "refused",
-      `task ${short(record.id)} cannot run again: its worktree is gone and its branch ${record.branch} holds commits ${target} lacks; delete or rename that branch, or start a new task`,
-    );
-  }
-  await git(runCommand, record.repo, ["worktree", "add", "--quiet", "-B", record.branch, record.worktree, target]);
-  await runAfterCreate(runCommand, record.worktree).catch(async (error: unknown) => {
-    await removeWorktree(record.repo, record.worktree, record.branch).catch(() => undefined);
-    throw error;
-  });
-}
-
-/**
  * A message for the task's coder. A live runner holds the task: one line in its inbox, which it sends to Pi as a
- * follow-up. A runner that closed Pi's stdin before the line came ends without sending it, so this waits until the
+ * follow-up. A runner that closed its run before the line came ends without sending it, so this waits until the
  * line is sent or the runner is gone, and then delivers it itself. With no runner (at rest, interrupted, or ended with
  * lines unsent): takes the task lock and starts a runner with `env` and the first unsent inbox line as its prompt, else
  * `text`, the lock handed to it; that runner sends the lines after it. While the task merges the runner sends nothing but
@@ -400,7 +353,7 @@ export async function messageTask(record: TaskRecord, text: string, env?: Runner
       while (
         (await readInboxOffset(inbox)) < end &&
         (await liveRunners(record)).length > 0 &&
-        // A runner waiting for an agent slot sends the line once its Pi runs.
+        // A runner waiting for a pi-slot sends the line once its Pi runs.
         !(await waitsForAgent(record)) &&
         (await lastFactoryState(record.sessionDir, record.sessionId))?.state !== "merging"
       ) {
@@ -421,13 +374,6 @@ export async function messageTask(record: TaskRecord, text: string, env?: Runner
         // The caller checked `refusal(view, "tasks.message")` before the lock; the state may have moved since.
         const state = await lastFactoryState(record.sessionDir, record.sessionId);
         const followUp = state?.state === "done" && record.wave === null;
-        if (followUp) {
-          await restoreWorktree(record).catch(async (error: unknown) => {
-            // The next runner would send a line left in the inbox.
-            if (end > 0) await withdrawInboxLine(inbox, line);
-            throw error;
-          });
-        }
         if (end > 0) {
           if (state !== undefined && isFinal(state.state) && !followUp) {
             await withdrawInboxLine(inbox, line);
@@ -449,9 +395,9 @@ export async function messageTask(record: TaskRecord, text: string, env?: Runner
   }
 }
 
-/** Whether the task's runner waits for an agent slot (`test-slots.ts`). */
+/** Whether the task's runner waits for a pi-slot. */
 async function waitsForAgent(record: TaskRecord): Promise<boolean> {
-  return slotWaiting(await liveRunners(record), slotPool("agent").dir);
+  return (await lookPiSlots()).waiting.some((owner) => owner.kind === "task" && owner.id === record.id);
 }
 
 /** The task's live runner: the holder of its lock (`lockRunner`), named by the task's session id; as a list. */
@@ -460,7 +406,7 @@ export async function liveRunners(record: Pick<TaskRecord, "id" | "sessionId">):
   return pid === null ? [] : [pid];
 }
 
-/** Ends the task's runners (SIGTERM: the runner closes Pi's stdin). */
+/** Ends the task's runners (SIGTERM: the runner aborts its run and frees its pi-slot). */
 export function stopRunners(record: Pick<TaskRecord, "id" | "sessionId">): Promise<void> {
   return stopProcesses(() => liveRunners(record), `the runner of task ${record.sessionId}`);
 }
@@ -488,13 +434,12 @@ export async function unmergedWork(record: TaskRecord, target: string | undefine
 }
 
 /**
- * Removes the task's worktree, its own branch (through git), its record,
+ * Removes the task's own branch (through git), its record,
  * its runner log, its lock and its inbox. The session file stays.
  */
 export async function deleteTask(record: TaskRecord): Promise<void> {
   const { branch } = record;
-  await removeWorktree(record.repo, record.worktree, branch);
-  if (existsSync(record.worktree)) throw new Error(`${record.worktree}: the worktree could not be removed`);
+  await removeWorktree(record.repo, undefined, branch);
   if (await localBranchExists(record.repo, branch)) throw new Error(`${record.repo}: the branch ${branch} could not be deleted`);
   await removeTask(record.id);
   await rm(taskInboxPath(record.id), { force: true });

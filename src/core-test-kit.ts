@@ -21,7 +21,9 @@ import { join } from "node:path";
 import { callAction, FactoryError, type TaskView } from "./core.ts";
 import { liveRunners, stopRunners } from "./launch.ts";
 import { lastFactoryState } from "./runner.ts";
-import { handLockFile, lockFile } from "./lock.ts";
+import { handLockFile, lockFile, lockRunner } from "./lock.ts";
+import { lookPiSlots } from "./pi-slots.ts";
+import { stopProcesses } from "./spawn.ts";
 import { listTasks, type TaskRecord } from "./tasks.ts";
 import { stopWaveRunners } from "./wave-poke.ts";
 import type { AgentTable, FactoryTree } from "./view-rows.ts";
@@ -35,15 +37,15 @@ import { listWaves, type WaveView } from "./waves.ts";
  * - `json`: plays the role of `FACTORY_AGENT_ROLE` once and exits
  * - `rpc` with `FACTORY_PI_SLOT_ASSIGNMENT` (a pi-slot host's warm pi): answers `get_state`, `switch_session`,
  *   `set_model`, `set_thinking_level`, `abort` (noted as `rpc`); each prompt waits for `$FAKE_PI_GATE` when set, then
- *   plays the role of the assignment's `FACTORY_AGENT_ROLE`; a prompt during a run queues; a run ends `agent_settled`
- * - `rpc` else (a task's Pi): notes the `prompt`, every later stdin line (`stdin`) and `eof <last state>` when its stdin
- *   closes; waits for `$FAKE_PI_GATE` when set, then plays the coder
+ *   plays the role of the assignment's `FACTORY_AGENT_ROLE`; a prompt during a run queues; a run ends `agent_settled`.
+ *   A coder's prompt is noted (`prompt`, and `env` with the assignment's values) and answered by its `answer` step
  * The roles:
  * - coder, documenter, fast lane: notes each `state`, `settled`, a follow-up its run took (`coder`); plays the steps of
  *   `$FAKE_PI_SCRIPT` (JSON), else those of the command. A step: `answer[:disposition]`, `run`, `settle`, `appended`,
- *   `wait` (100 ms), `hold`, `followup` (waits for one), `stubborn` (ignores stdin EOF and SIGTERM), `task` (the
- *   `factory-task` entry of a start), `fix` (a file changed in the worktree), else `<state>[:reason]` (a factory-state
- *   entry in the session file). In host mode `answer`, `run`, `settle` emit nothing: the host frames the run.
+ *   `wait` (100 ms), `hold`, `followup` (waits for one), `task` (the `factory-task` entry
+ *   of a start, with the folder's branch and HEAD), `fix` (a file changed in the pi's folder), else `<state>[:reason]` (a factory-state entry in the
+ *   session file). In host mode `run` and `settle` emit nothing (the host frames the run) and `answer` answers the
+ *   run's first prompt (once; a coder prompt without the step is answered `handled` when its run ends).
  *   `FAKE_PI_HOLD=1`: a start runs forever; `FAKE_PI_START_END`: the state a start rests in (default `waiting_approve`)
  * - `FAKE_RATE_LIMIT=<n>`: the first n calls of each other role note `rate_limited` and end on a 429 assistant error;
  *   counted per role over the log, so one warm pi in host mode shares each role's count across its assignments
@@ -78,7 +80,8 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const forever = () => new Promise(() => {});
 const usage = (cost) => ({ input: 100, output: 10, cacheRead: 5, cacheWrite: 1, cost: { total: cost } });
 note("argv", args);
-note("env", { taskSession: env.FACTORY_TASK_SESSION, secret: env.FACTORY_TEST_SECRET });
+const noteEnv = (values) => note("env", { taskSession: values.FACTORY_TASK_SESSION, secret: values.FACTORY_TEST_SECRET });
+if (!env.FACTORY_PI_SLOT_ASSIGNMENT) noteEnv(env);
 note("pid", process.pid);
 const id = option("--session-id") ?? "11111111-2222-4333-8444-555555555555";
 const dir = option("--session-dir");
@@ -97,7 +100,7 @@ const loadTools = () =>
     await (await import(option("-e"))).default(pi);
     return byName;
   })());
-// \`session\` = { id, file, isHost, isAborted(), followUp(), running }: the run's session and how it gets follow-ups.
+// \`session\` = { id, file, isHost, isAborted(), followUp(), answer(disposition) }: the run's session and how it gets follow-ups.
 const holdUntilAborted = async (session) => {
   while (!session.isAborted()) await sleep(20);
 };
@@ -181,7 +184,6 @@ const playReviewer = async (prompt, values, role, session) => {
 const playCoder = async (text, values, session) => {
   let round = 1;
   const state = (name, reason = "r") => {
-    session.current = name;
     appendFileSync(session.file, JSON.stringify({ type: "custom", customType: "factory-state", timestamp: new Date().toISOString(), data: { state: name, round, reason } }) + "\\n");
     note("state", name);
   };
@@ -200,12 +202,9 @@ const playCoder = async (text, values, session) => {
   for (const step of script) {
     if (session.isAborted()) return;
     const [name, detail] = step.split(":");
-    if (name === "answer") session.isHost || emit({ id: "1", type: "response", command: "prompt", success: true, data: { disposition: detail ?? "handled" } });
-    else if (name === "run") {
-      session.running = true;
-      session.isHost || emit({ type: "agent_start" });
-    } else if (name === "settle") {
-      session.running = false;
+    if (name === "answer") session.isHost ? session.answer(detail ?? "handled") : emit({ id: "1", type: "response", command: "prompt", success: true, data: { disposition: detail ?? "handled" } });
+    else if (name === "run") session.isHost || emit({ type: "agent_start" });
+    else if (name === "settle") {
       note("settled", true);
       session.isHost || emit({ type: "agent_settled", aborted: false });
     } else if (name === "appended") emit({ type: "entry_appended" });
@@ -214,10 +213,11 @@ const playCoder = async (text, values, session) => {
     else if (name === "followup") {
       const followUp = await session.followUp();
       if (followUp !== undefined) note("coder", followUp);
-    } else if (name === "stubborn") {
-      session.stubborn = true;
-      process.on("SIGTERM", () => note("sigterm", "ignored"));
-    } else if (name === "task") appendFileSync(session.file, JSON.stringify({ type: "custom", customType: "factory-task", data: { mainBranch: "main", ...JSON.parse(text.slice("/factory start ".length)) } }) + "\\n");
+    } else if (name === "task") {
+      const head = (ref) => Bun.spawnSync(["git", "rev-parse", ...ref]).stdout.toString().trim();
+      const checkout = { branch: head(["--abbrev-ref", "HEAD"]), baseSha: head(["HEAD"]) };
+      appendFileSync(session.file, JSON.stringify({ type: "custom", customType: "factory-task", data: { mainBranch: "main", ...checkout, ...JSON.parse(text.slice("/factory start ".length)) } }) + "\\n");
+    }
     else if (name === "fix") writeFileSync("fix.txt", "fixed in round " + round + "\\n");
     else state(name, detail);
   }
@@ -248,10 +248,14 @@ if (option("--mode") === "rpc" && env.FACTORY_PI_SLOT_ASSIGNMENT) {
   let run = null;
   const respond = (command, data) => emit({ id: command.id, type: "response", command: command.type, success: true, ...(data === undefined ? {} : { data }) });
   const playPrompt = async (text) => {
-    while (env.FAKE_PI_GATE && !existsSync(env.FAKE_PI_GATE) && !run.aborted) await sleep(20);
-    if (run.aborted) return;
     const assignment = JSON.parse(readFileSync(env.FACTORY_PI_SLOT_ASSIGNMENT, "utf8"));
     const values = { ...env, ...assignment.values };
+    if (CODER_ROLES.includes(values.FACTORY_AGENT_ROLE)) {
+      note("prompt", text);
+      noteEnv(values);
+    }
+    while (env.FAKE_PI_GATE && !existsSync(env.FAKE_PI_GATE) && !run.aborted) await sleep(20);
+    if (run.aborted) return;
     const sessionId = JSON.parse(readFileSync(sessionFile, "utf8").split("\\n")[0]).id;
     const current = run;
     const session = {
@@ -263,13 +267,21 @@ if (option("--mode") === "rpc" && env.FACTORY_PI_SLOT_ASSIGNMENT) {
         while (current.followUps.length === 0 && !current.aborted) await sleep(20);
         return current.followUps.shift();
       },
+      answer: (disposition) => {
+        if (current.prompt === null) return;
+        respond(current.prompt, { disposition });
+        current.prompt = null;
+      },
     };
     await playRole(values.FACTORY_AGENT_ROLE, text, values, session);
   };
-  const startRun = async (text) => {
-    run = { aborted: false, followUps: [] };
+  // A coder's prompt waits for its \`answer\` step (\`prompt\`); another role's is answered \`started\` at once.
+  const startRun = async (command, isCoder) => {
+    run = { aborted: false, followUps: [], prompt: isCoder ? command : null };
+    if (!isCoder) respond(command, { disposition: "started" });
     emit({ type: "agent_start" });
-    for (let next = text; next !== undefined && !run.aborted; next = run.followUps.shift()) await playPrompt(next);
+    for (let next = command.message; next !== undefined && !run.aborted; next = run.followUps.shift()) await playPrompt(next);
+    if (run.prompt !== null) respond(run.prompt, { disposition: "handled" });
     const aborted = run.aborted;
     run = null;
     emit({ type: "agent_settled", aborted });
@@ -291,50 +303,14 @@ if (option("--mode") === "rpc" && env.FACTORY_PI_SLOT_ASSIGNMENT) {
       run.followUps.push(command.message);
       respond(command, { disposition: "queued" });
     } else if (command.type === "prompt") {
-      respond(command, { disposition: "started" });
-      void startRun(command.message);
+      const role = JSON.parse(readFileSync(env.FACTORY_PI_SLOT_ASSIGNMENT, "utf8")).values.FACTORY_AGENT_ROLE;
+      void startRun(command, CODER_ROLES.includes(role));
     } else emit({ id: command.id, type: "response", command: command.type, success: false, error: "unknown command " + command.type });
   }
   process.exit(0);
 }
 
-const followUps = [];
-const session = { id, file, isHost: false, isAborted: () => false, running: false, stubborn: false, current: "none" };
-session.followUp = async () => {
-  while (followUps.length === 0) await sleep(20);
-  return followUps.shift();
-};
-let gotPrompt;
-const firstPrompt = new Promise((done) => (gotPrompt = done));
-// Stdin closed: it ends (a stubborn one only once its home is gone), whatever a note on the way throws.
-(async () => {
-  let buffer = "";
-  let first = true;
-  for await (const chunk of Bun.stdin.stream()) {
-    buffer += new TextDecoder().decode(chunk);
-    let newline;
-    while ((newline = buffer.indexOf("\\n")) !== -1) {
-      const line = buffer.slice(0, newline);
-      buffer = buffer.slice(newline + 1);
-      if (first) gotPrompt(line);
-      else {
-        note("stdin", JSON.parse(line));
-        const command = JSON.parse(line);
-        if (command.type === "prompt") {
-          emit({ id: command.id, type: "response", command: "prompt", success: true, data: { disposition: session.running ? "queued" : "started" } });
-          followUps.push(command.message);
-        }
-      }
-      first = false;
-    }
-  }
-  note("eof", session.current);
-})().finally(() => session.stubborn || process.exit(0));
-const firstMessage = JSON.parse(await firstPrompt).message;
-note("prompt", firstMessage);
-while (env.FAKE_PI_GATE && !existsSync(env.FAKE_PI_GATE)) await sleep(20);
-await playCoder(firstMessage, env, session);
-await forever();
+throw new Error("the fake pi plays --mode json or the rpc of a pi-slot host");
 `;
 
 /** Writes the fake `pi` into `bin` (put it first on PATH). */
@@ -422,7 +398,7 @@ process.exit(0);
     caseDir = join(scratch, `case-${++caseCount}`);
     mkdirSync(caseDir);
     // Agent slots as many as a test starts agents: a test runs the same on every machine.
-    Object.assign(process.env, { PATH: testPath, HOME: scratch, PI_CODING_AGENT_DIR: join(caseDir, "agent"), FAKE_PI_LOG: join(caseDir, "fake-pi.log"), FACTORY_AGENTS: "64", ...GIT_ENV });
+    Object.assign(process.env, { PATH: testPath, HOME: scratch, PI_CODING_AGENT_DIR: join(caseDir, "agent"), FAKE_PI_LOG: join(caseDir, "fake-pi.log"), FACTORY_AGENTS: "64", FACTORY_PI_SLOTS: "64", ...GIT_ENV });
     // Starting a task needs a factory models list; a test that wants none removes it.
     mkdirSync(join(caseDir, "agent", "factory"), { recursive: true });
     // With the models of defaults.yaml: a task without models of its own runs on them.
@@ -433,10 +409,22 @@ process.exit(0);
     // Wave runners first: they would start tasks while the tasks' runners stop.
     for (const wave of await listWaves()) await stopWaveRunners(wave.declaration.id);
     for (const record of await listTasks()) await stopRunners(record);
+    await stopPiSlotHosts();
     restoreEnv(savedEnv);
   });
 
   afterAll(() => removeHome(scratch));
+}
+
+/** Stops the host of every pi-slot of the test's home: a host keeps the environment of the case that started it. */
+export async function stopPiSlotHosts(): Promise<void> {
+  for (const { slot } of (await lookPiSlots()).slots) {
+    const holder = async () => {
+      const pid = await lockRunner(slot.hostLock, slot.hostLock);
+      return pid === null ? [] : [pid];
+    };
+    await stopProcesses(holder, `the pi-slot host of ${slot.dir}`);
+  }
 }
 
 /** Stops every process whose command line holds `home` (a unique temporary directory), then removes it. */
@@ -553,7 +541,6 @@ export function fakeRecord(id: string, repo: string): TaskRecord {
   return {
     id,
     repo,
-    worktree: join(caseDir, id),
     branch: id,
     title: `feat: task ${id.slice(0, 8)}`,
     sessionId: `session-${id}`,

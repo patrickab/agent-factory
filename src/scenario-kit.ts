@@ -17,7 +17,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { test } from "bun:test";
 import { callAction } from "./core.ts";
-import { git, removeHome, until } from "./core-test-kit.ts";
+import { git, removeHome, stopPiSlotHosts, until } from "./core-test-kit.ts";
 import { liveRunners, stopRunners } from "./launch.ts";
 import { writeFakeMemoryStore, writeStore, type FakeStore } from "./fake-memory-store.ts";
 import type { Notice } from "./notify.ts";
@@ -133,6 +133,7 @@ async function stopAll(): Promise<void> {
   // Wave runners first: they would start tasks while the tasks' runners stop.
   for (const wave of await listWaves()) await stopWaveRunners(wave.declaration.id);
   for (const record of await listTasks()) await stopRunners(record);
+  await stopPiSlotHosts();
 }
 
 export interface Setup {
@@ -171,6 +172,7 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
         HOME: dir,
         PI_CODING_AGENT_DIR: agent,
         PI_OFFLINE: "1",
+        FACTORY_PI_SLOTS: "64",
         GIT_CONFIG_GLOBAL: "/dev/null",
         GIT_AUTHOR_NAME: "test",
         GIT_COMMITTER_NAME: "test",

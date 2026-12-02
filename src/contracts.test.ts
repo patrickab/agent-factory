@@ -1,11 +1,11 @@
 /** Contracts (`contracts.ts`, `core-contracts.ts`): `waves.start` contracts, the launch prefix, `contracts.apply`, the runner's check, over a fake memory-store. */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { contractChanges, contractCheck, contractsForLaunch, contractsPrefix, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
 import { waveContracts, writeWaveContract } from "./core-contracts.ts";
 import { callAction } from "./core.ts";
-import { caseDir, expectError, fakeRecord, makeRepo, prompts, RUN, scratch, testPath, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { caseDir, expectError, fakeRecord, git, makeRepo, prompts, RUN, scratch, testPath, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { mapStore } from "./repo-map.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
@@ -192,11 +192,11 @@ describe("a contract change on an orchestrated wave", () => {
 describe("the runner's check", () => {
   async function blockedTask(repo: string): Promise<TaskRecord> {
     const record: TaskRecord = { ...fakeRecord(ID_4, repo), plan: STORE, contracts: { api: stampOf(await readContract(STORE, "api")) } };
-    mkdirSync(record.worktree, { recursive: true });
+    git(repo, "branch", record.branch, "main");
     await writeTask(record);
     writeSession(record, [
-      { type: "session", version: 3, id: record.sessionId, cwd: record.worktree },
-      { type: "custom", customType: "factory-task", data: { mainBranch: "main" } },
+      { type: "session", version: 3, id: record.sessionId, cwd: join(caseDir, "gone") },
+      { ...TASK_ENTRY, data: { ...TASK_ENTRY.data, branch: record.branch } },
       { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "blocked", round: 1, reason: "gates" } },
     ]);
     return record;

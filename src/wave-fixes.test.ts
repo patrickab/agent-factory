@@ -1,6 +1,6 @@
 /** The tasks a wave's review and merge add (`wave-fixes.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseTests, getWave, git, makeRepo, recordById, taskOf, useCoreFixture, waveId } from "./core-test-kit.ts";
 import { startWaveTasks } from "./wave-start.ts";
@@ -35,7 +35,7 @@ describe("waves", () => {
     expect(conflict.events[0]).toMatchObject({ kind: "conflict", files: ["g.txt"] });
     expect(await startWaveTasks(id)).toEqual([conflict.key]);
     const record = await recordById(taskOf(await getWave(id), conflict.key).taskId);
-    expect(readFileSync(join(record.worktree, "f.txt"), "utf8")).toBe("landed\n");
-    expect(readFileSync(join(record.worktree, "g.txt"), "utf8")).toContain("<<<<<<<");
+    expect(git(repo, "show", `${record.branch}:f.txt`)).toBe("landed");
+    expect(git(repo, "show", `${record.branch}:g.txt`)).toContain("<<<<<<<");
   });
 });

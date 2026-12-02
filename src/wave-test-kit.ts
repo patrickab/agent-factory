@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { stopRunners } from "./launch.ts";
 import { lookPiSlots } from "./pi-slots.ts";
-import { caseDigits, caseSerial, caseTests, git, GIT_ENV, removeHome, restoreEnv, TASK_ENTRY, writeFakePi } from "./core-test-kit.ts";
+import { caseDigits, caseSerial, caseTests, git, GIT_ENV, removeHome, restoreEnv, stopPiSlotHosts, TASK_ENTRY, writeFakePi } from "./core-test-kit.ts";
 import { listTasks, writeTask, type TaskRecord } from "./tasks.ts";
 import { lockWave, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
@@ -32,6 +32,7 @@ export function useWaveFixture(): ReturnType<typeof caseTests> {
     // Every runner a test started, before the home goes: wave runners first, they would start tasks.
     for (const wave of await listWaves()) await stopWaveRunners(wave.declaration.id);
     for (const record of await listTasks()) await stopRunners(record);
+    await stopPiSlotHosts();
     restoreEnv(savedEnv);
   });
   afterAll(() => removeHome(scratch));
@@ -56,10 +57,10 @@ export const TAG = "factory/w1";
 export const BRANCH = "main-factory-w1";
 export const taskId = (n: number): string => `40000000-${RUN}-4000-8000-${caseDigits(caseSerial() * 10 + n)}`;
 
-/** The record of the wave's task `key`, the `n`th: its worktree `task-<key>` under the case dir (not made). */
+/** The record of the wave's task `key`, the `n`th: its branch `task-<key>` (not made). */
 export function taskRecord(repo: string, key: string, n: number): TaskRecord {
   const branch = `task-${key}`;
-  return { id: taskId(n), repo, worktree: join(caseDir, branch), branch, title: `feat: Task ${key}`, sessionId: `session-${RUN}-${caseSerial()}-${key}`, sessionDir: join(caseDir, "sessions"), createdAt: `2026-01-01T00:00:0${n}.000Z`, tag: TAG, plan: null, wave: WAVE(), origin: null, start: "" };
+  return { id: taskId(n), repo, branch, title: `feat: Task ${key}`, sessionId: `session-${RUN}-${caseSerial()}-${key}`, sessionDir: join(caseDir, "sessions"), createdAt: `2026-01-01T00:00:0${n}.000Z`, tag: TAG, plan: null, wave: WAVE(), origin: null, start: "" };
 }
 
 /** A repo on `main` with `factory.yaml` (`config`) and the wave's branch off it; `onBranch` commits there before the wave is declared with `specs`. */
@@ -106,13 +107,22 @@ export async function waveRepo(config = 'gates:\n  - ["true"]\n', state = "done"
   return repo;
 }
 
+/** A folder with the task's branch checked out, for a test that works on the branch by hand; remove it after. */
+export function branchFolder(record: TaskRecord): string {
+  const work = join(caseDir, record.branch);
+  git(record.repo, "worktree", "add", "--quiet", work, record.branch);
+  return work;
+}
+
 /** A wave whose tasks `keys` each rest in `state` on a branch off the wave's branch with `<key>.txt` committed, as commit-on-rest leaves it. */
 export async function eachWave(keys: string[], state = "reviewing", plan: string | null = null): Promise<string> {
   const repo = await declareWave('gates:\n  - ["true"]\n', keys.map((key) => ({ key, after: [] })), {}, undefined, plan);
   for (const [index, key] of keys.entries()) {
     const record = taskRecord(repo, key, index + 1);
-    git(repo, "worktree", "add", "--quiet", "-b", record.branch, record.worktree, BRANCH);
-    commit(record.worktree, `${key}.txt`, `${key} one\n`, "chore: the task's work at rest");
+    git(repo, "branch", record.branch, BRANCH);
+    const work = branchFolder(record);
+    commit(work, `${key}.txt`, `${key} one\n`, "chore: the task's work at rest");
+    git(repo, "worktree", "remove", work);
     await addTask(record, key, state);
   }
   return repo;
@@ -121,10 +131,15 @@ export async function eachWave(keys: string[], state = "reviewing", plan: string
 /** The session file of the wave's task `key`. */
 export const sessionPath = (key: string): string => join(caseDir, "sessions", `2026-01-01T00-00-00-000Z_session-${RUN}-${caseSerial()}-${key}.jsonl`);
 
-/** Appends a state to the session of the wave's task `key` (made with its task entry when missing). */
+/** Appends a state to the session of the wave's task `key` (made with its header and task entry when missing). */
 export function setState(key: string, state: string, round = 1): void {
   mkdirSync(join(caseDir, "sessions"), { recursive: true });
-  if (!existsSync(sessionPath(key))) writeFileSync(sessionPath(key), `${JSON.stringify(TASK_ENTRY)}\n`);
+  if (!existsSync(sessionPath(key))) {
+    // As an earlier run in a folder since gone left it: a runner moves the session to its pi-slot.
+    const header = { type: "session", version: 3, id: `session-${RUN}-${caseSerial()}-${key}`, cwd: join(caseDir, "gone") };
+    const taskEntry = { ...TASK_ENTRY, data: { ...TASK_ENTRY.data, branch: `task-${key}` } };
+    writeFileSync(sessionPath(key), `${JSON.stringify(header)}\n${JSON.stringify(taskEntry)}\n`);
+  }
   appendFileSync(sessionPath(key), `${JSON.stringify({ type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state, round, reason: "r" } })}\n`);
 }
 

@@ -212,14 +212,16 @@ describe("role children in pi-slots, with the host's fake pi", () => {
     "a task's own review runs on a commit of its folder's state and leaves the folder as it was",
     async () => {
       const record = fakeRecord("abc10000-0000-4000-8000-000000000001", repo);
-      git(repo, "worktree", "add", "--quiet", "-b", record.branch, record.worktree);
+      git(repo, "branch", record.branch);
       await writeTask(record);
-      writeFileSync(join(record.worktree, "b.txt"), "uncommitted\n");
+      const taskLease = await acquireSlot({ repo, checkout: { branch: record.branch }, owner: { kind: "task", id: record.id }, stop: () => false });
+      const folder = taskLease!.slot.dir;
+      writeFileSync(join(folder, "b.txt"), "uncommitted\n");
       process.env.FAKE_VERDICT_wave = "reject";
       const task: Task = { title: "Fix", request: "r", settings: { branch: "main", merge: "auto", maxRounds: 3, review: true }, agents: { coder: REVIEWER, reviewer: REVIEWER }, branch: record.branch, mainBranch: "main", baseSha: head() };
       const review = await runReview({
         exec: runCommand,
-        root: record.worktree,
+        root: folder,
         round: 1,
         task,
         followUps: [],
@@ -231,10 +233,11 @@ describe("role children in pi-slots, with the host's fake pi", () => {
         cancelled: () => false,
       });
       expect(review).toMatchObject({ status: "ok", approved: false, findings: [FINDING, { severity: "minor" }] });
-      expect(git(record.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(record.branch);
-      expect(git(record.worktree, "status", "--porcelain")).toBe("?? b.txt");
-      const slots = (await lookPiSlots()).slots;
-      expect(existsSync(join(slots[0]!.slot.dir, "b.txt"))).toBe(true);
+      expect(git(folder, "rev-parse", "--abbrev-ref", "HEAD")).toBe(record.branch);
+      expect(git(folder, "status", "--porcelain")).toBe("?? b.txt");
+      const reviewerSlot = (await lookPiSlots()).slots.find(({ slot }) => slot.dir !== folder);
+      expect(existsSync(join(reviewerSlot!.slot.dir, "b.txt"))).toBe(true);
+      await taskLease!.release();
     },
     HOST_TEST_TIMEOUT_MS,
   );

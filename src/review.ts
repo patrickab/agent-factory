@@ -24,7 +24,6 @@ import { runCommand, type Exec } from "./run.ts";
 import { moveSession } from "./session-move.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type AgentLaunch, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
-import { listTasks } from "./tasks.ts";
 import { addUsage, FactoryError, NO_USAGE, piUsage, type Usage } from "./util.ts";
 
 /** Runs again after a rate limit; the n-th wait is `firstWaitMs * 2 ** n`: about 31 minutes in all. */
@@ -451,9 +450,9 @@ async function reviewedCommit(exec: Exec, root: string): Promise<string> {
   return await git(exec, root, ["commit-tree", "--no-gpg-sign", tree, "-p", head, "-m", "chore: the reviewed state"]);
 }
 
-/** The slot owner of the task whose worktree is `root`. */
+/** The task owner of the pi-slot whose dir is `root`: the task whose run holds it. */
 async function taskOwner(root: string): Promise<SlotOwner> {
-  const task = (await listTasks()).find((record) => record.worktree === root);
-  if (task === undefined) throw new FactoryError("not_found", `no task works in ${root}`);
-  return { kind: "task", id: task.id };
+  const owner = (await lookPiSlots()).slots.find(({ slot }) => slot.dir === root)?.owner;
+  if (owner?.kind !== "task") throw new FactoryError("not_found", `no task works in ${root}`);
+  return owner;
 }

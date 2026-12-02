@@ -151,7 +151,7 @@ test("the answer to the commit message ask is the commit message, also when the 
     const worktree = addTaskWorktree();
     const pi = session(worktree, branch);
     const { readTask, writeTask } = await import("../tasks.ts");
-    await writeTask({ id: "43000000-0000-4000-8000-0000000000aa", repo, worktree, branch: "task", title: "Add task file", sessionId: "test-session", sessionDir: scratch, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/title", plan: null, wave, origin: null, start: "" });
+    await writeTask({ id: "43000000-0000-4000-8000-0000000000aa", repo, branch: "task", title: "Add task file", sessionId: "test-session", sessionDir: scratch, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/title", plan: null, wave, origin: null, start: "" });
     await pi.command(`start ${JSON.stringify({ request: "Add task.txt", title: "Add task file", settings: { branch: "main", merge: "review", maxRounds: 3, review: false }, agents: TASK_AGENTS })}`);
     writeFileSync(join(worktree, "task.txt"), "done\n");
     expect(await pi.boundary()).toBe(true);
@@ -254,7 +254,7 @@ describe("how a run ends", () => {
       const worktree = addTaskWorktree();
       const sessionDir = join(factoryHome(), "sessions", "--each--");
       mkdirSync(sessionDir, { recursive: true });
-      await writeTask({ id: `43000000-${String(counter).padStart(4, "0")}-4000-8000-000000000001`, repo, worktree, branch: "task", title: "Each", sessionId: "test-session", sessionDir, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/each", plan: null, wave, origin: null, start: "" });
+      await writeTask({ id: `43000000-${String(counter).padStart(4, "0")}-4000-8000-000000000001`, repo, branch: "task", title: "Each", sessionId: "test-session", sessionDir, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/each", plan: null, wave, origin: null, start: "" });
       const pi = session(worktree);
       (pi.sessionManager as { getSessionDir?: () => string }).getSessionDir = () => sessionDir;
       await pi.start();
@@ -357,7 +357,7 @@ describe("a resumed task", () => {
     const { writeTask } = await import("../tasks.ts");
     // Null last: the other tests of this file share the session id and read its record.
     for (const [wave, answer] of [["typed-wave", { action: "handled" }], [null, undefined]] as const) {
-      await writeTask({ id: "43000000-0000-4000-8000-0000000000aa", repo, worktree, branch: "task", title: "T", sessionId: "test-session", sessionDir: scratch, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/done", plan: null, wave, origin: null, start: "" });
+      await writeTask({ id: "43000000-0000-4000-8000-0000000000aa", repo, branch: "task", title: "T", sessionId: "test-session", sessionDir: scratch, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/done", plan: null, wave, origin: null, start: "" });
       await pi.emit("session_start");
       expect(await pi.emit("input", { text: "one more thing" })).toEqual(answer);
     }

@@ -75,7 +75,7 @@ describe("a wave stacked on a wave not merged", () => {
   test("a rejected predecessor keeps it building; a cancelled one cancels it and its unfinished task", async () => {
     const { repo, predecessor } = await stackedWave("done");
     const b = taskRecord(repo, "b", 2);
-    git(repo, "worktree", "add", "--quiet", "-b", b.branch, b.worktree, BRANCH);
+    git(repo, "branch", b.branch, BRANCH);
     await appendWaveEvent(predecessor, { kind: "stage", stage: "rejected", reason: null });
     const running = runWave(WAVE());
     await until(async () => (await heldDetail()) !== undefined, 20_000);
@@ -116,8 +116,8 @@ describe("a wave never waits silently (invariant 8)", () => {
   }, 30_000);
 
   test("a task that fails to launch blocks the wave (infra, the error in its stage event), the one launched beside it stays; waves.retry builds again", async () => {
-    // The after_create hook fails in the worktree of a task titled "Fail ..." only.
-    const repo = await waveRepo('hooks:\n  after_create:\n    - ["sh", "-c", "case $PWD in *fail-*) exit 1;; esac"]\ngates:\n  - ["true"]\n');
+    // The after_create hook fails in a pi-slot at the branch of a task titled "Fail ..." only.
+    const repo = await waveRepo('hooks:\n  after_create:\n    - ["sh", "-c", "case $(git rev-parse --abbrev-ref HEAD) in fail-*) exit 1;; esac"]\ngates:\n  - ["true"]\n');
     const task = (key: string, title: string) => ({ key, title, request: title, after: ["a"], id: crypto.randomUUID() });
     await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [task("c", "Fail c"), task("d", "Add d")] });
     expect(await runWave(WAVE())).toBe(0);
@@ -142,7 +142,7 @@ describe("a task stacked on a cancelled one", () => {
   const stackedWave = async (aState: string) => {
     const repo = await waveRepo(undefined, "reviewing");
     const b = taskRecord(repo, "b", 2);
-    git(repo, "worktree", "add", "--quiet", "-b", b.branch, b.worktree, BRANCH);
+    git(repo, "branch", b.branch, BRANCH);
     setState("a", aState);
   };
 
