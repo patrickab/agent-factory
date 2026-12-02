@@ -18,6 +18,12 @@ import { NO_USAGE } from "./util.ts";
 
 const test = useWaveFixture();
 
+// Reviews wait for a file, not on a sleep: a pi-slot's warm pi keeps the environment it started with, so a later
+// review in the same slot would still see a sleep the test has since removed.
+const reviewGate = () => join(caseDir, "review-gate");
+const holdReviews = () => (process.env.FAKE_REVIEW_GATE = reviewGate());
+const openReviews = () => writeFileSync(reviewGate(), "");
+
 describe("the wave runner", () => {
 
   test("waves.add moves a rejected wave again and pokes the runner", async () => {
@@ -54,17 +60,18 @@ describe("a wave never waits silently (invariant 8)", () => {
     const record = taskRecord(repo, "x", 3);
     await writeTask(record);
     setState("x", "done");
-    process.env.FAKE_REVIEW_SLEEP = "120000";
+    holdReviews();
     await appendWaveEvent(WAVE(), { kind: "stage", stage: "reviewing", reason: null });
     const run = runWave(WAVE());
     await until(() => noted("reviewing").length > 0);
-    // The next reviewer answers at once.
-    delete process.env.FAKE_REVIEW_SLEEP;
     // The added task's id is the record's, as the launch that crashed took it.
     const uuid = spyOn(crypto, "randomUUID").mockReturnValue(record.id as ReturnType<typeof crypto.randomUUID>);
     await callAction("waves.add", { id: WAVE(), tasks: [{ key: "x", title: "feat: Fix b", request: "fix b", after: ["a"] }] });
     uuid.mockRestore();
     await until(async () => (await timeline()).some((event) => event.kind === "task" && event.key === "x"), 10_000);
+    // The next review, which starts once the killed one ended, answers.
+    await until(() => noted("reviewing").length === 2);
+    openReviews();
     expect(await run).toBe(0);
     // The killed review recorded no verdict: one review, of the wave with the added task.
     expect((await getWave()).reviews).toHaveLength(1);
@@ -77,7 +84,7 @@ describe("a wave never waits silently (invariant 8)", () => {
 describe("a runner stopped from outside", () => {
   test("SIGTERM while it reviews leaves the wave interrupted, not blocked: nothing recorded, the review folder released; a resume reviews again", async () => {
     const repo = await waveRepo();
-    process.env.FAKE_REVIEW_SLEEP = "120000";
+    holdReviews();
     await appendWaveEvent(WAVE(), { kind: "stage", stage: "reviewing", reason: null });
     expect(await pokeWave(WAVE())).toBe(true);
     await until(() => noted("reviewing").length > 0);
@@ -87,8 +94,10 @@ describe("a runner stopped from outside", () => {
     const wave = await getWave();
     expect([wave.stage, wave.reason, wave.interrupted, wave.reviews, wave.actions.includes("waves.retry")]).toEqual(["reviewing", null, true, [], true]);
     expect(await waveHeldSlots()).toEqual([]);
-    delete process.env.FAKE_REVIEW_SLEEP;
-    expect(await runWave(WAVE())).toBe(0);
+    const resumed = runWave(WAVE());
+    await until(() => noted("reviewing").length === 2);
+    openReviews();
+    expect(await resumed).toBe(0);
     expect((await getWave()).stage).toBe("merged");
     expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
   }, 30_000);

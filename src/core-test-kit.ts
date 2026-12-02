@@ -37,7 +37,9 @@ import { listWaves, type WaveView } from "./waves.ts";
  * - `json`: plays the role of `FACTORY_AGENT_ROLE` once and exits
  * - `rpc` with `FACTORY_PI_SLOT_ASSIGNMENT` (a pi-slot host's warm pi): answers `get_state`, `switch_session`,
  *   `set_model`, `set_thinking_level`, `abort` (noted as `rpc`); each prompt waits for `$FAKE_PI_GATE` when set, then
- *   plays the role of the assignment's `FACTORY_AGENT_ROLE`; a prompt during a run queues; a run ends `agent_settled`.
+ *   plays the role of the assignment's `FACTORY_AGENT_ROLE`; a prompt during a run queues, refused without a
+ *   `streamingBehavior` unless it is a command, as pi does; a run ends `agent_settled`. `FAKE_PI_LATE_START=1`: a coder
+ *   run's `agent_start` comes at its `run` step, after pi answered the prompt, as the run of a factory command may.
  *   A coder's prompt is noted (`prompt`, and `env` with the assignment's values) and answered by its `answer` step
  * The roles:
  * - coder, documenter, fast lane: notes each `state`, `settled`, a follow-up its run took (`coder`); plays the steps of
@@ -207,8 +209,9 @@ const playCoder = async (text, values, session) => {
     if (session.isAborted()) return;
     const [name, detail] = step.split(":");
     if (name === "answer") session.isHost ? session.answer(detail ?? "handled") : emit({ id: "1", type: "response", command: "prompt", success: true, data: { disposition: detail ?? "handled" } });
-    else if (name === "run") session.isHost || emit({ type: "agent_start" });
-    else if (name === "settle") {
+    else if (name === "run") {
+      if (!session.isHost || values.FAKE_PI_LATE_START === "1") emit({ type: "agent_start" });
+    } else if (name === "settle") {
       note("settled", true);
       session.isHost || emit({ type: "agent_settled", aborted: false });
     } else if (name === "appended") emit({ type: "entry_appended" });
@@ -283,7 +286,7 @@ if (option("--mode") === "rpc" && env.FACTORY_PI_SLOT_ASSIGNMENT) {
   const startRun = async (command, isCoder) => {
     run = { aborted: false, followUps: [], prompt: isCoder ? command : null };
     if (!isCoder) respond(command, { disposition: "started" });
-    emit({ type: "agent_start" });
+    if (!isCoder || env.FAKE_PI_LATE_START !== "1") emit({ type: "agent_start" });
     for (let next = command.message; next !== undefined && !run.aborted; next = run.followUps.shift()) await playPrompt(next);
     if (run.prompt !== null) respond(run.prompt, { disposition: "handled" });
     const aborted = run.aborted;
@@ -303,6 +306,8 @@ if (option("--mode") === "rpc" && env.FACTORY_PI_SLOT_ASSIGNMENT) {
     else if (command.type === "abort") {
       if (run) run.aborted = true;
       respond(command);
+    } else if (command.type === "prompt" && run && !command.streamingBehavior && !command.message.startsWith("/")) {
+      emit({ id: command.id, type: "response", command: "prompt", success: false, error: "Agent is already processing. Specify streamingBehavior ('steer' or 'followUp') to queue the message." });
     } else if (command.type === "prompt" && run) {
       run.followUps.push(command.message);
       respond(command, { disposition: "queued" });
@@ -371,8 +376,6 @@ export const GIT_ENV = {
 };
 
 export let scratch: string;
-/** A runner stand-in (`runnerHolding`); it exits once `$FAKE_RUNNER_END` exists. */
-let fakeRunner: string;
 /** A PATH with the fake `pi` and without any directory that holds `agent-worktree`. */
 export let testPath: string;
 export let caseDir: string;
@@ -399,17 +402,6 @@ export function useCoreFixture(): void {
   scratch = realpathSync(mkdtempSync(join(tmpdir(), "factory-core-test-")));
   caseCount = 0;
   writeFakePi(join(scratch, "bin"));
-  mkdirSync(join(scratch, "fake-runner"));
-  fakeRunner = join(scratch, "fake-runner", "runner.ts");
-  writeFileSync(
-    fakeRunner,
-    `import { existsSync } from "node:fs";
-import { dirname } from "node:path";
-// Ends at its marker, or once the test's home is gone.
-while (!existsSync(process.env.FAKE_RUNNER_END) && existsSync(dirname(process.env.FAKE_RUNNER_END))) await Bun.sleep(20);
-process.exit(0);
-`,
-  );
 
   testPath = [join(scratch, "bin"), ...(savedEnv.PATH ?? "").split(":").filter((dir) => dir !== "" && !existsSync(join(dir, "agent-worktree")))].join(":");
 
@@ -503,13 +495,20 @@ export async function until(check: () => boolean | Promise<boolean>, timeoutMs =
 }
 
 export const stateOf = async (record: TaskRecord) => (await lastFactoryState(record.sessionDir, record.sessionId))?.state;
+
+/** A runner stand-in's script (`bun -e`): it ends at `$FAKE_RUNNER_END`, or once the test's home is gone. */
+const RUNNER_STAND_IN = `import { existsSync } from "node:fs";
+import { dirname } from "node:path";
+while (!existsSync(process.env.FAKE_RUNNER_END) && existsSync(dirname(process.env.FAKE_RUNNER_END))) await Bun.sleep(20);
+process.exit(0);`;
+
 /**
  * Starts a runner stand-in with `id` among its arguments and hands it the `lock`, as a poke or `sendCommand` does:
  * `liveWaveRunners` or `liveRunners` finds it. It ends once `$FAKE_RUNNER_END` exists, sending nothing.
  */
 export async function runnerHolding(lock: string, id: string, env: Record<string, string | undefined>): Promise<Bun.Subprocess> {
   await lockFile(lock, "a runner holds it");
-  const child = Bun.spawn(["bun", fakeRunner, id], { env });
+  const child = Bun.spawn(["bun", "-e", RUNNER_STAND_IN, id], { env });
   await handLockFile(lock, child.pid);
   return child;
 }

@@ -145,6 +145,21 @@ test(
 );
 
 test(
+  "a message during a run that began after pi answered its command follows the run up",
+  async () => {
+    process.env.FAKE_PI_LATE_START = "1";
+    process.env.FAKE_PI_SCRIPT = JSON.stringify(["answer", "run", "followup", "settle"]);
+    const run = await startAgent(leaseOf(), assignmentOf());
+    for await (const event of run.events()) if (event.type === "agent_start") break;
+    run.message("the contract changed");
+    expect(await run.idle()).toEqual({ kind: "settled", error: null });
+    expect(noted("coder")).toEqual(["the contract changed"]);
+    await run.close();
+  },
+  HOST_TEST_TIMEOUT_MS,
+);
+
+test(
   "kills a pi that does not settle after the abort, the next run gets a fresh pi",
   async () => {
     const lease = leaseOf();

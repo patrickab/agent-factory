@@ -84,8 +84,8 @@ scenario("S6 a cancelled conflict task restores the wave's branch, the wave bloc
       await c.act("tasks.wait", { wave: wave.id, timeoutMs: 60_000 });
       expect((await c.act("waves.get", { id: wave.id })).wave.stage).toBe("merged");
       const told = c.calls.filter((call) => call.role === "coder" && call.prompt.includes("FACT-2"));
-      // The running one as a follow-up, the waiting one with its answer; the pending one reads the store at its start.
-      expect(told.map((call) => call.prompt.includes("ANSWER-W"))).toEqual([false, true]);
+      // The running one as a follow-up, the waiting one with its answer, in either order; the pending one reads the store at its start.
+      expect(told.map((call) => call.prompt.includes("ANSWER-W")).sort()).toEqual([false, true]);
       expect(c.calls.some((call) => call.prompt.includes("WRITE p.txt") && call.prompt.includes("run/contract/api"))).toBe(true);
       await c.until(() => events(c.notices).includes(`wave:${wave.id}:merged`));
       expect(events(c.notices).sort()).toEqual([`task:${asking}:waiting_answer`, `wave:${wave.id}:contract`, `wave:${wave.id}:merged`].sort());

@@ -71,7 +71,8 @@ async function request(command: PiEvent): Promise<PiEvent> {
 function sendPrompt(text: string): void {
   const id = `prompt-${++nextId}`;
   promptIds.add(id);
-  const isFollowUp = run.isBusy;
+  // A command's run may start after pi answered the command, so the run can be active while the host is not busy.
+  const isFollowUp = run.isBusy || run.isRunning;
   run.isBusy = true;
   writeToPi(isFollowUp ? { id, type: "prompt", message: text, streamingBehavior: "followUp" } : { id, type: "prompt", message: text });
 }
