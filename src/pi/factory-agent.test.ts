@@ -15,6 +15,13 @@ function fakePi() {
     on: (event: string, handler: (event: any) => any) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     getAllTools: () => [...tools.values()].map((tool) => ({ name: tool.name })),
     setActiveTools: (names: string[]) => { state.active = names; },
+    registerMessageRenderer: () => {},
+    registerCommand: () => {},
+    registerShortcut: () => {},
+    appendEntry: () => {},
+    sendMessage: () => {},
+    sendUserMessage: () => {},
+    setModel: async () => true,
   };
   const fire = async (event: string, payload: any) => Promise.all((handlers.get(event) ?? []).map((handler) => handler(payload)));
   return { pi: pi as unknown as ExtensionAPI, tools, state, fire };
@@ -42,6 +49,9 @@ test("a task reviewer sees only its tools: the rest is hidden and refused", asyn
   expect(readResults.some((result) => result?.block)).toBe(false);
 });
 
-test("without a role the extension throws", async () => {
-  await expect(factoryAgent(fakePi().pi)).rejects.toThrow(AGENT_ROLE_ENV);
+test("without a role the extension loads, and a run or a tool call throws", async () => {
+  const { pi, fire } = fakePi();
+  await factoryAgent(pi);
+  await expect(fire("before_agent_start", {})).rejects.toThrow(AGENT_ROLE_ENV);
+  await expect(fire("tool_call", { toolName: "read", input: {} })).rejects.toThrow(AGENT_ROLE_ENV);
 });

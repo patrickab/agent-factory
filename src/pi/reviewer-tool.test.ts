@@ -399,18 +399,21 @@ describe("turn diff of a role child", () => {
 
   /** The before_agent_start handler the extension registers under `watch`, and the branch its turns read. */
   function turnStart(watch: DiffWatch): { start: () => ReturnType<TurnStart>; branch: unknown[] } {
-    const saved = process.env[DIFF_WATCH_ENV];
-    process.env[DIFF_WATCH_ENV] = JSON.stringify(watch);
     const handlers = new Map<string, TurnStart>();
-    try {
-      defaultExtension({ registerTool: () => {}, on: (name: string, handler: TurnStart) => handlers.set(name, handler) } as unknown as ExtensionAPI);
-    } finally {
-      if (saved === undefined) delete process.env[DIFF_WATCH_ENV];
-      else process.env[DIFF_WATCH_ENV] = saved;
-    }
+    defaultExtension({ registerTool: () => {}, on: (name: string, handler: TurnStart) => handlers.set(name, handler) } as unknown as ExtensionAPI);
     const branch: unknown[] = [];
     const context = { sessionManager: { getBranch: () => branch } };
-    return { start: () => handlers.get("before_agent_start")!({ messageType: "user" }, context), branch };
+    const start = async () => {
+      const saved = process.env[DIFF_WATCH_ENV];
+      process.env[DIFF_WATCH_ENV] = JSON.stringify(watch);
+      try {
+        return await handlers.get("before_agent_start")!({ messageType: "user" }, context);
+      } finally {
+        if (saved === undefined) delete process.env[DIFF_WATCH_ENV];
+        else process.env[DIFF_WATCH_ENV] = saved;
+      }
+    };
+    return { start, branch };
   }
 
   test("each user turn gets the decisions added since the last diff on its branch, none when nothing changed", async () => {

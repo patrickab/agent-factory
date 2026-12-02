@@ -1,12 +1,17 @@
 /**
- * The extension every factory pi loads first: its role (`FACTORY_AGENT_ROLE`) decides what the model sees.
+ * The extension every factory pi loads first. One pi serves any role: the role (`FACTORY_AGENT_ROLE`) and the other
+ * agent values are read at each call (`agent-values.ts`), so a slot's host can switch its pi to the next assignment.
  *
  * - Activates the role's visible tools, hides every other declaration (`factory_visibility`'s `prepareLoadout`,
  *   re-run on every change of the active set, so a later extension's additions stay hidden) and refuses their calls
- * - Then loads the role's own factory extension with the same `pi`
+ * - Puts a host assignment's system prompt where `--append-system-prompt` puts it (pi's `addendum` section)
+ * - Loads the factory extension of every role with the same `pi` (`registerVariants`): each tool name once, each
+ *   module's handlers only for its roles
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, VISIBILITY_TOOL, visibleTools } from "../role-settings.ts";
+import { agentValue, assignmentSystemPrompt } from "./agent-values.ts";
+import { toolError } from "./tool.ts";
 
 const ROLE_EXTENSION: Record<AgentRole, string> = {
   coder: "./index.ts",
@@ -20,16 +25,74 @@ const ROLE_EXTENSION: Record<AgentRole, string> = {
   planner: "./reviewer-tool.ts",
   architect: "./reviewer-tool.ts",
 };
+const EXTENSIONS = [...new Set(Object.values(ROLE_EXTENSION))];
 
-function agentRole(): AgentRole {
-  const role = process.env[AGENT_ROLE_ENV];
-  if (!(AGENT_ROLES as readonly string[]).includes(role ?? "")) throw new Error(`${AGENT_ROLE_ENV} must name one of ${AGENT_ROLES.join(", ")}, got ${role ?? "nothing"}`);
+/** The current agent's role; undefined while a host's pi has no assignment. */
+function assignedRole(): AgentRole | undefined {
+  const role = agentValue(AGENT_ROLE_ENV);
+  if (role === undefined) return undefined;
+  if (!(AGENT_ROLES as readonly string[]).includes(role)) throw new Error(`${AGENT_ROLE_ENV} must name one of ${AGENT_ROLES.join(", ")}, got ${role}`);
   return role as AgentRole;
 }
 
+function currentRole(): AgentRole {
+  const role = assignedRole();
+  if (role === undefined) throw new Error(`${AGENT_ROLE_ENV} is not set: this pi runs no agent`);
+  return role;
+}
+
+type ToolDefinition = Parameters<ExtensionAPI["registerTool"]>[0];
+type Handler = (...args: unknown[]) => unknown;
+
+/**
+ * Loads each variant's registrations into `pi` so that every tool name is registered once.
+ * - A call of a tool runs the variant `current()` names; a variant without that tool refuses the call
+ * - A variant's event handlers run only while it is current
+ * - A tool a variant registers after loading (at `session_start`) reaches `pi` as it is
+ */
+export function registerVariants<Variant extends string>(
+  pi: ExtensionAPI,
+  variants: readonly Variant[],
+  current: () => Variant | undefined,
+  load: (variant: Variant, variantPi: ExtensionAPI) => void,
+): void {
+  const toolsByName = new Map<string, Map<Variant, ToolDefinition>>();
+  let isLoading = true;
+  const variantApi = (variant: Variant): ExtensionAPI =>
+    new Proxy(pi, {
+      get(target, key) {
+        if (key === "registerTool") {
+          return (tool: ToolDefinition) => {
+            if (!isLoading) return target.registerTool(tool);
+            const byVariant = toolsByName.get(tool.name) ?? new Map<Variant, ToolDefinition>();
+            toolsByName.set(tool.name, byVariant.set(variant, tool));
+          };
+        }
+        if (key === "on") {
+          return (event: string, handler: Handler) => (target.on as (event: string, handler: Handler) => void)(event, (...args) => (current() === variant ? handler(...args) : undefined));
+        }
+        const value = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+  for (const variant of variants) load(variant, variantApi(variant));
+  isLoading = false;
+  for (const [name, byVariant] of toolsByName) {
+    const [first] = byVariant.values();
+    pi.registerTool({
+      ...first,
+      execute(...args: Parameters<ToolDefinition["execute"]>) {
+        const variant = current();
+        const tool = variant === undefined ? undefined : byVariant.get(variant);
+        if (tool === undefined) return Promise.resolve(toolError(`${name} is not a tool of this agent`)) as never;
+        return tool.execute(...args);
+      },
+    } as ToolDefinition);
+  }
+}
+
 export default async function (pi: ExtensionAPI) {
-  const role = agentRole();
-  const visible = () => {
+  const visible = (role: AgentRole) => {
     const loaded = pi.getAllTools().map((tool) => tool.name).filter((name) => name !== VISIBILITY_TOOL);
     return visibleTools(role, loaded);
   };
@@ -41,21 +104,35 @@ export default async function (pi: ExtensionAPI) {
     parameters: { type: "object", properties: {} },
     exposure: "model-only",
     prepareLoadout(loadout) {
-      const shown = visible();
+      // Without an assignment no agent runs: nothing is shown.
+      const role = assignedRole();
+      const shown = role === undefined ? [] : visible(role);
       return { hiddenDeclarations: loadout.declared.map((tool) => tool.name).filter((name) => !shown.includes(name)) };
     },
     async execute() {
       return { content: [{ type: "text", text: `${VISIBILITY_TOOL} is not callable` }], details: {}, isError: true };
     },
   });
-  pi.on("before_agent_start", () => {
-    pi.setActiveTools([...visible(), VISIBILITY_TOOL]);
+  pi.on("before_agent_start", (event) => {
+    pi.setActiveTools([...visible(currentRole()), VISIBILITY_TOOL]);
+    const systemPrompt = assignmentSystemPrompt();
+    if (systemPrompt !== undefined) event.systemPromptOptions.appendSystemPrompt = systemPrompt;
   });
   pi.on("tool_call", (event) => {
-    if (visible().includes(event.toolName)) return;
+    const role = currentRole();
+    if (visible(role).includes(event.toolName)) return;
     return { block: true, reason: `${event.toolName} is not a tool of the factory role ${role}` };
   });
 
-  const roleExtension = (await import(ROLE_EXTENSION[role])) as { default: (pi: ExtensionAPI) => unknown };
-  await roleExtension.default(pi);
+  const extensions = new Map<string, (pi: ExtensionAPI) => unknown>();
+  for (const path of EXTENSIONS) extensions.set(path, ((await import(path)) as { default: (pi: ExtensionAPI) => unknown }).default);
+  registerVariants(
+    pi,
+    EXTENSIONS,
+    () => {
+      const role = assignedRole();
+      return role === undefined ? undefined : ROLE_EXTENSION[role];
+    },
+    (path, extensionPi) => extensions.get(path)!(extensionPi),
+  );
 }

@@ -6,6 +6,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { toolError, toolText } from "./tool.ts";
+import { agentChildEnv } from "./agent-values.ts";
 
 const READ_ONLY_SUBCOMMANDS = ["log", "show", "diff", "blame", "grep", "rev-parse", "ls-files", "ls-tree", "cat-file", "branch", "tag", "status"];
 const LIST_ONLY_SUBCOMMANDS = ["branch", "tag"];
@@ -54,7 +55,7 @@ export function registerGitTool(pi: ExtensionAPI): void {
       const refusal = gitRefusal(args);
       if (refusal !== null) return toolError(`git: refused, nothing ran: ${refusal}`);
       // GIT_OPTIONAL_LOCKS=0: `git status` does not refresh the index.
-      const child = Bun.spawn(["git", ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" } });
+      const child = Bun.spawn(["git", ...args], { stdout: "pipe", stderr: "pipe", stdin: "ignore", env: { ...agentChildEnv(), GIT_OPTIONAL_LOCKS: "0" } });
       const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
       if (exitCode !== 0) return toolError(`git ${args[0]} exited with ${exitCode}: ${stderr.trim()}`);
       if (stdout.length <= MAX_OUTPUT_CHARACTERS) return toolText(stdout || "(no output)");

@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { callAction } from "./core.ts";
-import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
+import { caseDir, caseTests, git, makeRepo, noted, restoreEnv, useCoreFixture } from "./core-test-kit.ts";
 import { architectDir, architectWaveContracts, readArchitectLog, runArchitect, type ArchitectEvent } from "./architect.ts";
 import { readExecutionPlan, writeExecutionPlan } from "./execution-plan.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
@@ -69,13 +69,12 @@ const option = (argv: string[], name: string) => argv[argv.indexOf(name) + 1];
 describe("architect_done", () => {
   test("refuses an incomplete or unknown call without ending the turn and ends it with a valid one", async () => {
     const plan = await plannedPlan();
+    const savedEnv = { ...process.env };
     process.env.FACTORY_ARCHITECT_PLAN = plan.store;
-    const tools = new Map<string, { execute: Execute }>();
+    process.env.FACTORY_AGENT_ROLE = "architect";
     try {
-      defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => tools.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
-    } finally {
-      delete process.env.FACTORY_ARCHITECT_PLAN;
-    }
+    const tools = new Map<string, { execute: Execute }>();
+    defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => tools.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
     const done = tools.get("architect_done")!;
     const wave = { tag: "m1/a", provides: ["core"], consumes: [] };
     const invalidCalls = [
@@ -93,6 +92,9 @@ describe("architect_done", () => {
     const result = await done.execute("call", valid);
     expect(result.terminate).toBe(true);
     expect(result.details).toEqual(valid);
+    } finally {
+      restoreEnv(savedEnv);
+    }
   });
 });
 

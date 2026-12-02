@@ -30,29 +30,37 @@ import { listWaves, type WaveView } from "./waves.ts";
 /**
  * The fake `pi`, by its `--mode`. Each note goes to `$FAKE_PI_LOG` as `<kind> <json>` (`noted`): its `argv`, `env`
  * (`FACTORY_TASK_SESSION`, `FACTORY_TEST_SECRET`), `pid`. `FAKE_PI_EXIT=1`: it exits at once, as a broken Pi does.
- * - `rpc` (a task's Pi): notes the `prompt`, every later stdin line (`stdin`), each `state`, `settled`, a follow-up its
- *   run took (`coder`) and `eof <last state>` when its stdin closes; then plays the steps of `$FAKE_PI_SCRIPT` (JSON),
- *   else those of the command. A step: `answer[:disposition]`, `run`, `settle`, `appended`, `wait` (100 ms), `hold`,
- *   `followup` (waits for one), `stubborn` (ignores stdin EOF and SIGTERM), `task` (the `factory-task` entry of a
- *   start), `fix` (a file changed in the worktree), else `<state>[:reason]`, after the file `$FAKE_PI_GATE` exists when set.
- *   `FAKE_PI_HOLD=1`: a start runs forever;
- *   `FAKE_PI_START_END`: the state a start rests in (default `waiting_approve`)
- * - `FAKE_RATE_LIMIT=<n>`: the first n `json` calls note `rate_limited` and end on a 429 assistant error (exit 0, no tool call)
- * The role of a `json` call is its `FACTORY_AGENT_ROLE`; a role that runs real tools loads the factory entry (the first `-e`).
- * - `json` of a scout: loads its tools, writes `$FAKE_SCOUT.writes`, then holds (`hold`)
- *   or ends with `report`; each assistant message costs `$FAKE_SCOUT.cost`; notes `prompt` with the first prompt as Pi
- *   assembles it: each `@path` argument's file content inlined, then the message arguments
- * - `json` else (a reviewer): notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
- *   sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the
- *   verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`; the last one repeats) and notes the call (`reviewed`) with
- *   its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first writes that file, as a reviewer that edits
- * - `$FAKE_ORCHESTRATION`: a `json` call of an orchestrator ends with that summary, no verdict
- * - `json` of a planner: notes `planning` with its prompt and `PI_CACHE_RETENTION`;
- *   with `$FAKE_PLAN` (the JSON of `waves`, or an array of such lists: the n-th planner call takes the n-th, the last repeats) it loads its tools and runs the real `plan_done` with it (`architect` true exactly when `$FAKE_ARCHITECT` is set), emitting that
- *   call's `tool_execution_end` with its error flag; without, it ends with no tool call
- * - `json` of an architect: notes `architecting` with its prompt; with
- *   `$FAKE_ARCHITECT` (`{contracts: {name, op}[], done}`) it loads its tools, runs the real `contract_write` per item
- *   and the real `architect_done` with `done`, emitting that call's `tool_execution_end`; without, it ends with no tool call
+ * Each role plays one function, in every mode; its knobs and values come from the environment, in host mode from the
+ * assignment's values over it. A role that runs real tools loads the factory entry (the first `-e`) once.
+ * - `json`: plays the role of `FACTORY_AGENT_ROLE` once and exits
+ * - `rpc` with `FACTORY_PI_SLOT_ASSIGNMENT` (a pi-slot host's warm pi): answers `get_state`, `switch_session`,
+ *   `set_model`, `set_thinking_level`, `abort` (noted as `rpc`); each prompt waits for `$FAKE_PI_GATE` when set, then
+ *   plays the role of the assignment's `FACTORY_AGENT_ROLE`; a prompt during a run queues; a run ends `agent_settled`
+ * - `rpc` else (a task's Pi): notes the `prompt`, every later stdin line (`stdin`) and `eof <last state>` when its stdin
+ *   closes; waits for `$FAKE_PI_GATE` when set, then plays the coder
+ * The roles:
+ * - coder, documenter, fast lane: notes each `state`, `settled`, a follow-up its run took (`coder`); plays the steps of
+ *   `$FAKE_PI_SCRIPT` (JSON), else those of the command. A step: `answer[:disposition]`, `run`, `settle`, `appended`,
+ *   `wait` (100 ms), `hold`, `followup` (waits for one), `stubborn` (ignores stdin EOF and SIGTERM), `task` (the
+ *   `factory-task` entry of a start), `fix` (a file changed in the worktree), else `<state>[:reason]` (a factory-state
+ *   entry in the session file). In host mode `answer`, `run`, `settle` emit nothing: the host frames the run.
+ *   `FAKE_PI_HOLD=1`: a start runs forever; `FAKE_PI_START_END`: the state a start rests in (default `waiting_approve`)
+ * - `FAKE_RATE_LIMIT=<n>`: the first n calls of each other role note `rate_limited` and end on a 429 assistant error;
+ *   counted per role over the log, so one warm pi in host mode shares each role's count across its assignments
+ * - scout: notes `prompt` (each `@path` argument's file inlined, then the message arguments), writes
+ *   `$FAKE_SCOUT.writes` through the real `map_write`, then holds (`hold`) or ends with `report`; each assistant
+ *   message costs `$FAKE_SCOUT.cost`
+ * - reviewer, task reviewer: notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
+ *   sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`;
+ *   the last one repeats) and notes the call (`reviewed`) with its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first
+ *   writes that file, as a reviewer that edits
+ * - orchestrator: as a reviewer, but with `$FAKE_ORCHESTRATION` it ends with that summary, no verdict
+ * - planner: notes `planning` with its prompt and `PI_CACHE_RETENTION`; with `$FAKE_PLAN` (the JSON of `waves`, or an
+ *   array of such lists: the n-th planner call takes the n-th, the last repeats) it runs the real `plan_done` with it
+ *   (`architect` true exactly when `$FAKE_ARCHITECT` is set), emitting that call's `tool_execution_end`
+ * - architect: notes `architecting` with its prompt; with `$FAKE_ARCHITECT` (`{contracts: {name, op}[], done}`) it runs
+ *   the real `contract_write` per item and the real `architect_done` with `done`, emitting that call's
+ *   `tool_execution_end`
  */
 const FAKE_PI = `#!/usr/bin/env bun
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -78,103 +86,224 @@ mkdirSync(dir, { recursive: true });
 const file = join(dir, readdirSync(dir).find((name) => name.endsWith("_" + id + ".jsonl")) ?? "2026-01-01T00-00-00-000Z_" + id + ".jsonl");
 if (!existsSync(file)) writeFileSync(file, JSON.stringify({ type: "session", version: 3, id, cwd: process.cwd() }) + "\\n");
 
-if (option("--mode") === "json" && noted("rate_limited").length < Number(env.FAKE_RATE_LIMIT ?? 0)) {
-  note("rate_limited", { sessionId: id });
-  emit({ type: "session", id });
-  const errorMessage = '429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed the rate limit for your organization"}}';
-  emit({ type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage, usage: usage(0.01) } });
-  process.exit(0);
-}
-
-const role = env.FACTORY_AGENT_ROLE;
-// The tools the factory entry (the first \`-e\`) registers for the role, by name.
-const loadTools = async () => {
-  const tools = {};
-  const pi = { registerTool: (tool) => (tools[tool.name] = tool), on: () => {}, getAllTools: () => Object.values(tools), setActiveTools: () => {} };
-  await (await import(option("-e"))).default(pi);
-  return tools;
+const CODER_ROLES = ["coder", "documenter", "fast-coder", "fast-documenter"];
+const message = (text, cost) => emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], usage: usage(cost) } });
+let tools;
+// The real tools of the factory entry (the first \`-e\`), loaded once per fake pi; each reads its role at call time.
+const loadTools = () =>
+  (tools ??= (async () => {
+    const byName = {};
+    const pi = { registerTool: (tool) => (byName[tool.name] = tool), on: () => {}, getAllTools: () => Object.values(byName), setActiveTools: () => {}, registerCommand: () => {}, registerMessageRenderer: () => {}, registerShortcut: () => {} };
+    await (await import(option("-e"))).default(pi);
+    return byName;
+  })());
+// \`session\` = { id, file, isHost, isAborted(), followUp(), running }: the run's session and how it gets follow-ups.
+const holdUntilAborted = async (session) => {
+  while (!session.isAborted()) await sleep(20);
 };
 
-if (option("--mode") === "json" && role === "scout") {
-  const tools = await loadTools();
-  const plan = JSON.parse(env.FAKE_SCOUT ?? "{}");
-  const firstFile = args.findIndex((arg) => arg.startsWith("@"));
-  const messages = firstFile < 0 ? [args.at(-1)] : args.slice(firstFile);
-  note("prompt", messages.map((arg) => (arg.startsWith("@") ? \`<file name="\${arg.slice(1)}">\n\${readFileSync(arg.slice(1), "utf8")}\n</file>\` : arg)).join("\\n"));
-  const message = (text) => emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], usage: usage(plan.cost ?? 0.25) } });
+// Ends the call on a 429 for the first $FAKE_RATE_LIMIT calls of each non-coder role; true when it did.
+// In host mode one warm pi serves every role, so the count is shared: use the knob for one role per host.
+const playRateLimit = (role, values, session) => {
+  if (noted("rate_limited").filter((call) => call.role === role).length >= Number(values.FAKE_RATE_LIMIT ?? 0)) return false;
+  note("rate_limited", { sessionId: session.id, role });
+  emit({ type: "session", id: session.id });
+  const errorMessage = '429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed the rate limit for your organization"}}';
+  emit({ type: "message_end", message: { role: "assistant", stopReason: "error", errorMessage, usage: usage(0.01) } });
+  return true;
+};
+
+const playScout = async (prompt, values, session) => {
+  const { map_write } = await loadTools();
+  const plan = JSON.parse(values.FAKE_SCOUT ?? "{}");
+  note("prompt", prompt);
   for (const write of plan.writes ?? []) {
-    await tools.map_write.execute("call", write);
-    message("");
+    await map_write.execute("call", write);
+    message("", plan.cost ?? 0.25);
   }
   if (plan.hold) {
-    message("");
-    await forever();
+    message("", plan.cost ?? 0.25);
+    return session.isHost ? holdUntilAborted(session) : forever();
   }
-  message(plan.report ?? "MISSING\\n1. nothing\\n\\nDECISIONS\\n- none\\n\\nKEY FACTS\\n- a.txt:1 holds a\\n\\nMEMORY\\n- none");
-  process.exit(0);
-}
+  message(plan.report ?? "MISSING\\n1. nothing\\n\\nDECISIONS\\n- none\\n\\nKEY FACTS\\n- a.txt:1 holds a\\n\\nMEMORY\\n- none", plan.cost ?? 0.25);
+};
 
-if (option("--mode") === "json" && role === "planner") {
-  note("planning", { prompt: args.at(-1), cacheRetention: env.PI_CACHE_RETENTION });
-  if (env.FAKE_PLAN !== undefined) {
-    const tools = await loadTools();
-    const plans = JSON.parse(env.FAKE_PLAN);
+const playPlanner = async (prompt, values) => {
+  note("planning", { prompt, cacheRetention: values.PI_CACHE_RETENTION });
+  if (values.FAKE_PLAN !== undefined) {
+    const { plan_done } = await loadTools();
+    const plans = JSON.parse(values.FAKE_PLAN);
     const isSequence = Array.isArray(plans[0]);
     const call = noted("planning").length - 1;
     const waves = isSequence ? plans[Math.min(call, plans.length - 1)] : plans;
-    const result = await tools.plan_done.execute("call", { waves, architect: env.FAKE_ARCHITECT !== undefined });
+    const result = await plan_done.execute("call", { waves, architect: values.FAKE_ARCHITECT !== undefined });
     emit({ type: "tool_execution_end", toolName: "plan_done", isError: result.isError === true, result });
   }
   emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
-  process.exit(0);
-}
+};
 
-if (option("--mode") === "json" && role === "architect") {
-  note("architecting", { prompt: args.at(-1) });
-  if (env.FAKE_ARCHITECT !== undefined) {
-    const tools = await loadTools();
-    const architect = JSON.parse(env.FAKE_ARCHITECT);
-    for (const contract of architect.contracts) await tools.contract_write.execute("call", contract);
-    const result = await tools.architect_done.execute("call", architect.done);
+const playArchitect = async (prompt, values) => {
+  note("architecting", { prompt });
+  if (values.FAKE_ARCHITECT !== undefined) {
+    const { contract_write, architect_done } = await loadTools();
+    const architect = JSON.parse(values.FAKE_ARCHITECT);
+    for (const contract of architect.contracts) await contract_write.execute("call", contract);
+    const result = await architect_done.execute("call", architect.done);
     emit({ type: "tool_execution_end", toolName: "architect_done", isError: result.isError === true, result });
   }
   emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
-  process.exit(0);
-}
+};
 
-if (option("--mode") === "json") {
-  const prompt = args.at(-1);
+// A wave or task reviewer, or an orchestrator.
+const playReviewer = async (prompt, values, role, session) => {
   const key = (/Review task (\\S+)/.exec(prompt) ?? [, "wave"])[1];
   note("reviewing", key);
-  while (env.FAKE_REVIEW_GATE && !existsSync(env.FAKE_REVIEW_GATE)) await sleep(20);
+  while (values.FAKE_REVIEW_GATE && !existsSync(values.FAKE_REVIEW_GATE)) await sleep(20);
   const start = Date.now();
-  if (env.FAKE_REVIEW_SLEEP) await sleep(Number(env.FAKE_REVIEW_SLEEP));
-  if (env.FAKE_REVIEW_WRITE) writeFileSync(env.FAKE_REVIEW_WRITE, "edited by the reviewer\\n");
-  const verdicts = (env["FAKE_VERDICT_" + key] ?? "approve").split(" ");
+  if (values.FAKE_REVIEW_SLEEP) await sleep(Number(values.FAKE_REVIEW_SLEEP));
+  if (values.FAKE_REVIEW_WRITE) writeFileSync(values.FAKE_REVIEW_WRITE, "edited by the reviewer\\n");
+  const verdicts = (values["FAKE_VERDICT_" + key] ?? "approve").split(" ");
   const verdict = verdicts[Math.min(noted("reviewed").filter((call) => call.key === key).length, verdicts.length - 1)];
   const findings = verdict === "reject" ? [{ file: "x.txt", line: 1, severity: "major", text: "x is wrong" }, { file: "x.txt", line: null, severity: "minor", text: "style" }] : [];
-  note("reviewed", { key, prompt, role, diff: env.FACTORY_REVIEW_DIFF ? readFileSync(env.FACTORY_REVIEW_DIFF, "utf8") : null, base: env.FACTORY_BASE, start, end: Date.now() });
-  emit({ type: "session", id });
-  const isOrchestrating = env.FAKE_ORCHESTRATION !== undefined && role === "orchestrator";
-  if (isOrchestrating) emit({ type: "tool_execution_end", toolName: "orchestration_done", isError: false, result: { details: { summary: env.FAKE_ORCHESTRATION } } });
+  note("reviewed", { key, prompt, role, diff: values.FACTORY_REVIEW_DIFF ? readFileSync(values.FACTORY_REVIEW_DIFF, "utf8") : null, base: values.FACTORY_BASE, start, end: Date.now() });
+  emit({ type: "session", id: session.id });
+  const isOrchestrating = values.FAKE_ORCHESTRATION !== undefined && role === "orchestrator";
+  if (isOrchestrating) emit({ type: "tool_execution_end", toolName: "orchestration_done", isError: false, result: { details: { summary: values.FAKE_ORCHESTRATION } } });
   else emit({ type: "tool_execution_end", toolName: "submit_verdict", isError: false, result: { details: { findings } } });
   emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
+};
+
+// A coder, documenter or fast lane: the script of its \`/factory\` command or $FAKE_PI_SCRIPT, as factory-state entries
+// in the session file. In host mode the host answers the prompt and frames the run, so \`answer\`, \`run\` and \`settle\`
+// emit nothing there.
+const playCoder = async (text, values, session) => {
+  let round = 1;
+  const state = (name, reason = "r") => {
+    session.current = name;
+    appendFileSync(session.file, JSON.stringify({ type: "custom", customType: "factory-state", timestamp: new Date().toISOString(), data: { state: name, round, reason } }) + "\\n");
+    note("state", name);
+  };
+  const lastState = () => readFileSync(session.file, "utf8").trim().split("\\n").map((line) => JSON.parse(line)).filter((entry) => entry.customType === "factory-state").at(-1)?.data.state;
+  const reviewed = text.startsWith("/factory reviewed ") ? JSON.parse(text.slice("/factory reviewed ".length)) : null;
+  const merge = ["answer", "wait", "merging:approved", "appended", "wait", "done:merged", "appended"];
+  const scripts = {
+    start: values.FAKE_PI_HOLD === "1" ? ["task", "running:start", "answer", "run", "hold"] : ["task", "running:start", "answer", "run", "wait", (values.FAKE_PI_START_END ?? "waiting_approve") + ":passed", "settle"],
+    approve: merge,
+    retry: ["answer", "wait", "run", "running:retry", "wait", "blocked:gates", "settle"],
+    cancel: [...(lastState() === "running" ? ["blocked:interrupted"] : []), "cancelled:cancelled", "answer"],
+    reviewed: reviewed?.review.approved ? merge : ["answer", "run", "running", "fix", "reviewing", "settle"],
+  };
+  if (reviewed !== null && !reviewed.review.approved) round = reviewed.round + 1;
+  const script = values.FAKE_PI_SCRIPT ? JSON.parse(values.FAKE_PI_SCRIPT) : text.startsWith("/factory ") ? (scripts[text.split(" ")[1]] ?? []) : ["answer:started", "run", "running", "followup", "blocked", "settle"];
+  for (const step of script) {
+    if (session.isAborted()) return;
+    const [name, detail] = step.split(":");
+    if (name === "answer") session.isHost || emit({ id: "1", type: "response", command: "prompt", success: true, data: { disposition: detail ?? "handled" } });
+    else if (name === "run") {
+      session.running = true;
+      session.isHost || emit({ type: "agent_start" });
+    } else if (name === "settle") {
+      session.running = false;
+      note("settled", true);
+      session.isHost || emit({ type: "agent_settled", aborted: false });
+    } else if (name === "appended") emit({ type: "entry_appended" });
+    else if (name === "wait") await sleep(100);
+    else if (name === "hold") await (session.isHost ? holdUntilAborted(session) : forever());
+    else if (name === "followup") {
+      const followUp = await session.followUp();
+      if (followUp !== undefined) note("coder", followUp);
+    } else if (name === "stubborn") {
+      session.stubborn = true;
+      process.on("SIGTERM", () => note("sigterm", "ignored"));
+    } else if (name === "task") appendFileSync(session.file, JSON.stringify({ type: "custom", customType: "factory-task", data: { mainBranch: "main", ...JSON.parse(text.slice("/factory start ".length)) } }) + "\\n");
+    else if (name === "fix") writeFileSync("fix.txt", "fixed in round " + round + "\\n");
+    else state(name, detail);
+  }
+};
+
+const playRole = async (role, prompt, values, session) => {
+  if (CODER_ROLES.includes(role)) return playCoder(prompt, values, session);
+  if (playRateLimit(role, values, session)) return;
+  if (role === "scout") return playScout(prompt, values, session);
+  if (role === "planner") return playPlanner(prompt, values);
+  if (role === "architect") return playArchitect(prompt, values);
+  return playReviewer(prompt, values, role, session);
+};
+
+if (option("--mode") === "json") {
+  // The first prompt as Pi assembles it: each \`@path\` argument's file content inlined, then the message arguments.
+  const firstFile = args.findIndex((arg) => arg.startsWith("@"));
+  const messages = firstFile < 0 ? [args.at(-1)] : args.slice(firstFile);
+  const prompt = messages.map((arg) => (arg.startsWith("@") ? \`<file name="\${arg.slice(1)}">\n\${readFileSync(arg.slice(1), "utf8")}\n</file>\` : arg)).join("\\n");
+  await playRole(env.FACTORY_AGENT_ROLE, prompt, env, { id, file, isHost: false, isAborted: () => false });
   process.exit(0);
 }
 
-let current = "none";
-let round = 1;
-let running = false;
-let stubborn = false;
+// Host mode: a warm pi of a pi-slot's host. Each prompt waits while $FAKE_PI_GATE is missing, then plays the role
+// of the current assignment, with the assignment's values over the environment's.
+if (option("--mode") === "rpc" && env.FACTORY_PI_SLOT_ASSIGNMENT) {
+  let sessionFile = file;
+  let run = null;
+  const respond = (command, data) => emit({ id: command.id, type: "response", command: command.type, success: true, ...(data === undefined ? {} : { data }) });
+  const playPrompt = async (text) => {
+    while (env.FAKE_PI_GATE && !existsSync(env.FAKE_PI_GATE) && !run.aborted) await sleep(20);
+    if (run.aborted) return;
+    const assignment = JSON.parse(readFileSync(env.FACTORY_PI_SLOT_ASSIGNMENT, "utf8"));
+    const values = { ...env, ...assignment.values };
+    const sessionId = JSON.parse(readFileSync(sessionFile, "utf8").split("\\n")[0]).id;
+    const current = run;
+    const session = {
+      id: sessionId,
+      file: sessionFile,
+      isHost: true,
+      isAborted: () => current.aborted,
+      followUp: async () => {
+        while (current.followUps.length === 0 && !current.aborted) await sleep(20);
+        return current.followUps.shift();
+      },
+    };
+    await playRole(values.FACTORY_AGENT_ROLE, text, values, session);
+  };
+  const startRun = async (text) => {
+    run = { aborted: false, followUps: [] };
+    emit({ type: "agent_start" });
+    for (let next = text; next !== undefined && !run.aborted; next = run.followUps.shift()) await playPrompt(next);
+    const aborted = run.aborted;
+    run = null;
+    emit({ type: "agent_settled", aborted });
+  };
+  for await (const line of console) {
+    if (line.trim() === "") continue;
+    const command = JSON.parse(line);
+    note("rpc", command);
+    if (command.type === "get_state") respond(command, { sessionFile, isStreaming: run !== null });
+    else if (command.type === "switch_session") {
+      sessionFile = command.sessionPath;
+      respond(command, { cancelled: false });
+    } else if (command.type === "set_model") respond(command, { provider: command.provider, id: command.modelId });
+    else if (command.type === "set_thinking_level") respond(command);
+    else if (command.type === "abort") {
+      if (run) run.aborted = true;
+      respond(command);
+    } else if (command.type === "prompt" && run) {
+      run.followUps.push(command.message);
+      respond(command, { disposition: "queued" });
+    } else if (command.type === "prompt") {
+      respond(command, { disposition: "started" });
+      void startRun(command.message);
+    } else emit({ id: command.id, type: "response", command: command.type, success: false, error: "unknown command " + command.type });
+  }
+  process.exit(0);
+}
+
 const followUps = [];
-const state = (name, reason = "r") => {
-  current = name;
-  appendFileSync(file, JSON.stringify({ type: "custom", customType: "factory-state", timestamp: new Date().toISOString(), data: { state: name, round, reason } }) + "\\n");
-  note("state", name);
+const session = { id, file, isHost: false, isAborted: () => false, running: false, stubborn: false, current: "none" };
+session.followUp = async () => {
+  while (followUps.length === 0) await sleep(20);
+  return followUps.shift();
 };
-const lastState = () => readFileSync(file, "utf8").trim().split("\\n").map((line) => JSON.parse(line)).filter((entry) => entry.customType === "factory-state").at(-1)?.data.state;
 let gotPrompt;
-const prompt = new Promise((done) => (gotPrompt = done));
+const firstPrompt = new Promise((done) => (gotPrompt = done));
 // Stdin closed: it ends (a stubborn one only once its home is gone), whatever a note on the way throws.
 (async () => {
   let buffer = "";
@@ -190,52 +319,19 @@ const prompt = new Promise((done) => (gotPrompt = done));
         note("stdin", JSON.parse(line));
         const command = JSON.parse(line);
         if (command.type === "prompt") {
-          emit({ id: command.id, type: "response", command: "prompt", success: true, data: { disposition: running ? "queued" : "started" } });
+          emit({ id: command.id, type: "response", command: "prompt", success: true, data: { disposition: session.running ? "queued" : "started" } });
           followUps.push(command.message);
         }
       }
       first = false;
     }
   }
-  note("eof", current);
-})().finally(() => stubborn || process.exit(0));
-const message = JSON.parse(await prompt).message;
-note("prompt", message);
+  note("eof", session.current);
+})().finally(() => session.stubborn || process.exit(0));
+const firstMessage = JSON.parse(await firstPrompt).message;
+note("prompt", firstMessage);
 while (env.FAKE_PI_GATE && !existsSync(env.FAKE_PI_GATE)) await sleep(20);
-const reviewed = message.startsWith("/factory reviewed ") ? JSON.parse(message.slice("/factory reviewed ".length)) : null;
-const merge = ["answer", "wait", "merging:approved", "appended", "wait", "done:merged", "appended"];
-const scripts = {
-  start: env.FAKE_PI_HOLD === "1" ? ["task", "running:start", "answer", "run", "hold"] : ["task", "running:start", "answer", "run", "wait", (env.FAKE_PI_START_END ?? "waiting_approve") + ":passed", "settle"],
-  approve: merge,
-  retry: ["answer", "wait", "run", "running:retry", "wait", "blocked:gates", "settle"],
-  cancel: [...(lastState() === "running" ? ["blocked:interrupted"] : []), "cancelled:cancelled", "answer"],
-  reviewed: reviewed?.review.approved ? merge : ["answer", "run", "running", "fix", "reviewing", "settle"],
-};
-if (reviewed !== null && !reviewed.review.approved) round = reviewed.round + 1;
-const script = env.FAKE_PI_SCRIPT ? JSON.parse(env.FAKE_PI_SCRIPT) : message.startsWith("/factory ") ? (scripts[message.split(" ")[1]] ?? []) : ["answer:started", "run", "running", "followup", "blocked", "settle"];
-for (const step of script) {
-  const [name, detail] = step.split(":");
-  if (name === "answer") emit({ id: "1", type: "response", command: "prompt", success: true, data: { disposition: detail ?? "handled" } });
-  else if (name === "run") {
-    running = true;
-    emit({ type: "agent_start" });
-  } else if (name === "settle") {
-    running = false;
-    note("settled", true);
-    emit({ type: "agent_settled", aborted: false });
-  } else if (name === "appended") emit({ type: "entry_appended" });
-  else if (name === "wait") await sleep(100);
-  else if (name === "hold") await forever();
-  else if (name === "followup") {
-    while (followUps.length === 0) await sleep(20);
-    note("coder", followUps.shift());
-  } else if (name === "stubborn") {
-    stubborn = true;
-    process.on("SIGTERM", () => note("sigterm", "ignored"));
-  } else if (name === "task") appendFileSync(file, JSON.stringify({ type: "custom", customType: "factory-task", data: { mainBranch: "main", ...JSON.parse(message.slice("/factory start ".length)) } }) + "\\n");
-  else if (name === "fix") writeFileSync("fix.txt", "fixed in round " + round + "\\n");
-  else state(name, detail);
-}
+await playCoder(firstMessage, env, session);
 await forever();
 `;
 

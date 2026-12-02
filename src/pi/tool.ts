@@ -13,6 +13,7 @@ import { agentError } from "../agent-view.ts";
 import type { FactoryCard } from "../cards.ts";
 import { actionView, FACTORY_TOOL_DESCRIPTION, FACTORY_TOOL_NAME, factoryToolError, factoryToolParameters } from "../factory-tool.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
+import { agentChildEnv, agentValue } from "./agent-values.ts";
 import { onPath } from "../spawn.ts";
 import type { ScoutTracker } from "./scout-tool.ts";
 import { factoryToolRenderers, type CardSwitch } from "./cards-tui.ts";
@@ -39,7 +40,7 @@ export async function callFactoryToolChild(call: FactoryToolCall): Promise<{ tex
   const bun = onPath("bun");
   if (bun === null) throw childFailure("bun is not on PATH: the factory tool runs its calls with it");
   const { action, ...params } = call.params;
-  const env: Record<string, string | undefined> = { ...process.env, PI_SESSION_ID: call.origin };
+  const env: Record<string, string | undefined> = { ...agentChildEnv(), PI_SESSION_ID: call.origin };
   if (call.taskSession) env[TASK_SESSION_ENV] = "1";
   else delete env[TASK_SESSION_ENV];
   const child = Bun.spawn([bun, CLI_PATH, String(action), "-", "--tool"], { cwd: call.cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
@@ -66,7 +67,7 @@ export async function callFactoryToolChild(call: FactoryToolCall): Promise<{ tex
 
 /** Whether the tool runs in a factory task's session: Pi started by the runner, or a session branch holding a `factory-task` entry. */
 export function isTaskSession(branch: Iterable<{ type: string }>): boolean {
-  if (process.env[TASK_SESSION_ENV] === "1") return true;
+  if (agentValue(TASK_SESSION_ENV) === "1") return true;
   for (const entry of branch) if (entry.type === "custom" && (entry as { customType?: unknown }).customType === "factory-task") return true;
   return false;
 }
@@ -78,8 +79,9 @@ export function registerFactoryTool(pi: ExtensionAPI, scouts?: ScoutTracker, vie
     label: "Factory",
     description: FACTORY_TOOL_DESCRIPTION,
     promptSnippet: "Run a self-contained coding task in the background in a git repo with a factory.yaml; wait for it with tasks.wait or check it with tasks.get",
-    // The runner's environment is known at load; a session that gets its task later is checked per call.
-    parameters: factoryToolParameters(process.env[TASK_SESSION_ENV] === "1"),
+    // A task's agent is known at registration (a factory pi registers again at each session start); a session that
+    // gets its task later is checked per call.
+    parameters: factoryToolParameters(agentValue(TASK_SESSION_ENV) === "1"),
     executionMode: "sequential",
     ...factoryToolRenderers(view),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {

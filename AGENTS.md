@@ -150,5 +150,6 @@ model or the network.
   - model roles: `MODEL_ROLES` in `src/settings.ts`; planner turn states and causes: `PlannerTurnState`,
     `PlannerCause` in `src/planner.ts`
   - test kinds: `TEST_KINDS` in `src/task-shape.ts`; task roles: `TASK_ROLES` in `src/task-shape.ts`; task lanes: `TASK_LANES` in `src/task-shape.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
+  - agent values (variables an agent's tools read from its pi): `AGENT_VALUE_NAMES` in `src/pi/agent-values.ts`
   - thinking levels: `THINKING_LEVELS` in `src/waves.ts`; level per orchestrator turn: `TURN_THINKING` in
     `src/orchestrator.ts`

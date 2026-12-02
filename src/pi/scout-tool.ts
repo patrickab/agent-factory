@@ -1,6 +1,6 @@
 /**
- * The `scout` tool for supervisor sessions and coders: `scouts.start` with the caller's choice to wait. Never
- * registered in a scout's own child (`FACTORY_SCOUT_ID`): a scout starts no scout.
+ * The `scout` tool for supervisor sessions and factory agents: `scouts.start` with the caller's choice to wait. Refused
+ * in a scout's own pi (`FACTORY_SCOUT_ID`): a scout starts no scout.
  * - A coder's report is owed to it: `held` (its `agent_before_settle`) waits until every owed scout ended, so the
  *   coder's turn does not end before its scouts reported. A supervisor's report is a factory notice
  * - One report per scout: a waited call and the notifier claim the same key (`scoutNoticeKey`), and the notifier skips
@@ -17,6 +17,7 @@ import { scoutNoticeKey } from "../notify.ts";
 import { FINAL_SCOUT_STATES, SCOUT_ID_ENV, type ScoutView } from "../scouts.ts";
 import { isRecord, short } from "../util.ts";
 import { callFactoryToolChild, toolError, toolFailureLine, toolText } from "./tool.ts";
+import { agentValue } from "./agent-values.ts";
 
 export const SCOUT_TOOL_NAME = "scout";
 /** The custom message that carries a scout's report to a coder. */
@@ -129,11 +130,10 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
 }
 
 /**
- * Registers `scout` unless this is a scout's own child; answers the tracker the extension holds the turn end with.
+ * Registers `scout`; answers the tracker the extension holds the turn end with.
  * `review`: a wave's reviewer's scout, which always waits and explores `review.repo()`.
  */
 export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, review?: { repo(): Promise<string> }): void {
-  if (process.env[SCOUT_ID_ENV] !== undefined) return;
   const { properties, required } = ACTIONS["scouts.start"].params as { properties: Record<string, unknown>; required: string[] };
   // A factory agent's scout runs on the scout role's tier: it picks none.
   const { wait: _wait, repo: _repo, tier: _tier, ...reviewProperties } = properties;
@@ -156,6 +156,7 @@ export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, revie
     promptSnippet: variant.promptSnippet,
     parameters: { type: "object", required, properties: variant.properties } as never,
     async execute(_toolCallId, params: unknown, signal, _onUpdate, ctx) {
+      if (agentValue(SCOUT_ID_ENV) !== undefined) return toolError("a scout starts no scout");
       try {
         const { text, result } = await tracker.call(await variant.params(params), signal, ctx);
         if (result.timedOut && variant.late !== undefined) return toolText(`${answerText(result.scout, true, result.joined)}\n${variant.late}`, result);

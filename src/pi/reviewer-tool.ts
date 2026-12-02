@@ -1,18 +1,19 @@
 /**
- * Loaded only by the reviewer child (`pi -ne -e reviewer-tool.ts`), never into a coding session.
- * - Every role child with a watch (`DIFF_WATCH_ENV`) gets the watched logs' changes before each user turn (`turnDiffMessage`)
+ * The factory tools of the role children: wave and task reviewer, orchestrator, planner, architect (`factory-agent.ts`
+ * loads it). A factory pi registers every role's tools once (`registerVariants`); a call reads the current agent's values
+ * (`agentValue`), so a warm pi serves the next agent; `childRole` tells the roles apart by those values.
+ * - A role child with a watch (`DIFF_WATCH_ENV`) gets the watched logs' changes before each user turn (`turnDiffMessage`)
  * - `submit_verdict` is the reviewer's one way to answer (`terminate: true` ends the run); `read_diff` the one way the
  *   diff reaches it (`REVIEW_DIFF_ENV`)
- * - A wave's reviewer session is resumed for every review: each tool result older than this process reaches the model
+ * - A wave's reviewer session is resumed for every review: each tool result older than its assignment reaches the model
  *   as a `STUB_PREFIX` line through Pi's `context` hook; the same stubs at every request keep the cached prefix
- * - A wave's reviewer (`REVIEW_WAVE_ENV`) also gets `scout`, `feedback`, `notify_supervisor` and `start_fix`
- *   (`registerReviewerTools`): the factory plugin is not loaded here
+ * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, `notify_supervisor` and `start_fix` (`registerReviewerTools`)
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
- * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) gets the same guard, `scout`, `feedback`, `contract_write`,
- *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `order_wave`, `ask_supervisor` and `orchestration_done` instead; its earlier tool results stay in its context
- * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) gets the same guard, `scout` (in the plan's central worktree),
- *   `map_read`, `map_move`, `map_retire` (the repository's map, read in its turn's worktree) and `plan_done`, which stores the execution plan and ends its turn
- * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) gets the same guard, `map_read`, `contract_write` (no wave
+ * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `scout`, `feedback`, `contract_write`,
+ *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `order_wave`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
+ * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) has `scout` (in the plan's central worktree), `map_read`,
+ *   `map_move`, `map_retire` (read in its turn's worktree), `brainstorm` with a brainstorm store and `plan_done`, which stores the execution plan and ends its turn
+ * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each wave's contracts
  */
 import { WAVE_TIERS, type Tier } from "../settings.ts";
@@ -46,10 +47,9 @@ import { FactoryError, isRecord } from "../util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
 import { toolError, toolText } from "./tool.ts";
+import { agentChildEnv, agentValue, assignmentStartedAt, isFactoryPi, REVIEW_PLAN_ENV, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
+import { registerVariants } from "./factory-agent.ts";
 
-export const REVIEW_WAVE_ENV = "FACTORY_REVIEW_WAVE";
-export const REVIEW_TASK_ENV = "FACTORY_REVIEW_TASK";
-export const REVIEW_PLAN_ENV = "FACTORY_REVIEW_PLAN";
 export const NOTIFY_TOOL = "notify_supervisor";
 export const FIX_TOOL = "start_fix";
 
@@ -75,17 +75,15 @@ const CHANGE_TASK_FIELDS = Object.keys(TASK_BODY_PROPERTIES).filter((field) => f
 const nonEmptyString = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 
 /** Replaces each tool result `stubOf` names a text for by that text after `STUB_PREFIX`, through Pi's `context` hook. */
-function stubToolResults(pi: ExtensionAPI, stubOf: (message: { toolCallId: string; toolName: string; timestamp: number }) => string | undefined | Promise<string | undefined>): void {
+function stubEarlierToolResults(pi: ExtensionAPI): void {
   pi.on("context", async (event) => {
+    const startedAt = assignmentStartedAt();
     let changed = false;
-    const messages = await Promise.all(
-      event.messages.map(async (message) => {
-        const stub = message.role === "toolResult" ? await stubOf(message) : undefined;
-        if (stub === undefined) return message;
-        changed = true;
-        return { ...message, content: [{ type: "text" as const, text: `${STUB_PREFIX} ${stub}` }] };
-      }),
-    );
+    const messages = event.messages.map((message) => {
+      if (message.role !== "toolResult" || message.timestamp >= startedAt) return message;
+      changed = true;
+      return { ...message, content: [{ type: "text" as const, text: `${STUB_PREFIX} ${message.toolName} result of an earlier review` }] };
+    });
     return changed ? { messages } : undefined;
   });
 }
@@ -192,7 +190,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     }),
   });
   registerContractWriteTool(pi, serialized, (name, op) => writeWaveContract(ids.wave, ids.plan, name, op));
-  registerMapTools(pi, ["map_read", "map_write", "map_retire"], () => mapOf(String(process.env[ORCHESTRATOR_WORKTREE_ENV])));
+  registerMapTools(pi, ["map_read", "map_write", "map_retire"], async () => mapOf(requiredValue(ORCHESTRATOR_WORKTREE_ENV, "orchestrator")));
   pi.registerTool({
     name: "add_task",
     label: "Add task",
@@ -260,7 +258,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       try {
         const wave = await findWave(nonEmptyString(record.wave) ?? ids.wave);
         if (wave.declaration.plan !== ids.plan) return toolError(`order_wave: wave ${wave.fold.tag} is not of this plan`);
-        await orderWave(wave.fold.id, after, why, process.env);
+        await orderWave(wave.fold.id, after, why, agentChildEnv());
         return toolText(`Wave ${wave.fold.tag} queued: it starts on the target's tip once those waves are merged and gets its orchestrating turn then. The supervisor is told.`);
       } catch (error) {
         return failed(error);
@@ -347,7 +345,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       if (question === undefined) return toolError("ask_supervisor: question must not be empty");
       try {
         // In a turn on a coder's question, that coder waits for the supervisor's answer.
-        await noteToSupervisor(ids.wave, question, process.env[ORCHESTRATOR_QUESTION_TASK_ENV] ?? null, "orchestrator");
+        await noteToSupervisor(ids.wave, question, agentValue(ORCHESTRATOR_QUESTION_TASK_ENV) ?? null, "orchestrator");
         return toolText("The supervisor gets the question. Go on with what does not depend on it.");
       } catch (error) {
         return failed(error);
@@ -442,16 +440,15 @@ const parameters = {
 };
 
 /** The planner's tools; a stored `plan_done` ends its turn. */
-function registerPlannerTools(pi: ExtensionAPI, store: string): void {
+function registerPlannerTools(pi: ExtensionAPI, store: () => string): void {
   const centralWorktree = async () => {
-    const plan = await readPlan(store);
-    if (plan === undefined) throw new FactoryError("not_found", `the store ${store} has no plan record`);
+    const plan = await readPlan(store());
+    if (plan === undefined) throw new FactoryError("not_found", `the store ${store()} has no plan record`);
     return plan.worktree;
   };
-  const repo = process.env[PLANNER_REPO_ENV];
-  // findBrainstorm, never openBrainstorm: a planner turn creates no brainstorm store.
-  const brainstorm = repo ? findBrainstorm(repo) : undefined;
-  if (brainstorm) pi.registerTool(brainstorm.role("planner").tool(PLANNER_BRAINSTORM_TOOL));
+  registerPlannerBrainstorm(pi);
+  // A warm pi's planner of another repository: registered again with that repository's brainstorm.
+  pi.on("session_start", () => registerPlannerBrainstorm(pi));
   registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), { repo: centralWorktree });
   registerMapTools(pi, ["map_read", "map_move", "map_retire"], () => mapOf(process.cwd()));
   pi.registerTool({
@@ -478,9 +475,9 @@ function registerPlannerTools(pi: ExtensionAPI, store: string): void {
     async execute(_toolCallId, params: unknown) {
       try {
         const architect = isRecord(params) && params.architect === true;
-        const { plan } = await writeExecutionPlan(store, isRecord(params) ? params.waves : undefined, "planner", architect);
+        const { plan } = await writeExecutionPlan(store(), isRecord(params) ? params.waves : undefined, "planner", architect);
         const returns = isRecord(params) && Array.isArray(params.returns) ? (params.returns as { wave: string; requirement: string }[]) : [];
-        const returned = await returnWaves(store, returns, { env: process.env });
+        const returned = await returnWaves(store(), returns, { env: agentChildEnv() });
         const returnedText = returned.length > 0 ? ` Returned to their orchestrators: ${returned.join(", ")}.` : "";
         return { ...toolText(`Execution plan stored: ${plan.waves.length} waves.${returnedText}`, {}), terminate: true };
       } catch (error) {
@@ -491,10 +488,10 @@ function registerPlannerTools(pi: ExtensionAPI, store: string): void {
 }
 
 /** The architect's tools; a successful `architect_done` ends its turn with its decisions and waves as details. */
-function registerArchitectTools(pi: ExtensionAPI, store: string): void {
+function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
   const serialized = inBlockOrder();
   registerMapTools(pi, ["map_read"], () => mapOf(process.cwd()));
-  registerContractWriteTool(pi, serialized, (name, op) => writePlanContract(store, name, op));
+  registerContractWriteTool(pi, serialized, (name, op) => writePlanContract(store(), name, op));
   const names = { type: "array", items: { type: "string" } };
   pi.registerTool({
     name: ARCHITECT_DONE_TOOL,
@@ -519,7 +516,7 @@ function registerArchitectTools(pi: ExtensionAPI, store: string): void {
     execute: (_toolCallId, params: unknown) => serialized(async () => {
       try {
         const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined, ARCHITECT_DONE_TOOL);
-        const waves = await architectWaves(store, isRecord(params) ? params.waves : undefined);
+        const waves = await architectWaves(store(), isRecord(params) ? params.waves : undefined);
         return { ...toolText(`Architecture recorded for ${waves.length} waves.`, { decisions, waves }), terminate: true };
       } catch (error) {
         return failed(error);
@@ -546,33 +543,57 @@ async function architectWaves(store: string, raw: unknown): Promise<WaveContract
   return waves;
 }
 
-export default function (pi: ExtensionAPI) {
-  pi.on("tool_call", (event) => {
-    if (event.toolName === "bash" && changesGit(String((event.input as { command?: unknown }).command))) {
-      return { block: true, reason: "Refused: you never change the worktree, the index, a branch or a remote; you read and give instructions." };
-    }
-    return undefined;
-  });
-  const diffWatch = process.env[DIFF_WATCH_ENV];
-  if (diffWatch) {
-    const watch = JSON.parse(diffWatch) as DiffWatch;
-    pi.on("before_agent_start", async (event, ctx) => {
-      if (event.messageType !== "user") return undefined;
-      const message = await turnDiffMessage(watch, ctx.sessionManager.getBranch());
-      return message === undefined ? undefined : { message };
-    });
-  }
-  const orchestratedPlan = process.env[ORCHESTRATOR_PLAN_ENV];
-  const orchestratedWave = process.env[ORCHESTRATOR_WAVE_ENV];
-  if (orchestratedPlan && orchestratedWave) return registerOrchestratorTools(pi, { wave: orchestratedWave, plan: orchestratedPlan });
-  const architectedStore = process.env[ARCHITECT_PLAN_ENV];
-  if (architectedStore) return registerArchitectTools(pi, architectedStore);
-  const plannedStore = process.env[PLANNER_PLAN_ENV];
-  if (plannedStore) return registerPlannerTools(pi, plannedStore);
-  const started = Date.now();
-  stubToolResults(pi, (message) => (message.timestamp < started ? `${message.toolName} result of an earlier review` : undefined));
-  const diffFile = process.env[REVIEW_DIFF_ENV];
-  if (diffFile) {
+/** The planner's brainstorm tool when its repository has a brainstorm store; findBrainstorm, never openBrainstorm: a planner turn creates none. */
+function registerPlannerBrainstorm(pi: ExtensionAPI): void {
+  const repo = agentValue(PLANNER_REPO_ENV);
+  const brainstorm = repo ? findBrainstorm(repo) : undefined;
+  if (brainstorm) pi.registerTool(brainstorm.role("planner").tool(PLANNER_BRAINSTORM_TOOL));
+}
+
+/** The value `name` of the current agent; refused when the agent is not one that has it. */
+function requiredValue(name: string, role: string): string {
+  const value = agentValue(name);
+  if (!value) throw new FactoryError("refused", `only the ${role} has this tool (no ${name})`);
+  return value;
+}
+
+// Read at each use: a warm pi runs another agent at its next assignment.
+const orchestratorIds = {
+  get wave() {
+    return requiredValue(ORCHESTRATOR_WAVE_ENV, "orchestrator");
+  },
+  get plan() {
+    return requiredValue(ORCHESTRATOR_PLAN_ENV, "orchestrator");
+  },
+};
+const reviewerIds: ReviewerIds = {
+  get wave() {
+    return requiredValue(REVIEW_WAVE_ENV, "reviewer of a wave");
+  },
+  get task() {
+    return agentValue(REVIEW_TASK_ENV) || null;
+  },
+  get plan() {
+    return agentValue(REVIEW_PLAN_ENV) || null;
+  },
+};
+
+const CHILD_ROLES = ["reviewer", "orchestrator", "architect", "planner"] as const;
+type ChildRole = (typeof CHILD_ROLES)[number];
+
+/** Which role child the current values name; the task reviewer is a `reviewer` without a wave. */
+function childRole(): ChildRole {
+  if (agentValue(ORCHESTRATOR_PLAN_ENV) && agentValue(ORCHESTRATOR_WAVE_ENV)) return "orchestrator";
+  if (agentValue(ARCHITECT_PLAN_ENV)) return "architect";
+  if (agentValue(PLANNER_PLAN_ENV)) return "planner";
+  return "reviewer";
+}
+
+/** The reviewer's tools; outside a factory pi only those its values at load name. */
+function registerReviewTools(pi: ExtensionAPI): void {
+  const registersEvery = isFactoryPi();
+  stubEarlierToolResults(pi);
+  if (registersEvery || agentValue(REVIEW_DIFF_ENV)) {
     pi.registerTool({
       name: "read_diff",
       label: "Read diff",
@@ -581,6 +602,8 @@ export default function (pi: ExtensionAPI) {
       parameters: { type: "object", properties: { paths: { type: "array", items: { type: "string" }, description: "Only these files or directories" } } },
       async execute(_toolCallId, params) {
         const { paths } = params as { paths?: string[] };
+        const diffFile = agentValue(REVIEW_DIFF_ENV);
+        if (!diffFile) return toolError("read_diff: this agent reviews no diff");
         return toolText(readDiffText(readFileSync(diffFile, "utf8"), paths), {});
       },
     });
@@ -595,6 +618,30 @@ export default function (pi: ExtensionAPI) {
       return { ...toolText("Verdict recorded.", { findings: (params as { findings: unknown }).findings }), terminate: true };
     },
   });
-  const wave = process.env[REVIEW_WAVE_ENV];
-  if (wave) registerReviewerTools(pi, { wave, task: process.env[REVIEW_TASK_ENV] || null, plan: process.env[REVIEW_PLAN_ENV] || null });
+  if (registersEvery || agentValue(REVIEW_WAVE_ENV)) registerReviewerTools(pi, reviewerIds);
+}
+
+const REGISTER_CHILD_ROLE: Record<ChildRole, (pi: ExtensionAPI) => void> = {
+  reviewer: registerReviewTools,
+  orchestrator: (pi) => registerOrchestratorTools(pi, orchestratorIds),
+  architect: (pi) => registerArchitectTools(pi, () => requiredValue(ARCHITECT_PLAN_ENV, "architect")),
+  planner: (pi) => registerPlannerTools(pi, () => requiredValue(PLANNER_PLAN_ENV, "planner")),
+};
+
+export default function (pi: ExtensionAPI) {
+  pi.on("tool_call", (event) => {
+    if (event.toolName === "bash" && changesGit(String((event.input as { command?: unknown }).command))) {
+      return { block: true, reason: "Refused: you never change the worktree, the index, a branch or a remote; you read and give instructions." };
+    }
+    return undefined;
+  });
+  pi.on("before_agent_start", async (event, ctx) => {
+    const diffWatch = agentValue(DIFF_WATCH_ENV);
+    if (!diffWatch || event.messageType !== "user") return undefined;
+    const message = await turnDiffMessage(JSON.parse(diffWatch) as DiffWatch, ctx.sessionManager.getBranch());
+    return message === undefined ? undefined : { message };
+  });
+  // A factory pi serves every role; a pi without a role (a test's) only the one its values name.
+  const roles = isFactoryPi() ? CHILD_ROLES : [childRole()];
+  registerVariants(pi, roles, childRole, (role, rolePi) => REGISTER_CHILD_ROLE[role](rolePi));
 }

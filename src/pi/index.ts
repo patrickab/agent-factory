@@ -54,6 +54,7 @@ import { registerMapTools } from "./map-tools.ts";
 import { mapOf } from "../repo-map.ts";
 import { isTaskSession, registerFactoryTool, toolError, toolText } from "./tool.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
+import { agentValue, isFactoryPi } from "./agent-values.ts";
 import { brainstormDiffMessage, registerBrainstormTools } from "./brainstorm-session.ts";
 import { errorText, isRecord } from "../util.ts";
 import { sessionTask, type TaskRecord } from "../tasks.ts";
@@ -93,19 +94,17 @@ const OPTION_LETTERS = "abcd";
 export default function (pi: ExtensionAPI) {
   const session = newTaskSession();
   // A task's Pi records the limits its steps ran into (`timedOut`) in the task's session.
-  if (process.env[TASK_SESSION_ENV] === "1") {
-    recordTimeoutsIn((timeout) => {
-      if (!session.snapshot) return;
-      pi.appendEntry("factory-timeout", timeout);
-      session.snapshot = applyEntry(session.snapshot, "factory-timeout", timeout);
-    });
-  }
+  recordTimeoutsIn((timeout) => {
+    if (agentValue(TASK_SESSION_ENV) !== "1" || !session.snapshot) return;
+    pi.appendEntry("factory-timeout", timeout);
+    session.snapshot = applyEntry(session.snapshot, "factory-timeout", timeout);
+  });
   // A turn end with the commit message ask open waits for no scout (`agent_before_settle`): a scout then is not owed.
   const scouts = createScoutTracker({ isCoder: () => session.snapshot !== undefined, holds: () => session.snapshot?.state === "running" && commitAsk === undefined });
   const cards = registerCardRenderers(pi);
   registerFactoryTool(pi, scouts, cards);
-  // A coder has no scout: it reads its files and the map, and asks.
-  if (process.env[TASK_SESSION_ENV] !== "1") registerScoutTool(pi, scouts);
+  // A coder has no scout: it reads its files and the map, and asks. A factory pi's scout is the role children's.
+  if (!isFactoryPi()) registerScoutTool(pi, scouts);
   /** The state the last `agent_before_settle` pipeline ended in, until `agent_settled` has acted on it. */
   let roundEnd: State | undefined;
   /** What the `input` handler checked for the user message whose run `before_agent_start` opens next. */
@@ -119,9 +118,12 @@ export default function (pi: ExtensionAPI) {
     taskRecord ??= sessionTask(ctx.sessionManager.getSessionId()).catch(() => undefined);
     return taskRecord;
   };
-  /** `feedback`, `factory_ask_supervisor`, `factory_note`, `map_read` and `map_write` exist in task sessions only: registered once the session holds a task. */
+  /**
+   * `feedback`, `factory_ask_supervisor`, `factory_note`, `map_read` and `map_write` exist in task sessions only:
+   * registered once the session holds a task; a factory pi has them from the start, they refuse without a task.
+   */
   const registerTaskTools = () => {
-    if (taskTools || !session.snapshot) return;
+    if (taskTools || !(session.snapshot || isFactoryPi())) return;
     taskTools = true;
     registerFeedbackTool(pi, {
       role: "coder",
@@ -205,6 +207,7 @@ export default function (pi: ExtensionAPI) {
       },
     });
   };
+  registerTaskTools();
 
   const deps = (ctx: ExtensionContext): OpsDeps => ({
     session,
@@ -368,8 +371,8 @@ export default function (pi: ExtensionAPI) {
       };
     });
   };
-  /** A session without a task: a factory session once its origin is marked (`brainstorm.open`). */
-  const isFactorySessionCandidate = (ctx: ExtensionContext) => !session.snapshot && !isTaskSession(ctx.sessionManager.getBranch());
+  /** A user's session without a task: a factory session once its origin is marked (`brainstorm.open`). */
+  const isFactorySessionCandidate = (ctx: ExtensionContext) => !isFactoryPi() && !session.snapshot && !isTaskSession(ctx.sessionManager.getBranch());
   const registerFactorySessionTools = async (ctx: ExtensionContext) => {
     if (isFactorySessionCandidate(ctx)) await registerBrainstormTools(pi, ctx.sessionManager.getSessionId());
   };
@@ -389,8 +392,10 @@ export default function (pi: ExtensionAPI) {
     widget.ctx = undefined;
     widget.input = EMPTY_TREE_INPUT;
     widget.state = initialWidgetState();
+    // A factory pi serves the next agent: the factory tool's schema follows whether it is a task's.
+    if (isFactoryPi()) registerFactoryTool(pi, scouts, cards);
     // A runner's Pi is a task's own session from the start; a session that gets its task later is checked per look.
-    if (process.env[TASK_SESSION_ENV] !== "1") {
+    else {
       const taskSession = () => session.snapshot !== undefined || isTaskSession(ctx.sessionManager.getBranch());
       // The widget only in the interactive terminal UI: not in RPC, JSON or print mode.
       if (ctx.mode === "tui") widget.ctx = ctx;
