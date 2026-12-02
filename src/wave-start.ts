@@ -26,7 +26,7 @@ import { liveWaveRunners, pokeWave, stopWaveRunners, waveDir } from "./wave-poke
 import { requireGoals } from "./plan-file.ts";
 import { findWave, pokeWaveRunner, waveRecords, waveReviewWorktree, waveTaskViews, wavesAfter } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
-import { conflictBranch, conflictTask, leaveMarkers } from "./wave-fixes.ts";
+import { conflictBranch, conflictTask, markersCommit } from "./wave-fixes.ts";
 
 /** The wave branch of `tag` on `target`: `<target>-<tag with "/" as "-">`. */
 export function waveBranchName(target: string, tag: string): string {
@@ -234,7 +234,8 @@ async function mergeOnlyWaveStarts(fold: WaveFold, isFirstTask: boolean): Promis
  * ended, throws (`refused` or `failed`) naming every key whose launch failed, the others recorded.
  * `signal` (the runner stops): every launch in flight is undone (`launchTask`), and it resolves with the keys started.
  * A conflict task (`conflictTask`) starts on the wave's branch moved to the target's tip it
- * recorded, its worktree holding the wave's change merged onto that tip with the markers left. A wave with merge-only
+ * recorded, its branch on a commit of the wave's change merged onto that tip with the markers left (`markersCommit`),
+ * its change taken against that tip. A wave with merge-only
  * waves starts none before they merged their tasks (`mergeOnlyWaveStarts`).
  */
 export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: AbortSignal): Promise<string[]> {
@@ -278,14 +279,17 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
       if (stackTip === null) continue;
       base = stackTip;
     }
+    let conflictStart = {};
     try {
-      if (conflict !== undefined) await conflictBranch(fold, conflict);
+      if (conflict !== undefined) {
+        await conflictBranch(fold, conflict);
+        conflictStart = { base: await markersCommit(fold, conflict), baseSha: conflict.onto };
+      }
     } catch (error) {
       failures.push({ key, error });
       continue;
     }
-    const prepare = conflict === undefined ? {} : { beforeRecord: (_branch: string, worktree: string) => leaveMarkers(fold, worktree, conflict) };
-    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: taskMarkdown(spec), overrides, target: fold.branch, tier: spec.model, role: spec.role, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...prepare, ...(base === undefined ? {} : { base }), ...("change" in spec ? { references: { contracts: spec.contracts, facts: spec.facts } } : {}), ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
+    launches.push({ key, launch: () => launchTask({ repo: declaration.repo, title: spec.title, request: taskMarkdown(spec), overrides, target: fold.branch, tier: spec.model, role: spec.role, id: spec.id, tag: declaration.tag, plan: declaration.plan, wave: id, origin: declaration.origin, env, signal, ...(base === undefined ? {} : { base }), ...conflictStart, ...("change" in spec ? { references: { contracts: spec.contracts, facts: spec.facts } } : {}), ...(fold.contracts === undefined ? {} : { contracts: fold.contracts }) }) });
   }
   const settled = await Promise.allSettled(
     launches.map(async ({ key, launch }) => {

@@ -5,14 +5,14 @@ import { join } from "node:path";
 import { bash, events, scenario, terminate, verdict, write, writesNamed, type Case, type Script } from "./scenario-kit.ts";
 
 /**
- * Task x writes `a.txt`; the target gets a conflicting `a.txt` once the wave's branch is cut (`startConflicting`). The
+ * Task x writes `a.txt` and `b.txt`; the target gets a conflicting `a.txt` once the wave's branch is cut (`startConflicting`). The
  * conflict task's coder resolves the markers (`resolve`) or asks and waits (so the test can cancel it).
  */
 const conflicting =
   (resolve: boolean): Script =>
   ({ role, prompt }) => {
     if (role === "reviewer") return verdict();
-    if (prompt.includes("WRITE a.txt")) return [write("a.txt", "x\n")];
+    if (prompt.includes("WRITE a.txt")) return [write("a.txt", "x\n"), write("b.txt", "b\n")];
     if (prompt.includes("ANSWER")) return undefined;
     return resolve ? [bash("grep -q '^<<<<<<<' a.txt && printf 'resolved\\n' > a.txt")] : [{ name: "factory_ask_supervisor", args: { question: "which side?" } }];
   };
@@ -33,6 +33,7 @@ scenario("S6 a conflict with the target becomes a conflict task, whose resolutio
   expect(merged.tasks.map((task: { key: string }) => task.key)).toEqual(["x", "conflict-1"]);
   expect(c.git("show", "main:a.txt")).toBe("resolved");
   expect(c.git("show", "main~1:a.txt")).toBe("main");
+  expect(c.git("show", "main:b.txt")).toBe("b");
 });
 
 scenario("S6 a cancelled conflict task restores the wave's branch, the wave blocks, the target stays", conflicting(false), async (c) => {

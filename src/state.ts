@@ -72,6 +72,8 @@ export interface StartPayload {
   prefix?: string;
   /** Only in the payload: the task's named map paths, shown whole when the map is too long to render. */
   facts?: string[];
+  /** The commit the task's change is taken against, when not HEAD at start (a conflict task's target tip). */
+  baseSha?: string;
 }
 
 export interface Task extends StartPayload {
@@ -79,7 +81,7 @@ export interface Task extends StartPayload {
   branch: string;
   /** `settings.branch`: what the task branch is rebased onto and merges into. */
   mainBranch: string;
-  /** HEAD at start. */
+  /** The payload's `baseSha`, else HEAD at start. */
   baseSha: string;
 }
 
@@ -489,6 +491,6 @@ export function rejectingLines(findings: readonly Finding[]): string {
 export function parseStartPayload(text: string): StartPayload {
   const raw = JSON.parse(text) as Partial<StartPayload> | null;
   if (typeof raw?.request !== "string" || raw.request.trim() === "" || typeof raw.title !== "string" || raw.title.trim() === "" || !raw.settings || !raw.agents) throw new Error("the payload needs a request, a title, settings and agents");
-  const { request, title, settings, agents, prefix, facts } = raw;
-  return { request, title, settings, agents, ...(prefix?.trim() ? { prefix } : {}), ...(facts?.length ? { facts } : {}) };
+  const { request, title, settings, agents, prefix, facts, baseSha } = raw;
+  return { request, title, settings, agents, ...(prefix?.trim() ? { prefix } : {}), ...(facts?.length ? { facts } : {}), ...(baseSha ? { baseSha } : {}) };
 }

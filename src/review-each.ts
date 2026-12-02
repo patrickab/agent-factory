@@ -13,7 +13,7 @@ import { loadTaskFiles } from "./config.ts";
 import { readFile } from "node:fs/promises";
 import { contractsByStability, readContract, stampOf, type ContractFacts } from "./contracts.ts";
 import { proofView } from "./gates-prove.ts";
-import { changeId, git, snapshotTree, taskBase, treeDiff, type TaskDiff } from "./git.ts";
+import { changeId, git, taskBase, treeDiff, type TaskDiff } from "./git.ts";
 import { liveRunners, messageTask, type RunnerEnv } from "./launch.ts";
 import { gatesSection, reviewerSession, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "./review.ts";
 import type { Exec } from "./run.ts";
@@ -106,9 +106,10 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const worktree = record.worktree;
   const entries = (await sessionEntries(await sessionFilePath(record.sessionDir, record.sessionId))) as { type: string; customType?: string; data?: GateData }[];
   const taskEntry = entries.find((entry) => entry.customType === "factory-task")?.data as Pick<Task, "baseSha"> | undefined;
-  const base = await taskBase(exec, worktree, { mainBranch: fold.branch, baseSha: taskEntry?.baseSha ?? "" });
-  const tree = await snapshotTree(exec, worktree);
-  const change = await changeId(exec, worktree, base, tree);
+  const commit = await git(exec, fold.repo, ["rev-parse", `refs/heads/${record.branch}`]);
+  const base = await taskBase(exec, fold.repo, { mainBranch: fold.branch, baseSha: taskEntry?.baseSha ?? "" }, commit);
+  const tree = await git(exec, fold.repo, ["rev-parse", `${commit}^{tree}`]);
+  const change = await changeId(exec, fold.repo, base, tree);
   const reviews = fold.taskReviews.filter((review) => review.taskId === record.id && review.round < round);
   const approved = reviews.find((review) => review.verdict === "approved" && review.change === change);
   if (approved !== undefined) {
@@ -118,7 +119,7 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   }
   const previous = reviews.at(-1);
   const since = previous !== undefined && previous.base === base ? previous : null;
-  const diff = await treeDiff(exec, worktree, since?.tree ?? base, tree);
+  const diff = await treeDiff(exec, fold.repo, since?.tree ?? base, tree);
   const contracts = await contractsSection(fold);
   const followUps = followUpMessages(entries);
   // The gates of the task's last gated round: the state under review passed them.

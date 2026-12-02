@@ -8,7 +8,7 @@
  */
 import { basename, join } from "node:path";
 import { commitMessageFallback, commitText, type CommitMessage } from "./commitmsg.ts";
-import { hookTimeoutMs, type FactoryConfig } from "./config.ts";
+import { hookTimeoutMs, loadTaskFiles, type FactoryConfig } from "./config.ts";
 import { runGateStep } from "./flaky-rerun.ts";
 import { slotPool } from "./test-slots.ts";
 import {
@@ -129,6 +129,21 @@ export interface MergeOutcome {
 export async function prepareTaskBranch(exec: Exec, root: string, task: MergedTask, protectedGlobs: string[], message = task.title): Promise<void> {
   await commitWorktree(exec, root, message, protectedGlobs);
   await squashOntoBase(exec, root, task, message);
+}
+
+/**
+ * Commits a stopped task's work in `root` on its branch, but its protected paths. Null when committed or nothing to
+ * commit; the reason, and no commit, when the checkout is not ready: such a folder is left for the next run.
+ */
+export async function commitRestingWork(exec: Exec, root: string, task: MergedTask): Promise<string | null> {
+  try {
+    await assertCheckoutReady(exec, root, task.branch);
+  } catch (error) {
+    return errorText(error);
+  }
+  const { config } = await loadTaskFiles(exec, root, await taskBase(exec, root, task));
+  await commitWorktree(exec, root, "chore: the task's work at rest", config.protected);
+  return null;
 }
 
 /**

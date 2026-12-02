@@ -7,17 +7,17 @@
  *   open wave's branch (invariant 13)
  */
 import { TASK_LANES, TASK_ROLES, type TaskRole } from "./task-shape.ts";
-import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { byId, nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
-import { checkedOutBranch, diffFileCounts, git, snapshotTree, treeDiff, type FileCounts } from "./git.ts";
+import { checkedOutBranch, diffFileCounts, git, treeDiff, type FileCounts } from "./git.ts";
 import {
   deleteTask,
   launchTask,
   DONE_REFUSAL,
   refusesDone,
   liveRunners,
+  localBranchExists,
   MERGING_REFUSAL,
   messageTask,
   requireRunnerStarted,
@@ -535,12 +535,11 @@ export async function droppedWork(record: TaskRecord, force: boolean, landed = f
   const target = await taskMainBranch(record.sessionDir, record.sessionId);
   const work = await unmergedWork(record, target);
   if (landed) work.commits = 0;
-  const dropsWork = work.commits > 0 || work.dirty;
+  const dropsWork = work.commits > 0;
   if (dropsWork && !force) {
-    const changes = work.dirty ? " and uncommitted changes in its worktree" : "";
-    throw new FactoryError("refused", `task ${short(record.id)} has ${unmergedText(work, target)}${changes}, give force: true to remove it anyway`, { force: true });
+    throw new FactoryError("refused", `task ${short(record.id)} has ${unmergedText(work, target)}, give force: true to remove it anyway`, { force: true });
   }
-  return dropsWork ? `${unmergedText(work, target)}${work.dirty ? " and uncommitted changes" : ""}` : null;
+  return dropsWork ? unmergedText(work, target) : null;
 }
 
 /**
@@ -612,11 +611,11 @@ export const TASK_HANDLERS = {
     const record = await findTask(params.id);
     const target = await taskMainBranch(record.sessionDir, record.sessionId);
     if (target === undefined) throw new FactoryError("refused", `task ${short(record.id)} has not started yet, so it has no diff`);
-    if (!existsSync(record.worktree)) throw new FactoryError("refused", `the worktree of task ${short(record.id)} is gone (${record.worktree})`);
-    const base = await git(runCommand, record.worktree, ["merge-base", "HEAD", `refs/heads/${target}`]);
-    const tree = await snapshotTree(runCommand, record.worktree);
-    const diff = await treeDiff(runCommand, record.worktree, base, tree);
-    const files: FileCounts[] = await diffFileCounts(runCommand, record.worktree, base, tree);
+    if (!(await localBranchExists(record.repo, record.branch))) throw new FactoryError("refused", `the branch ${record.branch} of task ${short(record.id)} does not exist`);
+    const base = await git(runCommand, record.repo, ["merge-base", `refs/heads/${record.branch}`, `refs/heads/${target}`]);
+    const tree = await git(runCommand, record.repo, ["rev-parse", `refs/heads/${record.branch}^{tree}`]);
+    const diff = await treeDiff(runCommand, record.repo, base, tree);
+    const files: FileCounts[] = await diffFileCounts(runCommand, record.repo, base, tree);
     return { diff: diff.patch, files };
   },
 

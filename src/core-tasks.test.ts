@@ -196,19 +196,17 @@ describe("task actions", () => {
     }
   }, 30_000);
 
-  test("tasks.diff: patch and per-file counts of the worktree, uncommitted files included", async () => {
+  test("tasks.diff: patch and per-file counts of the branch, its worktree gone", async () => {
     const repo = makeRepo();
     const record = await restingTask(repo, "waiting_approve");
     writeFileSync(join(record.worktree, "a.txt"), "a\nmore\n");
     git(record.worktree, "commit", "--quiet", "-am", "more");
-    writeFileSync(join(record.worktree, "b.txt"), "b\nc\n");
+    git(repo, "worktree", "remove", "--force", record.worktree);
     const diff = (await callAction("tasks.diff", { id: record.id })) as { diff: string; files: object[] };
     expect(diff.files).toEqual([
       { path: "a.txt", added: 1, removed: 0 },
-      { path: "b.txt", added: 2, removed: 0 },
     ]);
     expect(diff.diff).toContain("+more");
-    expect(diff.diff).toContain("b/b.txt");
   }, 30_000);
 
   test("retry from blocked sends /factory retry, the runner ends with the task blocked again", async () => {

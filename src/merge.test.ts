@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "./config.ts";
 import { abortLeftoverRebase, snapshotTree, taskBase, taskGit, treeDiff } from "./git.ts";
 import { STACK_SUBJECT } from "./launch.ts";
-import { MERGE_ATTEMPTS, mergeTask, rebaseWorktree, squashCommit, type MergeInput, type MergeOutcome } from "./merge.ts";
+import { commitRestingWork, MERGE_ATTEMPTS, mergeTask, rebaseWorktree, squashCommit, type MergeInput, type MergeOutcome } from "./merge.ts";
 import { joinQueue, leaveQueue } from "./queue.ts";
 import { caseSerial, caseTests, restoreEnv, TASK_AGENTS, until } from "./core-test-kit.ts";
 import { CommandRunner, type Exec } from "./run.ts";
@@ -118,6 +118,53 @@ describe("taskGit and the task's diff", () => {
     expect(gitIn(worktree, "symbolic-ref", "--short", "HEAD")).toBe("task-m");
     expect(gitIn(worktree, "rev-parse", "HEAD")).toBe(tip);
     expect(existsSync(join(gitIn(worktree, "rev-parse", "--absolute-git-dir"), "rebase-merge"))).toBe(false);
+  });
+});
+
+describe("commitRestingWork", () => {
+  test("commits a stopped task's work but its protected paths; leaves a checkout that is not ready alone", async () => {
+    writeFileSync(join(repo(), "factory.yaml"), "gates: []\nprotected: [secret.txt]\n");
+    writeFileSync(join(repo(), "secret.txt"), "secret\n");
+    gitIn(repo(), "add", "-A");
+    gitIn(repo(), "commit", "--quiet", "-m", "protect secret.txt");
+    const cases = {
+      changed: (worktree: string) => {
+        writeFileSync(join(worktree, "README.md"), "readme changed\n");
+        writeFileSync(join(worktree, "new.txt"), "brand new\n");
+        writeFileSync(join(worktree, "secret.txt"), "changed secret\n");
+      },
+      unchanged: () => undefined,
+      rebasing: (worktree: string) => {
+        writeFileSync(join(repo(), "README.md"), "main version\n");
+        gitIn(repo(), "commit", "--quiet", "-am", "main edit");
+        writeFileSync(join(worktree, "README.md"), "task version\n");
+        gitIn(worktree, "commit", "--quiet", "-am", "task edit");
+        expect(() => gitIn(worktree, "rebase", "--quiet", "main")).toThrow();
+      },
+      detached: (worktree: string) => {
+        writeFileSync(join(worktree, "README.md"), "readme changed\n");
+        gitIn(worktree, "checkout", "--quiet", "--detach");
+      },
+    };
+    for (const [branch, prepare] of Object.entries(cases)) {
+      const worktree = addWorktree(branch);
+      const task = await taskIn(worktree);
+      prepare(worktree);
+      const before = gitIn(repo(), "rev-parse", `refs/heads/${branch}`);
+      const reason = await commitRestingWork(runner.run, worktree, task);
+      const after = gitIn(repo(), "rev-parse", `refs/heads/${branch}`);
+      if (branch === "changed") {
+        expect([reason, gitIn(repo(), "rev-list", "--count", `${before}..${after}`)]).toEqual([null, "1"]);
+        expect(gitIn(repo(), "show", `${after}:new.txt`)).toBe("brand new");
+        expect(gitIn(repo(), "show", `${after}:README.md`)).toBe("readme changed");
+        expect(gitIn(worktree, "status", "--porcelain")).toBe("M secret.txt");
+      } else if (branch === "unchanged") {
+        expect([reason, after]).toEqual([null, before]);
+      } else {
+        expect(reason, branch).not.toBeNull();
+        expect(after, branch).toBe(before);
+      }
+    }
   });
 });
 

@@ -48,7 +48,7 @@ export async function conflictTask(fold: WaveFold, phase: "review" | "merge", re
     else marked.push(`- ${file}`);
   }
   const request = [
-    `The wave's branch ${branch} conflicts with ${target}. Your worktree is on ${target}'s tip ${onto.slice(0, 12)} with the wave's whole change (${head.slice(0, 12)}) on it, uncommitted.`,
+    `The wave's branch ${branch} conflicts with ${target}. Your worktree is on ${target}'s tip ${onto.slice(0, 12)} with the wave's whole change (${head.slice(0, 12)}) and its conflict markers committed on it as one commit.`,
     ...(marked.length === 0 ? [] : [`These files hold both versions between conflict markers (<<<<<<< ${onto.slice(0, 12)}… is ${target}, >>>>>>> ${head.slice(0, 12)}… is the wave):\n${marked.join("\n")}`]),
     ...(deleted.length === 0 ? [] : [`One side deleted these files, the other changed them (no markers): keep, delete or move what the change meant:\n${deleted.join("\n")}`]),
     `Commits of ${target} on them since the wave branched off:\n${await subjects(onto)}`,
@@ -95,17 +95,14 @@ export async function undoConflictBranch(fold: WaveFold, states: TaskStates): Pr
 }
 
 /**
- * The conflict task's new worktree (on the target's tip `onto`): the wave's change (`head`) merged onto it with the
- * conflict markers left, uncommitted. On the files the merge changes it
- * wins over what the `after_create` hooks left there; their changes to other files stay, as in any task's worktree.
+ * The commit a conflict task's branch starts on: the wave's change (`head`) merged onto the target's tip `onto` with the
+ * conflict markers left, one parent `onto`. Made in the repository, so no folder is needed.
  */
-export async function leaveMarkers(fold: WaveFold, worktree: string, conflict: WaveConflict): Promise<void> {
-  const head = await git(runCommand, worktree, ["rev-parse", "HEAD"]);
-  if (head !== conflict.onto) throw new Error(`the worktree of ${conflict.key} is on ${head.slice(0, 12)}, not on ${conflict.onto.slice(0, 12)}`);
-  const base = await taskBase(runCommand, worktree, { mainBranch: fold.target, baseSha: fold.base }, conflict.head);
-  const merged = await mergeTrees(runCommand, worktree, base, conflict.onto, conflict.head);
-  await git(runCommand, worktree, ["read-tree", "--reset", "-u", "HEAD", merged.tree]);
-  await git(runCommand, worktree, ["reset", "-q"]);
+export async function markersCommit(fold: WaveFold, conflict: WaveConflict): Promise<string> {
+  const base = await taskBase(runCommand, fold.repo, { mainBranch: fold.target, baseSha: fold.base }, conflict.head);
+  const merged = await mergeTrees(runCommand, fold.repo, base, conflict.onto, conflict.head);
+  const subject = `chore: ${fold.tag}'s change on ${fold.target} with its conflict markers`;
+  return git(runCommand, fold.repo, ["commit-tree", merged.tree, "-p", conflict.onto, "-m", subject]);
 }
 
 /** How many `fix:` tasks a wave's reviewer may start (`startReviewerFix`); more go to the supervisor. */

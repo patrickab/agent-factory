@@ -4,7 +4,7 @@ import { userInfo } from "node:os";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, runnerEnded, scratch, testPath, until, useCoreFixture } from "./core-test-kit.ts";
 import { CODER_REQUEST_LINE } from "./prompts.ts";
-import { coderFirstMessage, deleteTask, launchTask, stackCommit, taskInboxPath, unmergedWork } from "./launch.ts";
+import { coderFirstMessage, deleteTask, launchTask, stackCommit, taskInboxPath } from "./launch.ts";
 import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
 import { runCommand } from "./run.ts";
 import { saveSettings } from "./settings.ts";
@@ -230,19 +230,6 @@ describe("deleteTask", () => {
     expect(git(repo, "branch", "--list", record.branch)).toBe("");
     expect(existsSync(record.worktree)).toBe(false);
     expect(await listTasks()).toEqual([]);
-  });
-});
-
-describe("unmergedWork", () => {
-
-  test("an untracked file makes the worktree dirty even with status.showUntrackedFiles=no", async () => {
-    const repo = makeRepo();
-    const worktree = join(caseDir, "u-wt");
-    git(repo, "worktree", "add", "--quiet", "-b", "u", worktree);
-    git(repo, "config", "status.showUntrackedFiles", "no");
-    writeFileSync(join(worktree, "forgotten.txt"), "work\n");
-    const record = { id: "i", repo, worktree, branch: "u", title: "u", sessionId: "test-session-s", sessionDir: caseDir, createdAt: "x", tag: "t", plan: null, wave: null, origin: null, start: "" };
-    expect(await unmergedWork(record, "main")).toEqual({ commits: 0, dirty: true });
   });
 });
 

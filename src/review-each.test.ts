@@ -8,7 +8,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
-import { noted, prompts, until } from "./core-test-kit.ts";
+import { git, noted, prompts, until } from "./core-test-kit.ts";
 import { reviewNext } from "./review-each.ts";
 import { readDiffText } from "./review.ts";
 import { lockTask, taskLockPath, tasksById } from "./tasks.ts";
@@ -87,6 +87,14 @@ describe("review per task", () => {
   test("a major finding goes to the task's next round; its second review reads only what changed since", async () => {
     await eachWave(["a"]);
     process.env.FAKE_VERDICT_a = "reject approve";
+    const { id, worktree } = (await tasksById()).values().next().value!;
+    const { fold } = await readWave(WAVE());
+    expect(await reviewNext(fold, new Map([["a", "reviewing"]]), { ...reviewEachDeps, env: process.env, log: () => {} })).toBe(true);
+    const restsAfterFix = async () => existsSync(join(worktree, "fix.txt")) && lockTask(id).then(() => unlockFile(taskLockPath(id)).then(() => true), () => false);
+    await until(restsAfterFix, 20_000);
+    // Stands for the runner's commit of the task's work at rest (task-branch contract).
+    git(worktree, "add", "-A");
+    git(worktree, "commit", "--quiet", "-m", "chore: the task's work at rest");
     expect(await runWave(WAVE())).toBe(0);
     const [first, second] = handed();
     expect([first!.round, first!.review.findings.map((finding) => finding.severity), second!.review.approved]).toEqual([1, ["major", "minor"], true]);
@@ -96,6 +104,18 @@ describe("review per task", () => {
       [1, "rejected"],
       [2, "approved"],
     ]);
+  });
+
+  test("a task round judges the commit on the task's branch, not uncommitted files in its folder", async () => {
+    const repo = await eachWave(["a"]);
+    const { worktree, branch } = (await tasksById()).values().next().value!;
+    writeFileSync(join(worktree, "loose.txt"), "loose\n");
+    const { fold } = await readWave(WAVE());
+    expect(await reviewNext(fold, new Map([["a", "reviewing"]]), { ...reviewEachDeps, env: process.env, log: () => {} })).toBe(true);
+    const [review] = await taskReviews();
+    expect(review!.tree).toBe(git(repo, "rev-parse", `${branch}^{tree}`));
+    const diff = readDiffText(taskCalls()[0]!.diff!);
+    expect([diff.includes("a.txt"), diff.includes("loose.txt")]).toEqual([true, false]);
   });
 
   test("a reviewer that changes the worktree: put back with the task's own work, its verdict void, the log names the file", async () => {
@@ -228,10 +248,15 @@ describe("a task on a stack commit", () => {
     await eachWave(["a"]);
     const { worktree } = (await tasksById()).values().next().value!;
     const run = (...args: string[]) => execFileSync("git", ["-C", worktree, ...args], { encoding: "utf8" }).trim();
+    // The stack lies below the task's own work: rebuild the branch as stack commit, then the task's commit.
+    run("reset", "--quiet", "--hard", "HEAD~1");
     writeFileSync(join(worktree, "pred.txt"), "predecessor\n");
     run("add", "pred.txt");
     run("commit", "--quiet", "-m", "factory: stack");
     const stack = run("rev-parse", "HEAD");
+    writeFileSync(join(worktree, "a.txt"), "a one\n");
+    run("add", "a.txt");
+    run("commit", "--quiet", "-m", "chore: the task's work at rest");
     const [taskEntry, ...rest] = readFileSync(sessionPath("a"), "utf8").split("\n");
     const stackedEntry = JSON.parse(taskEntry!);
     stackedEntry.data.baseSha = stack;

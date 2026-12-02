@@ -16,6 +16,8 @@ import { compose, type ContextRole } from "./context-launcher.ts";
 import { agentEnv, extensionArgs } from "./role-settings.ts";
 import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
 import { unlockFile } from "./lock.ts";
+import { commitRestingWork } from "./merge.ts";
+import { runCommand } from "./run.ts";
 import { AGENT_HELD_ENV, slotPool, takeSlot } from "./test-slots.ts";
 import { errorText, ifMissing, isRecord, jsonLines, writeAtomic } from "./util.ts";
 import { pokeWave, TASK_WAVE_ENV } from "./wave-poke.ts";
@@ -56,6 +58,18 @@ export async function readFactoryStates(sessionDir: string, sessionId: string): 
 /** The branch the task merges into (`Task.mainBranch`), `undefined` before its `factory-task` entry is written. */
 export async function taskMainBranch(sessionDir: string, sessionId: string): Promise<string | undefined> {
   return rebuild(await sessionEntries(await sessionFilePath(sessionDir, sessionId), "factory-task"))?.task.mainBranch;
+}
+
+/** Commits the task's work in `worktree` on its branch, whatever state its pi left it in; a failure is only logged. */
+async function commitTaskWork(worktree: string, sessionDir: string, sessionId: string): Promise<void> {
+  try {
+    const task = rebuild(await sessionEntries(await sessionFilePath(sessionDir, sessionId), "factory-task"))?.task;
+    if (task === undefined) return;
+    const reason = await commitRestingWork(runCommand, worktree, task);
+    if (reason !== null) console.error(`runner: the task's work stays uncommitted: ${reason}`);
+  } catch (error) {
+    console.error(`runner: committing the task's work: ${errorText(error)}`);
+  }
 }
 
 /** What a coder launch reads of a task. */
@@ -369,6 +383,7 @@ export async function runTaskCommand(worktree: string, sessionDir: string, sessi
   clearTimeout(killTimer);
   process.off("SIGTERM", stop);
   process.off("SIGINT", stop);
+  await commitTaskWork(worktree, sessionDir, sessionId);
   if (!answered) {
     console.error(`runner: pi exited (${exitCode}) before it answered the prompt`);
     return exitCode === 0 ? 1 : exitCode;

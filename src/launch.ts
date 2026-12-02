@@ -51,8 +51,8 @@ export async function requireTarget(repo: string, branch: string): Promise<void>
 }
 
 /** The prompt that starts a task in its session; `prefix` (its contracts) and `facts` go into the coder's first message only. */
-function startCommand(title: string, request: string, settings: Settings, agents: TaskAgents, prefix?: string, facts?: readonly string[]): string {
-  const payload: StartPayload = { request, title, settings, agents, ...(prefix === undefined ? {} : { prefix }), ...(facts?.length ? { facts: [...facts] } : {}) };
+function startCommand(title: string, request: string, settings: Settings, agents: TaskAgents, prefix?: string, facts?: readonly string[], baseSha?: string): string {
+  const payload: StartPayload = { request, title, settings, agents, ...(prefix === undefined ? {} : { prefix }), ...(facts?.length ? { facts: [...facts] } : {}), ...(baseSha === undefined ? {} : { baseSha }) };
   return `/factory start ${JSON.stringify(payload)}`;
 }
 
@@ -206,12 +206,14 @@ export interface LaunchInput {
   /** A structured task's references: their texts go into the coder's first message, read now. */
   references?: { contracts: readonly ContractRef[]; facts: readonly string[] };
   /**
-   * Checked (and the new `worktree` prepared) once the worktree on the target `branch` exists, right before the record
+   * Checked once the worktree on the target `branch` exists, right before the record
    * is written; a throw undoes the start. `tasks.start` checks there again that no open wave owns the branch (a `waves.start` racing it).
    */
-  beforeRecord?: (branch: string, worktree: string) => Promise<void>;
+  beforeRecord?: (branch: string) => Promise<void>;
   /** The commit the worktree starts on (a stack commit); default the tip of the target branch, which the task still targets. */
   base?: string;
+  /** The commit the task's change is taken against when its worktree starts above it (a conflict task's target tip). */
+  baseSha?: string;
 }
 
 export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
@@ -256,7 +258,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
       // Package managers race on their shared cache: one repository's hooks run one launch at a time.
       await withLock(join(factoryHome(), "locks", `${repoDirName(repo)}.hooks`), "hooks are busy", Infinity, () => afterCreateUnlessPackaged(commands.run, worktree, id), input.signal);
       if (aborted()) throw new Error("the start was aborted");
-      await input.beforeRecord?.(settings.branch, worktree);
+      await input.beforeRecord?.(settings.branch);
       record = {
         id,
         repo,
@@ -270,7 +272,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
         plan: input.plan ?? null,
         wave: input.wave ?? null,
         origin: input.origin ?? null,
-        start: startCommand(input.title, input.request, settings, agents, contracts?.prefix, input.references?.facts),
+        start: startCommand(input.title, input.request, settings, agents, contracts?.prefix, input.references?.facts, input.baseSha),
         ...(contracts === undefined ? {} : { contracts: contracts.stamps }),
         ...(input.role === undefined ? {} : { role: input.role }),
       };
@@ -463,15 +465,14 @@ export function stopRunners(record: Pick<TaskRecord, "id" | "sessionId">): Promi
   return stopProcesses(() => liveRunners(record), `the runner of task ${record.sessionId}`);
 }
 
-/** What removing the task would drop: commits on its branch that `target` lacks, uncommitted changes in its worktree. */
+/** What removing the task would drop: commits on its branch that `target` lacks. */
 export interface UnmergedWork {
   commits: number;
-  dirty: boolean;
 }
 
 /**
  * The task's unmerged work. Without a `target` (the task never recorded one) its commits are those no other local
- * branch has. A worktree whose status cannot be read counts as dirty.
+ * branch has.
  */
 export async function unmergedWork(record: TaskRecord, target: string | undefined): Promise<UnmergedWork> {
   let commits = 0;
@@ -483,12 +484,7 @@ export async function unmergedWork(record: TaskRecord, target: string | undefine
           [`refs/heads/${record.branch}`, "--not", `--exclude=${record.branch}`, "--branches"];
     commits = Number(await git(runCommand, record.repo, ["rev-list", "--count", ...range]));
   }
-  let dirty = false;
-  if (existsSync(record.worktree)) {
-    const status = await runCommand(["git", "status", "--porcelain", "--untracked-files=normal"], { cwd: record.worktree, maxStdoutChars: 1000 });
-    dirty = status.exitCode !== 0 || status.stdout.trim() !== "";
-  }
-  return { commits, dirty };
+  return { commits };
 }
 
 /**

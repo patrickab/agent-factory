@@ -814,7 +814,9 @@ describe("waiting on waves and the wave actions", () => {
     await expectError(callAction("waves.remove", { id: WAVE(), force: true }), "refused");
     expect((await getWave()).actions).toEqual([]);
     writeSession(b, [TASK_ENTRY, stateEntry("cancelled")]);
-    writeFileSync(join(a.worktree, "stray.txt"), "x\n");
+    writeFileSync(join(b.worktree, "stray.txt"), "x\n");
+    git(b.worktree, "add", "stray.txt");
+    git(b.worktree, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--quiet", "-m", "work of b");
     const refused = await failure(callAction("waves.remove", { id: WAVE() }));
     expect([refused.code, refused.detail]).toEqual(["refused", { force: true }]);
     // Nothing was deleted by the refusal.

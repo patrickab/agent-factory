@@ -31,7 +31,7 @@ export const TASKS = feature({
       ["id"],
       false,
     ),
-    "tasks.diff": spec("A task's worktree against where it branched off its target", { id: ID }, ["id"], false, (_params, result: { files: { path: string; added: number; removed: number }[] }) => {
+    "tasks.diff": spec("A task's branch against where it branched off its target", { id: ID }, ["id"], false, (_params, result: { files: { path: string; added: number; removed: number }[] }) => {
       if (result.files.length === 0) return card("action", "quiet", "no changes");
       const added = result.files.reduce((sum, file) => sum + file.added, 0);
       const removed = result.files.reduce((sum, file) => sum + file.removed, 0);

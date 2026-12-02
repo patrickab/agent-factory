@@ -346,10 +346,11 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
       session.runner.reset();
       const payload = parseStartPayload(json);
       const taskGitFacts = await taskGit(session.runner.run, deps.cwd, payload.settings.branch);
-      const loaded = await loadTaskFiles(session.runner.run, deps.cwd, taskGitFacts.baseSha);
+      const baseSha = payload.baseSha ?? taskGitFacts.baseSha;
+      const loaded = await loadTaskFiles(session.runner.run, deps.cwd, baseSha);
       const coder = payload.agents.coder.model;
       if (!(await deps.setModel(coder))) return { ok: false, error: `model ${coder} is not available` };
-      const task: Task = { title: payload.title, request: payload.request, settings: payload.settings, agents: payload.agents, ...taskGitFacts };
+      const task: Task = { title: payload.title, request: payload.request, settings: payload.settings, agents: payload.agents, ...taskGitFacts, baseSha };
       session.files = Promise.resolve(loaded);
       record(deps, "factory-task", task);
       record(deps, "factory-round", { round: 1, trigger: "start" });

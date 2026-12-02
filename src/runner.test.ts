@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseDir, fakeRecord, ID_1, ID_2, ID_3, noted, until, useCoreFixture } from "./core-test-kit.ts";
@@ -98,6 +99,27 @@ describe("runner", () => {
       await until(() => !alive(piPid), 2000);
     }, 15_000);
   }
+
+  test("a task's uncommitted work is committed on its branch before the runner ends", async () => {
+    const c = task();
+    const repo = join(caseDir, "repo");
+    const git = (cwd: string, ...args: string[]) => execFileSync("git", ["-C", cwd, ...args], { encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } }).trim();
+    mkdirSync(repo);
+    git(repo, "init", "--quiet", "--initial-branch", "main");
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t.invalid", "commit", "--quiet", "--allow-empty", "-m", "base");
+    git(repo, "worktree", "add", "--quiet", "-b", "task-branch", c.worktree);
+    git(c.worktree, "config", "user.name", "t");
+    git(c.worktree, "config", "user.email", "t@t.invalid");
+    writeFileSync(join(c.worktree, "work.txt"), "work\n");
+    restingIn(c, "blocked");
+    const settings = { branch: "main", merge: "auto", maxRounds: 3, review: false };
+    const data = { title: "t", request: "r", settings, agents: {}, branch: "task-branch", mainBranch: "main", baseSha: git(repo, "rev-parse", "main") };
+    const entry = JSON.stringify({ type: "custom", customType: "factory-task", timestamp: "2026-01-01T00:00:00.000Z", data });
+    appendFileSync(join(c.sessionDir, `2026-01-01T00-00-00-000Z_${c.sessionId}.jsonl`), `${entry}\n`);
+    expect(await startRunner(c, null, "/factory retry").exited).toBe(0);
+    expect(git(repo, "show", "refs/heads/task-branch:work.txt")).toBe("work");
+    expect(git(c.worktree, "status", "--porcelain")).toBe("");
+  }, 15_000);
 });
 
 describe("taskLaunch", () => {
