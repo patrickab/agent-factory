@@ -11,7 +11,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import factory from "./index.ts";
 import { BRAINSTORM_DIFF } from "./brainstorm-session.ts";
 import { brainstormStore, markBrainstormSession, openBrainstorm } from "../brainstorm.ts";
-import { TASK_SESSION_ENV } from "../runner.ts";
+import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { CODER_REQUEST_LINE } from "../prompts.ts";
 import { until } from "../core-test-kit.ts";
 import { modelsCommand } from "../models.ts";
@@ -500,10 +500,10 @@ describe("factory_note kind left", () => {
 
 describe("a factory session's brainstorm", () => {
   const ORIGIN = "test-session";
-  // The suite may run inside a task's Pi, whose env marks every session as a task session; each test gets its own marks.
+  // The suite may run inside a factory pi, whose assignment marks every session as a task session; each test gets its own marks.
   const savedBrainstormEnv = { ...process.env };
   beforeEach(() => {
-    delete process.env[TASK_SESSION_ENV];
+    delete process.env[ASSIGNMENT_ENV];
     process.env.PI_CODING_AGENT_DIR = join(scratch, `agent-${counter}`);
   });
   afterEach(() => restoreEnv(savedBrainstormEnv));

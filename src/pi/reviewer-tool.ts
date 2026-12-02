@@ -1,7 +1,8 @@
 /**
  * The factory tools of the role children: wave and task reviewer, orchestrator, planner, architect (`factory-agent.ts`
  * loads it). A factory pi registers every role's tools once (`registerVariants`); a call reads the current agent's values
- * (`agentValue`), so a warm pi serves the next agent; `childRole` tells the roles apart by those values.
+ * (`agentValue`), so a warm pi serves the next agent; `childRole` tells the roles apart by those values. A user's own
+ * pi registers only `submit_verdict`.
  * - A role child with a watch (`DIFF_WATCH_ENV`) gets the watched logs' changes before each user turn (`turnDiffMessage`)
  * - `submit_verdict` is the reviewer's one way to answer (`terminate: true` ends the run); `read_diff` the one way the
  *   diff reaches it (`REVIEW_DIFF_ENV`)
@@ -579,11 +580,11 @@ function childRole(): ChildRole {
   return "reviewer";
 }
 
-/** The reviewer's tools; outside a factory pi only those its values at load name. */
+/** The reviewer's tools; outside a factory pi only `submit_verdict`. */
 function registerReviewTools(pi: ExtensionAPI): void {
-  const registersEvery = isFactoryPi();
+  const isFactory = isFactoryPi();
   stubEarlierToolResults(pi);
-  if (registersEvery || agentValue(REVIEW_DIFF_ENV)) {
+  if (isFactory) {
     pi.registerTool({
       name: "read_diff",
       label: "Read diff",
@@ -608,7 +609,7 @@ function registerReviewTools(pi: ExtensionAPI): void {
       return { ...toolText("Verdict recorded.", { findings: (params as { findings: unknown }).findings }), terminate: true };
     },
   });
-  if (registersEvery || agentValue(REVIEW_WAVE_ENV)) registerReviewerTools(pi, reviewerIds);
+  if (isFactory) registerReviewerTools(pi, reviewerIds);
 }
 
 const REGISTER_CHILD_ROLE: Record<ChildRole, (pi: ExtensionAPI) => void> = {
@@ -631,7 +632,7 @@ export default function (pi: ExtensionAPI) {
     const message = await turnDiffMessage(JSON.parse(diffWatch) as DiffWatch, ctx.sessionManager.getBranch());
     return message === undefined ? undefined : { message };
   });
-  // A factory pi serves every role; a pi without a role (a test's) only the one its values name.
-  const roles = isFactoryPi() ? CHILD_ROLES : [childRole()];
+  // A factory pi serves every role; a user's own pi has no values, so only the bare reviewer's verdict tool.
+  const roles = isFactoryPi() ? CHILD_ROLES : (["reviewer"] as const);
   registerVariants(pi, roles, childRole, (role, rolePi) => REGISTER_CHILD_ROLE[role](rolePi));
 }

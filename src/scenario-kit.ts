@@ -46,7 +46,10 @@ export interface Case {
   origin: string;
   calls: ModelCall[];
   notices: Notice[];
-  act(action: string, params?: Record<string, unknown>): Promise<any>;
+  /** A factory action from `cwd`, the case's repository by default. */
+  act(action: string, params?: Record<string, unknown>, cwd?: string): Promise<any>;
+  /** A second repository `<dir>/<name>` with one commit and its own settings, like `repo`. */
+  addRepo(name: string): Promise<string>;
   git(...args: string[]): string;
   /** Waits on `check` until `timeoutMs`, else until the scenario's deadline. */
   until(check: () => boolean | Promise<boolean>, timeoutMs?: number): Promise<void>;
@@ -188,18 +191,22 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
       process.env.FAKE_STORE_ROOT = join(dir, "stores");
       process.env.MEMORY_STORE_ROOT = join(dir, "memory-store");
       writeStore(join(dir, "stores"), "plan", setup.store ?? { memories: {}, docs: {} });
-      const repo = join(dir, "repo");
-      mkdirSync(repo);
-      git(repo, "init", "--quiet", "-b", "main");
-      writeFileSync(join(repo, "a.txt"), "a\n");
-      writeFileSync(join(repo, "factory.yaml"), setup.factory ?? "gates: []\n");
-      git(repo, "add", "-A");
-      git(repo, "commit", "--quiet", "-m", "init");
-      // Every tier on the fake model: the defaults name models Pi cannot reach offline.
-      await saveSettings(repo, { models: { mini: "fake/m", small: "fake/m", big: "fake/m", huge: "fake/m" } });
+      const addRepo = async (name: string): Promise<string> => {
+        const path = join(dir, name);
+        mkdirSync(path);
+        git(path, "init", "--quiet", "-b", "main");
+        writeFileSync(join(path, "a.txt"), "a\n");
+        writeFileSync(join(path, "factory.yaml"), setup.factory ?? "gates: []\n");
+        git(path, "add", "-A");
+        git(path, "commit", "--quiet", "-m", "init");
+        // Every tier on the fake model: the defaults name models Pi cannot reach offline.
+        await saveSettings(path, { models: { mini: "fake/m", small: "fake/m", big: "fake/m", huge: "fake/m" } });
+        return path;
+      };
+      const repo = await addRepo("repo");
       const origin = crypto.randomUUID();
       const notifier = startNotifier({ origin, send: (_text, notice) => notices.push(notice), isTaskSession: () => false, factoryCheckout: dir });
-      const act = (action: string, params: Record<string, unknown> = {}) => callAction(action, params, { cwd: repo, origin });
+      const act = (action: string, params: Record<string, unknown> = {}, cwd = repo) => callAction(action, params, { cwd, origin });
       try {
         await body({
           dir,
@@ -208,6 +215,7 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
           calls,
           notices,
           act,
+          addRepo,
           git: (...args) => git(repo, ...args),
           until: (check, ms = timeLeftMs()) => until(() => notifier.look().then(check), ms),
           wait: (params) => act("tasks.wait", { ...params, timeoutMs: timeLeftMs() }),

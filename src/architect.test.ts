@@ -4,7 +4,7 @@ import { mkdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { callAction } from "./core.ts";
-import { caseDir, caseTests, git, makeRepo, noted, restoreEnv, until, useCoreFixture } from "./core-test-kit.ts";
+import { assignAgentValues, caseDir, caseTests, git, makeRepo, noted, restoreEnv, until, useCoreFixture } from "./core-test-kit.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { architectDir, architectWaveContracts, readArchitectLog, runArchitect, type ArchitectEvent } from "./architect.ts";
 import { readExecutionPlan, writeExecutionPlan } from "./execution-plan.ts";
@@ -69,8 +69,7 @@ describe("architect_done", () => {
   test("refuses an incomplete or unknown call without ending the turn and ends it with a valid one", async () => {
     const plan = await plannedPlan();
     const savedEnv = { ...process.env };
-    process.env.FACTORY_ARCHITECT_PLAN = plan.store;
-    process.env.FACTORY_AGENT_ROLE = "architect";
+    const unassign = assignAgentValues({ FACTORY_ARCHITECT_PLAN: plan.store, FACTORY_AGENT_ROLE: "architect" });
     try {
     const tools = new Map<string, { execute: Execute }>();
     defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => tools.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
@@ -92,6 +91,7 @@ describe("architect_done", () => {
     expect(result.terminate).toBe(true);
     expect(result.details).toEqual(valid);
     } finally {
+      unassign();
       restoreEnv(savedEnv);
     }
   });

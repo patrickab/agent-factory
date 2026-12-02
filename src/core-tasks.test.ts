@@ -256,9 +256,9 @@ describe("task actions", () => {
     const second = await startTask(repo, "feat: Add c");
     const third = await startTask(repo, "feat: Add d");
     const waits = async (record: TaskRecord) => ((await callAction("tasks.get", { id: record.id })) as TaskView).waitingForSlot;
-    expect([await waits(first), await waits(second), await waits(third)]).toEqual([undefined, "agent", "agent"]);
+    expect([await waits(first), await waits(second), await waits(third)]).toEqual([undefined, "pi-slot", "pi-slot"]);
     await callAction("tasks.cancel", { id: second.id });
-    expect([await stateOf(first), await waits(third), await stateOf(third)]).toEqual(["running", "agent", undefined]);
+    expect([await stateOf(first), await waits(third), await stateOf(third)]).toEqual(["running", "pi-slot", undefined]);
     await callAction("tasks.cancel", { id: first.id });
     await until(async () => (await stateOf(third)) === "running");
     expect(await waits(third)).toBeUndefined();

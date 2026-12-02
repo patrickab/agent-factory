@@ -47,10 +47,11 @@ describe("agentValue and agentValues", () => {
     expect(() => agentValue(NAME)).toThrow(file);
   });
 
-  test("without ASSIGNMENT_ENV the process environment answers", () => {
+  test("without ASSIGNMENT_ENV there is no value and no factory pi", () => {
     delete process.env[ASSIGNMENT_ENV];
     process.env[NAME] = "from-env";
-    expect(agentValue(NAME)).toBe("from-env");
-    expect(agentValues()[NAME]).toBe("from-env");
+    expect(agentValue(NAME)).toBeUndefined();
+    expect(agentValues()).toEqual({});
+    expect(isFactoryPi()).toBe(false);
   });
 });

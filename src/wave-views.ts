@@ -88,7 +88,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const { states, views, usages, ownUsages, firstTurns, spents } = await waveTaskViews(full, read);
   const running = runners.length > 0;
   const isWaitingForPiSlot = (await lookPiSlots()).waiting.some((owner) => owner.kind === "wave" && owner.id === id);
-  const waitingForSlot = (await slotWaitingFor(runners)) ?? (isWaitingForPiSlot ? "agent" : null);
+  const waitingForSlot = (await slotWaitingFor(runners)) ?? (isWaitingForPiSlot ? "pi-slot" : null);
   const waves = all ?? (await listWaves());
   const look = full.started || fold.stage === "queued" ? await afterLook(full, waves) : null;
   const stackedOn = full.started && !waveFinal(fold.stage) ? (look?.stackedOn ?? []) : [];

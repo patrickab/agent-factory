@@ -5,12 +5,12 @@ import { callAction } from "../core.ts";
 import { makeRepo, TASK_ENTRY, useCoreFixture } from "../core-test-kit.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import type { TaskView } from "../core-tasks.ts";
-import { TASK_SESSION_ENV } from "../runner.ts";
+import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { registerFactoryTool } from "./tool.ts";
 
 useCoreFixture();
-// The suite may run inside a task's session: only the session's branch says whether a call is a task session's.
-beforeEach(() => delete process.env[TASK_SESSION_ENV]);
+// The suite may run inside a factory pi: only the session's branch says whether a call is a task session's.
+beforeEach(() => delete process.env[ASSIGNMENT_ENV]);
 
 type Execute = (id: string, params: unknown, signal: AbortSignal | undefined, onUpdate: undefined, ctx: unknown) => Promise<any>;
 

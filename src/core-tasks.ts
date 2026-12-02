@@ -40,8 +40,8 @@ import { addUsage, cents, FactoryError, isRecord, jsonLines, piUsage, short, wri
 import { listWaves, readWave, THINKING_LEVELS, waveFinal, type WaveStage } from "./waves.ts";
 import { pokeWave } from "./wave-poke.ts";
 import { cancelScouts, scoutUsage } from "./scouts.ts";
-import { type SlotName, slotWaitingFor } from "./test-slots.ts";
-import { lookPiSlots } from "./pi-slots.ts";
+import { slotWaitingFor } from "./test-slots.ts";
+import { lookPiSlots, type SlotWait } from "./pi-slots.ts";
 
 /** A task as every client sees it. `running`: a live runner holds the task. */
 export interface TaskView {
@@ -70,8 +70,8 @@ export interface TaskView {
   running: boolean;
   /** No runner lives and the state does not rest: `running` or `merging` (it crashed, the host rebooted), or none yet (its runner died before its first state). */
   interrupted: boolean;
-  /** The queue its runner waits for (`test-slots.ts`): a merge gate, the per-turn gates, its coder; absent otherwise. */
-  waitingForSlot?: SlotName;
+  /** The queue its runner waits for (`test-slots.ts`) or a pi-slot for its coder; absent otherwise. */
+  waitingForSlot?: SlotWait;
   /**
    * While a live runner holds it `running`: the last write of the agent at work, null while none is. The coder works
    * while its turn is open (its session's last entry is no finished assistant message); after the turn the factory's
@@ -301,7 +301,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   const runners = await liveRunners(record);
   const running = runners.length > 0;
   const isQueuedForPiSlot = running && (await lookPiSlots()).waiting.some((owner) => owner.kind === "task" && owner.id === record.id);
-  const waitingForSlot = (await slotWaitingFor(runners)) ?? (isQueuedForPiSlot ? "agent" : undefined);
+  const waitingForSlot = (await slotWaitingFor(runners)) ?? (isQueuedForPiSlot ? "pi-slot" : undefined);
   const sessionPath = (await sessionFilePath(record.sessionDir, record.sessionId)) ?? null;
   const { snapshot, usage: sessionUsage, ownUsage, firstTurnUsage, reviews, lastMessage, context, rounds, turnEnded } = await sessionSummary(sessionPath);
   const agents = snapshot?.task.agents ?? null;

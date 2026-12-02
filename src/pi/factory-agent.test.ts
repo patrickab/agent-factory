@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import type { ExtensionAPI, ToolLoadout } from "@earendil-works/pi-coding-agent";
+import { assignAgentValues } from "../core-test-kit.ts";
 import { AGENT_ROLE_ENV, visibleTools } from "../role-settings.ts";
 import factoryAgent from "./factory-agent.ts";
 
@@ -27,15 +28,16 @@ function fakePi() {
   return { pi: pi as unknown as ExtensionAPI, tools, state, fire };
 }
 
-afterEach(() => { delete process.env[AGENT_ROLE_ENV]; });
+let unassign = () => {};
+afterEach(() => unassign());
 
 test("a task reviewer sees only its tools: the rest is hidden and refused", async () => {
-  process.env[AGENT_ROLE_ENV] = "task-reviewer";
+  unassign = assignAgentValues({ [AGENT_ROLE_ENV]: "task-reviewer" });
   const { pi, tools, state, fire } = fakePi();
   await factoryAgent(pi);
   const visible = visibleTools("task-reviewer", LOADED);
 
-  await fire("before_agent_start", {});
+  await fire("before_agent_start", { systemPromptOptions: {} });
   expect(new Set(state.active)).toEqual(new Set([...visible, "factory_visibility"]));
 
   const declared = [...state.active, "hashline_edit", "pi_lens_activate_tools"].map((name) => ({ name }));

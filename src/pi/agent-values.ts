@@ -1,5 +1,6 @@
 /**
- * The values an agent's tools and hooks read: from the assignment file of a slot's host pi, else from process.env.
+ * The values an agent's tools and hooks read: only from the assignment file of a slot's host pi.
+ * Without `ASSIGNMENT_ENV` (a user's own Pi session) there are no agent values.
  * Consumes: the assignment file the pi-slot host writes (`ASSIGNMENT_ENV`). Provides: `agentValue` and friends.
  */
 import { readFileSync } from "node:fs";
@@ -10,7 +11,6 @@ import { DIFF_WATCH_ENV, REVIEW_DIFF_ENV } from "../review.ts";
 import { AGENT_ROLE_ENV } from "../role-settings.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_ID_ENV, SCOUT_STORE_ENV } from "../scouts.ts";
-import { AGENT_HELD_ENV } from "../test-slots.ts";
 import { TASK_WAVE_ENV } from "../wave-poke.ts";
 
 /** Set only in the environment of a host's pi: the absolute path of the assignment file. */
@@ -24,7 +24,6 @@ export const REVIEW_PLAN_ENV = "FACTORY_REVIEW_PLAN";
 /** Every variable name an agent's tools or hooks read as an agent value. */
 export const AGENT_VALUE_NAMES: readonly string[] = [
   AGENT_ROLE_ENV,
-  AGENT_HELD_ENV,
   TASK_SESSION_ENV,
   TASK_WAVE_ENV,
   "FACTORY_TASK_LOCK",
@@ -76,20 +75,15 @@ function readAssignment(path: string): AssignmentFile | null {
 
 export function agentValue(name: string): string | undefined {
   const path = process.env[ASSIGNMENT_ENV];
-  if (!path) return process.env[name];
+  if (!path) return undefined;
   return readAssignment(path)?.values[name];
 }
 
 /** Every current value, for the environment of a child process. */
 export function agentValues(): Record<string, string> {
   const path = process.env[ASSIGNMENT_ENV];
-  if (path) return { ...readAssignment(path)?.values };
-  const values: Record<string, string> = {};
-  for (const name of AGENT_VALUE_NAMES) {
-    const value = process.env[name];
-    if (value !== undefined) values[name] = value;
-  }
-  return values;
+  if (!path) return {};
+  return { ...readAssignment(path)?.values };
 }
 
 /** The environment of a child process an extension starts: the pi's own, its agent values from the assignment. */
@@ -113,5 +107,5 @@ export function assignmentStartedAt(): number {
 
 /** A user's own Pi session is not a factory pi. */
 export function isFactoryPi(): boolean {
-  return ASSIGNMENT_ENV in process.env || AGENT_ROLE_ENV in process.env;
+  return ASSIGNMENT_ENV in process.env;
 }

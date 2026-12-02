@@ -15,7 +15,7 @@ import { Log, record } from "./records.ts";
 import { join } from "node:path";
 import type { Tier, StoredSettings } from "./settings.ts";
 import { closeSpan, isFinal, type AgentLaunch, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
-import type { SlotName } from "./test-slots.ts";
+import type { SlotWait } from "./pi-slots.ts";
 import { withLock } from "./lock.ts";
 import type { Timeout } from "./run.ts";
 import { type StructuredBody, type TaskBody, type TaskRole } from "./task-shape.ts";
@@ -369,8 +369,8 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   stuck: boolean;
   /** It waits for the supervisor: interrupted, stuck, or in one of `waveAttention`, whatever `running` says. */
   attention: boolean;
-  /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, an agent slot for its reviewer; absent otherwise. */
-  waitingForSlot?: SlotName;
+  /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, a pi-slot for its reviewer; absent otherwise. */
+  waitingForSlot?: SlotWait;
   /** `id`: the task's id, a pending one's too (declared with it). `time`: its wall time so far in ms (`spentUntil`), 0 before it started. `stackedOn`: `stackOf` of a started task neither done nor cancelled, else []. */
   tasks: { key: string; title: string; after: string[]; stackedOn: string[]; model?: Tier; role: TaskRole; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string }[];
   /** Its scouts (the reviewer's and the orchestrator's for it) while one runs or the wave is `orchestrating`, else `[]`: then only in `usage`. */

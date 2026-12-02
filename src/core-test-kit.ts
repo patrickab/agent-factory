@@ -378,6 +378,21 @@ export let testPath: string;
 export let caseDir: string;
 let caseCount = 0;
 
+/** Gives a pi extension in this process `values` as its agent values (an assignment file); returns the undo. */
+export function assignAgentValues(values: Record<string, string>): () => void {
+  const saved = process.env.FACTORY_PI_SLOT_ASSIGNMENT;
+  const dir = mkdtempSync(join(tmpdir(), "factory-assignment-"));
+  const file = join(dir, "assignment.json");
+  const role = values.FACTORY_AGENT_ROLE ?? "coder";
+  writeFileSync(file, JSON.stringify({ role, systemPrompt: "", values, startedAt: Date.now() }));
+  process.env.FACTORY_PI_SLOT_ASSIGNMENT = file;
+  return () => {
+    if (saved === undefined) delete process.env.FACTORY_PI_SLOT_ASSIGNMENT;
+    else process.env.FACTORY_PI_SLOT_ASSIGNMENT = saved;
+    rmSync(dir, { recursive: true, force: true });
+  };
+}
+
 /** Sets up the test file's fixture and registers its hooks; call once at the top of the file. */
 export function useCoreFixture(): void {
   const savedEnv = { ...process.env };
@@ -401,8 +416,8 @@ process.exit(0);
   beforeEach(() => {
     caseDir = join(scratch, `case-${++caseCount}`);
     mkdirSync(caseDir);
-    // Agent slots as many as a test starts agents: a test runs the same on every machine.
-    Object.assign(process.env, { PATH: testPath, HOME: scratch, PI_CODING_AGENT_DIR: join(caseDir, "agent"), FAKE_PI_LOG: join(caseDir, "fake-pi.log"), FACTORY_AGENTS: "64", FACTORY_PI_SLOTS: "64", ...GIT_ENV });
+    // Pi-slots as many as a test starts agents: a test runs the same on every machine.
+    Object.assign(process.env, { PATH: testPath, HOME: scratch, PI_CODING_AGENT_DIR: join(caseDir, "agent"), FAKE_PI_LOG: join(caseDir, "fake-pi.log"), FACTORY_PI_SLOTS: "64", ...GIT_ENV });
     // Starting a task needs a factory models list; a test that wants none removes it.
     mkdirSync(join(caseDir, "agent", "factory"), { recursive: true });
     // With the models of defaults.yaml: a task without models of its own runs on them.

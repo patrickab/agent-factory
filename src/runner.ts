@@ -22,7 +22,6 @@ import { rebuild, isResting, type StartPayload, type StateData } from "./state.t
 import { unlockFile } from "./lock.ts";
 import { commitRestingWork } from "./merge.ts";
 import { runCommand } from "./run.ts";
-import { AGENT_HELD_ENV } from "./test-slots.ts";
 import { errorText, FactoryError, ifMissing, isRecord, jsonLines, writeAtomic } from "./util.ts";
 import { pokeWave, TASK_WAVE_ENV } from "./wave-poke.ts";
 import { readWave, waveFinal } from "./waves.ts";
@@ -207,7 +206,7 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
       agent: coder,
       systemPrompt: (await compose(contextRole, { root: slot.dir })).system,
       session: { dir: sessionDir, id: sessionId },
-      values: { [TASK_SESSION_ENV]: "1", [AGENT_HELD_ENV]: "1" },
+      values: { [TASK_SESSION_ENV]: "1" },
       message,
     };
     if (isStopping) return 0;

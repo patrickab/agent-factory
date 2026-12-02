@@ -7,11 +7,12 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSy
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { caseDigits, caseSerial, caseTests, git, GIT_ENV, restoreEnv, TASK_ENTRY, until } from "../core-test-kit.ts";
+import { assignAgentValues, caseDigits, caseSerial, caseTests, git, GIT_ENV, restoreEnv, TASK_ENTRY, until } from "../core-test-kit.ts";
 import factory from "./index.ts";
 import { startNotifier } from "./notifier.ts";
 import type { TreeInput } from "../view-rows.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
+import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { taskLockPath, writeTask, type TaskRecord } from "../tasks.ts";
 import { lockFile } from "../lock.ts";
 import { recordScoutState, recordScoutUsage, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
@@ -27,13 +28,13 @@ const savedEnv = { ...process.env };
 afterAll(() => restoreEnv(savedEnv));
 
 const test = caseTests(() => {
-  delete process.env[TASK_SESSION_ENV];
+  delete process.env[ASSIGNMENT_ENV];
   process.env.PI_CODING_AGENT_DIR = join(scratch, `agent-${caseSerial()}`);
 });
 afterEach(() => {
   for (const stop of stops.splice(0)) stop();
   setSystemTime();
-  delete process.env[TASK_SESSION_ENV];
+  delete process.env[ASSIGNMENT_ENV];
 });
 
 const ID = (n: number) => `00000000-0000-4000-8000-${caseDigits(caseSerial() * 10 + n)}`;
@@ -233,10 +234,10 @@ describe("the extension delivers notices", () => {
 
   test("a task's own session delivers nothing: a runner's Pi, or a session holding a factory-task entry", async () => {
     await taskOf(1, "sess-A", "blocked");
-    process.env[TASK_SESSION_ENV] = "1";
+    const unassign = assignAgentValues({ [TASK_SESSION_ENV]: "1" });
     const runner = piSession("sess-A");
     await runner.emit("session_start");
-    delete process.env[TASK_SESSION_ENV];
+    unassign();
     const own = piSession("sess-A", [{ type: "custom", customType: "factory-task", data: {} }]);
     await own.emit("session_start");
     // Its notice is still unclaimed: a session of the same origin that is no task's gets it.

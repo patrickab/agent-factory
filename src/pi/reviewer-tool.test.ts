@@ -6,7 +6,7 @@ import { basename, join } from "node:path";
 import { existsSync, mkdirSync } from "node:fs";
 import { brainstormStore, openBrainstorm } from "../brainstorm.ts";
 import { PLANNER_BRAINSTORM_TOOL } from "../planner.ts";
-import { ROLE_SETTINGS } from "../role-settings.ts";
+import { FACTORY_TOOLS } from "../role-settings.ts";
 import { memoryStoreRoot } from "../store.ts";
 import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
@@ -14,7 +14,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { DIFF_WATCH_ENV } from "../review.ts";
 import type { DiffWatch } from "../records.ts";
 import { REVIEWER_FIX_CAP } from "../wave-fixes.ts";
-import { caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
+import { assignAgentValues, caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "../fake-memory-store.ts";
 import { pendingNotices } from "../notify.ts";
 import { lockFile, unlockFile } from "../lock.ts";
@@ -49,23 +49,19 @@ async function heldWave(): Promise<{ id: string; release: () => Promise<void> }>
 }
 
 describe("reviewer tools", () => {
-  test("only a wave's reviewer gets them", () => {
-    const names = (env: Record<string, string>) => {
-      const saved = { ...process.env };
-      Object.assign(process.env, env);
+  test("a user's own pi gets only submit_verdict, a factory pi the wave reviewer's tools too", () => {
+    const names = (values: Record<string, string> | null) => {
+      const unassign = values ? assignAgentValues(values) : () => {};
       const registered: string[] = [];
       try {
         defaultExtension({ registerTool: (tool: { name: string }) => registered.push(tool.name), on: () => {} } as unknown as ExtensionAPI);
       } finally {
-        for (const key of Object.keys(env)) {
-          if (saved[key] === undefined) delete process.env[key];
-          else process.env[key] = saved[key];
-        }
+        unassign();
       }
       return registered;
     };
-    expect(names({})).toEqual(["submit_verdict"]);
-    expect(names({ FACTORY_REVIEW_WAVE: crypto.randomUUID(), FACTORY_REVIEW_TASK: "t" })).toEqual(["submit_verdict", "scout", "feedback", NOTIFY_TOOL, FIX_TOOL]);
+    expect(names(null)).toEqual(["submit_verdict"]);
+    expect(names({ FACTORY_REVIEW_WAVE: crypto.randomUUID(), FACTORY_REVIEW_TASK: "t" })).toEqual(expect.arrayContaining(["read_diff", "submit_verdict", "scout", "feedback", NOTIFY_TOOL, FIX_TOOL]));
   });
 
   test("bash refuses a git command that changes the worktree, a branch or a remote, and lets reading pass", () => {
@@ -101,11 +97,13 @@ describe("reviewer tools", () => {
   async function withExtension(env: Record<string, string>, body: (registered: Map<string, { execute: Execute }>) => Promise<void>): Promise<void> {
     const saved = { ...process.env };
     Object.assign(process.env, env);
+    const unassign = assignAgentValues(env);
     try {
       const registered = new Map<string, { execute: Execute }>();
       defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
       await body(registered);
     } finally {
+      unassign();
       for (const key of Object.keys(env)) {
         if (saved[key] === undefined) delete process.env[key];
         else process.env[key] = saved[key];
@@ -113,7 +111,7 @@ describe("reviewer tools", () => {
     }
   }
 
-  test("the orchestrator's map_write adds a fact to the repository's map with the worktree's commit and refuses a path outside it; the planner gets no map_write", async () => {
+  test("the orchestrator's map_write adds a fact to the repository's map with the worktree's commit and refuses a path outside it", async () => {
     const bin = join(caseDir, "map-bin");
     const root = join(caseDir, "map-stores");
     writeFakeMemoryStore(bin);
@@ -128,10 +126,6 @@ describe("reviewer tools", () => {
       expect(added.isError).toBeUndefined();
       expect(readStore(root, mapStore).memories["map/waves/log"]).toEqual([`only waves.ts writes it (src/waves.ts:1)\n(explored at ${commit})`]);
       expect((await call(mapWrite, { path: "../run/contract/core.md", description: "d", text: "t" })).isError).toBe(true);
-    });
-    await withExtension({ ...storeEnv, FACTORY_PLANNER_PLAN: "plan-map" }, async (registered) => {
-      const mapTools = [...registered.keys()].filter((name) => name.startsWith("map_")).sort();
-      expect(mapTools).toEqual(["map_move", "map_read", "map_retire"]);
     });
   });
 
@@ -163,11 +157,13 @@ describe("reviewer tools", () => {
     const env = { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_STORE_ROOT: root, FACTORY_ORCHESTRATOR_PLAN: "plan-adv", FACTORY_ORCHESTRATOR_WAVE: id, FACTORY_ORCHESTRATOR_WORKTREE: caseDir };
     const saved = { ...process.env };
     Object.assign(process.env, env);
+    const unassign = assignAgentValues(env);
     try {
       const registered = new Map<string, { execute: Execute }>();
       defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
       await body(registered, root, id);
     } finally {
+      unassign();
       for (const key of Object.keys(env)) {
         if (saved[key] === undefined) delete process.env[key];
         else process.env[key] = saved[key];
@@ -222,6 +218,7 @@ describe("reviewer tools", () => {
     const env = { FACTORY_ORCHESTRATOR_PLAN: "plan-order", FACTORY_ORCHESTRATOR_WAVE: id, FACTORY_ORCHESTRATOR_WORKTREE: caseDir };
     const saved = { ...process.env };
     Object.assign(process.env, env);
+    const unassign = assignAgentValues(env);
     try {
       const registered = new Map<string, { execute: Execute }>();
       defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
@@ -231,6 +228,7 @@ describe("reviewer tools", () => {
       expect(results.map((result) => result.isError)).toEqual([undefined, undefined]);
       expect((await readWave(id)).fold.tasks.map((added) => added.key)).toEqual(["first", "second"]);
     } finally {
+      unassign();
       for (const key of Object.keys(env)) {
         if (saved[key] === undefined) delete process.env[key];
         else process.env[key] = saved[key];
@@ -251,9 +249,11 @@ describe("reviewer tools", () => {
     const env = { FACTORY_ORCHESTRATOR_PLAN: "plan-adv", FACTORY_ORCHESTRATOR_WAVE: ids[0], FACTORY_ORCHESTRATOR_WORKTREE: caseDir };
     const saved = { ...process.env };
     Object.assign(process.env, env);
+    const unassign = assignAgentValues(env);
     const registered = new Map<string, { execute: Execute }>();
     defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
     const done = async () => {
+      unassign();
       for (const key of Object.keys(env)) {
         if (saved[key] === undefined) delete process.env[key];
         else process.env[key] = saved[key];
@@ -338,21 +338,22 @@ describe("reviewer tools", () => {
     }
   });
 
-  test("the orchestrator's child is offered every tool its extension registers", () => {
+  test("a factory pi is offered every tool its extension registers by some role", () => {
     const env = { FACTORY_ORCHESTRATOR_PLAN: "plan-adv", FACTORY_ORCHESTRATOR_WAVE: crypto.randomUUID(), FACTORY_ORCHESTRATOR_WORKTREE: caseDir };
     const saved = { ...process.env };
     Object.assign(process.env, env);
+    const unassign = assignAgentValues(env);
     const registered: string[] = [];
     try {
       defaultExtension({ registerTool: (tool: { name: string }) => registered.push(tool.name), on: () => {} } as unknown as ExtensionAPI);
     } finally {
+      unassign();
       for (const key of Object.keys(env)) {
         if (saved[key] === undefined) delete process.env[key];
         else process.env[key] = saved[key];
       }
     }
-    const offered: readonly string[] = ROLE_SETTINGS.orchestrator.factoryTools;
-    expect(registered.filter((name) => name !== "submit_verdict" && !offered.includes(name))).toEqual([]);
+    expect(registered.filter((name) => !FACTORY_TOOLS.has(name))).toEqual([]);
   });
 
   test("notify_supervisor sends one quiet notice to the wave's origin and the review goes on", async () => {
@@ -404,13 +405,11 @@ describe("turn diff of a role child", () => {
     const branch: unknown[] = [];
     const context = { sessionManager: { getBranch: () => branch } };
     const start = async () => {
-      const saved = process.env[DIFF_WATCH_ENV];
-      process.env[DIFF_WATCH_ENV] = JSON.stringify(watch);
+      const unassign = assignAgentValues({ [DIFF_WATCH_ENV]: JSON.stringify(watch) });
       try {
         return await handlers.get("before_agent_start")!({ messageType: "user" }, context);
       } finally {
-        if (saved === undefined) delete process.env[DIFF_WATCH_ENV];
-        else process.env[DIFF_WATCH_ENV] = saved;
+        unassign();
       }
     };
     return { start, branch };

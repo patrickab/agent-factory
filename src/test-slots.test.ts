@@ -142,15 +142,15 @@ await takeSlot(${JSON.stringify(slots)}); console.log("held"); await Bun.sleep(6
     await release!();
   });
 
-  test("queue sizes: tests 1, gates 3 per 16 GB, agents 0.8 per core; each overridable", () => {
+  test("queue sizes: tests 1, gates 3 per 16 GB; each overridable", () => {
     const GB = 2 ** 30;
-    const cases: [Record<string, string>, number, number, { test: number; gates: number; agent: number }][] = [
-      [{}, 8, 16 * GB, { test: 1, gates: 3, agent: 6 }],
-      [{}, 8, 32 * GB, { test: 1, gates: 6, agent: 6 }],
-      [{}, 8, 64 * GB, { test: 1, gates: 12, agent: 6 }],
-      [{}, 1, 2 * GB, { test: 1, gates: 1, agent: 2 }],
-      [{}, 20, 16 * GB, { test: 4, gates: 3, agent: 16 }],
-      [{ FACTORY_SLOTS: "2", FACTORY_GATE_SLOTS: "5", FACTORY_AGENTS: "4" }, 8, 16 * GB, { test: 2, gates: 5, agent: 4 }],
+    const cases: [Record<string, string>, number, number, { test: number; gates: number }][] = [
+      [{}, 8, 16 * GB, { test: 1, gates: 3 }],
+      [{}, 8, 32 * GB, { test: 1, gates: 6 }],
+      [{}, 8, 64 * GB, { test: 1, gates: 12 }],
+      [{}, 1, 2 * GB, { test: 1, gates: 1 }],
+      [{}, 20, 16 * GB, { test: 4, gates: 3 }],
+      [{ FACTORY_SLOTS: "2", FACTORY_GATE_SLOTS: "5", FACTORY_AGENTS: "4" }, 8, 16 * GB, { test: 2, gates: 5 }],
     ];
     for (const [env, cores, memory, sizes] of cases) expect(slotCounts(env, cores, memory)).toEqual(sizes);
   });

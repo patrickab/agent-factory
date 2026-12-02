@@ -4,7 +4,6 @@
  * - test: every merge gate command (except `gates` commands inside `mergeWorktree`, which hold a gates slot) and `factory slot -- <cmd>` holds one; the command gets `FACTORY_TEST_JOBS` =
  *   cores / size and `FACTORY_SLOT_HELD=1`. A process with `FACTORY_SLOT_HELD` set takes none
  * - gates: the `gates` step after a coder's turn (one `tsc` is about 1 GB), sized by the machine's memory
- * - agent: every coder, wave reviewer and scout
  * - A slot is a lock file held by a `flock` child while its stdin is open: a holder that dies frees its slot
  * - A taker leaves a marker in `waiting/` until it holds a slot; the oldest live marker takes the next free slot, so
  *   takers run in the order they asked, except that a factory gate run (`withSlot`, marker ending in `-gate`) goes
@@ -17,12 +16,10 @@ import type { CommandResult } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { procAlive, procStart } from "./lock.ts";
 
-export const SLOT_NAMES = ["test", "gates", "agent"] as const;
+export const SLOT_NAMES = ["test", "gates"] as const;
 export type SlotName = (typeof SLOT_NAMES)[number];
 export const TEST_JOBS_ENV = "FACTORY_TEST_JOBS";
 export const SLOT_HELD_ENV = "FACTORY_SLOT_HELD";
-/** Set in the environment of a running agent: a scout it starts runs on its slot and takes none. */
-export const AGENT_HELD_ENV = "FACTORY_AGENT_HELD";
 /** How often a waiting process tries the slots again. */
 const POLL_MS = 1000;
 const MEMORY_BYTES = totalmem();
@@ -49,7 +46,6 @@ export function slotCounts(env: Env, cores: number, memoryBytes: number): Record
   return {
     test: positive(env.FACTORY_SLOTS) ?? Math.max(1, Math.floor(cores / 4) - 1),
     gates: positive(env.FACTORY_GATE_SLOTS) ?? Math.max(1, Math.round((3 * memoryBytes) / (16 * 2 ** 30))),
-    agent: positive(env.FACTORY_AGENTS) ?? Math.max(2, Math.floor(0.8 * cores)),
   };
 }
 
@@ -80,7 +76,7 @@ async function tryLock(path: string): Promise<(() => Promise<void>) | null> {
   };
 }
 
-/** Takes a free slot once no taker before it waits (`isGate` goes before agent runs): its release, or null when `stop()` ended the wait. */
+/** Takes a free slot once no taker before it waits (`isGate` goes before `factory slot` runs): its release, or null when `stop()` ended the wait. */
 export async function takeSlot(pool: SlotPool, stop: () => boolean = () => false, isGate = false): Promise<(() => Promise<void>) | null> {
   const waiting = join(pool.dir, "waiting");
   await mkdir(waiting, { recursive: true });

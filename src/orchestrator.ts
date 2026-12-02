@@ -9,7 +9,7 @@
  * - An orchestrating turn's brief (`brief.md`) holds the documents its session starts from: the goal, the wave's tasks with
  *   their states, the plan document (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave
  *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, what runs
- *   now (free agent slots, the started tasks of the open waves on its target), the plan's scouts
+ *   now (free pi-slots, the started tasks of the open waves on its target), the plan's scouts
  * - Its turn ends with `orchestration_done {summary}`; the wave runner (`wave-build.ts`) moves the stage
  * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
  *   so does a wave whose holders ended (the stage's `detail` says why), told its tasks to add what it still lacks
@@ -34,7 +34,7 @@ import { compose } from "./context-launcher.ts";
 import { ls } from "./store.ts";
 import { planScouts, type PlanScout } from "./scouts.ts";
 import { waveContractName } from "./core-contracts.ts";
-import { freeSlots, slotPool } from "./test-slots.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 import { messageText, type AgentLaunch } from "./state.ts";
 import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "./contracts.ts";
 import { short } from "./util.ts";
@@ -135,10 +135,11 @@ async function stackLines(fold: WaveFold): Promise<string[]> {
   return [...(stacked.length === 0 ? [] : [stackedLine]), ...(providers.length === 0 ? [] : [providersLine])];
 }
 
-/** The free agent slots now; the caller's own turn holds one of them. */
+/** The free pi-slots now; the caller's own turn holds one of them. */
 export async function freeSlotLine(): Promise<string> {
-  const pool = slotPool("agent");
-  return `Free agent slots: ${await freeSlots(pool)} of ${pool.count} (your own turn holds one).`;
+  const { cap, slots } = await lookPiSlots();
+  const heldCount = slots.filter((entry) => entry.owner !== null).length;
+  return `Free pi-slots: ${Math.max(0, cap - heldCount)} of ${cap} (your own turn holds one).`;
 }
 
 /** The started, unfinished tasks of the open waves on the wave's target. */
