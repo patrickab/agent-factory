@@ -10,6 +10,7 @@ import { TASK_HANDLERS, type TimelineEntry } from "./core-tasks.ts";
 import { waveTaskViews } from "./core-waves.ts";
 import { lookWave, readScouts, type AgentRow } from "./wave-views.ts";
 import { plannerView } from "./plan-views.ts";
+import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem, type SessionRole } from "./cold-resumes.ts";
 import { feature, spec, type Handlers } from "./feature.ts";
 import { goalRow, goalState, planWaves, servedGoals, type GoalState } from "./feature-plans.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
@@ -106,6 +107,21 @@ function firstTurnCache(agents: readonly AgentRow[]): Record<ModelRole, number |
   return Object.fromEntries(MODEL_ROLES.map((role) => [role, rate(role)])) as Record<ModelRole, number | null>;
 }
 
+type ColdResumeSummary = { role: SessionRole; count: number; extraCost: number }[];
+
+/** Per role with at least one cold resume, their count and extra cost in dollars. */
+function coldResumeSummary(items: readonly ColdResumeItem[]): ColdResumeSummary {
+  return SESSION_ROLES.flatMap((role) => {
+    const ofRole = items.filter((item) => item.role === role);
+    return ofRole.length === 0 ? [] : [{ role, count: ofRole.length, extraCost: cents(ofRole.reduce((sum, item) => sum + (item.extraCost), 0)) }];
+  });
+}
+
+/** Each role's cold resumes and their extra cost. */
+function coldResumeText(summary: ColdResumeSummary): string {
+  return summary.length === 0 ? "none" : summary.map(({ role, count, extraCost }) => `${role} ${count} $${extraCost}`).join(", ");
+}
+
 /** Read-only numbers of every wave and task of the plan, from what `waves.get` and `tasks.get` compute. */
 const reportPlan: Handler = async (params) => {
   const { plan, waves } = await planWaves("plans.report", params);
@@ -144,6 +160,7 @@ const reportPlan: Handler = async (params) => {
     architect: { cost: architectCost, launches: launchesOf(await readArchitectLog(plan.store)) },
     planner: { cost: cents(plannerCost - architectCost), launches: launchesOf(await readPlannerLog(plan.store)) },
     cache: firstTurnCache([...waveAgents, ...(planner?.agents ?? [])]),
+    coldResumes: coldResumeSummary(await readColdResumes(plan.store)),
     goals: (file?.goals ?? []).map((goal) => ({ id: goal.id, title: goal.title, ...goalState(goal, waveReports) })),
     waves: waveReports,
     points: { open, closed: points.length - open.length },
@@ -173,9 +190,9 @@ function waveReportMarkdown(wave: WaveReport): string[] {
   ];
 }
 
-/** The plan's report document: per wave its orchestrator, cost, review outcome and tasks. */
-export function planReportMarkdown(store: string, waves: readonly WaveReport[]): string {
-  return [`# Report of plan ${store}`, "", ...waves.flatMap(waveReportMarkdown)].join("\n").trimEnd() + "\n";
+/** The plan's report document: its cold resumes, per wave its orchestrator, cost, review outcome and tasks. */
+export function planReportMarkdown(store: string, waves: readonly WaveReport[], coldResumes: ColdResumeSummary): string {
+  return [`# Report of plan ${store}`, "", `- cold resumes: ${coldResumeText(coldResumes)}`, "", ...waves.flatMap(waveReportMarkdown)].join("\n").trimEnd() + "\n";
 }
 
 /** Rewrites `run/report.md` of the plan's store from the state of the plan's waves. */
@@ -187,8 +204,10 @@ export async function writePlanReport(store: string): Promise<void> {
     const all = await listWaves();
     const records = await tasksById();
     const planWaveFiles = all.filter((wave) => wave.declaration.plan === store);
+    await recordColdResumes(store, planWaveFiles, records);
+    const coldResumes = coldResumeSummary(await readColdResumes(store));
     const reports = await Promise.all(planWaveFiles.map(async (wave) => (await waveReport(wave, all, records)).report));
-    await writeAtomic(join(storeDir, "run", "report.md"), planReportMarkdown(store, reports));
+    await writeAtomic(join(storeDir, "run", "report.md"), planReportMarkdown(store, reports, coldResumes));
   });
 }
 
@@ -202,7 +221,7 @@ export const REPORT = feature({
   name: "report",
   actions: {
     "plans.report": spec(
-      "Read-only numbers of a plan for the retro, by goal and per wave and task: per goal of the plan file its waves and their summed cost (a wave serving several goals counts whole in each, so the goals need not add up to the total); per wave its id, its orchestrator's output tokens, cost and distinct launches (tier, model, thinking; in order of first use), its reviewer's distinct launches, every scout of the wave and its tasks with its launch, cost (the orchestrator's turns in the waves they served), time per stage, the count of wave reviews, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries, and every task of the wave with its state (pending before it started), rounds, time, questions asked, timeouts, flaky tests and recorded agents (coder and reviewer launches); and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total, every wave, the planner and the architect once), orchestrator {cost}, architect {cost, launches} (its turns), planner {cost, launches} (its turns and its scouts), cache {coder, reviewer, orchestrator, scout, planner, architect} (per role the share of first-turn input tokens read from the cache, summed over the first assistant message of each of its session files, 0..1; null without one), goals {id, title, cost, waves}[], waves {id, tag, stage, orchestrator {output, cost, launches}, reviewer {launches}, scouts {id, concern, agent}[], cost, timeMs, reviews, rejections, timeouts, flaky, goals, feedback, tasks {key, state, cost, rounds, timeMs, timeouts, flaky, questions, agents}[]}[], points {open, closed}}",
+      "Read-only numbers of a plan for the retro, by goal and per wave and task: per goal of the plan file its waves and their summed cost (a wave serving several goals counts whole in each, so the goals need not add up to the total); per wave its id, its orchestrator's output tokens, cost and distinct launches (tier, model, thinking; in order of first use), its reviewer's distinct launches, every scout of the wave and its tasks with its launch, cost (the orchestrator's turns in the waves they served), time per stage, the count of wave reviews, rejections with the files their findings cite, timeouts, flaky test names, count of feedback entries, and every task of the wave with its state (pending before it started), rounds, time, questions asked, timeouts, flaky tests and recorded agents (coder and reviewer launches); and the plan's open points with kind, place, wave and task. Answers {store, cost (the plan's total, every wave, the planner and the architect once), orchestrator {cost}, architect {cost, launches} (its turns), planner {cost, launches} (its turns and its scouts), cache {coder, reviewer, orchestrator, scout, planner, architect} (per role the share of first-turn input tokens read from the cache, summed over the first assistant message of each of its session files, 0..1; null without one), coldResumes {role, count, extraCost}[] (per role with any, the requests the plan's cold-resume log holds as sent after the prompt cache expired, and their extra cost in dollars), goals {id, title, cost, waves}[], waves {id, tag, stage, orchestrator {output, cost, launches}, reviewer {launches}, scouts {id, concern, agent}[], cost, timeMs, reviews, rejections, timeouts, flaky, goals, feedback, tasks {key, state, cost, rounds, timeMs, timeouts, flaky, questions, agents}[]}[], points {open, closed}}",
       { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
       ["plan"],
       false,
@@ -214,6 +233,7 @@ export const REPORT = feature({
           orchestrator: { cost: number };
           planner: { cost: number };
           cache: Record<ModelRole, number | null>;
+          coldResumes: ColdResumeSummary;
           goals: ({ id: string; title: string } & GoalState)[];
           waves: { tag: string; cost: number; goals: string[]; tasks: unknown[] }[];
           points: { open: Point[]; closed: number };
@@ -224,6 +244,7 @@ export const REPORT = feature({
             { label: "orchestrator", text: `$${report.orchestrator.cost}` },
             { label: "planner", text: `$${report.planner.cost}` },
             { label: "cache", text: cacheText(report.cache) },
+            { label: "cold resumes", text: coldResumeText(report.coldResumes) },
             ...report.goals.map((goal) => goalRow(goal)),
             ...report.waves.filter((wave) => wave.goals.length === 0).map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` })),
             ...report.points.open.map(pointRow),

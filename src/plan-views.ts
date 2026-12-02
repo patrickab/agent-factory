@@ -63,7 +63,7 @@ export type PlannerTurnView = {
 };
 
 /** The Pi session file a turn wrote in its directory `dir`, null before it wrote one. */
-async function turnSession(dir: string): Promise<string | null> {
+export async function turnSession(dir: string): Promise<string | null> {
   const name = (await readdir(dir).catch(() => [] as string[])).find((entry) => entry.endsWith(".jsonl"));
   return name === undefined ? null : join(dir, name);
 }

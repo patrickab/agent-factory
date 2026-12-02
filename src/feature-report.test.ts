@@ -117,3 +117,31 @@ test("writePlanReport writes a section per wave with its orchestrator's launches
   await writePlanReport(absent);
   expect(existsSync(join(memoryStoreRoot(), absent))).toBe(false);
 });
+
+test("writePlanReport records each cold resume once and plans.report and run/report.md answer them per role", async () => {
+  const { store, orchestrated } = await planWithTwoWaves();
+  const sixMinutesMs = 6 * 60_000;
+  const start = Date.now() - 2 * sixMinutesMs;
+  const at = (offsetMs: number) => new Date(start + offsetMs).toISOString();
+  const user = (offsetMs: number) => ({ type: "message", id: `u${offsetMs}`, timestamp: at(offsetMs), message: { role: "user", content: [{ type: "text", text: "orchestrate" }] } });
+  const request = (offsetMs: number) => ({
+    type: "message",
+    id: `a${offsetMs}`,
+    timestamp: at(offsetMs),
+    message: { role: "assistant", provider: "test", model: "m", content: [{ type: "text", text: "done" }], usage: { input: 10, output: 1, cacheRead: 0, cacheWrite: 1000, cost: { input: 0.01, cacheWrite: 1, cacheRead: 0, total: 1.01 } } },
+  });
+  const session = [{ type: "session", id: "orchestrator-session", timestamp: at(0) }, user(0), request(1), user(sixMinutesMs), request(sixMinutesMs + 1)];
+  const home = orchestratorHome(orchestrated);
+  writeFileSync(join(home.dir, `0_${home.sessionId}.jsonl`), session.map((entry) => JSON.stringify(entry)).join("\n"));
+  mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
+
+  await writePlanReport(store);
+  await writePlanReport(store);
+
+  const lines = readFileSync(join(memoryStoreRoot(), store, "run", "cold-resumes.jsonl"), "utf8").split("\n").filter((line) => line.includes(`a${sixMinutesMs + 1}`));
+  expect(lines).toHaveLength(1);
+  expect(JSON.parse(lines[0]).data).toMatchObject({ role: "orchestrator", wave: "plan/w1" });
+  const { coldResumes } = (await callAction("plans.report", { plan: store })) as { coldResumes: unknown[] };
+  expect(coldResumes).toEqual([{ role: "orchestrator", count: 1, extraCost: 1 }]);
+  expect(readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8")).toContain("cold resumes: orchestrator 1");
+});
