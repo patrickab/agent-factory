@@ -163,14 +163,14 @@ export function orchestratorQuestionKey(waveId: string, events: readonly { kind:
  * The reviewer's word to the supervisor: its `note` events and the `fix:` tasks it started, information each.
  * The orchestrator's questions ask for an answer; its ordering of the wave (`update` with `why`) is quiet.
  */
-function reviewerNotices({ view, events }: NoticeWave, origin: string): Notice[] {
+function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskIds: ReadonlySet<string>, landedPlans: ReadonlySet<string>): Notice[] {
   return events.flatMap((entry, index): Notice[] => {
     if (entry.kind === "note") {
       const { text, taskId, to, by } = entry as { kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed" };
       if (by === "plan") return [];
       if (by === "plan_failed") {
         const title = `plans.finish of wave ${view.tag}'s plan did not land`;
-        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), needsAnswer: true }];
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), needsAnswer: !landedPlans.has(view.plan ?? "") }];
       }
       if (by === "orchestrator" && taskId === null) {
         const title = `the orchestrator of wave ${view.tag} asks: answer it with waves.message`;
@@ -179,7 +179,9 @@ function reviewerNotices({ view, events }: NoticeWave, origin: string): Notice[]
       }
       if (by === "orchestrator") {
         const title = `the orchestrator of wave ${view.tag} passes on the question of task ${short(taskId)}: answer it with tasks.message`;
-        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), needsAnswer: true }];
+        // A done task refuses tasks.message: the question is closed, a reminder would repeat it forever.
+        const needsAnswer = taskId !== null && openTaskIds.has(taskId) && !waveFinal(view.stage);
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), needsAnswer }];
       }
       if (to !== undefined) {
         const title = `task ${short(taskId ?? "")} of wave ${view.tag} hands over to task ${to}, which has ended: route it`;
@@ -208,11 +210,13 @@ export function scoutNoticeKey(id: string): string {
 
 /**
  * The notices of the events in `tasks`, `waves` and the items of the features (`looked`, by feature name: `scouts`,
- * `gates` the gate proofs, `plans` the ended `hooks.after_land` runs), delivered or not: waves first, then tasks, then
+ * `gates` the gate proofs, `plans` the ended `hooks.after_land` runs, `landedPlans` the stores of plans that landed: their failed-landing notes need no answer), delivered or not: waves first, then tasks, then
  * each feature's in the features' order (`features.ts`).
  */
 export function pendingNotices(tasks: readonly TaskView[], waves: readonly NoticeWave[], looked: Readonly<Record<string, readonly unknown[]>> = {}): Notice[] {
   const notices: Notice[] = [];
+  const openTaskIds = new Set(tasks.filter((task) => task.state === null || !isFinal(task.state)).map((task) => task.id));
+  const landedPlans = new Set(looked.landedPlans as readonly string[] | undefined);
   const stages = new Map(waves.map((wave) => [wave.view.id, wave.view.stage]));
   const orchestratedWaves = new Map(waves.filter((wave) => wave.view.goal !== undefined).map((wave) => [wave.view.id, wave]));
   const interruptedWaves = new Set(waves.filter((wave) => wave.view.interrupted).map((wave) => wave.view.id));
@@ -226,7 +230,7 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     const notice = waveNotice(wave, view.origin, interruptedTasks, endsMilestone ? milestone : []);
     // A rejection or failed suites of an orchestrated wave go to its orchestrator first (`wave-runner.ts`).
     const awaitsOrchestrator = awaitsWaveRuling(view.stage, orchestratedWaves.has(view.id), wave.events as readonly WaveEvent[]);
-    notices.push(...(orchestratedWaves.has(view.id) ? unreadNotices(wave, view.origin) : contractNotices(wave, view.origin)), ...reviewerNotices(wave, view.origin));
+    notices.push(...(orchestratedWaves.has(view.id) ? unreadNotices(wave, view.origin) : contractNotices(wave, view.origin)), ...reviewerNotices(wave, view.origin, openTaskIds, landedPlans));
     if (notice !== null && !awaitsOrchestrator) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(endsMilestone ? { startsTurn: true as const } : {}) });
     const silent = silenceNotice(`wave:${view.id}`, view.silentSince, view.origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));
     if (silent !== null) notices.push(silent);

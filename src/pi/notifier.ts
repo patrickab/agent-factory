@@ -18,6 +18,7 @@ import { callAction, noticeInputs } from "../core.ts";
 import type { WaveLook } from "../wave-views.ts";
 import type { TreeInput } from "../view-rows.ts";
 import { plannerNoticeItems } from "../feature-planner.ts";
+import { isPlanLanded } from "../feature-plans.ts";
 import { isFinal } from "../state.ts";
 import { claimNotices, readDelivered, type Sending } from "../notified.ts";
 import { openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice, type NoticeWave } from "../notify.ts";
@@ -100,6 +101,14 @@ export function checkoutHead(root: string): string | null {
   } catch {
     return null; // no note about the factory beats a notifier that cannot look
   }
+}
+
+/** The stores of the plans whose waves hold a failed-landing note and that landed since. */
+async function landedPlansOf(waves: readonly NoticeWave[]): Promise<string[]> {
+  const failed = waves.filter(({ events }) => events.some((event) => event.kind === "note" && (event as { by?: string }).by === "plan_failed"));
+  const stores = [...new Set(failed.flatMap(({ view }) => (view.plan === null ? [] : [view.plan])))];
+  const landed = await Promise.all(stores.map((store) => isPlanLanded(store)));
+  return stores.filter((_store, index) => landed[index]);
 }
 
 export function startNotifier(options: NotifierOptions): Notifier {
@@ -252,13 +261,14 @@ export function startNotifier(options: NotifierOptions): Notifier {
       again = true; // the retried work is read afresh
       return;
     }
+    const landedPlans = await landedPlansOf(waves);
     const proofs = await proofsOf(origin);
     const delivered = await readDelivered();
     const scouts = await openScouts(delivered);
     const open = openWork(tasks, waves);
     const peerNotes = [...peerNotices(origin, open, waves, peers), ...(await settingsNotes(new Set(open.map((work) => work.repo)))), ...factoryNote()];
     // First: a look's last message starts its turn, a peer note never does.
-    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, planner: await plannerNoticeItems(planners), plans: await endedLandHooksOf(origin) }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
+    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, planner: await plannerNoticeItems(planners), plans: await endedLandHooksOf(origin), landedPlans }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
     const now = Date.now();
     const due = notices.flatMap((notice) => {
       const sending = delivered.get(notice.key);

@@ -191,7 +191,7 @@ test("the orchestrator's own question names waves.message and stops needing an a
     { events: [...base, passedOn, message], needsAnswer: [true], question: undefined },
   ];
   for (const { events, needsAnswer, question } of cases) {
-    const notices = pendingNotices([], [wave({}, events)]);
+    const notices = pendingNotices([task({ state: "waiting_answer", wave: WAVE_ID })], [wave({}, events)]).filter((notice) => notice.key.includes(":note:"));
     expect(notices.map((notice) => notice.needsAnswer)).toEqual(needsAnswer);
     expect(orchestratorQuestionKey(WAVE_ID, events)).toBe(question === undefined ? undefined : `wave:${WAVE_ID}:note:${question}`);
   }
@@ -213,6 +213,24 @@ test("waveCard says which waves the orchestration waits for", () => {
   const held = waveCard(fixtureWave({ heldBy: ["22222222-aaaa-bbbb-cccc-dddddddddddd"] }), "t").rows?.find((row) => row.label === "orchestration waits");
   expect(held?.text).toContain("22222222");
   expect(waveCard(fixtureWave({ heldBy: [] }), "t").rows?.some((row) => row.label === "orchestration waits")).toBe(false);
+});
+
+test("a question passed on stops needing an answer once its task is done or its wave final", () => {
+  const passedOn = { kind: "note", by: "orchestrator", taskId: TASK_ID, text: "Q" };
+  const events = [{ kind: "tasks" }, { kind: "stage" }, passedOn];
+  const needsAnswer = (tasks: TaskView[], over: Partial<WaveView>) => pendingNotices(tasks, [wave(over, events)]).filter((notice) => notice.key.includes(":note:")).map((notice) => notice.needsAnswer);
+  expect(needsAnswer([task({ state: "waiting_answer", wave: WAVE_ID })], {})).toEqual([true]);
+  expect(needsAnswer([task({ state: "done", wave: WAVE_ID })], {})).toEqual([false]);
+  expect(needsAnswer([], {})).toEqual([false]);
+  expect(needsAnswer([task({ state: "waiting_answer", wave: WAVE_ID })], { stage: "merged" })).toEqual([false]);
+});
+
+test("a failed landing needs no answer once its plan landed", () => {
+  const failed = { kind: "note", by: "plan_failed", taskId: null, text: "x" };
+  const events = [{ kind: "tasks" }, { kind: "stage" }, failed];
+  const needsAnswer = (landedPlans: string[]) => pendingNotices([], [wave({ stage: "merged", plan: "r/p" }, events)], { landedPlans }).filter((notice) => notice.key.includes(":note:")).map((notice) => notice.needsAnswer);
+  expect(needsAnswer([])).toEqual([true]);
+  expect(needsAnswer(["r/p"])).toEqual([false]);
 });
 
 test("an unanswered orchestrator question of a merged wave needs no answer", () => {

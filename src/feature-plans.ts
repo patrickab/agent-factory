@@ -91,6 +91,18 @@ const finishPlan: Handler = async (params, context) => {
   return withLock(lock, `plan ${plan.store} is being landed`, Infinity, () => landPlan(plan, context));
 };
 
+async function isTipOnTarget({ repo, target }: Plan, tip: string): Promise<boolean> {
+  return (await runCommand(["git", "merge-base", "--is-ancestor", tip, `refs/heads/${target}`], { cwd: repo })).exitCode === 0;
+}
+
+/** Whether the plan's central tip is on its target; false for a store without a plan. */
+export async function isPlanLanded(store: string): Promise<boolean> {
+  const plan = await readPlan(store);
+  if (plan === undefined) return false;
+  const tip = await git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
+  return isTipOnTarget(plan, tip);
+}
+
 /** `alreadyLanded` when the target holds the central tip: an earlier caller landed it, nothing runs again. */
 async function landPlan(plan: Plan, { env, origin }: CallContext) {
   const waves = (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === plan.store);
@@ -100,8 +112,7 @@ async function landPlan(plan: Plan, { env, origin }: CallContext) {
   const { target } = plan;
   const centralTip = () => git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
   let tip = await centralTip();
-  const isLanded = (await runCommand(["git", "merge-base", "--is-ancestor", tip, `refs/heads/${target}`], { cwd: plan.repo })).exitCode === 0;
-  if (isLanded) return { store: plan.store, branch: plan.branch, target, commit: tip, stashConflicts: [], alreadyLanded: true };
+  if (await isTipOnTarget(plan, tip)) return { store: plan.store, branch: plan.branch, target, commit: tip, stashConflicts: [], alreadyLanded: true };
   if (await commitDecisionsFile(plan)) tip = await centralTip();
   const proofId = await baseProof(plan.repo, plan.branch, tip, origin ?? null, env ?? process.env);
   // baseProof answers a passed proof of the tip or a running one; a failed one is never reused, so a new proof runs.
