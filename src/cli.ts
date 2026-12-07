@@ -13,7 +13,8 @@ import { join } from "node:path";
 import { agentActions, agentError } from "./agent-view.ts";
 import { ACTIONS, callAction, FactoryError } from "./core.ts";
 import { actionView, callFactoryTool, factoryToolError, hasView } from "./factory-tool.ts";
-import { TASK_SESSION_ENV } from "./runner.ts";
+import type { ToolRole } from "./context-launcher.ts";
+import { AGENT_ROLE_ENV } from "./role-settings.ts";
 import { runInSlot } from "./test-slots.ts";
 import { errorText } from "./util.ts";
 
@@ -51,7 +52,7 @@ function printJson(value: unknown): void {
 async function toolCall(action: string, arg: string | undefined, signal: AbortSignal): Promise<number> {
   try {
     const params = await readParams(arg);
-    const answer = await callFactoryTool({ ...(params as object), action }, process.env[TASK_SESSION_ENV] === "1", { cwd: process.cwd(), signal, origin: process.env.PI_SESSION_ID });
+    const answer = await callFactoryTool({ ...(params as object), action }, (process.env[AGENT_ROLE_ENV] ?? "supervisor") as ToolRole, { cwd: process.cwd(), signal, origin: process.env.PI_SESSION_ID });
     process.stdout.write(`${JSON.stringify(answer)}\n`);
     return 0;
   } catch (error) {

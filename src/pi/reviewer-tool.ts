@@ -89,7 +89,7 @@ function stubEarlierToolResults(pi: ExtensionAPI): void {
 /** An action of the orchestrator as the wave's session would take it: a ruling it settles is recorded as its decision. */
 async function rulingCall(wave: string, params: Record<string, unknown>): Promise<void> {
   const { origin } = (await findWave(wave)).declaration;
-  await callFactoryTool(params, false, { origin: origin ?? undefined });
+  await callFactoryTool(params, "supervisor", { origin: origin ?? undefined });
 }
 
 /** The id of the wave's task `key`: its task's, or its pending spec's before it started. */

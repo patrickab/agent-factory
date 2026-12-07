@@ -2,7 +2,7 @@
  * The `factory` tool in Pi: every core action for an agent, one tool call per action. Its name, description, schema
  * and answer come from `factory-tool.ts`, which the MCP server shares.
  * - Sequential: one call at a time. Every failure is an `isError` result without details
- * - In a task session only the actions with `mutates: false` are offered
+ * - It offers the actions the caller's role declares (`toolRole`, `agentActions`)
  * - A call passes the session's id as `origin`: `tasks.start` and `waves.start` record it, notifications go there
  * - Every call runs in a child, `bun <checkout>/src/cli.ts <action> - --tool`: a session (and pi-host) keeps the modules
  *   it loaded, the child loads the checkout as it is on disk, so an updated factory needs no reload
@@ -13,6 +13,8 @@ import { agentError } from "../agent-view.ts";
 import type { FactoryCard } from "../cards.ts";
 import { actionView, agentActions, factoryToolDescription, FACTORY_TOOL_NAME, factoryToolError, factoryToolParameters } from "../factory-tool.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
+import type { ToolRole } from "../context-launcher.ts";
+import { AGENT_ROLE_ENV } from "../role-settings.ts";
 import { agentChildEnv, agentValue } from "./agent-values.ts";
 import { onPath } from "../spawn.ts";
 import type { ScoutTracker } from "./scout-tool.ts";
@@ -33,16 +35,14 @@ export const toolFailureLine = (error: unknown) => (error instanceof ToolCallFai
 
 const childFailure = (message: string) => new ToolCallFailure(agentError({ code: "failed", message }));
 
-export type FactoryToolCall = { params: Record<string, unknown>; taskSession: boolean; cwd: string; origin: string; signal?: AbortSignal };
+export type FactoryToolCall = { params: Record<string, unknown>; role: ToolRole; cwd: string; origin: string; signal?: AbortSignal };
 
 /** Runs one factory tool call (`{action, ...}`) in the checkout's CLI; throws a `ToolCallFailure`. */
 export async function callFactoryToolChild(call: FactoryToolCall): Promise<{ text: string; result: unknown; card: FactoryCard }> {
   const bun = onPath("bun");
   if (bun === null) throw childFailure("bun is not on PATH: the factory tool runs its calls with it");
   const { action, ...params } = call.params;
-  const env: Record<string, string | undefined> = { ...agentChildEnv(), PI_SESSION_ID: call.origin };
-  if (call.taskSession) env[TASK_SESSION_ENV] = "1";
-  else delete env[TASK_SESSION_ENV];
+  const env: Record<string, string | undefined> = { ...agentChildEnv(), PI_SESSION_ID: call.origin, [AGENT_ROLE_ENV]: call.role };
   const child = Bun.spawn([bun, CLI_PATH, String(action), "-", "--tool"], { cwd: call.cwd, env, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
   const interrupt = () => child.kill("SIGINT");
   if (call.signal?.aborted) interrupt();
@@ -72,16 +72,23 @@ export function isTaskSession(branch: Iterable<{ type: string }>): boolean {
   return false;
 }
 
+/** The caller's role: the assigned one in a factory pi, else coder in a session holding a task, else the supervisor. */
+export function toolRole(branch: Iterable<{ type: string }>): ToolRole {
+  const assignedRole = agentValue(AGENT_ROLE_ENV);
+  if (assignedRole !== undefined) return assignedRole as ToolRole;
+  return isTaskSession(branch) ? "coder" : "supervisor";
+}
+
 /** `view`: the session's card switch (`registerCardRenderers`), shared with the notices. */
 export function registerFactoryTool(pi: ExtensionAPI, scouts?: ScoutTracker, view: CardSwitch = { agentText: false }): void {
-  // A task's agent is known at registration (a factory pi registers again at each session start); a session that
+  // An assigned role is known at registration (a factory pi registers again at each session start); a session that
   // gets its task later is checked per call.
-  const offeredActions = agentActions(agentValue(TASK_SESSION_ENV) === "1");
+  const offeredActions = agentActions(toolRole([]));
   pi.registerTool({
     name: FACTORY_TOOL_NAME,
     label: "Factory",
     description: factoryToolDescription(offeredActions),
-    promptSnippet: "Run a self-contained coding task in the background in a git repo with a factory.yaml; wait for it with tasks.wait or check it with tasks.get",
+    promptSnippet: "Look up the factory's tasks and waves, and act on them as far as your role allows (help lists the actions)",
     parameters: factoryToolParameters(offeredActions),
     executionMode: "sequential",
     ...factoryToolRenderers(view),
@@ -94,7 +101,7 @@ export function registerFactoryTool(pi: ExtensionAPI, scouts?: ScoutTracker, vie
         }
         const { text, result, card } = await callFactoryToolChild({
           params: params as Record<string, unknown>,
-          taskSession: isTaskSession(ctx.sessionManager.getBranch()),
+          role: toolRole(ctx.sessionManager.getBranch()),
           cwd: ctx.cwd,
           // The declaring session of a wave (`waves.start`): Pi's public session id.
           origin: ctx.sessionManager.getSessionId(),

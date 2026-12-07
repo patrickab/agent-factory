@@ -13,7 +13,7 @@ import { appendWaveEvent, createWave, readWave } from "./waves.ts";
 
 useCoreFixture();
 
-const tool = (params: Record<string, unknown>, origin: string) => callFactoryTool(params, false, { origin });
+const tool = (params: Record<string, unknown>, origin: string) => callFactoryTool(params, "supervisor", { origin });
 
 let waveCount = 0;
 /** A wave written directly (no runner); `goal` makes it orchestrated. */

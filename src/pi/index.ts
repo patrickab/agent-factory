@@ -396,7 +396,7 @@ export default function (pi: ExtensionAPI) {
     widget.ctx = undefined;
     widget.input = EMPTY_TREE_INPUT;
     widget.state = initialWidgetState();
-    // A factory pi serves the next agent: the factory tool's schema follows whether it is a task's.
+    // A factory pi serves the next agent: the factory tool's schema follows the assigned role.
     if (isFactoryPi()) registerFactoryTool(pi, scouts, cards);
     // A runner's Pi is a task's own session from the start; a session that gets its task later is checked per look.
     else {

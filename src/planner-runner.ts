@@ -27,7 +27,7 @@ async function runTurn(store: string, origin: string | null, turn: string, cause
   const plan = await readPlan(store);
   if (plan === undefined) throw new Error(`the store ${store} has no plan record`);
   const context = { origin: origin ?? undefined, env: process.env };
-  const { card } = await callFactoryTool({ action: "plans.get", plan: store }, false, { origin: context.origin });
+  const { card } = await callFactoryTool({ action: "plans.get", plan: store }, "supervisor", { origin: context.origin });
   const changedFiles = cause.kind === "milestone" ? await rewriteStaleMap(plan, process.env) : undefined;
   const input = { store, repo: plan.repo, branch: plan.branch, planDocument: card.text as string, turn, cause, changedFiles };
   const error = await runPlannerTurn(input, (text) => console.error(text));
@@ -35,7 +35,7 @@ async function runTurn(store: string, origin: string | null, turn: string, cause
   // DECISION GATE: Whether the architect takes a turn before the planner's: factory, from the planner's pending architect request
   if (await architectPending(store)) {
     // plan_done changed the execution plan: the architect reads the new one.
-    const { card: planned } = await callFactoryTool({ action: "plans.get", plan: store }, false, { origin: context.origin });
+    const { card: planned } = await callFactoryTool({ action: "plans.get", plan: store }, "supervisor", { origin: context.origin });
     const architectInput = { store, repo: plan.repo, branch: plan.branch, planDocument: planned.text as string, origin };
     const architectError = await runArchitect(architectInput, (text) => console.error(text));
     if (architectError !== null) return architectError.startsWith("the architect") ? architectError : `the architect failed: ${architectError}`;

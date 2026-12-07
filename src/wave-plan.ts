@@ -32,7 +32,7 @@ export async function landFinishedPlan(fold: WaveFold): Promise<void> {
   const isLandingNoted = events.some((event) => event.kind === "note" && (event.by === "plan" || event.by === "plan_failed") && event.at >= endedAt);
   if (!isPlanEnded || isLandingNoted) return;
   try {
-    const { result } = await callFactoryTool({ action: "plans.finish", plan: fold.plan }, false, { origin: fold.origin ?? undefined });
+    const { result } = await callFactoryTool({ action: "plans.finish", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
     const { target, commit, alreadyLanded } = result as { target: string; commit: string; alreadyLanded: boolean };
     // Another wave's runner landed it while this one waited for the plan's lock.
     if (alreadyLanded) return;
@@ -45,7 +45,7 @@ export async function landFinishedPlan(fold: WaveFold): Promise<void> {
 /** The wave's plan as one document (`plans.get`'s card text); null for a store without a plan record. */
 export async function wavePlanDocument(fold: WaveFold): Promise<string | null> {
   try {
-    const { card } = await callFactoryTool({ action: "plans.get", plan: fold.plan }, false, { origin: fold.origin ?? undefined });
+    const { card } = await callFactoryTool({ action: "plans.get", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
     return card.text as string;
   } catch (error) {
     if (error instanceof FactoryError && error.code === "not_found") return null;

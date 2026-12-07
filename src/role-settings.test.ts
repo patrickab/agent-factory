@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { AGENT_ROLES, LENS_READING_TOOLS, visibleTools } from "./role-settings.ts";
+import { AGENT_ROLES, visibleTools } from "./role-settings.ts";
+import { LENS_READING_TOOLS } from "./context-launcher.ts";
 
 const TODAYS_TOOLS: Record<string, string[]> = {
   reviewer: ["read", "grep", "find", "ls", "bash", "read_diff", "scout", "feedback", "notify_supervisor", "start_fix", "submit_verdict"],

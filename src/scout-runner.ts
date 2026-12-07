@@ -1,7 +1,7 @@
 /**
  * `bun scout-runner.ts <scout dir>`: one scout's detached runner (`scouts.ts` spawns it).
  * - Waits while `SCOUT_LIMIT` scouts of its caller run, then runs the scout in a pi-slot at the snapshot of its caller's
- *   folder (`scoutSnapshotRef`, deleted on the way out; `withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`role-settings.ts`)
+ *   folder (`scoutSnapshotRef`, deleted on the way out; `withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`context-launcher.ts`)
  * - The brief is the first message itself (the host has no `@file` inlining); `prompt.md` keeps it for the record
  * - Every assistant message records the running usage totals: a killed scout's cost stays in its record
  */

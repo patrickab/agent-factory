@@ -102,7 +102,7 @@ describe("pending changes", () => {
     const now = (await call("plans.get")) as PlanGoals;
     expect([now.at, now.goals.map((g) => g.requirements)]).toEqual([applied.at, [["a works"], ["b works"]]]);
     expect(await call("plans.pending")).toEqual({ store, changes: bothChanges });
-    const { card } = await callFactoryTool({ action: "plans.pending", plan: store }, false, { cwd: repo });
+    const { card } = await callFactoryTool({ action: "plans.pending", plan: store }, "supervisor", { cwd: repo });
     const text = (card as { text?: string }).text ?? "";
     expect(["a works", "a works faster", "b works", "b works offline"].map((requirement) => text.includes(`- ${requirement}\n`) || text.endsWith(`- ${requirement}`))).toEqual([true, true, true, true]);
     await expectError(call("plans.write", { goals: [goal("a"), goal("c")] }), "refused");

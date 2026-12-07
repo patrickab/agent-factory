@@ -6,12 +6,14 @@
  *   fragments and the `rolePrompt` input: never in a file, the map, another input or the first message
  * - The map parts come from the `repo-map` package: `moduleMapInputs` and `mapPart` compose them for a directory
  * - Imports only `node:`, plain modules and packages: the scout runner and the coder's Pi load it
+ * - Each role's declaration also holds its tools and `factory` actions (`roleTools`); role-settings and core only as types
  */
 import { existsSync, readFileSync } from "node:fs";
 import { appendFile, mkdir, readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import * as prompts from "./prompts.ts";
 import type { AgentRole } from "./role-settings.ts";
+import type { ActionName } from "./core.ts";
 import { readJsonl } from "./util.ts";
 // Registers the brainstorm logs, which the role prompts' placeholders name.
 import "./brainstorm.ts";
@@ -93,9 +95,23 @@ export type ContextPart =
   | { file: readonly string[]; heading?: string; otherwise?: ContextPart }
   | { input: ContextInput; heading?: string };
 
-type RoleContext = { system: readonly ContextPart[]; first: readonly ContextPart[] };
+type RoleContext = { system: readonly ContextPart[]; first: readonly ContextPart[]; tools: RoleTools };
 
 export type ContextInputs = { root: string; repo?: string } & Partial<Record<ContextInput, string>>;
+
+/** A role that sees tools: an agent role, or the user's own pi. */
+export type ToolRole = AgentRole | "supervisor";
+
+/**
+ * - `actions`: the `factory` tool's actions the role may call; "every-action" = every action of ACTIONS with a view
+ * - `factoryTools`: tools of factory extensions the role sees; holds "factory" exactly when it has actions
+ * - `otherTools`: tools of pi and other extensions; "every-loaded" = every loaded non-factory, non-hidden tool
+ */
+export interface RoleTools {
+  actions: readonly ActionName[] | "every-action";
+  factoryTools: readonly string[];
+  otherTools: readonly string[] | "every-loaded";
+}
 
 const REPOSITORY_RULES: ContextPart = { file: ["AGENTS.md", "CLAUDE.md"], heading: "## The repository's rules ({file})" };
 const MAP: ContextPart = { input: "map", heading: "## The repository's map" };
@@ -110,18 +126,35 @@ const TASK_FIRST: readonly ContextPart[] = [...MODULE_MAP_PART, { input: "contra
 const TASK_REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_REVIEWER, ROLE_PROMPT, REPOSITORY_RULES];
 const REVIEWER_SYSTEM: readonly ContextPart[] = [...TASK_REVIEWER_SYSTEM, ...MODULE_MAP_PART];
 
+export const LENS_READING_TOOLS = ["symbol_search", "module_report", "read_symbol", "read_enclosing", "project_report"] as const;
+const READING_TOOLS = ["read", "grep", "find", "ls", ...LENS_READING_TOOLS];
+const READING_AND_BASH_TOOLS = [...READING_TOOLS, "bash"];
+// A user extension's tool stays visible to the roles that edit files
+const EDITING_TOOLS: RoleTools = {
+  actions: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
+  factoryTools: ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note"],
+  otherTools: "every-loaded",
+};
+const REVIEWER_TOOLS: RoleTools = {
+  actions: [],
+  factoryTools: ["read_diff", "scout", "feedback", "notify_supervisor", "start_fix", "submit_verdict"],
+  otherTools: READING_AND_BASH_TOOLS,
+};
+
 const CONTEXTS: Record<ContextRole, RoleContext> = {
   // The repository's coder role prompt reaches coder and documenter as Pi's `factory_role` section (pi/index.ts), not from here.
   coder: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_CODER, REPOSITORY_RULES],
     first: TASK_FIRST,
+    tools: EDITING_TOOLS,
   },
   documenter: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, PROMPT_DOCUMENTER, REPOSITORY_RULES],
     first: TASK_FIRST,
+    tools: EDITING_TOOLS,
   },
-  "fast-coder": { system: [PROMPT_CORE, PROMPT_CODE_QUALITY, PROMPT_FAST_LANE, REPOSITORY_RULES], first: TASK_FIRST },
-  "fast-documenter": { system: [PROMPT_CORE, PROMPT_DOCUMENTATION, PROMPT_FAST_LANE, REPOSITORY_RULES], first: TASK_FIRST },
+  "fast-coder": { system: [PROMPT_CORE, PROMPT_CODE_QUALITY, PROMPT_FAST_LANE, REPOSITORY_RULES], first: TASK_FIRST, tools: EDITING_TOOLS },
+  "fast-documenter": { system: [PROMPT_CORE, PROMPT_DOCUMENTATION, PROMPT_FAST_LANE, REPOSITORY_RULES], first: TASK_FIRST, tools: EDITING_TOOLS },
   reviewer: {
     system: REVIEWER_SYSTEM,
     first: [
@@ -132,6 +165,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "flaky" },
       { input: "instruction" },
     ],
+    tools: REVIEWER_TOOLS,
   },
   "reviewer-fit": {
     system: REVIEWER_SYSTEM,
@@ -143,8 +177,13 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "flaky" },
       { input: "instruction" },
     ],
+    tools: REVIEWER_TOOLS,
   },
-  "task-reviewer": { system: TASK_REVIEWER_SYSTEM, first: [{ input: "instruction" }, { input: "gates" }] },
+  "task-reviewer": {
+    system: TASK_REVIEWER_SYSTEM,
+    first: [{ input: "instruction" }, { input: "gates" }],
+    tools: { actions: [], factoryTools: ["read_diff", "submit_verdict"], otherTools: READING_AND_BASH_TOOLS },
+  },
   orchestrator: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ...MODULE_MAP_PART, STALE_AREA],
     first: [
@@ -161,6 +200,14 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "scouts", heading: "## The plan's scouts" },
       { input: "instruction" },
     ],
+    tools: {
+      actions: [],
+      factoryTools: [
+        "scout", "feedback", "contract_write", "map_read", "map_write", "map_retire", "module_map_write",
+        "add_task", "change_task", "retry_task", "message_task", "order_wave", "ask_supervisor", "orchestration_done",
+      ],
+      otherTools: READING_AND_BASH_TOOLS,
+    },
   },
   planner: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_PLANNER, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES],
@@ -176,6 +223,8 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "capacity", heading: "## Agent capacity" },
       { input: "instruction" },
     ],
+    // brainstorm is loaded only when the repository has a brainstorm store
+    tools: { actions: [], factoryTools: ["scout", "map_read", "map_move", "map_retire", "plan_done", "brainstorm"], otherTools: READING_TOOLS },
   },
   architect: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_ARCHITECT, ROLE_PROMPT, REPOSITORY_RULES],
@@ -186,6 +235,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "header" },
       { input: "instruction" },
     ],
+    tools: { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_TOOLS },
   },
   scout: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, REPOSITORY_RULES],
@@ -199,8 +249,20 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "questions", heading: "## Questions" },
       SCOUT_BRIEF_INSTRUCTION,
     ],
+    tools: { actions: [], factoryTools: ["git", "map_read", "map_write", "map_retire", "module_map_write"], otherTools: READING_TOOLS },
   },
 };
+
+/** The user's own pi: it loads the plugin directly, without the visibility filter. */
+export const SUPERVISOR_TOOLS: RoleTools = { actions: "every-action", factoryTools: ["factory", "scout", "brainstorm"], otherTools: "every-loaded" };
+
+/** The tools and `factory` actions a role may use. */
+export function roleTools(role: ToolRole): RoleTools {
+  if (role === "supervisor") return SUPERVISOR_TOOLS;
+  const context = (CONTEXTS as Partial<Record<string, RoleContext>>)[role];
+  if (context === undefined) throw new Error(`No tool role: ${String(role)}`);
+  return context.tools;
+}
 
 const withHeading = (heading: string | undefined, body: string): string => (heading === undefined ? body : `${heading}\n\n${body}`);
 

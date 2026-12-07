@@ -133,8 +133,8 @@ a model or the network.
 - Every enumeration has one home; everything else reads it. A new member is added there and nowhere else:
   - task states, resting and final states, session entries: `State`, `RESTING_STATES`, `FINAL_STATES`, `EntryData`
     in `src/state.ts`
-  - launch contexts (each role's system prompt and first message): `ContextRole`, `CONTEXTS` in `src/context-launcher.ts`
-  - agent roles and their pi settings (tools, cache retention, extensions): `AGENT_ROLES`, `ROLE_SETTINGS`,
+  - launch contexts (each role's system prompt, first message and tools): `ContextRole`, `CONTEXTS`, `roleTools`, `ToolRole` in `src/context-launcher.ts`
+  - agent roles and their pi settings (cache retention, extensions): `AGENT_ROLES`, `ROLE_SETTINGS`,
     `FACTORY_EXTENSIONS` in `src/role-settings.ts`
   - wave stages, resting, final and attention stages, block reasons, log events: `WaveStage`, `RESTING_WAVE_STAGES`,
     `WAVE_FINAL_STAGES`, `WAVE_ATTENTION_STAGES`, `WaveReason`, `WaveEvent` in `src/waves.ts`

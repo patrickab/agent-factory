@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 import { ACTIONS, type ActionName } from "./core.ts";
-import { factoryToolParameters } from "./factory-tool.ts";
+import type { ToolRole } from "./context-launcher.ts";
+import { callFactoryTool, factoryToolParameters } from "./factory-tool.ts";
+import { FactoryError } from "./util.ts";
 import { PARAM_DESCRIPTIONS } from "./feature.ts";
 
 const shapeOf = (action: ActionName, key: string) => {
@@ -21,4 +23,14 @@ test.each([
   expect(new Set(Object.keys(properties))).toEqual(new Set(["action", ...declaredKeys]));
   expect(properties.action.enum).toEqual(actions);
   expect(properties[key]).toEqual(expected);
+});
+
+test.each([
+  ["coder", "tasks.start"],
+  ["coder", "plans.report"],
+  ["reviewer", "tasks.list"],
+] as [ToolRole, string][])("callFactoryTool refuses %s calling %s", async (role, action) => {
+  const call = callFactoryTool({ action }, role, {});
+  await expect(call).rejects.toBeInstanceOf(FactoryError);
+  await expect(call).rejects.toMatchObject({ code: "invalid" });
 });

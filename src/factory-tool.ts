@@ -1,7 +1,7 @@
 /**
  * The `factory` tool as every harness offers it (`pi/tool.ts`, `mcp.ts`): name, description, schema and answer,
  * built from `ACTIONS`, so the harnesses cannot drift apart.
- * - Description and schema are functions of the actions offered (`agentActions`)
+ * - Description and schema are functions of the actions offered: the caller's role declares them (`agentActions`)
  * - `actionView` never throws: the agent must not retry what already happened
  * - A decision's cause is read before the action runs; a log that fails never fails the answer
  */
@@ -9,6 +9,7 @@ import { agentError } from "./agent-view.ts";
 import { present, type FactoryCard } from "./cards.ts";
 import { ACTIONS, callAction, FactoryError, type ActionName, type CallOptions } from "./core.ts";
 import type { Params } from "./core-shared.ts";
+import { roleTools, type ToolRole } from "./context-launcher.ts";
 import { appendDecision, type Cause } from "./decisions.ts";
 import { PARAM_DESCRIPTIONS, type ActionSpec, type View } from "./feature.ts";
 import { FEATURES } from "./features.ts";
@@ -45,9 +46,11 @@ export function hasView(name: string): boolean {
   return actionOf(name)?.view !== undefined;
 }
 
-/** The actions an agent may call: those with a view; in a task session only those with `mutates: false`. */
-export function agentActions(taskSession = false): ActionName[] {
-  return (Object.keys(ACTIONS) as ActionName[]).filter((name) => hasView(name) && !(taskSession && ACTIONS[name].mutates));
+/** The actions `role` may call: its declared list; "every-action" = every action with a view, in ACTIONS order. */
+export function agentActions(role: ToolRole): ActionName[] {
+  const { actions } = roleTools(role);
+  if (actions !== "every-action") return [...actions];
+  return (Object.keys(ACTIONS) as ActionName[]).filter(hasView);
 }
 
 const withoutDescription = ({ description: _description, ...shape }: Schema): Schema => shape;
@@ -81,12 +84,12 @@ export function factoryToolParameters(actions: readonly ActionName[]): { type: "
 
 /**
  * Runs one `factory` tool call: `result` the full view, `card` and `text` its view (`actionView`). An action the agent
- * is not offered (a timeline, a mutating one in a task session) is as unknown as a made-up one.
+ * is not offered (a timeline, one its role does not declare) is as unknown as a made-up one.
  */
-export async function callFactoryTool(params: unknown, taskSession: boolean, options: CallOptions): Promise<{ text: string; result: unknown; card: FactoryCard }> {
+export async function callFactoryTool(params: unknown, role: ToolRole, options: CallOptions): Promise<{ text: string; result: unknown; card: FactoryCard }> {
   const { action, ...rest } = isRecord(params) ? params : {};
   const name = String(action);
-  if (!(agentActions(taskSession) as string[]).includes(name)) throw new FactoryError("invalid", `unknown action "${name}"`);
+  if (!(agentActions(role) as string[]).includes(name)) throw new FactoryError("invalid", `unknown action "${name}"`);
   const cause = await causeOf(name, rest, options);
   const result = await callAction(name, rest, options);
   const { card, text } = actionView(name, rest, result, cause);

@@ -134,13 +134,13 @@ async function measureSupervisor(): Promise<RoleReport> {
 
 async function measureFactoryTool(): Promise<RoleReport[]> {
   const { agentActions, factoryToolDescription, factoryToolParameters } = await import("../src/factory-tool.ts");
-  const factoryTool = (taskSession: boolean) => {
-    const actions = agentActions(taskSession);
+  const factoryTool = (role: "coder" | "supervisor") => {
+    const actions = agentActions(role);
     return sizeOf({ name: "factory", description: factoryToolDescription(actions), parameters: factoryToolParameters(actions) });
   };
   return [
-    { role: "factory (task session)", tools: [{ name: "factory", chars: factoryTool(true) }] },
-    { role: "factory (not a task session)", tools: [{ name: "factory", chars: factoryTool(false) }] },
+    { role: "factory (task session)", tools: [{ name: "factory", chars: factoryTool("coder") }] },
+    { role: "factory (not a task session)", tools: [{ name: "factory", chars: factoryTool("supervisor") }] },
   ];
 }
 

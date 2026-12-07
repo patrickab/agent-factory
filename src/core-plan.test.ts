@@ -179,8 +179,8 @@ describe("tasks.update by wave and key", () => {
     const origin = `plan-decide-${RUN}`;
     const { id, ids } = await writtenWave(3, [spec("a"), spec("b")]);
     await appendWaveEvent(id, { kind: "stage", stage: "rejected", reason: null });
-    const byId = await callFactoryTool({ action: "tasks.update", id: ids.get("a"), request: "do A" }, false, { origin });
-    const byKey = await callFactoryTool({ action: "tasks.update", wave: id, key: "b", request: "do B" }, false, { origin });
+    const byId = await callFactoryTool({ action: "tasks.update", id: ids.get("a"), request: "do A" }, "supervisor", { origin });
+    const byKey = await callFactoryTool({ action: "tasks.update", wave: id, key: "b", request: "do B" }, "supervisor", { origin });
     expect(byId.card).toMatchObject({ kind: "decision", answers: expect.any(String) });
     expect(byKey.card).toMatchObject({ kind: "decision", answers: (byId.card as { answers: string }).answers });
   });

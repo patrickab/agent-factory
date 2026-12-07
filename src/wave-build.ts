@@ -212,7 +212,7 @@ async function answerQuestions(fold: WaveFold, views: ReadonlyMap<string, TaskVi
     await noteToSupervisor(fold.id, `The orchestrator gave no answer to: ${question.question}`, task.id, "orchestrator");
     return true;
   }
-  await callFactoryTool({ action: "tasks.message", id: task.id, text: turn.answer }, false, { origin: fold.origin ?? undefined });
+  await callFactoryTool({ action: "tasks.message", id: task.id, text: turn.answer }, "supervisor", { origin: fold.origin ?? undefined });
   return true;
 }
 

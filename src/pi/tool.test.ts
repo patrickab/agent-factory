@@ -28,7 +28,7 @@ test.each([
 ])("%s answers what callFactoryTool gives", async (_name, params) => {
   const repo = makeRepo();
   const options = { cwd: repo, origin: "test-session" };
-  const expected = await callFactoryTool(params, false, options).then(
+  const expected = await callFactoryTool(params, "supervisor", options).then(
     ({ text, result, card }) => ({ content: [{ type: "text", text }], details: { result, card } }),
     (error: unknown) => ({ content: [{ type: "text", text: factoryToolError(error) }], details: undefined, isError: true }),
   );

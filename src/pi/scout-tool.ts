@@ -86,7 +86,7 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
       const coder = options.isCoder();
       const started = await callFactoryToolChild({
         params: { ...(isRecord(params) ? params : {}), action: "scouts.start", wait: false },
-        taskSession: false,
+        role: "supervisor",
         cwd: ctx.cwd,
         origin: ctx.sessionManager.getSessionId(),
         signal,
