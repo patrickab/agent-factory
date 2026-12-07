@@ -23,8 +23,17 @@ export const GATES = feature({
   name: "gates",
   actions: {
     "gates.prove": spec(
-      "Prove a branch's merge_gates in the background: a fresh worktree of its tip (hooks.after_create run), every step once more when it fails; passed, flaky (passed on the rerun, with the failing test names) or failing. Reported to the declaring Pi session; tasks.wait {ids} watches it. Answers {proof}",
-      { repo: REPO, branch: { type: "string", description: "The branch whose tip is proven. Default: the branch checked out in the caller's cwd" } },
+      {
+        summary: "Run a branch's merge_gates in the background before a wave is declared on it",
+        help: [
+          "- Runs on a fresh worktree of the branch's tip (hooks.after_create run); a failing step runs once more",
+          "- Ends passed, flaky (passed on the rerun; the failing test names kept) or failing (the step, its output's tail and log path)",
+          "- Reported to the calling Pi session when it ends or is interrupted; elsewhere watch it with tasks.wait {ids}",
+          "- Answers `{proof}`: id, branch, state, steps, flaky, failing, running, interrupted",
+          "- Refused: an empty branch; fails when its runner does not start",
+        ].join("\n"),
+      },
+      { repo: REPO, branch: { type: "string", description: "Default: the branch checked out in the caller's cwd" } },
       ["repo"],
       true,
       (_params, result: { proof: ProofView }) => proofCard(result.proof, `proving the gates of ${result.proof.branch}`),
@@ -34,5 +43,4 @@ export const GATES = feature({
     return PROOF_HANDLERS;
   },
   notices: (items) => proofNotices(items as readonly ProofView[]),
-  toolBlurb: '"gates.prove" runs a branch\'s merge_gates in the background before a wave is declared on it: passed, flaky or failing.',
 });

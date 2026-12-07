@@ -16,51 +16,51 @@ export const WAVES = feature({
   name: "waves",
   actions: {
     "waves.start": spec(
-      "Declare a wave: a set of tasks, a goal its orchestrator works out, or a goal with its first tasks, on one new branch (<target>-<tag with / as ->) off the target, the factory starts each task once the tasks it waits for (after) are done. With after (waves it waits for): queued, its branch cut and its tasks started once every one of them has merged its tasks, on a stack commit holding the changes of those not yet merged (a conflict between them keeps the wave queued until its stack is merged); answers {wave}",
+      { summary: "Declare a wave: tasks, a goal its orchestrator works out, or both, on one new branch off the target, reviewed and merged once", help: "- Branch: `<target>-<tag with / as ->`, cut off the target (a plan's central branch when plan is set, else the checked-out branch)\n- Needs tasks, a goal or both; each task starts once the tasks it names in after are done\n- With goal: the wave starts orchestrating; its orchestrator reads the code, writes contracts and the tasks beyond those given\n- With after: queued; its branch is cut and its tasks start once every wave in after has merged its tasks, on a stack commit holding the changes of those not yet merged; a conflict between them keeps it queued\n- mergeOnly: waves of after it starts beside, on the target's tip; its tasks start, and it reviews and merges, only once they merged\n- Settings (merge, rounds, review, models) are resolved once from the repository's over overrides and kept by the wave\n- Answers `{wave}`: the wave's view, stage queued or started\n- Refused (invalid): empty tag, title or request; a title not conventional; neither tasks nor goal; goal, goals or contracts without plan; invalid tasks; mergeOnly naming a wave not in after; a branch name git rejects\n- Refused: a repository not registered; a missing model; tasks whose files overlap with no after path between them, or overlap an open wave it is not ordered with; the branch exists and is not a cancelled wave's" },
       {
         repo: REPO,
-        tag: { ...TAG, description: "The wave's tag (its tasks carry it): segments of A-Z a-z 0-9 . _ @ + - joined by /" },
-        title: { type: "string", description: "A short title of the wave" },
-        request: { type: "string", description: "The reviewer's instructions for the wave's whole diff" },
+        tag: { ...TAG, description: "Its tasks carry it" },
+        title: { type: "string", description: "Conventional commit form" },
+        request: { type: "string", description: "The reviewer's instructions for the whole diff" },
         tasks: {
           type: "array",
           description:
-            "The wave's tasks: key unique in the wave (A-Z a-z 0-9 . _ -), title, a body: either request (one full, self-contained text for the coder) or change with tests (and contracts, facts), after: keys this task waits for, model: \"small\" or \"big\", which of the wave's models this task's coder runs with (default big; the reviewer's stays the wave's). With a goal: the tasks the wave starts with, the orchestrator adds the rest",
+            "With a goal: the tasks the wave starts with. model: small or big (default big), the coder's tier",
           items: WAVE_TASK_ITEM,
         },
-        goal: { type: "string", description: "Instead of or beside tasks: the requirements and constraints, no steps, order or split. The orchestrator decides the tasks (beyond those given) and their order; a requirement that needs another wave first it tells the supervisor with ask_supervisor. The wave starts orchestrating: the wave's orchestrator reads the code and writes its contracts and tasks. Needs plan" },
-        goals: { type: "array", items: { type: "string" }, description: "The ids of the plan file's goals the wave serves (plans.write), with tasks or a goal; a link only. Needs plan; refused when the plan has no plan file, invalid for an id it lacks" },
-        thinking: { type: "string", enum: [...THINKING_LEVELS], description: "The thinking level of the wave's orchestrator when it orchestrates the wave (low, medium, high); absent: medium" },
-        plan: { type: "string", description: "The memory_store path of the plan the wave works from" },
+        goal: { type: "string", description: "Instead of or beside tasks; the orchestrator decides the tasks and their order. Needs plan" },
+        goals: { type: "array", items: { type: "string" }, description: "Ids of the plan file's goals the wave serves, a link only. Needs plan with a plan file" },
+        thinking: { type: "string", enum: [...THINKING_LEVELS], description: "The orchestrator's; default medium" },
+        plan: { type: "string", description: "The plan the wave works from" },
         after: {
           type: "array",
           items: { type: "string" },
           description:
-            "Waves this one waits for, by tag (the newest not cancelled) or id, of the same repository and target: the wave is queued and starts once every one has merged its tasks; the ones not yet merged are its stack: it starts on a commit holding their changes, and reviews only after they are merged",
+            "By tag (the newest not cancelled) or id, same repository and target",
         },
         mergeOnly: {
           type: "array",
           items: { type: "string" },
           description:
-            "Tags or ids of waves in after that this one starts without waiting for: it starts on the target's tip, starts its tasks only once they merged their tasks (its branch cut again on a stack commit of their change), and reviews and merges only after they merged",
+            "Tags or ids of waves in after that the wave starts beside instead of after",
         },
         contracts: {
           type: "array",
           items: { type: "string" },
           description:
-            "Contracts (memory-store directories run/contract/<name>/ or documents run/contract/<name>.md in plan) the wave's coders work by; core is added when it exists. Needs plan",
+            "The coders work by them; core is added when it exists. Needs plan",
         },
-        overrides: { type: "object", description: "Settings over the repository's stored ones: merge = the wave's (review: wait for approve)", properties: schemaOf("wave") },
+        overrides: { type: "object", description: "merge review: wait for waves.approve", properties: schemaOf("wave") },
       },
       ["repo", "tag", "title", "request"],
       true,
       (_params, result: { wave: WaveView }) => waveCard(result.wave, `${result.wave.stage === "queued" ? "declared" : "started"} wave ${result.wave.tag}`),
     ),
     "waves.add": spec(
-      "Add tasks to a wave (after may name its existing keys); a rejected, blocked, reviewing or waiting_approve wave builds again. Pending tasks that can never start (a task they wait for was cancelled or removed) are dropped: they count as cancelled. Answers {wave}",
+      { summary: "Add tasks to a wave", help: "- after may name the wave's existing keys\n- A rejected, blocked, reviewing or waiting_approve wave builds again\n- Pending tasks that can never start (a task they wait for was cancelled or removed) are dropped: they count as cancelled\n- Answers `{wave}`\n- Refused: a merged or cancelled wave; invalid tasks or a missing model; overlapping files as for waves.start" },
       {
         id: WAVE_ID,
-        tasks: { type: "array", description: "Tasks as for waves.start: key, title, request or change with tests, after?, model? (\"small\" or \"big\", default big)", items: WAVE_TASK_ITEM },
+        tasks: { type: "array", description: "As for waves.start", items: WAVE_TASK_ITEM },
       },
       ["id", "tasks"],
       true,
@@ -72,22 +72,22 @@ export const WAVES = feature({
       },
       (params) => waveCause(params.id, ["rejected", "blocked"]),
     ),
-    "waves.get": spec("One wave: declaration, stage, contracts, tasks with request (the task's text as markdown), files, state and usage, counts, reviews, merge, usage; and its agents (AgentRow each with its recorded launch; its id is the contexts.get handle). Answers {wave, agents}", { id: WAVE_ID }, ["id"], false, (_params, result: { wave: WaveView }) =>
+    "waves.get": spec({ summary: "Show one wave with its tasks and agents", help: "- Answers `{wave, agents}`\n  - wave: declaration, stage, contracts, tasks (request as markdown, files, state, usage), counts, task reviews, reviews, merge, feedback, usage\n  - agents: AgentRow each with its recorded launch; its id is the contexts.get handle\n- Refused (not_found): no wave matches id" }, { id: WAVE_ID }, ["id"], false, (_params, result: { wave: WaveView }) =>
       waveCard(result.wave, `wave ${result.wave.tag}`),
     ),
     "sessions.cost": spec(
-      "What the factory spent for a Pi session, in dollars: the waves it declared (their tasks, reviewers, advisors and scouts), the tasks it started outside a wave, the planners it gave a turn with their architects, the scouts it sent. Answers {cost, waves, tasks, planners, scouts}",
-      { origin: { type: "string", description: "The session's id. Default: the calling session" } },
+      { summary: "What the factory spent for a Pi session, in dollars", help: "- Counts the waves it declared (their tasks, reviewers, orchestrators and scouts), the tasks it started outside a wave, the planners it gave a turn with their architects, the scouts it sent\n- Answers `{cost, waves, tasks, planners, scouts}`\n- Refused (invalid): no origin outside a Pi session" },
+      { origin: { type: "string", description: "Default: the calling session" } },
       [],
       false,
       (_params, result: SessionCost) => card("action", "quiet", `${dollars(result.cost)} spent by the factory`, { cost: Math.round(result.cost * 100) }),
     ),
     "waves.list": spec(
-      "Every wave, or the repository's, or those under a tag, or a session's, or the open ones (filters combine), the orchestrators of those waves and the planners of their plans with their architects (with origin also the planners the session gave a turn), the factory tree of them with the planned entries of their execution plans, and the agents table (with origin also the session's agents outside its waves), and with origin the brainstorm of the session (brainstorm.open marks it; null for an ordinary session or without origin). Answers {waves, orchestrators, planners, tree: {header, rows}, agents: {rows, foot}, brainstorm: {repo, store, logs, tree, graph: {nodes, roots}} | null}",
+      { summary: "List waves with their orchestrators, planners, factory tree and agents table", help: "- Filters repo, tag, origin, open combine; none: every wave\n- With origin also the planners the session gave a turn, the session's agents outside its waves, and its brainstorm\n- The tree holds the planned entries of the waves' execution plans\n- Answers `{waves, orchestrators, planners, tree: {header, rows}, agents: {rows, foot}, brainstorm: {repo, store, logs, tree, graph: {nodes, roots}} | null}`; brainstorm is null without origin or for an ordinary session\n- Refused (invalid): an empty origin or an invalid tag" },
       {
-        repo: { type: "string", description: "Only the waves of this repository" },
-        tag: { type: "string", description: "Only the waves whose tag is this one or lies under it" },
-        origin: { type: "string", description: "Only the waves this Pi session (its id) declared" },
+        repo: { type: "string", description: "Only this repository's waves" },
+        tag: { type: "string", description: "Only the waves under this tag" },
+        origin: { type: "string", description: "Only the waves this session declared" },
         open: { type: "boolean", description: "true: only the waves not merged or cancelled" },
       },
       [],
@@ -104,7 +104,7 @@ export const WAVES = feature({
       },
     ),
     "waves.retry": spec(
-      "Run a blocked or interrupted wave again: a blocked wave with tasks not started or not finished builds again (starts them), else review and merge from the rebase on; an interrupted one resumes from its log; also retries each interrupted task of the wave. Answers {wave, retried, refused}",
+      { summary: "Run a blocked or interrupted wave again", help: "- Blocked with tasks not started or not finished: builds again; blocked otherwise: review and merge again from the rebase; blocked before its start: queued again; an orchestrator that ended without orchestration: its turn runs again\n- Interrupted: resumes from its log\n- Also retries each interrupted task of the wave and merges again each task waiting on a red base; a task's refusal keeps no other from its retry\n- Answers `{wave, retried: task ids, refused: {id, why}[]}`\n- Refused: the wave is neither blocked nor interrupted" },
       { id: WAVE_ID },
       ["id"],
       true,
@@ -114,11 +114,11 @@ export const WAVES = feature({
       },
       (params) => waveCause(params.id),
     ),
-    "waves.approve": spec("Merge a wave waiting for approve (its merge setting is review). Answers {wave}", { id: WAVE_ID }, ["id"], true, (_params, result: { wave: WaveView }) =>
+    "waves.approve": spec({ summary: "Merge a wave waiting for approve", help: "- For a wave whose merge setting is review\n- Answers `{wave}`\n- Refused: the wave is not waiting_approve" }, { id: WAVE_ID }, ["id"], true, (_params, result: { wave: WaveView }) =>
       waveCard(result.wave, `approved wave ${result.wave.tag}`),
     ),
     "waves.cancel": spec(
-      "Stop a wave: cancel its tasks that are not done or cancelled, stop its runner; its branch stays. Answers {wave}",
+      { summary: "Stop a wave and cancel its unfinished tasks", help: "- Stops its runner; its branch stays\n- Waves after it that have not started can never start; started ones stacked on it are told\n- Answers `{wave}`\n- Refused: the wave is merged or cancelled already\n- Failed: cancelled, but cleaning up its tasks or branch failed; the error names what to do by hand" },
       { id: WAVE_ID },
       ["id"],
       true,
@@ -126,8 +126,8 @@ export const WAVES = feature({
       (params) => waveCause(params.id),
     ),
     "waves.remove": spec(
-      "Delete a wave's record, its tasks (as tasks.remove does; one with uncommitted work only with force); its branch only when the wave is merged. Refused while the wave or one of its tasks runs. Answers {removed: id}",
-      { id: WAVE_ID, force: { type: "boolean", description: "Also drop commits its target branch lacks and uncommitted changes" } },
+      { summary: "Delete a wave's record and its tasks", help: "- Tasks are removed as tasks.remove does; one with uncommitted work only with force\n- Its branch is deleted only when the wave is merged, or never started and empty, and no open wave holds it\n- Answers `{removed: id}`\n- Refused: the wave has a runner; one of its tasks is not removable; a wave comes after it (cancel or remove that first)" },
+      { id: WAVE_ID, force: { type: "boolean", description: "Also drop its tasks' commits their target lacks and uncommitted changes" } },
       ["id"],
       true,
       (_params, result: { removed: string }) => card("action", "quiet", `removed wave ${short(result.removed)}`, { id: short(result.removed) }),
@@ -136,6 +136,5 @@ export const WAVES = feature({
   get handlers(): Handlers {
     return { ...WAVE_START_HANDLERS, ...WAVE_HANDLERS, ...WAVE_VIEW_HANDLERS };
   },
-  toolBlurb:
-    '"tasks.start" one self-contained task; "waves.start" a planned set of tasks (after = keys a task waits for) on one branch, each task reviewed, then the whole, merged once; its after = tags or ids of waves it waits for: it stays queued until they have merged their tasks.',
+  toolBlurb: "A wave's after names waves it waits for; a task's after names keys of its wave.",
 });

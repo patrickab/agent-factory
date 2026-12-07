@@ -44,10 +44,10 @@ export const ORCHESTRATOR = feature({
   name: "orchestrator",
   actions: {
     "waves.message": spec(
-      "Send a message to the orchestrator of a wave declared with a goal: an answer to its question, or unasked. A building wave's orchestrator takes a turn for it at once, any other reads it at the start of its next turn; a wave that reviews, merges or waits for approval answers with a notice instead. A requirement that changes what the wave builds is waves.update with goal. Refused for a wave declared with tasks and for a merged or cancelled wave. Answers {wave, question}: question is the orchestrator's question it answers, null when none was open",
+      { summary: "Send a message to a wave's orchestrator: an answer to its question, or unasked", help: "- A building wave's orchestrator takes a turn for it at once; any other reads it at the start of its next turn; a wave that reviews, merges or waits for approval answers with a notice instead\n- A requirement that changes what the wave builds is waves.update with goal\n- Answers `{wave, question}`: question is the orchestrator's open question it answers, null when none was open\n- Refused: empty text; a wave declared with tasks (no orchestrator); a merged or cancelled wave" },
       {
         id: WAVE_ID,
-        text: { type: "string", description: "The message to the orchestrator" },
+        text: { type: "string", description: "The message" },
       },
       ["id", "text"],
       true,
@@ -61,5 +61,4 @@ export const ORCHESTRATOR = feature({
   get handlers(): Handlers {
     return { "waves.message": message };
   },
-  toolBlurb: '"waves.message" answers or tells the orchestrator of a wave.',
 });

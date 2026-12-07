@@ -15,7 +15,7 @@ export const TASKS = feature({
   name: "tasks",
   actions: {
     // The finished ones as a count: a long history must not fill an agent's context.
-    "tasks.list": spec("Every task, or the repository's", { repo: { type: "string", description: "Only the tasks of this repository" }, tag: TAG_FILTER }, [], false, (_params, result: { tasks: TaskView[] }) => {
+    "tasks.list": spec({ summary: "List the tasks, all or a repository's", help: ["- repo: only that repository's tasks; tag: only tasks under that tag", "- Answers {tasks: TaskView[]}"].join("\n") }, { repo: { type: "string", description: "Only its tasks" }, tag: TAG_FILTER }, [], false, (_params, result: { tasks: TaskView[] }) => {
       const open = result.tasks.filter((task) => task.state === null || !isFinal(task.state));
       return card("action", "quiet", result.tasks.length === 0 ? "no tasks" : plural(result.tasks.length, "task"), {
         rows: [
@@ -24,44 +24,63 @@ export const TASKS = feature({
         ],
       });
     }),
-    "tasks.get": spec("One task, with the agents (tier, model, thinking) each of its rounds ran with and their contexts.get handles (contextHandles)", { id: ID }, ["id"], false, (_params, result: TaskView) => taskCard(result, `task ${short(result.id)}`)),
+    "tasks.get": spec({ summary: "Show one task", help: ["- Answers the task's TaskView: state, round, the agents (tier, model, thinking) each round ran with, their contexts.get handles (contextHandles), the actions it takes now", "- Refused (not_found) for an unknown or ambiguous id"].join("\n") }, { id: ID }, ["id"], false, (_params, result: TaskView) => taskCard(result, `task ${short(result.id)}`)),
     "tasks.timeline": spec(
-      "A task's session as entries; poll with since = the last answer's next",
+      {
+        summary: "Read a task's session as entries",
+        help: ["- Poll with since = the last answer's next; default 0, from the start", "- Answers {entries, next}", "- Refused when since > 0 and the task has no session file yet"].join("\n"),
+      },
       { id: ID, since: { type: "integer", minimum: 0, description: "The cursor an earlier answer returned as next" } },
       ["id"],
       false,
     ),
-    "tasks.diff": spec("A task's branch against where it branched off its target", { id: ID }, ["id"], false, (_params, result: { files: { path: string; added: number; removed: number }[] }) => {
+    "tasks.diff": spec({ summary: "Diff a task's branch against where it branched off its target", help: ["- Answers {diff: the patch, files: {path, added, removed}[]}", "- Refused when the task has not started yet or its branch does not exist"].join("\n") }, { id: ID }, ["id"], false, (_params, result: { files: { path: string; added: number; removed: number }[] }) => {
       if (result.files.length === 0) return card("action", "quiet", "no changes");
       const added = result.files.reduce((sum, file) => sum + file.added, 0);
       const removed = result.files.reduce((sum, file) => sum + file.removed, 0);
       return card("action", "quiet", `${plural(result.files.length, "file")}  +${added} -${removed}`, { rows: result.files.map((file) => ({ label: `+${file.added} -${file.removed}`, text: file.path })) });
     }),
     "tasks.start": spec(
-      "Start a task on its own branch, run in a pi-slot; answers once its runner is spawned",
+      {
+        summary: "Start a task on its own branch, run in a pi-slot",
+        help: [
+          "- Branches off the branch checked out in the current directory; answers the task's TaskView once its runner is spawned",
+          "- title: a conventional commit title (e.g. `feat: ...`); title and request must not be empty",
+          `- tier by role: ${TASK_ROLES.map((role) => `${role} ${TASK_TIERS[role].join("|")}`).join("; ")}; default the last of coder's`,
+          "  - mini for plain, local edits (a key, a label, a style value, a docs line); small when the change needs judgement",
+          "- role: documenter for documentation, prompts, skills and pure writing; coder (default) for code",
+          "- lane fast: a reduced prompt, no review, merged without gates and type-checked after the merge; standard (default)",
+          "- overrides: settings over the repository's stored ones, checked against the task settings",
+          "- from: ids of ideas or decisions of the repo's brainstorm; tag default: the system user; thinking default: Pi's",
+          "- Refused when the target branch is an open wave's branch (give the work to the wave with waves.add), or a tier's model is unavailable",
+        ].join("\n"),
+      },
       {
         repo: REPO,
         title: { type: "string", description: "A short title of the task" },
         request: { type: "string", description: "The full, self-contained task for the task's agent" },
-        overrides: { type: "object", description: "Settings over the repository's stored ones", properties: schemaOf("task") },
+        overrides: { type: "object", description: "Task settings over the repository's stored ones", properties: schemaOf("task") },
         tag: { ...TAG, description: `${String(TAG.description)}. Default: the system user` },
-        role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
-        from: { type: "array", items: { type: "string" }, description: "Ids of ideas or decisions of the repo's brainstorm this task comes from" },
-        lane: { type: "string", enum: [...TASK_LANES], description: "fast: a reduced prompt, no review, merged without gates and type-checked after the merge; standard (default)" },
+        role: { type: "string", enum: [...TASK_ROLES], description: "The agent's role; default coder" },
+        from: { type: "array", items: { type: "string" }, description: "Brainstorm ids this task comes from" },
+        lane: { type: "string", enum: [...TASK_LANES], description: "The task's lane; default standard" },
         tier: {
           type: "string",
           enum: [...TIERS],
-          description: `The agent's tier, by role: ${TASK_ROLES.map((role) => `${role} ${TASK_TIERS[role].join("|")}`).join("; ")}; default the last of roles.coder. mini for plain, local edits (a key, a label, a style value, a docs line); small when the change needs judgement`,
+          description: "The agent's tier, allowed per role; default the last coder tier",
         },
-        thinking: { type: "string", enum: [...THINKING_LEVELS], description: "The agent's thinking level; default Pi's" },
+        thinking: { type: "string", enum: [...THINKING_LEVELS], description: "Default Pi's" },
       },
       ["repo", "title", "request"],
       true,
       (_params, result: TaskView) => taskCard(result, `started task ${short(result.id)}`),
     ),
-    "tasks.approve": spec("Merge a task waiting for approve", { id: ID }, ["id"], true, (_params, result: TaskView) => taskCard(result, `approved task ${short(result.id)}`)),
+    "tasks.approve": spec({ summary: "Merge a task waiting for approve", help: ["- Answers the task's TaskView once its runner is merging", "- Refused unless the task is waiting_approve and not interrupted, or when its wave has left building; busy while its runner is still ending"].join("\n") }, { id: ID }, ["id"], true, (_params, result: TaskView) => taskCard(result, `approved task ${short(result.id)}`)),
     "tasks.retry": spec(
-      "Another round on a blocked, cancelled or interrupted task",
+      {
+        summary: "Run another round of a blocked, cancelled or interrupted task",
+        help: ["- Answers the task's TaskView", "- Refused in any other state, or when its wave has left building; busy while its runner is still ending"].join("\n"),
+      },
       { id: ID },
       ["id"],
       true,
@@ -69,7 +88,7 @@ export const TASKS = feature({
       (params) => taskCause(params.id),
     ),
     "tasks.cancel": spec(
-      "Stop a task",
+      { summary: "Stop a task", help: ["- Answers the task's TaskView", "- Refused when the task is in a final state already"].join("\n") },
       { id: ID },
       ["id"],
       true,
@@ -77,7 +96,14 @@ export const TASKS = feature({
       (params) => taskCause(params.id),
     ),
     "tasks.remove": spec(
-      "Delete a task's branch and record",
+      {
+        summary: "Delete a task's branch and record",
+        help: [
+          "- Without force, refuses when it would drop commits its target lacks or uncommitted changes",
+          "- Answers {removed: the task id, dropped: what force dropped, or null}",
+          "- Refused while it runs (cancel first), waits for an answer, or is done in a wave not yet merged or cancelled (waves.remove removes it with its wave)",
+        ].join("\n"),
+      },
       { id: ID, force: { type: "boolean", description: "Also drop commits its target branch lacks and uncommitted changes" } },
       ["id"],
       true,
@@ -85,8 +111,16 @@ export const TASKS = feature({
         card("action", "quiet", `removed task ${short(result.removed)}`, { id: short(result.removed), rows: result.dropped ? [{ label: "dropped", text: result.dropped }] : [] }),
     ),
     "tasks.message": spec(
-      "Send a task a message: a resting task runs new rounds (a done one outside a wave too, merged as a new commit; a done one of a wave is refused: more work is waves.add), a task in waiting_answer gets it as the answer to its question (same round), a running coder gets it as a follow-up",
-      { id: ID, text: { type: "string", description: "The message" } },
+      {
+        summary: "Send a task a message",
+        help: [
+          "- A resting task runs new rounds with it; a done task outside a wave too, merged as a new commit",
+          "- A task in waiting_answer gets it as the answer to its question (same round); a running coder gets it as a follow-up",
+          "- Answers the task's TaskView",
+          "- Refused before the task started, while it merges, when it is done in a wave (more work is waves.add), or when its wave has left building (but an answer to its question)",
+        ].join("\n"),
+      },
+      { id: ID, text: { type: "string", description: "The message, not empty" } },
       ["id", "text"],
       true,
       // A decision only when it answers a question or a block: `actionView` makes it one with the key it answers.

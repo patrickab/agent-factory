@@ -136,24 +136,28 @@ export async function startAgent(lease: HostLease, assignment: Assignment): Prom
 async function ensureHost(slot: HostLease["slot"]): Promise<void> {
   const stamp = codeStamp();
   if (await lockHeld(slot.hostLock)) {
-    if ((await hostReady(slot)).stamp === stamp) return;
-    await stopHost(slot.hostLock);
+    // A host that exits meanwhile (one stopping after its last run) counts as none running
+    const running = await hostReady(slot, { isExitExpected: true });
+    if (running?.stamp === stamp) return;
+    if (running !== null) await stopHost(slot.hostLock);
   }
   const paths = hostPaths(slot.hostLock);
   await lockFile(slot.hostLock, `the pi-slot host of ${slot.dir} is starting`);
   await rm(paths.hostFile, { force: true });
   await startRunner({ lock: slot.hostLock, argv: [RUNNER_PATH, slot.dir, slot.hostLock], env: process.env, log: paths.log, cwd: slot.dir });
-  await hostReady(slot);
+  await hostReady(slot, { isExitExpected: false });
 }
 
-/** Waits for the running host's `host.json`; `failed` with the end of its log when it exits first or the timeout passes. */
-async function hostReady(slot: HostLease["slot"]): Promise<HostFile> {
+/** Waits for the running host's `host.json`; null when it exits first and `isExitExpected`, else `failed` with the end of its log (also on timeout). */
+async function hostReady(slot: HostLease["slot"], { isExitExpected }: { isExitExpected: boolean }): Promise<HostFile | null> {
   const paths = hostPaths(slot.hostLock);
   const deadline = Date.now() + HOST_START_TIMEOUT_MS;
   for (;;) {
     const text = await readFile(paths.hostFile, "utf8").catch(() => null);
     if (text !== null) return JSON.parse(text) as HostFile;
-    const why = !(await lockHeld(slot.hostLock)) ? "exited" : Date.now() > deadline ? `did not start within ${HOST_START_TIMEOUT_MS} ms` : null;
+    const hasExited = !(await lockHeld(slot.hostLock));
+    if (hasExited && isExitExpected) return null;
+    const why = hasExited ? "exited" : Date.now() > deadline ? `did not start within ${HOST_START_TIMEOUT_MS} ms` : null;
     if (why !== null) {
       const log = await readFile(paths.log, "utf8").catch(() => "");
       const tail = log.trimEnd().split("\n").slice(-LOG_TAIL_LINES).join("\n");

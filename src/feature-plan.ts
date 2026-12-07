@@ -13,15 +13,27 @@ export const PLAN = feature({
   name: "plan",
   actions: {
     "tasks.update": spec(
-      "Change a pending task of a wave, named by id or by wave and key: its title, after (keys of the wave, no cycle), model and body fields: request for a text task, change, contracts, facts, tests for a structured one (each given field replaces that field whole). Once it started only its body changes, while its wave is orchestrating or building and it is neither done, cancelled nor merging: its coder is sent the changed parts of its text, old and new. Answers {wave, key, changed, told, request?}: told when a coder was sent the change; request: the task's text as markdown after the change, when its body changed",
       {
-        id: { ...ID, description: "The task id or a unique prefix of it, a pending task's too (waves.get shows it); or name it by wave and key" },
-        wave: { type: "string", description: "The wave id or a unique prefix of it, with key instead of id" },
-        key: { type: "string", description: "The task's key in that wave, with wave instead of id" },
+        summary: "Change a task of a wave: a pending one's title, after, model or body, a started one's body",
+        help: [
+          "- Name the task by `id` (a pending task's declared id too; waves.get shows it) or by `wave` and `key`, exactly one way",
+          "- Give at least one of title, after, model or a body field; each given field replaces that field whole",
+          "- Body: `request` for a text task; `change`, `contracts`, `facts`, `tests` for a structured one; a field of the other kind is invalid",
+          "- `after`: keys of the same wave; a cycle is invalid. `model`: a tier, checked against the wave's overrides",
+          "- Pending task: one `update` event, the wave runner poked (a new `after` may let it start)",
+          "- Started task: only body fields, while its wave is orchestrating or building and the task is not done, cancelled or merging; its coder is sent the changed parts of its text, old and new. The orchestrator is not told",
+          "- Answers `{wave, key, changed, told, request?}`: `told` when a coder was sent the change; `request` is the task's markdown after the change, when its body changed",
+          "- Refused: the wave is merged or cancelled; the task was dropped; title, after or model of a started task (add a task with waves.add); a task of no wave (use tasks.message); a started task in another wave stage or task state",
+        ].join("\n"),
+      },
+      {
+        id: { ...ID, description: "The task, pending ones too; or name it by wave and key" },
+        wave: { type: "string", description: "With key, instead of id" },
+        key: { type: "string", description: "A task's key in its wave" },
         title: { type: "string" },
         ...TASK_BODY_PROPERTIES,
-        after: { type: "array", items: { type: "string" }, description: "Keys of the wave this task waits for" },
-        model: { type: "string", enum: [...WAVE_TIERS], description: "The tier its coder runs on, one of the wave's roles.coder" },
+        after: { type: "array", items: { type: "string" }, description: "Keys of the same wave" },
+        model: { type: "string", enum: [...WAVE_TIERS], description: "The tier a task's coder runs on" },
       },
       [],
       true,
@@ -38,14 +50,26 @@ export const PLAN = feature({
       (params) => (params.id === undefined ? waveCause(params.wave) : taskCause(params.id)),
     ),
     "waves.update": spec(
-      "Change a wave's title or its reviewer's instructions (request) before it is merged or cancelled; a review that runs keeps the text it started with. With goal an orchestrated wave returns to its orchestrator, who writes or changes the tasks before the wave reviews; refused once it is reviewing, merging, merged or cancelled (declare a new wave) and for a wave declared with tasks. With goals the goal ids it serves are replaced. With after (while none of its tasks started) it is queued after those waves instead and starts on the target's tip once they are merged. Answers {wave, changed}",
+      {
+        summary: "Change a wave's title, reviewer request, goal, goals or the waves it waits for",
+        help: [
+          "- Give at least one of title, request, goal, goals, after; all go into one `update` event, only the fields that differ",
+          "- `request`: the reviewer's instructions; a review that already runs keeps the text it started with",
+          "- `goal`: whole new requirements of an orchestrated wave; a started wave returns to `orchestrating` and its orchestrator writes or changes the tasks; coders learn of it only through the orchestrator",
+          "- `goals`: replaces the plan-file goal ids the wave serves (`[]`: none); a link only, no turn, no stage change",
+          "- `after`: replaces the waves it waits for (`[]`: none); it then starts on the target's tip once they are merged",
+          "- A changed goal or order pokes the runner; title, request and goals poke nothing",
+          "- Answers `{wave, changed}`",
+          "- Refused: the wave is merged or cancelled; goal for a wave declared with tasks (no orchestrator) or one reviewing, merging, merged or cancelled (declare a new wave); goals for a wave without a plan or ids the plan file lacks; after once a task started or when it makes files overlap with an unordered open wave",
+        ].join("\n"),
+      },
       {
         id: WAVE_ID,
         title: { type: "string" },
         request: { type: "string", description: "The reviewer's instructions for the wave's whole diff" },
-        goal: { type: "string", description: "An orchestrated wave's requirements and constraints, whole; the plan's orchestrator takes a turn on what changed" },
-        goals: { type: "array", items: { type: "string" }, description: "The ids of the plan file's goals the wave serves instead of those it had ([]: none); a link only, no orchestrator turn, no stage change. Refused for a wave without a plan; an id the plan file lacks is invalid" },
-        after: { type: "array", items: { type: "string" }, description: "Tags or ids of the waves it waits for instead of those it had ([]: none); only while none of its tasks has started" },
+        goal: { type: "string", description: "The new goal, whole" },
+        goals: { type: "array", items: { type: "string" }, description: "Replace the goal ids; []: none" },
+        after: { type: "array", items: { type: "string" }, description: "Tags or ids of waves, replacing the old; []: none" },
       },
       ["id"],
       true,
@@ -67,6 +91,4 @@ export const PLAN = feature({
   get handlers(): Handlers {
     return PLAN_HANDLERS;
   },
-  toolBlurb:
-    '"tasks.update" and "waves.update" adjust a declared plan (a pending task: title, after, model, body fields; a started one: body fields); coders report what cost runtime or context with their feedback tool, "waves.get" lists it.',
 });

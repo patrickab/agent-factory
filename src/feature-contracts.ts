@@ -13,13 +13,23 @@ export const CONTRACTS = feature({
   name: "contracts",
   actions: {
     "contracts.apply": spec(
-      "Change one fact of a contract (one memory-store op) and tell every wave listing it: an orchestrated wave's orchestrator is told and passes it on; a wave declared with tasks has its tasks told: running ones get a follow-up, others keep it for their next turn (waiting_answer: with its answer), pending ones nothing; done ones are answered and reported. Answers {store, name, changed, changes, notified, kept, done, orchestrators: {wave, tag}[]}; a change that only adds reports no done task",
       {
-        store: { type: "string", description: "The memory-store of the contract (the waves' plan)" },
-        name: { type: "string", description: "The contract's name (run/contract/<name>/ or run/contract/<name>.md)" },
+        summary: "Change one fact of a contract and tell the waves that list it",
+        help: [
+          "- `op`: one memory-store op `{op: add|update|retire|write_doc, path, ...}`; `path` is the fact's path inside the contract; a one-document contract takes only write_doc, path omitted",
+          "- Told: every open wave of the plan listing the contract",
+          "  - Orchestrated wave: its orchestrator gets the change at its next turn (a building wave is poked); coders are not told directly",
+          "  - Wave declared with tasks: running tasks get a follow-up, other started ones keep it for their next turn, pending ones read it at launch, done ones are reported",
+          "- Answers `{store, name, changed, changes, notified, kept, done, orchestrators: {wave, tag}[]}`; nothing changed: empty lists; a change that only adds reports no done task",
+          "- Refused: no such contract in the store; an op other than write_doc on a one-document contract; an invalid op or path",
+        ].join("\n"),
+      },
+      {
+        store: { type: "string", description: "The memory-store that holds the contract (the plan)" },
+        name: { type: "string", description: "run/contract/<name>/ or run/contract/<name>.md" },
         op: {
           type: "object",
-          description: "One memory-store op: {op: add|update|retire|write_doc, path: the fact's path inside the contract, ...} (a one-document contract: write_doc, path omitted)",
+          description: "One memory-store op on the contract",
         },
       },
       ["store", "name", "op"],
@@ -44,5 +54,4 @@ export const CONTRACTS = feature({
   get handlers(): Handlers {
     return CONTRACT_HANDLERS;
   },
-  toolBlurb: '"contracts.apply" changes one fact of a contract the waves list: the orchestrator of an orchestrated wave is told, a wave declared with tasks has its tasks told.',
 });
