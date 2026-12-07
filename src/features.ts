@@ -9,6 +9,7 @@ import { WAVES } from "./feature-waves.ts";
 import { ORCHESTRATOR } from "./feature-orchestrator.ts";
 import { ALERTS } from "./feature-alerts.ts";
 import { BRAINSTORM } from "./feature-brainstorm.ts";
+import { CONTEXT } from "./feature-context.ts";
 import { CONTRACTS } from "./feature-contracts.ts";
 import { DECISIONS } from "./feature-decisions.ts";
 import { GATES } from "./feature-gates.ts";
@@ -28,6 +29,7 @@ export const FEATURES = [
   ORCHESTRATOR,
   ALERTS,
   BRAINSTORM,
+  CONTEXT,
   CONTRACTS,
   DECISIONS,
   GATES,

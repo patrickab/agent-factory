@@ -77,6 +77,8 @@ export interface ScoutView extends Omit<ScoutDeclaration, "cwd"> {
   reportPath: string | null;
   /** The map paths it wrote so far, in order, each once. */
   written: string[];
+  /** Its `contexts.get` handle. */
+  contextHandle: string;
 }
 
 export function scoutsDir(): string {
@@ -273,6 +275,7 @@ export async function scoutView(dir: string): Promise<ScoutView> {
     report,
     reportPath: report === null ? null : reportPath,
     written: await writtenPaths(dir),
+    contextHandle: `scout:${declaration.id}`,
   };
 }
 

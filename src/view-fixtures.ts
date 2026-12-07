@@ -21,6 +21,7 @@ export function task(over: Partial<TaskView> = {}): TaskView {
     tag: "factory/w1",
     plan: "agent-factory/waves run/plan.md",
     wave: null,
+    contextHandles: { coder: `coder:${TASK_ID}`, reviewer: `reviewer:${TASK_ID}` },
     origin: null,
     sessionId: SESSION,
     sessionPath: `/home/me/.pi/agent/sessions/${SESSION}.jsonl`,
@@ -170,6 +171,7 @@ export const SCOUT = {
   report: "MISSING\n1. nothing\n\nDECISIONS\n- none\n\nKEY FACTS\n- a.txt:1 holds a\n\nMEMORY\n- map/a/b",
   reportPath: "/home/u/.pi/agent/factory/scouts/x/report.md",
   written: ["map/a/b"],
+  contextHandle: "scout:5c0a1234-0000-4000-8000-000000000001",
 };
 
 export const PLAN = "agent-factory/waves";
@@ -266,6 +268,13 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   "config.write": { params: { repo: ".", text: "gates: []" }, result: { path: "/home/me/git/app/factory.yaml" } },
   "tasks.list": { params: {}, result: { tasks: [task(), task({ id: "7cf4e91e-0000-4000-8000-000000000000", state: "done", reason: "merged" })] } },
   "tasks.get": { params: { id: "4ae7" }, result: task() },
+  "contexts.get": {
+    params: { agent: `coder:${TASK_ID}` },
+    result: {
+      agent: `coder:${TASK_ID}`,
+      contexts: [{ role: "coder", at: "2025-01-02T10:07:16.000Z", cacheShare: 0.5, parts: [{ name: "CODER_RULES", source: "src/prompts.ts", stable: true, chars: 8, tokens: 2, text: "# Coder\n" }] }],
+    },
+  },
   "tasks.diff": {
     params: { id: "4ae7" },
     result: { base: "0ab12cd", diff: "diff --git a/src/x.ts b/src/x.ts\n+secret patch", files: [{ path: "src/x.ts", added: 10, removed: 2 }, { path: "src/x.test.ts", added: 30, removed: 0 }] },

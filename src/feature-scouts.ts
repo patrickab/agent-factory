@@ -54,7 +54,7 @@ export const SCOUTS = feature({
       (_params, result: { scout: ScoutView; timedOut: boolean; joined: boolean }) => scoutCard(result.scout, startTitle(result)),
     ),
     "scouts.get": spec(
-      "One scout: caller, concern, state, usage, report, the map paths it wrote. Answers {scout}",
+      "One scout: caller, concern, state, usage, report, the map paths it wrote, its contexts.get handle. Answers {scout}",
       { id: { type: "string", description: "The scout id or a unique prefix of it" } },
       ["id"],
       false,

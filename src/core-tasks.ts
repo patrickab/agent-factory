@@ -59,6 +59,8 @@ export interface TaskView {
   plan: string | null;
   /** The wave the task belongs to (`waves.start`, `waves.add`), null outside one. */
   wave: string | null;
+  /** `contexts.get` handles of its coder and of its reviewer (the wave's reviewer in a wave). */
+  contextHandles: { coder: string; reviewer: string };
   /** The Pi session that started the task (a wave's task: the wave's); null when none did (CLI, MCP). */
   origin: string | null;
   sessionId: string;
@@ -316,6 +318,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   const view: Omit<TaskView, "actions"> = {
     ...fields,
     role: record.role ?? "coder",
+    contextHandles: { coder: `${record.role ?? "coder"}:${record.id}`, reviewer: `reviewer:${record.wave ?? record.id}` },
     sessionPath,
     state: last?.state ?? null,
     round: last?.round ?? null,

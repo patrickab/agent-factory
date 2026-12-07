@@ -290,7 +290,7 @@ edge correctness, test gaps, enumerations that miss a new value, a failing scena
 majors. A wave's `request` therefore holds only what is special to the wave. The coder prompt asks for the docs
 its change makes stale to be updated.
 
-Every coder, reviewer and scout starts without Pi's context files. Its system prompt and first message are declared per role in `CONTEXTS` (`src/context-launcher.ts`) and built by `compose`; `src/prompts.ts` holds only the fragments. The system prompt is: the owner's prompt fragments from `~/.agents/prompts/`, the factory's rules for the role, the
+Every coder, reviewer and scout starts without Pi's context files. Its system prompt and first message are declared per role in `CONTEXTS` (`src/context-launcher.ts`) and built by `compose`; `src/prompts.ts` holds only the fragments. Every launch records its parts (name, source, stable or volatile, estimated tokens, text) and its first request's cache share in `<session dir>/contexts/<session id>.jsonl`; `contexts.get {agent}` answers them by the handle on agent rows (`AgentRow.id`), `TaskView.contextHandles` and `ScoutView.contextHandle`. The system prompt is: the owner's prompt fragments from `~/.agents/prompts/`, the factory's rules for the role, the
 repository's role prompt (the reviewer's; the coder's, also a documenter's, is a Pi section; a documenter gets the documenter's factory rules instead of the coder's), then the repository's `AGENTS.md`. Every role
 child gets it as the file `system-prompt.md` in its session dir (`--append-system-prompt <path>`), written when the
 session starts (or the file is missing) and kept for its life, so a resume or a later map write patches nothing. For

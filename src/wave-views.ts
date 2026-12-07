@@ -39,7 +39,7 @@ export type WaveLook = { view: WaveView; events: WaveEvent[]; orchestratorUsage:
 
 /** One agent of a wave or a plan as one row (contract views-data/agent-row). */
 export interface AgentRow {
-  /** `<type>:<id>`; id = the plan's store (planner), the wave's id (orchestrator, a wave's reviewer), the task's id (the task's agent, typed by its role, the reviewer of a task outside a wave), the scout's id. */
+  /** `<type>:<id>`; id = the plan's store (planner), the wave's id (orchestrator, a wave's reviewer), the task's id (the task's agent, typed by its role, the reviewer of a task outside a wave), the scout's id. The agent's `contexts.get` handle. */
   id: string;
   type: ModelRole | TaskRole;
   /** ISO time its first call began. */

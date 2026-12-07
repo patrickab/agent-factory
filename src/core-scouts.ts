@@ -145,7 +145,8 @@ export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise
   }
 }
 
-async function scoutDirOf(id: unknown): Promise<string> {
+/** The folder of the scout whose id is `id` or starts with it. */
+export async function scoutDirOf(id: unknown): Promise<string> {
   return byId(await scoutDirs(), (dir) => dir.split("/").at(-1) ?? "", id, "scout");
 }
 

@@ -24,7 +24,7 @@ export const TASKS = feature({
         ],
       });
     }),
-    "tasks.get": spec("One task, with the agents (tier, model, thinking) each of its rounds ran with", { id: ID }, ["id"], false, (_params, result: TaskView) => taskCard(result, `task ${short(result.id)}`)),
+    "tasks.get": spec("One task, with the agents (tier, model, thinking) each of its rounds ran with and their contexts.get handles (contextHandles)", { id: ID }, ["id"], false, (_params, result: TaskView) => taskCard(result, `task ${short(result.id)}`)),
     "tasks.timeline": spec(
       "A task's session as entries; poll with since = the last answer's next",
       { id: ID, since: { type: "integer", minimum: 0, description: "The cursor an earlier answer returned as next" } },

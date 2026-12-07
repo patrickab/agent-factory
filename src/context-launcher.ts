@@ -8,7 +8,7 @@
  * - Imports only `node:`, plain modules and packages: the scout runner and the coder's Pi load it
  */
 import { existsSync, readFileSync } from "node:fs";
-import { appendFile, mkdir } from "node:fs/promises";
+import { appendFile, mkdir, readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import * as prompts from "./prompts.ts";
 import type { AgentRole } from "./role-settings.ts";
@@ -273,14 +273,16 @@ export type ContextEntry =
 /** One launch of an agent session with its parts; `cacheShare` null until answered or without input tokens. */
 export type AgentContext = { role: AgentRole; at: string; parts: ContextPartRecord[]; cacheShare: number | null };
 
-type AgentSession = { dir: string; id: string };
+/** An agent's Pi session: its folder and session id. */
+export type AgentSession = { dir: string; id: string };
 
 // A subfolder: a `.jsonl` beside the session files would be found as a session.
-const contextFile = (session: AgentSession): string => join(session.dir, "contexts", `${session.id}.jsonl`);
+const contextsDir = (dir: string): string => join(dir, "contexts");
+const contextFile = (session: AgentSession): string => join(contextsDir(session.dir), `${session.id}.jsonl`);
 
 /** Appends `entry` to the session's context record; append only, since launcher and plugin write from different processes. */
 export async function recordContext(session: AgentSession, entry: ContextEntry): Promise<void> {
-  await mkdir(join(session.dir, "contexts"), { recursive: true });
+  await mkdir(contextsDir(session.dir), { recursive: true });
   await appendFile(contextFile(session), `${JSON.stringify(entry)}\n`);
 }
 
@@ -302,6 +304,17 @@ export async function readAgentContexts(session: AgentSession): Promise<AgentCon
     }
   }
   return contexts;
+}
+
+/** The launches of every session recorded in `dir`, ordered by `at`; [] without records. */
+export async function readDirContexts(dir: string): Promise<AgentContext[]> {
+  const files = await readdir(contextsDir(dir)).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return [];
+    throw error;
+  });
+  const sessionIds = files.filter((file) => file.endsWith(".jsonl")).map((file) => file.slice(0, -".jsonl".length));
+  const perSession = await Promise.all(sessionIds.map((id) => readAgentContexts({ dir, id })));
+  return perSession.flat().sort((left, right) => left.at.localeCompare(right.at));
 }
 
 /** The map parts of a module map context; `staleArea` is "" without an area. */
