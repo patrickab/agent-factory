@@ -59,4 +59,38 @@ describe("brainstormGraph", () => {
     expect(graph.roots).not.toContain("idea-3");
     expect(graph.roots).not.toContain("idea-4");
   });
+  describe("status and needsOwner", () => {
+    const idea = (extra: Record<string, unknown> = {}) => items({ id: "idea-1", title: "i", ...extra });
+    const specification = items({ id: "specification-1", title: "s", plan_name: "p", ideas: ["idea-1"] });
+    const planRecord = (approved: string) => items({ id: "plan-1", plan_name: "p", approved });
+    const statusOf = (input: Partial<BrainstormGraphInput> & { logs: Logs }) => nodeOf(brainstormGraph({ plans: [], waves: [], tasks: [], ...input }), "idea-1").status;
+
+    test("parked, open and decided", () => {
+      expect(statusOf({ logs: logsOf({ idea: idea({ parked: "yes" }) }) })).toBe("parked");
+      const question = (state: string) => items({ id: "question-1", title: "q", idea: ["idea-1"], state });
+      expect(statusOf({ logs: logsOf({ idea: idea(), question: question("open") }) })).toBe("open");
+      expect(statusOf({ logs: logsOf({ idea: idea(), question: question("answered") }) })).toBe("decided");
+    });
+
+    test("planned, building and landed follow the work below", () => {
+      const logs = logsOf({ idea: idea(), specification, plan: planRecord("yes") });
+      expect(statusOf({ logs, plans: [plan(["specification-1"])] })).toBe("planned");
+      expect(statusOf({ logs, plans: [plan(["specification-1"])], waves: [wave("building", ["g1"])] })).toBe("building");
+      expect(statusOf({ logs, plans: [plan(["specification-1"], true)], waves: [wave("merged", ["g1"])] })).toBe("landed");
+      expect(statusOf({ logs, tasks: [{ id: "t2", title: "a", state: "done", cost: 0, from: ["idea-1"] }] })).toBe("landed");
+    });
+
+    test("needsOwner marks open questions and unapproved plans; roots count them", () => {
+      const logs = logsOf({
+        idea: idea(),
+        question: items({ id: "question-1", title: "q", idea: ["idea-1"], state: "open" }),
+        plan: items({ id: "plan-1", plan_name: "p", approved: "no" }, { id: "plan-2", plan_name: "q", approved: "yes" }),
+      });
+      const graph = brainstormGraph({ logs, plans: [], waves: [], tasks: [] });
+      expect(graph.nodes.filter((node) => node.needsOwner).map((node) => node.id)).toEqual(["question-1", "plan-1"]);
+      expect(nodeOf(graph, "idea-1").needsOwnerCount).toBe(1);
+      expect(nodeOf(graph, "plan-1").needsOwnerCount).toBe(1);
+      expect(nodeOf(graph, "question-1").needsOwnerCount).toBeUndefined();
+    });
+  });
 });

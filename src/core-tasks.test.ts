@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { openBrainstorm } from "./brainstorm.ts";
+import { markBrainstormSession, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import { summarize, type TaskView, type TimelineEntry } from "./core-tasks.ts";
 import { caseDir, expectError, failure, fakeRecord, git, ID_1, ID_2, makeRepo, noted, prompts, recordOf, restingTask, runnerEnded, runnerHolding, startTask, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
@@ -157,6 +157,17 @@ describe("task actions", () => {
     const record = await recordOf(started);
     expect(record.role).toBe("documenter");
     await until(() => runnerEnded(record));
+  });
+
+  test("tasks.start accepts from ids of the brainstorm the session has open, even of another repository", async () => {
+    const brainstormRepo = makeRepo(true, "brainstorm-repo");
+    const taskRepo = makeRepo(true, "task-repo");
+    const idea = await (await openBrainstorm(brainstormRepo)).logs.idea.add({ title: "i", text: "t", priority: 1 }, "user");
+    const start = (origin: string) => callAction("tasks.start", { title: "feat: Add b", request: "add b.txt", from: [idea.id] }, { cwd: taskRepo, origin });
+    await expectError(start("session-other"), "invalid");
+    await markBrainstormSession("session-1", brainstormRepo);
+    const task = (await start("session-1")) as TaskView;
+    expect((await recordOf(task)).from).toEqual([idea.id]);
   });
 
   test("tasks.start records the brainstorm ids named in from and refuses unknown ones", async () => {

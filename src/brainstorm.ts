@@ -23,6 +23,7 @@ const ideaRecord = record("idea", {
     title: line({ describe: "the idea in one line" }),
     text: text({ describe: "what the idea is about" }),
     priority: priority({ describe: "ordering, higher first" }),
+    parked: choice(["yes", "no"], { describe: "yes while the owner has set the idea aside", initial: "no" }),
     from: fromField(),
   },
 });

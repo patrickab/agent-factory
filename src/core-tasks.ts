@@ -10,7 +10,7 @@ import { TASK_LANES, TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { byId, nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
-import { findBrainstorm } from "./brainstorm.ts";
+import { brainstormSession, findBrainstorm } from "./brainstorm.ts";
 import { checkedOutBranch, diffFileCounts, git, treeDiff, type FileCounts } from "./git.ts";
 import {
   deleteTask,
@@ -604,18 +604,19 @@ export async function retryRestingTask(record: TaskRecord, env?: RunnerEnv): Pro
   if (sent.interrupted) await requireRunnerStarted(record, sent.statesBefore);
 }
 
-/** The checked `from` ids: each a live idea or decision of the repo's brainstorm; undefined when absent or empty. */
-async function fromParam(repo: string, value: unknown): Promise<string[] | undefined> {
+/** The checked `from` ids: each a live idea or decision of the brainstorm the caller's session has open (else the task repo's); undefined when absent or empty. */
+async function fromParam(repo: string, value: unknown, origin: string | null): Promise<string[] | undefined> {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.some((id) => typeof id !== "string" || id === "")) throw new FactoryError("invalid", "from must be an array of non-empty strings");
   if (value.length === 0) return undefined;
-  const brainstorm = findBrainstorm(repo);
+  const brainstormRepo = (origin === null ? null : brainstormSession(origin)?.repo) ?? repo;
+  const brainstorm = findBrainstorm(brainstormRepo);
   const known = new Set<string>();
   for (const name of ["idea", "decision"] as const) {
     for (const item of brainstorm === null ? [] : await brainstorm.logs[name].state()) known.add(item.id);
   }
   const unknown = value.filter((id) => !known.has(id));
-  if (unknown.length > 0) throw new FactoryError("invalid", `from names no idea or decision of the brainstorm of ${repo}: ${unknown.join(", ")}`);
+  if (unknown.length > 0) throw new FactoryError("invalid", `from names no idea or decision of the brainstorm of ${brainstormRepo}: ${unknown.join(", ")}`);
   return value;
 }
 
@@ -655,7 +656,7 @@ export const TASK_HANDLERS = {
     const tag = tagParam("tasks.start", params.tag);
     const overrides = checkSettings(params.overrides, "task", "overrides.");
     const repo = await primaryOf(params.repo as string, cwd);
-    const from = await fromParam(repo, params.from);
+    const from = await fromParam(repo, params.from, origin ?? null);
     const stored = await loadSettings(repo);
     const resolved = resolveSettings([stored, overrides]);
     // DECISION GATE: Task coder and reviewer models: factory, from the resolved settings' role tiers; the supervisor's per-call tier and thinking level
