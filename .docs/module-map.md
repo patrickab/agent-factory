@@ -208,6 +208,14 @@
   - test-slots.test.ts — ?
   - test-slots.ts — ?
   - tool-failures.ts — ?
+  - undefined/ — ?
+    - team/ — ?
+      - plan-15/ — ?
+        - run/ — ?
+          - execution-plan.jsonl — ?
+      - plan-8/ — ?
+        - run/ — ?
+          - execution-plan.jsonl — ?
   - util.ts — Shared helpers: FactoryError, error text, usage sums and cache share, JSONL and atomic file writes
   - view-fixtures.ts — Fixture views (tasks, waves, agent rows, planner) for the agent-view and card tests
   - view-rows.test.ts — Tests of the factory tree rows and agents table, including the brainstorm row
