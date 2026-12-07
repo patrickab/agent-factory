@@ -46,6 +46,7 @@ export const TASKS = feature({
         overrides: { type: "object", description: "Settings over the repository's stored ones", properties: schemaOf("task") },
         tag: { ...TAG, description: `${String(TAG.description)}. Default: the system user` },
         role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
+        from: { type: "array", items: { type: "string" }, description: "Ids of ideas or decisions of the repo's brainstorm this task comes from" },
         lane: { type: "string", enum: [...TASK_LANES], description: "fast: a reduced prompt, no review, merged without gates and type-checked after the merge; standard (default)" },
         tier: {
           type: "string",

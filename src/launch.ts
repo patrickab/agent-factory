@@ -178,6 +178,8 @@ export interface LaunchInput {
   tier?: Tier;
   /** Which system prompt the task's agent starts with; absent: coder. */
   role?: TaskRole;
+  /** Brainstorm idea or decision ids the task comes from; recorded when not empty. */
+  from?: readonly string[];
   /** fast: reduced prompt, merged without review; absent: standard. */
   lane?: TaskLane;
   /** The agent's thinking level; absent: Pi's default. */
@@ -252,6 +254,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
       start: startCommand(input.title, input.request, settings, agents, contracts?.prefix, input.references?.facts, input.baseSha),
       ...(contracts === undefined ? {} : { contracts: contracts.stamps }),
       ...(input.role === undefined ? {} : { role: input.role }),
+      ...(input.from === undefined || input.from.length === 0 ? {} : { from: [...input.from] }),
     };
     // The record only once its runner holds the task: a record without a state and without a runner reads interrupted.
     await lockTask(id);

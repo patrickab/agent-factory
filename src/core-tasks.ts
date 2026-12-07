@@ -10,6 +10,7 @@ import { TASK_LANES, TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { byId, nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
+import { findBrainstorm } from "./brainstorm.ts";
 import { checkedOutBranch, diffFileCounts, git, treeDiff, type FileCounts } from "./git.ts";
 import {
   deleteTask,
@@ -48,6 +49,8 @@ export interface TaskView {
   id: string;
   /** What its agent does: code or documentation. */
   role: TaskRole;
+  /** Ids of the brainstorm ideas or decisions the task comes from; absent when none were named. */
+  from?: string[];
   repo: string;
   branch: string;
   title: string;
@@ -598,6 +601,21 @@ export async function retryRestingTask(record: TaskRecord, env?: RunnerEnv): Pro
   if (sent.interrupted) await requireRunnerStarted(record, sent.statesBefore);
 }
 
+/** The checked `from` ids: each a live idea or decision of the repo's brainstorm; undefined when absent or empty. */
+async function fromParam(repo: string, value: unknown): Promise<string[] | undefined> {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.some((id) => typeof id !== "string" || id === "")) throw new FactoryError("invalid", "from must be an array of non-empty strings");
+  if (value.length === 0) return undefined;
+  const brainstorm = findBrainstorm(repo);
+  const known = new Set<string>();
+  for (const name of ["idea", "decision"] as const) {
+    for (const item of brainstorm === null ? [] : await brainstorm.logs[name].state()) known.add(item.id);
+  }
+  const unknown = value.filter((id) => !known.has(id));
+  if (unknown.length > 0) throw new FactoryError("invalid", `from names no idea or decision of the brainstorm of ${repo}: ${unknown.join(", ")}`);
+  return value;
+}
+
 export const TASK_HANDLERS = {
   "tasks.list": async (params, { cwd }) => {
     const tag = tagParam("tasks.list", params.tag);
@@ -634,6 +652,7 @@ export const TASK_HANDLERS = {
     const tag = tagParam("tasks.start", params.tag);
     const overrides = checkSettings(params.overrides, "task", "overrides.");
     const repo = await primaryOf(params.repo as string, cwd);
+    const from = await fromParam(repo, params.from);
     const stored = await loadSettings(repo);
     const resolved = resolveSettings([stored, overrides]);
     // DECISION GATE: Task coder and reviewer models: factory, from the resolved settings' role tiers; the supervisor's per-call tier and thinking level
@@ -642,7 +661,7 @@ export const TASK_HANDLERS = {
     await requireNoOpenWaveBranch(repo, target);
     // Again once the branch exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.
     const beforeRecord = (branch: string) => requireNoOpenWaveBranch(repo, branch);
-    return taskView(await launchTask({ repo, title, request, overrides, target, role, lane, tier, thinking, tag, origin: origin ?? null, signal, env, beforeRecord }));
+    return taskView(await launchTask({ repo, title, request, overrides, target, role, lane, from, tier, thinking, tag, origin: origin ?? null, signal, env, beforeRecord }));
   },
 
   "tasks.approve": async (params, { env }) => {

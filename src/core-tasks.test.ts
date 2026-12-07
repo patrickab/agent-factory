@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import { summarize, type TaskView, type TimelineEntry } from "./core-tasks.ts";
 import { caseDir, expectError, failure, fakeRecord, git, ID_1, ID_2, makeRepo, noted, prompts, recordOf, restingTask, runnerEnded, runnerHolding, startTask, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
@@ -156,6 +157,24 @@ describe("task actions", () => {
     const record = await recordOf(started);
     expect(record.role).toBe("documenter");
     await until(() => runnerEnded(record));
+  });
+
+  test("tasks.start records the brainstorm ids named in from and refuses unknown ones", async () => {
+    const repo = makeRepo();
+    const brainstorm = await openBrainstorm(repo);
+    const idea = await brainstorm.logs.idea.add({ title: "i", text: "t", priority: 1 }, "user");
+    const decision = await brainstorm.logs.decision.add({ title: "d", text: "t" }, "user");
+    await expectError(callAction("tasks.start", { title: "feat: Add d", request: "add d.txt", from: ["nope"] }, { cwd: repo }), "invalid");
+    expect(await listTasks()).toEqual([]);
+    const named = (await callAction("tasks.start", { title: "feat: Add b", request: "add b.txt", from: [idea.id, decision.id] }, { cwd: repo })) as TaskView;
+    const namedRecord = await recordOf(named);
+    expect(namedRecord.from).toEqual([idea.id, decision.id]);
+    expect(((await callAction("tasks.get", { id: named.id })) as TaskView).from).toEqual([idea.id, decision.id]);
+    const plain = (await callAction("tasks.start", { title: "feat: Add c", request: "add c.txt" }, { cwd: repo })) as TaskView;
+    expect(await recordOf(plain)).not.toHaveProperty("from");
+    expect(plain).not.toHaveProperty("from");
+    await until(() => runnerEnded(namedRecord));
+    await until(async () => runnerEnded(await recordOf(plain)));
   });
 
   test("tasks.start with the fast lane records its settings and refuses unknown lanes, tiers and thinking levels", async () => {

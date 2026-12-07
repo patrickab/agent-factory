@@ -38,6 +38,8 @@ export interface TaskRecord {
   start: string;
   /** Which system prompt the task's agent starts with, on every runner start; absent: coder. */
   role?: TaskRole;
+  /** Ids of the brainstorm ideas or decisions the task comes from (`tasks.start` `from`). */
+  from?: string[];
   /**
    * A wave's task with contracts (`contracts.ts`): each contract's stamp (its hash and its facts' hashes) as the task
    * last saw it. Absent: no contracts.
