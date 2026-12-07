@@ -126,18 +126,11 @@ export function taskMarkdown(task: TaskBody & { files?: readonly string[] }): st
   return blocks.join("\n\n");
 }
 
-const nonEmptyStringSchema = (description: string) => ({ type: "string", minLength: 1, description });
+const NON_EMPTY_STRING_SCHEMA = { type: "string", minLength: 1 };
 
 const TEST_ENTRY_SCHEMA: Record<string, unknown> = {
   type: "object",
-  description: "One test: `file` the repository path of the test file, `interface` what the test goes through, `given`, `when`, `then`",
-  properties: {
-    file: nonEmptyStringSchema("Repository path of the test file"),
-    interface: nonEmptyStringSchema("What the test goes through"),
-    given: nonEmptyStringSchema("The situation"),
-    when: nonEmptyStringSchema("The action"),
-    then: nonEmptyStringSchema("The expected state"),
-  },
+  properties: Object.fromEntries(TEST_FIELDS.map((field) => [field, NON_EMPTY_STRING_SCHEMA])),
   required: [...TEST_FIELDS],
 };
 
@@ -168,7 +161,8 @@ export const TASK_BODY_PROPERTIES: Record<string, Record<string, unknown>> = {
   },
   tests: {
     type: "object",
-    description: "Required with `change`: the tests the task asks for, by kind. All lists empty or absent = the task has no test",
+    description:
+      "Required with `change`: the tests the task asks for, by kind. All lists empty or absent = the task has no test. Each test: `file` the repository path of the test file, `interface` what the test goes through, `given` the situation, `when` the action, `then` the expected state",
     properties: Object.fromEntries(TEST_KINDS.map((kind) => [kind, { type: "array", items: TEST_ENTRY_SCHEMA }])),
   },
 };

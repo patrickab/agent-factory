@@ -13,6 +13,7 @@ import { CONTEXT } from "./feature-context.ts";
 import { CONTRACTS } from "./feature-contracts.ts";
 import { DECISIONS } from "./feature-decisions.ts";
 import { GATES } from "./feature-gates.ts";
+import { HELP } from "./feature-help.ts";
 import { PLAN } from "./feature-plan.ts";
 import { PLANNER } from "./feature-planner.ts";
 import { PLANS } from "./feature-plans.ts";
@@ -33,6 +34,7 @@ export const FEATURES = [
   CONTRACTS,
   DECISIONS,
   GATES,
+  HELP,
   PLAN,
   PLANNER,
   PLANS,

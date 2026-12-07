@@ -10,7 +10,7 @@
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { callFactoryTool, FACTORY_TOOL_DESCRIPTION, FACTORY_TOOL_NAME, factoryToolError, factoryToolParameters } from "./factory-tool.ts";
+import { callFactoryTool, agentActions, factoryToolDescription, FACTORY_TOOL_NAME, factoryToolError, factoryToolParameters } from "./factory-tool.ts";
 import { FactoryError } from "./core.ts";
 import { TASK_SESSION_ENV } from "./runner.ts";
 import manifest from "../package.json" with { type: "json" };
@@ -19,7 +19,7 @@ import manifest from "../package.json" with { type: "json" };
 export function factoryMcpServer(options: { cwd: string; taskSession: boolean }): Server {
   const server = new Server({ name: manifest.name, version: manifest.version }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: [{ name: FACTORY_TOOL_NAME, description: FACTORY_TOOL_DESCRIPTION, inputSchema: factoryToolParameters(options.taskSession) }],
+    tools: [{ name: FACTORY_TOOL_NAME, description: factoryToolDescription(agentActions(options.taskSession)), inputSchema: factoryToolParameters(agentActions(options.taskSession)) }],
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra): Promise<CallToolResult> => {
     try {

@@ -4,7 +4,7 @@
  *
  * - `scrub`: never a path, a home or a full uuid in an agent's text. A home directory becomes `~`, any other absolute
  *   path `<path>` (`withoutPaths`, also the rule of a wave's stage details), a uuid its short id
- * - `agentError`: an error as one line with the way out. `agentActions`: the action list, or one action's params
+ * - `agentError`: an error as one line with the way out. `agentActions`: the action list, or one action's params and help text
  */
 import type { ActionSpec } from "./feature.ts";
 
@@ -93,12 +93,13 @@ function schemaLines(properties: Record<string, Schema>, required: readonly stri
 
 /**
  * The action list, one line per action: `name {params} - summary`. With `name`: that action's summary and every param
- * in full (type, bounds, description, nested fields).
+ * in full (type, bounds, description, nested fields), then its `help` text.
  */
 export function agentActions(actions: Record<string, ActionSpec>, name?: string): string {
   if (name === undefined) return Object.entries(actions).map(([action, spec]) => `${action} ${paramSignature(spec)} - ${spec.summary}`).join("\n");
   const spec = Object.hasOwn(actions, name) ? actions[name] : undefined;
   if (spec === undefined) return agentError({ code: "not_found", message: `no action ${name}` }).replace(/next: .*$/, "next: factory actions lists them");
   const params = schemaLines(spec.params.properties, spec.params.required, "  ");
-  return [`${name} ${paramSignature(spec)} - ${spec.summary}${spec.mutates ? "" : " (reads only)"}`, ...(params.length > 0 ? params : ["  no params"])].join("\n");
+  const help = spec.help === undefined ? [] : ["", spec.help.trimEnd()];
+  return [`${name} ${paramSignature(spec)} - ${spec.summary}${spec.mutates ? "" : " (reads only)"}`, ...(params.length > 0 ? params : ["  no params"]), ...help].join("\n");
 }

@@ -11,7 +11,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import { agentError } from "../agent-view.ts";
 import type { FactoryCard } from "../cards.ts";
-import { actionView, FACTORY_TOOL_DESCRIPTION, FACTORY_TOOL_NAME, factoryToolError, factoryToolParameters } from "../factory-tool.ts";
+import { actionView, agentActions, factoryToolDescription, FACTORY_TOOL_NAME, factoryToolError, factoryToolParameters } from "../factory-tool.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
 import { agentChildEnv, agentValue } from "./agent-values.ts";
 import { onPath } from "../spawn.ts";
@@ -74,14 +74,15 @@ export function isTaskSession(branch: Iterable<{ type: string }>): boolean {
 
 /** `view`: the session's card switch (`registerCardRenderers`), shared with the notices. */
 export function registerFactoryTool(pi: ExtensionAPI, scouts?: ScoutTracker, view: CardSwitch = { agentText: false }): void {
+  // A task's agent is known at registration (a factory pi registers again at each session start); a session that
+  // gets its task later is checked per call.
+  const offeredActions = agentActions(agentValue(TASK_SESSION_ENV) === "1");
   pi.registerTool({
     name: FACTORY_TOOL_NAME,
     label: "Factory",
-    description: FACTORY_TOOL_DESCRIPTION,
+    description: factoryToolDescription(offeredActions),
     promptSnippet: "Run a self-contained coding task in the background in a git repo with a factory.yaml; wait for it with tasks.wait or check it with tasks.get",
-    // A task's agent is known at registration (a factory pi registers again at each session start); a session that
-    // gets its task later is checked per call.
-    parameters: factoryToolParameters(agentValue(TASK_SESSION_ENV) === "1"),
+    parameters: factoryToolParameters(offeredActions),
     executionMode: "sequential",
     ...factoryToolRenderers(view),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
