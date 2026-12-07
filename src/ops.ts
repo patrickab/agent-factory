@@ -53,6 +53,7 @@ import {
   type Trigger,
 } from "./state.ts";
 import { errorText } from "./util.ts";
+import { sessionTask } from "./tasks.ts";
 
 /** Shows what the pipeline does: set while a round, a review or a merge runs. */
 export const STATUS_KEY = "factory";
@@ -226,7 +227,9 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       // A fast-lane task: no merge gate; the pipeline type-checks once the merge landed.
       const laneGates = task.settings.lane === "fast" ? { gates: [] } : {};
       const gates = wave !== null ? { gates: [...config.gates, ...config.task_gates], baseEnv: true } : laneGates;
-      return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
+      // A wave's task merges into the wave branch: only a merge into the target renders `.docs`.
+      const render = wave === null ? { render: { origin: (await sessionTask(deps.sessionId()))?.origin ?? null } } : {};
+      return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates, ...render });
     },
     failingOnBase: async (argv, output) => ((await deps.wave()) === null ? [] : failingOnBase(runner, root, task, argv, output, taskFilesNow.config.hooks.after_create)),
     openRebase: () => rebaseInProgress(runner.run, root),

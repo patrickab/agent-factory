@@ -1,7 +1,7 @@
 /** The core's wave actions, `tasks.wait` over waves and what the wave's runner asks (`core-waves.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
@@ -10,7 +10,9 @@ import { loadSettings, resolveSettings, saveSettings, WAVE_TIERS } from "./setti
 import { orchestratorHome, turnSubject } from "./orchestrator.ts";
 import { sessionWave } from "./core-waves.ts";
 import { failingProof, proofsDir, proofView } from "./gates-prove.ts";
+import { landHooksDir } from "./land-hook.ts";
 import { stopRunners } from "./launch.ts";
+import { writeStore } from "./store-test-kit.ts";
 import { lastFactoryState, sessionFilePath } from "./runner.ts";
 import { listTasks, taskLockPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { liveWaveRunners, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
@@ -425,6 +427,27 @@ describe("waves", () => {
     expect(git(repo, "log", "--format=%H", "--", "DECISIONS.md").split("\n")).toHaveLength(1);
     expect((await finish()).alreadyLanded).toBe(true);
     expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
+  });
+
+  test("plans.finish renders the repository's map into the landed tip and its after_land hook gets that tip", async () => {
+    const storesRoot = join(caseDir, "stores");
+    mkdirSync(storesRoot);
+    Object.assign(process.env, { MEMORY_STORE_ROOT: storesRoot });
+    const repo = await registeredRepo();
+    writeFileSync(join(repo, "factory.yaml"), "hooks:\n  after_land:\n    - [\"true\"]\n");
+    git(repo, "commit", "-qam", "feat: land hook");
+    const fact = `factory.yaml holds the hook (factory.yaml:1)\n(explored at ${git(repo, "rev-parse", "HEAD")})`;
+    writeStore(storesRoot, basename(repo), { memories: { "map/area/subject": [fact] }, docs: {}, descriptions: { "map/area/subject": "The subject" } });
+    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; worktree: string };
+    writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
+    git(plan.worktree, "add", "planned.txt");
+    git(plan.worktree, "commit", "-qm", "feat: planned");
+    await callAction("plans.finish", { plan: plan.store }, { cwd: repo });
+    expect(git(repo, "ls-tree", "-r", "--name-only", "HEAD", ".docs").split("\n").sort()).toEqual([".docs/map/area/subject.md", ".docs/module-map.md"]);
+    const declarations = readdirSync(landHooksDir()).filter((name) => /^[^.]+\.json$/.test(name));
+    expect(declarations).toHaveLength(1);
+    const hook = JSON.parse(readFileSync(join(landHooksDir(), declarations[0]), "utf8")) as { commit: string };
+    expect(hook.commit).toBe(git(repo, "rev-parse", "HEAD"));
   });
 
   test("plans.finish of a repository without a brainstorm writes no DECISIONS.md", async () => {
