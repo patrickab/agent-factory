@@ -15,6 +15,3 @@ PER ROUND: no per-round launch entry; taskLook core-tasks.ts:298 derives TaskVie
 - plans.report: feature-report.ts:51 scouts agent, :80 orchestrator launches, :91 reviewer launches from review.agent, :155 launchesOf planner/architect (distinct launches)
 (explored at cce544bdefb46f86eaecb54f2fc4eed6819ff36d)
 (explored at cce544bdefb46f86eaecb54f2fc4eed6819ff36d)
-- [3pz] TESTS/FIXTURES building AgentLaunch (only partly rechecked at cce544b): src/view-fixtures.ts:35 task agents coder big anthropic/opus thinking null, reviewer huge openai/gpt. Other users listed earlier (view-rows.test, wave-views.test "answers each agent's recorded launch", feature-report.test, core-tasks.test, architect/planner/review/scout tests) were not rechecked; grep `thinking:` in src/*.test.ts for current lines.
-(explored at cce544bdefb46f86eaecb54f2fc4eed6819ff36d)
-(explored at cce544bdefb46f86eaecb54f2fc4eed6819ff36d)

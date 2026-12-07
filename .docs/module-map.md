@@ -3,33 +3,36 @@
 - AGENTS.md — ?
 - BACKLOG.md — ?
 - PLAN.md — ?
-- README.md — ?
-- VIEWS.md — ?
+- README.md — ★ What the factory is: tasks, waves, plans, brainstorm, actions and how they work
+- VIEWS.md — How events become cards and how each surface (TUI, bot, factory-tui) renders them
 - backlog.md — ?
 - bun.lock — ?
 - bunfig.toml — ?
 - defaults.yaml — ?
-- factory.yaml — ?
+- factory.yaml — Factory config of this repo: worktree/land/merge hooks, per-turn gates and merge gates
 - package.json — ?
 - scripts/ — ?
   - changed-tests.test.ts — ?
   - changed-tests.ts — ?
-- src/ — ?
+  - migrate-brainstorm-from.ts — ?
+- src/ — The factory's core, features, runners and views, flat by concern
   - agent-view.ts — ?
   - architect.test.ts — ?
-  - architect.ts — ?
+  - architect.ts — A plan's architect turn: contracts between waves, provides/consumes per wave; its log
+  - brainstorm-graph.test.ts — ?
+  - brainstorm-graph.ts — ?
   - brainstorm.test.ts — ?
-  - brainstorm.ts — ?
-  - cards.ts — ?
+  - brainstorm.ts — Repository brainstorm store: five linked record logs with generic `from`, roles, session marks, link tree
+  - cards.ts — Cards: the one pure view model of every factory event, rendered by every surface and as agent text
   - cli.ts — ?
   - cold-resumes.test.ts — ?
   - cold-resumes.ts — ?
   - commitmsg.test.ts — ?
   - commitmsg.ts — ?
   - config.test.ts — ?
-  - config.ts — ?
+  - config.ts — Repo's task config at the base commit: factory.yaml and role prompts .factory/agents/<role>.md
   - context-launcher.test.ts — ?
-  - context-launcher.ts — ?
+  - context-launcher.ts — Every role's initial context (compose, its parts) and the per-session agent context records
   - contracts.test.ts — ?
   - contracts.ts — ?
   - core-contracts.ts — ?
@@ -42,10 +45,10 @@
   - core-shared.ts — ?
   - core-tasks.test.ts — ?
   - core-tasks.ts — ?
-  - core-test-kit.ts — ?
+  - core-test-kit.ts — Shared test fixture: temp git repos, fake pi and runner stand-ins, per-test case dir and env
   - core-wait.test.ts — ?
   - core-wait.ts — ?
-  - core-waves.test.ts — ?
+  - core-waves.test.ts — Tests of the wave actions, tasks.wait over waves and runner queries over the core fixture
   - core-waves.ts — ?
   - core.test.ts — ?
   - core.ts — ?
@@ -55,21 +58,23 @@
   - decisions.ts — ?
   - draft.ts — ?
   - execution-plan.test.ts — ?
-  - execution-plan.ts — ?
+  - execution-plan.ts — A plan's execution plan (waves as entries): versioned log in the store, validation, states
   - factory-tool.ts — ?
   - factory.template.yaml — ?
   - feature-alerts.test.ts — ?
   - feature-alerts.ts — ?
   - feature-brainstorm.test.ts — ?
   - feature-brainstorm.ts — ?
+  - feature-context.test.ts — ?
+  - feature-context.ts — ?
   - feature-contracts.ts — ?
   - feature-decisions.ts — ?
   - feature-gates.ts — ?
   - feature-orchestrator.ts — ?
   - feature-plan.ts — ?
   - feature-planner.test.ts — ?
-  - feature-planner.ts — ?
-  - feature-plans.ts — ?
+  - feature-planner.ts — From execution plan entries to started waves; plans.arrange, returns, planner notices
+  - feature-plans.ts — Plans: store with branch and worktree, plans.write/get/flush, plan file goals schema
   - feature-points.test.ts — ?
   - feature-points.ts — ?
   - feature-render.test.ts — ?
@@ -82,7 +87,7 @@
   - feature-wait.ts — ?
   - feature-waves.ts — ?
   - feature.ts — ?
-  - features.ts — ?
+  - features.ts — The list of features, one line each; its order is the action list's, the tool description's, notices'
   - feedback.ts — ?
   - flaky-rerun.test.ts — ?
   - flaky-rerun.ts — ?
@@ -92,7 +97,7 @@
   - land-hook.test.ts — ?
   - land-hook.ts — ?
   - launch.test.ts — ?
-  - launch.ts — ?
+  - launch.ts — Starts a task without an interactive session (branch, runner, TaskRecord); sends it messages
   - lock.ts — ?
   - mcp.ts — ?
   - merge.test.ts — ?
@@ -102,11 +107,11 @@
   - notified.test.ts — ?
   - notified.ts — ?
   - notify.test.ts — ?
-  - notify.ts — ?
+  - notify.ts — Notices: what the factory tells the session that started a task or wave, unasked (pure)
   - ops.test.ts — ?
   - ops.ts — ?
   - orchestrator.test.ts — ?
-  - orchestrator.ts — ?
+  - orchestrator.ts — A wave's orchestrator: its session home, briefs per turn kind, turn launch, thinking per turn
   - pi-slot-host-runner.ts — ?
   - pi-slot-host.test.ts — ?
   - pi-slot-host.ts — ?
@@ -114,7 +119,7 @@
   - pi-slots-folder.ts — ?
   - pi-slots.test.ts — ?
   - pi-slots.ts — ?
-  - pi/ — ?
+  - pi/ — The Pi plugin: factory tool, role-child tools, notifier, TUI renderers, map tools
     - agent-values.test.ts — ?
     - agent-values.ts — ?
     - ask-supervisor-tool.test.ts — ?
@@ -130,14 +135,14 @@
     - git-tool.test.ts — ?
     - git-tool.ts — ?
     - index.test.ts — ?
-    - index.ts — ?
+    - index.ts — ★ The Pi extension: a task's pipeline in its own session, tools/cards/widget of other sessions
     - map-tools.test.ts — ?
     - map-tools.ts — ?
     - notifier-head.test.ts — ?
     - notifier.test.ts — ?
-    - notifier.ts — ?
+    - notifier.ts — Delivers notices into the Pi session: watches files, claims once, reminders, peer notes, widget input
     - reviewer-tool.test.ts — ?
-    - reviewer-tool.ts — ?
+    - reviewer-tool.ts — Factory tools of role children (reviewer, orchestrator, planner, architect) and role switch
     - scout-map-write.ts — ?
     - scout-tool.test.ts — ?
     - scout-tool.ts — ?
@@ -150,23 +155,23 @@
   - plan-file.ts — ?
   - plan-views-origin.test.ts — ?
   - plan-views.test.ts — ?
-  - plan-views.ts — ?
-  - planner-runner.ts — ?
+  - plan-views.ts — A plan's planner, architect and planned waves as clients see them (views, agent rows)
+  - planner-runner.ts — ★ Detached planner runner: runs due planner turns, architect turn, flush, declares waves
   - planner.test.ts — ?
-  - planner.ts — ?
+  - planner.ts — A plan's planner: when a turn is due, its brief, launch and records under planners/
   - prompts.ts — ?
   - queue.test.ts — ?
   - queue.ts — ?
   - review-each.test.ts — ?
-  - review-each.ts — ?
+  - review-each.ts — Per-task review by the wave's one reviewer session; hands the verdict to the task
   - review.test.ts — ?
-  - review.ts — ?
+  - review.ts — Role child launcher (reviewer and other read-only roles) in a pi-slot; worktree restore
   - role-settings.test.ts — ?
-  - role-settings.ts — ?
+  - role-settings.ts — Each agent role's pi settings: visible tools, extensions loaded, cache retention
   - run.test.ts — ?
   - run.ts — ?
   - runner.test.ts — ?
-  - runner.ts — ?
+  - runner.ts — ★ Detached task runner: runs a task's Pi session for one message in a pi-slot, commits resting work
   - scenario-kit.ts — ?
   - scenarios-pi-slots.test.ts — ?
   - scenarios-resume.test.ts — ?
@@ -174,7 +179,7 @@
   - scenarios-wave-stop.test.ts — ?
   - scenarios-wave.test.ts — ?
   - scout-runner.test.ts — ?
-  - scout-runner.ts — ?
+  - scout-runner.ts — ★ Detached scout runner: runs one scout in a pi-slot at its caller's snapshot, records usage
   - scouts.ts — ?
   - session-move.test.ts — ?
   - session-move.ts — ?
@@ -185,7 +190,7 @@
   - spawn.test.ts — ?
   - spawn.ts — ?
   - state.test.ts — ?
-  - state.ts — ?
+  - state.ts — Task state without I/O: entry shapes, rebuild reducer, round budget, start payload check
   - store-test-kit.ts — ?
   - store.test.ts — ?
   - store.ts — ?
@@ -198,17 +203,17 @@
   - test-preload.ts — ?
   - test-slots.test.ts — ?
   - test-slots.ts — ?
-  - util.ts — ?
-  - view-fixtures.ts — ?
-  - view-rows.test.ts — ?
+  - util.ts — Shared helpers: FactoryError, error text, usage sums and cache share, JSONL and atomic file writes
+  - view-fixtures.ts — Fixture views (tasks, waves, agent rows, planner) for the agent-view and card tests
+  - view-rows.test.ts — Tests of the factory tree rows and agents table, including the brainstorm row
   - view-rows.ts — ?
   - wave-build.test.ts — ?
-  - wave-build.ts — ?
+  - wave-build.ts — Wave runner stages orchestrating and building: orchestrator turns, rulings, relays
   - wave-fixes.test.ts — ?
   - wave-fixes.ts — ?
   - wave-plan.test.ts — ?
-  - wave-plan.ts — ?
-  - wave-poke.ts — ?
+  - wave-plan.ts — A wave's part in its plan: advancing it, landing a finished plan, the plan report
+  - wave-poke.ts — Where a wave's files lie (home, runner dir) and the poke that wakes its runner
   - wave-process.ts — ?
   - wave-review.test.ts — ?
   - wave-review.ts — ?
@@ -216,14 +221,14 @@
   - wave-runner.ts — ?
   - wave-squash.test.ts — ?
   - wave-start.test.ts — ?
-  - wave-start.ts — ?
+  - wave-start.ts — waves.start/waves.add: declaring a wave, starting queued waves and a wave's tasks
   - wave-tasks.test.ts — ?
   - wave-tasks.ts — ?
   - wave-test-kit.ts — ?
   - wave-views.test.ts — ?
-  - wave-views.ts — ?
+  - wave-views.ts — Waves as clients see them: waves.get, waves.list (with brainstorm), sessions.cost
   - waves.test.ts — ?
-  - waves.ts — ?
+  - waves.ts — A wave's record (event log per wave) and the pure fold to its state; wave enumerations
 - systemd/ — ?
   - factory-alerts.service — ?
   - factory-alerts.timer — ?
