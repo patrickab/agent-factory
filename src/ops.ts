@@ -12,6 +12,7 @@ import { loadTaskFiles, type TaskFiles } from "./config.ts";
 import { initDraft } from "./draft.ts";
 import { innerReruns, runGateStep } from "./flaky-rerun.ts";
 import { coderFirstMessage, runAfterCreate } from "./launch.ts";
+import { contextPart, recordContext } from "./context-launcher.ts";
 import {
   abortLeftoverRebase,
   dropPackageSnapshots,
@@ -96,6 +97,8 @@ export interface OpsDeps {
   /** The user's messages after the request, for the reviewer. */
   followUps(): string[];
   sessionId(): string;
+  /** The session the task's context record belongs to: the session file's dir and the session id. */
+  contextSession(): { dir: string; id: string };
   /**
    * The wave this task belongs to, null outside a wave, and why the task's merge must not land now (its wave's review
    * began: invariant 2), null when it may. A wave's task merges into the wave's branch with `gates` and `task_gates`
@@ -360,7 +363,10 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
       record(deps, "factory-state", { state: "running", round: 1, reason: "start" });
       // Everything that can fail from here on runs after this prompt: entries reach the file only once a message exists.
       // A wave task's contracts and the map go before the request in this first message only; the task records the request without them.
-      deps.sendUserMessage(await coderFirstMessage(payload, deps.cwd));
+      const firstMessage = await coderFirstMessage(payload, deps.cwd);
+      const rolePart = loaded.prompts.coder ? [contextPart("factory_role", ".factory/agents/coder.md", true, loaded.prompts.coder)] : [];
+      await recordContext(deps.contextSession(), { type: "parts", parts: [...rolePart, ...firstMessage.parts] });
+      deps.sendUserMessage(firstMessage.text);
       return { ok: true };
     } finally {
       session.starting = false;

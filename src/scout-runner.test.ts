@@ -44,7 +44,7 @@ test("the module map comes before the listing, concern and questions", async () 
   const repo = makeRepo();
   const declaration = declarationIn(repo);
   await writeDescriptions(repo, [{ path: "a.txt", line: "MODULE-MAP" }], "test");
-  const brief = await scoutBrief(declaration, repo);
+  const brief = (await scoutBrief(declaration, repo)).text;
   const order = ["## The module map", "MODULE-MAP", "map/area/one", "CONCERN", "QUESTION"].map((text) => brief.indexOf(text));
   expect(order.every((index) => index >= 0)).toBe(true);
   expect(order).toEqual([...order].sort((x, y) => x - y));

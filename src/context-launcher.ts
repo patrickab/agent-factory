@@ -8,7 +8,11 @@
  * - Imports only `node:`, plain modules and packages: the scout runner and the coder's Pi load it
  */
 import { existsSync, readFileSync } from "node:fs";
+import { appendFile, mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
+import * as prompts from "./prompts.ts";
+import type { AgentRole } from "./role-settings.ts";
+import { readJsonl } from "./util.ts";
 // Registers the brainstorm logs, which the role prompts' placeholders name.
 import "./brainstorm.ts";
 import { primaryCheckout } from "./git.ts";
@@ -32,6 +36,7 @@ import {
   PROMPT_SCOUT,
   PROMPT_STALE_AREA,
   PROMPT_TASKS,
+  SCOUT_BRIEF_INSTRUCTION,
 } from "./prompts.ts";
 import { fillPlaceholders, type DiffWatch } from "memory-store";
 
@@ -192,33 +197,56 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "paths" },
       { input: "concern", heading: "## Concern" },
       { input: "questions", heading: "## Questions" },
+      SCOUT_BRIEF_INSTRUCTION,
     ],
   },
 };
 
 const withHeading = (heading: string | undefined, body: string): string => (heading === undefined ? body : `${heading}\n\n${body}`);
 
-/** A part's text, "" when omitted; `fill` fills a fragment's placeholders (identity when not filled). */
-async function renderPart(part: ContextPart, inputs: ContextInputs, fill: (text: string) => Promise<string>): Promise<string> {
-  if (typeof part === "string") return part === "" ? "" : fill(part);
+/** Estimated characters per token: a part's token count is an estimate, no tokenizer runs. */
+const CHARS_PER_TOKEN = 4;
+
+/** One rendered part of an agent's first context, as the agent got it. */
+export type ContextPartRecord = { name: string; source: string; stable: boolean; chars: number; tokens: number; text: string };
+
+export function contextPart(name: string, source: string, stable: boolean, text: string): ContextPartRecord {
+  return { name, source, stable, chars: text.length, tokens: Math.ceil(text.length / CHARS_PER_TOKEN), text };
+}
+
+const PROMPTS_SOURCE = "src/prompts.ts";
+
+/** The export name of the fragment `text` in src/prompts.ts. */
+function fragmentName(text: string): string {
+  const entry = Object.entries(prompts).find(([, value]) => value === text);
+  if (entry === undefined) throw new Error(`Context fragment is no string export of ${PROMPTS_SOURCE}: ${text.slice(0, 60)}`);
+  return entry[0];
+}
+
+/** A part's record, null when omitted; `fill` fills a fragment's placeholders (identity when not filled). */
+async function renderPart(part: ContextPart, inputs: ContextInputs, stable: boolean, fill: (text: string) => Promise<string>): Promise<ContextPartRecord | null> {
+  if (typeof part === "string") return part === "" ? null : contextPart(fragmentName(part), PROMPTS_SOURCE, stable, await fill(part));
   if ("input" in part) {
     const value = inputs[part.input] ?? "";
-    if (value === "") return "";
-    return withHeading(part.heading, part.input === "rolePrompt" ? await fill(value) : value);
+    if (value === "") return null;
+    const text = withHeading(part.heading, part.input === "rolePrompt" ? await fill(value) : value);
+    return contextPart(part.input, "input", stable, text);
   }
   const path = part.file.map((name) => join(inputs.root, name)).find((candidate) => existsSync(candidate));
-  if (path === undefined) return part.otherwise === undefined ? "" : renderPart(part.otherwise, inputs, fill);
+  if (path === undefined) return part.otherwise === undefined ? null : renderPart(part.otherwise, inputs, stable, fill);
   const heading = part.heading?.replace("{file}", basename(path));
-  return withHeading(heading, readFileSync(path, "utf8").trim());
+  return contextPart(basename(path), path, stable, withHeading(heading, readFileSync(path, "utf8").trim()));
 }
 
-async function renderParts(parts: readonly ContextPart[], inputs: ContextInputs, fill: (text: string) => Promise<string>): Promise<string> {
-  const texts = await Promise.all(parts.map((part) => renderPart(part, inputs, fill)));
-  return texts.filter((text) => text !== "").join("\n\n");
+async function renderParts(parts: readonly ContextPart[], inputs: ContextInputs, stable: boolean, fill: (text: string) => Promise<string>): Promise<ContextPartRecord[]> {
+  const records = await Promise.all(parts.map((part) => renderPart(part, inputs, stable, fill)));
+  return records.filter((record) => record !== null && record.text !== "") as ContextPartRecord[];
 }
 
-/** The `role`'s system prompt and first message from `inputs`, and the watch of the placeholders filled in the system prompt. */
-export async function compose(role: ContextRole, inputs: ContextInputs): Promise<{ system: string; first: string; watch: DiffWatch }> {
+const joinTexts = (parts: readonly ContextPartRecord[]): string => parts.map((part) => part.text).join("\n\n");
+
+/** The `role`'s system prompt and first message from `inputs`, their parts, and the watch of the placeholders filled in the system prompt. */
+export async function compose(role: ContextRole, inputs: ContextInputs): Promise<{ system: string; first: string; watch: DiffWatch; parts: ContextPartRecord[] }> {
   const { repo } = inputs;
   const watch: DiffWatch = { repo: repo ?? "", diffs: [], seen: {} };
   const fill = async (text: string): Promise<string> => {
@@ -229,9 +257,51 @@ export async function compose(role: ContextRole, inputs: ContextInputs): Promise
     Object.assign(watch.seen, filled.watch.seen);
     return filled.text;
   };
-  const { system, first } = CONTEXTS[role];
+  const context = CONTEXTS[role];
   const keep = async (text: string): Promise<string> => text;
-  return { system: await renderParts(system, inputs, fill), first: await renderParts(first, inputs, keep), watch };
+  const systemParts = await renderParts(context.system, inputs, true, fill);
+  const firstParts = await renderParts(context.first, inputs, false, keep);
+  return { system: joinTexts(systemParts), first: joinTexts(firstParts), watch, parts: [...systemParts, ...firstParts] };
+}
+
+/** A line of an agent session's context record: a launch opens, `parts` adds to it, `first_answer` gives its first request's cache share. */
+export type ContextEntry =
+  | { type: "launch"; at: string; role: AgentRole; parts: ContextPartRecord[] }
+  | { type: "parts"; parts: ContextPartRecord[] }
+  | { type: "first_answer"; cacheShare: number | null };
+
+/** One launch of an agent session with its parts; `cacheShare` null until answered or without input tokens. */
+export type AgentContext = { role: AgentRole; at: string; parts: ContextPartRecord[]; cacheShare: number | null };
+
+type AgentSession = { dir: string; id: string };
+
+// A subfolder: a `.jsonl` beside the session files would be found as a session.
+const contextFile = (session: AgentSession): string => join(session.dir, "contexts", `${session.id}.jsonl`);
+
+/** Appends `entry` to the session's context record; append only, since launcher and plugin write from different processes. */
+export async function recordContext(session: AgentSession, entry: ContextEntry): Promise<void> {
+  await mkdir(join(session.dir, "contexts"), { recursive: true });
+  await appendFile(contextFile(session), `${JSON.stringify(entry)}\n`);
+}
+
+/** The session's launches in file order; lines before any launch are skipped. */
+export async function readAgentContexts(session: AgentSession): Promise<AgentContext[]> {
+  const contexts: AgentContext[] = [];
+  const answered = new Set<AgentContext>();
+  for (const entry of await readJsonl<ContextEntry>(contextFile(session))) {
+    if (entry.type === "launch") {
+      contexts.push({ role: entry.role, at: entry.at, parts: [...entry.parts], cacheShare: null });
+      continue;
+    }
+    const latest = contexts.at(-1);
+    if (latest === undefined) continue;
+    if (entry.type === "parts") latest.parts.push(...entry.parts);
+    else if (!answered.has(latest)) {
+      latest.cacheShare = entry.cacheShare;
+      answered.add(latest);
+    }
+  }
+  return contexts;
 }
 
 /** The map parts of a module map context; `staleArea` is "" without an area. */

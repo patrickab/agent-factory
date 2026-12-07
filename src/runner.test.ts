@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseDir, fakeRecord, git, ID_1, ID_2, makeRepo, noted, stateOf, stopPiSlotHosts, TASK_AGENTS, until, useCoreFixture } from "./core-test-kit.ts";
+import { readAgentContexts } from "./context-launcher.ts";
 import { sendCommand } from "./launch.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { taskLaunch } from "./runner.ts";
@@ -63,6 +64,18 @@ describe("runner", () => {
       expect(noted<{ taskSession?: string }>("env").at(-1)?.taskSession).toBe("1");
     }
   }, 60_000);
+
+  test("records one launch per task session: the start run's system parts, none for a later command", async () => {
+    await stopPiSlotHosts();
+    const c = await task();
+    expect(await startRunner(c, ["task", "answer", "run", "running", "wait", "blocked", "appended", "wait", "settle"]).exited).toBe(0);
+    await stopPiSlotHosts();
+    expect(await startRunner(c, null, "/factory retry").exited).toBe(0);
+    const launches = await readAgentContexts({ dir: c.sessionDir, id: c.sessionId });
+    expect(launches.map((launch) => launch.role)).toEqual(["coder"]);
+    expect(launches[0]!.parts.length).toBeGreaterThan(0);
+    expect(launches[0]!.parts.every((part) => part.stable && part.text !== "")).toBe(true);
+  }, 30_000);
 
   test("a prompt pi did not handle as a command (no factory plugin): exits 1 and frees the slot", async () => {
     const c = await task();

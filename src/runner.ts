@@ -13,7 +13,7 @@ import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { contractCheck } from "./contracts.ts";
-import { compose, type ContextRole } from "./context-launcher.ts";
+import { compose, recordContext, type ContextRole } from "./context-launcher.ts";
 import { acquireSlot, lookPiSlots, type PiSlot } from "./pi-slots.ts";
 import { startAgent, type AgentRun, type Assignment, type PiEvent } from "./pi-slot-host.ts";
 import { moveSession } from "./session-move.ts";
@@ -22,7 +22,7 @@ import { rebuild, isResting, type StartPayload, type StateData } from "./state.t
 import { unlockFile } from "./lock.ts";
 import { commitRestingWork } from "./merge.ts";
 import { runCommand } from "./run.ts";
-import { errorText, FactoryError, ifMissing, isRecord, jsonLines, writeAtomic } from "./util.ts";
+import { cacheHitRate, errorText, FactoryError, ifMissing, isRecord, jsonLines, piUsage, writeAtomic } from "./util.ts";
 import { pokeWave, TASK_WAVE_ENV } from "./wave-poke.ts";
 import { readWave, waveFinal } from "./waves.ts";
 
@@ -201,15 +201,24 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
     const coder = launch?.agents?.coder;
     if (coder === undefined) throw new FactoryError("failed", `task ${taskId} has no recorded coder model: its start never ran`);
     const contextRole: ContextRole = launch?.settings?.lane === "fast" ? `fast-${role}` : role;
+    const composed = await compose(contextRole, { root: slot.dir });
+    const contextSession = { dir: sessionDir, id: sessionId };
+    // One launch per task session: only its start run records; the plugin appends the role section and first message.
+    const isStartRun = startCount === 0;
     const assignment: Assignment = {
       role: contextRole,
       agent: coder,
-      systemPrompt: (await compose(contextRole, { root: slot.dir })).system,
+      systemPrompt: composed.system,
       session: { dir: sessionDir, id: sessionId },
       values: { [TASK_SESSION_ENV]: "1" },
       message,
     };
     if (isStopping) return 0;
+    if (isStartRun) {
+      const systemParts = composed.parts.filter((part) => part.stable);
+      await recordContext(contextSession, { type: "launch", at: new Date().toISOString(), role: contextRole, parts: systemParts });
+    }
+    let firstAnswerRecord: Promise<void> | undefined;
     let agent: AgentRun;
     try {
       agent = await startAgent({ slot, release: async () => {} }, assignment);
@@ -345,6 +354,11 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
       }
     };
     const onEvent = (event: PiEvent) => {
+      const isFirstAnswer = isStartRun && firstAnswerRecord === undefined && event.type === "message_end" && isRecord(event.message) && event.message.role === "assistant";
+      if (isFirstAnswer) {
+        const cacheShare = cacheHitRate(piUsage((event.message as { usage?: unknown }).usage));
+        firstAnswerRecord = recordContext(contextSession, { type: "first_answer", cacheShare });
+      }
       if (event.type === "response") {
         onResponse(event);
       } else if (event.type === "agent_start") {
@@ -390,6 +404,7 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
     clearInterval(inboxWatch);
     await agent.close();
     await readEvents;
+    await firstAnswerRecord;
     if (!answered) {
       console.error("runner: the agent ended before pi answered the prompt");
       return 1;

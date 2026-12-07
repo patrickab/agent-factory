@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, nulList, primaryCheckout, snapshotCommit, snapshotTree, type TaskDiff } from "./git.ts";
-import { compose, moduleMapInputs } from "./context-launcher.ts";
+import { compose, contextPart, moduleMapInputs, recordContext, type ContextPartRecord } from "./context-launcher.ts";
 import { startAgent, type AgentRun, type Assignment, type PiEvent, type RunEnd } from "./pi-slot-host.ts";
 import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slots.ts";
 import type { SlotCheckout } from "./pi-slots-folder.ts";
@@ -23,7 +23,7 @@ import { runCommand, type Exec } from "./run.ts";
 import { moveSession } from "./session-move.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type AgentLaunch, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
-import { addUsage, FactoryError, NO_USAGE, piUsage, type Usage } from "./util.ts";
+import { addUsage, cacheHitRate, FactoryError, NO_USAGE, piUsage, type Usage } from "./util.ts";
 
 /** Runs again after a rate limit; the n-th wait is `firstWaitMs * 2 ** n`: about 31 minutes in all. */
 export const RATE_LIMIT_RETRIES = 5;
@@ -180,6 +180,8 @@ export interface RoleLaunch {
   /** The module map part ending the system prompt: the listing stale-marked against `commit`, the `named` files whole; absent: no map. */
   map?: { commit: string; named: readonly string[]; area?: readonly string[] };
   prompt: string;
+  /** The volatile parts composed for this run: of the prompt itself or of the brief it points to; absent: a plain prompt. */
+  promptParts?: readonly ContextPartRecord[];
   /** The agent values its tools read. */
   values?: Record<string, string>;
   /** The wave's or the task's log. */
@@ -275,6 +277,11 @@ export async function runRoleChild(role: "reviewer" | "orchestrator" | "planner"
   }
 }
 
+/** A composed message and its volatile parts, to record with the launch. */
+export type ComposedPrompt = { text: string; parts: ContextPartRecord[] };
+
+export const composedPrompt = (context: { first: string; parts: ContextPartRecord[] }): ComposedPrompt => ({ text: context.first, parts: context.parts.filter((part) => !part.stable) });
+
 /** The watch (`DiffWatch`) of a role child whose prompt names a diff placeholder; its plugin injects the diff each turn. */
 export const DIFF_WATCH_ENV = "FACTORY_DIFF_WATCH";
 
@@ -293,6 +300,8 @@ async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "planner" | 
   const context = await compose(role, { root: folder, repo, rolePrompt: input.rolePrompt, ...map });
   if (isFileDue) await writeFile(systemPromptFile, context.system);
   const systemPrompt = await readFile(systemPromptFile, "utf8");
+  const session = { dir: input.dir, id: input.sessionId };
+  await recordContext(session, { type: "launch", at: new Date().toISOString(), role: input.agentRole, parts: launchParts(input, isFileDue, context.parts, systemPromptFile, systemPrompt) });
   if (sessionFile !== null) await moveSession(sessionFile, folder);
   // The folder as it starts. `runCommand`: what a cancel does not stop, so a changed folder is always put back.
   const head = () => git(runCommand, folder, ["rev-parse", "HEAD"]);
@@ -300,7 +309,7 @@ async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "planner" | 
   const watchValues: Record<string, string> = context.watch.diffs.length > 0 ? { [DIFF_WATCH_ENV]: JSON.stringify(context.watch) } : {};
   const assignment = { role: input.agentRole, agent: input.agent, systemPrompt, session: { dir: input.dir, id: input.sessionId }, values: { ...input.values, ...watchValues }, message: input.prompt };
   const startedAt = Date.now();
-  const { events, end } = await runInHost(input, assignment);
+  const { events, end } = await runInHost(input, assignment, async (usage) => recordContext(session, { type: "first_answer", cacheShare: cacheHitRate(piUsage(usage)) }));
   const durationMs = Date.now() - startedAt;
   const finish = { head: await head(), tree: await snapshotTree(runCommand, folder) };
   const edited = nulList(await git(runCommand, folder, ["diff", "--name-only", "-z", start.tree, finish.tree]));
@@ -313,8 +322,22 @@ async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "planner" | 
   return { events, end, durationMs, edited };
 }
 
-/** One assignment in the slot's host: every event, and how it ended; a refused start ends `failed`. */
-async function runInHost(input: RoleLaunch, assignment: Assignment): Promise<{ events: PiEvent[]; end: RunEnd }> {
+/** A run's recorded parts: the system prompt as sent (broken down when composed in this run), then its volatile parts. */
+function launchParts(input: RoleLaunch, isFileDue: boolean, composed: readonly ContextPartRecord[], systemPromptFile: string, systemPrompt: string): ContextPartRecord[] {
+  const stable = isFileDue ? composed.filter((part) => part.stable) : [contextPart(SYSTEM_PROMPT_FILE, systemPromptFile, true, systemPrompt)];
+  const promptParts = input.promptParts ?? [];
+  const isPromptComposed = input.prompt === promptParts.map((part) => part.text).join("\n\n");
+  const message = isPromptComposed ? [] : [contextPart("message", "message", false, input.prompt)];
+  return [...stable, ...promptParts, ...message];
+}
+
+const isAssistantEnd = (event: PiEvent): boolean => event.type === "message_end" && (event.message as { role?: string } | undefined)?.role === "assistant";
+
+/**
+ * One assignment in the slot's host: every event, and how it ended; a refused start ends `failed`.
+ * `onFirstAnswer` gets the usage of the run's first assistant message.
+ */
+async function runInHost(input: RoleLaunch, assignment: Assignment, onFirstAnswer: (usage: unknown) => Promise<void>): Promise<{ events: PiEvent[]; end: RunEnd }> {
   const events: PiEvent[] = [];
   let run: AgentRun;
   try {
@@ -324,8 +347,13 @@ async function runInHost(input: RoleLaunch, assignment: Assignment): Promise<{ e
     return { events, end: { kind: "failed", error: error.message } };
   }
   const collected = (async () => {
+    let isAnswered = false;
     for await (const event of run.events()) {
       events.push(event);
+      if (!isAnswered && isAssistantEnd(event)) {
+        isAnswered = true;
+        await onFirstAnswer((event.message as { usage?: unknown }).usage);
+      }
       await input.onEvent?.(event);
     }
   })();
@@ -351,7 +379,7 @@ export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun> {
   if (first === null) return abortedRun(input.agent);
   const firstOutput = readReviewerOutput(first.events);
   const isFollowUpDue = isVerdictMissing(first, firstOutput, input);
-  const last = isFollowUpDue ? await runRoleChild("reviewer", { ...input, values, prompt: VERDICT_FOLLOW_UP }) : first;
+  const last = isFollowUpDue ? await runRoleChild("reviewer", { ...input, values, prompt: VERDICT_FOLLOW_UP, promptParts: undefined }) : first;
   if (last === null) return abortedRun(input.agent);
   const output = isFollowUpDue ? readReviewerOutput(last.events) : firstOutput;
   // A cancelled or failed run never yields a verdict, even when a verdict call is already in the stream.
@@ -422,7 +450,7 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
   // The request goes into a file: as an argument a long one would exceed the argv limit.
   const requestFile = join(reviewsDir, `round-${round}.request.md`);
   await writeFile(requestFile, reviewRequest(input.task, input.followUps));
-  const { first: prompt } = await compose("task-reviewer", {
+  const { first: prompt, parts } = await compose("task-reviewer", {
     root: input.root,
     instruction:
       `Review the change of a task. The task is in ${requestFile}: read it with the read tool; read_diff shows its diff. Its worktree is the current directory. ` +
@@ -434,7 +462,7 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
   const repo = (await primaryCheckout(input.exec, input.root)).primary;
   const owner = await taskOwner(input.root);
   const slotRequest = { repo, checkout: { commit: reviewed }, owner, child: true, cancelled: input.cancelled };
-  const launch = { dir: reviewsDir, sessionId: randomUUID(), base: input.diff.base, agentRole: "task-reviewer" as const, agent, rolePrompt: input.rolePrompt, prompt, diff: input.diff, diffName: `round-${round}` };
+  const launch = { dir: reviewsDir, sessionId: randomUUID(), base: input.diff.base, agentRole: "task-reviewer" as const, agent, rolePrompt: input.rolePrompt, prompt, promptParts: parts.filter((part) => !part.stable), diff: input.diff, diffName: `round-${round}` };
   // A task outside a wave: its Pi's stderr is the task's log.
   const log = (text: string) => console.error(`review: ${text}`);
   const run = (await withRoleSlot(slotRequest, (slot) => runReviewer({ ...launch, slot, cancelled: input.cancelled, log }))) ?? abortedRun(agent);

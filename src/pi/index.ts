@@ -6,7 +6,7 @@
  *   `/factory cancel` included, until those handlers return
  * - `factory.yaml` and the role prompts come from the task's base commit, never from the tree the coder edits
  */
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { agentTable, factoryTree, type TreeInput } from "../view-rows.ts";
@@ -229,6 +229,11 @@ export default function (pi: ExtensionAPI) {
     hasPendingMessages: () => ctx.hasPendingMessages(),
     followUps: () => followUpMessages(ctx.sessionManager.getBranch()),
     sessionId: () => ctx.sessionManager.getSessionId(),
+    contextSession: () => {
+      const sessionFile = ctx.sessionManager.getSessionFile();
+      if (sessionFile === undefined) throw new Error("factory: the task session has no session file to record its context beside");
+      return { dir: dirname(sessionFile), id: ctx.sessionManager.getSessionId() };
+    },
     wave: () => sessionWave(ctx.sessionManager.getSessionId()),
   });
 

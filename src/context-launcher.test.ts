@@ -4,7 +4,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { writeDescriptions } from "repo-map";
-import { compose, mapPart, moduleMapInputs } from "./context-launcher.ts";
+import { compose, contextPart, mapPart, moduleMapInputs, readAgentContexts, recordContext } from "./context-launcher.ts";
+import { PROMPT_ORCHESTRATOR, SCOUT_BRIEF_INSTRUCTION } from "./prompts.ts";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { saveSettings } from "./settings.ts";
 import { writeStore } from "./store-test-kit.ts";
@@ -55,6 +56,38 @@ test("a task's context without map inputs, contracts or rules files: the request
   const context = await compose("coder", { root, contracts: "", request: "REQUEST" });
   expect(context.first.startsWith("## Your task\n\nREQUEST")).toBe(true);
   expect(context.system).not.toContain("## The repository's rules");
+});
+
+test("compose's parts: stable ones join to system, volatile ones to first, named by export, file or input", async () => {
+  writeRoot({ "AGENTS.md": "AGENTS-RULES" });
+  const joined = (parts: { text: string }[]): string => parts.map((part) => part.text).join("\n\n");
+  for (const role of ["orchestrator", "scout"] as const) {
+    const context = await compose(role, { root, rolePrompt: "ROLE", moduleMap: "", mapListing: "LISTING", concern: "CONCERN", tasks: "", header: "HEADER" });
+    expect(joined(context.parts.filter((part) => part.stable))).toBe(context.system);
+    expect(joined(context.parts.filter((part) => !part.stable))).toBe(context.first);
+    expect(context.parts.some((part) => part.name === "moduleMap" || part.name === "tasks")).toBe(false);
+    expect(context.parts.find((part) => part.name === "AGENTS.md")?.source).toBe(join(root, "AGENTS.md"));
+    expect(context.parts.find((part) => part.name === "mapListing")?.source).toBe("input");
+    for (const part of context.parts) expect(part.tokens).toBe(Math.ceil(part.chars / 4));
+  }
+  const orchestrator = await compose("orchestrator", { root, rolePrompt: "ROLE" });
+  expect(orchestrator.parts.find((part) => part.text === PROMPT_ORCHESTRATOR)).toMatchObject({ name: "PROMPT_ORCHESTRATOR", source: "src/prompts.ts" });
+  const scout = await compose("scout", { root, concern: "CONCERN" });
+  expect(scout.parts.at(-1)).toMatchObject({ name: "SCOUT_BRIEF_INSTRUCTION", text: SCOUT_BRIEF_INSTRUCTION });
+});
+
+test("readAgentContexts folds launches, their parts and first answers; a missing file answers none", async () => {
+  const session = { dir: root, id: "session-1" };
+  const part = (name: string) => contextPart(name, "input", false, name);
+  await recordContext(session, { type: "parts", parts: [part("stray")] });
+  await recordContext(session, { type: "launch", at: "2024-01-01T00:00:00Z", role: "orchestrator", parts: [part("a")] });
+  await recordContext(session, { type: "parts", parts: [part("b")] });
+  await recordContext(session, { type: "first_answer", cacheShare: 0.5 });
+  await recordContext(session, { type: "first_answer", cacheShare: 0.9 });
+  await recordContext(session, { type: "launch", at: "2024-01-02T00:00:00Z", role: "orchestrator", parts: [] });
+  const contexts = await readAgentContexts(session);
+  expect(contexts.map((context) => [context.parts.map((p) => p.name), context.cacheShare])).toEqual([[["a", "b"], 0.5], [[], null]]);
+  expect(await readAgentContexts({ dir: root, id: "none" })).toEqual([]);
 });
 
 const contextRecord = record("context-test", { describe: "A note.", fields: { title: line({ describe: "short name" }) } });

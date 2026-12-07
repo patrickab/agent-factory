@@ -11,7 +11,7 @@ import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
-import { compose, moduleMapInputs, type MapInputs } from "./context-launcher.ts";
+import { compose, moduleMapInputs, type ContextPartRecord, type MapInputs } from "./context-launcher.ts";
 import type { ContractRef, TaskLane, TaskRole } from "./task-shape.ts";
 import type { ThinkingLevel } from "./waves.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
@@ -127,10 +127,11 @@ export async function runAfterCreate(exec: Exec, worktree: string, hooks?: strin
  * The coder's first message (`context-launcher.ts`): the module map part, its contracts, the request under `## Your task`.
  * Built in the coder's session, so the map never goes into the task record.
  */
-export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<string> {
+export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<{ text: string; parts: ContextPartRecord[] }> {
   const role = payload.settings.lane === "fast" ? "fast-coder" : "coder";
   const map = await coderMap(payload.facts ?? [], cwd);
-  return (await compose(role, { root: cwd, ...map, contracts: payload.prefix, request: payload.request })).first;
+  const composed = await compose(role, { root: cwd, ...map, contracts: payload.prefix, request: payload.request });
+  return { text: composed.first, parts: composed.parts.filter((part) => !part.stable) };
 }
 
 /** The map's listing and the task's named files; an unreadable map (no memory-store) must not fail the start: that would block the whole wave. */

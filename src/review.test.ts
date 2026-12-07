@@ -5,6 +5,7 @@ import { caseDir, fakeRecord, git, makeRepo, noted, until, useCoreFixture } from
 import { runCommand } from "./run.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
 import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slots.ts";
+import { contextPart, readAgentContexts } from "./context-launcher.ts";
 import { parseFindings, rateLimitError, readReviewerOutput, runReview, runReviewer, runRoleChild, withRoleSlot, type ReviewerLaunch } from "./review.ts";
 import type { Finding, Task } from "./state.ts";
 import { writeTask } from "./tasks.ts";
@@ -226,6 +227,26 @@ describe("role children in pi-slots, with the host's fake pi", () => {
       writeFileSync(file, "KEPT");
       await withRoleSlot(slotRequest(), (slot) => runReviewer(reviewerLaunch(slot, { rolePrompt: "Be lenient." })));
       expect(readFileSync(file, "utf8")).toBe("KEPT");
+    },
+    HOST_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "records each run's context: composed parts on a new session, the kept system prompt and the message on a resume",
+    async () => {
+      const dir = join(caseDir, "reviews");
+      const promptParts = [contextPart("instruction", "input", false, "## Do\n\nreview it"), contextPart("gates", "input", false, "all passed")];
+      const composedPrompt = promptParts.map((part) => part.text).join("\n\n");
+      await withRoleSlot(slotRequest(), (slot) => runRoleChild("reviewer", { ...reviewerLaunch(slot), prompt: composedPrompt, promptParts }));
+      await withRoleSlot(slotRequest(), (slot) => runRoleChild("reviewer", { ...reviewerLaunch(slot), prompt: "go on" }));
+      const [first, second] = await readAgentContexts({ dir, id: "wave-session" });
+      const stable = (parts: typeof promptParts) => parts.filter((part) => part.stable);
+      const volatile = (parts: typeof promptParts) => parts.filter((part) => !part.stable);
+      expect(stable(first.parts).map((part) => part.text).join("\n\n")).toBe(readFileSync(join(dir, "system-prompt.md"), "utf8"));
+      expect(volatile(first.parts)).toEqual(promptParts);
+      expect(first.cacheShare).toBe(5 / 106);
+      expect(stable(second.parts).map((part) => part.name)).toEqual(["system-prompt.md"]);
+      expect(volatile(second.parts).map(({ name, text }) => ({ name, text }))).toEqual([{ name: "message", text: "go on" }]);
     },
     HOST_TEST_TIMEOUT_MS,
   );

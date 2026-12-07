@@ -164,7 +164,7 @@ describe("coderFirstMessage", () => {
     });
     const payload = { request: "REQUEST", title: "t", settings: {} as never, agents: {} as never, prefix: "CONTRACTS", facts: ["map/area/a"] };
 
-    const message = await coderFirstMessage(payload, repo);
+    const message = (await coderFirstMessage(payload, repo)).text;
     expect(message).toContain("- map/area/b — B · 1 facts");
     expect(message).toContain("A-CURRENT");
     expect(message).not.toContain("B-CURRENT");

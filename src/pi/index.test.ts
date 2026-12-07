@@ -104,6 +104,7 @@ function session(cwd: string, branch: Entry[] = [], stored: Record<string, unkno
     modelRegistry: { find: (provider: string, id: string) => (provider === "nobody" ? undefined : { provider, id }), hasConfiguredAuth: () => true },
     sessionManager: {
       getSessionId: () => "test-session",
+      getSessionFile: () => join(scratch, `session-${counter}`, "test-session.jsonl"),
       getBranch: () => [...branch.map((entry) => ({ type: "custom", ...entry })), ...stored],
     },
   };

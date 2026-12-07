@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { loadTaskFiles } from "./config.ts";
 import { applyReviewed, approveTask, askSupervisor, cancelTask, openRun, newTaskSession, pipelineSteps, record, resumeAnswered, startTask, type CoderMessage, type OpsDeps } from "./ops.ts";
 import { CommandRunner } from "./run.ts";
+import { readAgentContexts, recordContext } from "./context-launcher.ts";
 import { until } from "./core-test-kit.ts";
 import { type Settings, type State, type Task, type TaskAgents } from "./state.ts";
 import { restoreEnv, TASK_AGENTS } from "./core-test-kit.ts";
@@ -75,6 +76,7 @@ function fake(cwd: string) {
     hasPendingMessages: () => false,
     followUps: () => [],
     sessionId: () => "ops-test",
+    contextSession: () => ({ dir: join(scratch, `sessions-${counter}`), id: "ops-test" }),
     wave: async () => null,
   };
   const states = () => entries.filter((entry) => entry.customType === "factory-state").map((entry) => `${entry.data.state}/${entry.data.reason}`);
@@ -106,6 +108,25 @@ describe("startTask", () => {
     expect(noModel.deps.session.starting).toBe(false);
   });
 
+  test("records the repo's coder role prompt and the first message as parts of the session's launch", async () => {
+    mkdirSync(join(repo, ".factory", "agents"), { recursive: true });
+    writeFileSync(join(repo, ".factory", "agents", "coder.md"), "ROLE PROMPT\n");
+    gitIn(repo, "add", "-A");
+    gitIn(repo, "commit", "--quiet", "-m", "coder role");
+    const pi = fake(addTaskWorktree());
+    const session = pi.deps.contextSession();
+    await recordContext(session, { type: "launch", at: new Date().toISOString(), role: "coder", parts: [] });
+
+    expect(await startTask(pi.deps, payload())).toEqual({ ok: true });
+
+    const [launch] = await readAgentContexts(session);
+    const rolePart = launch!.parts[0]!;
+    expect(rolePart).toMatchObject({ name: "factory_role", stable: true });
+    expect(rolePart.text).toContain("ROLE PROMPT");
+    const firstParts = launch!.parts.slice(1);
+    expect(firstParts.every((part) => !part.stable)).toBe(true);
+    expect(firstParts.map((part) => part.text).join("\n\n")).toBe(pi.userMessages[0]!);
+  });
 });
 
 describe("approveTask before any await", () => {

@@ -18,7 +18,7 @@ import { lockFile, startRunner } from "./lock.ts";
 import { changesMarkdown, planFileChanges, readPlanFile, type PlanChange } from "./plan-file.ts";
 import { findBrainstorm } from "./brainstorm.ts";
 import type { PiEvent, RunEnd } from "./pi-slot-host.ts";
-import { runRoleChild, withRoleSlot } from "./review.ts";
+import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "./review.ts";
 import { runCommand } from "./run.ts";
 import { compose, mapPart } from "./context-launcher.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "./settings.ts";
@@ -169,7 +169,7 @@ function brainstormSection(repo: string): string[] {
   return [`The repository's specifications and decisions are read with the \`${PLANNER_BRAINSTORM_TOOL}\` tool (record specification or decision, op list).`, ""];
 }
 
-async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<string> {
+async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<ComposedPrompt> {
   const lines = (section: string[]): string => section.join("\n").trim();
   const context = await compose("planner", {
     root: worktree,
@@ -184,7 +184,7 @@ async function plannerBrief(input: PlannerTurnInput, worktree: string): Promise<
     capacity: await freeSlotLine(),
     instruction: `First curate the map and make sure it covers the plan: merge files on one subject (map_move), retire facts that no longer hold (map_retire), scout the stale facts the plan needs and what it lacks. Then end the turn with ${PLAN_DONE_TOOL}.`,
   });
-  return context.first;
+  return composedPrompt(context);
 }
 
 type PlannerOutputEvent = { type?: string; toolName?: string; isError?: boolean };
@@ -212,9 +212,10 @@ export async function runPlannerTurn(input: PlannerTurnInput, log: (text: string
   const slotRequest = { repo: input.repo, checkout: { commit: tip }, owner: { kind: "plan" as const, id: input.store }, child: false, cancelled: () => false };
   const run = await withRoleSlot(slotRequest, async (slot) => {
     const briefFile = join(dir, "brief.md");
-    await writeFile(briefFile, await plannerBrief(input, slot.dir));
+    const brief = await plannerBrief(input, slot.dir);
+    await writeFile(briefFile, brief.text);
     const prompt = `The plan needs your planning: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { slot, dir, sessionId: crypto.randomUUID(), agentRole: "planner" as const, agent, rolePrompt: undefined, prompt, values, log, cancelled: () => false };
+    const launch = { slot, dir, sessionId: crypto.randomUUID(), agentRole: "planner" as const, agent, rolePrompt: undefined, prompt, promptParts: brief.parts, values, log, cancelled: () => false };
     await appendPlannerEvent(input.store, { kind: "launch", id: input.turn, agent });
     return await runRoleChild("planner", launch);
   });
