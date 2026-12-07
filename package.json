@@ -23,9 +23,12 @@
   "pi": {
     "extensions": ["./src/pi/index.ts"]
   },
+  "overrides": {
+    "memory-store": "git+file:///home/noob/git/memory-store"
+  },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "memory-store": "link:memory-store",
-    "repo-map": "link:repo-map"
+    "memory-store": "git+file:///home/noob/git/memory-store",
+    "repo-map": "git+file:///home/noob/git/repo-map"
   }
 }
