@@ -2,7 +2,7 @@
  * The factory's models: one user-level list of `provider/model` ids every task and repository picks from
  * (`<factoryHome>/models.yaml`), and the `/factory models` command.
  * - An empty list is an error naming `/factory models` (`requireModels`)
- * - Imports no npm package (core.ts imports this file; the deployed plugin has no `node_modules`)
+ * - Imports no npm package
  */
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";

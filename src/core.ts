@@ -2,7 +2,7 @@
  * The factory core, the one module clients import: `ACTIONS` and `callAction`, plain JSON in and out. The actions
  * come from the features (`features.ts`); this module checks the params and runs the handler.
  * - Runners an action starts get the caller's `env` (default `process.env`): the host passes one without its secrets
- * - Imports only Bun, `node:` modules and plugin modules that do the same: the deployed plugin has no `node_modules`
+ * - Imports resolve from the checkout's `node_modules`
  */
 import { oneLine, type Handler, type Params } from "./core-shared.ts";
 import type { ActionSpec, Feature } from "./feature.ts";

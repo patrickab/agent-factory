@@ -110,7 +110,7 @@ model or the network.
   notices register from there. One registration serves the CLI, the MCP server and the Pi tool. A new action or field
   updates its spec (summary and params); `README.md` and `VIEWS.md` change only when a concept changes
 - Gates: `bun run types`, `bun scripts/changed-tests.ts` (`--all` for the whole suite)
-- Modules live flat in `src/` (and `src/pi/`): the deployed plugin is copied without other subdirectories
+- Modules live flat in `src/` (and `src/pi/`)
 - Wave code is split by concern; a change goes to the file of its concern:
   - `src/waves.ts`: a wave's record, events and the fold to its state (pure)
   - `src/wave-tasks.ts`: when a wave's tasks may start, and the checks of task specs (pure)

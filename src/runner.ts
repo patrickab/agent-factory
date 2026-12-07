@@ -7,7 +7,7 @@
  * - Commits the task's work on its branch (`commitRestingWork`) before it releases the lease
  * - Inbox lines go to Pi as follow-ups; how far it was sent is stored before the send, so no line goes out twice. A line
  *   that came after the run closed is the sender's to deliver (`messageTask`)
- * - Imports only node built-ins and flat `src/` modules (the pi-slot, host and session-move modules included): the deployed plugin has no `node_modules`
+ * - Imports node built-ins, flat `src/` modules and packages from the checkout's `node_modules`
  */
 import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { open, readdir, readFile, stat } from "node:fs/promises";

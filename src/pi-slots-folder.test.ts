@@ -89,7 +89,7 @@ function withFakeAgentSubvol(): void {
 }
 
 describe("prepareSlotFolder with stand-ins of the agent-subvol CLI", () => {
-  test("node_modules follow the lockfile, after_create runs only when they cannot match", async () => {
+  test("node_modules follow the lockfile, after_create runs after each clone and not on a reused folder", async () => {
     withFakeAgentSubvol();
     const repo = makeRepo(false);
     writeFileSync(join(repo, "factory.yaml"), `gates: []\nhooks:\n  after_create:\n    - [sh, -c, "touch ${HOOK_MARKER}"]\n`);
@@ -104,11 +104,15 @@ describe("prepareSlotFolder with stand-ins of the agent-subvol CLI", () => {
 
     await prepareSlotFolder(repo, dir, { commit: first });
     expect(folderVersion()).toBe("v1\n");
-    expect(hookRan()).toBe(false);
+    expect(hookRan()).toBe(true);
 
     writeFileSync(join(repo, "bun.lock"), "v2\n");
     const second = commitAll(repo, "lock v2");
     writeFileSync(join(repo, "node_modules", "version"), "v2\n");
+    await prepareSlotFolder(repo, dir, { commit: second });
+    expect(folderVersion()).toBe("v2\n");
+    expect(hookRan()).toBe(true);
+
     await prepareSlotFolder(repo, dir, { commit: second });
     expect(folderVersion()).toBe("v2\n");
     expect(hookRan()).toBe(false);

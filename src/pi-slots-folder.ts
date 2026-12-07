@@ -4,7 +4,8 @@
  *   file but the overlay `.venv`, the `node_modules` snapshots and the submodule files
  * - Commits nothing: uncommitted changes in a reused or removed folder are discarded
  * - `<git dir>/pi-slot.packages.json` records per package directory the lockfile hash its `node_modules` matches:
- *   a snapshot is cloned again once it differs from the checkout's lockfile, `hooks.after_create` runs when it still does
+ *   a snapshot is cloned again once it differs from the checkout's lockfile; `hooks.after_create` runs after any clone,
+ *   and in a new folder that cloned nothing
  */
 import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, readdirSync, realpathSync } from "node:fs";
@@ -141,18 +142,21 @@ async function refreshPackages(repo: string, dir: string, isNewFolder: boolean):
   const record: PackagesRecord = existsSync(recordPath) ? JSON.parse(await readFile(recordPath, "utf8")) : {};
   const packageDirs = onPath("agent-subvol") === null ? [] : await primaryPackageDirs(repo);
   const mismatched: string[] = [];
+  let isCloned = false;
   for (const packageDir of packageDirs) {
     if (!existsSync(join(dir, packageDir))) continue;
     const checkoutHash = await lockfileHash(join(dir, packageDir));
     const modules = join(dir, packageDir, "node_modules");
     if (!existsSync(modules) || record[packageDir] !== checkoutHash) {
+      isCloned = true;
       await cloneModules(join(repo, packageDir, "node_modules"), modules);
       record[packageDir] = await lockfileHash(join(repo, packageDir));
     }
     if (record[packageDir] !== checkoutHash) mismatched.push(packageDir);
   }
   const isNothingCloned = Object.keys(record).length === 0;
-  if (mismatched.length > 0 || (isNewFolder && isNothingCloned)) {
+  // A snapshot cloned from another directory depth keeps its relative `link:` symlinks broken: the hook must repair them
+  if (isCloned || mismatched.length > 0 || (isNewFolder && isNothingCloned)) {
     await runAfterCreate(runCommand, dir);
     for (const packageDir of mismatched) record[packageDir] = await lockfileHash(join(dir, packageDir));
   }

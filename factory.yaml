@@ -1,5 +1,6 @@
 # What the agent factory needs to know about this repo (it builds itself with the installed version).
-# Task worktrees come from `agent-worktree`, which copies node_modules: nothing to install.
+# Pool folders clone the primary checkout's node_modules and run after_create after a clone (link: deps are relative symlinks).
+# The linked packages need `bun link` in ~/git/memory-store and ~/git/repo-map on the machine.
 hooks:
   # A worktree the factory adds itself (a merge request) has no node_modules.
   after_create:
