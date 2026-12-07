@@ -36,6 +36,23 @@ describe("waves", () => {
     expect(unmarkedList.tree.rows.some((row) => row.kind === "brainstorm")).toBe(false);
   });
 
+  test("waves.list answers a standalone task from an idea in the brainstorm graph", async () => {
+    const repo = makeRepo();
+    await openBrainstorm(repo);
+    await callAction("brainstorm.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } });
+    const marked = `marked-${crypto.randomUUID()}`;
+    await markBrainstormSession(marked, repo);
+    await writeTask({ ...fakeRecord(taskId(1), repo), from: ["idea-1"] });
+    type Graph = { nodes: { kind: string; id: string; state: string; from: string[] }[]; roots: string[] };
+    const { brainstorm } = (await callAction("waves.list", { origin: marked }, { cwd: repo })) as { brainstorm: { graph: Graph } };
+    const task = brainstorm.graph.nodes.find((node) => node.kind === "task")!;
+    expect(task.from).toEqual(["idea-1"]);
+    expect(brainstorm.graph.nodes.find((node) => node.id === "idea-1")!.state).toBe("factory");
+    expect(brainstorm.graph.roots).toContain("idea-1");
+    expect(brainstorm.graph.roots).not.toContain(task.id);
+    expect(brainstorm).toEqual((await callAction("brainstorm.get", { repo })) as typeof brainstorm);
+  });
+
   test("waves.list counts the goals with a pending plan-file change in its tree's header until they are flushed", async () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });

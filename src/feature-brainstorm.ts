@@ -11,6 +11,7 @@
  */
 import { basename } from "node:path";
 import { card } from "./cards.ts";
+import { brainstormAnswer } from "./wave-views.ts";
 import { BRAINSTORM_RECORDS, brainstormTree, findBrainstorm, lookBrainstorm, markBrainstormSession, openBrainstorm, type Brainstorm, type BrainstormRecordName } from "./brainstorm.ts";
 import { primaryOf, type Params } from "./core-shared.ts";
 import { feature, REPO, spec } from "./feature.ts";
@@ -73,7 +74,7 @@ export async function flushApprovedPlan(store: string): Promise<void> {
 const HANDLERS: Handlers = {
   "brainstorm.get": async (params, { cwd }) => {
     const look = await lookBrainstorm(await brainstormOf(params, cwd));
-    return { ...look, tree: brainstormTree(look.logs) };
+    return brainstormAnswer(look);
   },
   "brainstorm.call": async (params, { cwd }) => {
     const record = params.record as BrainstormRecordName;
@@ -133,7 +134,7 @@ export const BRAINSTORM = feature({
   name: "brainstorm",
   actions: {
     "brainstorm.get": spec(
-      "The repository's brainstorm as the user sees it: every log's last seq and live items, highest priority first, and their links. Answers {repo, store, logs: {idea, question, decision, plan, specification}, tree: {plans, ideas, questions, decisions} (ids only, the items live in logs)}",
+      "The repository's brainstorm as the user sees it: every log's last seq and live items, highest priority first, and their links. Answers {repo, store, logs: {idea, question, decision, plan, specification}, tree: {plans, ideas, questions, decisions} (ids only, the items live in logs), graph: {nodes: {kind, id, title, state, cost, from}[], roots} (relation graph over records, waves and tasks of its plans)}",
       { repo: REPO },
       [],
       false,

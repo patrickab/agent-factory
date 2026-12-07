@@ -2,10 +2,13 @@
  * The wave as clients see it (`waves.get`, `waves.list`, `sessions.cost`), and what the wave's runner, the plugin and
  * the notifier ask of the core about waves.
  */
-import { brainstormTree, sessionBrainstormLook, type BrainstormLook } from "./brainstorm.ts";
+import { brainstormTree, sessionBrainstormLook, type BrainstormLook, type BrainstormTree } from "./brainstorm.ts";
+import { brainstormGraph, type BrainstormGraph, type GraphPlanInput, type GraphWaveInput } from "./brainstorm-graph.ts";
+import { isPlanLanded, servedGoals } from "./feature-plans.ts";
+import { readPlanFile } from "./plan-file.ts";
 import { agentTable, factoryTree, type PendingPlan, type PlannedRow } from "./view-rows.ts";
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, turnSubject } from "./orchestrator.ts";
 import { sessionEntries } from "./runner.ts";
 import { nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
@@ -15,7 +18,7 @@ import { type AgentLaunch, isFinal, messageText, minorFindings, type MinorFindin
 import { listTasks, tagInGroup, tasksById } from "./tasks.ts";
 import { taskMarkdown, type TaskRole } from "./task-shape.ts";
 import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage, type Usage } from "./util.ts";
-import { listWaves, readWave, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type ScoutRow, type WaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveView } from "./waves.ts";
+import { milestoneEnded, listWaves, readWave, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type ScoutRow, type WaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveView } from "./waves.ts";
 import { stackOf, stuckKeys, waveCounts, waveTaskState } from "./wave-tasks.ts";
 import { liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-poke.ts";
 import { lastReviewerWrite, reviewerSession } from "./review.ts";
@@ -528,7 +531,36 @@ export const WAVE_VIEW_HANDLERS = {
     const others = origin === undefined ? [] : await sessionAgents(origin);
     const brainstorm = origin === undefined ? null : await sessionBrainstormLook(origin);
     const tree = factoryTree({ waves: found, planners, planned, others, pending: await pendingPlans(plans), brainstorm }, new Date().toISOString());
-    return { waves: listed, orchestrators: orchestratorViews(found), planners, tree, agents: agentTable(found, planners, others), brainstorm: brainstorm === null ? null : { ...brainstorm, tree: brainstormTree(brainstorm.logs) } };
+    return { waves: listed, orchestrators: orchestratorViews(found), planners, tree, agents: agentTable(found, planners, others), brainstorm: brainstorm === null ? null : await brainstormAnswer(brainstorm) };
   },
 
 } satisfies Record<string, Handler>;
+
+/** The brainstorm answer of `waves.list` and `brainstorm.get`: its logs, their link tree and the relation graph over its plans' waves and tasks. */
+export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormLook & { tree: BrainstormTree; graph: BrainstormGraph }> {
+  const planItems = [...look.logs.plan.items, ...look.logs.specification.items];
+  const planNames = [...new Set(planItems.map((item) => String(item.plan_name)))];
+  const storeOf = (planName: string) => `${basename(look.repo)}/${planName}`;
+  const files = new Map(await Promise.all(planNames.map(async (planName) => [planName, await readPlanFile(storeOf(planName))] as const)));
+  const planNameOfStore = new Map(planNames.map((planName) => [storeOf(planName), planName]));
+  const waves: GraphWaveInput[] = [];
+  for (const file of await listWaves(look.repo)) {
+    const planName = planNameOfStore.get(file.declaration.plan ?? "");
+    if (planName === undefined) continue;
+    const { view } = await lookWave(file.declaration.id);
+    const tasks = view.tasks.map((task) => ({ id: task.id, title: task.title, state: task.state, cost: task.usage?.cost ?? 0 }));
+    const goals = servedGoals(file.declaration.goals, files.get(planName) ?? null);
+    waves.push({ id: view.id, tag: view.tag, title: view.title, planName, stage: view.stage, goals, cost: view.usage?.cost ?? 0, tasks });
+  }
+  const plans: GraphPlanInput[] = await Promise.all(planNames.map(async (planName) => {
+    const stages = waves.filter((wave) => wave.planName === planName).map((wave) => wave.stage);
+    const landed = stages.length > 0 && milestoneEnded(stages) && (await isPlanLanded(storeOf(planName)));
+    return { planName, goals: files.get(planName)?.goals ?? [], landed };
+  }));
+  const standalone = [...(await tasksById()).values()].filter((record) => record.repo === look.repo && record.wave === null && (record.from?.length ?? 0) > 0);
+  const tasks = await Promise.all(standalone.map(async (record) => {
+    const { view, usage } = await taskLook(record);
+    return { id: record.id, title: record.title, state: view.state ?? ("pending" as const), cost: usage?.cost ?? 0, from: record.from ?? [] };
+  }));
+  return { ...look, tree: brainstormTree(look.logs), graph: brainstormGraph({ logs: look.logs, plans, waves, tasks }) };
+}

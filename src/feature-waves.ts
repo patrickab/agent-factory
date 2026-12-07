@@ -83,7 +83,7 @@ export const WAVES = feature({
       (_params, result: SessionCost) => card("action", "quiet", `${dollars(result.cost)} spent by the factory`, { cost: Math.round(result.cost * 100) }),
     ),
     "waves.list": spec(
-      "Every wave, or the repository's, or those under a tag, or a session's, or the open ones (filters combine), the orchestrators of those waves and the planners of their plans with their architects (with origin also the planners the session gave a turn), the factory tree of them with the planned entries of their execution plans, and the agents table (with origin also the session's agents outside its waves), and with origin the brainstorm of the session (brainstorm.open marks it; null for an ordinary session or without origin). Answers {waves, orchestrators, planners, tree: {header, rows}, agents: {rows, foot}, brainstorm: {repo, store, logs, tree} | null}",
+      "Every wave, or the repository's, or those under a tag, or a session's, or the open ones (filters combine), the orchestrators of those waves and the planners of their plans with their architects (with origin also the planners the session gave a turn), the factory tree of them with the planned entries of their execution plans, and the agents table (with origin also the session's agents outside its waves), and with origin the brainstorm of the session (brainstorm.open marks it; null for an ordinary session or without origin). Answers {waves, orchestrators, planners, tree: {header, rows}, agents: {rows, foot}, brainstorm: {repo, store, logs, tree, graph: {nodes, roots}} | null}",
       {
         repo: { type: "string", description: "Only the waves of this repository" },
         tag: { type: "string", description: "Only the waves whose tag is this one or lies under it" },
