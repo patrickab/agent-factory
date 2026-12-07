@@ -9,7 +9,7 @@ import { join } from "node:path";
 import type { Notice } from "./notify.ts";
 import { factoryHome } from "./settings.ts";
 import { withLock } from "./lock.ts";
-import { line, Log, record } from "./records.ts";
+import { line, Log, record } from "memory-store";
 
 /** How long a claim waits for the lock another session holds. */
 const LOCK_WAIT_MS = 10_000;

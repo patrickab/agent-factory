@@ -8,7 +8,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { isContractName } from "./contracts.ts";
-import { choice, Log, record, text } from "./records.ts";
+import { choice, Log, record, text } from "memory-store";
 import type { Tier } from "./settings.ts";
 import type { ContractRef, TaskTest, TestKind, TextBody, TaskRole } from "./task-shape.ts";
 import { memoryStoreRoot } from "./store.ts";

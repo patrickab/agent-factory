@@ -10,7 +10,7 @@ import { mapPath } from "./repo-map.ts";
 import { readPlanFile, type WrittenTask } from "./plan-file.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { isTaskTag } from "./tasks.ts";
-import { line, Log, record, text } from "./records.ts";
+import { line, Log, record, text } from "memory-store";
 import { FactoryError, isRecord } from "./util.ts";
 import { waveTasksMerged } from "./waves.ts";
 import type { Tier } from "./settings.ts";

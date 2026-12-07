@@ -12,7 +12,7 @@
 import { mkdir, readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { lockFile, lockHeld, lockRunner, startRunner, unlockFile } from "./lock.ts";
-import { choice, line, lines, Log, number, record, StaleEdit, text, type Item } from "./records.ts";
+import { choice, line, lines, Log, number, record, StaleEdit, text, type Item } from "memory-store";
 import { factoryHome, TIERS } from "./settings.ts";
 import { stopProcesses, type RunnerEnv } from "./spawn.ts";
 import type { PiEvent } from "./pi-slot-host.ts";

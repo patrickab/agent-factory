@@ -21,7 +21,7 @@ import { WAVE_TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { turnDiffMessage } from "./brainstorm-session.ts";
-import type { DiffWatch } from "../records.ts";
+import type { DiffWatch } from "memory-store";
 import { findWave, noteToSupervisor } from "../core-waves.ts";
 import { wavesHolding } from "../wave-start.ts";
 import { REVIEWER_FIX_CAP, startReviewerFix } from "../wave-fixes.ts";

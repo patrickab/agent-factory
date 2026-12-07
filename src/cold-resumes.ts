@@ -1,5 +1,5 @@
 /**
- * Cold resumes of a plan's sessions (`run/cold-resumes.jsonl` of its store, a `Log` of `records.ts`): requests sent
+ * Cold resumes of a plan's sessions (`run/cold-resumes.jsonl` of its store, a `Log` of `memory-store`): requests sent
  * after the prompt cache expired, so the session wrote its whole conversation into the cache again.
  * - `coldResumes` is the rule over one Pi session file's entries; `recordColdResumes` scans every session of a plan
  * - An item's `key` is `<sessionId>/<entry>`: a resume is added once, however often the scan runs
@@ -10,7 +10,7 @@ import { architectDir, readArchitectLog } from "./architect.ts";
 import { orchestratorHome, turnSubject } from "./orchestrator.ts";
 import { plannerDir, readPlannerLog } from "./planner.ts";
 import { turnSession } from "./plan-views.ts";
-import { choice, line, Log, number, record, text, type Item } from "./records.ts";
+import { choice, line, Log, number, record, text, type Item } from "memory-store";
 import { reviewerSession } from "./review.ts";
 import { ROLE_SETTINGS, type AgentRole, type RoleSettings } from "./role-settings.ts";
 import { sessionEntries, sessionFilePath } from "./runner.ts";

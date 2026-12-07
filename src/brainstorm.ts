@@ -1,15 +1,15 @@
 /**
  * The repository's brainstorm: one store `<repo dir>/brainstorm` of five Logs (idea, question, decision, plan, specification),
  * shared by every session of the repository, and the roles that see them.
- * The role tables live here, not in records.ts: they name this repository's Logs, and records.ts cannot import
- * this module without a cycle. Every refs field is checked against the log it points into; `brainstormTree` answers the links as one tree of ids.
+ * The role tables live here, not in memory-store's log: they name this repository's Logs, which the package cannot know
+ * Every refs field is checked against the log it points into; `brainstormTree` answers the links as one tree of ids.
  * Registers its five logs for placeholders (`registerLog`) at module load.
- * Provides `openBrainstorm`, `findBrainstorm`, `brainstormTree`, `lookBrainstorm`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`; consumes records.ts's primitive.
+ * Provides `openBrainstorm`, `findBrainstorm`, `brainstormTree`, `lookBrainstorm`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`; consumes memory-store's log primitive.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { choice, line, lines, Log, priority, record, refs, registerLog, Role, schema, text, type Field, type Item, type RecordType } from "./records.ts";
+import { choice, line, lines, Log, priority, record, refs, registerLog, Role, schema, text, type Field, type Item, type RecordType } from "memory-store";
 import { memoryStoreRoot } from "./store.ts";
 import { factoryHome } from "./settings.ts";
 import { FactoryError, writeAtomic } from "./util.ts";

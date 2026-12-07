@@ -8,7 +8,8 @@ import { oneLine, type Handler, type Params } from "./core-shared.ts";
 import type { ActionSpec, Feature } from "./feature.ts";
 import { FEATURES } from "./features.ts";
 import { checkValue } from "./settings.ts";
-import { errorText, FactoryError, isRecord } from "./util.ts";
+import { MemoryStoreError } from "memory-store";
+import { errorText, FactoryError, isRecord, type FactoryErrorCode } from "./util.ts";
 
 export { oneLine } from "./core-shared.ts";
 export { FactoryError, type FactoryErrorCode, type FactoryErrorDetail } from "./util.ts";
@@ -78,6 +79,12 @@ function handlersByName(): Record<ActionName, Handler> {
   return handlers;
 }
 
+const FACTORY_ERROR_CODES: readonly string[] = ["invalid", "not_found", "busy", "refused", "failed"] satisfies FactoryErrorCode[];
+
+function isFactoryErrorCode(code: string): code is FactoryErrorCode {
+  return FACTORY_ERROR_CODES.includes(code);
+}
+
 /** Runs the action `name` with `params` (`CallOptions`). Resolves with plain JSON, rejects with a `FactoryError`. */
 export async function callAction(name: string, params: unknown, options: CallOptions = {}): Promise<unknown> {
   const { cwd, signal, env, origin } = options;
@@ -87,6 +94,7 @@ export async function callAction(name: string, params: unknown, options: CallOpt
     return await handlersByName()[name](checked, { cwd, signal, env, origin });
   } catch (error) {
     if (error instanceof FactoryError) throw error;
+    if (error instanceof MemoryStoreError) throw new FactoryError(isFactoryErrorCode(error.code) ? error.code : "failed", error.message);
     throw new FactoryError("failed", oneLine(errorText(error)));
   }
 }

@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { brainstormTree, openBrainstorm, type BrainstormLook, type BrainstormRecordName } from "./brainstorm.ts";
-import type { Item } from "./records.ts";
+import type { Item } from "memory-store";
 import { FactoryError } from "./util.ts";
 
 const newRepo = (): string => mkdtempSync(join(tmpdir(), "brainstorm-repo-"));

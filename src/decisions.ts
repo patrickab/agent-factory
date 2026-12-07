@@ -11,7 +11,7 @@ import type { FactoryCard } from "./cards.ts";
 import { findTask, pendingWaveTask, taskView, type TaskView } from "./core-tasks.ts";
 import { findWave } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
-import { Log, record } from "./records.ts";
+import { Log, record } from "memory-store";
 import { orchestratorQuestionKey, taskNotice, waveNotice } from "./notify.ts";
 import { factoryHome } from "./settings.ts";
 import type { TaskRecord } from "./tasks.ts";

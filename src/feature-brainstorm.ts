@@ -18,7 +18,7 @@ import { advancePlan } from "./feature-planner.ts";
 import { readPlan, type Plan } from "./feature-plans.ts";
 import { pendingChanges, writePlanFile, type Goal, type PlanChange } from "./plan-file.ts";
 import type { Handlers } from "./feature.ts";
-import type { Item } from "./records.ts";
+import type { Item } from "memory-store";
 import { FactoryError } from "./util.ts";
 
 const USER_ROLE = "user";

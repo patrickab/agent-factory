@@ -2,7 +2,7 @@
  * The one home of every role's initial context: the ordered parts of its system prompt and of its first message.
  * - A launcher gathers inputs (data, or a section body rendered from data) and calls `compose`; the order of the parts
  *   and their headings live in `CONTEXTS`
- * - Placeholders (`{{log.schema}}`, `records.ts`) are filled only with `inputs.repo`, and only in the system prompt's
+ * - Placeholders (`{{log.schema}}`, memory-store's log) are filled only with `inputs.repo`, and only in the system prompt's
  *   fragments and the `rolePrompt` input: never in a file, the map, another input or the first message
  * - Imports only `node:` and plain modules: the scout runner and the coder's Pi load it
  */
@@ -27,7 +27,7 @@ import {
   PROMPT_SCOUT,
   PROMPT_TASKS,
 } from "./prompts.ts";
-import { fillPlaceholders, type DiffWatch } from "./records.ts";
+import { fillPlaceholders, type DiffWatch } from "memory-store";
 
 /** One launch context: a role, or a role's message kind where its first message differs. */
 export type ContextRole =

@@ -1,6 +1,6 @@
 /**
  * A wave's record on disk and the fold from its events to its state. Pure: nothing here starts a process.
- * - One log of the record primitive (`src/records.ts`) per wave, `wave.jsonl` in its home (`waveHome`), read through
+ * - One log of the record primitive (`memory-store`'s log) per wave, `wave.jsonl` in its home (`waveHome`), read through
  *   the link `wavesDir()/<id>` (`wavePath`): only `event` actions, seq 1 the declaration, every later one a wave event.
  *   The state is only ever `foldWave` of the events plus the tasks' states. (`<id>.log` beside the link is the
  *   runner's output, not this log.)
@@ -11,7 +11,7 @@
 import type { ScoutState } from "./scouts.ts";
 import type { ContractChange } from "./contracts.ts";
 import { mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { Log, record } from "./records.ts";
+import { Log, record } from "memory-store";
 import { join } from "node:path";
 import type { Tier, StoredSettings } from "./settings.ts";
 import { closeSpan, isFinal, type AgentLaunch, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";

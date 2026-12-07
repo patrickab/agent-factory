@@ -17,7 +17,7 @@ import { localBranchExists, requireTarget, runAfterCreate, worktreePath } from "
 import { CommandRunner, runCommand, type CommandResult, type Exec } from "./run.ts";
 import { factoryHome, loadSettings } from "./settings.ts";
 import { lockFile, lockHeld, startRunner, unlockFile } from "./lock.ts";
-import { line, Log, record } from "./records.ts";
+import { line, Log, record } from "memory-store";
 import type { RunnerEnv } from "./spawn.ts";
 import { passed } from "./state.ts";
 import { pokeWave } from "./wave-poke.ts";

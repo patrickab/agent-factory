@@ -1,5 +1,5 @@
 /**
- * A plan's list of points (`run/points.jsonl` of its store, a `Log` of `records.ts`): what reviewers and coders noted
+ * A plan's list of points (`run/points.jsonl` of its store, a `Log` of `memory-store`): what reviewers and coders noted
  * that no round acted on.
  * - The factory appends a merged wave's points (`recordWavePoints`); `points.close` edits their state
  * - A point's id (its item's `key`) is computed from its content: a point is added only when no item carries its key,
@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { card, type CardRow } from "./cards.ts";
 import { feature, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
-import { choice, line, Log, number, record, text, type Item } from "./records.ts";
+import { choice, line, Log, number, record, text, type Item } from "memory-store";
 import { memoryStoreRoot } from "./store.ts";
 import { FactoryError } from "./util.ts";
 import type { WaveEvent, WaveView } from "./waves.ts";

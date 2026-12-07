@@ -24,7 +24,7 @@ import { mapPart } from "./repo-map.ts";
 import { compose } from "./context-launcher.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import type { RunnerEnv } from "./spawn.ts";
-import { Log, record } from "./records.ts";
+import { Log, record } from "memory-store";
 import type { AgentLaunch } from "./state.ts";
 import { listWaves, milestoneEnded, tagPrefix, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
 

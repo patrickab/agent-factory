@@ -7,7 +7,7 @@
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { choice, line, Log, record, text } from "./records.ts";
+import { choice, line, Log, record, text } from "memory-store";
 import { memoryStoreRoot } from "./store.ts";
 
 export const FEEDBACK_KINDS = ["runtime", "context", "request", "contract", "tools", "environment", "communication"] as const;

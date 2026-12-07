@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compose, type ContextInputs } from "./context-launcher.ts";
-import { Log, line, record, registerLog, schema } from "./records.ts";
+import { Log, line, record, registerLog, schema } from "memory-store";
 
 let root: string;
 beforeEach(() => {

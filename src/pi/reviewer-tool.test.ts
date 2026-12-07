@@ -12,7 +12,7 @@ import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { DIFF_WATCH_ENV } from "../review.ts";
-import type { DiffWatch } from "../records.ts";
+import type { DiffWatch } from "memory-store";
 import { REVIEWER_FIX_CAP } from "../wave-fixes.ts";
 import { assignAgentValues, caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
 import { readStore, writeFakeMemoryStore, writeStore } from "../fake-memory-store.ts";

@@ -9,7 +9,7 @@ import { lockFile } from "./lock.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { plannerDir, plannerLockPath } from "./planner.ts";
 import { memoryStoreRoot } from "./store.ts";
-import type { Item } from "./records.ts";
+import type { Item } from "memory-store";
 import { factoryHome } from "./settings.ts";
 
 useCoreFixture();

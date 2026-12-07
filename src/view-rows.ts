@@ -9,7 +9,7 @@
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
 import { brainstormTree, type BrainstormIdeaNode, type BrainstormLook, type BrainstormPlanNode, type BrainstormSpecificationNode } from "./brainstorm.ts";
-import type { Item as BrainstormItem } from "./records.ts";
+import type { Item as BrainstormItem } from "memory-store";
 import type { AgentRow, WaveLook } from "./wave-views.ts";
 import type { PlannerView } from "./plan-views.ts";
 import type { ModelRole, Tier } from "./settings.ts";

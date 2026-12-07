@@ -9,7 +9,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { card, fenced, type FactoryCard } from "../cards.ts";
 import { BRAINSTORM_RECORDS, brainstormSession, itemsByPriority, openBrainstorm } from "../brainstorm.ts";
-import { fillPlaceholders, logDiffs, type DiffWatch, type Item } from "../records.ts";
+import { fillPlaceholders, logDiffs, type DiffWatch, type Item } from "memory-store";
 
 export const BRAINSTORM_DIFF = "brainstorm-diff";
 
