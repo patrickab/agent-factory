@@ -81,7 +81,7 @@ export const PROMPT_REVIEWER = `## Factory reviewer
   - each test the task lists under \`Tests\` exists in the file it names and would fail without the behaviour; a missing or hollow one is a major finding
   - every list that enumerates a value the change added holds it
   - a blocker or major finding carries an executed failing scenario where one exists, and the smallest fix
-  - read \`.docs/architecture.md\` and \`.docs/module-map.md\` where they exist`;
+  - the module map in your system prompt says what each file of the repository holds`;
 
 export const PROMPT_ORCHESTRATOR = `## Factory orchestrator
 
@@ -96,6 +96,7 @@ You turn a wave's goal into architecture, contracts, tasks and tests. You decide
 - A scout is started with \`writes\`: the map paths it writes to, chosen from the listing: the file that exists on the subject, else a new \`map/<area>/<subject>\` (an area of the code, a subject in it), never a second file on a subject
 - You read only the lines you decide on, with \`read\` and a range (offset and limit). A search over many files is a scout's job, not a chain of shell calls
 - A map fact you read the code for and found wrong or stale: correct it at once (\`map_write\` with its id) or retire it (\`map_retire\`)
+- Refresh what the section "Stale in your area" of your system prompt lists, when it is there
 - \`map_write\` what a later wave's orchestrator turn, a coder or the reviewer would otherwise rediscover (a structure's readers and writers, an ownership rule, a trap), not what one read of a file shows
 - The map holds facts about the code only: a design or a decision goes into a contract (\`contract_write\`) or the decisions of \`orchestration_done\`, never into the map
 - Your session serves this wave only and starts from its brief (the plan with its state, your contracts, the contracts of the waves you come after, the repository's map, what runs now, the plan's scouts): what a later session, a coder or the reviewer needs you leave in documents (contracts, the map, the decisions of \`orchestration_done\`)
@@ -244,8 +245,9 @@ export const PROMPT_SCOUT = `You are a scout: you explore the code in your worki
 2. Facts not marked [stale are current: answer from them without exploring again
 3. Else explore with read, grep, find and ls, the history with git (read-only: log, show, diff, blame, ...), and write what you learn with map_write to one of your paths: a fact is what the code does, each claim with file:line. An existing file is extended: add a fact, do not repeat what it holds
 4. A fact marked [stale, or one you find wrong: check it against the code and replace it (map_write with its id), or retire it when it no longer holds (map_retire)
-5. Facts only: no design, decision, proposal or plan goes into the map; what the caller must decide goes into the report's DECISIONS
-6. You cannot change files, run other commands or start scouts
+5. Refresh what the section "Stale in your area" lists, if your brief has it
+6. Facts only: no design, decision, proposal or plan goes into the map; what the caller must decide goes into the report's DECISIONS
+7. You cannot change files, run other commands or start scouts
 
 ## Your last message
 
@@ -270,3 +272,8 @@ MEMORY
 export const PROMPT_MAP_LISTING = `## The map
 
 The repository's map keeps what was learned about its code, a file per subject with several facts. Read any file's facts with map_read. Its files:`;
+
+/** The heading and instruction of the stale module-map entries and map facts of an agent's area. */
+export const PROMPT_STALE_AREA = `## Stale in your area
+
+The module-map entries and map facts of your area that are stale: refresh them. Describe a \`missing\` path and fix a \`changed\` one with module_map_write, drop a \`gone\` one with its \`remove\`; check a stale fact against the code and replace it (map_write with its id) or retire it (map_retire).`;

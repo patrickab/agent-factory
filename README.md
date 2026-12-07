@@ -95,7 +95,7 @@ Invariants every step keeps:
    commit, and the task ends `done` again. A `done` task of a wave takes no message: more work goes to `waves.add`
 
 **The fast lane.** `tasks.start {lane: "fast", role, tier, thinking, ...}` runs one agent of the role with a reduced system
-prompt (the `fast-coder`/`fast-documenter` entries of `CONTEXTS` in `src/context-launcher.ts`) and, in its first message, the module map part (`.docs/module-map.md` and the map's listing, no named files). It has no review and runs no gates or tests in its round: as soon as the agent ends, the change merges onto
+prompt (the `fast-coder`/`fast-documenter` entries of `CONTEXTS` in `src/context-launcher.ts`) and, in its first message, the module map part (the module map rendered from the repository's store and the map's listing, no named files). It has no review and runs no gates or tests in its round: as soon as the agent ends, the change merges onto
 the branch checked out where `tasks.start` ran. The type check (`gates`) runs after the merge (`runMerge` in
 `src/pipeline.ts`); a failure resumes the same session as the next round, whose fix merges the same way; a failure that
 persists blocks the task (`max_rounds: gates`, the supervisor's notice). `tier` and `thinking` are chosen per call, on any
@@ -292,7 +292,7 @@ Every coder, reviewer and scout starts without Pi's context files. Its system pr
 repository's role prompt (the reviewer's; the coder's, also a documenter's, is a Pi section; a documenter gets the documenter's factory rules instead of the coder's), then the repository's `AGENTS.md`. Every role
 child gets it as the file `system-prompt.md` in its session dir (`--append-system-prompt <path>`), written when the
 session starts (or the file is missing) and kept for its life, so a resume or a later map write patches nothing. For
-the orchestrator and the wave reviewer it ends with the module map part (`MODULE_MAP_PART`), stale-marked against the wave's base commit: `.docs/module-map.md` (when present), the live listing of every map file, then the files of the wave's execution-plan `reading` whole. The coder and documenter get the same part in the first message, with the task's `facts` as the named files; the fast lane and the scout get it without named files; the task reviewer has none. The planner and architect get the whole rendered map (`mapPart`, "The repository's map"; over `maxMapChars` the named files and the listing). Nothing is written into `module-map.md`. The scout runner writes its brief to `prompt.md` and passes it as `@<path>`, so Pi inlines it whole into the scout's first message.
+the orchestrator and the wave reviewer it ends with the module map part (`MODULE_MAP_PART`), stale-marked against the wave's base commit: the module map rendered from the repository's store (`readModuleMap`), the live listing of every map file (ordered by last change, oldest first), then the files of the wave's execution-plan `reading` whole; the orchestrator and the scout also get a stale-area section (stale module-map entries and stale facts around their `reading` / `writes` files) to refresh. The composition lives in `src/context-launcher.ts` (`moduleMapInputs`, `mapPart`). The coder and documenter get the same part in the first message, with the task's `facts` as the named files; the fast lane and the scout get it without named files; the task reviewer has none. The planner and architect get the whole rendered map (`mapPart`, "The repository's map"; over `maxMapChars` the named files and the listing). The scout runner writes its brief to `prompt.md` and passes it as `@<path>`, so Pi inlines it whole into the scout's first message.
 
 Every role child's first context runs from the most to the least stable part: the system prompt above; in the first
 message or brief the module map part (the orchestrator and the wave reviewer have it in the system prompt instead; the planner and architect the rendered map), then the plan and the contracts, then the agent's own part (its header with paths and ids,
@@ -305,12 +305,12 @@ rendered map's order is already fixed (see the map paragraph). Pi's system promp
 is the pi-slot folder the agent runs in, so system blocks are not shared byte for byte across agents.
 
 The map is the repository's: the memory store named by the repository's directory, files `map/<area>/<subject>`,
-shared by all its plans (`src/repo-map.ts`). A file holds facts about the code with the `file:line` they rest on, never
+shared by all its plans (the `repo-map` package; the factory's composition is in `src/context-launcher.ts`). A file holds facts about the code with the `file:line` they rest on, never
 designs or decisions (those are contracts). A fact ends with the commit it was explored at (`map_write` stamps it) and
 is stale when a file it cites changed since (no stamp: stale); the mark is computed whenever a fact is listed or put
-into a brief or a coder's first message, never stored. `mapPart` renders the current facts only (`renderMap`) within `maxMapChars`: one section per file in stored order, files by the time of their last change (`memory-store ls` `updated`) oldest first, so a write moves only its own file to the end; `map_read` still lists every file with stale marks. Writes go under one lock per repository. Tools
-(`src/pi/map-tools.ts`): scouts `map_read`, `map_write`, `map_retire` on the paths they were started with;
-orchestrators `map_read`, `map_write`, `map_retire`; coders `map_read`, `map_write`; the planner `map_read`,
+into a brief or a coder's first message, never stored. `mapPart` renders the current facts only (`renderMap`) within `maxMapChars`: one section per file in stored order, files by the time of their last change (`memory-store ls` `updated`) oldest first, so a write moves only its own file to the end; `map_read` still lists every file with stale marks. Tools
+(`src/pi/map-tools.ts`): scouts `map_read`, `map_write`, `map_retire` on the paths they were started with, and `module_map_write` on any module-map path;
+orchestrators `map_read`, `map_write`, `map_retire`, `module_map_write`; coders `map_read`, `map_write`; the planner `map_read`,
 `map_move`, `map_retire`. Every role runs on the short cache.
 
 `src/role-settings.ts` is the one place that says, per role (`ROLE_SETTINGS`), the tools the agent sees and its cache retention (long for the orchestrator, short for the others), and, once for all roles, the extension set every factory pi loads (`FACTORY_EXTENSIONS`). A launcher passes `extensionArgs()` and `agentEnv(role)`, never `--tools`. The factory entry `src/pi/factory-agent.ts` makes every other loaded tool invisible to the model and refuses calls to it.

@@ -1,16 +1,27 @@
 /**
- * The map tools of every agent (`repo-map.ts`): `map_read`, `map_write`, `map_retire`, `map_move`.
- * - The store and the commit come from the caller's context, never from the model
+ * The map tools of every agent over the `repo-map` package: `map_read`, `map_write`, `map_retire`, `map_move` and
+ * `module_map_write` (the module map's one-line descriptions).
+ * - The store and the commit come from the caller's context, never from the model; the write rules are the package's
+ * - A scout's writes (`scoutDir` in the context) are appended to its written log
  * - With `writes` in the context the writing tools refuse every other path; nothing is written
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { mapFactsOf, mapListing, mapMove, mapPath, mapRetire, mapWrite, readMap, type MapView } from "../repo-map.ts";
+import { DESCRIPTION_PROMPT, headCommit, mapFactsOf, mapListing, mapMove, mapPath, mapRetire, mapWrite, readMap, removeDescriptions, repoStoreName, writeDescriptions } from "repo-map";
+import { writtenLog } from "../scouts.ts";
 import { toolError, toolText } from "./tool.ts";
 
-export const MAP_TOOLS = ["map_read", "map_write", "map_retire", "map_move"] as const;
+export const MAP_TOOLS = ["map_read", "map_write", "map_retire", "map_move", "module_map_write"] as const;
 export type MapToolName = (typeof MAP_TOOLS)[number];
-/** `writes`: the only paths the tools may write (a scout's); `scoutDir`: where its writes are recorded. */
-export type MapToolContext = MapView & { writes?: readonly string[]; scoutDir?: string };
+/**
+ * The map's store, a checkout of its repository and that checkout's HEAD; `by`: the writing role; `writes`: the only
+ * paths the tools may write (a scout's); `scoutDir`: where its writes are recorded.
+ */
+export type MapToolContext = { store: string; cwd: string; commit: string; by: string; writes?: readonly string[]; scoutDir?: string };
+
+/** The map context of the repository `cwd` is a checkout of, written by the role `by`. */
+export async function mapToolContext(cwd: string, by: string): Promise<MapToolContext> {
+  return { store: await repoStoreName(cwd), cwd, commit: await headCommit(cwd), by };
+}
 
 type MapToolResult = ReturnType<typeof toolText>;
 type MapTool = {
@@ -55,9 +66,10 @@ const TOOLS: Record<MapToolName, MapTool> = {
       },
     },
     writes: (params) => [params.path],
-    async run(params, { store, commit, scoutDir }) {
+    async run(params, { store, commit, by, scoutDir }) {
       const { path, text, description, id } = params as { path: string; text: string; description?: string; id?: string };
-      const written = await mapWrite({ store, commit, path, text, description, id, scoutDir });
+      const written = await mapWrite({ store, commit, path, text, description, id });
+      if (scoutDir !== undefined) await writtenLog(scoutDir).add({ op: written.op, path: written.path }, by);
       return toolText(`${written.op === "add" ? "added a fact to" : "replaced the fact in"} ${written.path}`, written);
     },
   },
@@ -89,6 +101,36 @@ const TOOLS: Record<MapToolName, MapTool> = {
     async run(params, { store }) {
       const moved = await mapMove(store, params.from as string, params.into as string);
       return toolText(`moved ${moved.moved} facts from ${moved.from} into ${moved.into}`, moved);
+    },
+  },
+  module_map_write: {
+    label: "Module map write",
+    description: `Write or remove one-line descriptions of the module map's paths (files, folders ending in \`/\`, relative to the repository root).\n\n${DESCRIPTION_PROMPT}`,
+    promptSnippet: "Describe module map paths in one line each, or remove their descriptions",
+    parameters: {
+      type: "object",
+      required: [],
+      properties: {
+        lines: {
+          type: "array",
+          description: "The descriptions to write",
+          items: {
+            type: "object",
+            required: ["path", "line"],
+            properties: { path: { type: "string", description: "The path as the module map shows it" }, line: { type: "string", description: "One line" } },
+          },
+        },
+        remove: { type: "array", items: { type: "string" }, description: "Paths whose descriptions to remove" },
+      },
+    },
+    writes: () => [],
+    async run(params, { cwd, by }) {
+      const lines = (params.lines as { path: string; line: string }[] | undefined) ?? [];
+      const remove = (params.remove as string[] | undefined) ?? [];
+      if (lines.length === 0 && remove.length === 0) throw new Error("give `lines` or `remove`; nothing was written");
+      if (lines.length > 0) await writeDescriptions(cwd, lines, by);
+      if (remove.length > 0) await removeDescriptions(cwd, remove, by);
+      return toolText(`wrote ${lines.length} lines, removed ${remove.length} paths`);
     },
   },
 };

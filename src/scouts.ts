@@ -1,5 +1,5 @@
 /**
- * Scouts: read-only explorers of a caller's working directory that write its repository's map (`repo-map.ts`) and report.
+ * Scouts: read-only explorers of a caller's working directory that write its repository's map (`repo-map` package) and report.
  * - A scout is a directory `scouts/<caller key>/<id>/` under the factory home; grouping by caller (a task, a wave or a
  *   session, or a plan's planner) keeps a task's cost sum to its own scouts' files
  * - `scout.jsonl` holds one item, its declaration and state; a state edit is based on the item just read and a final
@@ -51,7 +51,7 @@ export interface ScoutDeclaration {
   cwd: string;
   concern: string;
   questions: string[];
-  /** The map's store of `repo` (`mapStore`): the scout reads and writes it. */
+  /** The map's store of `repo` (`repoStoreName`): the scout reads and writes it. */
   store: string;
   /** The caller's plan store, null for a caller without a plan. */
   plan: string | null;

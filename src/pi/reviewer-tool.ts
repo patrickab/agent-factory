@@ -11,7 +11,7 @@
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, `notify_supervisor` and `start_fix` (`registerReviewerTools`)
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `scout`, `feedback`, `contract_write`,
- *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `order_wave`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
+ *   `map_read`, `map_write`, `map_retire`, `module_map_write` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `order_wave`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
  * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) has `scout`, `map_read`,
  *   `map_move`, `map_retire` (read in its turn's worktree), `brainstorm` with a brainstorm store and `plan_done`, which stores the execution plan and ends its turn
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
@@ -32,8 +32,7 @@ import { waveContractName, writePlanContract, writeWaveContract } from "../core-
 import { CONTRACT_DIR, contractKind } from "../contracts.ts";
 import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV, type WaveContracts } from "../architect.ts";
 import { facts } from "../store.ts";
-import { mapOf } from "../repo-map.ts";
-import { registerMapTools } from "./map-tools.ts";
+import { mapToolContext, registerMapTools } from "./map-tools.ts";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
 import { TASK_BODY_PROPERTIES, TASK_ROLES } from "../task-shape.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
@@ -189,7 +188,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     }),
   });
   registerContractWriteTool(pi, serialized, (name, op) => writeWaveContract(ids.wave, ids.plan, name, op));
-  registerMapTools(pi, ["map_read", "map_write", "map_retire"], async () => mapOf(requiredValue(ORCHESTRATOR_WORKTREE_ENV, "orchestrator")));
+  registerMapTools(pi, ["map_read", "map_write", "map_retire", "module_map_write"], async () => mapToolContext(requiredValue(ORCHESTRATOR_WORKTREE_ENV, "orchestrator"), "orchestrator"));
   pi.registerTool({
     name: "add_task",
     label: "Add task",
@@ -443,7 +442,7 @@ function registerPlannerTools(pi: ExtensionAPI, store: () => string): void {
   // A warm pi's planner of another repository: registered again with that repository's brainstorm.
   pi.on("session_start", () => registerPlannerBrainstorm(pi));
   registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), true);
-  registerMapTools(pi, ["map_read", "map_move", "map_retire"], () => mapOf(process.cwd()));
+  registerMapTools(pi, ["map_read", "map_move", "map_retire"], () => mapToolContext(process.cwd(), "planner"));
   pi.registerTool({
     name: PLAN_DONE_TOOL,
     label: "Plan done",
@@ -483,7 +482,7 @@ function registerPlannerTools(pi: ExtensionAPI, store: () => string): void {
 /** The architect's tools; a successful `architect_done` ends its turn with its decisions and waves as details. */
 function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
   const serialized = inBlockOrder();
-  registerMapTools(pi, ["map_read"], () => mapOf(process.cwd()));
+  registerMapTools(pi, ["map_read"], () => mapToolContext(process.cwd(), "architect"));
   registerContractWriteTool(pi, serialized, (name, op) => writePlanContract(store(), name, op));
   const names = { type: "array", items: { type: "string" } };
   pi.registerTool({

@@ -1,13 +1,12 @@
 /** Contracts (`contracts.ts`, `core-contracts.ts`): `waves.start` contracts, the launch prefix, `contracts.apply`, the runner's check, over the memory-store library under the case's root. */
 import { beforeEach, describe, expect, test } from "bun:test";
 import { rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { contractChanges, contractCheck, contractsForLaunch, contractsPrefix, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
 import { waveContracts, writeWaveContract } from "./core-contracts.ts";
 import { callAction } from "./core.ts";
 import { caseDir, expectError, fakeRecord, git, makeRepo, prompts, RUN, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { readStore, writeStore } from "./store-test-kit.ts";
-import { mapStore } from "./repo-map.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
 import { appendWaveEvent, createWave, readWave, untoldContractChanges, type WaveView } from "./waves.ts";
 
@@ -68,7 +67,7 @@ describe("the launch prefix", () => {
 
   test("a structured wave task's start payload holds its referenced contract fact, the read command of the other contract and its map paths", async () => {
     const repo = await registeredRepo();
-    writeStore(storeRoot, mapStore(repo), { memories: { "map/waves/x": ["MAP-FACT-TEXT"] }, docs: {}, dirs: ["map"], descriptions: { "map/waves/x": "x" } });
+    writeStore(storeRoot, basename(repo), { memories: { "map/waves/x": ["MAP-FACT-TEXT"] }, docs: {}, dirs: ["map"], descriptions: { "map/waves/x": "x" } });
     const task = { key: "a", title: "feat: Task a", change: "Build a", contracts: [{ name: "api", fact: "answer" }], facts: ["map/waves/x"], tests: { unit: [] } };
     const started = (await callAction("waves.start", { tag: "team/w1", title: "feat: Wave", request: "r", plan: STORE, contracts: ["one", "api"], tasks: [task] }, { cwd: repo, origin: "session-0" })) as { wave: WaveView };
     const taskId = async () => ((await callAction("waves.get", { id: started.wave.id })) as { wave: WaveView }).wave.tasks[0].taskId;

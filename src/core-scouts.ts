@@ -1,13 +1,13 @@
 /**
  * The core's scout actions (`scouts.*`) over `scouts.ts`.
  * - `scouts.start`: the caller is the owner of the pi-slot whose folder holds `cwd` (a task, wave or plan), else the task whose
- *   worktree holds it, else the calling session. Its store is the repository's map (`mapStore`), its `writes` the map paths it may write
+ *   worktree holds it, else the calling session. Its store is the repository's map (`repoStoreName`), its `writes` the map paths it may write
  * - A caller joins a queued or running scout of the same map on the same concern instead of starting one, whatever its plan
  * - The scout runs on its role's model: the wave's settings, else the repository's; the supervisor may pick mini or small (`scoutTier`)
  */
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { mapListing, mapPath, mapStore, readMap } from "./repo-map.ts";
+import { mapListing, mapPath, readMap, repoStoreName } from "repo-map";
 import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from "./core-shared.ts";
 import type { RunnerEnv } from "./launch.ts";
 import { lookPiSlots } from "./pi-slots.ts";
@@ -122,7 +122,7 @@ export type ScoutRequest = { caller: ScoutCaller; plan: string | null; wave: str
 /** The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the scout's directory. */
 export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise<{ dir: string; joined: boolean }> {
   const repo = await primaryOf(request.dir, undefined);
-  const store = mapStore(repo);
+  const store = await repoStoreName(repo);
   const joinedDir = await runningScoutOn(store, request.concern);
   if (joinedDir !== null) return { dir: joinedDir, joined: true };
   const writes = request.writes.map(mapPath);
@@ -156,7 +156,7 @@ export const SCOUT_HANDLERS = {
     if (concern === undefined) throw new FactoryError("invalid", "scouts.start needs a concern that is not empty");
     const questions = stringsParam("scouts.start", "questions", params.questions) ?? [];
     const dir = realPath(params.repo === undefined ? (cwd ?? process.cwd()) : repoPath(params.repo as string, cwd));
-    const writes = await requireWrites(params.writes, mapStore(await primaryOf(dir, undefined)), dir);
+    const writes = await requireWrites(params.writes, await repoStoreName(dir), dir);
     const { caller, plan, wave } = await callerOf(dir, origin);
     const tier = scoutTier(caller.kind, params.tier);
     const sent = await sendScout({ caller, plan, wave, dir, concern, questions, writes, tier }, env);

@@ -1,8 +1,9 @@
 /** The scout's runner (`scout-runner.ts`): its brief, and a run end to end in a pi-slot. */
 import { beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
+import { writeDescriptions } from "repo-map";
 import { writeStore } from "./store-test-kit.ts";
 import { scoutBrief } from "./scout-runner.ts";
 import { waitForScout } from "./core-scouts.ts";
@@ -39,15 +40,10 @@ function declarationIn(repo: string): ScoutDeclaration {
   } as ScoutDeclaration;
 }
 
-test("the module map file comes before the listing, concern and questions; without it the section is absent", async () => {
+test("the module map comes before the listing, concern and questions", async () => {
   const repo = makeRepo();
   const declaration = declarationIn(repo);
-  const without = await scoutBrief(declaration, repo);
-  expect(without).not.toContain("## The module map");
-  expect(without).toContain("map/area/one");
-
-  mkdirSync(join(repo, ".docs"), { recursive: true });
-  writeFileSync(join(repo, ".docs", "module-map.md"), "MODULE-MAP\n");
+  await writeDescriptions(repo, [{ path: "a.txt", line: "MODULE-MAP" }], "test");
   const brief = await scoutBrief(declaration, repo);
   const order = ["## The module map", "MODULE-MAP", "map/area/one", "CONCERN", "QUESTION"].map((text) => brief.indexOf(text));
   expect(order.every((index) => index >= 0)).toBe(true);

@@ -50,8 +50,7 @@ import { applyEntry, followUpMessages, messageText, rebuild, isResting, stateDra
 import { recordTimeoutsIn } from "../run.ts";
 import { startNotifier, type Notifier } from "./notifier.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
-import { registerMapTools } from "./map-tools.ts";
-import { mapOf } from "../repo-map.ts";
+import { mapToolContext, registerMapTools } from "./map-tools.ts";
 import { isTaskSession, registerFactoryTool, toolError, toolText } from "./tool.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
 import { agentValue, isFactoryPi } from "./agent-values.ts";
@@ -132,7 +131,7 @@ export default function (pi: ExtensionAPI) {
         return record === undefined ? null : { task: record.id, wave: record.wave, plan: record.plan };
       },
     });
-    registerMapTools(pi, ["map_read", "map_write"], (ctx) => mapOf(ctx.cwd));
+    registerMapTools(pi, ["map_read", "map_write"], (ctx) => mapToolContext(ctx.cwd, "coder"));
     // A terminating call, so the turn ends with the question. Pi ends a turn early only when every call of the batch
     // terminates, and runs a queued message anyway: the call is refused next to another tool call or while a message
     // is queued, so an accepted question always ends the turn.

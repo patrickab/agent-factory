@@ -11,8 +11,7 @@ import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
-import { compose } from "./context-launcher.ts";
-import { workMap } from "./repo-map.ts";
+import { compose, moduleMapInputs, type MapInputs } from "./context-launcher.ts";
 import type { ContractRef, TaskLane, TaskRole } from "./task-shape.ts";
 import type { ThinkingLevel } from "./waves.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
@@ -130,16 +129,16 @@ export async function runAfterCreate(exec: Exec, worktree: string, hooks?: strin
  */
 export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<string> {
   const role = payload.settings.lane === "fast" ? "fast-coder" : "coder";
-  const { listing, named } = await coderMap(payload.facts ?? [], cwd);
-  return (await compose(role, { root: cwd, mapListing: listing, mapFiles: named, contracts: payload.prefix, request: payload.request })).first;
+  const map = await coderMap(payload.facts ?? [], cwd);
+  return (await compose(role, { root: cwd, ...map, contracts: payload.prefix, request: payload.request })).first;
 }
 
 /** The map's listing and the task's named files; an unreadable map (no memory-store) must not fail the start: that would block the whole wave. */
-async function coderMap(facts: readonly string[], cwd: string): Promise<{ listing: string; named: string }> {
+async function coderMap(facts: readonly string[], cwd: string): Promise<MapInputs> {
   try {
-    return await workMap(cwd, facts);
+    return await moduleMapInputs(cwd, { named: facts });
   } catch (error) {
-    return { listing: `The map could not be read (${errorText(error)}): read it with map_read.`, named: "" };
+    return { moduleMap: "", mapListing: `The map could not be read (${errorText(error)}): read it with map_read.`, mapFiles: "", staleArea: "" };
   }
 }
 

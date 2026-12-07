@@ -14,11 +14,10 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, nulList, primaryCheckout, snapshotCommit, snapshotTree, type TaskDiff } from "./git.ts";
-import { compose } from "./context-launcher.ts";
+import { compose, moduleMapInputs } from "./context-launcher.ts";
 import { startAgent, type AgentRun, type Assignment, type PiEvent, type RunEnd } from "./pi-slot-host.ts";
 import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slots.ts";
 import type { SlotCheckout } from "./pi-slots-folder.ts";
-import { workMap } from "./repo-map.ts";
 import type { AgentRole } from "./role-settings.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { moveSession } from "./session-move.ts";
@@ -179,7 +178,7 @@ export interface RoleLaunch {
   /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
   /** The module map part ending the system prompt: the listing stale-marked against `commit`, the `named` files whole; absent: no map. */
-  map?: { commit: string; named: readonly string[] };
+  map?: { commit: string; named: readonly string[]; area?: readonly string[] };
   prompt: string;
   /** The agent values its tools read. */
   values?: Record<string, string>;
@@ -290,8 +289,8 @@ async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "planner" | 
   const sessionFile = await reviewerSession(input.dir, input.sessionId);
   const isFileMissing = await access(systemPromptFile).then(() => false, () => true);
   const isFileDue = sessionFile === null || isFileMissing;
-  const map = isFileDue && input.map ? await workMap(folder, input.map.named, input.map.commit) : undefined;
-  const context = await compose(role, { root: folder, repo, rolePrompt: input.rolePrompt, mapListing: map?.listing, mapFiles: map?.named });
+  const map = isFileDue && input.map ? await moduleMapInputs(folder, { named: input.map.named, area: input.map.area, tip: input.map.commit }) : undefined;
+  const context = await compose(role, { root: folder, repo, rolePrompt: input.rolePrompt, ...map });
   if (isFileDue) await writeFile(systemPromptFile, context.system);
   const systemPrompt = await readFile(systemPromptFile, "utf8");
   if (sessionFile !== null) await moveSession(sessionFile, folder);

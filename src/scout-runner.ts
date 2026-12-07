@@ -7,9 +7,8 @@
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { compose } from "./context-launcher.ts";
+import { compose, moduleMapInputs } from "./context-launcher.ts";
 import { runRoleChild, withRoleSlot } from "./review.ts";
-import { workMap } from "./repo-map.ts";
 import {
   callerKey,
   FINAL_SCOUT_STATES,
@@ -40,7 +39,8 @@ const BRIEF_INSTRUCTION = "The text above is your brief as a scout: follow it an
 export async function scoutBrief(declaration: ScoutDeclaration, root: string): Promise<string> {
   const questions = declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n");
   const paths = `You write only to: ${declaration.writes.join(", ")}. Your folder holds your caller's folder as it is: commit ${declaration.commit} plus its uncommitted and new files; that commit is stamped on your facts for you.`;
-  const inputs = { mapListing: (await workMap(root, [])).listing, paths, concern: declaration.concern, questions };
+  const { moduleMap, mapListing, staleArea } = await moduleMapInputs(root, { named: [], area: declaration.writes });
+  const inputs = { moduleMap, mapListing, staleArea, paths, concern: declaration.concern, questions };
   return (await compose("scout", { root, ...inputs })).first;
 }
 

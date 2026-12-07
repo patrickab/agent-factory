@@ -43,10 +43,10 @@ export const ROLE_SETTINGS: Readonly<Record<AgentRole, RoleSettings>> = {
     cacheRetention: "short",
   },
   "task-reviewer": { factoryTools: ["read_diff", "submit_verdict"], otherTools: READING_AND_BASH_TOOLS, cacheRetention: "short" },
-  scout: { factoryTools: ["git", "map_read", "map_write", "map_retire"], otherTools: READING_TOOLS, cacheRetention: "short" },
+  scout: { factoryTools: ["git", "map_read", "map_write", "map_retire", "module_map_write"], otherTools: READING_TOOLS, cacheRetention: "short" },
   orchestrator: {
     factoryTools: [
-      "scout", "feedback", "contract_write", "map_read", "map_write", "map_retire",
+      "scout", "feedback", "contract_write", "map_read", "map_write", "map_retire", "module_map_write",
       "add_task", "change_task", "retry_task", "message_task", "order_wave", "ask_supervisor", "orchestration_done",
     ],
     otherTools: READING_AND_BASH_TOOLS,

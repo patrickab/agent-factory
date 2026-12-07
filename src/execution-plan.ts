@@ -6,7 +6,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { requireConventionalTitle } from "./commitmsg.ts";
-import { mapPath } from "./repo-map.ts";
+import { mapPath } from "repo-map";
 import { readPlanFile, type WrittenTask } from "./plan-file.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { isTaskTag } from "./tasks.ts";

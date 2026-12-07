@@ -15,10 +15,9 @@ import { CONTRACT_DIR, contractsByStability, readContract } from "./contracts.ts
 import { plannedStates, readExecutionPlan } from "./execution-plan.ts";
 import { git } from "./git.ts";
 import { plannerDir } from "./planner.ts";
-import { compose } from "./context-launcher.ts";
+import { compose, mapPart } from "./context-launcher.ts";
 import { Log, record } from "memory-store";
 import type { AgentLaunch } from "./state.ts";
-import { mapPart } from "./repo-map.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
 import { runRoleChild, withRoleSlot } from "./review.ts";
 import { runCommand } from "./run.ts";

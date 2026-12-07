@@ -17,7 +17,7 @@ import { feature, spec, type Handlers, type Schema } from "./feature.ts";
 import { readPlan, type Plan } from "./feature-plans.ts";
 import { sendScout, waitForScout } from "./core-scouts.ts";
 import { git } from "./git.ts";
-import { mapStore, readMap } from "./repo-map.ts";
+import { readMap, repoStoreName } from "repo-map";
 import { runCommand } from "./run.ts";
 import { withLock } from "./lock.ts";
 import { PLAN_HANDLERS } from "./core-plan.ts";
@@ -112,7 +112,7 @@ export async function rewriteStaleMap(plan: Plan, env: RunnerEnv): Promise<strin
   const diff = await git(runCommand, plan.repo, ["diff", "--name-only", `${plan.target}...refs/heads/${plan.branch}`]);
   const changedFiles = diff.split("\n").filter((line) => line !== "");
   const isChanged = (path: string) => changedFiles.includes(path);
-  const files = await readMap(mapStore(plan.repo), plan.worktree);
+  const files = await readMap(await repoStoreName(plan.worktree), plan.worktree);
   const staleFiles = files.filter((file) => file.facts.some((fact) => fact.stale && fact.changed.some(isChanged)));
   const questions = [
     `The plan's branch changed ${changedFiles.join(", ")}.`,

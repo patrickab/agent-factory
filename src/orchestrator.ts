@@ -262,7 +262,7 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     const run = await withRoleSlot(slotRequest, async (slot) => {
       const prompt = [await turn.prompt(slot.dir), ...messageSection, ...contractSection].join("\n");
       const values = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: slot.dir, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
-      const launch = { slot, map: { commit: fold.base, named: reading }, dir, sessionId, agentRole: "orchestrator" as const, agent, rolePrompt: undefined, prompt, values, log: deps.log, cancelled: deps.cancelled };
+      const launch = { slot, map: { commit: fold.base, named: reading, area: reading }, dir, sessionId, agentRole: "orchestrator" as const, agent, rolePrompt: undefined, prompt, values, log: deps.log, cancelled: deps.cancelled };
       return await runRoleChild("orchestrator", launch);
     });
     if (run === null || run.end.kind === "cancelled" || deps.cancelled()) return null;
