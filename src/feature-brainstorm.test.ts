@@ -121,6 +121,7 @@ test("brainstorm.flush writes an approved plan's specifications as its goals, an
     const goals = (await readPlanFile(store))!.goals;
     expect(goals.map((goal) => [goal.id, goal.title])).toEqual([["specification-2", "five-a"], ["specification-3", "five-b"], ["specification-1", "one"]]);
     expect(flushed.goals).toEqual(goals.map((goal) => goal.id));
+    expect(goals.map((goal) => goal.from)).toEqual(goals.map((goal) => [goal.id]));
     expect(((await flush()) as Flushed).changed).toBe(false);
   }
 });

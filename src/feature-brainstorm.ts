@@ -56,6 +56,7 @@ export async function approvedSpecifications(plan: Plan): Promise<{ goals: Goal[
     today: item.today as string[],
     requirements: item.requirements as string[],
     constraints: item.constraints as string[],
+    from: [item.id],
   }));
   return { goals, openQuestions };
 }

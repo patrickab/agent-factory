@@ -20,8 +20,8 @@ export type WrittenTask = { key: string; title: string; after?: string[]; model?
   | TextBody
   | { change: string; contracts?: ContractRef[]; facts?: string[]; tests: Partial<Record<TestKind, TaskTest[]>> }
 );
-/** One goal: what the user asked for, as bullets. `today`: what exists today and why the goal matters. */
-export type Goal = { id: string; title: string; today?: string[]; requirements: string[]; constraints?: string[]; tasks?: WrittenTask[] };
+/** One goal: what the user asked for, as bullets. `today`: what exists today and why the goal matters. `from`: ids of the brainstorm records it comes from. */
+export type Goal = { id: string; title: string; today?: string[]; requirements: string[]; constraints?: string[]; from?: string[]; tasks?: WrittenTask[] };
 /** One version of the plan file: `at` when it was written (ISO), `goals` in the supervisor's order. */
 export type PlanFile = { at: string; goals: Goal[]; pending?: true };
 /** What an edit changed in one goal, the whole goal before and after. `old` null: the goal was added. `new` null: it was removed. */
@@ -125,7 +125,7 @@ export async function requireGoals(action: string, store: string, ids: readonly 
 /** What was asked of one goal as markdown: its heading, then Today, Requirements and Constraints as bullets, each only with entries. */
 export function goalMarkdown(goal: Goal): string {
   const section = (heading: string, entries: string[] | undefined) => (entries === undefined || entries.length === 0 ? [] : [`### ${heading}`, ...entries.map((entry) => `- ${entry}`), ""]);
-  return [`## ${goal.id}: ${goal.title}`, "", ...section("Today", goal.today), ...section("Requirements", goal.requirements), ...section("Constraints", goal.constraints)].join("\n");
+  return [`## ${goal.id}: ${goal.title}`, "", ...(goal.from?.length ? [`From: ${goal.from.join(", ")}`, ""] : []), ...section("Today", goal.today), ...section("Requirements", goal.requirements), ...section("Constraints", goal.constraints)].join("\n");
 }
 
 /** Added and changed goals in the new order, then the removed ones. */

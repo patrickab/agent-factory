@@ -296,6 +296,7 @@ const GOAL: Schema = {
     today: { ...BULLETS, description: "What exists today and why the goal matters" },
     requirements: { ...BULLETS, description: "At least one" },
     constraints: BULLETS,
+    from: { ...BULLETS, description: "Ids of the brainstorm records the goal comes from" },
     tasks: { type: "array", items: { ...WAVE_TASK_ITEM, properties: WRITTEN_TASK_PROPERTIES }, description: "Tasks you wrote yourself, placed into a wave as they are; keys unique and after within the plan file" },
   },
 };

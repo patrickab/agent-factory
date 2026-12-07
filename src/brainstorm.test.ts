@@ -99,3 +99,39 @@ test("brainstormTree places every live item under its links", () => {
     decisions: ["decision-4"],
   });
 });
+
+test("from names live items of any brainstorm log; unknown ids are refused and write nothing", async () => {
+  const { logs } = await openBrainstorm(newRepo());
+  const idea = await logs.idea.add({ title: "i", text: "" }, "user");
+  const question = await logs.question.add(openQuestion, "user");
+  const decision = await logs.decision.add({ title: "d", text: "" }, "user");
+  const plan = await logs.plan.add({ plan_name: "p", approved: "no" }, "user");
+  const specification = await logs.specification.add({ plan_name: "p", title: "s" }, "user");
+  expect([idea, question, decision, plan, specification].map((item) => item.from)).toEqual([[], [], [], [], []]);
+
+  const files = Object.values(logs).map((log) => log.file);
+  const contents = () => files.map((file) => readFileSync(file, "utf8"));
+  const cases: { write: (from: string[]) => Promise<{ from: string[] }> }[] = [
+    { write: (from) => logs.idea.add({ title: "i", text: "", from }, "user") },
+    { write: (from) => logs.question.add({ ...openQuestion, from }, "user") },
+    { write: (from) => logs.decision.add({ title: "d", text: "", from }, "user") },
+    { write: (from) => logs.plan.add({ plan_name: "q", approved: "no", from }, "user") },
+    { write: (from) => logs.specification.add({ plan_name: "p", title: "s", from }, "user") },
+    { write: (from) => logs.idea.edit(idea.id, { from }, "user", idea.seq) },
+    { write: (from) => logs.question.edit(question.id, { from }, "user", question.seq) },
+    { write: (from) => logs.decision.edit(decision.id, { from }, "user", decision.seq) },
+    { write: (from) => logs.plan.edit(plan.id, { from }, "user", plan.seq) },
+    { write: (from) => logs.specification.edit(specification.id, { from }, "user", specification.seq) },
+  ];
+  for (const { write } of cases) {
+    for (const unknown of ["idea-9", "task-1"]) {
+      const before = contents();
+      await expect(write(["idea-1", unknown])).rejects.toMatchObject({ code: "invalid" });
+      expect(contents()).toEqual(before);
+    }
+  }
+  for (const { write } of cases) {
+    const from = ["idea-1", "question-1", "decision-1", "plan-1", "specification-1"];
+    expect((await write(from)).from).toEqual(from);
+  }
+});
