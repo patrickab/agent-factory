@@ -1,13 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import type { Item } from "memory-store";
-import { brainstormGraph, type BrainstormGraphInput, type GraphPlanInput, type GraphWaveInput } from "./brainstorm-graph.ts";
+import type { AgentRow } from "./wave-views.ts";
+import { brainstormGraph, type BrainstormGraphInput, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput } from "./brainstorm-graph.ts";
 import type { WaveStage } from "./waves.ts";
 
 type Logs = BrainstormGraphInput["logs"];
 const items = (...fields: Record<string, unknown>[]) => ({ seq: fields.length, items: fields.map((field) => ({ from: [], ...field }) as unknown as Item) });
 const logsOf = (partial: Partial<Logs>): Logs => ({ idea: items(), question: items(), decision: items(), plan: items(), specification: items(), ...partial });
-const wave = (stage: WaveStage, goals: string[], cost = 0): GraphWaveInput => ({ id: "w1", tag: "p/w1", title: "feat", planName: "p", stage, goals, cost, tasks: [{ id: "t1", title: "task", state: "pending", cost: 0 }] });
+const wave = (stage: WaveStage, goals: string[]): GraphWaveInput => ({ id: "w1", tag: "p/w1", title: "feat", planName: "p", stage, goals, tasks: [{ id: "t1", title: "task", state: "pending" }] });
 const plan = (goalFrom: string[] | null, landed = false): GraphPlanInput => ({ planName: "p", goals: goalFrom === null ? [] : [{ id: "g1", title: "goal", requirements: ["r"], from: goalFrom }], landed });
+const agentIn = (id: string, cost: number, parent: { parentId: string } | { planName: string }, type: AgentRow["type"] = "coder"): GraphAgentInput => ({
+  row: { id, type, started: "", time: 0, agent: { tier: "big", model: "a/b", thinking: "high" }, wave: null, usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost }, context: null, cacheHit: null, firstTurn: { input: 50, output: 1, cacheRead: 150, cacheWrite: 0, cost: 0 }, status: "done", active: false, name: id, description: id },
+  ...parent,
+});
 const nodeOf = (graph: ReturnType<typeof brainstormGraph>, id: string) => graph.nodes.find((node) => node.id === id)!;
 
 describe("brainstormGraph", () => {
@@ -19,7 +24,7 @@ describe("brainstormGraph", () => {
       plan: items({ id: "plan-1", plan_name: "p" }),
       specification: items({ id: "specification-1", title: "s", plan_name: "p", ideas: ["idea-1"] }),
     });
-    const graph = brainstormGraph({ logs, plans: [plan(["specification-1"])], waves: [wave("building", ["g1"])], tasks: [{ id: "t2", title: "alone", state: "running", cost: 0, from: ["idea-2"] }] });
+    const graph = brainstormGraph({ logs, plans: [plan(["specification-1"])], waves: [wave("building", ["g1"])], tasks: [{ id: "t2", title: "alone", state: "running", from: ["idea-2"] }], agents: [] });
     const ids = graph.nodes.map((node) => node.id);
     expect(ids).toEqual(["idea-1", "idea-2", "question-1", "decision-1", "plan-1", "specification-1", "w1", "t1", "t2"]);
     const fromOf = (id: string) => nodeOf(graph, id).from;
@@ -42,7 +47,7 @@ describe("brainstormGraph", () => {
   ];
   test.each(cases)("state with %s", (_name, plans, waves, state) => {
     const logs = logsOf({ idea: items({ id: "idea-1", title: "i" }), specification: items({ id: "specification-1", title: "s", plan_name: "q", ideas: ["idea-1"] }) });
-    const graph = brainstormGraph({ logs, plans, waves, tasks: [] });
+    const graph = brainstormGraph({ logs, plans, waves, tasks: [], agents: [] });
     expect([nodeOf(graph, "specification-1").state, nodeOf(graph, "idea-1").state]).toEqual([state, state]);
   });
 
@@ -53,7 +58,8 @@ describe("brainstormGraph", () => {
       specification: items({ id: "specification-1", title: "s", plan_name: "p", ideas: ["idea-1"] }),
     });
     const plans = [plan(["specification-1", "decision-1"])];
-    const graph = brainstormGraph({ logs, plans, waves: [wave("building", ["g1"], 1.5)], tasks: [{ id: "t2", title: "alone", state: "running", cost: 0.25, from: ["idea-1"] }] });
+    const agents = [agentIn("coder:t1", 1.5, { parentId: "t1" }), agentIn("coder:t2", 0.25, { parentId: "t2" })];
+    const graph = brainstormGraph({ logs, plans, waves: [wave("building", ["g1"])], tasks: [{ id: "t2", title: "alone", state: "running", from: ["idea-1"] }], agents });
     expect(nodeOf(graph, "idea-1").cost).toBe(1.75);
     expect([nodeOf(graph, "idea-3").state, nodeOf(graph, "idea-4").state]).toEqual(["brainstorm", "brainstorm"]);
     expect(graph.roots).not.toContain("idea-3");
@@ -63,7 +69,7 @@ describe("brainstormGraph", () => {
     const idea = (extra: Record<string, unknown> = {}) => items({ id: "idea-1", title: "i", ...extra });
     const specification = items({ id: "specification-1", title: "s", plan_name: "p", ideas: ["idea-1"] });
     const planRecord = (approved: string) => items({ id: "plan-1", plan_name: "p", approved });
-    const statusOf = (input: Partial<BrainstormGraphInput> & { logs: Logs }) => nodeOf(brainstormGraph({ plans: [], waves: [], tasks: [], ...input }), "idea-1").status;
+    const statusOf = (input: Partial<BrainstormGraphInput> & { logs: Logs }) => nodeOf(brainstormGraph({ plans: [], waves: [], tasks: [], agents: [], ...input }), "idea-1").status;
 
     test("parked, open and decided", () => {
       expect(statusOf({ logs: logsOf({ idea: idea({ parked: "yes" }) }) })).toBe("parked");
@@ -77,7 +83,7 @@ describe("brainstormGraph", () => {
       expect(statusOf({ logs, plans: [plan(["specification-1"])] })).toBe("planned");
       expect(statusOf({ logs, plans: [plan(["specification-1"])], waves: [wave("building", ["g1"])] })).toBe("building");
       expect(statusOf({ logs, plans: [plan(["specification-1"], true)], waves: [wave("merged", ["g1"])] })).toBe("landed");
-      expect(statusOf({ logs, tasks: [{ id: "t2", title: "a", state: "done", cost: 0, from: ["idea-1"] }] })).toBe("landed");
+      expect(statusOf({ logs, tasks: [{ id: "t2", title: "a", state: "done", from: ["idea-1"] }] })).toBe("landed");
     });
 
     test("needsOwner marks open questions and unapproved plans; roots count them", () => {
@@ -86,11 +92,28 @@ describe("brainstormGraph", () => {
         question: items({ id: "question-1", title: "q", idea: ["idea-1"], state: "open" }),
         plan: items({ id: "plan-1", plan_name: "p", approved: "no" }, { id: "plan-2", plan_name: "q", approved: "yes" }),
       });
-      const graph = brainstormGraph({ logs, plans: [], waves: [], tasks: [] });
+      const graph = brainstormGraph({ logs, plans: [], waves: [], tasks: [], agents: [] });
       expect(graph.nodes.filter((node) => node.needsOwner).map((node) => node.id)).toEqual(["question-1", "plan-1"]);
       expect(nodeOf(graph, "idea-1").needsOwnerCount).toBe(1);
       expect(nodeOf(graph, "plan-1").needsOwnerCount).toBe(1);
       expect(nodeOf(graph, "question-1").needsOwnerCount).toBeUndefined();
     });
+  });
+  test("agents hang under their plan, wave and task; plans, waves and tasks sum them", () => {
+    const logs = logsOf({ plan: items({ id: "plan-1", plan_name: "p", approved: "yes" }) });
+    const agents = [
+      agentIn("planner:s/p", 1, { planName: "p" }, "planner"),
+      agentIn("orchestrator:w1", 2, { parentId: "w1" }, "orchestrator"),
+      agentIn("reviewer:w1", 4, { parentId: "w1" }, "reviewer"),
+      agentIn("coder:t1", 8, { parentId: "t1" }),
+      agentIn("scout:s1", 16, { parentId: "t1" }, "scout"),
+    ];
+    const graph = brainstormGraph({ logs, plans: [plan([])], waves: [wave("building", [])], tasks: [], agents });
+    expect(nodeOf(graph, "scout:s1").from).toEqual(["t1"]);
+    expect(nodeOf(graph, "planner:s/p").from).toEqual(["plan-1"]);
+    expect(nodeOf(graph, "coder:t1")).toMatchObject({ kind: "agent", state: "done", cost: 8, tokens: { input: 10, output: 5 }, agent: { role: "coder", tier: "big", model: "a/b", thinking: "high", cacheShare: 0.75, handle: "coder:t1" } });
+    expect(nodeOf(graph, "t1")).toMatchObject({ cost: 24, tokens: { input: 20, output: 10 } });
+    expect(nodeOf(graph, "w1")).toMatchObject({ cost: 30, tokens: { input: 40, output: 20 } });
+    expect(nodeOf(graph, "plan-1")).toMatchObject({ cost: 31, tokens: { input: 50, output: 25 } });
   });
 });

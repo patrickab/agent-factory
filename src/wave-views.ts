@@ -3,7 +3,7 @@
  * the notifier ask of the core about waves.
  */
 import { brainstormTree, sessionBrainstormLook, type BrainstormLook, type BrainstormTree } from "./brainstorm.ts";
-import { brainstormGraph, type BrainstormGraph, type GraphPlanInput, type GraphWaveInput } from "./brainstorm-graph.ts";
+import { brainstormGraph, type BrainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput } from "./brainstorm-graph.ts";
 import { isPlanLanded, servedGoals } from "./feature-plans.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { agentTable, factoryTree, type PendingPlan, type PlannedRow } from "./view-rows.ts";
@@ -15,7 +15,7 @@ import { nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type SessionSummary, type TaskView } from "./core-tasks.ts";
 import { type ModelRole } from "./settings.ts";
 import { type AgentLaunch, isFinal, messageText, minorFindings, type MinorFinding } from "./state.ts";
-import { listTasks, tagInGroup, tasksById } from "./tasks.ts";
+import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
 import { taskMarkdown, type TaskRole } from "./task-shape.ts";
 import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage, type Usage } from "./util.ts";
 import { milestoneEnded, listWaves, readWave, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type ScoutRow, type WaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveView } from "./waves.ts";
@@ -393,15 +393,18 @@ async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<s
  */
 export async function sessionAgents(origin: string): Promise<AgentRow[]> {
   const records = (await listTasks()).filter((record) => record.origin === origin && record.wave === null);
-  const taskRows = records.map(async (record) => {
-    const { view, ownUsage, firstTurnUsage, reviews, spent } = await taskLook(record);
-    const rows = [coderRow(record.tag, view, ownUsage, firstTurnUsage, spent.running ?? 0, null)];
-    if (reviews !== null) rows.push(taskReviewerRow(view, reviews));
-    const scouts = await readScouts({ kind: "task", id: record.id });
-    return [...rows, ...scouts.map((scout) => scoutAgentRow(scout, null))];
-  });
+  const taskRows = records.map(taskAgents);
   const ownScouts = (await readScouts({ kind: "session", id: origin })).map((scout) => scoutAgentRow(scout, null));
   return byStarted([...(await Promise.all(taskRows)).flat(), ...ownScouts]);
+}
+
+/** The agents of a task outside a wave: its coder, its reviewer (once it reviewed) and its scouts. */
+async function taskAgents(record: TaskRecord): Promise<AgentRow[]> {
+  const { view, ownUsage, firstTurnUsage, reviews, spent } = await taskLook(record);
+  const rows = [coderRow(record.tag, view, ownUsage, firstTurnUsage, spent.running ?? 0, null)];
+  if (reviews !== null) rows.push(taskReviewerRow(view, reviews));
+  const scouts = await readScouts({ kind: "task", id: record.id });
+  return [...rows, ...scouts.map((scout) => scoutAgentRow(scout, null))];
 }
 
 /** The reviewer of a task outside a wave: each review a session of its own, one row for all of them. */
@@ -544,13 +547,19 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
   const files = new Map(await Promise.all(planNames.map(async (planName) => [planName, await readPlanFile(storeOf(planName))] as const)));
   const planNameOfStore = new Map(planNames.map((planName) => [storeOf(planName), planName]));
   const waves: GraphWaveInput[] = [];
+  const agents: GraphAgentInput[] = [];
   for (const file of await listWaves(look.repo)) {
     const planName = planNameOfStore.get(file.declaration.plan ?? "");
     if (planName === undefined) continue;
-    const { view } = await lookWave(file.declaration.id);
-    const tasks = view.tasks.map((task) => ({ id: task.id, title: task.title, state: task.state, cost: task.usage?.cost ?? 0 }));
+    const { view, agents: waveRows } = await lookWave(file.declaration.id);
+    const tasks = view.tasks.map((task) => ({ id: task.id, title: task.title, state: task.state }));
+    // A wave's reviewer, orchestrator and coders carry their parent in their handle; scouts are read by caller.
+    for (const row of waveRows.filter((waveRow) => waveRow.type !== "scout")) agents.push({ row, parentId: row.id.slice(row.id.indexOf(":") + 1) });
+    for (const caller of [{ kind: "wave" as const, id: view.id }, ...view.tasks.flatMap((task) => (task.taskId === null ? [] : [{ kind: "task" as const, id: task.taskId }]))]) {
+      for (const scout of await readScouts(caller)) agents.push({ row: scoutAgentRow(scout, view.tag), parentId: caller.id });
+    }
     const goals = servedGoals(file.declaration.goals, files.get(planName) ?? null);
-    waves.push({ id: view.id, tag: view.tag, title: view.title, planName, stage: view.stage, goals, cost: view.usage?.cost ?? 0, tasks });
+    waves.push({ id: view.id, tag: view.tag, title: view.title, planName, stage: view.stage, goals, tasks });
   }
   const plans: GraphPlanInput[] = await Promise.all(planNames.map(async (planName) => {
     const stages = waves.filter((wave) => wave.planName === planName).map((wave) => wave.stage);
@@ -559,8 +568,12 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
   }));
   const standalone = [...(await tasksById()).values()].filter((record) => record.repo === look.repo && record.wave === null && (record.from?.length ?? 0) > 0);
   const tasks = await Promise.all(standalone.map(async (record) => {
-    const { view, usage } = await taskLook(record);
-    return { id: record.id, title: record.title, state: view.state ?? ("pending" as const), cost: usage?.cost ?? 0, from: record.from ?? [] };
+    const { view } = await taskLook(record);
+    return { id: record.id, title: record.title, state: view.state ?? ("pending" as const), from: record.from ?? [] };
   }));
-  return { ...look, tree: brainstormTree(look.logs), graph: brainstormGraph({ logs: look.logs, plans, waves, tasks }) };
+  for (const record of standalone) for (const row of await taskAgents(record)) agents.push({ row, parentId: record.id });
+  for (const planName of planNames) {
+    for (const row of (await plannerView(storeOf(planName)))?.agents ?? []) agents.push({ row, planName });
+  }
+  return { ...look, tree: brainstormTree(look.logs), graph: brainstormGraph({ logs: look.logs, plans, waves, tasks, agents }) };
 }

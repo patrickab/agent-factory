@@ -9,19 +9,28 @@ import type { Item } from "memory-store";
 import { BRAINSTORM_RECORDS, type BrainstormLook, type BrainstormRecordName } from "./brainstorm.ts";
 import type { Goal } from "./plan-file.ts";
 import type { State } from "./state.ts";
-import { cents } from "./util.ts";
+import { cacheHitRate, cents } from "./util.ts";
+import type { AgentRow } from "./wave-views.ts";
 import type { WaveStage } from "./waves.ts";
 
-export type GraphNodeKind = BrainstormRecordName | "wave" | "task";
+export type GraphNodeKind = BrainstormRecordName | "wave" | "task" | "agent";
 export type WorkState = "brainstorm" | "planned" | "factory" | "landed";
 type GraphStatus = "parked" | "open" | "decided" | "planned" | "building" | "landed";
-/** `needsOwnerCount` (roots only): nodes needing the owner in the root's subtree, the root included. */
-export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string; cost: number; from: string[]; status: GraphStatus; needsOwner: boolean; needsOwnerCount?: number };
+type GraphTokens = { input: number; output: number };
+/** An agent node's launch (null while none is recorded), first-request cache share and its `contexts.get` handle. */
+type GraphAgent = { role: AgentRow["type"]; tier: string | null; model: string | null; thinking: string | null; cacheShare: number | null; handle: string };
+/**
+ * `cost` and `tokens`: an agent's own; a plan's, wave's and task's sum of the agents below it.
+ * `needsOwnerCount` (roots only): nodes needing the owner in the root's subtree, the root included.
+ */
+export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string; cost: number; tokens: GraphTokens; from: string[]; status: GraphStatus; needsOwner: boolean; needsOwnerCount?: number; agent?: GraphAgent };
 export type BrainstormGraph = { nodes: GraphNode[]; roots: string[] };
-export type GraphTaskInput = { id: string; title: string; state: State | "pending"; cost: number };
-export type GraphWaveInput = { id: string; tag: string; title: string; planName: string; stage: WaveStage; goals: string[]; cost: number; tasks: GraphTaskInput[] };
+export type GraphTaskInput = { id: string; title: string; state: State | "pending" };
+export type GraphWaveInput = { id: string; tag: string; title: string; planName: string; stage: WaveStage; goals: string[]; tasks: GraphTaskInput[] };
 export type GraphPlanInput = { planName: string; goals: Goal[]; landed: boolean };
-export type BrainstormGraphInput = { logs: BrainstormLook["logs"]; plans: GraphPlanInput[]; waves: GraphWaveInput[]; tasks: (GraphTaskInput & { from: string[] })[] };
+/** An agent hangs under its plan's plan records (`planName`) or under the wave or task `parentId`. */
+export type GraphAgentInput = { row: AgentRow } & ({ planName: string } | { parentId: string });
+export type BrainstormGraphInput = { logs: BrainstormLook["logs"]; plans: GraphPlanInput[]; waves: GraphWaveInput[]; tasks: (GraphTaskInput & { from: string[] })[]; agents: GraphAgentInput[] };
 
 type WorkItem = { isLanded: boolean; isCancelled: boolean };
 
@@ -43,7 +52,7 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
   const landedPlans = new Set(input.plans.filter((plan) => plan.landed).map((plan) => plan.planName));
 
   const draft: { node: GraphNode; parents: string[]; work: WorkItem | null }[] = [];
-  const newNode = (kind: GraphNodeKind, id: string, title: string, state: string, cost: number, needsOwner = false): GraphNode => ({ kind, id, title, state, cost, from: [], status: "decided", needsOwner });
+  const newNode = (kind: GraphNodeKind, id: string, title: string, state: string, needsOwner = false): GraphNode => ({ kind, id, title, state, cost: 0, tokens: { input: 0, output: 0 }, from: [], status: "decided", needsOwner });
   const parkedIdeas = new Set<string>();
   const workStatusItems = new Map<string, WorkItem>();
   for (const name of BRAINSTORM_RECORDS) {
@@ -52,23 +61,30 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
       const state = name === "question" ? String(item.state) : "";
       const needsOwner = (name === "question" && item.state === "open") || (name === "plan" && item.approved !== "yes");
       if (name === "idea" && item.parked === "yes") parkedIdeas.add(item.id);
-      draft.push({ node: newNode(name, item.id, title, state, 0, needsOwner), parents: recordParents(name, item), work: null });
+      draft.push({ node: newNode(name, item.id, title, state, needsOwner), parents: recordParents(name, item), work: null });
     }
   }
   for (const wave of input.waves) {
     const work = { isLanded: wave.stage === "merged" && landedPlans.has(wave.planName), isCancelled: wave.stage === "cancelled" };
-    const node = newNode("wave", wave.id, `${wave.tag}: ${wave.title}`, wave.stage, wave.cost);
+    const node = newNode("wave", wave.id, `${wave.tag}: ${wave.title}`, wave.stage);
     workStatusItems.set(wave.id, work);
     draft.push({ node, parents: [...planRecordIds(wave.planName), ...goalFrom(wave)], work });
     for (const task of wave.tasks) {
       workStatusItems.set(task.id, work);
-      draft.push({ node: newNode("task", task.id, task.title, task.state, task.cost), parents: [wave.id], work: null });
+      draft.push({ node: newNode("task", task.id, task.title, task.state), parents: [wave.id], work: null });
     }
   }
   for (const task of input.tasks) {
     const work = { isLanded: task.state === "done", isCancelled: task.state === "cancelled" };
     workStatusItems.set(task.id, work);
-    draft.push({ node: newNode("task", task.id, task.title, task.state, task.cost), parents: task.from, work });
+    draft.push({ node: newNode("task", task.id, task.title, task.state), parents: task.from, work });
+  }
+  for (const { row, ...parent } of input.agents) {
+    const node = newNode("agent", row.id, row.description, row.status);
+    node.cost = row.usage?.cost ?? 0;
+    node.tokens = { input: row.usage?.input ?? 0, output: row.usage?.output ?? 0 };
+    node.agent = { role: row.type, tier: row.agent?.tier ?? null, model: row.agent?.model ?? null, thinking: row.agent?.thinking ?? null, cacheShare: cacheHitRate(row.firstTurn), handle: row.id };
+    draft.push({ node, parents: "planName" in parent ? planRecordIds(parent.planName) : [parent.parentId], work: null });
   }
 
   const nodeIds = new Set(draft.map(({ node }) => node.id));
@@ -88,7 +104,15 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
     return visited;
   };
 
-  const workById = new Map(draft.flatMap(({ node, work }) => (work === null ? [] : [[node.id, { work, cost: node.cost }] as const])));
+  const nodeById = new Map(draft.map(({ node }) => [node.id, node]));
+  const sumsAgents = (node: GraphNode) => node.kind === "plan" || node.kind === "wave" || node.kind === "task";
+  for (const { node } of draft.filter(({ node }) => sumsAgents(node))) {
+    const agents = [...descendantsOf(node.id)].map((id) => nodeById.get(id)!).filter((member) => member.kind === "agent");
+    node.cost = cents(agents.reduce((sum, agent) => sum + agent.cost, 0));
+    node.tokens = { input: agents.reduce((sum, agent) => sum + agent.tokens.input, 0), output: agents.reduce((sum, agent) => sum + agent.tokens.output, 0) };
+  }
+
+  const workById = new Map(draft.flatMap(({ node, work }) => (work === null ? [] : [[node.id, { work, node }] as const])));
   const goalFromIds = new Set(input.plans.flatMap((plan) => plan.goals.flatMap((goal) => goal.from ?? [])));
   const workState = (id: string, descendants: Set<string>, liveWork: WorkItem[]): WorkState => {
     if (liveWork.length > 0) return liveWork.every((work) => work.isLanded) ? "landed" : "factory";
@@ -96,14 +120,15 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
     return isNamedInGoal ? "planned" : "brainstorm";
   };
   for (const { node } of draft) {
-    if (node.kind === "wave" || node.kind === "task" || node.kind === "question") continue;
+    if (node.kind === "wave" || node.kind === "task" || node.kind === "question" || node.kind === "agent") continue;
     const descendants = descendantsOf(node.id);
     const workItems = [...descendants].flatMap((id) => workById.get(id) ?? []);
     node.state = workState(node.id, descendants, workItems.map(({ work }) => work).filter((work) => !work.isCancelled));
-    node.cost = cents(workItems.reduce((sum, { cost }) => sum + cost, 0));
+    if (node.kind === "plan") continue;
+    node.cost = cents(workItems.reduce((sum, { node: workNode }) => sum + workNode.cost, 0));
+    node.tokens = { input: workItems.reduce((sum, { node: workNode }) => sum + workNode.tokens.input, 0), output: workItems.reduce((sum, { node: workNode }) => sum + workNode.tokens.output, 0) };
   }
 
-  const nodeById = new Map(draft.map(({ node }) => [node.id, node]));
   const statusOf = (node: GraphNode, subtree: GraphNode[]): GraphStatus => {
     if (parkedIdeas.has(node.id)) return "parked";
     if (subtree.some((member) => member.kind === "question" && member.state === "open")) return "open";
@@ -114,7 +139,7 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
   const subtreeOf = (node: GraphNode): GraphNode[] => [node, ...[...descendantsOf(node.id)].map((id) => nodeById.get(id)!)];
   for (const { node } of draft) {
     const subtree = subtreeOf(node);
-    node.status = statusOf(node, subtree);
+    node.status = node.kind === "agent" ? (nodeById.get(node.from[0] ?? "")?.status ?? "decided") : statusOf(node, subtree);
     if (node.from.length === 0) node.needsOwnerCount = subtree.filter((member) => member.needsOwner).length;
   }
 
