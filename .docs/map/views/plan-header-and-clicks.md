@@ -1,0 +1,4 @@
+# map/views/plan-header-and-clicks — Plan file, plan state, tree header and widget header: who produces/reads them, header clicks, how Pi calls actions, tests and docs (c32f11c)
+
+- [zhl] PLAN FILE + PENDING (re-verified at bc6b970): src/plan-file.ts sole reader/writer of run/plan-file.jsonl. `writePlanFile(store, goals, isPending=false)` :67, `flushPlanFile` :90 (appends pending as applied, starts nothing). feature-plans.ts: `flushPlan` ~:271 calls flushPlanFile :272; specs plans.write :352, plans.flush :377; handler map :389. Count read: `pendingPlans` plan-views.ts:203, used at wave-views.ts:479 and :530. planner-runner.ts:73 calls `flushApprovedPlan` (feature-brainstorm.ts:64), the brainstorm plan's flush only; pending changes wait for plans.flush.
+(explored at bc6b970a73b920014b0128aa0fc2239d0fb99bae)

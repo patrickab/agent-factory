@@ -1,0 +1,4 @@
+# map/prompts/planner-orchestrator-briefs — Planner/orchestrator prompt text and brief builders, free agent slots, tests on briefs (at a64288c)
+
+- [vy1] PROMPTS in src/prompts.ts (line numbers shifted ~+5 since 865348d; re-grepped only constants): PROMPT_ORCHESTRATOR :86, PROMPT_TASKS :143, PROMPT_PLANNER :164, PROMPT_ARCHITECT :209. Role system lists now live in CONTEXTS (src/context-launcher.ts): orchestrator [CORE,AGENT_COMMUNICATION,CODE_QUALITY,ORCHESTRATOR,TASKS,ROLE_PROMPT,REPOSITORY_RULES,...MODULE_MAP_PART] :135; planner [CORE,AGENT_COMMUNICATION,PLANNER,TASKS,ROLE_PROMPT,REPOSITORY_RULES] :150; architect [CORE,AGENT_COMMUNICATION,ARCHITECT,ROLE_PROMPT,REPOSITORY_RULES]. Internal line-level claims of the prompt text (e.g. "Start from the reading list") were not re-verified.
+(explored at cce544bdefb46f86eaecb54f2fc4eed6819ff36d)
