@@ -1,9 +1,10 @@
-/** The map tools (`map-tools.ts`) registered on a stand-in Pi, against the fake memory-store CLI. */
+/** The map tools (`map-tools.ts`) registered on a stand-in Pi, against the memory-store library under the case's root. */
 import { beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
-import { readStore, writeFakeMemoryStore, writeStore } from "../fake-memory-store.ts";
+import { readStore, writeStore } from "../store-test-kit.ts";
+import { facts } from "../store.ts";
 import { registerMapTools, type MapToolContext, type MapToolName } from "./map-tools.ts";
 
 useCoreFixture();
@@ -22,8 +23,7 @@ function tools(names: readonly MapToolName[], context: MapToolContext): Map<stri
 }
 
 beforeEach(() => {
-  writeFakeMemoryStore(join(caseDir, "bin"));
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: storeRoot() });
+  Object.assign(process.env, { MEMORY_STORE_ROOT: storeRoot() });
 });
 
 describe("map tools", () => {
@@ -44,7 +44,7 @@ describe("map tools", () => {
     const listing = (await call("map_read", {})).content[0].text;
     expect(listing).toContain("map/a/b");
     expect(listing).toContain("map/a/c");
-    expect((await call("map_read", { paths: ["map/a/b"] })).content[0].text).toContain("[f0]");
+    expect((await call("map_read", { paths: ["map/a/b"] })).content[0].text).toContain(`[${(await facts(STORE, "map/a/b"))[0].id}]`);
     expect((await call("map_read", { paths: ["map/a/missing"] })).content[0].text).toContain("map/a/missing");
   });
 });

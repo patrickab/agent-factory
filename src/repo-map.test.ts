@@ -1,11 +1,12 @@
-/** The repository's map (`repo-map.ts`) against the fake memory-store CLI and a real repository. */
+/** The repository's map (`repo-map.ts`) against the memory-store library under the case's root and a real repository. */
 import { beforeEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
-import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { readStore, writeStore } from "./store-test-kit.ts";
 import { agentMap, mapFacts, mapFactsOf, mapListing, mapMove, mapPart, workMap, mapRetire, mapWrite, RENDERED_MAP_NOTE, readMap } from "./repo-map.ts";
 import { saveSettings } from "./settings.ts";
+import { facts } from "./store.ts";
 
 useCoreFixture();
 
@@ -14,8 +15,7 @@ const storeRoot = () => join(caseDir, "stores");
 const stamped = (text: string, commit: string) => `${text}\n(explored at ${commit})`;
 
 beforeEach(() => {
-  writeFakeMemoryStore(join(caseDir, "bin"));
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: storeRoot() });
+  Object.assign(process.env, { MEMORY_STORE_ROOT: storeRoot() });
 });
 
 /** A repository whose first commit has `a.txt` and `b.txt`, then a commit that changes `a.txt`; answers both commits. */
@@ -66,8 +66,8 @@ describe("readMap", () => {
 
   test("the first read moves the plans' maps in, a second moves nothing", async () => {
     const repo = makeRepo();
-    writeStore(storeRoot(), "repo/one", { memories: { "map/shared": ["one fact\n(explored at aaa)"], "map/area/topic": ["topic fact\n(explored at bbb)"] }, docs: {}, dirs: ["map", "run"] });
-    writeStore(storeRoot(), "repo/two", { memories: { "map/shared": ["two fact\n(explored at ccc)"] }, docs: {}, dirs: ["map", "run"] });
+    writeStore(storeRoot(), "repo/one", { memories: { "map/shared": ["one fact\n(explored at aaa)"], "map/area/topic": ["topic fact\n(explored at bbb)"] }, docs: {}, dirs: ["map", "run"], descriptions: { "map/shared": "Shared", "map/area/topic": "Topic" } });
+    writeStore(storeRoot(), "repo/two", { memories: { "map/shared": ["two fact\n(explored at ccc)"] }, docs: {}, dirs: ["map", "run"], descriptions: { "map/shared": "Shared" } });
     await readMap(STORE, repo);
     const afterFirst = readStore(storeRoot(), STORE).memories;
     await readMap(STORE, repo);
@@ -191,7 +191,8 @@ describe("agentMap", () => {
     await mapWrite({ store: basename(repo), commit: head, path: "map/area/c", text: "c newer" });
     const after = (await agentMap(repo)).rendered as string;
     const [, sectionC, sectionA] = before.split("\n\n");
-    expect(after).toBe([RENDERED_MAP_NOTE, sectionA, `${sectionC.replace("[f0]", "[f1]")}\n- [f0] ${stamped("c newer", head)}`].join("\n\n"));
+    const [newFact] = await facts(basename(repo), "map/area/c");
+    expect(after).toBe([RENDERED_MAP_NOTE, sectionA, `${sectionC}\n- [${newFact.id}] ${stamped("c newer", head)}`].join("\n\n"));
   });
 });
 

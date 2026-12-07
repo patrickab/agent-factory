@@ -1,12 +1,12 @@
 /** The orchestrator's turns (`orchestrator.ts`) with the kit's fake `pi` as the child: the messages they are given and the brief. */
-import { expect } from "bun:test";
+import { beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { waveDir } from "./wave-poke.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
 import { lookPiSlots } from "./pi-slots.ts";
-import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { writeStore } from "./store-test-kit.ts";
 import { lockFile } from "./lock.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { writeExecutionPlan } from "./execution-plan.ts";
@@ -17,15 +17,15 @@ import { sendScout, waitForScout } from "./core-scouts.ts";
 import { appendWaveEvent, createWave, readWave, type NewWaveEvent, type ThinkingLevel, type WaveEvent } from "./waves.ts";
 
 useCoreFixture();
+beforeEach(() => {
+  Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated" });
+});
 
 const test = caseTests();
 const deps = { cancelled: () => false, signal: new AbortController().signal, log: () => {} };
 
 /** A wave of the plan `plan` (default: its own) with goal `goal`, `events` in its log, declared `after` those waves; its worktree a fresh repo. */
 async function orchestrateableWave(goal: string, events: NewWaveEvent[], plan?: string, after?: string[], thinking?: ThinkingLevel, tag = "plan/w1") {
-  writeFakeMemoryStore(join(caseDir, "bin"));
-  mkdirSync(join(caseDir, "stores"), { recursive: true });
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated" });
   const id = crypto.randomUUID();
   const repo = makeRepo(true, `repo-${id}`);
   const base = git(repo, "rev-parse", "main");
@@ -173,7 +173,7 @@ test("a wave's orchestrating turn does not wait for another wave's running turn"
 
 /** Puts `memories` (paths `map/<area>/<subject>`) into the map of the repository `repo`. */
 function writeMap(repo: string, memories: Record<string, string[]>) {
-  writeStore(join(caseDir, "stores"), basename(repo), { memories, docs: {}, dirs: ["map"] });
+  writeStore(join(caseDir, "stores"), basename(repo), { memories, docs: {}, dirs: ["map"], descriptions: Object.fromEntries(Object.keys(memories).map((path) => [path, "a map file"])) });
 }
 
 test("the brief holds the plan document, the listed contracts' facts, the other contracts and the plan's scouts", async () => {
@@ -203,7 +203,7 @@ async function readingListWave(): Promise<{ id: string; repo: string }> {
   const explored = git(repo, "rev-parse", "HEAD");
   writeFileSync(join(repo, "cited.txt"), "after\n");
   git(repo, "commit", "--quiet", "-am", "change cited");
-  // The fake store's ids count from the newest: the current fact is f0, the stale one f1.
+  // Seeded ids count from the newest: the current fact is f0, the stale one f1.
   const listed = [`STALE-FACT at cited.txt:1\n(explored at ${explored})`, `CURRENT-FACT at cited.txt:1\n(explored at ${git(repo, "rev-parse", "HEAD")})`];
   writeMap(repo, { "map/area/listed": listed, "map/area/other": [`FACT-OTHER\n(explored at ${explored})`] });
   return { id, repo };

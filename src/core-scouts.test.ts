@@ -7,7 +7,7 @@ import { scoutTier, sendScout, waitForScout } from "./core-scouts.ts";
 import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutCallerKind, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
 import type { Tier } from "./settings.ts";
 import { FactoryError } from "./util.ts";
-import { readStore, writeFakeMemoryStore } from "./fake-memory-store.ts";
+import { readStore } from "./store-test-kit.ts";
 import { acquireSlot, type SlotLease, type SlotOwner } from "./pi-slots.ts";
 import { createWave } from "./waves.ts";
 import type { AgentLaunch } from "./state.ts";
@@ -42,8 +42,7 @@ async function scouts(): Promise<ScoutView[]> {
 }
 
 beforeEach(() => {
-  writeFakeMemoryStore(join(caseDir, "bin"));
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: storeRoot() });
+  Object.assign(process.env, { MEMORY_STORE_ROOT: storeRoot() });
 });
 
 describe("scouts.start", () => {

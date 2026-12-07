@@ -9,7 +9,7 @@ import { plannerNoticeItems } from "./feature-planner.ts";
 import { pendingNotices } from "./notify.ts";
 import { caseDir, caseTests, git, makeRepo, noted, until, useCoreFixture } from "./core-test-kit.ts";
 import { readExecutionPlan } from "./execution-plan.ts";
-import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { readStore, writeStore } from "./store-test-kit.ts";
 import { lockFile, lockHeld, unlockFile } from "./lock.ts";
 import { readPlan } from "./feature-plans.ts";
 import { readPlanFile } from "./plan-file.ts";
@@ -32,9 +32,8 @@ const goal = (id: string, requirements = [`${id} works`]) => ({ id, title: `Goal
 
 /** A started plan without a plan file; `name`: its repository's. */
 async function emptyPlan(name = "repo"): Promise<Plan> {
-  writeFakeMemoryStore(join(caseDir, "bin"));
   mkdirSync(storeRoot(), { recursive: true });
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: storeRoot() });
+  Object.assign(process.env, { MEMORY_STORE_ROOT: storeRoot() });
   const repo = makeRepo(true, name);
   await callAction("repos.add", {}, { cwd: repo });
   const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
@@ -60,7 +59,7 @@ async function startedPlan(name = "repo"): Promise<Plan> {
   }
   const mapStore = basename(plan.repo);
   const data = readStore(storeRoot(), mapStore);
-  writeStore(storeRoot(), mapStore, { ...data, dirs: ["map"], memories: { ...data.memories, "map/area/topic": ["How the area works\n(explored at 0000000)"], "map/area/current": [`CURRENT-FACT\n(explored at ${git(plan.repo, "rev-parse", "HEAD")})`] } });
+  writeStore(storeRoot(), mapStore, { ...data, dirs: ["map"], descriptions: { "map/area/topic": "Topic", "map/area/current": "Current" }, memories: { ...data.memories, "map/area/topic": ["How the area works\n(explored at 0000000)"], "map/area/current": [`CURRENT-FACT\n(explored at ${git(plan.repo, "rev-parse", "HEAD")})`] } });
   return plan;
 }
 
@@ -421,7 +420,7 @@ test("a milestone's turn scouts the map files its plan made stale before its bri
   const explored = git(worktree, "rev-parse", "HEAD");
   writeFileSync(join(worktree, "a.txt"), "changed\n");
   git(worktree, "commit", "--quiet", "-am", "change a");
-  writeStore(storeRoot(), basename(plan.repo), { memories: { "map/x/touched": [`a.txt:1 holds a\n(explored at ${explored})`] }, docs: {}, dirs: ["map"] });
+  writeStore(storeRoot(), basename(plan.repo), { memories: { "map/x/touched": [`a.txt:1 holds a\n(explored at ${explored})`] }, docs: {}, dirs: ["map"], descriptions: { "map/x/touched": "Touched" } });
   await writeGoals(plan, [goal("a")]);
   await until(async () => (await ends(plan)).length === 1, TWO_TURNS_MS);
   expect(await scoutDirs()).toEqual([]);

@@ -19,7 +19,7 @@ import type { Notice } from "./notify.ts";
 import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { factoryHome } from "./settings.ts";
-import { apply, create, ls, memoryStoreOnPath, read } from "./store.ts";
+import { apply, create, ls, read } from "./store.ts";
 import type { State } from "./state.ts";
 import { cents, errorText, FactoryError, short } from "./util.ts";
 import { listWaves, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
@@ -40,7 +40,7 @@ export interface Plan {
 
 /** The plan `run/plan.md` of `store` records; undefined when there is no such store or document. */
 export async function readPlan(store: string): Promise<Plan | undefined> {
-  if (!memoryStoreOnPath() || (await ls(store)) === null) return undefined;
+  if ((await ls(store)) === null) return undefined;
   const [text] = await read(store, [PLAN_DOC]);
   const field = (name: string) => text?.match(new RegExp(`^${name}: (.+)$`, "m"))?.[1];
   const [repo, branch, worktree, target] = [field("repository"), field("branch"), field("worktree"), field("target")];

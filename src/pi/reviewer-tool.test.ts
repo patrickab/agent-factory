@@ -15,7 +15,7 @@ import { DIFF_WATCH_ENV } from "../review.ts";
 import type { DiffWatch } from "memory-store";
 import { REVIEWER_FIX_CAP } from "../wave-fixes.ts";
 import { assignAgentValues, caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
-import { readStore, writeFakeMemoryStore, writeStore } from "../fake-memory-store.ts";
+import { readStore, writeStore } from "../store-test-kit.ts";
 import { pendingNotices } from "../notify.ts";
 import { lockFile, unlockFile } from "../lock.ts";
 import { waveLockPath } from "../wave-poke.ts";
@@ -112,14 +112,12 @@ describe("reviewer tools", () => {
   }
 
   test("the orchestrator's map_write adds a fact to the repository's map with the worktree's commit and refuses a path outside it", async () => {
-    const bin = join(caseDir, "map-bin");
     const root = join(caseDir, "map-stores");
-    writeFakeMemoryStore(bin);
     const repo = makeRepo();
     const mapStore = basename(repo);
     writeStore(root, mapStore, { memories: {}, docs: {}, dirs: ["map"] });
     const commit = (await Bun.$`git -C ${repo} rev-parse HEAD`.text()).trim();
-    const storeEnv = { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_STORE_ROOT: root };
+    const storeEnv = { MEMORY_STORE_ROOT: root };
     await withExtension({ ...storeEnv, FACTORY_ORCHESTRATOR_PLAN: "plan-map", FACTORY_ORCHESTRATOR_WAVE: crypto.randomUUID(), FACTORY_ORCHESTRATOR_WORKTREE: repo }, async (registered) => {
       const mapWrite = registered.get("map_write");
       const added = await call(mapWrite, { path: "map/waves/log", description: "who writes a wave", text: "only waves.ts writes it (src/waves.ts:1)" });
@@ -148,13 +146,11 @@ describe("reviewer tools", () => {
 
   /** Runs `body` with the orchestrator's tools of a new wave tagged `team/w@1` of the plan `plan-adv`, the store behind the fake `memory-store`. */
   async function withOrchestratedWave(body: (tools: Map<string, { execute: Execute }>, root: string, id: string) => Promise<void>): Promise<void> {
-    const bin = join(caseDir, "adv-bin");
     const root = join(caseDir, "adv-stores");
-    writeFakeMemoryStore(bin);
     writeStore(root, "plan-adv", { memories: {}, docs: {}, dirs: ["run"] });
     const id = crypto.randomUUID();
     await createWave({ id, repo: makeRepo(), tag: "team/w@1", plan: "plan-adv", title: "wave", request: "r", branch: "main-adv", target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
-    const env = { PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_STORE_ROOT: root, FACTORY_ORCHESTRATOR_PLAN: "plan-adv", FACTORY_ORCHESTRATOR_WAVE: id, FACTORY_ORCHESTRATOR_WORKTREE: caseDir };
+    const env = { MEMORY_STORE_ROOT: root, FACTORY_ORCHESTRATOR_PLAN: "plan-adv", FACTORY_ORCHESTRATOR_WAVE: id, FACTORY_ORCHESTRATOR_WORKTREE: caseDir };
     const saved = { ...process.env };
     Object.assign(process.env, env);
     const unassign = assignAgentValues(env);

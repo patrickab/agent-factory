@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, runnerEnded, until, useCoreFixture } from "./core-test-kit.ts";
 import { CODER_REQUEST_LINE } from "./prompts.ts";
 import { coderFirstMessage, deleteTask, launchTask, stackCommit, taskInboxPath } from "./launch.ts";
-import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { writeStore } from "./store-test-kit.ts";
 import { runCommand } from "./run.ts";
 import { listTasks } from "./tasks.ts";
 
@@ -153,9 +153,7 @@ describe("coderFirstMessage", () => {
   const TASK_END = `## Your task\n\nREQUEST\n\n${CODER_REQUEST_LINE}`;
 
   test("holds the listing of every map file and the named files whole, before the contracts and the task", async () => {
-    const bin = join(caseDir, "store-bin");
-    writeFakeMemoryStore(bin);
-    Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    process.env.MEMORY_STORE_ROOT = join(caseDir, "stores");
     const repo = makeRepo();
     const head = git(repo, "rev-parse", "HEAD");
     writeStore(join(caseDir, "stores"), basename(repo), {

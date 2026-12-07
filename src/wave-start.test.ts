@@ -3,7 +3,6 @@ import { describe, expect, spyOn } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { waveCard } from "./cards.ts";
-import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDir, caseTests, expectError, fakeRecord, getWave, git, makeRepo, prompts, recordById, registeredRepo, reviewGate, spec, startWave, TAG, taskId, taskOf, until, useCoreFixture, waveId } from "./core-test-kit.ts";
@@ -26,9 +25,8 @@ describe("waves", () => {
   });
 
   test("a task added while the wave orchestrates starts at once, the wave still orchestrating", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate() });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate() });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, undefined, { goal: "deliver a thing", plan: store });
@@ -42,9 +40,8 @@ describe("waves", () => {
   });
 
   test("a wave names the plan file's goals it serves; goals without a plan, an unknown id or a plan without a plan file are refused", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const newPlan = async () => ((await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string }).store;
     const plan = await newPlan();

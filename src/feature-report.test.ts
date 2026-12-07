@@ -4,7 +4,6 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { caseDir, caseTests, fakeRecord, makeRepo, TASK_AGENTS, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
-import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { writePlanReport } from "./feature-report.ts";
 import type { AgentLaunch } from "./state.ts";
 import { orchestratorHome } from "./orchestrator.ts";
@@ -22,9 +21,8 @@ const ORCHESTRATOR_COST = 0.75;
 
 /** A plan with an orchestrated wave (level low, one pending task, one orchestrator turn) and a wave without a goal. */
 async function planWithTwoWaves(): Promise<{ store: string; orchestrated: string; plain: string }> {
-  writeFakeMemoryStore(join(caseDir, "bin"));
   mkdirSync(join(caseDir, "stores"));
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+  Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   const repo = makeRepo();
   await callAction("repos.add", {}, { cwd: repo });
   const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };

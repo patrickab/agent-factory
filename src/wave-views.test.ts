@@ -2,7 +2,6 @@
 import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { markBrainstormSession, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import { caseDir, caseSerial, caseTests, expectError, fakeRecord, makeRepo, registeredRepo, RUN, spec, startWave, taskId, until, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, writeExecutionPlanFile, type Listing, writeSession } from "./core-test-kit.ts";
@@ -38,9 +37,8 @@ describe("waves", () => {
   });
 
   test("waves.list counts the goals with a pending plan-file change in its tree's header until they are flushed", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const goal = (id: string, requirement = `${id} works`) => ({ id, title: `Goal ${id}`, requirements: [requirement] });

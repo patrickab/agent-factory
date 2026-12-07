@@ -4,7 +4,6 @@ import { basename, join } from "node:path";
 import { BRAINSTORM_RECORDS, brainstormSession, brainstormStore, findBrainstorm, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import { caseDir, caseTests, expectError, failure, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
-import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { lockFile } from "./lock.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { plannerDir, plannerLockPath } from "./planner.ts";
@@ -72,14 +71,9 @@ test("brainstorm.get without a store is not_found, and brainstorm.call refuses o
 
 type Flushed = { store: string; goals: string[]; changed: boolean };
 
-/** A plan `p-<uuid>` started from `repo` (fake memory-store CLI), its planner's lock held so no runner starts. */
+/** A plan `p-<uuid>` started from `repo` (memory-store library under the case's root), its planner's lock held so no runner starts. */
 async function startedPlan(repo: string): Promise<{ store: string; planName: string }> {
-  const bin = join(caseDir, "bin");
-  if (!existsSync(bin)) {
-    writeFakeMemoryStore(bin);
-    mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
-  }
+  process.env.MEMORY_STORE_ROOT = join(caseDir, "stores");
   await callAction("repos.add", {}, { cwd: repo });
   const planName = `p-${crypto.randomUUID()}`;
   const { store } = (await callAction("plans.start", { name: planName }, { cwd: repo })) as { store: string };

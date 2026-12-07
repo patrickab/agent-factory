@@ -48,7 +48,7 @@ export const WAVES = feature({
           type: "array",
           items: { type: "string" },
           description:
-            "Contracts (memory-store directories run/contract/<name>/ or documents run/contract/<name>.md in plan) the wave's coders work by; core is added when it exists. Needs plan and memory-store on PATH",
+            "Contracts (memory-store directories run/contract/<name>/ or documents run/contract/<name>.md in plan) the wave's coders work by; core is added when it exists. Needs plan",
         },
         overrides: { type: "object", description: "Settings over the repository's stored ones: merge = the wave's (review: wait for approve)", properties: schemaOf("wave") },
       },

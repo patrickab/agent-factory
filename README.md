@@ -52,7 +52,7 @@ Invariants every step keeps:
   and `waves.get`): a running coder while its turn is open (a tool call or model request hangs), a task's or wave's
   reviewer once it wrote in its step. Gates, hooks and merges run after the coder's turn ended and before the reviewer
   writes: they are no silence. Nothing is stopped, the supervisor decides
-- A step that runs into a limit (`hooks.*` 10 min, the merge lock 60 s, `memory-store` 60 s) records it in the task's
+- A step that runs into a limit (`hooks.*` 10 min, the merge lock 60 s) records it in the task's
   session (`factory-timeout`) or the wave's log (`timeout`); `tasks.get` and `waves.get` list them as `timeouts`, the
   card's row next to `flaky` and `time`. Gates and reviewers have no limit
 
@@ -333,7 +333,7 @@ pi mcp add factory -- factory-mcp  # only for a harness that wants the MCP tool
 
 - One copy: the CLI, the MCP server, the runners and the Pi extension all run from the clone. Update with `git pull`; a running session's `factory` tool uses the update at its next call, its notices, widget and tool schema after a reload
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run` (each runner in
-  a user scope of its own), `memory-store` (contracts, scouts, feedback)
+  a user scope of its own), `memory-store` (agents read contracts with it from their shell)
 - Linux only (`flock`, `/proc`)
 - The branch checked out where work is started (the target) must hold a committed `factory.yaml`; a detached HEAD is refused (`/factory init` drafts one). Set the factory models first:
   `factory models.set '{"models":["provider/model"]}'`

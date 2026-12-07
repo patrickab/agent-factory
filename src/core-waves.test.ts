@@ -3,7 +3,6 @@ import { describe, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openBrainstorm } from "./brainstorm.ts";
-import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "./core-test-kit.ts";
@@ -23,9 +22,8 @@ const test = caseTests();
 
 describe("waves", () => {
   test("plans.start makes the store, the central branch and its worktree; a wave of the plan targets that branch", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const name = `plan-${crypto.randomUUID()}`;
     const plan = (await callAction("plans.start", { name }, { cwd: repo })) as { store: string; branch: string; worktree: string };
@@ -36,9 +34,8 @@ describe("waves", () => {
   });
 
   test("a wave takes tasks or a goal with a plan; with a goal it orchestrates, and an orchestrator that ends without orchestration_done blocks it", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const goal = "deliver a thing";
@@ -54,9 +51,8 @@ describe("waves", () => {
   });
 
   test("a wave started with a goal and tasks orchestrates with its tasks", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate() });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate() });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-WITH-TASKS", plan: store });
@@ -69,9 +65,8 @@ describe("waves", () => {
   });
 
   test("an orchestrator turn that ends on a rate limit runs again in its session after a wait and orchestrates", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated", FAKE_RATE_LIMIT: "1", FACTORY_RATE_LIMIT_WAIT_MS: "50", FAKE_PI_HOLD: "1" });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated", FAKE_RATE_LIMIT: "1", FACTORY_RATE_LIMIT_WAIT_MS: "50", FAKE_PI_HOLD: "1" });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RATE-LIMITED", plan: store });
@@ -87,9 +82,8 @@ describe("waves", () => {
   });
 
   test("waves.retry runs the orchestrator on the model of the tier the repository's settings name now, in the same session", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     delete process.env.FAKE_ORCHESTRATION;
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
@@ -112,9 +106,8 @@ describe("waves", () => {
   }, 60_000);
 
   test("each orchestrator turn records its launch: the tier the repository's settings name at that turn, its model, the wave's thinking level", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     delete process.env.FAKE_ORCHESTRATION;
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
@@ -141,9 +134,8 @@ describe("waves", () => {
 
   /** An orchestrated wave on `GOAL-ONE` whose first turn added the task `a` (held running): the wave builds, the orchestrator's gate stays open. The caller stops its runners. */
   async function buildingOrchestratedWave(): Promise<WaveView> {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate(), FAKE_ORCHESTRATION: "orchestrated", FAKE_PI_HOLD: "1" });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate(), FAKE_ORCHESTRATION: "orchestrated", FAKE_PI_HOLD: "1" });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
@@ -254,9 +246,8 @@ describe("waves", () => {
   }, 60_000);
 
   test("a turn that added no task but held one builds, and orchestrates again once its holder is cancelled", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate(), FAKE_ORCHESTRATION: "orchestrated" });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate(), FAKE_ORCHESTRATION: "orchestrated" });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
@@ -291,9 +282,8 @@ describe("waves", () => {
   });
 
   test("plans.report lists the waves of the plan with their tasks", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const wave = await startWave(repo, [spec("a")], { plan: plan.store });
@@ -303,9 +293,8 @@ describe("waves", () => {
   });
 
   test("the brief of a plan's orchestrated wave holds the plan file's goals with their requirements and the goals it serves", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated" });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated" });
     const repo = await registeredRepo();
     const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     await callAction("plans.write", { plan: store, goals: [{ id: "goal-marker", title: "Goal", requirements: ["REQ-MARKER"] }] }, { cwd: repo });
@@ -317,9 +306,8 @@ describe("waves", () => {
   });
 
   test("plans.report adds each wave's orchestrator session to its cost and their sum as the orchestrator's", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
     const first = await startWave(repo, [spec("a")], { plan: plan.store });
@@ -342,9 +330,8 @@ describe("waves", () => {
   });
 
   test("plans.finish lands the central branch on the repository's branch, rebased onto a moved target", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; worktree: string };
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
@@ -358,9 +345,8 @@ describe("waves", () => {
   });
 
   test("a plan started from a linked worktree branches off its branch and plans.finish lands there, not on main", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const release = join(caseDir, "release");
     git(repo, "worktree", "add", "--quiet", "-b", "release", release);
@@ -375,9 +361,8 @@ describe("waves", () => {
   });
 
   test("plans.finish on a tip whose proof failed proves it again and lands once the gates pass", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const green = join(caseDir, "green");
     writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [test, -f, ${green}]\n`);
@@ -396,9 +381,8 @@ describe("waves", () => {
   });
 
   test("two landings of an ended plan started at once land it once, after one gate proof", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const gateRuns = join(caseDir, "gate-runs");
     writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [sh, -c, "echo ran >> ${gateRuns}"]\n`);
@@ -419,9 +403,8 @@ describe("waves", () => {
   });
 
   test("plans.finish commits the brainstorm's decisions to DECISIONS.md once, highest priority first, and lands them", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), MEMORY_STORE_ROOT: join(caseDir, "memory-store") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     writeFileSync(join(repo, "factory.yaml"), "merge_gates:\n  - [\"true\"]\n");
     git(repo, "commit", "-qam", "feat: gated");
@@ -445,9 +428,8 @@ describe("waves", () => {
   });
 
   test("plans.finish of a repository without a brainstorm writes no DECISIONS.md", async () => {
-    writeFakeMemoryStore(join(caseDir, "bin"));
     mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores"), MEMORY_STORE_ROOT: join(caseDir, "memory-store") });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; branch: string; worktree: string };
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");

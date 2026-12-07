@@ -103,7 +103,7 @@ function parseFacts(section: string): StoredFact[] {
 
 /** The active facts of each of `paths`, newest first; none for a path without a memory. */
 async function readFacts(store: string, paths: readonly string[]): Promise<StoredFact[][]> {
-  const sections = await read(store, paths, "/", true);
+  const sections = await read(store, paths, true);
   return sections.map((section) => (section === null ? [] : parseFacts(section)));
 }
 

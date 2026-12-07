@@ -1,12 +1,12 @@
-/** Contracts (`contracts.ts`, `core-contracts.ts`): `waves.start` contracts, the launch prefix, `contracts.apply`, the runner's check, over a fake memory-store. */
+/** Contracts (`contracts.ts`, `core-contracts.ts`): `waves.start` contracts, the launch prefix, `contracts.apply`, the runner's check, over the memory-store library under the case's root. */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { contractChanges, contractCheck, contractsForLaunch, contractsPrefix, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
 import { waveContracts, writeWaveContract } from "./core-contracts.ts";
 import { callAction } from "./core.ts";
-import { caseDir, expectError, fakeRecord, git, makeRepo, prompts, RUN, scratch, testPath, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
-import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { caseDir, expectError, fakeRecord, git, makeRepo, prompts, RUN, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { readStore, writeStore } from "./store-test-kit.ts";
 import { mapStore } from "./repo-map.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
 import { appendWaveEvent, createWave, readWave, untoldContractChanges, type WaveView } from "./waves.ts";
@@ -18,10 +18,8 @@ const ID_4 = `abc40000-${RUN}-4000-8000-000000000004`;
 let storeRoot: string;
 
 beforeEach(() => {
-  const bin = join(scratch, "store-bin");
-  if (!existsSync(join(bin, "memory-store"))) writeFakeMemoryStore(bin);
   storeRoot = join(caseDir, "stores");
-  Object.assign(process.env, { PATH: `${bin}:${testPath}`, FAKE_STORE_ROOT: storeRoot });
+  process.env.MEMORY_STORE_ROOT = storeRoot;
   writeStore(storeRoot, STORE, {
     memories: { "run/contract/api/answer": ["{ok}"], "run/contract/api/errors/codes": ["400 and 404"], "map/other": ["not a contract"] },
     docs: { "run/contract/core.md": "core rules", "run/contract/one.md": "one document" },
@@ -40,7 +38,7 @@ describe("waves.start contracts", () => {
 
   test("a wave without contracts reads no store and stores none", async () => {
     const repo = await registeredRepo();
-    process.env.PATH = testPath;
+    process.env.MEMORY_STORE_ROOT = join(caseDir, "no-stores");
     const { wave } = (await start(repo, { plan: STORE })) as { wave: WaveView };
     expect("contracts" in wave).toBe(false);
   });
@@ -105,9 +103,6 @@ describe("contracts.apply", () => {
     await expectError(apply({ op: { op: "add", path: "../core.md", text: "t" } }), "invalid");
     await expectError(apply({ name: "one", op: { op: "add", path: "a", text: "t" } }), "refused");
     await expectError(apply({ op: { op: "update", path: "missing", id: "x", text: "t" } }), "failed");
-    process.env.PATH = testPath;
-    await expectError(apply({ op: { op: "add", path: "a", text: "t" } }), "refused");
-    await expectError(start({ plan: STORE, contracts: ["api"] }), "refused");
     expect(readStore(storeRoot, STORE).memories["run/contract/api/a"]).toBeUndefined();
     expect(((await callAction("waves.list", {})) as { waves: WaveView[] }).waves).toEqual([]);
   });
@@ -208,8 +203,8 @@ describe("the runner's check", () => {
     expect(await contractCheck(record.sessionId)).toBeNull();
     const data = readStore(storeRoot, STORE);
     data.memories["run/contract/api/answer"] = ["{ok, edited}"];
-    delete data.memories["run/contract/api/errors/codes"];
     writeStore(storeRoot, STORE, data);
+    rmSync(join(storeRoot, STORE, "run/contract/api/errors/codes.json"));
 
     await callAction("tasks.message", { id: ID_4, text: "go on" });
     await until(() => prompts().some((message) => message.startsWith("go on")), 20_000);
@@ -243,7 +238,7 @@ describe("the runner's check", () => {
   test("a task without contracts reads no store", async () => {
     const record = fakeRecord(ID_4, makeRepo());
     await writeTask(record);
-    process.env.PATH = testPath;
+    process.env.MEMORY_STORE_ROOT = join(caseDir, "no-stores");
     expect(await contractCheck(record.sessionId)).toBeNull();
   });
 });

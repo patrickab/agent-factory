@@ -70,8 +70,8 @@ export async function architectWaveContracts(store: string): Promise<Map<string,
 }
 
 /** Every contract of the store with its facts. */
-async function contractsSection(store: string, worktree: string): Promise<string[]> {
-  const entries = await ls(store, CONTRACT_DIR, worktree);
+async function contractsSection(store: string): Promise<string[]> {
+  const entries = await ls(store, CONTRACT_DIR);
   const names = [...(entries?.dirs ?? []), ...(entries?.facts ?? [])].map((path) => basename(path, ".md"));
   if (names.length === 0) return ["(none)"];
   const texts = await Promise.all(contractsByStability(names).map(async (name) => [`### ${name}`, "", ...[...(await readContract(store, name))].map(([path, text]) => `#### ${path}\n\n${text}\n`)]));
@@ -85,7 +85,7 @@ async function architectBrief(input: ArchitectInput, worktree: string): Promise<
     root: worktree,
     map: await mapPart(worktree, reading),
     plan: input.planDocument,
-    planContracts: (await contractsSection(input.store, worktree)).join("\n").trim(),
+    planContracts: (await contractsSection(input.store)).join("\n").trim(),
     header: `# Architecting the plan ${input.store}\n\nThe code is in ${worktree} (the plan's central branch, read only).`,
     instruction: `Write the contracts between the waves with contract_write, then end the turn with ${ARCHITECT_DONE_TOOL}.`,
   });

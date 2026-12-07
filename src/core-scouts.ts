@@ -7,7 +7,6 @@
  */
 import { realpathSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { memoryStoreOnPath } from "./store.ts";
 import { mapListing, mapPath, mapStore, readMap } from "./repo-map.ts";
 import { byId, nonEmpty, primaryOf, repoPath, stringsParam, type Handler } from "./core-shared.ts";
 import type { RunnerEnv } from "./launch.ts";
@@ -73,10 +72,6 @@ async function scoutAgent(repo: string, waveId: string | null, tier: Tier | unde
   return { tier: launchTier, model: settings.models[launchTier], thinking: null };
 }
 
-function requireMemoryStore(): void {
-  if (!memoryStoreOnPath()) throw new FactoryError("failed", "memory-store could not run: a scout needs it on PATH");
-}
-
 /** Waits until the scout in `dir` ended or was interrupted, 15 minutes at the latest. */
 export async function waitForScout(dir: string, signal?: AbortSignal): Promise<{ scout: ScoutView; timedOut: boolean }> {
   const deadline = Date.now() + SCOUT_WAIT_MS;
@@ -126,7 +121,6 @@ export type ScoutRequest = { caller: ScoutCaller; plan: string | null; wave: str
 
 /** The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the scout's directory. */
 export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise<{ dir: string; joined: boolean }> {
-  requireMemoryStore();
   const repo = await primaryOf(request.dir, undefined);
   const store = mapStore(repo);
   const joinedDir = await runningScoutOn(store, request.concern);
@@ -162,7 +156,6 @@ export const SCOUT_HANDLERS = {
     if (concern === undefined) throw new FactoryError("invalid", "scouts.start needs a concern that is not empty");
     const questions = stringsParam("scouts.start", "questions", params.questions) ?? [];
     const dir = realPath(params.repo === undefined ? (cwd ?? process.cwd()) : repoPath(params.repo as string, cwd));
-    requireMemoryStore();
     const writes = await requireWrites(params.writes, mapStore(await primaryOf(dir, undefined)), dir);
     const { caller, plan, wave } = await callerOf(dir, origin);
     const tier = scoutTier(caller.kind, params.tier);

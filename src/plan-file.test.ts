@@ -5,7 +5,6 @@ import { orchestratorHome } from "./orchestrator.ts";
 import { callAction } from "./core.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { caseDir, caseTests, expectError, fakeRecord, makeRepo, RUN, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
-import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { writeTask } from "./tasks.ts";
 import { appendWaveEvent, createWave } from "./waves.ts";
 
@@ -13,9 +12,8 @@ useCoreFixture();
 const test = caseTests();
 
 async function startedPlan(): Promise<{ repo: string; store: string }> {
-  writeFakeMemoryStore(join(caseDir, "bin"));
   mkdirSync(join(caseDir, "stores"));
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+  Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   const repo = makeRepo();
   await callAction("repos.add", {}, { cwd: repo });
   const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };

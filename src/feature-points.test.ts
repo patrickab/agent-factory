@@ -1,10 +1,9 @@
-/** A plan's list of points (`feature-points.ts`): a wave's points, the list in a fake memory-store, `points.close`. */
+/** A plan's list of points (`feature-points.ts`): a wave's points, the list in the memory-store under the case's root, `points.close`. */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
-import { caseDir, expectError, scratch, testPath, useCoreFixture } from "./core-test-kit.ts";
-import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { caseDir, expectError, useCoreFixture } from "./core-test-kit.ts";
+import { writeStore } from "./store-test-kit.ts";
 import { minorPointId, planPoints, recordWavePoints, wavePoints, type Point } from "./feature-points.ts";
 import type { MinorFinding } from "./state.ts";
 import { wave, waveTask } from "./view-fixtures.ts";
@@ -61,9 +60,7 @@ describe("the plan's list", () => {
   let view: WaveView;
 
   beforeEach(() => {
-    const bin = join(scratch, "store-bin");
-    if (!existsSync(join(bin, "memory-store"))) writeFakeMemoryStore(bin);
-    Object.assign(process.env, { PATH: `${bin}:${testPath}`, FAKE_STORE_ROOT: join(caseDir, "stores"), MEMORY_STORE_ROOT: join(caseDir, "memory-store") });
+    process.env.MEMORY_STORE_ROOT = join(caseDir, "stores");
     writeStore(join(caseDir, "stores"), STORE, { memories: {}, docs: {} });
     view = wave({ plan: STORE, tasks: withMinors(), minors: findings.slice(0, 2), notes: [leftNote, { kind: "risk", text: "r", task: "a" }] });
   });

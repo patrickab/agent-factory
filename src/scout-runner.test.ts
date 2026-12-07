@@ -3,7 +3,7 @@ import { beforeEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
-import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { writeStore } from "./store-test-kit.ts";
 import { scoutBrief } from "./scout-runner.ts";
 import { waitForScout } from "./core-scouts.ts";
 import { lookPiSlots } from "./pi-slots.ts";
@@ -12,8 +12,7 @@ import { scoutDir, scoutSnapshotRef, startScout, type ScoutDeclaration } from ".
 useCoreFixture();
 
 beforeEach(() => {
-  writeFakeMemoryStore(join(caseDir, "bin"));
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+  Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
 });
 
 function declarationIn(repo: string): ScoutDeclaration {

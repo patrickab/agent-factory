@@ -7,7 +7,6 @@ import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { callAction } from "../core.ts";
 import { caseDir, makeRepo, until, useCoreFixture } from "../core-test-kit.ts";
-import { writeFakeMemoryStore } from "../fake-memory-store.ts";
 import { readDelivered } from "../notified.ts";
 import { pendingNotices, scoutNoticeKey } from "../notify.ts";
 import type { ScoutView } from "../scouts.ts";
@@ -18,8 +17,7 @@ useCoreFixture();
 let ctx: ExtensionContext;
 
 beforeEach(() => {
-  writeFakeMemoryStore(join(caseDir, "bin"));
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+  Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   ctx = { cwd: makeRepo(), sessionManager: { getSessionId: () => "supervisor-session" } } as unknown as ExtensionContext;
 });
 

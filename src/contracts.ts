@@ -1,6 +1,6 @@
 /**
  * Contracts: memory-store facts a wave's tasks work by (`<store>/run/contract/<name>/<fact>`, or one document
- * `<store>/run/contract/<name>.md`), the store being the wave's `plan`, read through the `memory-store` CLI.
+ * `<store>/run/contract/<name>.md`), the store being the wave's `plan`, read through src/store.ts.
  * - A task's record keeps a stamp (sha256) per fact; `contractCheck` before a coder turn notes every fact whose hash
  *   differs (a direct edit of the store) besides the notes `contracts.apply` left, and reports it for the done tasks
  *   of the waves listing the contract like `contracts.apply` does (`reportContractChange`)

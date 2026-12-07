@@ -6,7 +6,7 @@ import { callAction } from "./core.ts";
 import { caseDir, caseTests, expectError, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
 import { readArchitectLog } from "./architect.ts";
 import { plannedStates, readExecutionPlan, type PlannedState } from "./execution-plan.ts";
-import { writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { writeStore } from "./store-test-kit.ts";
 import { advancePlan, declarePlanned, planSettled, returnWaves, rewriteStaleMap } from "./feature-planner.ts";
 import { readPlan } from "./feature-plans.ts";
 import { scoutDirs, scoutView } from "./scouts.ts";
@@ -26,9 +26,8 @@ type Arranged = { waves: PlannedState[]; declared: string[]; failed: unknown[] }
 type WaveWithRequests = Omit<WaveView, "tasks"> & { tasks: (WaveView["tasks"][number] & { request: string })[] };
 
 async function startedPlan(): Promise<Plan> {
-  writeFakeMemoryStore(join(caseDir, "bin"));
   mkdirSync(join(caseDir, "stores"));
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: join(caseDir, "stores") });
+  Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   const repo = makeRepo();
   await callAction("repos.add", {}, { cwd: repo });
   const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as Omit<Plan, "repo">;
@@ -426,7 +425,7 @@ test("rewriteStaleMap scouts each map file with a stale fact citing a file the p
     "map/x/current": [`b.txt:1 holds b\n(explored at ${before})`],
     "map/x/elsewhere": ["b.txt:1 holds b"],
   };
-  writeStore(join(caseDir, "stores"), basename(plan.repo), { memories, docs: {}, dirs: ["map"] });
+  writeStore(join(caseDir, "stores"), basename(plan.repo), { memories, docs: {}, dirs: ["map"], descriptions: Object.fromEntries(Object.keys(memories).map((path) => [path, "a map file"])) });
 
   expect(await rewriteStaleMap((await readPlan(plan.store))!, process.env)).toEqual(["a.txt"]);
   const scouts = await Promise.all((await scoutDirs()).map((dir) => scoutView(dir)));

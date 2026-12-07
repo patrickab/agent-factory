@@ -8,7 +8,7 @@ import { assignAgentValues, caseDir, caseTests, git, makeRepo, noted, restoreEnv
 import { lookPiSlots } from "./pi-slots.ts";
 import { architectDir, architectWaveContracts, readArchitectLog, runArchitect, type ArchitectEvent } from "./architect.ts";
 import { readExecutionPlan, writeExecutionPlan } from "./execution-plan.ts";
-import { readStore, writeFakeMemoryStore, writeStore } from "./fake-memory-store.ts";
+import { readStore, writeStore } from "./store-test-kit.ts";
 import { readPlan } from "./feature-plans.ts";
 import { lockFile, lockHeld, unlockFile } from "./lock.ts";
 import { plannerDir, plannerLockPath } from "./planner.ts";
@@ -34,9 +34,8 @@ const DONE = {
 
 /** A started plan with goal `a`, an execution plan of m1/a and m1/b reading `map/area/topic`, and contract `core`. */
 async function plannedPlan(): Promise<Plan> {
-  writeFakeMemoryStore(join(caseDir, "bin"));
   mkdirSync(storeRoot(), { recursive: true });
-  Object.assign(process.env, { PATH: `${join(caseDir, "bin")}:${process.env.PATH}`, FAKE_STORE_ROOT: storeRoot() });
+  Object.assign(process.env, { MEMORY_STORE_ROOT: storeRoot() });
   const repo = makeRepo(true, "repo");
   await callAction("repos.add", {}, { cwd: repo });
   const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
@@ -52,7 +51,7 @@ async function plannedPlan(): Promise<Plan> {
   }
   const mapStore = basename(repo);
   const mapData = readStore(storeRoot(), mapStore);
-  writeStore(storeRoot(), mapStore, { ...mapData, dirs: ["map"], memories: { ...mapData.memories, [READING_FILE]: [`The topic fact\n(explored at ${git(repo, "rev-parse", "HEAD")})`] } });
+  writeStore(storeRoot(), mapStore, { ...mapData, dirs: ["map"], descriptions: { [READING_FILE]: "Topic" }, memories: { ...mapData.memories, [READING_FILE]: [`The topic fact\n(explored at ${git(repo, "rev-parse", "HEAD")})`] } });
   const planData = readStore(storeRoot(), store);
   writeStore(storeRoot(), store, { ...planData, memories: { ...planData.memories, "run/contract/core/rules": ["core rules hold"] } });
   return { repo, store };

@@ -100,8 +100,8 @@ Tests are code every later change pays for. Write few, and only ones that would 
    sleeps collide in parallel runs and flake under load
 
 When a feature or its compatibility path is deleted, its tests go in the same change. A test that pins behaviour
-nobody relies on is deleted, not adapted. The kits fake `pi`, git remotes, `memory-store` and time; no test reaches a
-model or the network.
+nobody relies on is deleted, not adapted. The kits fake `pi`, git remotes and time; memory-store is the real library under a test root; no test reaches
+a model or the network.
 
 ## Working on this repository
 - The `factory` command on this machine runs from the checkout `~/git/agent-factory`. Work in a worktree on a

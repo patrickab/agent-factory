@@ -96,9 +96,9 @@ async function contractsSection(fold: WaveFold & { plan: string }): Promise<stri
 }
 
 /** The lines naming the wave's own contract and the store's contracts it does not list. */
-async function waveContractLines(fold: WaveFold & { plan: string }, folder: string): Promise<string[]> {
+async function waveContractLines(fold: WaveFold & { plan: string }): Promise<string[]> {
   const listed = fold.contracts ?? [];
-  const entries = await ls(fold.plan, CONTRACT_DIR, folder);
+  const entries = await ls(fold.plan, CONTRACT_DIR);
   const allNames = [...(entries?.dirs ?? []), ...(entries?.facts ?? [])].map((path) => basename(path, ".md"));
   const otherNames = allNames.filter((name) => !listed.includes(name));
   return [
@@ -190,7 +190,7 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, folder: str
     `# Wave ${fold.tag}: ${fold.title}`,
     "",
     `The code is in ${folder} (the wave's branch, read only). The memory store ${fold.plan} is the plan's (contracts, run/); the map is the repository's, read it with map_read.`,
-    ...(await waveContractLines(fold, folder)),
+    ...(await waveContractLines(fold)),
     ...(await stackLines(fold)),
   ];
   const lines = (section: string[]): string => section.join("\n").trim();

@@ -17,7 +17,6 @@ import {
   type PlannedWave,
 } from "./execution-plan.ts";
 import type { FactoryErrorCode } from "./util.ts";
-import { writeFakeMemoryStore } from "./fake-memory-store.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { appendWaveEvent, createWave, type WaveStage } from "./waves.ts";
 
@@ -26,11 +25,9 @@ const test = caseTests();
 
 /** A plan with goals `a` (written task `t1`) and `b`. */
 async function plannedGoals(): Promise<{ repo: string; store: string }> {
-  writeFakeMemoryStore(join(caseDir, "bin"));
   mkdirSync(join(caseDir, "stores"));
   Object.assign(process.env, {
-    PATH: `${join(caseDir, "bin")}:${process.env.PATH}`,
-    FAKE_STORE_ROOT: join(caseDir, "stores"),
+    MEMORY_STORE_ROOT: join(caseDir, "stores"),
   });
   const repo = makeRepo();
   await callAction("repos.add", {}, { cwd: repo });

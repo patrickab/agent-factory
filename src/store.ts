@@ -1,56 +1,44 @@
 /**
- * The `memory-store` CLI: the one place that calls it and parses its text output.
- * - `apply` and `create` throw `failed` with the output's tail; `read`, `facts` and `ls` say "not there" with null or none
- * - Imports only Bun, `node:` and plain plugin modules: the task runner and the scout's Pi child load it
+ * The memory store: the one place that calls the `memory-store` library in-process.
+ * - `apply` and `create` throw `failed` naming each failed op; `read`, `facts` and `ls` say "not there" with null or none
+ * - Imports only Bun, `node:`, plain plugin modules and the `memory-store` package: the task runner and the scout's Pi child load it
  */
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { runCommand, timedOut } from "./run.ts";
-import { onPath } from "./spawn.ts";
-import { FactoryError, outputTail } from "./util.ts";
+import { applyMemoryOps, createMemoryStore, defaultRoot, listMemories, MemoryStoreError, readMemories, readMemory, renderList } from "memory-store";
+import { FactoryError } from "./util.ts";
 
 /** Where memory-store keeps its stores: `MEMORY_STORE_ROOT`, else `~/.pi/memory_store`. */
 export function memoryStoreRoot(): string {
-  return process.env.MEMORY_STORE_ROOT || join(homedir(), ".pi", "memory_store");
+  return defaultRoot();
 }
 
-export function memoryStoreOnPath(): boolean {
-  return onPath("memory-store") !== null;
+async function mustSucceed<T>(command: string, store: string, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    if (!(error instanceof MemoryStoreError)) throw error;
+    throw new FactoryError("failed", `memory-store ${command} ${store} failed: ${error.code}: ${error.message}`);
+  }
 }
 
-const STORE_TIMEOUT_MS = 60_000;
-
-async function run(args: string[], cwd: string): Promise<{ ok: boolean; stdout: string; output: string }> {
-  const result = await runCommand(["memory-store", ...args], { cwd, maxStdoutChars: 5_000_000, timeoutMs: STORE_TIMEOUT_MS });
-  return { ok: result.exitCode === 0, stdout: result.stdout, output: result.timedOut ? timedOut(`memory-store ${args[0]}`, STORE_TIMEOUT_MS) : result.output };
-}
-
-async function must(args: string[], cwd: string): Promise<string> {
-  const result = await run(args, cwd);
-  if (!result.ok) throw new FactoryError("failed", `memory-store ${args[0]} failed: ${outputTail(result.output, 500).replace(/\s*\n\s*/g, " ").trim()}`);
-  return result.stdout;
-}
-
-/** Applies `ops` to `store`. */
-export async function apply(store: string, ops: unknown[], cwd = "/"): Promise<void> {
-  await must(["apply", store, "--ops", JSON.stringify(ops)], cwd);
+/** Applies `ops` to `store`; ops that succeed stay applied when others fail. */
+export async function apply(store: string, ops: unknown[]): Promise<void> {
+  const results = await mustSucceed("apply", store, () => applyMemoryOps(store, ops));
+  const failures = results.flatMap((result) => (result.ok ? [] : [`${String(result.op)} ${String(result.path)}: ${result.error}: ${result.message}`]));
+  if (failures.length > 0) throw new FactoryError("failed", `memory-store apply ${store} failed: ${failures.join("; ")}`);
 }
 
 /** Creates `store` when missing and declares `dirs` in it; idempotent. */
-export async function create(store: string, dirs: readonly string[], cwd = "/"): Promise<void> {
-  await must(["create", store, ...dirs], cwd);
+export async function create(store: string, dirs: readonly string[]): Promise<void> {
+  await mustSucceed("create", store, () => createMemoryStore(store, [...dirs]));
 }
 
 /**
- * The texts `memory-store read` prints for `paths`, in one call, each without its header; null for one that is not
- * found. Each path's section starts at its `## <path>` header, found in order after the one before.
- * `withIds`: keep the `[<id>] ` of each fact.
+ * The texts of `paths`, in one read, each without its header; null for one that is not found. Each path's section
+ * starts at its `## <path>` header, found in order after the one before. `withIds`: keep the `[<id>] ` of each fact.
  */
-export async function read(store: string, paths: readonly string[], cwd = "/", withIds = false): Promise<(string | null)[]> {
+export async function read(store: string, paths: readonly string[], withIds = false): Promise<(string | null)[]> {
   if (paths.length === 0) return [];
-  const result = await run(["read", ...(withIds ? [] : ["--no-ids"]), store, ...paths], cwd);
-  if (!result.ok) throw new Error(`memory-store read ${store} ${paths.join(" ")}: ${outputTail(result.output)}`);
-  const lines = result.stdout.split("\n");
+  const lines = (await readMemories(store, paths, { ids: withIds })).split("\n");
   const isHeader = (line: string, path: string) => line === `## ${path}` || line.startsWith(`## ${path} — `);
   const starts: number[] = [];
   for (const path of paths) {
@@ -65,31 +53,28 @@ export async function read(store: string, paths: readonly string[], cwd = "/", w
   });
 }
 
-/** The facts of the memory `path` (`- [id] text` lines of `memory-store read`), newest first; none when it does not exist. */
-export async function facts(store: string, path: string, cwd = "/"): Promise<{ id: string; text: string }[]> {
-  const result = await run(["read", store, path], cwd);
-  if (!result.ok) return [];
-  return result.stdout.split("\n").flatMap((line) => {
-    const match = /^- \[([^\]]+)\] (.*)$/.exec(line);
-    return match === null ? [] : [{ id: match[1], text: match[2] }];
-  });
+/** The facts of the memory `path`, newest first; none when it does not exist. */
+export async function facts(store: string, path: string): Promise<{ id: string; text: string }[]> {
+  try {
+    const memory = await readMemory(store, path);
+    return memory.facts.map((fact) => ({ id: fact.id, text: fact.text }));
+  } catch (error) {
+    if (error instanceof MemoryStoreError) return [];
+    throw error;
+  }
 }
 
 /**
- * What `memory-store ls` prints for `dir` (the store's root when omitted): the text, its subdirectories, its memories
- * and documents, the stores nested in it; null when it does not exist.
+ * The listing of `dir` (the store's root when omitted): the CLI's text, its subdirectories, its memories then
+ * documents, the stores nested in it; null when it does not exist.
  */
-export async function ls(store: string, dir?: string, cwd = "/"): Promise<{ text: string; dirs: string[]; facts: string[]; stores: string[] } | null> {
-  const result = await run(["ls", store, ...(dir === undefined ? [] : [dir])], cwd);
-  if (!result.ok) return null;
-  const dirs: string[] = [];
-  const names: string[] = [];
-  const stores: string[] = [];
-  const entries = (line: string, prefix: string) => line.slice(prefix.length).split(", ").map((entry) => entry.trim()).filter((entry) => entry !== "");
-  for (const line of result.stdout.split("\n")) {
-    if (line.startsWith("directories: ")) dirs.push(...entries(line, "directories: "));
-    else if (line.startsWith("memory_stores: ")) stores.push(...entries(line, "memory_stores: "));
-    else if (line.startsWith("- ")) names.push(line.slice(2).split(" ")[0]);
+export async function ls(store: string, dir?: string): Promise<{ text: string; dirs: string[]; facts: string[]; stores: string[] } | null> {
+  try {
+    const listing = await listMemories(store, dir ?? "");
+    const names = [...listing.memories.map((memory) => memory.path), ...listing.documents.map((document) => document.path)];
+    return { text: renderList(listing), dirs: listing.directories, facts: names, stores: listing.memoryStores };
+  } catch (error) {
+    if (error instanceof MemoryStoreError) return null;
+    throw error;
   }
-  return { text: result.stdout, dirs, facts: names, stores };
 }

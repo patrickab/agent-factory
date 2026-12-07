@@ -7,7 +7,7 @@
  *   so the change reaches every other orchestrator whose wave lists the contract and never the writer. The answer and the wave's event name the changed parts (`contractChanges`). Pending tasks read the contract at their launch
  */
 import { contractKind, type ContractChange, contractNote, CONTRACT_DIR, contractChanges, isContractName, readContract, reportContractChange, stampOf, WAVE_CONTRACT_PREFIX, withContractsLock } from "./contracts.ts";
-import { apply, memoryStoreOnPath } from "./store.ts";
+import { apply } from "./store.ts";
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { messageTask } from "./launch.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
@@ -16,20 +16,15 @@ import { appendWaveEvent, appendWaveEvents, listWaves } from "./waves.ts";
 
 const OPS = ["add", "update", "retire", "write_doc"];
 
-function requireMemoryStore(name: string): void {
-  if (!memoryStoreOnPath()) throw new FactoryError("refused", `${name}: memory-store is not on PATH, contracts need it`);
-}
-
 /**
  * The contracts of a wave declared with `contracts` (undefined: none, nothing is read). `core` comes first when the store
- * holds it. Throws `invalid` for a bad name or no `plan`, `refused` without memory-store or for an unknown contract.
+ * holds it. Throws `invalid` for a bad name or no `plan`, `refused` for an unknown contract.
  */
 export async function waveContracts(plan: string | undefined, raw: string[] | undefined): Promise<string[] | undefined> {
   if (raw === undefined) return undefined;
   if (plan === undefined) throw new FactoryError("refused", "waves.start: contracts need plan, the memory-store that holds them");
   const bad = raw.find((name) => !isContractName(name));
   if (bad !== undefined) throw new FactoryError("invalid", `waves.start: ${JSON.stringify(bad)} is no contract name (A-Z a-z 0-9 . _ -)`);
-  requireMemoryStore("waves.start");
   const given = [...new Set(raw as string[])];
   for (const name of given) {
     if ((await contractKind(plan, name)) === null) throw new FactoryError("refused", `waves.start: memory-store ${plan} has no contract ${name} (${CONTRACT_DIR}/${name}/ or ${CONTRACT_DIR}/${name}.md)`);
@@ -67,7 +62,6 @@ async function applyContract(params: Params, author: { by?: string; orchestrator
   const name = nonEmpty(params.name);
   if (store === undefined) throw new FactoryError("invalid", "contracts.apply needs store, the memory-store of the contract");
   if (name === undefined || !isContractName(name)) throw new FactoryError("invalid", "contracts.apply needs name, a contract name (A-Z a-z 0-9 . _ -)");
-  requireMemoryStore("contracts.apply");
   return withContractsLock(async () => {
     const op = await storeOp(store, name, params.op, creates);
     const before = await readContract(store, name);
