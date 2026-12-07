@@ -139,7 +139,7 @@ export default function (pi: ExtensionAPI) {
       name: "factory_ask_supervisor",
       label: "Ask the supervisor",
       description:
-        "Ask whoever runs this factory task a question you cannot answer from the request or the code (a decision, missing information). Call it alone, with no other tool call in the same message. Your turn ends with the call; the answer arrives as the next message and you continue the same round. Ask only when guessing would risk wrong work. Whenever the question is a choice, give `options` and say in the question which one you would take and why.",
+        "Ask whoever runs this factory task a question you cannot answer from the request or the code (a decision, missing information).\n- Your turn ends with the call; the answer arrives as the next message and you continue the same round\n- Refused next to another tool call in the same message, while a message is queued for you, and outside a running task\n- A choice: give `options` and say in the question which one you would take and why",
       promptSnippet: "Ask the task's supervisor a blocking question; the turn ends and the answer comes as the next message",
       parameters: {
         type: "object",
@@ -165,16 +165,16 @@ export default function (pi: ExtensionAPI) {
       name: "factory_note",
       label: "Note",
       description:
-        'Leave a note, your turn goes on. "handover": a point of your task for the wave\'s task `task` (its key): it reaches that task whatever its state. "contract_change": a contract change you request, with its exact shape. "risk": an open risk. "left": a point your request lists by its id in brackets that you do not fix, with why in text. Contract changes and risks reach the supervisor with the wave\'s report.',
+        'Leave a note; your turn goes on. By kind:\n- "handover": a point of your task for the wave\'s task `task` (its key); it reaches that task whatever its state; refused for a task in no wave\n- "contract_change": a contract change you request, with its exact shape\n- "risk": an open risk\n- "left": a point your request lists by its id in brackets (`point`) that you do not fix, with why in `text`\nContract changes and risks reach the supervisor with the wave\'s report.',
       promptSnippet: "Hand a point to another task of the wave, request a contract change or name a risk",
       parameters: {
         type: "object",
         required: ["kind", "text"],
         properties: {
-          kind: { type: "string", enum: ["handover", "contract_change", "risk", "left"] },
+          kind: { type: "string", enum: ["handover", "contract_change", "risk", "left"], description: "What the note is; see the tool description" },
           text: { type: "string", description: "The note, self-contained: its reader has not seen your work" },
-          task: { type: "string", description: "handover only: the key of the wave's task it goes to" },
-          point: { type: "string", description: "left only: the id in brackets of the listed point you do not fix" },
+          task: { type: "string", description: "handover only, required there: the key of the wave's task it goes to" },
+          point: { type: "string", description: "left only, required there: the id in brackets of the listed point you do not fix, without the brackets" },
         },
       } as never,
       async execute(_toolCallId, params: unknown, _signal, _onUpdate, ctx) {

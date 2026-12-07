@@ -34,7 +34,8 @@ import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV, type WaveContracts } from "../
 import { facts } from "../store.ts";
 import { mapToolContext, registerMapTools } from "./map-tools.ts";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
-import { TASK_BODY_PROPERTIES, TASK_ROLES } from "../task-shape.ts";
+import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
+import { WAVE_TASK_FIELDS } from "../feature.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { DIFF_WATCH_ENV, REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { readExecutionPlan, writeExecutionPlan } from "../execution-plan.ts";
@@ -126,14 +127,19 @@ function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<type
   pi.registerTool({
     name: "contract_write",
     label: "Contract write",
-    description: "One memory-store op on a contract of the plan (created when new): add, update or retire one fact of a contract directory, or write_doc the one document of a document contract (a new name with write_doc creates it; later write_doc calls replace its text). The waves listing it work by it from then on: pending tasks read it at their start; an orchestrator tells the coders of started tasks the change affects with message_task.",
+    description: [
+      "One memory-store op on a contract of the plan (the contract is created when new):",
+      "- add, update or retire one fact of a directory contract",
+      "- write_doc: the text of a document contract; a new name creates it, a later call replaces its text",
+      "- The waves listing the contract work by it from then on; pending tasks read it at their start",
+    ].join("\n"),
     promptSnippet: "Write a contract of the plan",
     parameters: {
       type: "object",
       required: ["name", "op"],
       properties: {
         name: { type: "string", description: "The contract's name (A-Z a-z 0-9 . _ -)" },
-        op: { type: "object", description: "{op: add | update | retire | write_doc, path?, description?, text?}: path is the fact inside a directory contract; write_doc takes only text" },
+        op: { type: "object", description: "{op: add | update | retire | write_doc, path?, description?, text?}: path names the fact inside a directory contract; write_doc takes only text" },
       },
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
@@ -157,7 +163,11 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
   pi.registerTool({
     name: ORCHESTRATION_DONE_TOOL,
     label: "Orchestration done",
-    description: "End your orchestrating turn once the wave's contracts and tasks are written: the wave then builds. Call it exactly once, as your last action; also when add_task held tasks or order_wave queued the wave. It needs the wave's decisions, each with its reason: they are stored as a fact of the wave's own contract, for the wave's coders, its reviewer and the next orchestrating session.",
+    description: [
+      "End your orchestrating turn: the wave then builds.",
+      "- Call it exactly once, as your last action; also when add_task held tasks or order_wave queued the wave",
+      "- The decisions are stored as a fact of the wave's own contract, read by its coders, its reviewer and the next orchestrating session",
+    ].join("\n"),
     promptSnippet: "End the orchestrating turn with a summary and the wave's decisions",
     parameters: {
       type: "object",
@@ -192,24 +202,28 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
   pi.registerTool({
     name: "add_task",
     label: "Add task",
-    description:
-      "Add a task to the wave: change (the one prose text), the contracts and map facts it builds against, files and tests; tests is required, its empty lists mean no test. It starts at once when the tasks of after are done, while you write the next. Write the longest-running tasks first. Refused like waves.add: a title that is no conventional commit, files that overlap a task of the wave it does not wait for. Files an open wave not ordered with this one holds: the task is not added but recorded as held; the wave does not review, and you get a turn on it once those waves are merged or cancelled, to write the task then. With replaces, a ruling on a blocked task: that task is cancelled and the new one takes its place in every after.",
+    description: [
+      "Add a task to the wave; it starts as soon as the tasks of after are done.",
+      "- tests is required: its empty lists mean no test",
+      "- Refused like waves.add: a title that is no conventional commit, files overlapping a task of the wave it does not wait for",
+      "- Files an open wave not ordered with this one holds: the task is not added but recorded as held; the wave does not review, and you get a turn on it once those waves are merged or cancelled",
+    ].join("\n"),
     promptSnippet: "Add a task to the wave; it starts at once",
     parameters: {
       type: "object",
       required: ["key", "title", "change", "files", "tests"],
       properties: {
-        key: { type: "string", description: "Unique in the wave (A-Z a-z 0-9 . _ -)" },
-        title: { type: "string", description: "A conventional commit title" },
+        key: WAVE_TASK_FIELDS.key,
+        title: WAVE_TASK_FIELDS.title,
         change: TASK_BODY_PROPERTIES.change,
         contracts: TASK_BODY_PROPERTIES.contracts,
         facts: TASK_BODY_PROPERTIES.facts,
         tests: TASK_BODY_PROPERTIES.tests,
-        files: { type: "array", items: { type: "string" }, description: "The repository paths it changes (a directory ends in /)" },
-        after: { type: "array", items: { type: "string" }, description: "Keys of the wave's tasks it waits for" },
-        model: { type: "string", enum: [...WAVE_TIERS], description: "The coder's tier, one of the wave's roles.coder, default its last" },
-        role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
-        replaces: { type: "string", description: "The key of the blocked task it takes the place of" },
+        files: WAVE_TASK_FIELDS.files,
+        after: WAVE_TASK_FIELDS.after,
+        model: WAVE_TASK_FIELDS.model,
+        role: WAVE_TASK_FIELDS.role,
+        replaces: { ...WAVE_TASK_FIELDS.replaces, description: "A ruling on a blocked task: its key; that task is cancelled and this one takes its place in every after" },
       },
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
@@ -237,7 +251,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
   pi.registerTool({
     name: "order_wave",
     label: "Order wave",
-    description: "Queue a wave of the plan none of whose tasks has started after other waves: it starts on the target's tip once they are merged and gets its orchestrating turn then. The supervisor is told your reason. Refused for a wave with a started task.",
+    description: "Queue a wave of the plan after other waves: it starts on the target's tip once they are merged and gets its orchestrating turn then. The supervisor is told your reason. Refused for a wave with a started task or one of another plan.",
     promptSnippet: "Queue a wave of the plan after other waves",
     parameters: {
       type: "object",
@@ -268,7 +282,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
   pi.registerTool({
     name: "change_task",
     label: "Change task",
-    description: "Change fields of a task of this wave: each given field replaces that field whole; a pending task gets them; the coder of a started one is sent the changed parts.",
+    description: "Change fields of a task of this wave: each given field replaces that field whole. A pending task gets them; the coder of a started one is sent the changed parts. Refused without at least one field.",
     promptSnippet: "Change a task's fields",
     parameters: {
       type: "object",
@@ -337,7 +351,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
   pi.registerTool({
     name: "ask_supervisor",
     label: "Ask supervisor",
-    description: "Ask the supervisor what the owner wants (a requirement, a priority), never about code: decide that yourself from the code. It returns at once; the supervisor answers with waves.message, given to you at the start of your next turn on the wave: never wait for it. In a turn on a coder's question it passes that question on: the supervisor answers the coder.",
+    description: "Ask the supervisor what the owner wants. It returns at once; the answer reaches you at the start of your next turn on the wave. In a turn on a coder's question it passes that question on: the supervisor answers the coder.",
     promptSnippet: "Ask the supervisor what the owner wants",
     parameters: { type: "object", required: ["question"], properties: { question: { type: "string", description: "The question, self-contained" } } } as never,
     async execute(_toolCallId, params: unknown) {
@@ -365,7 +379,7 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
     name: NOTIFY_TOOL,
     label: "Notify supervisor",
     description:
-      "Tell the supervisor something about the plan it should know while the wave can still be changed (a contract that does not fit, a task the wave lacks). One notice, as information; it returns at once and the review goes on.",
+      "Tell the supervisor something about the plan while the wave can still be changed (a contract that does not fit, a task the wave lacks). One notice, as information; it returns at once and the review goes on.",
     promptSnippet: "Tell the supervisor something about the plan; the review goes on",
     parameters: { type: "object", required: ["text"], properties: { text: { type: "string", description: "What the supervisor should know, short" } } } as never,
     async execute(_toolCallId, params: unknown) {
@@ -382,7 +396,11 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
   pi.registerTool({
     name: FIX_TOOL,
     label: "Start fix",
-    description: `Add a \`fix:\` task to the wave: a coder writes the change, you review it like every task. You never edit code yourself. At most ${REVIEWER_FIX_CAP} per wave; after that tell the supervisor with ${NOTIFY_TOOL}. The task runs on the last tier of roles.coder unless you pass a lighter model; pass a heavier one only for a fix that needs design (a new interface, a change across modules), not for a bounded edit.`,
+    description: [
+      "Add a `fix:` task to the wave: a coder writes the change and you review it like every task; it starts at once.",
+      `- Refused beyond ${REVIEWER_FIX_CAP} per wave: tell the supervisor with ${NOTIFY_TOOL} instead`,
+      "- Runs on the last tier of roles.coder unless model names a lighter one; a heavier one only for a fix that needs design (a new interface, a change across modules)",
+    ].join("\n"),
     promptSnippet: "Start a fix: task in the wave for a coder",
     parameters: {
       type: "object",
@@ -390,7 +408,7 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
       properties: {
         title: { type: "string", description: "A conventional commit title, e.g. `fix(api): handle empty input`" },
         request: { type: "string", description: "The complete request for the task's coder, who sees nothing else" },
-        model: { type: "string", enum: [...WAVE_TIERS], description: "Default: the last tier of roles.coder; a lighter tier for a small fix" },
+        model: { type: "string", enum: [...WAVE_TIERS], description: "The coder's tier, one of roles.coder; default its last" },
       },
     } as never,
     async execute(_toolCallId, params: unknown) {
@@ -446,7 +464,11 @@ function registerPlannerTools(pi: ExtensionAPI, store: () => string): void {
   pi.registerTool({
     name: PLAN_DONE_TOOL,
     label: "Plan done",
-    description: "End your planning turn: store the waves not started, whole and in order. The factory declares each wave once every wave it comes after is merged. An invalid plan is refused with the rule it breaks: correct it and call again. `returns` only in an emergency: a started wave that would build something wrong goes back to its orchestrator with the changed requirement.",
+    description: [
+      "End your planning turn: store the waves not started, whole and in order.",
+      "- The factory declares each wave once every wave it comes after is merged",
+      "- An invalid plan is refused with the rule it breaks: correct it and call again",
+    ].join("\n"),
     promptSnippet: "Store the execution plan and end the planning turn",
     parameters: {
       type: "object",
@@ -455,12 +477,12 @@ function registerPlannerTools(pi: ExtensionAPI, store: () => string): void {
         waves: { type: "array", items: PLANNED_WAVE, description: "The waves not started, in order, whole" },
         architect: {
           type: "boolean",
-          description: "true: waves not started need interfaces between them (or with other plans) that no contract settles, or this turn's plan-file change alters one; the architect writes them before any wave not started is declared",
+          description: "true: the architect writes the contracts between waves not started before any of them is declared",
         },
         returns: {
           type: "array",
           items: WAVE_RETURN,
-          description: "Only in an emergency: a started wave that would build something wrong; each is returned to its orchestrator with the requirement",
+          description: "Started waves returned to their orchestrators, each with its changed requirement, whole. Refused for a wave in review or merging or without an orchestrator",
         },
       },
     } as never,
@@ -488,7 +510,7 @@ function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
   pi.registerTool({
     name: ARCHITECT_DONE_TOOL,
     label: "Architect done",
-    description: "End your turn: your decisions with their reasons, and per wave of the execution plan (its tag) the contracts it provides and consumes. Every contract named must exist in the plan's store: write it with contract_write first.",
+    description: "End your turn: your decisions with their reasons, and per wave of the execution plan the contracts it provides and consumes. Refused for a tag not in the current execution plan or a contract the plan's store lacks: write it with contract_write first.",
     promptSnippet: "Store the architect's decisions and each wave's contracts, ending the turn",
     parameters: {
       type: "object",
@@ -497,10 +519,12 @@ function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
         decisions: {
           type: "array",
           minItems: 1,
+          description: "Your decisions, each with the reason a later reader needs not to undo it",
           items: { type: "object", required: ["decision", "reason"], properties: { decision: { type: "string" }, reason: { type: "string" } } },
         },
         waves: {
           type: "array",
+          description: "Per wave: its tag in the execution plan and the names of the contracts it provides and consumes",
           items: { type: "object", required: ["tag", "provides", "consumes"], properties: { tag: { type: "string" }, provides: names, consumes: names } },
         },
       },
@@ -603,7 +627,7 @@ function registerReviewTools(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "submit_verdict",
     label: "Submit verdict",
-    description: "Submit the final review verdict. Call it exactly once, as your last action.",
+    description: "Submit the final review verdict: every finding, an empty list when the change is fine. Call it exactly once, as your last action.",
     promptSnippet: "Submit the final review verdict as a terminating tool call",
     parameters,
     async execute(_toolCallId, params) {

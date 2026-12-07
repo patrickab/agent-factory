@@ -29,14 +29,14 @@ export function registerFeedbackTool(pi: ExtensionAPI, gate: FeedbackToolGate): 
     name: FEEDBACK_TOOL,
     label: "Feedback",
     description:
-      "Report a problem with the factory's work: one call per problem, when it happens. Report what cost runtime or context: you read much and needed little, waited, repeated a command, had to guess or re-read. It returns at once and does not end your turn.",
+      "Report one problem with the factory's work, when it happens: what cost runtime or context (read much and needed little, waited, repeated a command, had to guess or re-read).\n- Returns at once; your turn goes on\n- Refused in a session that holds no task",
     promptSnippet: "Report what cost runtime or context, one call per problem, when it happens",
     parameters: {
       type: "object",
       required: ["kind", "what"],
       properties: {
         kind: { type: "string", enum: [...FEEDBACK_KINDS], description: "What the problem concerns" },
-        what: { type: "string", description: "What happened" },
+        what: { type: "string", description: "What happened; required, not empty" },
         cost: { type: "string", description: 'What it cost, e.g. "2 avoidable reviewer and coder rounds"' },
         suggestion: { type: "string", description: "What would have avoided it" },
       },

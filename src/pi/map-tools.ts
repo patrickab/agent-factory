@@ -53,7 +53,7 @@ const TOOLS: Record<MapToolName, MapTool> = {
   map_write: {
     label: "Map write",
     description:
-      "Write a fact to the repository's map: what holds in the code, each claim with file:line. Without `id` it adds a fact to the file (a new file needs a description), with `id` it replaces that fact. The commit you explored at is stamped for you.",
+      "Write a fact to the repository's map: what holds in the code, each claim with file:line.\n- Without `id`: adds a fact to the file; a new file needs `description`\n- With `id`: replaces that fact\n- The commit you explored at is stamped for you\n- A caller limited to its own paths (a scout's `writes`) is refused any other path; nothing is written",
     promptSnippet: "Add a fact to a map file, or replace one by its id",
     parameters: {
       type: "object",
@@ -75,7 +75,7 @@ const TOOLS: Record<MapToolName, MapTool> = {
   },
   map_retire: {
     label: "Map retire",
-    description: "Retire a fact of a map file that no longer holds, by its id; without `id` every fact of the file.",
+    description: "Retire a fact of a map file that no longer holds, by its id; without `id` every fact of the file. A caller limited to its own paths is refused any other.",
     promptSnippet: "Retire a map fact that no longer holds",
     parameters: {
       type: "object",
@@ -90,7 +90,7 @@ const TOOLS: Record<MapToolName, MapTool> = {
   },
   map_move: {
     label: "Map move",
-    description: "Move every fact of one map file into another, texts and stamps unchanged: to merge two files on one subject or to sort a file out of map/unsorted.",
+    description: "Move every fact of one map file into another, texts and stamps unchanged: to merge two files on one subject or to sort a file out of map/unsorted. A caller limited to its own paths needs both files among them.",
     promptSnippet: "Move a map file's facts into another file",
     parameters: {
       type: "object",
@@ -120,7 +120,7 @@ const TOOLS: Record<MapToolName, MapTool> = {
             properties: { path: { type: "string", description: "The path as the module map shows it" }, line: { type: "string", description: "One line" } },
           },
         },
-        remove: { type: "array", items: { type: "string" }, description: "Paths whose descriptions to remove" },
+        remove: { type: "array", items: { type: "string" }, description: "Paths whose descriptions to remove; give `lines`, `remove` or both" },
       },
     },
     writes: () => [],

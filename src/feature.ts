@@ -92,23 +92,32 @@ export const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
 export const REPO: Schema = { type: "string", description: "A path inside the git repository. Default: the current directory" };
 export const ID: Schema = { type: "string", description: "The task id or a unique prefix of it" };
 export const WAVE_ID: Schema = { type: "string", description: "The wave id or a unique prefix of it" };
+/** The fields of a wave task besides its body, shared by `waves.start`/`waves.add` and the orchestrator's `add_task`. */
+export const WAVE_TASK_FIELDS = {
+  key: { type: "string", description: "Unique in the wave (A-Z a-z 0-9 . _ -)" },
+  title: { type: "string", description: "A conventional commit title" },
+  after: { type: "array", items: { type: "string" }, description: "Keys of the wave's tasks it waits for" },
+  model: { type: "string", enum: [...WAVE_TIERS], description: "The tier its coder runs on, one of the wave's roles.coder (default its last): small for easy tasks" },
+  role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
+  files: {
+    type: "array",
+    items: { type: "string" },
+    description: "Repository paths it changes, a directory ending in /. Refused: overlapping files with a task of the wave where neither waits for the other (after)",
+  },
+  replaces: { type: "string" },
+} satisfies Record<string, Schema>;
 /** One task of `waves.start` / `waves.add`. */
 export const WAVE_TASK_ITEM: Schema = {
   type: "object",
   required: ["key", "title"],
   properties: {
-    key: { type: "string" },
-    title: { type: "string" },
+    ...WAVE_TASK_FIELDS,
     ...TASK_BODY_PROPERTIES,
-    after: { type: "array", items: { type: "string" } },
-    model: { type: "string", enum: [...WAVE_TIERS], description: "The tier this task's coder runs on, one of the wave's roles.coder (default its last): small for easy tasks" },
-    role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
     files: {
-      type: "array",
-      items: { type: "string" },
-      description: "Repository paths it changes, a directory ending in /. Refused: two tasks with overlapping files where neither waits for the other (after), or overlapping a task of an open wave of the same target this wave is not ordered with",
+      ...WAVE_TASK_FIELDS.files,
+      description: `${WAVE_TASK_FIELDS.files.description}, or with a task of an open wave of the same target this wave is not ordered with`,
     },
-    replaces: { type: "string", description: "waves.add only: the key of a task of the wave not done that this one takes the place of in every after; cancel that task next" },
+    replaces: { ...WAVE_TASK_FIELDS.replaces, description: "waves.add only: the key of a task of the wave not done that this one takes the place of in every after; cancel that task next" },
   },
 };
 export const TAG: Schema = { type: "string", description: "A task tag: segments of A-Z a-z 0-9 . _ @ + - joined by /" };
