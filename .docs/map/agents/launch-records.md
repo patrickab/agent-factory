@@ -15,3 +15,5 @@ PER ROUND: no per-round launch entry; taskLook core-tasks.ts:298 derives TaskVie
 - plans.report: feature-report.ts:51 scouts agent, :80 orchestrator launches, :91 reviewer launches from review.agent, :155 launchesOf planner/architect (distinct launches)
 (explored at cce544bdefb46f86eaecb54f2fc4eed6819ff36d)
 (explored at cce544bdefb46f86eaecb54f2fc4eed6819ff36d)
+- [48s] TESTS/FIXTURES building AgentLaunch (grep at e43ab58): src/view-fixtures.ts:36 task agents coder big anthropic/opus; :117 reviewer big openai/gpt, :164 small a/b, :184 and :221 big test/big (all thinking null). Other users: core-tasks.test.ts:69-70,:194; feature-context.test.ts:21; feature-report.test.ts:59,:103; planner.test.ts:137,:496-506; review.test.ts:78; runner.test.ts:128; scout-runner.test.ts:38; wave-views.test.ts:113,:199-221; core-waves.test.ts:129-130; review-each.test.ts:71. Line numbers of the other (non-fixture) records facts were not rechecked at this commit.
+(explored at e43ab589acf37fd7498fa6fe29f58d3fd8bca4e2)

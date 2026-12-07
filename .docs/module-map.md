@@ -10,12 +10,14 @@
 - bunfig.toml — ?
 - defaults.yaml — ?
 - factory.yaml — Factory config of this repo: worktree/land/merge hooks, per-turn gates and merge gates
-- package.json — ?
+- package.json — Package manifest: `factory`/`factory-mcp` bins, core export, Pi extension entry, memory-store/repo-map deps
 - scripts/ — ?
+  - action-reference.ts — ?
   - changed-tests.test.ts — ?
   - changed-tests.ts — ?
   - migrate-brainstorm-from.ts — ?
-- src/ — The factory's core, features, runners and views, flat by concern
+  - tool-sizes.ts — ?
+- src/ — The factory's core, features, runners, Pi plugin and views, flat by concern
   - agent-view.ts — ?
   - architect.test.ts — ?
   - architect.ts — A plan's architect turn: contracts between waves, provides/consumes per wave; its log
@@ -24,7 +26,7 @@
   - brainstorm.test.ts — ?
   - brainstorm.ts — Repository brainstorm store: five linked record logs with generic `from`, roles, session marks, link tree
   - cards.ts — Cards: the one pure view model of every factory event, rendered by every surface and as agent text
-  - cli.ts — ?
+  - cli.ts — ★ `factory` CLI: runs any action, `--tool` answers as the Pi factory tool, `actions` lists the action table
   - cold-resumes.test.ts — ?
   - cold-resumes.ts — ?
   - commitmsg.test.ts — ?
@@ -36,7 +38,7 @@
   - contracts.test.ts — ?
   - contracts.ts — ?
   - core-contracts.ts — ?
-  - core-plan.test.ts — ?
+  - core-plan.test.ts — Tests of tasks.update and waves.update on the core fixture, started and pending tasks
   - core-plan.ts — ?
   - core-scouts.test.ts — ?
   - core-scouts.ts — ?
@@ -51,42 +53,44 @@
   - core-waves.test.ts — Tests of the wave actions, tasks.wait over waves and runner queries over the core fixture
   - core-waves.ts — ?
   - core.test.ts — ?
-  - core.ts — ?
+  - core.ts — The core clients import: ACTIONS from every feature, ActionName, callAction with param checks
   - decisions-file.test.ts — ?
   - decisions-file.ts — ?
-  - decisions.test.ts — ?
+  - decisions.test.ts — Tests that a supervisor action's decision card answers its notice and the log lists decisions
   - decisions.ts — ?
   - draft.ts — ?
   - execution-plan.test.ts — ?
   - execution-plan.ts — A plan's execution plan (waves as entries): versioned log in the store, validation, states
-  - factory-tool.ts — ?
+  - factory-tool.test.ts — ?
+  - factory-tool.ts — The `factory` tool for Pi and MCP: description and schema for given actions, call guard, answer
   - factory.template.yaml — ?
   - feature-alerts.test.ts — ?
   - feature-alerts.ts — ?
   - feature-brainstorm.test.ts — ?
-  - feature-brainstorm.ts — ?
+  - feature-brainstorm.ts — Brainstorm actions (get, call, flush, open) and flushing approved specifications into a plan file
   - feature-context.test.ts — ?
   - feature-context.ts — ?
   - feature-contracts.ts — ?
   - feature-decisions.ts — ?
   - feature-gates.ts — ?
+  - feature-help.ts — ?
   - feature-orchestrator.ts — ?
   - feature-plan.ts — ?
   - feature-planner.test.ts — ?
   - feature-planner.ts — From execution plan entries to started waves; plans.arrange, returns, planner notices
   - feature-plans.ts — Plans: store with branch and worktree, plans.write/get/flush, plan file goals schema
   - feature-points.test.ts — ?
-  - feature-points.ts — ?
+  - feature-points.ts — A plan's open-points list: points.close action and the points' records
   - feature-render.test.ts — ?
   - feature-render.ts — ?
   - feature-report.test.ts — ?
   - feature-report.ts — ?
   - feature-scouts.ts — ?
   - feature-settings.ts — ?
-  - feature-tasks.ts — ?
+  - feature-tasks.ts — Feature of the task actions: start, list, get, diff, approve, retry, cancel, remove, message
   - feature-wait.ts — ?
-  - feature-waves.ts — ?
-  - feature.ts — ?
+  - feature-waves.ts — Feature of the wave actions: start, add, get, list, retry, approve, cancel, remove, sessions.cost
+  - feature.ts — Feature registration shape (ActionSpec, notices, toolBlurb), shared schema constants and descriptions
   - features.ts — The list of features, one line each; its order is the action list's, the tool description's, notices'
   - feedback.ts — ?
   - flaky-rerun.test.ts — ?
@@ -99,7 +103,7 @@
   - launch.test.ts — ?
   - launch.ts — Starts a task without an interactive session (branch, runner, TaskRecord); sends it messages
   - lock.ts — ?
-  - mcp.ts — ?
+  - mcp.ts — ★ `factory-mcp`: the factory tool over MCP stdio, actions offered per role (coder or supervisor)
   - merge.test.ts — ?
   - merge.ts — ?
   - models.test.ts — ?
@@ -112,7 +116,7 @@
   - ops.ts — ?
   - orchestrator.test.ts — ?
   - orchestrator.ts — A wave's orchestrator: its session home, briefs per turn kind, turn launch, thinking per turn
-  - pi-slot-host-runner.ts — ?
+  - pi-slot-host-runner.ts — ★ Pi-slot host: one warm `pi --mode rpc` per slot, runs one assignment at a time over host.sock
   - pi-slot-host.test.ts — ?
   - pi-slot-host.ts — ?
   - pi-slots-folder.test.ts — ?
@@ -121,15 +125,15 @@
   - pi-slots.ts — ?
   - pi/ — The Pi plugin: factory tool, role-child tools, notifier, TUI renderers, map tools
     - agent-values.test.ts — ?
-    - agent-values.ts — ?
+    - agent-values.ts — Agent values read per call from the slot host's assignment file; none in a user's own Pi
     - ask-supervisor-tool.test.ts — ?
-    - brainstorm-session.ts — ?
-    - cards-tui.ts — ?
+    - brainstorm-session.ts — Brainstorm in a factory session: supervisor brainstorm tool, per-turn brainstorm-diff messages
+    - cards-tui.ts — Draws factory cards in Pi's TUI (notices, tool results), collapsed form and agent-text switch
     - defaults-command.test.ts — ?
     - defaults-command.ts — ?
     - factory-agent.test.ts — ?
     - factory-agent.ts — ?
-    - factory-pi.test.ts — ?
+    - factory-pi.test.ts — Tests of one warm factory pi serving any role via a stand-in ExtensionAPI and assignment file
     - feedback-tool.test.ts — ?
     - feedback-tool.ts — ?
     - git-tool.test.ts — ?
@@ -145,13 +149,13 @@
     - reviewer-tool.ts — Factory tools of role children (reviewer, orchestrator, planner, architect) and role switch
     - scout-map-write.ts — ?
     - scout-tool.test.ts — ?
-    - scout-tool.ts — ?
+    - scout-tool.ts — The `scout` tool: scouts.start with optional wait, coder's owed reports held until scouts end
     - task-detail-tui.ts — ?
-    - tool.test.ts — ?
-    - tool.ts — ?
+    - tool.test.ts — Tests of the Pi factory tool through its CLI child on the real core: origin, offered actions, abort
+    - tool.ts — The `factory` Pi tool: one call per action, run in a CLI child; task sessions get read-only actions
   - pipeline.test.ts — ?
   - pipeline.ts — ?
-  - plan-file.test.ts — ?
+  - plan-file.test.ts — Tests of plans.write, pending plan-file changes and the plan by goal
   - plan-file.ts — ?
   - plan-views-origin.test.ts — ?
   - plan-views.test.ts — ?
@@ -180,7 +184,7 @@
   - scenarios-wave.test.ts — ?
   - scout-runner.test.ts — ?
   - scout-runner.ts — ★ Detached scout runner: runs one scout in a pi-slot at its caller's snapshot, records usage
-  - scouts.ts — ?
+  - scouts.ts — Scout records under the factory home: declaration/state/usage logs, views, start and cancel
   - session-move.test.ts — ?
   - session-move.ts — ?
   - session-widget.test.ts — ?
@@ -203,6 +207,7 @@
   - test-preload.ts — ?
   - test-slots.test.ts — ?
   - test-slots.ts — ?
+  - tool-failures.ts — ?
   - util.ts — Shared helpers: FactoryError, error text, usage sums and cache share, JSONL and atomic file writes
   - view-fixtures.ts — Fixture views (tasks, waves, agent rows, planner) for the agent-view and card tests
   - view-rows.test.ts — Tests of the factory tree rows and agents table, including the brainstorm row
@@ -232,6 +237,7 @@
 - systemd/ — ?
   - factory-alerts.service — ?
   - factory-alerts.timer — ?
+- tool-sizes.md — ?
 - tsconfig.json — ?
 - tui/ — ?
   - .gitignore — ?
