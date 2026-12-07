@@ -7,10 +7,17 @@
  * - Puts a host assignment's system prompt where `--append-system-prompt` puts it (pi's `addendum` section)
  * - Loads the factory extension of every role with the same `pi` (`registerVariants`): each tool name once, each
  *   module's handlers only for its roles
+ * - Records every failed tool call of any role in the plan's failure log (`tool-failures.ts`)
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, VISIBILITY_TOOL, visibleTools } from "../role-settings.ts";
-import { agentValue, assignmentSystemPrompt } from "./agent-values.ts";
+import { ARCHITECT_PLAN_ENV } from "../architect.ts";
+import { ORCHESTRATOR_PLAN_ENV } from "../orchestrator.ts";
+import { PLANNER_PLAN_ENV } from "../planner.ts";
+import { SCOUT_STORE_ENV } from "../scouts.ts";
+import { sessionTask } from "../tasks.ts";
+import { recordToolFailures } from "../tool-failures.ts";
+import { agentValue, assignmentSystemPrompt, REVIEW_PLAN_ENV } from "./agent-values.ts";
 import { toolError } from "./tool.ts";
 
 const ROLE_EXTENSION: Record<AgentRole, string> = {
@@ -24,6 +31,15 @@ const ROLE_EXTENSION: Record<AgentRole, string> = {
   orchestrator: "./reviewer-tool.ts",
   planner: "./reviewer-tool.ts",
   architect: "./reviewer-tool.ts",
+};
+/** The agent value naming the plan of each role that has one; the coder kinds' plan is their task's. */
+const PLAN_ENV: Partial<Record<AgentRole, string>> = {
+  orchestrator: ORCHESTRATOR_PLAN_ENV,
+  planner: PLANNER_PLAN_ENV,
+  architect: ARCHITECT_PLAN_ENV,
+  reviewer: REVIEW_PLAN_ENV,
+  "task-reviewer": REVIEW_PLAN_ENV,
+  scout: SCOUT_STORE_ENV,
 };
 const EXTENSIONS = [...new Set(Object.values(ROLE_EXTENSION))];
 
@@ -122,6 +138,14 @@ export default async function (pi: ExtensionAPI) {
     const role = currentRole();
     if (visible(role).includes(event.toolName)) return;
     return { block: true, reason: `${event.toolName} is not a tool of the factory role ${role}` };
+  });
+
+  recordToolFailures(pi, async (ctx) => {
+    const role = assignedRole();
+    if (role === undefined) return null;
+    const planEnv = PLAN_ENV[role];
+    const plan = planEnv === undefined ? (await sessionTask(ctx.sessionManager.getSessionId()))?.plan : agentValue(planEnv);
+    return { role, plan: plan || null };
   });
 
   const extensions = new Map<string, (pi: ExtensionAPI) => unknown>();

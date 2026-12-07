@@ -53,6 +53,7 @@ import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
 import { mapToolContext, registerMapTools } from "./map-tools.ts";
 import { isTaskSession, registerFactoryTool, toolError, toolText } from "./tool.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
+import { recordToolFailures } from "../tool-failures.ts";
 import { agentValue, isFactoryPi } from "./agent-values.ts";
 import { brainstormDiffMessage, registerBrainstormTools } from "./brainstorm-session.ts";
 import { errorText, isRecord } from "../util.ts";
@@ -104,6 +105,8 @@ export default function (pi: ExtensionAPI) {
   registerFactoryTool(pi, scouts, cards);
   // A coder has no scout: it reads its files and the map, and asks. A factory pi's scout is the role children's.
   if (!isFactoryPi()) registerScoutTool(pi, scouts);
+  // Inside a factory pi this module is the coder kinds' variant: factory-agent.ts records their failures.
+  if (!isFactoryPi()) recordToolFailures(pi, async () => ({ role: "supervisor", plan: null }));
   /** The state the last `agent_before_settle` pipeline ended in, until `agent_settled` has acted on it. */
   let roundEnd: State | undefined;
   /** What the `input` handler checked for the user message whose run `before_agent_start` opens next. */

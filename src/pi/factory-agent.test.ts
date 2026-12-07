@@ -1,6 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ExtensionAPI, ToolLoadout } from "@earendil-works/pi-coding-agent";
 import { assignAgentValues } from "../core-test-kit.ts";
+import { ORCHESTRATOR_PLAN_ENV } from "../orchestrator.ts";
+import { writeTask } from "../tasks.ts";
+import { readToolFailures } from "../tool-failures.ts";
 import { AGENT_ROLE_ENV, visibleTools } from "../role-settings.ts";
 import factoryAgent from "./factory-agent.ts";
 
@@ -9,11 +15,11 @@ const LOADED = ["read", "grep", "bash", "edit", "hashline_edit", "read_diff", "s
 /** A stand-in of pi's ExtensionAPI: records tools, handlers and the active set. */
 function fakePi() {
   const tools = new Map<string, any>(LOADED.map((name) => [name, { name }]));
-  const handlers = new Map<string, ((event: any) => any)[]>();
+  const handlers = new Map<string, ((event: any, ctx?: any) => any)[]>();
   const state = { active: [] as string[] };
   const pi = {
     registerTool: (tool: any) => tools.set(tool.name, tool),
-    on: (event: string, handler: (event: any) => any) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
+    on: (event: string, handler: (event: any, ctx?: any) => any) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
     getAllTools: () => [...tools.values()].map((tool) => ({ name: tool.name })),
     setActiveTools: (names: string[]) => { state.active = names; },
     registerMessageRenderer: () => {},
@@ -24,7 +30,7 @@ function fakePi() {
     sendUserMessage: () => {},
     setModel: async () => true,
   };
-  const fire = async (event: string, payload: any) => Promise.all((handlers.get(event) ?? []).map((handler) => handler(payload)));
+  const fire = async (event: string, payload: any, ctx?: any) => Promise.all((handlers.get(event) ?? []).map((handler) => (handler as (event: any, ctx?: any) => any)(payload, ctx)));
   return { pi: pi as unknown as ExtensionAPI, tools, state, fire };
 }
 
@@ -56,4 +62,80 @@ test("without a role the extension loads, and a run or a tool call throws", asyn
   await factoryAgent(pi);
   await expect(fire("before_agent_start", {})).rejects.toThrow(AGENT_ROLE_ENV);
   await expect(fire("tool_call", { toolName: "read", input: {} })).rejects.toThrow(AGENT_ROLE_ENV);
+});
+
+const STORE = "plan-store";
+const ERROR = "unknown action";
+
+/** A memory-store root holding the plan store and a factory home, both under a temp dir; returns the undo. */
+function useStores(): () => void {
+  const saved = { root: process.env.MEMORY_STORE_ROOT, agent: process.env.PI_CODING_AGENT_DIR };
+  const dir = mkdtempSync(join(tmpdir(), "factory-tool-failures-"));
+  process.env.MEMORY_STORE_ROOT = join(dir, "memory");
+  process.env.PI_CODING_AGENT_DIR = join(dir, "agent");
+  mkdirSync(join(dir, "memory", STORE), { recursive: true });
+  return () => {
+    for (const [key, value] of [["MEMORY_STORE_ROOT", saved.root], ["PI_CODING_AGENT_DIR", saved.agent]] as const) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  };
+}
+
+const sessionCtx = (sessionId: string) => ({ sessionManager: { getSessionId: () => sessionId } });
+const errorResult = { content: [{ type: "text", text: ERROR }] };
+
+const attributions: { role: string; values: Record<string, string>; sessionId: string }[] = [
+  { role: "orchestrator", values: { [ORCHESTRATOR_PLAN_ENV]: STORE }, sessionId: "orchestrator-session" },
+  { role: "coder", values: {}, sessionId: "coder-session" },
+];
+
+for (const { role, values, sessionId } of attributions) {
+  test(`a failed tool call of the ${role} lands in its plan's failure log`, async () => {
+    const undoStores = useStores();
+    const undoValues = assignAgentValues({ [AGENT_ROLE_ENV]: role, ...values });
+    unassign = () => { undoValues(); undoStores(); };
+    await writeTask({
+      id: "abc10000-0000-4000-8000-000000000001",
+      repo: "/repo",
+      branch: "b",
+      title: "feat: t",
+      sessionId: "coder-session",
+      sessionDir: "/sessions",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      tag: "t",
+      plan: STORE,
+      wave: null,
+      origin: null,
+      start: "",
+    });
+    const { pi, fire } = fakePi();
+    await factoryAgent(pi);
+    const ctx = sessionCtx(sessionId);
+
+    await fire("tool_execution_start", { toolCallId: "c1", toolName: "factory", args: { action: "waves.get" } }, ctx);
+    await fire("tool_execution_end", { toolCallId: "c1", toolName: "factory", result: errorResult, isError: true }, ctx);
+    await fire("tool_execution_start", { toolCallId: "c2", toolName: "factory", args: { action: "waves.list" } }, ctx);
+    await fire("tool_execution_end", { toolCallId: "c2", toolName: "factory", result: { content: [] }, isError: false }, ctx);
+
+    const failures = await readToolFailures(STORE);
+    expect(failures.map(({ at: _at, ...failure }) => failure)).toEqual([{ role, agent: sessionId, tool: "factory", action: "waves.get", error: ERROR }]);
+  });
+}
+
+test("a reviewer without a plan records its failure in the factory home", async () => {
+  const undoStores = useStores();
+  const undoValues = assignAgentValues({ [AGENT_ROLE_ENV]: "reviewer" });
+  unassign = () => { undoValues(); undoStores(); };
+  const { pi, fire } = fakePi();
+  await factoryAgent(pi);
+  const ctx = sessionCtx("reviewer-session");
+
+  await fire("tool_execution_start", { toolCallId: "c1", toolName: "nope", args: {} }, ctx);
+  await fire("tool_execution_end", { toolCallId: "c1", toolName: "nope", result: errorResult, isError: true }, ctx);
+
+  const failures = await readToolFailures(null);
+  expect(failures.map(({ at: _at, ...failure }) => failure)).toEqual([{ role: "reviewer", agent: "reviewer-session", tool: "nope", action: null, error: ERROR }]);
+  expect(await readToolFailures(STORE)).toEqual([]);
 });

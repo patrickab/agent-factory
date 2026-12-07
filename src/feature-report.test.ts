@@ -1,5 +1,6 @@
 /** `plans.report` and the plan's document `run/report.md` (`feature-report.ts`), over the fixture of `core-test-kit.ts`. */
-import { expect } from "bun:test";
+import { expect, setSystemTime } from "bun:test";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
@@ -9,6 +10,7 @@ import type { AgentLaunch } from "./state.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { writeTask } from "./tasks.ts";
+import { recordToolFailures } from "./tool-failures.ts";
 import { appendWaveEvent, createWave } from "./waves.ts";
 import { appendPlannerEvent } from "./planner.ts";
 import { scoutDir, writeScoutDeclaration } from "./scouts.ts";
@@ -142,4 +144,45 @@ test("writePlanReport records each cold resume once and plans.report and run/rep
   const { coldResumes } = (await callAction("plans.report", { plan: store })) as { coldResumes: unknown[] };
   expect(coldResumes).toEqual([{ role: "orchestrator", count: 1, extraCost: 1 }]);
   expect(readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8")).toContain("cold resumes: orchestrator 1");
+});
+
+test("plans.report and run/report.md answer per role the plan's tool failures and the supervisor's while its waves ran", async () => {
+  const { store, orchestrated, plain } = await planWithTwoWaves();
+  mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
+  type Handler = (event: object, ctx: object) => Promise<void> | void;
+  const handlers = new Map<string, Handler>();
+  let attribution: { role: string; plan: string | null } = { role: "coder", plan: store };
+  recordToolFailures({ on: (event: string, handler: Handler) => handlers.set(event, handler) } as unknown as ExtensionAPI, async () => attribution);
+  const fail = async (role: string, plan: string | null, error: string) => {
+    attribution = { role, plan };
+    const toolCallId = crypto.randomUUID();
+    const ctx = { sessionManager: { getSessionId: () => `session-${error}` } };
+    await handlers.get("tool_execution_start")!({ toolCallId, toolName: "factory", args: { action: "waves.get" } }, ctx);
+    await handlers.get("tool_execution_end")!({ toolCallId, toolName: "factory", result: { content: [{ type: "text", text: `${error}\ndetail` }] }, isError: true }, ctx);
+  };
+  const at = (minute: number) => setSystemTime(new Date(Date.UTC(2030, 0, 1, 0, minute)));
+  try {
+    at(0);
+    await fail("supervisor", null, "BEFORE");
+    at(1);
+    for (const id of [orchestrated, plain]) await appendWaveEvent(id, { kind: "start", base: "abc" });
+    at(2);
+    await fail("coder", store, "CODER-A");
+    await fail("orchestrator", store, "ORCH");
+    await fail("coder", store, "CODER-B");
+    await fail("supervisor", null, "INSIDE");
+    at(3);
+    for (const id of [orchestrated, plain]) await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
+  } finally {
+    setSystemTime();
+  }
+  type Summary = { role: string; count: number; failures: { error: string }[] }[];
+  const { toolFailures } = (await callAction("plans.report", { plan: store })) as { toolFailures: Summary };
+  expect(toolFailures.map(({ role, count }) => [role, count])).toEqual([["coder", 2], ["orchestrator", 1], ["supervisor", 1]]);
+  expect(toolFailures.flatMap((entry) => entry.failures.map((failure) => failure.error.split("\n")[0]))).toEqual(["CODER-A", "CODER-B", "ORCH", "INSIDE"]);
+
+  await writePlanReport(store);
+  const document = readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8");
+  for (const error of ["CODER-A", "CODER-B", "ORCH", "INSIDE"]) expect(document).toContain(error);
+  expect(document).not.toContain("BEFORE");
 });
