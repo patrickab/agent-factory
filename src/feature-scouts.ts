@@ -32,21 +32,29 @@ export const SCOUTS = feature({
   name: "scouts",
   actions: {
     "scouts.start": spec(
-      "Start a scout: a read-only pi child on the scout role's tier (small by default) in the caller's working directory that answers a concern from the repository's map, explores where the map is not current, writes what it learns to its writes only and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY. At most four of a caller run, more queue. A concern a scout of the same repository is working on is joined, whoever started it: the answer is that scout. Answers {scout, timedOut, joined}",
+      { summary: "Send a read-only scout that answers a concern from the repository's map", help: [
+        "- A read-only pi child in the caller's working directory (or `repo`) on the scout role's tier (small by default): answers from the repository's map, explores where the map is not current, writes what it learns only to `writes`",
+        "- Its report has the sections MISSING, DECISIONS, KEY FACTS, FILES, MEMORY",
+        "- At most four scouts of one caller run at once; more queue",
+        "- A concern a scout of the same repository is already working on is joined, whoever started it: the answer is that scout, and your `questions` are not asked",
+        "- `wait: true`: answers once the scout reported, after 15 minutes at the latest with what it wrote so far; else answers at once and the scout reports back when done",
+        "- Answers `{scout, timedOut, joined}`: `scout` with id, state, report (once done), written map paths and `contextHandle`",
+        "- Refused: invalid without `writes` or with a path that is no map path (the error lists the map's files), or for an empty concern; refused when a factory agent gives `tier`, when a scout starts a scout, or when the directory has no commit",
+      ].join("\n") },
       {
         concern: { type: "string", description: "What the scout finds out" },
         questions: { type: "array", items: { type: "string" }, description: "Questions the report answers" },
-        wait: { type: "boolean", description: "Answer once the scout reported, after 15 minutes at the latest with what it wrote so far; default false: answer with its id at once" },
+        wait: { type: "boolean", description: "true: answer with the report (15 minutes at the latest); default: answer at once" },
         writes: {
           type: "array",
           items: { type: "string" },
-          description: "The map paths the scout may write, map/<area>/<subject>: the file on the subject from the map's listing, else a new one. Without it the answer lists the map's files",
+          description: "Map paths map/<area>/<subject> the scout may write: the existing file on the subject, else a new one",
         },
         repo: { type: "string", description: "The directory the scout explores. Default: the current directory" },
         tier: {
           type: "string",
           enum: [...SUPERVISOR_SCOUT_TIERS],
-          description: "The supervisor's only, refused for a factory agent's scout. mini for lookups (where a key, label or value lives); small (default) when the answer needs judgement",
+          description: "Supervisor only: mini for lookups, small (default) when the answer needs judgement",
         },
       },
       ["concern"],
@@ -54,8 +62,10 @@ export const SCOUTS = feature({
       (_params, result: { scout: ScoutView; timedOut: boolean; joined: boolean }) => scoutCard(result.scout, startTitle(result)),
     ),
     "scouts.get": spec(
-      "One scout: caller, concern, state, usage, report, the map paths it wrote, its contexts.get handle. Answers {scout}",
-      { id: { type: "string", description: "The scout id or a unique prefix of it" } },
+      { summary: "One scout with its state and report", help: [
+        "- Answers `{scout}`: caller, concern, questions, state, usage, report (once done), the map paths it wrote, `contextHandle` for contexts.get",
+      ].join("\n") },
+      { id: { type: "string", description: "The scout's id or a unique prefix of it" } },
       ["id"],
       false,
       (_params, result: { scout: ScoutView }) => scoutCard(result.scout, `scout ${short(result.scout.id)}`),
@@ -65,5 +75,5 @@ export const SCOUTS = feature({
     return SCOUT_HANDLERS;
   },
   notices: (items) => (items as readonly ScoutView[]).flatMap((scout) => scoutNotice(scout) ?? []),
-  toolBlurb: '"scouts.start" sends a read-only scout that answers a concern from the map of a memory store (wait: true for its report, else it reports back).',
+  toolBlurb: '"scouts.start" when a question about the code needs exploring that you would otherwise read much for.',
 });

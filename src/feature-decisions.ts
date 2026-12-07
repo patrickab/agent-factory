@@ -27,8 +27,12 @@ export const DECISIONS = feature({
   name: "decisions",
   actions: {
     "decisions.list": spec(
-      "The decisions of a session in order: the supervisor's actions that settle something, each with the notice key it answers. Answers {decisions: {at, card}[]}, card.answers the notice key",
-      { origin: { type: "string", description: "The session's id. Default: the calling session" } },
+      { summary: "The decisions of a session in order", help: [
+        "- A decision: an action of the supervisor that settles a question, rejection or block",
+        "- Answers `{decisions: {at, card}[]}`; `card.answers` is the notice key it settles, when it settles one",
+        "- Refused (invalid) without `origin` outside a Pi session",
+      ].join("\n") },
+      { origin: { type: "string", description: "The session whose decisions to list. Default: the calling session" } },
       [],
       false,
       (_params, result: Listed) =>
@@ -40,5 +44,5 @@ export const DECISIONS = feature({
   get handlers(): Handlers {
     return HANDLERS;
   },
-  toolBlurb: '"decisions.list" lists the decisions of a session (your settling actions and what each answers).',
+  toolBlurb: '"decisions.list" to recall what you settled before reporting.',
 });

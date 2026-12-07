@@ -108,7 +108,13 @@ export const ALERTS = feature({
   name: "alerts",
   actions: {
     "alerts.check": spec(
-      "Send a desktop notification for each notice that has needed an answer for 20, then 60 minutes; for a systemd timer. Answers {alerted: notice keys}",
+      { summary: "Send desktop notifications for notices left unanswered", help: [
+        "- Run by a systemd user timer every 5 minutes; not offered in the factory tool",
+        "- Alerts each notice that has needed an answer for 20, and again for 60 minutes, with notify-send",
+        "- Off with `desktop: false` in `<factory home>/alerts.yaml`; nothing is sent without notify-send or a display session",
+        "- Answers `{alerted: string[]}`: the notice keys alerted",
+        "- Fails when a notification fails to send; those are retried by the next check",
+      ].join("\n") },
       {},
       [],
       false,

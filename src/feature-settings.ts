@@ -29,32 +29,65 @@ function settingsRows(answer: SettingsAnswer, only?: Set<string>): CardRow[] {
 
 export const SETTINGS = feature({
   name: "settings",
+  setup: true,
   actions: {
-    "models.get": spec("The factory models: the provider/model ids tasks and repository settings may use", {}, [], false, (_params, result: { models: string[] }) =>
+    "models.get": spec(
+      { summary: "The factory models: the provider/model ids tasks and settings may use", help: [
+        "- Answers `{models: string[]}`",
+      ].join("\n") },
+      {}, [], false, (_params, result: { models: string[] }) =>
       card("action", "quiet", result.models.length === 0 ? "no models set" : "models", { rows: result.models.map((model) => ({ label: "model", text: model })) }),
     ),
     "models.set": spec(
-      "Replace the factory models",
-      { models: { type: "array", items: { type: "string" }, description: "provider/model ids" } },
+      { summary: "Replace the factory models", help: [
+        "- `models` replaces the whole list",
+        "- Answers `{models: string[]}`, the list now stored",
+      ].join("\n") },
+      { models: { type: "array", items: { type: "string" }, description: "Every provider/model id the factory may use" } },
       ["models"],
       true,
       (_params, result: { models: string[] }) => card("action", "quiet", `${plural(result.models.length, "model")} set`, { rows: result.models.map((model) => ({ label: "model", text: model })) }),
     ),
-    "repos.list": spec("The registered repositories (those with a settings file)", {}, [], false, (_params, result: { repos: string[] }) =>
+    "repos.list": spec(
+      { summary: "The registered repositories (those with a settings file)", help: [
+        "- Answers `{repos: string[]}`: primary checkout paths",
+      ].join("\n") },
+      {}, [], false, (_params, result: { repos: string[] }) =>
       card("action", "quiet", result.repos.length === 0 ? "no repositories registered" : (result.repos.length === 1 ? "1 repository" : `${result.repos.length} repositories`), { rows: result.repos.map((repo) => ({ label: "repository", text: repo })) }),
     ),
-    "repos.add": spec("Register a repository: give it a settings file", { repo: REPO }, ["repo"], true, (_params, result: { repo: string }) => card("action", "quiet", `registered ${result.repo}`)),
-    "branches.list": spec("The repository's local branches", { repo: REPO }, ["repo"], false, (_params, result: { branches: { name: string }[] }) =>
+    "repos.add": spec(
+      { summary: "Register a repository: give it a settings file", help: [
+        "- `repo`: a path inside the repository; its primary checkout is registered",
+        "- Already registered: nothing changes",
+        "- Answers `{repo, repos}`: the primary checkout and every registered repository",
+        "- Refused (not_found) when `repo` is not inside a git repository",
+      ].join("\n") },
+      { repo: { ...REPO, description: "A path inside the repository to register" } }, ["repo"], true, (_params, result: { repo: string }) => card("action", "quiet", `registered ${result.repo}`)),
+    "branches.list": spec(
+      { summary: "The repository's local branches", help: [
+        "- Answers `{branches: {name}[]}`",
+        "- Refused (not_found) when `repo` is not inside a git repository",
+      ].join("\n") },
+      { repo: REPO }, ["repo"], false, (_params, result: { branches: { name: string }[] }) =>
       card("action", "quiet", result.branches.length === 0 ? "no branches" : (result.branches.length === 1 ? "1 branch" : `${result.branches.length} branches`), {
         rows: result.branches.map((branch) => ({ label: "branch", text: branch.name })),
       }),
     ),
-    "settings.get": spec("The repository's stored settings, them resolved over the defaults, and the defaults", { repo: REPO }, ["repo"], false, (_params, result: SettingsAnswer) =>
+    "settings.get": spec(
+      { summary: "The repository's settings: stored, resolved over the defaults, and the defaults", help: [
+        "- Answers `{stored, resolved, defaults}`: `resolved` is the stored settings over the defaults",
+        "- Refused (not_found) when `repo` is not inside a git repository",
+      ].join("\n") },
+      { repo: REPO }, ["repo"], false, (_params, result: SettingsAnswer) =>
       card("action", "quiet", "settings", { rows: settingsRows(result) }),
     ),
     "settings.set": spec(
-      "Replace the repository's stored settings",
-      { repo: REPO, settings: { type: "object", description: "The stored settings", properties: schemaOf("repo") } },
+      { summary: "Replace the repository's stored settings", help: [
+        "- `settings` replaces the stored settings whole: a key left out falls back to its default; read the current and default values with settings.get first",
+        "- Answers `{stored, resolved, defaults}` as settings.get",
+        "- Refused when a model in `settings.models` is not a factory model (see models.get) or no factory models are set; invalid when a value does not fit its setting",
+      ].join("\n") },
+      { repo: REPO, settings: { type: "object", description: "The new stored settings, replacing the old whole", properties: schemaOf("repo") } },
       ["repo", "settings"],
       true,
       (params, result: SettingsAnswer) => {
@@ -63,7 +96,10 @@ export const SETTINGS = feature({
       },
     ),
     "config.get": spec(
-      "The repository's factory.yaml (the working copy) and a draft when it has none",
+      { summary: "The repository's factory.yaml, or a draft when it has none", help: [
+        "- Reads `factory.yaml` of the primary checkout's working copy",
+        "- Answers `{exists, text, draft, source}`: with a file `text` holds it; without one `draft` holds a drafted factory.yaml and `source` what it was drafted from",
+      ].join("\n") },
       { repo: REPO },
       ["repo"],
       false,
@@ -73,11 +109,15 @@ export const SETTINGS = feature({
           : card("action", "quiet", "no factory.yaml: a draft", { rows: result.source.length > 0 ? [{ label: "from", text: result.source.join(", ") }] : [], text: fenced(result.draft, "yaml") }),
     ),
     "config.write": spec(
-      "Check factory.yaml text and write it into a registered repository's checkout (not committed)",
+      { summary: "Check factory.yaml text and write it into a registered repository's checkout", help: [
+        "- Writes `factory.yaml` into the primary checkout's working copy; nothing is committed",
+        "- Answers `{path}`: the file written",
+        "- Refused: not_found when the repository is not registered (repos.add first); invalid when `text` is not a valid factory.yaml; refused when the file exists and `overwrite` is not true",
+      ].join("\n") },
       {
         repo: REPO,
-        text: { type: "string", description: "The factory.yaml text" },
-        overwrite: { type: "boolean", description: "Replace an existing factory.yaml" },
+        text: { type: "string", description: "The factory.yaml text to write" },
+        overwrite: { type: "boolean", description: "true: replace an existing factory.yaml" },
       },
       ["repo", "text"],
       true,

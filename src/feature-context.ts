@@ -87,8 +87,12 @@ export const CONTEXT = feature({
   name: "context",
   actions: {
     "contexts.get": spec(
-      "Every recorded launch of an agent: the parts of its first context and its first request's cache share. Answers {agent, contexts: {role, at, parts: {name, source, stable, chars, tokens, text}[], cacheShare}[]} ordered by at; [] when none was recorded",
-      { agent: { type: "string", description: "The agent's handle <type>:<id>: an AgentRow id, TaskView.contextHandles or ScoutView.contextHandle" } },
+      { summary: "What an agent got at each launch: its first context and cache share", help: [
+        "- `agent`: a handle `<type>:<id>`; types orchestrator, reviewer (a wave's, else a standalone task's), planner, architect, scout, coder, documenter, fast-coder, fast-documenter",
+        "- Answers `{agent, contexts: {role, at, parts: {name, source, stable, chars, tokens, text}[], cacheShare}[]}` ordered by `at`; `contexts` is [] when none was recorded",
+        "- Refused (invalid) for a handle without `<type>:` or an unknown type; not_found when the id names no such wave, task or scout",
+      ].join("\n") },
+      { agent: { type: "string", description: "Handle <type>:<id>: an agents-table row id, a task's contextHandles or a scout's contextHandle" } },
       ["agent"],
       false,
       (_params, result: Answer) => {
@@ -103,5 +107,5 @@ export const CONTEXT = feature({
   get handlers(): Handlers {
     return HANDLERS;
   },
-  toolBlurb: '"contexts.get" shows what an agent got at each launch, by its handle.',
+  toolBlurb: '"contexts.get" when an agent acted on something it should or should not have known.',
 });
