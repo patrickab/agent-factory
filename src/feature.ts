@@ -27,7 +27,7 @@ export interface ActionText {
 /** `view` and `decides` are functions: the JSON of `ACTIONS` (CLI `--json`, pi-host) carries only the spec. */
 export interface ActionSpec {
   summary: string;
-  help?: string;
+  help: string;
   params: { type: "object"; required: string[]; properties: Record<string, Schema> };
   mutates: boolean;
   view?: View;
@@ -59,9 +59,8 @@ export function feature<A extends string>(declared: Feature<A>): Feature<A> {
   return declared;
 }
 
-export function spec(text: string | ActionText, properties: Record<string, Schema>, required: string[], mutates: boolean, view?: View, decides?: CauseReader): ActionSpec {
-  const described = typeof text === "string" ? { summary: text } : text;
-  return { ...described, params: { type: "object", required, properties }, mutates, view, decides };
+export function spec(text: ActionText, properties: Record<string, Schema>, required: string[], mutates: boolean, view?: View, decides?: CauseReader): ActionSpec {
+  return { ...text, params: { type: "object", required, properties }, mutates, view, decides };
 }
 
 /** The tool schema's description of each param key two or more offered actions declare: true for every one of them. */

@@ -100,6 +100,6 @@ export function agentActions(actions: Record<string, ActionSpec>, name?: string)
   const spec = Object.hasOwn(actions, name) ? actions[name] : undefined;
   if (spec === undefined) return agentError({ code: "not_found", message: `no action ${name}` }).replace(/next: .*$/, "next: factory actions lists them");
   const params = schemaLines(spec.params.properties, spec.params.required, "  ");
-  const help = spec.help === undefined ? [] : ["", spec.help.trimEnd()];
+  const help = ["", spec.help.trimEnd()];
   return [`${name} ${paramSignature(spec)} - ${spec.summary}${spec.mutates ? "" : " (reads only)"}`, ...(params.length > 0 ? params : ["  no params"]), ...help].join("\n");
 }

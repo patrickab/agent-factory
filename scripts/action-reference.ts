@@ -4,7 +4,7 @@ import { agentActions } from "../src/agent-view.ts";
 import { ACTIONS } from "../src/core.ts";
 import { FEATURES } from "../src/features.ts";
 
-const sections = FEATURES.map((entry) => {
+const sections = FEATURES.filter((entry) => Object.keys(entry.actions).length > 0).map((entry) => {
   const actions = Object.keys(entry.actions).map((name) => `\`\`\`text\n${agentActions(ACTIONS, name)}\n\`\`\``);
   return [`### ${entry.name}`, ...actions].join("\n\n");
 });
