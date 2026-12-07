@@ -297,7 +297,7 @@ const GOAL: Schema = {
     requirements: { ...BULLETS, description: "At least one" },
     constraints: BULLETS,
     from: { ...BULLETS, description: "Ids of the brainstorm records the goal comes from" },
-    tasks: { type: "array", items: { ...WAVE_TASK_ITEM, properties: WRITTEN_TASK_PROPERTIES }, description: "Tasks you wrote yourself, placed into a wave as they are; keys unique and after within the plan file" },
+    tasks: { type: "array", items: { ...WAVE_TASK_ITEM, properties: WRITTEN_TASK_PROPERTIES }, description: "Tasks you wrote yourself, placed into a wave as they are" },
   },
 };
 
@@ -324,8 +324,17 @@ export const PLANS = feature({
   name: "plans",
   actions: {
     "plans.start": spec(
-      "Start a plan: the memory store <repository's dir name>/<name> (map, run), the central branch off the target (the branch checked out in the caller's cwd, where the plan lands) and its worktree, recorded in the store's run/plan.md. waves.start with this plan targets the central branch. Refused when the store or the branch exists. Deploy order for a format change: push the branch, deploy, restart every process that writes the converted files (pi-hosts, supervisor sessions), run the one-time scripts, delete the scripts in a commit. Answers {store, repo, branch, worktree}",
-      { repo: REPO, name: { type: "string", description: "The plan's name: the store's last segment and the default branch" }, branch: { type: "string", description: "The central branch. Default: name" } },
+      {
+        summary: "Start a plan: its memory store, a central branch off the target and the branch's worktree",
+        help: [
+          "- Store: <repository's dir name>/<name> (map, run); the plan is recorded in its run/plan.md",
+          "- Target: the branch checked out in the caller's cwd; the plan lands there",
+          "- branch: the central branch, off the target. Default: name. waves.start with this plan targets it",
+          "- Answers {store, repo, branch, worktree, target}",
+          "- Refused when the store or the branch exists",
+        ].join("\n"),
+      },
+      { repo: REPO, name: { type: "string", description: "The plan's name: the store's last segment, the default branch" }, branch: { type: "string", description: "The central branch. Default: name" } },
       ["repo", "name"],
       true,
       (_params, plan: Plan) =>
@@ -337,8 +346,20 @@ export const PLANS = feature({
         }),
     ),
     "plans.finish": spec(
-      "Finish a plan once the owner approved its merge: refused while a wave of the plan is not merged or cancelled. Commits the decisions of the repository's brainstorm to DECISIONS.md on the central branch when they changed, so the target carries them; proves the central tip green (refused while the proof runs; a failed proof is answered with its gate and log and proven again), lands the central branch on the plan's target branch (rebase onto a moved target, autostash of a dirty checkout); the store and the central worktree stay. Answers {store, branch, target, commit, stashConflicts, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
-      { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
+      {
+        summary: "Land a finished plan's central branch on its target",
+        help: [
+          "- Call once the owner approved the merge",
+          "- Commits the decisions of the repository's brainstorm to DECISIONS.md on the central branch when they changed",
+          "- Proves the central tip green, then lands it on the target: rebase onto a moved target, autostash of a dirty checkout",
+          "- The store and the central worktree stay",
+          "- Answers {store, branch, target, commit, stashConflicts, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
+          "- Refused while a wave of the plan is not merged or cancelled, and while the proof runs",
+          "- A failed proof is answered with its gate and log; the next call proves again",
+          "- Fails on a rebase conflict, a failed merge gate or uncommitted changes in the central worktree",
+        ].join("\n"),
+      },
+      { plan: { type: "string", description: "The plan's store" } },
       ["plan"],
       true,
       (_params, finished: { store: string; branch: string; target: string; commit: string }) =>
@@ -350,8 +371,17 @@ export const PLANS = feature({
         }),
     ),
     "plans.get": spec(
-      "The plan by goal, read-only: the plan file's goals in order, each with what was written and its state (the tags of the waves naming it, oldest first, and their summed cost; a wave serving several goals counts whole in each), and every wave of the plan once with its stage, cost (its orchestrator's turns included), goals and tasks (key, title, state, commit of its last merge, declared files), and the execution plan: its entries in order with their state (planned or their wave's stage and id, the tags they wait for). Answers {store, at, goals, waves, execution: {at, by, waves} | null}; without a plan file at null and goals []",
-      { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
+      {
+        summary: "Read a plan by goal: goals with their state, its waves and the execution plan",
+        help: [
+          "- Answers {store, at, goals, waves, execution}:",
+          "  - at: when the applied plan file was written; null and goals [] without a plan file",
+          "  - goals: the plan file's goals in order, each as written plus cost and waves (tags naming it, oldest first); a wave serving several goals counts whole in each",
+          "  - waves: every wave of the plan once: {id, tag, title, stage, goals, cost (its orchestrator's turns included), tasks: {key, title, state, commit (of its last merge) | null, files (declared)}[]}",
+          "  - execution: {at, by, waves} | null; waves: the entries in order, each with state (planned or its wave's stage), wave (id | null) and waits (tags it waits for)",
+        ].join("\n"),
+      },
+      { plan: { type: "string", description: "The plan's store" } },
       ["plan"],
       false,
       (_params, state: PlanState) => {
@@ -362,11 +392,26 @@ export const PLANS = feature({
       },
     ),
     "plans.write": spec(
-      "Write the plan file: the whole list of the plan's goals in order (never a part), each with id, title, today, requirements, constraints and the tasks you wrote yourself. Every write is kept as a version; goals equal to the last version store nothing. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[]}: per added, changed or removed goal the whole goal before and after (null: absent). A write changes no started wave: the planner plans the difference as a follow-up wave; then waves that can start are declared. pending: true buffers the write instead: goals stay the whole list as it shall be once flushed, nothing starts, and at, goals and changes are the pending version's (changes: every pending change against the applied goals). A write without pending is refused while changes are pending. Pending changes are applied only by plans.flush; a planner turn and a wave declaration work on the applied version",
       {
-        plan: { type: "string", description: "The plan's store, as plans.start answered" },
+        summary: "Write the plan file: the whole list of the plan's goals in order",
+        help: [
+          "- goals: always the whole list, never a part. Each goal:",
+          "  - id: A-Z a-z 0-9 . _ -, unique in the plan file; title",
+          "  - requirements (at least one), today (what exists and why the goal matters), constraints: bullet strings",
+          "  - from: ids of the brainstorm records it comes from",
+          "  - tasks: tasks you wrote yourself, the fields of waves.start's tasks without replaces; placed into a wave as they are; keys unique and after within the plan file",
+          "- Every write is a version; goals equal to the last version store nothing",
+          "- A write changes no started wave; afterwards waves that can start are declared and the planner takes a turn",
+          "- pending: true buffers the write: goals are the whole list as it shall be once flushed; no planner turn, no wave declared; only plans.flush applies it",
+          "- Answers {store, at, goals (ids in order), changed, changes: {goal, old, new}[]}: per added, changed or removed goal the whole goal before and after (null: absent)",
+          "  - With pending: at, goals and changes are the pending version's; changes: every pending change against the applied goals",
+          "- Refused without pending while changes are pending",
+        ].join("\n"),
+      },
+      {
+        plan: { type: "string", description: "The plan's store" },
         goals: { type: "array", items: GOAL, description: "The whole plan file, goals in order" },
-        pending: { type: "boolean", description: "Buffer the write as pending changes: no planner turn, no wave declared" },
+        pending: { type: "boolean", description: "Buffer the write as pending changes" },
       },
       ["plan", "goals"],
       true,
@@ -376,8 +421,14 @@ export const PLANS = feature({
         }),
     ),
     "plans.pending": spec(
-      "The pending changes of the plan file, read-only: per goal a buffered plans.write with pending: true changes, the whole goal before and after (null: absent), against the applied goals. Answers {store, changes: {goal, old, new}[]}; [] when nothing is pending",
-      { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
+      {
+        summary: "Read the pending changes of the plan file",
+        help: [
+          "- What writes with pending: true buffered, against the applied goals",
+          "- Answers {store, changes: {goal, old, new}[]}: per goal the whole goal before and after (null: absent); [] when nothing is pending",
+        ].join("\n"),
+      },
+      { plan: { type: "string", description: "The plan's store" } },
       ["plan"],
       false,
       (_params, pending: { store: string; changes: PlanChange[] }) =>
@@ -387,8 +438,15 @@ export const PLANS = feature({
         }),
     ),
     "plans.flush": spec(
-      "Apply the pending changes of the plan file as one new version, then advance the plan as after a plans.write: waves that can start are declared and the planner gets one turn on the change. Nothing pending: changed false, nothing starts. Answers {store, at, goals (the ids in order), changed, changes: {goal, old, new}[]}: the applied version after the flush (at null and goals [] without one) and the changes it applied",
-      { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
+      {
+        summary: "Apply the pending changes of the plan file as one new version",
+        help: [
+          "- Then advances the plan as after plans.write: waves that can start are declared, the planner takes one turn on the change",
+          "- Nothing pending: changed false, nothing starts",
+          "- Answers {store, at, goals (ids in order), changed, changes: {goal, old, new}[]}: the applied version after the flush (at null and goals [] without one) and the changes it applied",
+        ].join("\n"),
+      },
+      { plan: { type: "string", description: "The plan's store" } },
       ["plan"],
       true,
       (_params, flushed: { store: string; changed: boolean; changes: PlanChange[] }) =>

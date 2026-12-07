@@ -200,11 +200,20 @@ export const POINTS = feature({
   name: "points",
   actions: {
     "points.close": spec(
-      "Close points of a plan's list (handled), or with drop: true remove them for good (never valid, or of no interest). Every id must be on the list, else nothing is written. Answers {store, changed: the points as they were, dropped, open: the list's open count after}",
       {
-        plan: { type: "string", description: "The plan's memory-store" },
+        summary: "Close or drop points of a plan's open-points list",
+        help: [
+          "- A point: something a reviewer or coder noted in a merged wave that no round acted on: a minor finding, a handover, a risk or a contract change request. The factory appends a wave's points to its plan's list when the wave merges",
+          "- `ids`: whole point ids, 8 hex chars computed from the point's content, as `plans.report` lists them",
+          "- Default: the points are marked closed (handled) and stay on the list; `drop: true` removes them for good (never valid, or of no interest): a dropped point never comes back",
+          "- Answers `{store, changed: Point[] (the points as they were before), dropped, open: the list's open count after}`",
+          "- Refused (`not_found`) when an id is not on the list (dropped ones count as absent); nothing is written then",
+        ].join("\n"),
+      },
+      {
+        plan: { type: "string", description: "The plan whose list holds the points" },
         ids: { type: "array", items: { type: "string" }, description: "Whole point ids (8 hex chars)" },
-        drop: { type: "boolean", description: "true: remove the points from the list. Default: mark them closed" },
+        drop: { type: "boolean", description: "true: remove the points for good. Default: mark them closed" },
       },
       ["plan", "ids"],
       true,
@@ -217,5 +226,5 @@ export const POINTS = feature({
   get handlers(): Handlers {
     return { "points.close": (params) => closePoints(params) };
   },
-  toolBlurb: '"points.close" closes or drops points of a plan\'s list.',
+  toolBlurb: '"points.close" settles points of a plan\'s open-points list.',
 });
