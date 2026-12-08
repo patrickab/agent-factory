@@ -415,7 +415,7 @@ describe("waves", () => {
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
     const { logs } = await openBrainstorm(repo);
-    const question = await logs.question.add({ title: "which store", text: "where it lives", idea: [], state: "open" }, "user");
+    const question = await logs.question.add({ title: "which store", text: "where it lives", idea: [] }, "user");
     const low = await logs.decision.add({ title: "low decision", text: "later", closes_questions: [], priority: 1 }, "user");
     const high = await logs.decision.add({ title: "high decision", text: "first", closes_questions: [question.id], priority: 5 }, "user");
     const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo }) as Promise<{ alreadyLanded: boolean }>;

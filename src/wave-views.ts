@@ -2,7 +2,7 @@
  * The wave as clients see it (`waves.get`, `waves.list`, `sessions.cost`), and what the wave's runner, the plugin and
  * the notifier ask of the core about waves.
  */
-import { brainstormTree, sessionBrainstormLook, type BrainstormLook, type BrainstormTree } from "./brainstorm.ts";
+import { sessionBrainstormLook, type BrainstormLook } from "./brainstorm.ts";
 import { brainstormGraph, type BrainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput } from "./brainstorm-graph.ts";
 import { isPlanLanded, servedGoals } from "./feature-plans.ts";
 import { readPlanFile } from "./plan-file.ts";
@@ -546,8 +546,8 @@ function factoryStoresByPlanName(look: BrainstormLook, planNames: string[]): Map
   return new Map([...stores].map(([planName, planStores]) => [planName, [...new Set(planStores)]]));
 }
 
-/** The brainstorm answer of `waves.list` and `brainstorm.get`: its logs, their link tree and the relation graph over its plans' waves and tasks. */
-export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormLook & { tree: BrainstormTree; graph: BrainstormGraph }> {
+/** The brainstorm answer of `waves.list` and `brainstorm.get`: its logs and the relation graph over its plans' waves and tasks. */
+export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormLook & { graph: BrainstormGraph }> {
   const planItems = [...look.logs.plan.items, ...look.logs.specification.items];
   const planNames = [...new Set(planItems.map((item) => String(item.plan_name)))];
   const allWaves = await listWaves();
@@ -591,5 +591,5 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
   for (const [store, planName] of planNameOfStore) {
     for (const row of (await plannerView(store))?.agents ?? []) agents.push({ row, planName });
   }
-  return { ...look, tree: brainstormTree(look.logs), graph: brainstormGraph({ logs: look.logs, plans, waves, tasks, agents }) };
+  return { ...look, graph: brainstormGraph({ logs: look.logs, plans, waves, tasks, agents }) };
 }

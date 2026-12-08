@@ -23,7 +23,7 @@ describe("waves", () => {
     const repo = makeRepo();
     await openBrainstorm(repo);
     await callAction("brainstorm.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } });
-    await callAction("brainstorm.call", { repo, record: "question", op: "add", data: { title: "a question", text: "t", idea: [], state: "open" } });
+    await callAction("brainstorm.call", { repo, record: "question", op: "add", data: { title: "a question", text: "t", idea: [] } });
     const marked = `marked-${crypto.randomUUID()}`;
     await markBrainstormSession(marked, repo);
     type BrainstormListing = { brainstorm: unknown; tree: FactoryTree };
@@ -43,11 +43,11 @@ describe("waves", () => {
     const marked = `marked-${crypto.randomUUID()}`;
     await markBrainstormSession(marked, repo);
     await writeTask({ ...fakeRecord(taskId(1), repo), from: ["idea-1"] });
-    type Graph = { nodes: { kind: string; id: string; state: string; from: string[] }[]; roots: string[] };
+    type Graph = { nodes: { kind: string; id: string; status: string; from: string[] }[]; roots: string[] };
     const { brainstorm } = (await callAction("waves.list", { origin: marked }, { cwd: repo })) as { brainstorm: { graph: Graph } };
     const task = brainstorm.graph.nodes.find((node) => node.kind === "task")!;
     expect(task.from).toEqual(["idea-1"]);
-    expect(brainstorm.graph.nodes.find((node) => node.id === "idea-1")!.state).toBe("factory");
+    expect(brainstorm.graph.nodes.find((node) => node.id === "idea-1")!.status).toBe("building");
     expect(brainstorm.graph.roots).toContain("idea-1");
     expect(brainstorm.graph.roots).not.toContain(task.id);
     expect(brainstorm).toEqual((await callAction("brainstorm.get", { repo })) as typeof brainstorm);

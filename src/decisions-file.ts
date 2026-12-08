@@ -4,7 +4,7 @@
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { byPriorityFirst, findBrainstorm, type Brainstorm } from "./brainstorm.ts";
+import { findBrainstorm, itemsByPriority, type Brainstorm } from "./brainstorm.ts";
 import type { Plan } from "./feature-plans.ts";
 import { commitFile } from "./git.ts";
 import { runCommand } from "./run.ts";
@@ -13,8 +13,9 @@ export const DECISIONS_FILE = "DECISIONS.md";
 
 type Decision = Awaited<ReturnType<Brainstorm["logs"]["decision"]["state"]>>[number];
 
+/** `decisions` highest priority first (`itemsByPriority`). */
 export function decisionsMarkdown(decisions: Decision[]): string {
-  const sections = byPriorityFirst(decisions, "priority").map((decision) => {
+  const sections = decisions.map((decision) => {
     const links = [
       decision.closes_questions.length > 0 ? `Answers: ${decision.closes_questions.join(", ")}` : "",
       decision.ideas.length > 0 ? `Ideas: ${decision.ideas.join(", ")}` : "",
@@ -30,7 +31,7 @@ export function decisionsMarkdown(decisions: Decision[]): string {
 export async function commitDecisionsFile(plan: Plan): Promise<boolean> {
   const brainstorm = findBrainstorm(plan.repo);
   if (!brainstorm) return false;
-  const decisions = await brainstorm.logs.decision.state();
+  const decisions = await itemsByPriority(brainstorm.logs.decision);
   await writeFile(join(plan.worktree, DECISIONS_FILE), decisionsMarkdown(decisions));
   return commitFile(runCommand, plan.worktree, DECISIONS_FILE, "docs: the repository's decisions");
 }

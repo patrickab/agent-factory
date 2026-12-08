@@ -83,7 +83,7 @@ export const WAVES = feature({
       (_params, result: SessionCost) => card("action", "quiet", `${dollars(result.cost)} spent by the factory`, { cost: Math.round(result.cost * 100) }),
     ),
     "waves.list": spec(
-      { summary: "List waves with their orchestrators, planners, factory tree and agents table", help: "- Filters repo, tag, origin, open combine; none: every wave\n- With origin also the planners the session gave a turn, the session's agents outside its waves, and its brainstorm\n- The tree holds the planned entries of the waves' execution plans\n- Answers `{waves, orchestrators, planners, tree: {header, rows}, agents: {rows, foot}, brainstorm: {repo, store, logs, tree, graph: {nodes, roots}} | null}`; brainstorm is null without origin or for an ordinary session\n- Refused (invalid): an empty origin or an invalid tag" },
+      { summary: "List waves with their orchestrators, planners, factory tree and agents table", help: "- Filters repo, tag, origin, open combine; none: every wave\n- With origin also the planners the session gave a turn, the session's agents outside its waves, and its brainstorm\n- The tree holds the planned entries of the waves' execution plans\n- Answers `{waves, orchestrators, planners, tree: {header, rows}, agents: {rows, foot}, brainstorm: {repo, store, logs, graph: {nodes, roots}} | null}`; brainstorm is null without origin or for an ordinary session\n- Refused (invalid): an empty origin or an invalid tag" },
       {
         repo: { type: "string", description: "Only this repository's waves" },
         tag: { type: "string", description: "Only the waves under this tag" },

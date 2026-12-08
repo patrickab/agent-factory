@@ -15,7 +15,7 @@ useCoreFixture();
 const test = caseTests();
 
 type LogView = { seq: number; items: Item[] };
-type BrainstormView = { repo: string; store: string; logs: Record<string, LogView> };
+type BrainstormView = { repo: string; store: string; logs: Record<string, LogView>; graph: { nodes: { id: string; status: string }[] } };
 
 const call = async (repo: string, tool: string, args: Record<string, unknown>) => {
   const [record, op] = tool.split("_");
@@ -26,7 +26,7 @@ const call = async (repo: string, tool: string, args: Record<string, unknown>) =
 test("brainstorm.call writes as the user and brainstorm.get answers every log in priority order", async () => {
   const repo = makeRepo();
   const brainstorm = await openBrainstorm(repo);
-  const question = await call(repo, "question_add", { title: "p", text: "t", idea: [], state: "open" });
+  const question = await call(repo, "question_add", { title: "p", text: "t", idea: [] });
   const decision = await call(repo, "decision_add", { title: "d", text: "t", closes_questions: [question?.id] });
   const low = await call(repo, "idea_add", { title: "low", text: "t", priority: 1 });
   const high = await call(repo, "idea_add", { title: "high", text: "t", priority: 5 });
@@ -42,7 +42,7 @@ test("brainstorm.call writes as the user and brainstorm.get answers every log in
     expect(log.seq).toBe(lastSeq);
     expect(log.items.every((item) => item.by === "user")).toBe(true);
   }
-  expect(view.logs.question.items[0].state).toBe("answered");
+  expect(view.graph.nodes.find((node) => node.id === question?.id)?.status).toBe("answered");
   expect(view.logs.idea.items.map((item) => item.title)).toEqual(["high", "low"]);
   const scratch = await call(repo, "idea_add", { title: "scratch", text: "t" });
   expect(await call(repo, "idea_purge", { id: scratch?.id })).toBeNull();
@@ -176,8 +176,8 @@ test("brainstorm.flush refuses while a question under the plan's ideas is open, 
   const brainstorm = await openBrainstorm(repo);
   await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes", priority: 1 }, "user");
   const idea = await brainstorm.logs.idea.add({ title: "i", text: "t" }, "user");
-  const open = await brainstorm.logs.question.add({ title: "still open", text: "t", idea: [idea.id], state: "open" }, "user");
-  const answered = await brainstorm.logs.question.add({ title: "answered", text: "t", idea: [idea.id], state: "open" }, "user");
+  const open = await brainstorm.logs.question.add({ title: "still open", text: "t", idea: [idea.id] }, "user");
+  const answered = await brainstorm.logs.question.add({ title: "answered", text: "t", idea: [idea.id] }, "user");
   await brainstorm.logs.decision.add({ title: "d", text: "t", closes_questions: [answered.id] }, "user");
   await brainstorm.logs.specification.add({ plan_name: planName, title: "s", today: [], requirements: ["R"], constraints: [], ideas: [idea.id] }, "user");
   const flush = () => callAction("brainstorm.flush", { repo, plan_name: planName });
@@ -191,6 +191,22 @@ test("brainstorm.flush refuses while a question under the plan's ideas is open, 
 
   await brainstorm.logs.decision.add({ title: "e", text: "t", closes_questions: [open.id] }, "user");
   expect(((await flush()) as Flushed).changed).toBe(true);
+});
+
+test("brainstorm.flush refuses while a specification links to a purged record, naming it", async () => {
+  const repo = makeRepo();
+  const { store, planName } = await startedPlan(repo);
+  const brainstorm = await openBrainstorm(repo);
+  await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes", priority: 1 }, "user");
+  const idea = await brainstorm.logs.idea.add({ title: "i", text: "t" }, "user");
+  await brainstorm.logs.specification.add({ plan_name: planName, title: "s", today: [], requirements: ["R"], constraints: [], ideas: [idea.id] }, "user");
+  await brainstorm.logs.idea.purge(idea.id, "user");
+
+  const before = planFileText(store);
+  const refusal = await failure(callAction("brainstorm.flush", { repo, plan_name: planName }));
+  expect(refusal.code).toBe("refused");
+  expect(refusal.message).toContain(idea.id);
+  expect(planFileText(store)).toBe(before);
 });
 
 test("brainstorm.call stores the reason on the edit's log line", async () => {

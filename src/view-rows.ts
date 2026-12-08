@@ -8,8 +8,8 @@
  */
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
-import { brainstormTree, type BrainstormIdeaNode, type BrainstormLook, type BrainstormPlanNode, type BrainstormSpecificationNode } from "./brainstorm.ts";
-import type { Item as BrainstormItem } from "memory-store";
+import type { BrainstormLook } from "./brainstorm.ts";
+import { recordGraph, type GraphNode } from "./brainstorm-graph.ts";
 import type { AgentRow, WaveLook } from "./wave-views.ts";
 import type { PlannerView } from "./plan-views.ts";
 import type { ModelRole, Tier } from "./settings.ts";
@@ -413,62 +413,31 @@ function architectRow(planner: PlannerView): TreeRow {
   };
 }
 
-type BrainstormItemRowFields = { description: unknown; status: string; open: boolean; rows: (id: string) => TreeRow[] };
-
-function brainstormItemRow(parentId: string, name: string, fields: BrainstormItemRowFields): TreeRow {
-  const id = `${parentId}/${name}`;
-  const description = typeof fields.description === "string" ? oneLine(fields.description) : "";
-  return { ...EMPTY_ROW, id, kind: "brainstorm-item", name, description, status: fields.status, open: fields.open, rows: fields.rows(id) };
-}
-
-/** The repository's brainstorm: one closed row of its linked tree (`brainstormTree`), an item under each place it links to. */
+/**
+ * The repository's brainstorm: one closed row of its record graph (`recordGraph`), a node under each node it comes from.
+ * The statuses are the brainstorm's alone: the work a record reached shows in the `graph` of `waves.list`'s brainstorm.
+ */
 function brainstormRow(look: BrainstormLook): TreeRow {
-  const byId = (record: keyof BrainstormLook["logs"], id: string): BrainstormItem => look.logs[record].items.find((item) => item.id === id)!;
-  const leafRow = (parentId: string, record: "question" | "decision", id: string): TreeRow => {
-    const item = byId(record, id);
-    const status = record === "question" ? (item.state as string) : "";
-    return brainstormItemRow(parentId, id, { description: item.title, status, open: false, rows: () => [] });
+  const graph = recordGraph(look.logs);
+  const reached = new Set<string>();
+  const nodeRow = (parentId: string, node: GraphNode): TreeRow => {
+    reached.add(node.id);
+    const id = `${parentId}/${node.id}`;
+    const isOnPath = (child: GraphNode) => id.split("/").includes(child.id);
+    const children = graph.nodes.filter((child) => child.from.includes(node.id) && !isOnPath(child));
+    const rows = children.map((child) => nodeRow(id, child));
+    return { ...EMPTY_ROW, id, kind: "brainstorm-item", name: node.id, description: oneLine(node.title), status: node.status, open: false, rows };
   };
-  const ideaRow = (parentId: string, node: BrainstormIdeaNode): TreeRow => {
-    const openQuestions = node.questions.filter((id) => byId("question", id).state === "open").length;
-    return brainstormItemRow(parentId, node.idea, {
-      description: byId("idea", node.idea).title,
-      status: openQuestions > 0 ? `${openQuestions} open` : "",
-      open: false,
-      rows: (id) => [...node.questions.map((question) => leafRow(id, "question", question)), ...node.decisions.map((decision) => leafRow(id, "decision", decision))],
-    });
-  };
-  const specificationRow = (parentId: string, node: BrainstormSpecificationNode): TreeRow =>
-    brainstormItemRow(parentId, node.specification, {
-      description: byId("specification", node.specification).title,
-      status: "",
-      open: true,
-      rows: (id) => node.ideas.map((idea) => ideaRow(id, idea)),
-    });
-  const planRow = (node: BrainstormPlanNode): TreeRow => {
-    const plan = node.plan === null ? null : byId("plan", node.plan);
-    return brainstormItemRow("brainstorm", node.plan ?? node.plan_name, {
-      description: plan === null ? "" : node.plan_name,
-      status: plan?.approved === "yes" ? "approved" : "",
-      open: true,
-      rows: (id) => node.specifications.map((specification) => specificationRow(id, specification)),
-    });
-  };
-  const tree = brainstormTree(look.logs);
-  const rows = [
-    ...tree.plans.map(planRow),
-    ...tree.ideas.map((idea) => ideaRow("brainstorm", idea)),
-    ...tree.questions.map((question) => leafRow("brainstorm", "question", question)),
-    ...tree.decisions.map((decision) => leafRow("brainstorm", "decision", decision)),
-  ];
-  const specifications = look.logs.specification.items;
-  const openQuestions = look.logs.question.items.filter((item) => item.state === "open").length;
+  const rows = graph.nodes.filter((node) => node.from.length === 0).map((node) => nodeRow("brainstorm", node));
+  // A node only on a cycle has no root above it, so it stands at the top as well.
+  for (const node of graph.nodes) if (!reached.has(node.id)) rows.push(nodeRow("brainstorm", node));
+  const openQuestions = graph.nodes.filter((node) => node.kind === "question" && node.status === "open").length;
   const counts = [
     `${look.logs.idea.items.length} ideas`,
     `${look.logs.question.items.length} questions (${openQuestions} open)`,
     `${look.logs.decision.items.length} decisions`,
     `${look.logs.plan.items.length} plans`,
-    `${specifications.length} specifications`,
+    `${look.logs.specification.items.length} specifications`,
   ];
   return { ...EMPTY_ROW, id: "brainstorm", kind: "brainstorm", name: "brainstorm", description: counts.join(" · "), open: false, rows };
 }

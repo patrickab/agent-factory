@@ -562,7 +562,7 @@ describe("a factory session's brainstorm", () => {
     const brainstorm = await openBrainstorm(repo);
     const idea = await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
     await brainstorm.logs.idea.edit(idea.id, { text: "y" }, "user", idea.seq);
-    await brainstorm.logs.question.add({ title: "a question", text: "z", state: "open" }, "user");
+    await brainstorm.logs.question.add({ title: "a question", text: "z" }, "user");
     expect(await userTurn(await factorySession())).toBeUndefined();
 
     await markBrainstormSession(ORIGIN, repo);

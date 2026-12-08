@@ -202,7 +202,7 @@ test("agentTable lists every agent by started with a foot per type in order of f
   ]);
 });
 
-test("factoryTree shows a session's brainstorm as one closed first row of its linked tree", () => {
+test("factoryTree shows a session's brainstorm as one closed first row of its record graph, a node under each parent", () => {
   const item = (id: string, fields: Record<string, unknown>) => ({ id, seq: 1, at: NOW, by: "user", ...fields });
   const log = (items: ReturnType<typeof item>[]) => ({ seq: items.length, items });
   const brainstorm: BrainstormLook = {
@@ -211,9 +211,9 @@ test("factoryTree shows a session's brainstorm as one closed first row of its li
     logs: {
       idea: log([item("idea-1", { title: "one" }), item("idea-2", { title: "two" }), item("idea-3", { title: "three" })]),
       question: log([
-        item("question-1", { title: "q1", idea: ["idea-1"], state: "open" }),
-        item("question-2", { title: "q2", idea: ["idea-1"], state: "answered" }),
-        item("question-3", { title: "q3", idea: [], state: "open" }),
+        item("question-1", { title: "q1", idea: ["idea-1"] }),
+        item("question-2", { title: "q2", idea: ["idea-1"] }),
+        item("question-3", { title: "q3", idea: [] }),
       ]),
       decision: log([
         item("decision-1", { title: "d1", ideas: [], closes_questions: ["question-2"] }),
@@ -232,17 +232,20 @@ test("factoryTree shows a session's brainstorm as one closed first row of its li
   expect(brainstormRow).toMatchObject({ id: "brainstorm", kind: "brainstorm", open: false, description: "3 ideas · 3 questions (2 open) · 3 decisions · 1 plans · 2 specifications" });
   type Shape = [string, string, Shape[]];
   const shape = (row: TreeRow): Shape => [row.id, row.status, row.rows.map(shape)];
-  const s1 = "brainstorm/plan-1/specification-1";
-  const s2 = "brainstorm/p2/specification-2";
+  const i1 = "brainstorm/idea-1";
+  const i2 = "brainstorm/idea-2";
   expect(brainstormRow.rows.map(shape)).toEqual([
-    ["brainstorm/plan-1", "approved", [[s1, "", [
-      [`${s1}/idea-1`, "1 open", [[`${s1}/idea-1/question-1`, "open", []], [`${s1}/idea-1/question-2`, "answered", []], [`${s1}/idea-1/decision-1`, "", []]]],
-      [`${s1}/idea-2`, "", [[`${s1}/idea-2/decision-2`, "", []]]],
-    ]]]],
-    ["brainstorm/p2", "", [[s2, "", [[`${s2}/idea-1`, "1 open", [[`${s2}/idea-1/question-1`, "open", []], [`${s2}/idea-1/question-2`, "answered", []], [`${s2}/idea-1/decision-1`, "", []]]]]]]],
-    ["brainstorm/idea-3", "", []],
+    [i1, "open", [
+      [`${i1}/question-1`, "open", []],
+      [`${i1}/question-2`, "answered", [[`${i1}/question-2/decision-1`, "decided", []]]],
+      [`${i1}/specification-1`, "planned", []],
+      [`${i1}/specification-2`, "planned", []],
+    ]],
+    [i2, "planned", [[`${i2}/decision-2`, "decided", []], [`${i2}/specification-1`, "planned", []]]],
+    ["brainstorm/idea-3", "decided", []],
     ["brainstorm/question-3", "open", []],
-    ["brainstorm/decision-3", "", []],
+    ["brainstorm/decision-3", "decided", []],
+    ["brainstorm/plan-1", "planned", [["brainstorm/plan-1/specification-1", "planned", []]]],
   ]);
   const rows = allRows([brainstormRow]);
   const shownNames = new Set(rows.map((row) => row.name));

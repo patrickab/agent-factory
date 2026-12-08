@@ -1,6 +1,6 @@
 /**
  * The views' access to the repository's brainstorm (`brainstorm.ts`) as the human role `user`.
- * - `brainstorm.get` reads every log and their links (`brainstormTree`), `brainstorm.call` runs one of the user's generated tools
+ * - `brainstorm.get` reads every log and their relation graph, `brainstorm.call` runs one of the user's generated tools
  *   through `Log.perform`
  * - `brainstorm.flush` writes an approved plan's specifications as its plan file's goals once no question under their
  *   ideas is open (`flushApprovedPlan` is the planner runner's own flush before each turn)
@@ -12,7 +12,8 @@
 import { basename } from "node:path";
 import { card } from "./cards.ts";
 import { brainstormAnswer } from "./wave-views.ts";
-import { BRAINSTORM_RECORDS, brainstormTree, findBrainstorm, lookBrainstorm, markBrainstormSession, openBrainstorm, type Brainstorm, type BrainstormRecordName } from "./brainstorm.ts";
+import { BRAINSTORM_RECORDS, findBrainstorm, lookBrainstorm, markBrainstormSession, openBrainstorm, type Brainstorm, type BrainstormRecordName } from "./brainstorm.ts";
+import { recordGraph, type GraphNode } from "./brainstorm-graph.ts";
 import { primaryOf, type Params } from "./core-shared.ts";
 import { feature, REPO, spec } from "./feature.ts";
 import { advancePlan } from "./feature-planner.ts";
@@ -31,21 +32,25 @@ async function brainstormOf(params: Params, cwd: string | undefined): Promise<Br
   return brainstorm;
 }
 
+type ApprovedPlan = { plan: Item; goals: Goal[]; openQuestions: GraphNode[]; missingLinks: string[] };
+
 /**
- * The goals an approved plan's specifications make, highest priority first, and the open questions under their ideas
- * (tree order, each once); null: no brainstorm, not approved or no specification.
+ * The approved plan record and the goals its specifications make, highest priority first; null: not approved or no specification.
+ * - `openQuestions`: the open questions on the ideas the specifications realise
+ * - `missingLinks`: ids the specifications link to that name no live record
  */
-export async function approvedSpecifications(brainstorm: Brainstorm, planName: string): Promise<{ goals: Goal[]; openQuestions: Item[] } | null> {
+async function approvedSpecifications(brainstorm: Brainstorm, planName: string): Promise<ApprovedPlan | null> {
   const { logs } = await lookBrainstorm(brainstorm);
-  const isApproved = logs.plan.items.some((item) => item.plan_name === planName && item.approved === "yes");
-  if (!isApproved) return null;
+  const plan = logs.plan.items.find((item) => item.plan_name === planName && item.approved === "yes");
+  if (plan === undefined) return null;
   const specifications = logs.specification.items.filter((item) => item.plan_name === planName);
   if (specifications.length === 0) return null;
-  const planNode = brainstormTree(logs).plans.find((node) => node.plan_name === planName);
-  const questionIds = new Set(planNode?.specifications.flatMap((node) => node.ideas.flatMap((idea) => idea.questions)));
-  const openQuestions = [...questionIds]
-    .map((questionId) => logs.question.items.find((question) => question.id === questionId) as Item)
-    .filter((question) => question.state === "open");
+  const graph = recordGraph(logs);
+  const specificationIds = new Set(specifications.map((item) => item.id));
+  const ideaIds = new Set(specifications.flatMap((item) => item.ideas as string[]));
+  const isOpenQuestionOnIdeas = (node: GraphNode) => node.kind === "question" && node.status === "open" && node.from.some((id) => ideaIds.has(id));
+  const openQuestions = graph.nodes.filter(isOpenQuestionOnIdeas);
+  const missingLinks = graph.nodes.filter((node) => specificationIds.has(node.id)).flatMap((node) => node.missing);
   const goals = specifications.map((item) => ({
     id: item.id,
     title: item.title as string,
@@ -54,7 +59,7 @@ export async function approvedSpecifications(brainstorm: Brainstorm, planName: s
     constraints: item.constraints as string[],
     from: [item.id],
   }));
-  return { goals, openQuestions };
+  return { plan, goals, openQuestions, missingLinks };
 }
 
 /** The planner runner's flush: never over pending plan-file changes, never advances the plan (the runner plans the change). */
@@ -64,15 +69,16 @@ export async function flushApprovedPlan(store: string): Promise<void> {
   const brainstorm = findBrainstorm(plan.repo);
   if (brainstorm === null) return;
   const approved = await approvedSpecifications(brainstorm, plan.store.slice(`${basename(plan.repo)}/`.length));
-  if (approved === null || approved.openQuestions.length > 0 || (await pendingChanges(store)).length > 0) return;
+  const isFlushable = approved !== null && approved.openQuestions.length === 0 && approved.missingLinks.length === 0;
+  if (!isFlushable || (await pendingChanges(store)).length > 0) return;
   await writePlanFile(store, approved.goals);
 }
 
-/** Adds `store` to the `factory_plans` of the brainstorm plan record `planName`. */
-async function recordFactoryPlan(planLog: Brainstorm["logs"]["plan"], planName: string, store: string): Promise<void> {
-  const record = (await planLog.state()).find((item) => item.plan_name === planName);
-  if (record === undefined || record.factory_plans.includes(store)) return;
-  await planLog.edit(record.id, { factory_plans: [...record.factory_plans, store] }, "factory", record.seq, `flushed into ${store}`);
+/** Adds `store` to the plan record's `factory_plans`; refused when the record changed since `plan` was read. */
+async function recordFactoryPlan(planLog: Brainstorm["logs"]["plan"], plan: Item, store: string): Promise<void> {
+  const factoryPlans = plan.factory_plans as string[];
+  if (factoryPlans.includes(store)) return;
+  await planLog.edit(plan.id, { factory_plans: [...factoryPlans, store] }, "factory", plan.seq, `flushed into ${store}`);
 }
 
 const HANDLERS: Handlers = {
@@ -105,22 +111,24 @@ const HANDLERS: Handlers = {
     if (plan === undefined || plan.repo !== targetRepo) throw new FactoryError("not_found", `brainstorm.flush: ${targetRepo} has no plan ${planName}`);
     const approved = await approvedSpecifications(brainstorm, planName);
     if (approved === null) throw new FactoryError("refused", `brainstorm.flush: the plan ${planName} is not approved in ${repo}'s brainstorm or has no specification`);
+    if (approved.missingLinks.length > 0) {
+      throw new FactoryError("refused", `brainstorm.flush: the plan ${planName}'s specifications link to ${approved.missingLinks.join(", ")}, which name no live brainstorm record`);
+    }
     if (approved.openQuestions.length > 0) {
-      const open = approved.openQuestions.map((question) => `${question.id} (${question.title as string})`).join(", ");
+      const open = approved.openQuestions.map((question) => `${question.id} (${question.title})`).join(", ");
       throw new FactoryError("refused", `brainstorm.flush: the plan ${planName} has open questions: ${open}`);
     }
     const { file, changed, changes } = await writePlanFile(store, approved.goals);
-    await recordFactoryPlan(brainstorm.logs.plan, planName, store);
+    await recordFactoryPlan(brainstorm.logs.plan, approved.plan, store);
     if (changed) await advancePlan(store, { env, origin });
     return { store, plan_name: planName, at: file.at, goals: file.goals.map((goal) => goal.id), changed, changes };
   },
   "brainstorm.open": async (params, { cwd, origin }) => {
     if (!origin) throw new FactoryError("invalid", "brainstorm.open needs the calling session");
     const repo = await primaryOf(params.repo as string, cwd);
-    const brainstorm = await openBrainstorm(repo);
+    const { logs } = await lookBrainstorm(await openBrainstorm(repo));
     const mark = await markBrainstormSession(origin, repo);
-    const lastSeqs = await Promise.all(BRAINSTORM_RECORDS.map(async (name) => (await brainstorm.log(name).since(0)).at(-1)?.seq ?? 0));
-    const seqs = Object.fromEntries(BRAINSTORM_RECORDS.map((name, index) => [name, lastSeqs[index]])) as Record<BrainstormRecordName, number>;
+    const seqs = Object.fromEntries(BRAINSTORM_RECORDS.map((name) => [name, logs[name].seq]));
     return { ...mark, seqs };
   },
 };
@@ -144,10 +152,11 @@ export const BRAINSTORM = feature({
       {
         summary: "Read the repository's brainstorm as the user sees it",
         help: [
-          "- Answers `{repo, store, logs, tree, graph}`:",
+          "- Answers `{repo, store, logs, graph}`:",
           "  - `logs`: per record (idea, question, decision, plan, specification) its last `seq` and live `items`, highest priority first",
-          "  - `tree`: `{plans, ideas, questions, decisions}`: the links as ids only; the items live in `logs`",
-          "  - `graph`: `{nodes: {kind, id, title, state, cost, from}[], roots}`: records, plus the waves and tasks of the plans they reached",
+          "  - `graph`: `{nodes: {kind, id, title, state, status, cost, from, missing}[], roots}`: records, plus the waves and tasks of the plans they reached",
+          "    - `status`: a question's `open` or `answered` (while a live decision closes it); else derived for the node's subtree: `parked`, `open`, `decided`, `planned`, `building` or `landed`",
+          "    - `state`: a wave's stage, a task's state, an agent's status; null for a record. `missing`: linked ids that name no node",
           "- Refused (`not_found`) when the repository has no brainstorm store",
         ].join("\n"),
       },
@@ -165,8 +174,8 @@ export const BRAINSTORM = feature({
           "- `reason`: optional on every op, stored on the log line",
           "- `data` fields per record (every record also has `from`: ids `<record>-<n>` of live items of any of the five records it comes from; `priority`: a number, higher first, default 0):",
           "  - idea: `title` (one line), `text`, `priority`",
-          "  - question: `title`, `text`, `idea` (ids of ideas), `state` `open` (initial) or `answered`",
-          "  - decision: `title`, `text`, `closes_questions` (ids of questions it answers: they become answered), `ideas` (ids of ideas), `priority`",
+          "  - question: `title`, `text`, `idea` (ids of ideas); it is answered while a live decision lists it in `closes_questions`",
+          "  - decision: `title`, `text`, `closes_questions` (ids of questions it answers), `ideas` (ids of ideas), `priority`",
           "  - plan: `plan_name` (its store name after `<repository's dir name>/`), `approved` `yes` or `no`, `priority`",
           "  - specification: `plan_name`, `title`, `ideas` (ids), `today`, `requirements`, `constraints` (each a list of lines), `priority`",
           "- Answers `{item}`: the item after the op; `null` after purge",
@@ -200,6 +209,7 @@ export const BRAINSTORM = feature({
           "  - the target repository has no plan of this name (`not_found`)",
           "  - the plan is not approved or has no specification",
           "  - a question under its specifications' ideas is still open (named by id and title)",
+          "  - a specification links to an id of no live record (named)",
           "  - plan-file changes are pending",
         ].join("\n"),
       },

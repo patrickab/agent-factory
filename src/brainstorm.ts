@@ -2,9 +2,10 @@
  * The repository's brainstorm: one store `<repo dir>/brainstorm` of five Logs (idea, question, decision, plan, specification),
  * shared by every session of the repository, and the roles that see them.
  * The role tables live here, not in memory-store's log: they name this repository's Logs, which the package cannot know
- * Every refs field and every `from` id is checked against the log it points into; `brainstormTree` answers the links as one tree of ids.
+ * Every refs field and every `from` id is checked against the log it points into when written; a question is answered
+ * while a live decision lists it in `closes_questions` (`brainstorm-graph.ts` derives it), so nothing is kept in step by hand.
  * Registers its five logs for placeholders (`registerLog`) at module load.
- * Provides `openBrainstorm`, `findBrainstorm`, `brainstormTree`, `lookBrainstorm`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`; consumes memory-store's log primitive.
+ * Provides `openBrainstorm`, `findBrainstorm`, `lookBrainstorm`, `itemsByPriority`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`; consumes memory-store's log primitive.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -29,12 +30,11 @@ const ideaRecord = record("idea", {
 });
 
 const questionRecord = record("question", {
-  describe: "A question raised by an idea; it stays when a decision answers it, its state then says answered.",
+  describe: "A question raised by an idea; it is answered while a live decision lists it in closes_questions.",
   fields: {
     title: line({ describe: "the question in one line" }),
     text: text({ describe: "what must be settled" }),
     idea: refs(ideaRecord, { describe: "ids of the ideas the question belongs to" }),
-    state: choice(["open", "answered"], { describe: "open until a decision answers it", initial: "open" }),
     from: fromField(),
   },
 });
@@ -80,8 +80,6 @@ export const BRAINSTORM_RECORDS = ["idea", "question", "decision", "plan", "spec
 export type BrainstormRecordName = (typeof BRAINSTORM_RECORDS)[number];
 export type BrainstormRoleName = "user" | "supervisor" | "planner";
 
-type DecisionFields = typeof decisionRecord.fields;
-type QuestionFields = typeof questionRecord.fields;
 type Fields = Record<string, Field>;
 type Changes<F extends Fields> = Parameters<Log<F>["add"]>[0];
 
@@ -131,39 +129,13 @@ class LinkedLog<F extends Fields> extends Log<F> {
   }
 }
 
-/** The decision log: checks its links and answers the open questions it closes. */
-class DecisionLog extends LinkedLog<DecisionFields> {
-  constructor(file: string, schemas: ConstructorParameters<typeof Log<DecisionFields>>[2], private readonly questions: Log<QuestionFields>, logOf: LogOf) {
-    super(decisionRecord, file, schemas, logOf, { closes_questions: "question", ideas: "idea" });
-  }
-
-  override async add(data: Changes<DecisionFields>, by: string, reason?: string): Promise<Item<DecisionFields>> {
-    const decision = await super.add(data, by, reason);
-    await this.answerQuestions(decision, by);
-    return decision;
-  }
-
-  override async edit(id: string, changes: Changes<DecisionFields>, by: string, based_on_seq: number, reason?: string): Promise<Item<DecisionFields>> {
-    const decision = await super.edit(id, changes, by, based_on_seq, reason);
-    if (changes.closes_questions) await this.answerQuestions({ ...decision, closes_questions: changes.closes_questions }, by);
-    return decision;
-  }
-
-  private async answerQuestions(decision: Pick<Item<DecisionFields>, "id" | "closes_questions">, by: string): Promise<void> {
-    for (const questionId of decision.closes_questions) {
-      const question = await this.questions.get(questionId);
-      if (question?.state === "open") await this.questions.edit(questionId, { state: "answered" }, by, question.seq, `answered by ${decision.id}`);
-    }
-  }
-}
-
 export type Brainstorm = {
   repo: string;
   store: string;
   logs: {
     idea: Log<typeof ideaRecord.fields>;
     question: Log<typeof questionRecord.fields>;
-    decision: Log<DecisionFields>;
+    decision: Log<typeof decisionRecord.fields>;
     plan: Log<typeof planRecord.fields>;
     specification: Log<typeof specificationRecord.fields>;
   };
@@ -206,7 +178,7 @@ function brainstormOf(repo: string): Brainstorm {
   const logs: Brainstorm["logs"] = {
     idea: new LinkedLog(ideaRecord, fileOf("idea"), roleSchemas(ideaRecord), logOf),
     question,
-    decision: new DecisionLog(fileOf("decision"), roleSchemas(decisionRecord), question, logOf),
+    decision: new LinkedLog(decisionRecord, fileOf("decision"), roleSchemas(decisionRecord), logOf, { closes_questions: "question", ideas: "idea" }),
     plan: new LinkedLog(planRecord, fileOf("plan"), roleSchemas(planRecord), logOf),
     specification: new LinkedLog(specificationRecord, fileOf("specification"), roleSchemas(specificationRecord), logOf, { ideas: "idea" }),
   };
@@ -238,11 +210,6 @@ export function findBrainstorm(repo: string): Brainstorm | null {
   return existsSync(runDirectory(repo)) ? brainstormOf(repo) : null;
 }
 
-/** `items` highest `priorityField` first; stable, so equal priorities keep add order. */
-export function byPriorityFirst<T extends Record<string, unknown>>(items: T[], priorityField: string): T[] {
-  return items.toSorted((a, b) => (b[priorityField] as number) - (a[priorityField] as number));
-}
-
 export type BrainstormMark = { repo: string; store: string };
 
 /** The mark of a factory session: keyed by origin, so it survives reloads and branches of the session. */
@@ -261,24 +228,28 @@ export async function markBrainstormSession(origin: string, repo: string): Promi
 /** The brainstorm `origin` opened, null for an ordinary session. */
 export function brainstormSession(origin: string): BrainstormMark | null {
   const path = markPath(origin);
-  return existsSync(path) ? (JSON.parse(readFileSync(path, "utf8")) as BrainstormMark) : null;
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as BrainstormMark;
+  } catch (error) {
+    throw new FactoryError("invalid", `the brainstorm session mark ${path} is corrupt: ${(error as Error).message}`);
+  }
 }
 
 export type BrainstormLog = { seq: number; items: Item[] };
 export type BrainstormLook = { repo: string; store: string; logs: Record<BrainstormRecordName, BrainstormLog> };
 
 /** The log's live items, highest priority first (stable, so equal priorities keep add order). */
-export async function itemsByPriority(log: Log): Promise<Item[]> {
+export async function itemsByPriority<F extends Fields>(log: Log<F>): Promise<Item<F>[]> {
   const priorityField = Object.values(log.record.fields).find((field) => field.kind === "priority");
   const items = await log.state();
   if (!priorityField) return items;
-  return byPriorityFirst(items, priorityField.name);
+  const priorityOf = (item: Item<F>) => item[priorityField.name] as number;
+  return items.toSorted((first, second) => priorityOf(second) - priorityOf(first));
 }
 
 async function logView(log: Log): Promise<BrainstormLog> {
-  const actions = await log.since(0);
-  const seq = actions.at(-1)?.seq ?? 0;
-  return { seq, items: await itemsByPriority(log) };
+  return { seq: await log.lastSeq(), items: await itemsByPriority(log) };
 }
 
 /** Every log of the brainstorm as the user sees it. */
@@ -294,47 +265,4 @@ export async function sessionBrainstormLook(origin: string): Promise<BrainstormL
   if (!mark) return null;
   const brainstorm = findBrainstorm(mark.repo);
   return brainstorm ? lookBrainstorm(brainstorm) : null;
-}
-
-export type BrainstormIdeaNode = { idea: string; questions: string[]; decisions: string[] };
-export type BrainstormSpecificationNode = { specification: string; ideas: BrainstormIdeaNode[] };
-export type BrainstormPlanNode = { plan_name: string; plan: string | null; specifications: BrainstormSpecificationNode[] };
-export type BrainstormTree = { plans: BrainstormPlanNode[]; ideas: BrainstormIdeaNode[]; questions: string[]; decisions: string[] };
-
-/** The brainstorm's links as one tree of ids; every live item appears at least once, ids of no live item are skipped. */
-export function brainstormTree(logs: BrainstormLook["logs"]): BrainstormTree {
-  const ids = (refIds: unknown): string[] => refIds as string[];
-  const ideaIds = new Set(logs.idea.items.map((item) => item.id));
-  const isLinkedToIdea = (refIds: unknown): boolean => ids(refIds).some((ideaId) => ideaIds.has(ideaId));
-
-  const ideaNode = (ideaId: string): BrainstormIdeaNode => {
-    const questions = logs.question.items.filter((question) => ids(question.idea).includes(ideaId)).map((question) => question.id);
-    const isDecisionOfIdea = (decision: Item): boolean =>
-      ids(decision.ideas).includes(ideaId) || ids(decision.closes_questions).some((questionId) => questions.includes(questionId));
-    const decisions = logs.decision.items.filter(isDecisionOfIdea).map((decision) => decision.id);
-    return { idea: ideaId, questions, decisions };
-  };
-
-  const specifications = logs.specification.items;
-  const specificationNode = (specification: Item): BrainstormSpecificationNode => ({
-    specification: specification.id,
-    ideas: ids(specification.ideas).filter((ideaId) => ideaIds.has(ideaId)).map(ideaNode),
-  });
-  const planNames = [...new Set([...logs.plan.items, ...specifications].map((item) => item.plan_name as string))];
-  const plans = planNames.map((planName) => ({
-    plan_name: planName,
-    plan: logs.plan.items.find((plan) => plan.plan_name === planName)?.id ?? null,
-    specifications: specifications.filter((specification) => specification.plan_name === planName).map(specificationNode),
-  }));
-
-  const specifiedIdeaIds = new Set(specifications.flatMap((specification) => ids(specification.ideas)));
-  const questionIdsOfIdeas = new Set(logs.question.items.filter((question) => isLinkedToIdea(question.idea)).map((question) => question.id));
-  const isUnlinkedDecision = (decision: Item): boolean =>
-    !isLinkedToIdea(decision.ideas) && !ids(decision.closes_questions).some((questionId) => questionIdsOfIdeas.has(questionId));
-  return {
-    plans,
-    ideas: logs.idea.items.filter((idea) => !specifiedIdeaIds.has(idea.id)).map((idea) => ideaNode(idea.id)),
-    questions: logs.question.items.filter((question) => !isLinkedToIdea(question.idea)).map((question) => question.id),
-    decisions: logs.decision.items.filter(isUnlinkedDecision).map((decision) => decision.id),
-  };
 }
