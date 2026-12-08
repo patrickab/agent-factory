@@ -539,17 +539,39 @@ export const WAVE_VIEW_HANDLERS = {
 
 } satisfies Record<string, Handler>;
 
+/**
+ * The factory plan stores of each brainstorm plan name, in any repository:
+ * the plan's own store in the brainstorm's repository, its `factory_plans`, and every plan with a goal whose `from` names one of its specifications.
+ */
+async function factoryStoresByPlanName(look: BrainstormLook, planNames: string[], storesWithWaves: string[]): Promise<Map<string, string[]>> {
+  const stores = new Map(planNames.map((planName) => [planName, [`${basename(look.repo)}/${planName}`]]));
+  for (const item of look.logs.plan.items) stores.get(String(item.plan_name))?.push(...(item.factory_plans as string[]));
+  const specificationIds = (planName: string) => new Set(look.logs.specification.items.filter((item) => item.plan_name === planName).map((item) => item.id));
+  for (const store of storesWithWaves) {
+    const goalFromIds = new Set((await readPlanFile(store))?.goals.flatMap((goal) => goal.from ?? []));
+    for (const planName of planNames) {
+      if ([...specificationIds(planName)].some((id) => goalFromIds.has(id))) stores.get(planName)?.push(store);
+    }
+  }
+  return new Map([...stores].map(([planName, planStores]) => [planName, [...new Set(planStores)]]));
+}
+
 /** The brainstorm answer of `waves.list` and `brainstorm.get`: its logs, their link tree and the relation graph over its plans' waves and tasks. */
 export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormLook & { tree: BrainstormTree; graph: BrainstormGraph }> {
   const planItems = [...look.logs.plan.items, ...look.logs.specification.items];
   const planNames = [...new Set(planItems.map((item) => String(item.plan_name)))];
-  const storeOf = (planName: string) => `${basename(look.repo)}/${planName}`;
-  const files = new Map(await Promise.all(planNames.map(async (planName) => [planName, await readPlanFile(storeOf(planName))] as const)));
-  const planNameOfStore = new Map(planNames.map((planName) => [storeOf(planName), planName]));
+  const allWaves = await listWaves();
+  const storesWithWaves = [...new Set(allWaves.flatMap((file) => file.declaration.plan ?? []))];
+  const storesOf = await factoryStoresByPlanName(look, planNames, storesWithWaves);
+  const planNameOfStore = new Map([...storesOf].flatMap(([planName, stores]) => stores.map((store) => [store, planName] as const)).reverse());
+  const files = new Map(await Promise.all([...planNameOfStore.keys()].map(async (store) => [store, await readPlanFile(store)] as const)));
+  // Goal ids repeat across plans: the graph reads them as `<store>#<id>`.
+  const goalKey = (store: string, goalId: string) => `${store}#${goalId}`;
   const waves: GraphWaveInput[] = [];
   const agents: GraphAgentInput[] = [];
-  for (const file of await listWaves(look.repo)) {
-    const planName = planNameOfStore.get(file.declaration.plan ?? "");
+  for (const file of allWaves) {
+    const store = file.declaration.plan ?? "";
+    const planName = planNameOfStore.get(store);
     if (planName === undefined) continue;
     const { view, agents: waveRows } = await lookWave(file.declaration.id);
     const tasks = view.tasks.map((task) => ({ id: task.id, title: task.title, state: task.state }));
@@ -558,13 +580,17 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
     for (const caller of [{ kind: "wave" as const, id: view.id }, ...view.tasks.flatMap((task) => (task.taskId === null ? [] : [{ kind: "task" as const, id: task.taskId }]))]) {
       for (const scout of await readScouts(caller)) agents.push({ row: scoutAgentRow(scout, view.tag), parentId: caller.id });
     }
-    const goals = servedGoals(file.declaration.goals, files.get(planName) ?? null);
+    const goals = servedGoals(file.declaration.goals, files.get(store) ?? null).map((goalId) => goalKey(store, goalId));
     waves.push({ id: view.id, tag: view.tag, title: view.title, planName, stage: view.stage, goals, tasks });
   }
   const plans: GraphPlanInput[] = await Promise.all(planNames.map(async (planName) => {
+    const planStores = storesOf.get(planName)!;
     const stages = waves.filter((wave) => wave.planName === planName).map((wave) => wave.stage);
-    const landed = stages.length > 0 && milestoneEnded(stages) && (await isPlanLanded(storeOf(planName)));
-    return { planName, goals: files.get(planName)?.goals ?? [], landed };
+    const storesWithWork = planStores.filter((store) => storesWithWaves.includes(store));
+    const isEveryStoreLanded = (await Promise.all(storesWithWork.map(isPlanLanded))).every(Boolean);
+    const landed = stages.length > 0 && milestoneEnded(stages) && isEveryStoreLanded;
+    const goals = planStores.flatMap((store) => (files.get(store)?.goals ?? []).map((goal) => ({ ...goal, id: goalKey(store, goal.id) })));
+    return { planName, goals, landed };
   }));
   const standalone = [...(await tasksById()).values()].filter((record) => record.repo === look.repo && record.wave === null && (record.from?.length ?? 0) > 0);
   const tasks = await Promise.all(standalone.map(async (record) => {
@@ -572,8 +598,8 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
     return { id: record.id, title: record.title, state: view.state ?? ("pending" as const), from: record.from ?? [] };
   }));
   for (const record of standalone) for (const row of await taskAgents(record)) agents.push({ row, parentId: record.id });
-  for (const planName of planNames) {
-    for (const row of (await plannerView(storeOf(planName)))?.agents ?? []) agents.push({ row, planName });
+  for (const [store, planName] of planNameOfStore) {
+    for (const row of (await plannerView(store))?.agents ?? []) agents.push({ row, planName });
   }
   return { ...look, tree: brainstormTree(look.logs), graph: brainstormGraph({ logs: look.logs, plans, waves, tasks, agents }) };
 }

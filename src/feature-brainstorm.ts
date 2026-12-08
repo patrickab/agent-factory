@@ -71,6 +71,13 @@ export async function flushApprovedPlan(store: string): Promise<void> {
   await writePlanFile(store, approved.goals);
 }
 
+/** Adds `store` to the `factory_plans` of the brainstorm plan record `planName`. */
+async function recordFactoryPlan(planLog: Brainstorm["logs"]["plan"], planName: string, store: string): Promise<void> {
+  const record = (await planLog.state()).find((item) => item.plan_name === planName);
+  if (record === undefined || record.factory_plans.includes(store)) return;
+  await planLog.edit(record.id, { factory_plans: [...record.factory_plans, store] }, "factory", record.seq, `flushed into ${store}`);
+}
+
 const HANDLERS: Handlers = {
   "brainstorm.get": async (params, { cwd }) => {
     const look = await lookBrainstorm(await brainstormOf(params, cwd));
@@ -104,6 +111,7 @@ const HANDLERS: Handlers = {
       throw new FactoryError("refused", `brainstorm.flush: the plan ${planName} has open questions: ${open}`);
     }
     const { file, changed, changes } = await writePlanFile(store, approved.goals);
+    await recordFactoryPlan((await brainstormOf(params, cwd)).logs.plan, planName, store);
     if (changed) await advancePlan(store, { env, origin });
     return { store, plan_name: planName, at: file.at, goals: file.goals.map((goal) => goal.id), changed, changes };
   },

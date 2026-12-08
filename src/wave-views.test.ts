@@ -53,6 +53,27 @@ describe("waves", () => {
     expect(brainstorm).toEqual((await callAction("brainstorm.get", { repo })) as typeof brainstorm);
   });
 
+  for (const [linkName, isLinkedByRecord] of [["factory_plans", true], ["a goal's from", false]] as const) test(`the brainstorm graph shows the merged waves of a plan in another repository, linked by ${linkName}`, async () => {
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
+    const brainstormRepo = makeRepo(true, "brainstormed");
+    const factoryRepo = await registeredRepo();
+    await openBrainstorm(brainstormRepo);
+    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: factoryRepo })) as { store: string };
+    const specification = { plan_name: "idea-plan", title: "s", ideas: [] };
+    await callAction("brainstorm.call", { repo: brainstormRepo, record: "specification", op: "add", data: specification });
+    await callAction("brainstorm.call", { repo: brainstormRepo, record: "plan", op: "add", data: { plan_name: "idea-plan", approved: "yes", ...(isLinkedByRecord ? { factory_plans: [store] } : {}) } });
+    const goal = { id: "a", title: "Goal a", requirements: ["a works"], ...(isLinkedByRecord ? {} : { from: ["specification-1"] }) };
+    await callAction("plans.write", { plan: store, goals: [goal] }, { cwd: factoryRepo });
+    const { id } = await startWave(factoryRepo, [spec("a")], { plan: store });
+    await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
+    type Graph = { nodes: { kind: string; id: string; status: string; from: string[] }[] };
+    const { graph } = (await callAction("brainstorm.get", { repo: brainstormRepo })) as { graph: Graph };
+    const waveNode = graph.nodes.find((node) => node.kind === "wave")!;
+    expect([waveNode.id, waveNode.from.includes("plan-1") || waveNode.from.includes("specification-1")]).toEqual([id, true]);
+    expect(graph.nodes.find((node) => node.id === "plan-1")!.status).toBe("landed");
+  });
+
   test("waves.list counts the goals with a pending plan-file change in its tree's header until they are flushed", async () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });

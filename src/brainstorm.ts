@@ -56,6 +56,7 @@ const planRecord = record("plan", {
   fields: {
     plan_name: line({ describe: "the plan's name" }),
     approved: choice(["yes", "no"], { describe: "yes once the user approved the plan" }),
+    factory_plans: lines({ describe: "factory plan stores this plan became (`<repo dir>/<name>`, any repository); flush records its own" }),
     priority: priority({ describe: "ordering, higher first" }),
     from: fromField(),
   },
