@@ -56,7 +56,7 @@ const planRecord = record("plan", {
   fields: {
     plan_name: line({ describe: "the plan's name" }),
     approved: choice(["yes", "no"], { describe: "yes once the user approved the plan" }),
-    factory_plans: lines({ describe: "factory plan stores this plan became (`<repo dir>/<name>`, any repository); flush records its own" }),
+    factory_plans: lines({ describe: "factory plan stores this plan was flushed into; only brainstorm.flush writes it", editable: false }),
     priority: priority({ describe: "ordering, higher first" }),
     from: fromField(),
   },

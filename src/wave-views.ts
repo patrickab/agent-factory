@@ -539,20 +539,10 @@ export const WAVE_VIEW_HANDLERS = {
 
 } satisfies Record<string, Handler>;
 
-/**
- * The factory plan stores of each brainstorm plan name, in any repository:
- * the plan's own store in the brainstorm's repository, its `factory_plans`, and every plan with a goal whose `from` names one of its specifications.
- */
-async function factoryStoresByPlanName(look: BrainstormLook, planNames: string[], storesWithWaves: string[]): Promise<Map<string, string[]>> {
+/** The factory plan stores of each brainstorm plan name: its own store in the brainstorm's repository and the `factory_plans` flush recorded. */
+function factoryStoresByPlanName(look: BrainstormLook, planNames: string[]): Map<string, string[]> {
   const stores = new Map(planNames.map((planName) => [planName, [`${basename(look.repo)}/${planName}`]]));
   for (const item of look.logs.plan.items) stores.get(String(item.plan_name))?.push(...(item.factory_plans as string[]));
-  const specificationIds = (planName: string) => new Set(look.logs.specification.items.filter((item) => item.plan_name === planName).map((item) => item.id));
-  for (const store of storesWithWaves) {
-    const goalFromIds = new Set((await readPlanFile(store))?.goals.flatMap((goal) => goal.from ?? []));
-    for (const planName of planNames) {
-      if ([...specificationIds(planName)].some((id) => goalFromIds.has(id))) stores.get(planName)?.push(store);
-    }
-  }
   return new Map([...stores].map(([planName, planStores]) => [planName, [...new Set(planStores)]]));
 }
 
@@ -562,7 +552,7 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
   const planNames = [...new Set(planItems.map((item) => String(item.plan_name)))];
   const allWaves = await listWaves();
   const storesWithWaves = [...new Set(allWaves.flatMap((file) => file.declaration.plan ?? []))];
-  const storesOf = await factoryStoresByPlanName(look, planNames, storesWithWaves);
+  const storesOf = factoryStoresByPlanName(look, planNames);
   const planNameOfStore = new Map([...storesOf].flatMap(([planName, stores]) => stores.map((store) => [store, planName] as const)).reverse());
   const files = new Map(await Promise.all([...planNameOfStore.keys()].map(async (store) => [store, await readPlanFile(store)] as const)));
   // Goal ids repeat across plans: the graph reads them as `<store>#<id>`.

@@ -154,6 +154,22 @@ test("brainstorm.open marks the calling session idempotently and refuses a call 
   expect(readdirSync(marks)).toEqual(marksBefore);
 });
 
+test("brainstorm.flush with a target writes that repository's plan and records its store, which no brainstorm tool edits", async () => {
+  const brainstormRepo = makeRepo(true, "brainstormed");
+  const targetRepo = makeRepo(true, "target");
+  const { store, planName } = await startedPlan(targetRepo);
+  const brainstorm = await openBrainstorm(brainstormRepo);
+  const planItem = await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes", priority: 1 }, "user");
+  await addSpecifications(brainstormRepo, planName);
+  const flushed = (await callAction("brainstorm.flush", { repo: brainstormRepo, plan_name: planName, target: targetRepo })) as Flushed;
+  expect([flushed.store, flushed.changed]).toEqual([store, true]);
+  expect((await readPlanFile(store))!.goals).toHaveLength(3);
+  const recorded = (await brainstorm.logs.plan.state()).find((item) => item.id === planItem.id)!;
+  expect(recorded.factory_plans).toEqual([store]);
+  const edit = callAction("brainstorm.call", { repo: brainstormRepo, record: "plan", op: "edit", id: planItem.id, based_on_seq: recorded.seq, data: { factory_plans: [] } });
+  expect((await failure(edit)).code).toBe("invalid");
+});
+
 test("brainstorm.flush refuses while a question under the plan's ideas is open, naming it", async () => {
   const repo = makeRepo();
   const { store, planName } = await startedPlan(repo);

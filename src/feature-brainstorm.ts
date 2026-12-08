@@ -16,7 +16,7 @@ import { BRAINSTORM_RECORDS, brainstormTree, findBrainstorm, lookBrainstorm, mar
 import { primaryOf, type Params } from "./core-shared.ts";
 import { feature, REPO, spec } from "./feature.ts";
 import { advancePlan } from "./feature-planner.ts";
-import { readPlan, type Plan } from "./feature-plans.ts";
+import { readPlan } from "./feature-plans.ts";
 import { pendingChanges, writePlanFile, type Goal, type PlanChange } from "./plan-file.ts";
 import type { Handlers } from "./feature.ts";
 import type { Item } from "memory-store";
@@ -31,16 +31,11 @@ async function brainstormOf(params: Params, cwd: string | undefined): Promise<Br
   return brainstorm;
 }
 
-const planNameOf = (plan: Plan): string => plan.store.slice(`${basename(plan.repo)}/`.length);
-
 /**
  * The goals an approved plan's specifications make, highest priority first, and the open questions under their ideas
  * (tree order, each once); null: no brainstorm, not approved or no specification.
  */
-export async function approvedSpecifications(plan: Plan): Promise<{ goals: Goal[]; openQuestions: Item[] } | null> {
-  const brainstorm = findBrainstorm(plan.repo);
-  if (!brainstorm) return null;
-  const planName = planNameOf(plan);
+export async function approvedSpecifications(brainstorm: Brainstorm, planName: string): Promise<{ goals: Goal[]; openQuestions: Item[] } | null> {
   const { logs } = await lookBrainstorm(brainstorm);
   const isApproved = logs.plan.items.some((item) => item.plan_name === planName && item.approved === "yes");
   if (!isApproved) return null;
@@ -66,7 +61,9 @@ export async function approvedSpecifications(plan: Plan): Promise<{ goals: Goal[
 export async function flushApprovedPlan(store: string): Promise<void> {
   const plan = await readPlan(store);
   if (plan === undefined) return;
-  const approved = await approvedSpecifications(plan);
+  const brainstorm = findBrainstorm(plan.repo);
+  if (brainstorm === null) return;
+  const approved = await approvedSpecifications(brainstorm, plan.store.slice(`${basename(plan.repo)}/`.length));
   if (approved === null || approved.openQuestions.length > 0 || (await pendingChanges(store)).length > 0) return;
   await writePlanFile(store, approved.goals);
 }
@@ -99,19 +96,21 @@ const HANDLERS: Handlers = {
     return { item };
   },
   "brainstorm.flush": async (params, { cwd, env, origin }) => {
-    const repo = await primaryOf(params.repo as string, cwd);
+    const brainstorm = await brainstormOf(params, cwd);
+    const repo = brainstorm.repo;
+    const targetRepo = params.target === undefined ? repo : await primaryOf(params.target as string, cwd);
     const planName = params.plan_name as string;
-    const store = `${basename(repo)}/${planName}`;
+    const store = `${basename(targetRepo)}/${planName}`;
     const plan = await readPlan(store);
-    if (plan === undefined || plan.repo !== repo) throw new FactoryError("not_found", `brainstorm.flush: ${repo} has no plan ${planName}`);
-    const approved = await approvedSpecifications(plan);
+    if (plan === undefined || plan.repo !== targetRepo) throw new FactoryError("not_found", `brainstorm.flush: ${targetRepo} has no plan ${planName}`);
+    const approved = await approvedSpecifications(brainstorm, planName);
     if (approved === null) throw new FactoryError("refused", `brainstorm.flush: the plan ${planName} is not approved in ${repo}'s brainstorm or has no specification`);
     if (approved.openQuestions.length > 0) {
       const open = approved.openQuestions.map((question) => `${question.id} (${question.title as string})`).join(", ");
       throw new FactoryError("refused", `brainstorm.flush: the plan ${planName} has open questions: ${open}`);
     }
     const { file, changed, changes } = await writePlanFile(store, approved.goals);
-    await recordFactoryPlan((await brainstormOf(params, cwd)).logs.plan, planName, store);
+    await recordFactoryPlan(brainstorm.logs.plan, planName, store);
     if (changed) await advancePlan(store, { env, origin });
     return { store, plan_name: planName, at: file.at, goals: file.goals.map((goal) => goal.id), changed, changes };
   },
@@ -194,16 +193,21 @@ export const BRAINSTORM = feature({
         summary: "Write an approved plan's brainstorm specifications as its plan file's goals",
         help: [
           "- The plan is approved when the brainstorm's plan item with this `plan_name` has `approved: yes`; its specifications become the whole goal list, highest priority first, each goal's `from` its specification id",
+          "- `target`: another repository whose plan receives the goals; the brainstorm's plan record lists that store in `factory_plans`, which no other write sets",
           "- When the goals changed, the plan advances as after a `plans.write`",
           "- Answers `{store, plan_name, at, goals: goal ids in order, changed, changes: {goal, old, new}[]}` (`old`/`new`: the whole goal before and after, null when absent)",
           "- Refused when:",
-          "  - the repository has no plan of this name (`not_found`)",
+          "  - the target repository has no plan of this name (`not_found`)",
           "  - the plan is not approved or has no specification",
           "  - a question under its specifications' ideas is still open (named by id and title)",
           "  - plan-file changes are pending",
         ].join("\n"),
       },
-      { repo: REPO, plan_name: { type: "string", description: "The plan's store name after `<repository's dir name>/`" } },
+      {
+        repo: REPO,
+        plan_name: { type: "string", description: "The plan's store name after `<repository's dir name>/`" },
+        target: { type: "string", description: "Repository whose plan is written (default: the brainstorm's own); the plan record keeps that store in `factory_plans`" },
+      },
       ["plan_name"],
       true,
       (_params, flushed: { store: string; changed: boolean; changes: PlanChange[] }) =>
