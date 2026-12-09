@@ -1,14 +1,16 @@
 /** The wave as clients see it: waves.list, waves.get, lookWave, sessionAgents (`wave-views.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { markBrainstormSession, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import { startPlanStore, caseDir, caseSerial, caseTests, expectError, fakeRecord, git, makeRepo, registeredRepo, RUN, spec, startWave, taskId, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, type Listing, writeSession } from "./core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { appendPlanEvent } from "./plan-state.ts";
 import { lookWave, sessionAgents, type OrchestratorView } from "./wave-views.ts";
-import type { FactoryTree } from "./view-rows.ts";
+import type { FactoryTree, TreeRow } from "./view-rows.ts";
+import { writeMapReport } from "./map-use.ts";
+import { planNameOf } from "./feature-plans.ts";
 import { recordScoutState, recordScoutUsage, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
 import { saveSettings } from "./settings.ts";
 import { writeTask } from "./tasks.ts";
@@ -31,10 +33,10 @@ describe("waves", () => {
     const list = async (origin: string) => (await callAction("waves.list", { origin }, { cwd: repo })) as BrainstormListing;
     const markedList = await list(marked);
     expect(markedList.brainstorm).toEqual(await callAction("brainstorm.get", { repo }));
-    expect(markedList.tree.rows.some((row) => row.kind === "brainstorm")).toBe(true);
+    expect(markedList.tree.plans.some((row) => row.kind === "brainstorm")).toBe(true);
     const unmarkedList = await list(`unmarked-${crypto.randomUUID()}`);
     expect(unmarkedList.brainstorm).toBeNull();
-    expect(unmarkedList.tree.rows.some((row) => row.kind === "brainstorm")).toBe(false);
+    expect(unmarkedList.tree.plans.some((row) => row.kind === "brainstorm")).toBe(false);
   });
 
   test("waves.list answers a standalone task from an idea in the brainstorm graph", async () => {
@@ -254,7 +256,8 @@ describe("waves", () => {
     const list = async (params: object) => (await callAction("waves.list", params, { cwd: repo })) as Listing;
 
     const all = await list({});
-    expect(all.tree.rows.map((row) => [row.id, row.name])).toEqual([[`wave:${id}`, "p/w1"]]);
+    expect(all.tree.now.map((row) => [row.id, row.name])).toEqual([[`now/wave:${id}`, basename(repo)]]);
+    expect(all.tree.plans.map((row) => [row.id, row.rows.map((child) => child.id)])).toEqual([[`plans/plan:${planNameOf(store)}`, [`plans/wave:${id}`]]]);
     const waveAgents = (await lookWave(id)).agents.map((agent) => agent.id);
     expect(all.agents.rows.map((agent) => agent.id)).toEqual(waveAgents);
     expect(waveAgents).toContain(`coder:${inWave.id}`);
@@ -265,7 +268,7 @@ describe("waves", () => {
     const sessionB = await list({ origin: "session-b" });
     expect(sessionB.waves).toEqual([]);
     expect(sessionB.tree).toMatchObject({ header: { costPerTask: null, timePerTask: null } });
-    expect(sessionB.tree.rows.map((row) => row.kind)).toEqual(["tasks"]);
+    expect(sessionB.tree.now.map((row) => row.id)).toEqual([`now/coder:${outsideB.id}`]);
     expect(sessionB.agents.rows.map((agent) => agent.id)).toEqual([`coder:${outsideB.id}`]);
   });
 
@@ -292,25 +295,33 @@ describe("waves", () => {
     await expectError(list({ open: "yes" }), "invalid");
   });
 
-  test("waves.list {origin}: the tree header totals every wave of the session, those ended before the listing's window from their kept totals", async () => {
+  test("waves.list {origin}: an ended wave outside the listing window stands in history from its fold, its plan row with the map of map-report.json", async () => {
     const repo = await registeredRepo();
+    const store = `team/plan-${caseSerial()}`;
     const [recent, old, otherSession] = [waveId(7, 1), waveId(7, 2), waveId(7, 3)];
     const longAgo = new Date(Date.now() - 2 * RECENT_WAVES_MS).toISOString();
-    const waves: [string, string, string][] = [[recent, "t/recent", "session-a"], [old, "t/old", "session-a"], [otherSession, "t/other", "session-b"]];
-    for (const [id, tag, origin] of waves) {
-      await createWave({ id, repo, tag, plan: null, title: `feat: ${tag}`, request: "r", branch: `main-${tag}`, target: "main", base: "abc", origin, createdAt: longAgo, overrides: {} });
+    const waves: [string, string, string, string | null][] = [[recent, "t/recent", "session-a", null], [old, "t/old", "session-a", store], [otherSession, "t/other", "session-b", null]];
+    for (const [id, tag, origin, plan] of waves) {
+      await createWave({ id, repo, tag, plan, title: `feat: ${tag}`, request: "r", branch: `main-${tag}`, target: "main", base: "abc", origin, createdAt: longAgo, overrides: {} });
     }
     await appendWaveEvent(recent, { kind: "stage", stage: "merged", reason: null });
     for (const id of [old, otherSession]) {
       await appendWaveEvent(id, { at: longAgo, kind: "stage", stage: "cancelled", reason: null });
       await appendWaveEvent(id, { at: longAgo, kind: "totals", cost: 1.5, tasks: 2 });
     }
+    const report = { pagesDelivered: 4, pagesCurrent: 3, confirms: 2, replacements: 1, refusedWrites: 0, pagesCited: 5, orchestratorReadsBeforeFirstTask: [] };
+    await writeMapReport(store, report);
+
     const listing = (await callAction("waves.list", { origin: "session-a" }, { cwd: repo })) as Listing;
     expect(listing.waves.map((wave) => wave.id)).toEqual([recent]);
-    expect(listing.tree.header).toMatchObject({ cost: 1.5, tasks: 2, count: { done: 2, total: 2 } });
+    const planRow = listing.tree.history.find((row) => row.kind === "plan")!;
+    expect(planRow).toMatchObject({ id: `history/plan:${planNameOf(store)}`, cost: 1.5, map: { pagesDelivered: 4, pagesCurrent: 3, pagesCited: 5, confirms: 2, replacements: 1, refusedWrites: 0 } });
+    expect(planRow.rows.map((row) => [row.id, row.description, row.count])).toEqual([[`history/wave:${old}`, "t/old", { done: 2, total: 0, of: "tasks" }]]);
+    expect(listing.tree.history.map((row) => row.id)).toEqual([`history/wave:${recent}`, `history/plan:${planNameOf(store)}`]);
+    expect(listing.tree.header.cost).toBe(1.5);
   });
 
-  test("waves.list {origin}: a wave folded from its kept log has a time on every row; the header's time per task is its done tasks' mean", async () => {
+  test("waves.list {origin}: a wave folded from its kept log has a time on every row", async () => {
     const repo = await registeredRepo();
     const [recent, old] = [waveId(8, 1), waveId(8, 2)];
     const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -328,11 +339,10 @@ describe("waves", () => {
     await appendWaveEvent(old, { at: longAgo, kind: "totals", cost: 1, tasks: 4 });
 
     const { tree } = (await callAction("waves.list", { origin: "session-a" }, { cwd: repo })) as Listing;
-    const allRows = (rows: FactoryTree["rows"]): FactoryTree["rows"] => rows.flatMap((row) => [row, ...allRows(row.rows)]);
-    const times = [tree.header.time, ...allRows(tree.rows).flatMap((row) => (row.time === null ? [] : [row.time]))];
+    const allRows = (rows: TreeRow[]): TreeRow[] => rows.flatMap((row) => [row, ...allRows(row.rows)]);
+    const times = allRows([...tree.now, ...tree.plans, ...tree.history]).flatMap((row) => (row.time === null ? [] : [row.time]));
     expect(times.length).toBeGreaterThan(1);
     expect(times.every(Number.isFinite)).toBe(true);
-    expect(tree.header).toMatchObject({ tasks: 5, timePerTask: 2 * 60_000 });
   });
 
   test("waves.get answers the wave's contracts and each task's request and files", async () => {

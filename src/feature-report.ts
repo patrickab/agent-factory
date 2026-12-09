@@ -15,7 +15,7 @@ import { feature, spec, type Handlers } from "./feature.ts";
 import { planNameOf, planSpecifications, planStageFields, planStageText, planWaves, servedSpecifications, specificationMarkdown, specificationRow, specificationState, type PlanSpecification, type PlanStageFields, type SpecificationState } from "./feature-plans.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
 import { waveFeedback } from "./feedback.ts";
-import { readMapUse, type MapUseEntry } from "./map-use.ts";
+import { readMapUse, writeMapReport, type MapReport, type MapUseEntry } from "./map-use.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { CONTRACT_DIR, decisionsOfFact } from "./contracts.ts";
 import { waveContractName } from "./core-contracts.ts";
@@ -176,17 +176,6 @@ function coldResumeSummary(items: readonly ColdResumeItem[]): ColdResumeSummary 
 function coldResumeText(summary: ColdResumeSummary): string {
   return summary.length === 0 ? "none" : summary.map(({ role, count, extraCost }) => `${role} ${count} $${extraCost}`).join(", ");
 }
-
-/** The plan's use of the repository map (contract plans-report). */
-type MapReport = {
-  pagesDelivered: number;
-  pagesCurrent: number;
-  confirms: number;
-  replacements: number;
-  refusedWrites: number;
-  pagesCited: number;
-  orchestratorReadsBeforeFirstTask: { wave: string; reads: number }[];
-};
 
 /** The map-use log of the plan, failing with the file it could not read. */
 async function readPlanMapUse(store: string): Promise<MapUseEntry[]> {
@@ -353,6 +342,7 @@ export async function writePlanReport(store: string): Promise<void> {
     const toolFailures = await toolFailureSummary(store, waves.map((wave) => wave.window));
     const reports = waves.map((wave) => wave.report);
     const map = await mapReport(store, planWaveFiles.map((wave, index) => ({ wave, orchestratorReads: waves[index]!.orchestratorReads })));
+    if (map !== undefined) await writeMapReport(store, map);
     await writeAtomic(join(memoryStoreRoot(), store, "run", "report.md"), planReportMarkdown(plan, reports, coldResumes, toolFailures, map));
   });
 }

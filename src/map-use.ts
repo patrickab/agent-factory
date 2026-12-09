@@ -2,15 +2,17 @@
  * The map-use log of a plan: one line per map delivery (launch contexts), read (`map_read`) and write (`map_write`).
  * - Writers: the map tools and the launch contexts, through `recordMapUse`; reader: `plans.report`'s map section
  * - File: `<memoryStoreRoot()>/<plan>/run/map-use.jsonl`, one item per use, `by` = the role (as `tool-failures.ts`)
+ * - The plan's map section is kept as `run/map-report.json` (`MapReport`), so views read it without replaying the log
  * - A standalone task or a plan without a store folder records nothing
  */
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { choice, line, Log, record } from "memory-store";
 import type { Overview } from "repo-map";
 import type { AgentRole } from "./role-settings.ts";
 import { memoryStoreRoot } from "./store.ts";
+import { ifMissing, writeAtomic } from "./util.ts";
 
 /** Of a directory's overview at the moment of use: none = the directory has no overview. */
 export type OverviewState = "current" | "stale" | "none";
@@ -60,4 +62,27 @@ export async function readMapUse(plan: string): Promise<MapUseEntry[]> {
     if (item.kind === "write") return { ...base, kind: "write", author: item.author, outcome: item.outcome as "confirm" | "replace" | "refused" };
     return { ...base, kind: item.kind as "delivered" | "read", overview: item.overview as OverviewState };
   });
+}
+
+/** The plan's use of the repository map (contract plans-report). */
+export type MapReport = {
+  pagesDelivered: number;
+  pagesCurrent: number;
+  confirms: number;
+  replacements: number;
+  refusedWrites: number;
+  pagesCited: number;
+  orchestratorReadsBeforeFirstTask: { wave: string; reads: number }[];
+};
+
+const mapReportFile = (store: string) => join(memoryStoreRoot(), store, "run", "map-report.json");
+
+/** The map report last written for `store`; null before any. */
+export async function readMapReport(store: string): Promise<MapReport | null> {
+  const text = await ifMissing(readFile(mapReportFile(store), "utf8"), null);
+  return text === null ? null : (JSON.parse(text) as MapReport);
+}
+
+export async function writeMapReport(store: string, report: MapReport): Promise<void> {
+  await writeAtomic(mapReportFile(store), JSON.stringify(report));
 }

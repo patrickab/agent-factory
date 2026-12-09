@@ -1,6 +1,6 @@
 /** Fixture views for the tests of the agent view and the cards: one full view per action, as `callAction` answers it. */
 import type { TaskView } from "./core.ts";
-import type { WaveView } from "./waves.ts";
+import type { WaveFold, WaveView } from "./waves.ts";
 import type { ProofView } from "./gates-prove.ts";
 import type { AgentRow } from "./wave-views.ts";
 import type { ArchitectView, PlanView } from "./plan-views.ts";
@@ -106,6 +106,44 @@ export function wave(over: Partial<WaveView> = {}): WaveView {
     timeouts: [],
     silentSince: null,
     actions: ["waves.add", "waves.cancel"],
+    ...over,
+  };
+}
+
+/** An ended wave as its fold keeps it: merged at `spent.since`, with its kept totals. */
+export function waveFold(over: Partial<WaveFold> = {}): WaveFold {
+  return {
+    id: WAVE_ID,
+    repo: "/home/me/git/app",
+    tag: "factory/w1",
+    plan: null,
+    title: "feat(waves): the wave mechanism",
+    branch: "master-factory-w1",
+    target: "master",
+    base: "0ab12cd",
+    origin: SESSION,
+    createdAt: "2025-01-02T10:00:00.000Z",
+    overrides: {},
+    after: [],
+    started: true,
+    stage: "merged",
+    reason: null,
+    detail: null,
+    tasks: [],
+    reviews: [],
+    gates: [],
+    merge: null,
+    points: null,
+    updates: [],
+    conflicts: [],
+    taskReviews: [],
+    fixes: 0,
+    orchestration: null,
+    reviewBegan: true,
+    gatedCommit: null,
+    spent: { since: "2025-01-02T10:30:00.000Z", ms: {} },
+    timeouts: [],
+    totals: { cost: 1, tasks: 1 },
     ...over,
   };
 }
@@ -292,7 +330,7 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
       waves: LISTED.map((look) => look.view),
       orchestrators: [],
       plans: [planView()],
-      tree: factoryTree({ waves: LISTED, plans: [planView()], others: [], ended: [], brainstorm: null }, NOW),
+      tree: factoryTree({ waves: LISTED, plans: [planView()], maps: {}, others: [], ended: [], brainstorm: null }, NOW),
       agents: agentTable(LISTED, [planView()], []),
     },
   },

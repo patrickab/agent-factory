@@ -115,20 +115,32 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 
 **Grid**
 - One grid for the header line and every tree row, two spaces between cells, in this order:
-  `tree marks | time | context | tier | type | name | description | cost | status`
+  `tree marks | time | context | tier | type | name | prefix | description | cost | status`
 - Tree marks: tree lines, `▾`/`▸` on a row with rows, then the mark (working: spinner, `✓` done, `✗` cancelled, `!` attention, `?` question, `○` waiting)
-- A row with a count (`3/7 tasks`: the header, groups) shows it over context and tier together; other rows show context (`<n>k`) and tier
-- Type: the agent's role, or `plan`, `milestone`, `wave`
+- A row with a count (`3/7 tasks`, a plan's `2/4 specifications`) shows it over context and tier together; other rows show context (`<n>k`) and tier
+- Type: the agent's role, or `plan`, `wave`
+- Prefix: the conventional `type(scope)` prefix of a wave's or task's title, muted, padded to the widest drawn; the description holds the text after it. Absent when no row has one
 - Name: cut at the 90th percentile of the names drawn, with `…`; the full name is in the row's detail
-- Description: text, time of day, facts (a wave's specifications, `stacked on <tags>`; a task's `stacked on <keys>`, work started on reviewed changes that have not merged yet, it merges after them; a task's state only when it needs the supervisor), joined by ` · `; cut first when the canvas is narrow, cost and status stay whole
-- Header: time, count, `<k> cards to rule on`, cost and time per task, total cost, `<n> active`
+- Description: text, a row in `Now`'s step (what moves it: its active agents, running task keys, or why it waits), time of day, facts (a wave's specifications, `stacked on <tags>`; a task's `stacked on <keys>`, work started on reviewed changes that have not merged yet, it merges after them; a task's state only when it needs the supervisor), joined by ` · `; a plan's map numbers (`map <n> delivered, … refused`); cut first when the canvas is narrow, cost and status stay whole
+- Header: `Factory`, `<k> cards to rule on`, cost and time per task over the last ≤5 ended plans (Σ cost or Σ plan duration ÷ Σ done tasks, with `last <n> plans`), the session's total cost, `<n> active` (agents at work); no time, count or type
 - In the `waves.list` view data the top-level `brainstorm` is `null` outside a factory session, else `{repo, store, logs, tree, graph}` (each log `{seq, items}`; `tree` the ids of the linked tree; `graph` `{nodes, roots}`, the relation graph over records, waves, tasks and their agents (a plan's waves come from its factory plans: `factory_plans`, written by the plan's approval, any repository) (kind `agent`, with launch, cache share and cost/tokens), each node with `status` and `needsOwner`, roots with `needsOwnerCount`; as `brainstorm.get` answers); the tree's rows of kind `brainstorm` and `brainstorm-item` carry it. Details: `run/views.md` of the plan store
 
 **Rows**
-- The brainstorm: in a factory session (marked by `brainstorm.open`) the tree's first row is `brainstorm`, closed; a click opens it: records nested by their `from`: plans with their specifications, each specification's ideas, each idea's questions and decisions; then ideas in no specification, then loose questions and decisions. An item with several parents shows under each place. Row ids are paths (`brainstorm/plan-1/specification-2/idea-3/question-4`), so each place toggles on its own; there are no group rows. A question's status is open or answered; an idea shows its open count. Other sessions show none
-- A plan: its `architect` row above the waves of its plan, once it took a turn, and the plan's own scouts; working while a turn runs, attention when its latest turn failed or was interrupted, else done
-- A wave: its orchestrator row first, a `reviewer` row, then its tasks; scouts under their tasks; both agent rows also under finished waves
-- What is finished stands under one closed row per level named `Finished`, whose description counts it (`<x>` waves, in a wave `<y> tasks`) and whose count shows the tasks; the top one has no cost, the header carries the total; a finished plan's architect and scouts stand under the top one
+- Groups: after the header and `Agents`, one section line each, `Now`, `Plans`, `History`, with its row count; a click opens or closes it (the depth click acts on them like on rows). `Now` and `Plans` are open by default, `History` closed. `Now` without rows reads `idle`; `Plans` and `History` without rows are not drawn. The widget stays hidden while the groups, the agents and the rulings are all empty
+- Row ids start with their group (`now/`, `plans/`, `history/`): a running wave stands in `Now` and under its plan, each place toggles on its own
+- `Now`: work at it or waiting for a ruling, what needs the supervisor first, then oldest first
+  - Every wave neither final nor queued, with its orchestrator, reviewer, why, unfinished tasks, scouts and the closed `Finished` row
+  - Tasks outside a wave that are neither done nor cancelled
+  - A plan's architect while its turn runs or when its latest turn failed or was interrupted; scouts queued, running or interrupted
+- `Plans`: the brainstorm row first (closed), then one row per open plan (a wave not final or a plan agent active), same order as `Now`
+  - A plan is its name (`planNameOf`): stores of several repositories with one name are one plan. Row: type `plan`, description its repositories, count `done/total specifications` (those served by a merged wave), cost of its waves and plan agents, time from its first wave's declaration to its last wave's end (running while open), map numbers
+  - Its rows: its architect and plan scouts (working while a turn runs, attention when the latest turn failed or was interrupted, else done), then its waves serving specifications oldest first, then its other waves
+  - A wave without a plan stands as a wave row of its own
+- `History`: closed rows, newest first by end: ended plans (every wave final, no plan agent active), ended waves without a plan, tasks outside a wave that are done or cancelled (by when they started)
+- A wave row: name the repository's basename, prefix and description from its title, facts (`after …`, `stacked on …`, slot wait, rejections), status the stage, count of tasks. An ended wave outside the listing is a row from its fold, without children
+- A wave's rows: orchestrator, `reviewer`, then unfinished tasks; scouts under their tasks; finished tasks under one closed `Finished` row (`<y> tasks`, count of tasks) per wave
+- Map numbers: the plan's pages delivered, current and cited, confirms, replacements and refused writes, summed over its stores from `run/map-report.json`; shown only when a store has the file
+- The brainstorm: in a factory session (marked by `brainstorm.open`) the first row of `Plans` is `brainstorm`, closed; a click opens it: records nested by their `from`: plans with their specifications, each specification's ideas, each idea's questions and decisions; then ideas in no specification, then loose questions and decisions. An item with several parents shows under each place. Row ids are paths (`brainstorm/plan-1/specification-2/idea-3/question-4`), so each place toggles on its own. A question's status is open or answered; an idea shows its open count. Other sessions show none
 
 **Agents section**
 - Right under the header: `Agents`, `<n> agents`, closed by default

@@ -18,7 +18,7 @@ describe("waves", () => {
 
     const listing = (await callAction("waves.list", { origin: "session-p" }, { cwd: repo })) as Listing;
     expect(listing.plans.map((plan) => plan.plan)).toEqual([store]);
-    expect(listing.tree.rows.map((row) => row.kind)).toEqual(["architect"]);
+    expect(listing.tree.plans.map((row) => [row.kind, row.rows.map((child) => child.kind)])).toEqual([["plan", ["architect"]]]);
     expect(listing.agents.rows.map((agent) => agent.id)).toEqual([`architect:${store}`]);
   });
 });

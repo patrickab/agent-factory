@@ -18,7 +18,7 @@ import { orchestratorHome } from "./orchestrator.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { writeTask } from "./tasks.ts";
 import { recordToolFailures } from "./tool-failures.ts";
-import { recordMapUse, type MapUse } from "./map-use.ts";
+import { readMapReport, recordMapUse, type MapReport, type MapUse } from "./map-use.ts";
 import { appendWaveEvent, createWave } from "./waves.ts";
 import { appendArchitectEvent } from "./architect.ts";
 import { scoutDir, writeScoutDeclaration } from "./scouts.ts";
@@ -220,6 +220,7 @@ test("plans.report and run/report.md answer the plan's map use: log counts, cite
   const { store, orchestrated } = await planWithTwoWaves();
   mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
   expect("map" in ((await callAction("plans.report", { plan: store })) as object)).toBe(false);
+  expect(await readMapReport(store)).toBeNull();
 
   const page = (kind: "delivered" | "read", directory: string, overview: "current" | "stale" | "none"): MapUse => ({ kind, role: "coder", session: "s", directory, overview });
   const write = (outcome: "confirm" | "replace" | "refused"): MapUse => ({ kind: "write", role: "coder", session: "s", author: "t", directory: "src", outcome });
@@ -240,6 +241,7 @@ test("plans.report and run/report.md answer the plan's map use: log counts, cite
 
   const { map } = (await callAction("plans.report", { plan: store })) as { map: unknown };
   expect(map).toEqual({ pagesDelivered: 3, pagesCurrent: 2, confirms: 1, replacements: 2, refusedWrites: 1, pagesCited: 1, orchestratorReadsBeforeFirstTask: [{ wave: "plan/w1", reads: 2 }] });
+  expect(await readMapReport(store)).toEqual(map as MapReport);
   expect(readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8")).toContain("## Map");
 });
 

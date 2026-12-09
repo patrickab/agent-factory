@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { AGENTS_ROW, clicked, columnTitle, dragged, initialWidgetState, MIN_WIDGET_LINES, scrolled, windowed, widgetLines, type AgentColumn, type WidgetClick, type WidgetState, type WidgetView } from "./session-widget.ts";
 import { agent, NOW, planView, wave, waveLook, waveTask } from "./view-fixtures.ts";
-import { agentTable, factoryTree, type FactoryTree, type TreeRow } from "./view-rows.ts";
+import { agentTable, factoryTree, type FactoryTree, type TreeInput, type TreeRow } from "./view-rows.ts";
 
 const identity = (_tone: string, text: string) => text;
 const canvas = (width: number) => ({ width, frame: 0, paint: identity });
 const NO_AGENTS = { rows: [], foot: [] };
 const ALL: WidgetState = { ...initialWidgetState(), depth: "all" };
+const EMPTY_INPUT: TreeInput = { waves: [], plans: [], maps: {}, others: [], ended: [], brainstorm: null };
+/** The groups in the order drawn, with their section ids and default open state. */
+const GROUPS = [
+  { group: "now", title: "Now", id: "#now", open: true },
+  { group: "plans", title: "Plans", id: "#plans", open: true },
+  { group: "history", title: "History", id: "#history", open: false },
+] as const;
 
 function view(tree: FactoryTree, rulings = 0): WidgetView {
   return { tree, agents: NO_AGENTS, rulings };
@@ -16,90 +23,93 @@ function sampleTree(): FactoryTree {
   const open = wave({
     attention: true,
     detail: "a ruling is needed",
+    title: "feat(waves): the wave mechanism",
     tasks: [waveTask("record", "done"), waveTask("cleanup", "done"), waveTask("actions", "running", ["record"]), waveTask("docs", "pending", ["actions"])],
     counts: { total: 4, done: 2 },
   });
-  const merged = wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged", running: false });
-  return factoryTree(
-    {
-      waves: [waveLook({ view: open }), waveLook({ view: merged, agents: [], ended: "2025-01-02T10:30:00.000Z" })],
-      plans: [planView()],
-      others: [],
-      ended: [],
-      brainstorm: null,
-    },
-    NOW,
-  );
+  const merged = wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", title: "fix!: a merged wave", stage: "merged", running: false });
+  return factoryTree({ ...EMPTY_INPUT, waves: [waveLook({ view: open }), waveLook({ view: merged, agents: [], ended: "2025-01-02T10:30:00.000Z" })], plans: [planView()] }, NOW);
 }
 
-function flatten(rows: readonly TreeRow[]): TreeRow[] {
-  return rows.flatMap((row) => [row, ...flatten(row.rows)]);
+function isOpen(state: WidgetState, id: string, open: boolean): boolean {
+  const byDepth = state.depth === "all" ? true : state.depth === "none" ? false : open;
+  return byDepth !== state.toggled.has(id);
 }
 
-/** The gap before the header's cost plus the padding of a cost narrower than the widest. */
-function GAP_AND_COST_PAD(tree: FactoryTree): number {
-  const costs = flatten(tree.rows).flatMap((row) => (row.cost === null ? [] : [`$${row.cost.toFixed(2)}`.length]));
-  return 2 + Math.max(0, ...costs) - `$${tree.header.cost.toFixed(2)}`.length;
+/** What each line after the header draws: a group's section line (its title) or a row. */
+function drawnLines(tree: FactoryTree, state: WidgetState): (TreeRow | string)[] {
+  const drawn: (TreeRow | string)[] = [];
+  const walk = (rows: readonly TreeRow[]) => {
+    for (const row of rows) {
+      drawn.push(row);
+      if (row.rows.length > 0 && isOpen(state, row.id, row.open)) walk(row.rows);
+    }
+  };
+  for (const group of GROUPS) {
+    const rows = tree[group.group];
+    if (rows.length === 0 && group.group !== "now") continue;
+    drawn.push(group.title);
+    if (rows.length > 0 && isOpen(state, group.id, group.open)) walk(rows);
+  }
+  return drawn;
 }
 
-const COUNT = /\d+\/\d+ (tasks|waves)/;
+/** The rows drawn, each with its line. */
+function rowLines(tree: FactoryTree, state: WidgetState, width: number): { row: TreeRow; line: string }[] {
+  const lines = widgetLines(view(tree), state, canvas(width)).map((line) => line.text);
+  return drawnLines(tree, state).flatMap((item, index) => (typeof item === "string" ? [] : [{ row: item, line: lines[index + 1]! }]));
+}
+
+const COUNT = /\d+\/\d+ (tasks|specifications)/;
 
 describe("widgetLines", () => {
   test("cells line up on a wide canvas and counts stand where context and tier are", () => {
     const tree = sampleTree();
     const lines = widgetLines(view(tree), ALL, canvas(200)).map((line) => line.text);
-    const rows = flatten(tree.rows);
-    expect(lines).toHaveLength(rows.length + 1);
-    const header = lines[0]!;
-    const nameColumn = header.indexOf("Factory");
-    const typeColumn = header.indexOf("plan");
-    const headerTime = header.trimStart().split(" ")[0]!;
-    const timeEnd = header.indexOf(headerTime) + headerTime.length;
-    const statusWidth = Math.max(...rows.map((row) => row.status.length), `${tree.header.active} active`.length);
-    const costEnd = 200 - statusWidth - 2;
-    const headerCount = header.match(COUNT)!;
-    const countColumn = headerCount.index!;
+    expect(lines).toHaveLength(drawnLines(tree, ALL).length + 1);
+    const drawn = rowLines(tree, ALL, 200);
+    const nameColumn = lines[0]!.indexOf("Factory");
+    const waveLine = drawn.find(({ row }) => row.kind === "wave")!.line;
+    const typeColumn = waveLine.indexOf("wave");
+    const countColumn = waveLine.match(COUNT)!.index!;
     expect(countColumn).toBeLessThan(typeColumn);
-    for (const [index, row] of rows.entries()) {
-      const line = lines[index + 1]!;
+    const statusWidth = Math.max(...drawn.map(({ row }) => row.status.length), `${tree.header.active} active`.length);
+    const costEnd = 200 - statusWidth - 2;
+    for (const { row, line } of drawn) {
       expect(Array.from(line)).toHaveLength(200);
       if (row.name !== "") expect(line.slice(nameColumn).startsWith(row.name.slice(0, 5))).toBe(true);
       if (row.type !== null) expect(line.slice(typeColumn).startsWith(row.type)).toBe(true);
-      if (row.time !== null) expect(line.slice(0, timeEnd).endsWith(` ${line.slice(0, timeEnd).trim().split(" ").at(-1)}`)).toBe(true);
       if (row.cost !== null) expect(line.slice(0, costEnd)).toEndWith(`$${row.cost.toFixed(2)}`);
       expect(line.slice(200 - statusWidth).trimEnd()).toBe(row.status);
-      const description = line.slice(nameColumn + 1).slice(0, costEnd - nameColumn - 8);
-      if (row.count !== null) {
-        expect(line.slice(countColumn)).toStartWith(`${row.count.done}/${row.count.total} ${row.count.of}`);
-        expect(description).not.toMatch(COUNT);
-      }
+      if (row.count !== null) expect(line.slice(countColumn)).toStartWith(`${row.count.done}/${row.count.total} ${row.count.of}`);
     }
-    expect(rows.some((row) => row.count !== null)).toBe(true);
+    expect(drawn.some(({ row }) => row.count !== null)).toBe(true);
+  });
+
+  test("the prefixes of the drawn titles stand in one aligned column after the name", () => {
+    const tree = sampleTree();
+    const nameColumn = widgetLines(view(tree), ALL, canvas(200))[0]!.text.indexOf("Factory");
+    const prefixed = rowLines(tree, ALL, 200).filter(({ row }) => row.prefix !== "");
+    expect(new Set(prefixed.map(({ row }) => row.prefix))).toEqual(new Set(["feat(waves)", "fix!"]));
+    const columns = new Set(prefixed.map(({ row, line }) => line.indexOf(row.prefix, nameColumn)));
+    expect(columns.size).toBe(1);
+    for (const { row, line } of prefixed) expect(line.indexOf(row.description)).toBeGreaterThan(line.indexOf(row.prefix, nameColumn));
   });
 
   test("narrow canvases cut the description first, then the name column down to 8", () => {
     const tree = sampleTree();
-    const rows = flatten(tree.rows);
     const wide = widgetLines(view(tree), ALL, canvas(200)).map((line) => line.text);
     const nameColumn = wide[0]!.indexOf("Factory");
-    const names = ["Factory", ...rows.map((row) => row.name).filter((name) => name !== "")].map((name) => name.length).sort((a, b) => a - b);
-    const nameWidth = names[Math.ceil(0.9 * names.length) - 1]!;
-    const descriptionRoom = wide[0]!.indexOf(`$${tree.header.cost.toFixed(2)}`) - GAP_AND_COST_PAD(tree) - (nameColumn + nameWidth);
-    const fixed = 200 - descriptionRoom;
-    for (const width of [fixed + 30, fixed + 3, fixed, fixed - 4, 40]) {
+    const statusWidth = Math.max(...rowLines(tree, ALL, 200).map(({ row }) => row.status.length), `${tree.header.active} active`.length);
+    for (const width of [200, 120, 100, 80, 40]) {
       const lines = widgetLines(view(tree), ALL, canvas(width)).map((line) => line.text);
       for (const line of lines) expect(Array.from(line).length).toBeLessThanOrEqual(width);
-      for (const [index, row] of rows.entries()) {
-        const line = lines[index + 1]!;
-        if (width >= fixed) {
-          expect(Array.from(line)).toHaveLength(width);
-          expect(line.trimEnd()).toEndWith(row.status === "" ? (row.cost === null ? line.trimEnd() : `$${row.cost.toFixed(2)}`) : row.status);
-          if (row.cost !== null) expect(line).toContain(`$${row.cost.toFixed(2)}`);
-          const isDescriptionCut = row.description !== "" && !line.includes(row.description) && line.includes(row.description.slice(0, 2));
-          if (isDescriptionCut) expect(line).toContain("…");
-        } else if (row.name.length >= 8 && Array.from(line).length >= nameColumn + 8) {
-          expect(line.slice(nameColumn, nameColumn + 7)).toBe(row.name.slice(0, 7));
-        }
+      for (const { row, line } of rowLines(tree, ALL, width)) {
+        const isStatusShown = Array.from(line).length === width && width >= 100;
+        if (isStatusShown) expect(line.slice(width - statusWidth).trimEnd()).toBe(row.status);
+        const isDescriptionCut = row.description !== "" && !line.includes(row.description) && line.includes(row.description.slice(0, 2));
+        if (isDescriptionCut && width >= 100) expect(line).toContain("…");
+        if (row.name.length >= 8 && Array.from(line).length >= nameColumn + 8) expect(line.slice(nameColumn, nameColumn + 7)).toBe(row.name.slice(0, 7));
       }
     }
   });
@@ -107,9 +117,9 @@ describe("widgetLines", () => {
   test("the name column is as wide as the 90th percentile of the names", () => {
     const keys = ["a1", "bb2", "ccc3", "dddd5", "eeeee6", "ffffff7", "ggggggg8", "hhhhhhhh9", "iiiiiiiii10", "a-very-long-task-key-far-beyond-the-rest"];
     const tasks = keys.map((key) => waveTask(key, "running"));
-    const tree = factoryTree({ waves: [waveLook({ view: wave({ tag: "w1", tasks, counts: { total: tasks.length, done: 0 } }), agents: [] })], plans: [], others: [], ended: [], brainstorm: null }, NOW);
+    const tree = factoryTree({ ...EMPTY_INPUT, waves: [waveLook({ view: wave({ tag: "w1", tasks, counts: { total: tasks.length, done: 0 } }), agents: [] })] }, NOW);
     const lines = widgetLines(view(tree), ALL, canvas(300));
-    const names = ["Factory", "w1", ...keys];
+    const names = ["Factory", ...rowLines(tree, ALL, 300).map(({ row }) => row.name)].filter((name) => name !== "");
     const lengths = names.map((name) => name.length).sort((a, b) => a - b);
     const width = lengths[Math.ceil(0.9 * lengths.length) - 1]!;
     const nameColumn = lines[0]!.text.indexOf("Factory");
@@ -119,45 +129,41 @@ describe("widgetLines", () => {
     expect(longLine.text[nameColumn + width]).toBe(" ");
   });
 
+  test("Now and Plans are open and History closed by default; Now without rows reads idle", () => {
+    const tree = sampleTree();
+    const sections = (state: WidgetState, candidate: FactoryTree) => widgetLines(view(candidate, 1), state, canvas(200)).map((line) => line.text).filter((text) => /^[▾▸]? ?(Now|Plans|History)\b/.test(text));
+    expect(sections(initialWidgetState(), tree).map((text) => text.split("  ")[0])).toEqual(["▾ Now", "▾ Plans", "▸ History"]);
+    expect(sections(clicked(initialWidgetState(), { kind: "toggle", id: "#history" }), tree)[2]).toStartWith("▾ History");
+    const idle = factoryTree({ ...EMPTY_INPUT, waves: [waveLook({ view: wave({ stage: "merged" }), ended: NOW })] }, NOW);
+    expect(sections(initialWidgetState(), idle).map((text) => text.trim())).toEqual(["Now  idle", "▸ History  1"]);
+  });
+
   test("open state and clicks", () => {
     const queued = wave({ id: "99b0c2e1-0000-4000-8000-000000000000", tag: "factory/w3", stage: "queued", running: false, createdAt: "2025-01-02T10:50:00.000Z" });
     const tree = sampleTree();
     const withQueued = factoryTree(
-      { waves: [waveLook(), waveLook({ view: queued, began: null }), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })], plans: [planView()], others: [], ended: [], brainstorm: null },
+      { ...EMPTY_INPUT, waves: [waveLook(), waveLook({ view: queued, began: null }), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })], plans: [planView()] },
       NOW,
     );
-    const states: WidgetState[] = [initialWidgetState(), { ...initialWidgetState(), toggled: new Set(["group:factory"]) }, ALL, { ...initialWidgetState(), depth: "none" }];
+    const states: WidgetState[] = [initialWidgetState(), { ...initialWidgetState(), toggled: new Set(["#history", "#now"]) }, ALL, { ...initialWidgetState(), depth: "none" }];
     for (const candidate of [tree, withQueued]) {
       for (const state of states) {
-        const expected: TreeRow[] = [];
-        const walk = (rows: readonly TreeRow[]) => {
-          for (const row of rows) {
-            expected.push(row);
-            const byDepth = state.depth === "all" ? true : state.depth === "none" ? false : row.open;
-            if (row.rows.length > 0 && byDepth !== state.toggled.has(row.id)) walk(row.rows);
-          }
-        };
-        walk(candidate.rows);
+        const expected = drawnLines(candidate, state);
         const lines = widgetLines(view(candidate), state, canvas(200));
         expect(lines).toHaveLength(expected.length + 1);
         expect(lines[0]!.clicks.map((range) => range.click)).toEqual([{ kind: "depth" }]);
-        for (const [index, row] of expected.entries()) {
+        for (const [index, item] of expected.entries()) {
           const clicks = lines[index + 1]!.clicks.map((range) => range.click);
-          if (row.rows.length > 0) expect(clicks).toEqual([{ kind: "toggle", id: row.id }]);
-          else if (row.detail !== null) expect(clicks).toEqual([{ kind: "detail", detail: row.detail, name: row.name }]);
+          if (typeof item === "string") expect(clicks).toEqual([{ kind: "toggle", id: GROUPS.find((group) => group.title === item)!.id }]);
+          else if (item.rows.length > 0) expect(clicks).toEqual([{ kind: "toggle", id: item.id }]);
+          else if (item.detail !== null) expect(clicks).toEqual([{ kind: "detail", detail: item.detail, name: item.name }]);
           else expect(clicks).toEqual([]);
         }
       }
     }
-    const rows = flatten(tree.rows);
-    for (const kind of ["architect", "orchestrator", "reviewer"]) expect(rows.find((row) => row.kind === kind)!.detail).not.toBeNull();
-    expect(rows.find((row) => row.kind === "task" && row.mark === "working")!.detail).not.toBeNull();
-    expect(rows.find((row) => row.kind === "why")!.detail).toBeNull();
-    expect(rows.find((row) => row.kind === "task" && row.status === "pending")!.detail).toBeNull();
-
-    const toggle: WidgetClick = { kind: "toggle", id: "group:factory" };
+    const toggle: WidgetClick = { kind: "toggle", id: "#history" };
     const toggledIn = clicked(initialWidgetState(), toggle);
-    expect([...toggledIn.toggled]).toEqual(["group:factory"]);
+    expect([...toggledIn.toggled]).toEqual(["#history"]);
     expect([...clicked(toggledIn, toggle).toggled]).toEqual([]);
     const depths = [clicked(toggledIn, { kind: "depth" })];
     depths.push(clicked(depths[0]!, { kind: "depth" }), clicked(clicked(depths[0]!, { kind: "depth" }), { kind: "depth" }));
@@ -165,11 +171,11 @@ describe("widgetLines", () => {
     expect(depths[0]!.toggled.size).toBe(0);
   });
 
-  test("an empty view draws nothing, or the header alone while cards wait", () => {
-    const empty = factoryTree({ waves: [], plans: [], others: [], ended: [], brainstorm: null }, NOW);
+  test("an empty view draws nothing, or the header and an idle Now while cards wait", () => {
+    const empty = factoryTree(EMPTY_INPUT, NOW);
     expect(widgetLines(view(empty, 0), initialWidgetState(), canvas(120))).toEqual([]);
     const lines = widgetLines(view(empty, 2), initialWidgetState(), canvas(120));
-    expect(lines).toHaveLength(1);
+    expect(lines.map((line) => line.text.trim().split("  ")[0])).toEqual(["Factory", "Now"]);
     expect(lines[0]!.clicks.map((range) => range.click)).toEqual([{ kind: "depth" }]);
   });
 });
@@ -181,7 +187,7 @@ describe("the Agents section", () => {
     agent({ id: "scout:s", type: "scout", started: "2025-01-02T10:02:00.000Z", time: 30_000, status: "done", wave: null, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.5 } }),
     agent({ id: "coder:b", type: "coder", started: "2025-01-02T10:03:00.000Z", time: 10_000, status: "done", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.5 } }),
   ]);
-  const tree = factoryTree({ waves: [waveLook()], plans: [], others: [], ended: [], brainstorm: null }, NOW);
+  const tree = factoryTree({ ...EMPTY_INPUT, waves: [waveLook()] }, NOW);
   const agentsView: WidgetView = { tree, agents, rulings: 0 };
   const WIDE = canvas(400);
   const draw = (state: WidgetState) => widgetLines(agentsView, state, WIDE);
