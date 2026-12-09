@@ -18,7 +18,7 @@ import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { findWave, noteToSupervisor } from "../core-waves.ts";
 import { waveContractName, writePlanContract, writeWaveContract } from "../core-contracts.ts";
-import { CONTRACT_DIR, contractKind } from "../contracts.ts";
+import { CONTRACT_DIR, contractKind, decisionsFactText, type WaveDecision } from "../contracts.ts";
 import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV, type SpecificationContracts } from "../architect.ts";
 import { facts } from "../store.ts";
 import { mapToolContext, registerMapTools } from "./map-tools.ts";
@@ -29,7 +29,6 @@ import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { FactoryError, isRecord } from "../util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
-import { storePlanRecord } from "../feedback.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
 import { toolError, toolText } from "./tool.ts";
 import { agentValue, assignmentStartedAt, isFactoryPi, REVIEW_PLAN_ENV, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
@@ -99,7 +98,7 @@ function inBlockOrder(): <T>(write: () => Promise<T>) => Promise<T> {
 }
 
 /** The `{decision, reason}` items of `tool`'s decisions; throws naming the first incomplete one. */
-function decisionEntries(raw: unknown, tool: string): { decision: string; reason: string }[] {
+function decisionEntries(raw: unknown, tool: string): WaveDecision[] {
   if (!Array.isArray(raw) || raw.length === 0) throw new Error(`${tool}: decisions must list at least one {decision, reason}, both non-empty`);
   return raw.map((item, index) => {
     const decision = nonEmptyString(isRecord(item) ? item.decision : undefined);
@@ -155,7 +154,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     description: [
       "End your orchestrating turn: the wave then builds.",
       "- Call it exactly once, as your last action",
-      "- The decisions are stored as a fact of the wave's own contract, read by its coders, its reviewer and the next orchestrating session, and as decisions of the plan's brainstorm, for the owner",
+      "- The decisions are stored as a fact of the wave's own contract, read by its coders, its reviewer, the next orchestrating session and the plan's report",
       "- deviations, owner_changes, breaking and follow_ups: restate them in full for the goal as it stands on every call, since the latest call replaces the earlier ones; empty when nothing applies",
     ].join("\n"),
     promptSnippet: "End the orchestrating turn with a summary and the wave's decisions",
@@ -182,17 +181,11 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       const closing = Object.fromEntries(CLOSING_PARAMS.map((name) => [name, stringList(isRecord(params) ? params[name] : undefined)]));
       try {
         const entries = decisionEntries(isRecord(params) ? params.decisions : undefined, ORCHESTRATION_DONE_TOOL);
-        const decisions = entries.map(({ decision, reason }) => `- ${decision}\n  Why: ${reason}`);
         const { tag } = (await findWave(ids.wave)).declaration;
         const name = waveContractName(tag);
         const isNewFact = (await facts(ids.plan, `${CONTRACT_DIR}/${name}/decisions`)).length === 0;
         const description = isNewFact ? { description: "The wave's decisions and their reasons" } : {};
-        await writeWaveContract(ids.wave, ids.plan, name, { op: "add", path: "decisions", ...description, text: decisions.join("\n") });
-        const planRecord = await storePlanRecord(ids.plan);
-        if (planRecord !== null) {
-          const from = [planRecord.record.id];
-          for (const { decision, reason } of entries) await planRecord.brainstorm.logs.decision.add({ title: decision, text: `${reason}\n\nWave ${tag}`, from }, "orchestrator");
-        }
+        await writeWaveContract(ids.wave, ids.plan, name, { op: "add", path: "decisions", ...description, text: decisionsFactText(entries) });
       } catch (error) {
         return failed(error);
       }

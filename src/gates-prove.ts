@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { loadTaskFiles } from "./config.ts";
 import { byId, nonEmpty, primaryOf, type Handler } from "./core-shared.ts";
 import { runGateStep } from "./flaky-rerun.ts";
+import { planBranch } from "./feature-plans.ts";
 import { checkedOutBranch, dropPackageSnapshots, git } from "./git.ts";
 import { localBranchExists, requireTarget, runAfterCreate, worktreePath } from "./launch.ts";
 import { CommandRunner, runCommand, type CommandResult, type Exec } from "./run.ts";
@@ -21,7 +22,7 @@ import { line, Log, record } from "memory-store";
 import type { RunnerEnv } from "./spawn.ts";
 import { passed } from "./state.ts";
 import { pokeWave } from "./wave-poke.ts";
-import { listWaves, waveFinal } from "./waves.ts";
+import { listWaves, waveFinal, type WaveFile } from "./waves.ts";
 import { errorText, FactoryError, ifMissing, outputTail } from "./util.ts";
 
 export type ProofState = "running" | "passed" | "flaky" | "failing";
@@ -266,9 +267,28 @@ export async function runProof(id: string): Promise<void> {
   if (stopping) return log(id, "stopped: no end is recorded");
   await proofLog(id).event({ ...end, steps }, "factory");
   log(id, end.state);
-  for (const wave of await listWaves(declaration.repo)) {
-    if (!waveFinal(wave.fold.stage) && wave.fold.proof === id) await pokeWave(wave.fold.id).catch((error: unknown) => log(id, `poking wave ${wave.fold.id.slice(0, 8)} failed: ${errorText(error)}`));
+  const waves = await listWaves(declaration.repo);
+  for (const wave of waves) {
+    if (!waveFinal(wave.fold.stage) && wave.fold.proof === id) await pokeFromProof(id, wave.fold.id);
   }
+  // A failing proof pokes no plan: its own proof notice reaches the supervisor.
+  if (end.state !== "failing") await pokeProvenPlans(id, declaration.branch, waves);
+}
+
+/** One ended wave per plan whose central branch is `branch`: its runner lands the plan whose landing waited for this proof. */
+async function pokeProvenPlans(id: string, branch: string, waves: WaveFile[]): Promise<void> {
+  const pokedPlans = new Set<string>();
+  for (const wave of waves) {
+    const store = wave.declaration.plan;
+    if (!store || pokedPlans.has(store) || !waveFinal(wave.fold.stage)) continue;
+    if ((await planBranch(store)) !== branch) continue;
+    pokedPlans.add(store);
+    await pokeFromProof(id, wave.fold.id);
+  }
+}
+
+async function pokeFromProof(id: string, waveId: string): Promise<void> {
+  await pokeWave(waveId).catch((error: unknown) => log(id, `poking wave ${waveId.slice(0, 8)} failed: ${errorText(error)}`));
 }
 
 if (import.meta.main) {

@@ -1,8 +1,6 @@
 /** The wave's part in its plan: landing a finished plan, the plan report. */
-import { startApprovedPlan } from "./feature-brainstorm.ts";
 import { planNameOf, readPlan } from "./feature-plans.ts";
-import { card, type FactoryCard } from "./cards.ts";
-import { planCard, writePlanReport } from "./feature-report.ts";
+import { writePlanReport } from "./feature-report.ts";
 import { noteToSupervisor } from "./core-waves.ts";
 import { MINORS_TASK, openMinorPoints } from "./feature-points.ts";
 import { withLock } from "./lock.ts";
@@ -15,9 +13,10 @@ import { readWave, listWaves, waveFinal, type WaveFold } from "./waves.ts";
 import { log } from "./wave-process.ts";
 
 /**
- * The plan's last wave ended with a merge: `plans.finish` lands the plan; its landing with the plan's card, or its failure, reaches the supervisor as a note.
+ * The plan's last wave ended with a merge: `plans.finish` lands the plan, which notes its landing and runs the
+ * approval again; a failure reaches the supervisor as a note. A landing that waits for its proof notes nothing: the
+ * proof's runner pokes the wave again once it passes.
  * Before landing, the plan's open minor findings get one minors wave; the plan lands once it is final.
- * Once landed, the approval runs again: specifications of other repositories that waited on this store get their wave.
  */
 export async function landFinishedPlan(fold: WaveFold): Promise<void> {
   // A plan store without `run/plan.md` (a bare contracts store) has nothing to land.
@@ -32,26 +31,9 @@ export async function landFinishedPlan(fold: WaveFold): Promise<void> {
   if (!isPlanEnded || isLandingNoted) return;
   if (await declaresMinorsWave(fold, plan.store)) return;
   try {
-    const { result } = await callFactoryTool({ action: "plans.finish", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
-    const { target, commit, alreadyLanded } = result as { target: string; commit: string; alreadyLanded: boolean };
-    // Another wave's runner landed it while this one waited for the plan's lock.
-    if (alreadyLanded) return;
-    const landing = `plan ${plan.store} landed on ${target} at ${commit}`;
-    let landingCard: FactoryCard;
-    try {
-      landingCard = await planCard(plan.store, { target, commit });
-    } catch (error) {
-      landingCard = card("plan", "quiet", landing, { text: `summary failed: ${errorText(error)}` });
-    }
-    await noteToSupervisor(fold.id, landing, null, "plan", landingCard);
+    await callFactoryTool({ action: "plans.finish", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
   } catch (error) {
     await noteToSupervisor(fold.id, `plans.finish of ${fold.plan} did not land: ${errorText(error)}`, null, "plan_failed");
-    return;
-  }
-  try {
-    await startApprovedPlan(plan.brainstorm, planNameOf(plan.store), { origin: fold.origin ?? undefined });
-  } catch (error) {
-    await noteToSupervisor(fold.id, `plan ${fold.plan} landed, but its approval did not start the waiting specifications: ${errorText(error)}`, null, "plan_failed");
   }
 }
 

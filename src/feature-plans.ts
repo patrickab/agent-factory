@@ -7,12 +7,13 @@ import { card, lineNotice, notice } from "./cards.ts";
 import { loadTaskFiles } from "./config.ts";
 import { nonEmpty, type CallContext, type Handler } from "./core-shared.ts";
 import { findBrainstorm, type Brainstorm } from "./brainstorm.ts";
+import { startApprovedPlan } from "./feature-brainstorm.ts";
+import { planCard } from "./feature-report.ts";
 import type { Item } from "memory-store";
-import { waveTaskViews } from "./core-waves.ts";
+import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { feature, spec, type Handlers } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
-import { commitDecisionsFile } from "./decisions-file.ts";
 import { checkedOutBranch, git } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
 import { startLandHook, type LandHookEnd } from "./land-hook.ts";
@@ -117,24 +118,29 @@ export async function isPlanLanded(store: string): Promise<boolean> {
   return isTipOnTarget(plan, tip);
 }
 
-/** `alreadyLanded` when the target holds the central tip: an earlier caller landed it, nothing runs again. */
-async function landPlan(plan: Plan, { env, origin }: CallContext) {
+/**
+ * `alreadyLanded` when the target holds the central tip: an earlier caller landed it, nothing runs again. `proof` while
+ * the tip's proof runs: its runner pokes the plan's last wave when it passes, whose runner lands the plan then.
+ */
+async function landPlan(plan: Plan, context: CallContext) {
+  const { env, origin } = context;
   const waves = (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === plan.store);
   const open = waves.filter((wave) => !waveFinal(wave.fold.stage)).map((wave) => wave.declaration.tag);
   if (open.length > 0) throw new FactoryError("refused", `plans.finish: the waves ${open.join(", ")} are not merged or cancelled; wait for them or cancel them`);
 
   const { target } = plan;
   const centralTip = () => git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
-  let tip = await centralTip();
+  const tip = await centralTip();
   if (await isTipOnTarget(plan, tip)) return { store: plan.store, branch: plan.branch, target, commit: tip, stashConflicts: [], alreadyLanded: true };
-  if (await commitDecisionsFile(plan)) tip = await centralTip();
   const proofId = await baseProof(plan.repo, plan.branch, tip, origin ?? null, env ?? process.env);
   // baseProof answers a passed proof of the tip or a running one; a failed one is never reused, so a new proof runs.
   if (proofId !== null && (await proofView(proofId)).state === "running") {
     const failed = (await failingProof(plan.repo, tip))?.failing;
-    const running = `proof ${proofId.slice(0, 8)} of ${plan.branch} runs; call plans.finish again once it passed`;
-    if (failed) throw new FactoryError("failed", `plans.finish: the last proof of ${plan.branch} failed at ${failed.step}: ${failed.tail} (full output ${failed.log}); ${running}`);
-    throw new FactoryError("refused", `plans.finish: ${running}`);
+    if (failed) {
+      const proving = `proof ${proofId.slice(0, 8)} proves it again and the plan lands by itself once it passes`;
+      throw new FactoryError("failed", `plans.finish: the last proof of ${plan.branch} failed at ${failed.step}: ${failed.tail} (full output ${failed.log}); ${proving}`);
+    }
+    return { store: plan.store, branch: plan.branch, target, proof: proofId };
   }
 
   const { config } = await loadTaskFiles(runCommand, plan.worktree, tip);
@@ -153,7 +159,34 @@ async function landPlan(plan: Plan, { env, origin }: CallContext) {
       throw new FactoryError("failed", `plans.finish: ${plan.branch} landed on ${target} at ${commit}, but hooks.after_land did not start: ${errorText(error)}`);
     });
   }
+  await reportLanding(plan, waves, { target, commit }, context);
   return { store: plan.store, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], alreadyLanded: false };
+}
+
+/** The plan's wave whose final stage came last: the landing's notes go to it. */
+function lastEndedWave(waves: WaveFile[]): WaveFile | undefined {
+  const endedAt = (wave: WaveFile) => wave.events.reduce((latest, event) => (event.kind === "stage" && waveFinal(event.stage) && event.at > latest ? event.at : latest), "");
+  return waves.toSorted((first, second) => endedAt(first).localeCompare(endedAt(second))).at(-1);
+}
+
+/**
+ * After a fresh landing: the plan's card reaches the supervisor as a note on its last ended wave, then the approval
+ * runs again, so specifications of other repositories that waited on this store get their wave.
+ */
+async function reportLanding(plan: Plan, waves: WaveFile[], landed: { target: string; commit: string }, { env, origin }: CallContext): Promise<void> {
+  const wave = lastEndedWave(waves);
+  const landing = `plan ${plan.store} landed on ${landed.target} at ${landed.commit}`;
+  if (wave !== undefined) {
+    const landingCard = await planCard(plan.store, landed).catch((error: unknown) => card("plan", "quiet", landing, { text: `summary failed: ${errorText(error)}` }));
+    await noteToSupervisor(wave.declaration.id, landing, null, "plan", landingCard);
+  }
+  try {
+    await startApprovedPlan(plan.brainstorm, planNameOf(plan.store), { origin, env });
+  } catch (error) {
+    const failure = `plan ${plan.store} landed, but its approval did not start the waiting specifications: ${errorText(error)}`;
+    if (wave === undefined) throw new FactoryError("failed", failure);
+    await noteToSupervisor(wave.declaration.id, failure, null, "plan_failed");
+  }
 }
 
 /** An ended `hooks.after_land` of a Pi session, told once: key `land-hook:<id>:ended`. */
@@ -264,25 +297,30 @@ export const PLANS = feature({
         summary: "Land a finished plan's central branch on its target",
         help: [
           "- Call once the owner approved the merge",
-          "- Commits the decisions of the repository's brainstorm to DECISIONS.md on the central branch when they changed",
           "- Proves the central tip green, then lands it on the target: rebase onto a moved target, autostash of a dirty checkout",
           "- The store and the central worktree stay",
           "- Answers {store, branch, target, commit, stashConflicts, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
-          "- Refused while a wave of the plan is not merged or cancelled, and while the proof runs",
-          "- A failed proof is answered with its gate and log; the next call proves again",
+          "- Answers {store, branch, target, proof} while the tip's proof runs: the plan lands by itself once it passes",
+          "- A landing notes the plan's card on its last ended wave and starts the specifications that waited on it",
+          "- Refused while a wave of the plan is not merged or cancelled",
+          "- A failed proof of the tip is answered with its gate and log; a new proof runs and the plan lands by itself once it passes",
           "- Fails on a rebase conflict, a failed merge gate or uncommitted changes in the central worktree",
         ].join("\n"),
       },
       { plan: { type: "string", description: "The plan's store" } },
       ["plan"],
       true,
-      (_params, finished: { store: string; branch: string; target: string; commit: string }) =>
-        card("action", "quiet", `finished plan ${finished.store}`, {
-          rows: [
-            { label: "landed", text: `${finished.branch} on ${finished.target}` },
-            { label: "commit", text: finished.commit },
-          ],
-        }),
+      (_params, finished: { store: string; branch: string; target: string } & ({ commit: string } | { proof: string })) =>
+        "proof" in finished
+          ? card("action", "quiet", `plan ${finished.store} waits for its proof`, {
+              rows: [{ label: "proof", text: `lands by itself once proof ${short(finished.proof)} passes` }],
+            })
+          : card("action", "quiet", `finished plan ${finished.store}`, {
+              rows: [
+                { label: "landed", text: `${finished.branch} on ${finished.target}` },
+                { label: "commit", text: finished.commit },
+              ],
+            }),
     ),
     "plans.get": spec(
       {

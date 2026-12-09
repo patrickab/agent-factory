@@ -11,6 +11,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { approvedPlanStore, assignAgentValues, caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
 import type { Plan } from "../feature-plans.ts";
 import { readStore, writeStore } from "../store-test-kit.ts";
+import { decisionsOfFact } from "../contracts.ts";
 import { pendingNotices } from "../notify.ts";
 import { lockFile, unlockFile } from "../lock.ts";
 import { waveLockPath } from "../wave-poke.ts";
@@ -174,7 +175,7 @@ describe("reviewer tools", () => {
     });
   });
 
-  test("the lead's feedback and orchestration_done decisions land in the plan's brainstorm, from its plan record", async () => {
+  test("the lead's feedback lands in the plan's brainstorm, from its plan record; orchestration_done's decisions only in the wave's contract", async () => {
     const repo = makeRepo(true, "returns-repo");
     const { plan, planId } = await approvedPlanStore(repo);
     await withOrchestratedWave(async (registered, root) => {
@@ -187,9 +188,9 @@ describe("reviewer tools", () => {
       const brainstorm = await openBrainstorm(repo);
       const fromOf = async (log: { state(): Promise<{ from: string[] }[]> }) => (await log.state()).map((item) => item.from);
       expect(await fromOf(brainstorm.logs.feedback)).toEqual([[planId]]);
-      expect(await fromOf(brainstorm.logs.decision)).toEqual([[planId], [planId]]);
+      expect(await brainstorm.logs.decision.state()).toEqual([]);
       const stored = readStore(root, plan.store).memories["run/contract/wave-team-w-1/decisions"]!;
-      for (const { decision } of decisions) expect(stored[0]).toContain(decision);
+      expect(decisionsOfFact(stored[0]!)).toEqual(decisions.map(({ decision }) => decision));
     }, plan);
   });
 

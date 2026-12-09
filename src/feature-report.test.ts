@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { approvedPlanStore, caseDir, caseTests, fakeRecord, makeRepo, TASK_AGENTS, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { cardText } from "./cards.ts";
+import { decisionsFactText } from "./contracts.ts";
+import { waveContractName, writePlanContract } from "./core-contracts.ts";
 import { planCard, writePlanReport } from "./feature-report.ts";
 import { appendPoints } from "./feature-points.ts";
 import { storeFeedback, storePlanRecord } from "./feedback.ts";
@@ -199,13 +201,13 @@ test("planCard builds the cards-plan shape: landing, a specification per goal wi
   await callAction("repos.add", {}, { cwd: repo });
   const { store } = (await approvedPlanStore(repo)).plan;
   await writePlanFile(store, [{ id: "g1", title: "feat: quiet landing", requirements: ["REQ"] }]);
-  const declare = async (tag: string) => {
+  const declare = async (tag: string, createdAt: string) => {
     const id = crypto.randomUUID();
-    await createWave({ id, repo, tag, plan: store, goals: ["g1"], title: "feat: quiet notices", request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
+    await createWave({ id, repo, tag, plan: store, goals: ["g1"], title: "feat: quiet notices", request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base: "abc", origin: null, createdAt, overrides: {} });
     return id;
   };
-  const merged = await declare("plan/merged");
-  const cancelled = await declare("plan/cancelled");
+  const merged = await declare("plan/merged", "2026-01-01T00:00:00.000Z");
+  const cancelled = await declare("plan/cancelled", "2026-01-01T00:00:01.000Z");
   const head = () => execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
   const mergedFrom = head();
   mkdirSync(join(repo, "scripts"));
@@ -231,9 +233,10 @@ test("planCard builds the cards-plan shape: landing, a specification per goal wi
   await appendWaveEvent(cancelled, { kind: "stage", stage: "cancelled", reason: null });
   for (const what of ["slow", "slower"]) await storeFeedback(store, { kind: "runtime", what, cost: null, suggestion: null, task: null, wave: merged, role: "coder" });
   const planRecord = (await storePlanRecord(store))!;
-  const from = [planRecord.record.id];
-  await planRecord.brainstorm.logs.decision.add({ title: "LEAD-DECISION", text: "why", from }, "orchestrator");
-  await planRecord.brainstorm.logs.decision.add({ title: "OWNER-DECISION", text: "why", from }, "user");
+  await planRecord.brainstorm.logs.decision.add({ title: "BRAINSTORM-DECISION", text: "why", from: [planRecord.record.id] }, "orchestrator");
+  const decisionsFact = (decisions: string[]) => ({ op: "add", path: "decisions", description: "d", text: decisionsFactText(decisions.map((decision) => ({ decision, reason: "why" }))) });
+  await writePlanContract(store, waveContractName("plan/merged"), decisionsFact(["MERGED-A", "MERGED-B"]));
+  await writePlanContract(store, waveContractName("plan/cancelled"), decisionsFact(["CANCELLED-A"]));
   const point = (id: string, kind: "risk" | "minor", state: "open" | "closed", file: string | null) => ({ id, kind, state, text: `text-${id}`, file, line: file === null ? null : 7, waveId: merged, wave: "plan/merged", task: null, why: null });
   await appendPoints(store, [point("p1", "risk", "open", "src/a.ts"), point("p2", "minor", "closed", null), point("p3", "minor", "open", null)]);
 
@@ -259,7 +262,7 @@ test("planCard builds the cards-plan shape: landing, a specification per goal wi
     { title: "owner changes", items: ["OWNER-NEW"] },
     { title: "migrations", items: ["run once at deploy: bun scripts/migrate-x.ts"] },
     { title: "follow-ups", items: ["FOLLOW-NEW"] },
-    { title: "decisions", items: ["LEAD-DECISION"] },
+    { title: "decisions", items: ["MERGED-A", "MERGED-B", "CANCELLED-A"] },
     { title: "frictions", items: ["feedback: runtime 2"] },
     { title: "open points", items: ["risk: text-p1 (src/a.ts:7)", "minor: text-p3"] },
   ]);

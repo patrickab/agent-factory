@@ -32,6 +32,23 @@ const LOCK_WAIT_MS = 30_000;
 /** A contract's facts: path in the store -> text. */
 export type ContractFacts = Map<string, string>;
 
+/** One decision of a wave's contract fact `decisions`, with the reason a later reader needs not to undo it. */
+export type WaveDecision = { decision: string; reason: string };
+
+const DECISION_MARK = "- ";
+const REASON_MARK = "\n  Why: ";
+
+/** The text of a wave contract's `decisions` fact: `- <decision>` then `  Why: <reason>` per entry. */
+export function decisionsFactText(entries: readonly WaveDecision[]): string {
+  return entries.map(({ decision, reason }) => `${DECISION_MARK}${decision}${REASON_MARK}${reason}`).join("\n");
+}
+
+/** The decision texts of a `decisions` fact written by `decisionsFactText`, without their reasons. */
+export function decisionsOfFact(text: string): string[] {
+  const entries = `\n${text}`.split(`\n${DECISION_MARK}`).slice(1);
+  return entries.map((entry) => entry.split(REASON_MARK)[0]!);
+}
+
 export function isContractName(name: string): boolean {
   return CONTRACT_NAME.test(name) && name !== "." && name !== "..";
 }

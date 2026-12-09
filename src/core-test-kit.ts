@@ -32,6 +32,11 @@ import { stopWaveRunners } from "./wave-poke.ts";
 import type { AgentTable, FactoryTree } from "./view-rows.ts";
 import { listWaves, type WaveView } from "./waves.ts";
 
+// Without the preload, memory-store falls back to the real root and fixtures leak into it.
+if (!process.env.MEMORY_STORE_ROOT) {
+  throw new Error("MEMORY_STORE_ROOT is unset: tests must run with the preload src/test-preload.ts (bunfig.toml) so they never write into the real memory-store root");
+}
+
 /**
  * The fake `pi`, by its `--mode`. Each note goes to `$FAKE_PI_LOG` as `<kind> <json>` (`noted`): its `argv`, `env`
  * (`FACTORY_TASK_SESSION`, `FACTORY_TEST_SECRET`), `pid`. `FAKE_PI_EXIT=1`: it exits at once, as a broken Pi does.

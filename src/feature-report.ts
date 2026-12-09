@@ -15,13 +15,15 @@ import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem,
 import { feature, spec, type Handlers } from "./feature.ts";
 import { goalRow, goalState, planNameOf, planWaves, readPlan, servedGoals, type GoalState } from "./feature-plans.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
-import { storePlanRecord, waveFeedback } from "./feedback.ts";
+import { waveFeedback } from "./feedback.ts";
+import { CONTRACT_DIR, decisionsOfFact } from "./contracts.ts";
+import { waveContractName } from "./core-contracts.ts";
 import { withLock } from "./lock.ts";
 import { goalMarkdown, readPlanFile, type PlanFile } from "./plan-file.ts";
 import { factoryHome, MODEL_ROLES, type ModelRole } from "./settings.ts";
 import { readArchitectLog, type ArchitectEvent } from "./architect.ts";
 import type { AgentLaunch, Spent, State, TaskAgents } from "./state.ts";
-import { memoryStoreRoot } from "./store.ts";
+import { facts, memoryStoreRoot } from "./store.ts";
 import { AGENT_ROLES } from "./role-settings.ts";
 import { readToolFailures, type ToolFailure } from "./tool-failures.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
@@ -333,13 +335,17 @@ function pointItem(point: Point): string {
   return `${point.kind}: ${point.text}${place}`;
 }
 
+/** The decisions of the wave's own contract, every `decisions` fact of it. */
+async function waveDecisions(store: string, wave: WaveFile): Promise<string[]> {
+  const decisionFacts = await facts(store, `${CONTRACT_DIR}/${waveContractName(wave.declaration.tag)}/decisions`);
+  return decisionFacts.flatMap((fact) => decisionsOfFact(fact.text));
+}
+
 /** The summary's sections in order, each only with items: the leads' closings, migrations, decisions, frictions and open points. */
 async function summarySections(store: string, waves: readonly WaveFile[], windows: readonly WaveWindow[], openPoints: readonly Point[]): Promise<CardSection[]> {
   const closings = waves.map(leadClosing);
   const migrations = (await Promise.all(waves.map(migrationLines))).flat();
-  const planRecord = await storePlanRecord(store);
-  const isLeadDecision = (item: { from: string[]; by: string }) => planRecord !== null && item.from.includes(planRecord.record.id) && item.by !== "user" && item.by !== "supervisor";
-  const decisions = planRecord === null ? [] : await planRecord.brainstorm.logs.decision.query(isLeadDecision);
+  const decisions = (await Promise.all(waves.map((wave) => waveDecisions(store, wave)))).flat();
   const feedback = (await Promise.all(waves.map((wave) => waveFeedback(store, wave.declaration.id)))).flat();
   const toolFailures = await toolFailureSummary(store, windows);
   const frictions = [...(feedback.length === 0 ? [] : [`feedback: ${countText(feedback.map((entry) => entry.kind))}`]), ...(toolFailures.length === 0 ? [] : [`tool failures: ${toolFailureText(toolFailures)}`])];
@@ -349,7 +355,7 @@ async function summarySections(store: string, waves: readonly WaveFile[], window
     { title: "breaking changes", items: closings.flatMap((closing) => closing.breaking) },
     { title: "migrations", items: migrations },
     { title: "follow-ups", items: closings.flatMap((closing) => closing.follow_ups.slice(0, MAX_FOLLOW_UPS_PER_LEAD)) },
-    { title: "decisions", items: decisions.map((decision) => decision.title) },
+    { title: "decisions", items: decisions },
     { title: "frictions", items: frictions },
     { title: "open points", items: openPoints.map(pointItem) },
   ];

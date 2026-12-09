@@ -1,10 +1,9 @@
-import { createPlanStore } from "./feature-plans.ts";
+import { createPlanStore, planNameOf } from "./feature-plans.ts";
 import { writePlanFile } from "./plan-file.ts";
 /** The core's wave actions, `tasks.wait` over waves and what the wave's runner asks (`core-waves.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { startPlanStore, caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "./core-test-kit.ts";
@@ -18,6 +17,7 @@ import { writeStore } from "./store-test-kit.ts";
 import { lastFactoryState, sessionFilePath } from "./runner.ts";
 import { listTasks, taskLockPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { liveWaveRunners, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
+import { landFinishedPlan } from "./wave-plan.ts";
 import { appendWaveEvent, createWave, DEFAULT_THINKING, listWaves, readWave, type WaveView } from "./waves.ts";
 
 useCoreFixture();
@@ -326,12 +326,12 @@ describe("waves", () => {
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
-    const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo });
-    await expectError(finish(), "refused");
+    const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo }) as Promise<object>;
+    expect(await finish()).toHaveProperty("proof");
     await until(async () => (await failingProof(repo, git(repo, "rev-parse", plan.branch))) !== undefined);
     writeFileSync(green, "");
     await expectError(finish(), "failed");
-    await until(() => finish().then(() => true, () => false));
+    await until(() => finish().then((answer) => "commit" in answer, () => false));
     expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
   });
 
@@ -347,7 +347,7 @@ describe("waves", () => {
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
     const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo }) as Promise<{ alreadyLanded: boolean }>;
-    await expectError(finish(), "refused");
+    expect(await finish()).toHaveProperty("proof");
     const proofIds = () => readdirSync(proofsDir()).filter((name) => name.endsWith(".jsonl")).map((name) => name.slice(0, -".jsonl".length));
     await until(async () => (await Promise.all(proofIds().map(proofView))).every((proof) => proof.state === "passed"));
     const landings = await Promise.all([finish(), finish()]);
@@ -357,29 +357,33 @@ describe("waves", () => {
     expect(readFileSync(gateRuns, "utf8")).toBe("ran\n");
   });
 
-  test("plans.finish commits the brainstorm's decisions to DECISIONS.md once, highest priority first, and lands them", async () => {
+  test("an ended plan whose central tip needs a proof waits for it, then lands by itself with its card noted on its last wave", async () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    writeFileSync(join(repo, "factory.yaml"), "merge_gates:\n  - [\"true\"]\n");
+    const green = join(caseDir, "green");
+    writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [sh, -c, "until test -f ${green}; do sleep 0.05; done"]\n`);
     git(repo, "commit", "-qam", "feat: gated");
     const plan = await startPlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
-    const { logs } = await openBrainstorm(repo);
-    const question = await logs.question.add({ title: "which store", text: "where it lives" }, "user");
-    const low = await logs.decision.add({ title: "low decision", text: "later", priority: 1 }, "user");
-    const high = await logs.decision.add({ title: "high decision", text: "first", from: [question.id], priority: 5 }, "user");
-    const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo }) as Promise<{ alreadyLanded: boolean }>;
-    await expectError(finish(), "refused");
-    await until(() => finish().then(() => true, () => false));
-    const decisions = git(repo, "show", "HEAD:DECISIONS.md");
-    expect(decisions.indexOf(`## high decision (${high.id})`)).toBeLessThan(decisions.indexOf(`## low decision (${low.id})`));
-    expect(decisions).toContain(`From: ${question.id}`);
-    expect(git(repo, "log", "--format=%H", "--", "DECISIONS.md").split("\n")).toHaveLength(1);
-    expect((await finish()).alreadyLanded).toBe(true);
-    expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
+    const id = crypto.randomUUID();
+    const base = git(repo, "rev-parse", plan.branch);
+    await createWave({ id, repo, tag: `${planNameOf(plan.store)}/w1`, plan: plan.store, title: "feat: w", request: "r", branch: `${plan.branch}-w1`, target: plan.branch, base, origin: null, createdAt: new Date().toISOString(), overrides: {} });
+    await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
+    const notes = async () => (await readWave(id)).events.filter((event) => event.kind === "note");
+
+    await landFinishedPlan((await readWave(id)).fold);
+    expect(await notes()).toEqual([]);
+    expect(await callAction("plans.finish", { plan: plan.store }, { cwd: repo })).toHaveProperty("proof");
+
+    writeFileSync(green, "");
+    await until(async () => (await notes()).length > 0, 60_000);
+    await until(async () => (await liveWaveRunners(id)).length === 0);
+    const [landed] = await notes();
+    expect(git(repo, "rev-parse", "HEAD")).toBe(base);
+    expect(landed).toMatchObject({ by: "plan", card: { kind: "plan", landing: { sha: base.slice(0, 8) } } });
   });
 
   test("plans.finish runs its after_land hook on the landed tip", async () => {
@@ -400,20 +404,6 @@ describe("waves", () => {
     expect(declarations).toHaveLength(1);
     const hook = JSON.parse(readFileSync(join(landHooksDir(), declarations[0]), "utf8")) as { commit: string };
     expect(hook.commit).toBe(git(repo, "rev-parse", "HEAD"));
-  });
-
-  test("plans.finish of a repository without a brainstorm writes no DECISIONS.md", async () => {
-    mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
-    const repo = await registeredRepo();
-    const plan = await startPlanStore(repo);
-    writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
-    git(plan.worktree, "add", "planned.txt");
-    git(plan.worktree, "commit", "-qm", "feat: planned");
-    await callAction("plans.finish", { plan: plan.store }, { cwd: repo });
-    expect(git(repo, "ls-tree", "--name-only", "HEAD", "DECISIONS.md")).toBe("");
-    expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
-    expect(git(repo, "log", "--format=%s", "-1")).toBe("feat: planned");
   });
 
   test("a task with after starts once its predecessor is done (its runner pokes the wave); a wave without changes ends merged", async () => {

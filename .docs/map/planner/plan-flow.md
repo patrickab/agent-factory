@@ -1,4 +1,0 @@
-# map/planner/plan-flow — How a plan runs from its plan file once wave plan/turn is built: planner, execution plan, late declaration, chain tools and flush; where each part lives and the traps
-
-- [2l7] The planner no longer exists: src/planner.ts, planner-runner.ts, feature-planner.ts, execution-plan.ts are gone (git log -- src/planner.ts: edf9210 "approval starts one wave per specification, no planner"); grep of src for planner/execution-plan finds nothing. Approval now goes through startApprovedPlan (src/feature-brainstorm.ts:212), called from src/architect-runner.ts:22 (after a done architect turn), src/pi/brainstorm-session.ts:49 (after brainstorm add/edit), src/wave-plan.ts:44 (landFinishedPlan, :21; runner calls it at src/wave-runner.ts:77 when wave final). Facts on planner flow, plan_done, execution plan, plans.arrange and plannerDue no longer hold.
-(explored at cd9c0b40f19f2dbdd9d161f32a480dcc2445d319)
