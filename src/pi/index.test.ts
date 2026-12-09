@@ -586,7 +586,7 @@ describe("a factory session's brainstorm", () => {
     const brainstorm = await openBrainstorm(repo);
     const idea = await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
     await brainstorm.logs.decision.add({ title: "unlinked", text: "d" }, "user");
-    await brainstorm.logs.decision.add({ title: "linked", text: "d", ideas: [idea.id] }, "user");
+    await brainstorm.logs.decision.add({ title: "linked", text: "d", from: [idea.id] }, "user");
     await markBrainstormSession(ORIGIN, repo);
     const pi = await factorySession();
     pi.stored.push({ type: "custom_message", ...(await userTurn(pi)) });

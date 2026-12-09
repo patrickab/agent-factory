@@ -24,7 +24,7 @@ describe("waves", () => {
     const repo = makeRepo();
     await openBrainstorm(repo);
     await callAction("brainstorm.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } });
-    await callAction("brainstorm.call", { repo, record: "question", op: "add", data: { title: "a question", text: "t", idea: [] } });
+    await callAction("brainstorm.call", { repo, record: "question", op: "add", data: { title: "a question", text: "t" } });
     const marked = `marked-${crypto.randomUUID()}`;
     await markBrainstormSession(marked, repo);
     type BrainstormListing = { brainstorm: unknown; tree: FactoryTree };
@@ -61,7 +61,7 @@ describe("waves", () => {
     const factoryRepo = await registeredRepo();
     await openBrainstorm(brainstormRepo);
     const { store } = await startPlanStore(factoryRepo);
-    const specification = { plan_name: "idea-plan", title: "s", ideas: [] };
+    const specification = { plan_name: "idea-plan", title: "s" };
     await callAction("brainstorm.call", { repo: brainstormRepo, record: "specification", op: "add", data: specification });
     // Written by the log, not brainstorm.call: this test links a store by hand instead of approving the plan.
     await (await openBrainstorm(brainstormRepo)).logs.plan.add({ plan_name: "idea-plan", approved: "yes" }, "user");

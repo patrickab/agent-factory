@@ -49,17 +49,15 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
   const planRecordIds = (planName: string) => input.logs.plan.items.filter((item) => item.plan_name === planName).map((item) => item.id);
   const recordParents = (name: BrainstormRecordName, item: Item): string[] => {
     const from = idsOf(item.from);
-    if (name === "question") return [...idsOf(item.idea), ...from];
-    if (name === "decision") return [...idsOf(item.closes_questions), ...idsOf(item.ideas), ...from];
-    if (name === "specification") return [...idsOf(item.ideas), ...planRecordIds(String(item.plan_name)), ...from];
-    return from;
+    if (name !== "specification") return from;
+    return [...new Set([...planRecordIds(String(item.plan_name)), ...from])];
   };
   const goalFrom = (wave: GraphWaveInput): string[] => {
     const goals = input.plans.find((plan) => plan.planName === wave.planName)?.goals ?? [];
     return wave.goals.flatMap((goalId) => goals.find((goal) => goal.id === goalId)?.from ?? []);
   };
   const landedPlans = new Set(input.plans.filter((plan) => plan.landed).map((plan) => plan.planName));
-  const answeredQuestions = new Set(input.logs.decision.items.flatMap((decision) => idsOf(decision.closes_questions)));
+  const answeredQuestions = new Set(input.logs.decision.items.flatMap((decision) => idsOf(decision.from)));
 
   const draft: { node: GraphNode; parents: string[]; work: WorkItem | null }[] = [];
   const newNode = (kind: GraphNodeKind, id: string, title: string, state: string | null, status: GraphStatus = "decided", needsOwner = false): GraphNode => ({ kind, id, title, state, status, cost: 0, tokens: { input: 0, output: 0 }, from: [], missing: [], needsOwner });

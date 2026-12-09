@@ -3,14 +3,14 @@
  * point, feedback), shared by every session of the repository, and the roles that see them. A plan's open points and the
  * agents' feedback come back from its plan stores as `point` and `feedback` records whose `from` is the plan record.
  * The role tables live here, not in memory-store's log: they name this repository's Logs, which the package cannot know
- * Every refs field and every `from` id is checked against the log it points into when written; a question is answered
- * while a live decision lists it in `closes_questions` (`brainstorm-graph.ts` derives it), so nothing is kept in step by hand.
+ * `from` is the only link: every `from` id is checked to name a live record when written; a question is answered
+ * while a live decision's `from` names it (`brainstorm-graph.ts` derives it), so nothing is kept in step by hand.
  * Provides `openBrainstorm`, `findBrainstorm`, `lookBrainstorm`, `itemsByPriority`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`; consumes memory-store's log primitive.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { choice, line, lines, Log, number, priority, record, refs, Role, schema, text, type Field, type Item, type RecordType } from "memory-store";
+import { choice, line, lines, Log, number, priority, record, Role, schema, text, type Field, type Item, type RecordType } from "memory-store";
 import { FEEDBACK_KINDS } from "./feedback.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { factoryHome } from "./settings.ts";
@@ -31,22 +31,19 @@ const ideaRecord = record("idea", {
 });
 
 const questionRecord = record("question", {
-  describe: "A question raised by an idea; it is answered while a live decision lists it in closes_questions.",
+  describe: "A question raised by an idea; it is answered while a live decision's from names it.",
   fields: {
     title: line({ describe: "the question in one line" }),
     text: text({ describe: "what must be settled" }),
-    idea: refs(ideaRecord, { describe: "ids of the ideas the question belongs to" }),
     from: fromField(),
   },
 });
 
 const decisionRecord = record("decision", {
-  describe: "A decision taken; it answers the questions it settles and bears on ideas. A changed decision is an edit of it, with a reason.",
+  describe: "A decision taken; it answers the questions its from names. A changed decision is an edit of it, with a reason.",
   fields: {
     title: line({ describe: "the decision in one line" }),
     text: text({ describe: "what was decided and why" }),
-    closes_questions: refs(questionRecord, { describe: "ids of the questions this decision answers" }),
-    ideas: refs(ideaRecord, { describe: "ids of the ideas this decision bears on" }),
     priority: priority({ describe: "ordering, higher first" }),
     from: fromField(),
   },
@@ -70,7 +67,6 @@ const specificationRecord = record("specification", {
     plan_name: line({ describe: "the plan the specification belongs to" }),
     title: line({ describe: "the goal in one line, a conventional commit title (feat: ..., fix: ...): its wave's title" }),
     repository: line({ describe: "absolute path of the repository its wave is built in; empty: this brainstorm's repository", initial: "" }),
-    ideas: refs(ideaRecord, { describe: "ids of the ideas this specification realises" }),
     today: lines({ describe: "how things are today" }),
     requirements: lines({ describe: "what must hold when done" }),
     constraints: lines({ describe: "limits the work must keep" }),
@@ -117,14 +113,13 @@ type Changes<F extends Fields> = Parameters<Log<F>["add"]>[0];
 
 type LogOf = (name: BrainstormRecordName) => Log;
 
-/** A log whose refs fields and `from` ids must name live items of the logs they point into, checked before anything is written. */
+/** A log whose `from` ids must name live brainstorm items, checked before anything is written. */
 class LinkedLog<F extends Fields> extends Log<F> {
   constructor(
     owner: RecordType<F>,
     file: string,
     schemas: ConstructorParameters<typeof Log<F>>[2],
     private readonly logOf: LogOf,
-    private readonly targets: Partial<Record<keyof F, BrainstormRecordName>> = {},
   ) {
     super(owner, file, schemas);
   }
@@ -140,16 +135,8 @@ class LinkedLog<F extends Fields> extends Log<F> {
   }
 
   private async requireKnownLinks(values: Changes<F>): Promise<void> {
-    const linkedIdsOf = (fieldName: string) => (values as Record<string, string[] | undefined>)[fieldName];
-    for (const [fieldName, targetName] of Object.entries(this.targets) as [string, BrainstormRecordName][]) {
-      const linkedIds = linkedIdsOf(fieldName);
-      if (!linkedIds) continue;
-      const target = this.logOf(targetName);
-      const known = new Set((await target.state()).map((item) => item.id));
-      const unknown = linkedIds.find((linkedId) => !known.has(linkedId));
-      if (unknown) throw new FactoryError("invalid", `${this.record.name} ${fieldName} names ${unknown}, which is no ${target.record.name} of this brainstorm`);
-    }
-    for (const fromId of linkedIdsOf("from") ?? []) await this.requireLiveItem(fromId);
+    const fromIds = (values as { from?: string[] }).from ?? [];
+    for (const fromId of fromIds) await this.requireLiveItem(fromId);
   }
 
   private async requireLiveItem(id: string): Promise<void> {
@@ -204,13 +191,13 @@ function brainstormOf(repo: string): Brainstorm {
   const fileOf = (name: BrainstormRecordName): string => join(runDirectory(repo), `${name}.jsonl`);
   // SAFETY: logOf callers use only the record-independent Log API, never record fields
   const logOf: LogOf = (name) => logs[name] as unknown as Log;
-  const question = new LinkedLog(questionRecord, fileOf("question"), roleSchemas(questionRecord), logOf, { idea: "idea" });
+  const question = new LinkedLog(questionRecord, fileOf("question"), roleSchemas(questionRecord), logOf);
   const logs: Brainstorm["logs"] = {
     idea: new LinkedLog(ideaRecord, fileOf("idea"), roleSchemas(ideaRecord), logOf),
     question,
-    decision: new LinkedLog(decisionRecord, fileOf("decision"), roleSchemas(decisionRecord), logOf, { closes_questions: "question", ideas: "idea" }),
+    decision: new LinkedLog(decisionRecord, fileOf("decision"), roleSchemas(decisionRecord), logOf),
     plan: new LinkedLog(planRecord, fileOf("plan"), roleSchemas(planRecord), logOf),
-    specification: new LinkedLog(specificationRecord, fileOf("specification"), roleSchemas(specificationRecord), logOf, { ideas: "idea" }),
+    specification: new LinkedLog(specificationRecord, fileOf("specification"), roleSchemas(specificationRecord), logOf),
     point: new LinkedLog(pointRecord, fileOf("point"), roleSchemas(pointRecord), logOf),
     feedback: new LinkedLog(feedbackRecord, fileOf("feedback"), roleSchemas(feedbackRecord), logOf),
   };

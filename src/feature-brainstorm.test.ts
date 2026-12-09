@@ -27,8 +27,8 @@ const call = async (repo: string, tool: string, args: Record<string, unknown>) =
 test("brainstorm.call writes as the user and brainstorm.get answers every log in priority order", async () => {
   const repo = makeRepo();
   const brainstorm = await openBrainstorm(repo);
-  const question = await call(repo, "question_add", { title: "p", text: "t", idea: [] });
-  const decision = await call(repo, "decision_add", { title: "d", text: "t", closes_questions: [question?.id] });
+  const question = await call(repo, "question_add", { title: "p", text: "t" });
+  const decision = await call(repo, "decision_add", { title: "d", text: "t", from: [question?.id] });
   const low = await call(repo, "idea_add", { title: "low", text: "t", priority: 1 });
   const high = await call(repo, "idea_add", { title: "high", text: "t", priority: 5 });
   expect([question?.id, decision?.id, low?.id, high?.id]).toEqual(["question-1", "decision-1", "idea-1", "idea-2"]);
@@ -114,8 +114,8 @@ test("approval refuses a plan with an unconventional title or an open question, 
     const repo = await approvalRepo(`refused-${setup.name}`);
     const brainstorm = await openBrainstorm(repo);
     const idea = await brainstorm.logs.idea.add({ title: "i", text: "t" }, "user");
-    if (setup.isQuestionOpen) await brainstorm.logs.question.add({ title: "open", text: "t", idea: [idea.id] }, "user");
-    await brainstorm.logs.specification.add(specification("p", setup.title, { ideas: [idea.id] }), "user");
+    if (setup.isQuestionOpen) await brainstorm.logs.question.add({ title: "open", text: "t", from: [idea.id] }, "user");
+    await brainstorm.logs.specification.add(specification("p", setup.title, { from: [idea.id] }), "user");
     const plan = await brainstorm.logs.plan.add({ plan_name: "p", approved: "no" }, "user");
 
     const refusal = await failure(callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } }));
@@ -124,6 +124,12 @@ test("approval refuses a plan with an unconventional title or an open question, 
     expect((await brainstorm.logs.plan.state())[0].approved).toBe("yes");
     expect(existsSync(join(memoryStoreRoot(), `${basename(repo)}/p`))).toBe(false);
     expect(await listWaves(repo)).toEqual([]);
+    if (!setup.isQuestionOpen) continue;
+
+    await brainstorm.logs.decision.add({ title: "d", text: "t", from: ["question-1"] }, "user");
+    const approved = (await brainstorm.logs.plan.state())[0];
+    await callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: approved.id, based_on_seq: approved.seq, data: { approved: "yes" } });
+    expect(await listWaves(repo)).toHaveLength(1);
   }
 });
 
@@ -168,7 +174,7 @@ test("brainstorm.open marks the calling session idempotently and refuses a call 
 test("brainstorm.call stores the reason on the edit's log line", async () => {
   const repo = makeRepo();
   const brainstorm = await openBrainstorm(repo);
-  const decision = await brainstorm.logs.decision.add({ title: "d", text: "t", closes_questions: [] }, "user");
+  const decision = await brainstorm.logs.decision.add({ title: "d", text: "t" }, "user");
   await callAction("brainstorm.call", { repo, record: "decision", op: "edit", id: decision.id, based_on_seq: decision.seq, reason: "owner changed his mind", data: { text: "u" } });
   const lines = readFileSync(brainstorm.logs.decision.file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as { op: string; reason?: string });
   expect(lines.at(-1)).toMatchObject({ op: "edit", reason: "owner changed his mind" });

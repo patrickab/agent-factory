@@ -29,7 +29,6 @@ function settingsRows(answer: SettingsAnswer, only?: Set<string>): CardRow[] {
 
 export const SETTINGS = feature({
   name: "settings",
-  setup: true,
   actions: {
     "models.get": spec(
       { summary: "The factory models: the provider/model ids tasks and settings may use", help: [

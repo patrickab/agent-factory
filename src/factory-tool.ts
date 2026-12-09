@@ -19,20 +19,13 @@ type Schema = Record<string, unknown>;
 
 export const FACTORY_TOOL_NAME = "factory";
 
-/** The actions of `setup` features: named in one line, still callable. */
-const SETUP_ACTIONS = new Set(FEATURES.flatMap((feature) => (feature.setup ? Object.keys(feature.actions) : [])));
-
-const setupLine = (setupActions: readonly string[]) => `Setup actions (see help): ${setupActions.join(", ")}.`;
-
-/** The opening sentence, the blurb of each feature offering an action (features' order), the setup line, how answers work. */
+/** The opening sentence, the blurb of each feature offering an action (features' order), how answers work. */
 export function factoryToolDescription(actions: readonly ActionName[]): string {
   const offered = new Set<string>(actions);
   const offeringFeatures = FEATURES.filter((feature) => Object.keys(feature.actions).some((name) => offered.has(name)));
-  const setupActions = actions.filter((name) => SETUP_ACTIONS.has(name));
   return [
     "Run coding work in the background: a task codes in its own git worktree of a repository with a committed factory.yaml, passes its gates and merges into its target.",
     ...offeringFeatures.flatMap((feature) => feature.toolBlurb ?? []),
-    ...(setupActions.length > 0 ? [setupLine(setupActions)] : []),
     'Answers are short text: an id (8 chars are enough), the state, what matters in it, and "next:" with the actions valid now.',
     "Every answer and notice also carries a card for the user, never in your context; an action that settles a question, rejection or block is recorded as a decision on its own: pass nothing for it.",
   ].join(" ");
@@ -46,11 +39,9 @@ export function hasView(name: string): boolean {
   return actionOf(name)?.view !== undefined;
 }
 
-/** The actions `role` may call: its declared list; "every-action" = every action with a view, in ACTIONS order. */
+/** The actions `role` may call: its declared list. */
 export function agentActions(role: ToolRole): ActionName[] {
-  const { actions } = roleTools(role);
-  if (actions !== "every-action") return [...actions];
-  return (Object.keys(ACTIONS) as ActionName[]).filter(hasView);
+  return [...roleTools(role).actions];
 }
 
 const withoutDescription = ({ description: _description, ...shape }: Schema): Schema => shape;
@@ -60,10 +51,7 @@ const withoutDescription = ({ description: _description, ...shape }: Schema): Sc
  * shapes differ become `anyOf` the distinct shapes, so every action's arguments pass; the core checks each call exactly.
  */
 export function factoryToolParameters(actions: readonly ActionName[]): { type: "object"; required: ["action"]; properties: Record<string, Schema> } {
-  const regularActions = actions.filter((name) => !SETUP_ACTIONS.has(name));
-  const setupActions = actions.filter((name) => SETUP_ACTIONS.has(name));
-  const actionLines = regularActions.map((name) => `${name}: ${ACTIONS[name].summary}`);
-  if (setupActions.length > 0) actionLines.push(setupLine(setupActions));
+  const actionLines = actions.map((name) => `${name}: ${ACTIONS[name].summary}`);
   const properties: Record<string, Schema> = {
     action: { type: "string", enum: [...actions], description: actionLines.join("\n") },
   };

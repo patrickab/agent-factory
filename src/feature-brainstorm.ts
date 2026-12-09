@@ -57,7 +57,7 @@ async function approvedSpecifications(brainstorm: Brainstorm, planName: string):
   const items = logs.specification.items.filter((item) => item.plan_name === planName);
   const graph = recordGraph(logs);
   const specificationIds = new Set(items.map((item) => item.id));
-  const ideaIds = new Set(items.flatMap((item) => item.ideas as string[]));
+  const ideaIds = new Set(items.flatMap((item) => (item.from as string[]).filter((id) => id.startsWith("idea-"))));
   const isOpenQuestionOnIdeas = (node: GraphNode) => node.kind === "question" && node.status === "open" && node.from.some((id) => ideaIds.has(id));
   const openQuestions = graph.nodes.filter(isOpenQuestionOnIdeas);
   const missingLinks = graph.nodes.filter((node) => specificationIds.has(node.id)).flatMap((node) => node.missing);
@@ -325,10 +325,10 @@ export const BRAINSTORM = feature({
           "- `reason`: optional on every op, stored on the log line",
           "- `data` fields per record (every record also has `from`: ids `<record>-<n>` of live items of any of the seven records it comes from; `priority`: a number, higher first, default 0):",
           "  - idea: `title` (one line), `text`, `priority`",
-          "  - question: `title`, `text`, `idea` (ids of ideas); it is answered while a live decision lists it in `closes_questions`",
-          "  - decision: `title`, `text`, `closes_questions` (ids of questions it answers), `ideas` (ids of ideas), `priority`",
+          "  - question: `title`, `text`; it is answered while a live decision's `from` names it",
+          "  - decision: `title`, `text`, `priority`; answers the questions its `from` names",
           "  - plan: `plan_name` (its store name after `<repository's dir name>/`), `approved` `yes` or `no`, `architect` `yes` (the architect writes the contracts between its specifications before their waves start) or `no` (default), `priority`",
-          "  - specification: `plan_name`, `title` (a conventional commit title: its wave's), `repository` (absolute path; empty: this one), `ideas` (ids), `today`, `requirements`, `constraints` (each a list of lines), `priority`; the same plan's specifications its `from` names are the ones it builds on",
+          "  - specification: `plan_name`, `title` (a conventional commit title: its wave's), `repository` (absolute path; empty: this one), `today`, `requirements`, `constraints` (each a list of lines), `priority`; the same plan's specifications its `from` names are the ones it builds on",
           "  - point: an open point of a plan's merged wave, written by the factory: `key`, `kind`, `state` (`open`, `closed`, `dropped`), `text`, `file`, `line`, `waveId`, `wave`, `task`, `why`; `from` is its plan record",
           "  - feedback: what cost an agent of a plan's wave runtime or context: `kind`, `what`, `cost`, `suggestion`, `task`, `wave`; `from` is its plan record",
           "- After a write of a plan or specification its approved plan starts: a plan store per repository of its specifications, a wave per specification whose builds-on specifications have theirs (another repository's merged and landed)",

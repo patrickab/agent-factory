@@ -7,9 +7,9 @@ import { recordGraph } from "./brainstorm-graph.ts";
 import { FactoryError } from "./util.ts";
 
 const newRepo = (): string => mkdtempSync(join(tmpdir(), "brainstorm-repo-"));
-const openQuestion = { title: "p", text: "", idea: [] };
+const openQuestion = { title: "p", text: "" };
 
-test("a question is answered exactly while a live decision closes it: on add, edit and purge of the decision", async () => {
+test("a question is answered exactly while a live decision's from names it: on add, edit and purge of the decision", async () => {
   const brainstorm = await openBrainstorm(newRepo());
   const { logs } = brainstorm;
   const statuses = async () => recordGraph((await lookBrainstorm(brainstorm)).logs).nodes.filter((node) => node.kind === "question").map((node) => node.status);
@@ -17,9 +17,9 @@ test("a question is answered exactly while a live decision closes it: on add, ed
   await logs.question.add(openQuestion, "supervisor");
   expect(await statuses()).toEqual(["open", "open"]);
 
-  const decision = await logs.decision.add({ title: "d", text: "", closes_questions: ["question-1"] }, "user");
+  const decision = await logs.decision.add({ title: "d", text: "", from: ["question-1"] }, "user");
   expect(await statuses()).toEqual(["answered", "open"]);
-  await logs.decision.edit(decision.id, { closes_questions: ["question-2"] }, "user", decision.seq);
+  await logs.decision.edit(decision.id, { from: ["question-2"] }, "user", decision.seq);
   expect(await statuses()).toEqual(["open", "answered"]);
   await logs.decision.purge(decision.id, "user");
   expect(await statuses()).toEqual(["open", "open"]);
@@ -36,34 +36,11 @@ test("a decision naming an unknown question is refused and writes nothing", asyn
   const { logs } = await openBrainstorm(newRepo());
   await logs.question.add(openQuestion, "supervisor");
 
-  const adding = logs.decision.add({ title: "d", text: "", closes_questions: ["question-1", "question-9"] }, "user");
+  const adding = logs.decision.add({ title: "d", text: "", from: ["question-1", "question-9"] }, "user");
   await expect(adding).rejects.toBeInstanceOf(FactoryError);
   await expect(adding).rejects.toMatchObject({ code: "invalid" });
   expect(await logs.decision.state()).toEqual([]);
   expect(await logs.question.state()).toHaveLength(1);
-});
-
-test("a link to an unknown idea is refused and writes nothing; a known one is kept", async () => {
-  const { logs } = await openBrainstorm(newRepo());
-  await logs.idea.add({ title: "i", text: "" }, "user");
-  await logs.question.add({ ...openQuestion, idea: ["idea-1"] }, "user");
-  const decision = await logs.decision.add({ title: "d", text: "" }, "user");
-  const spec = { plan_name: "p", title: "s" };
-  const files = Object.values(logs).map((log) => log.file);
-  const contents = () => files.map((file) => { try { return readFileSync(file, "utf8"); } catch { return ""; } });
-  const writes = [
-    () => logs.decision.add({ title: "d", text: "", ideas: ["idea-9"] }, "user"),
-    () => logs.specification.add({ ...spec, ideas: ["idea-9"] }, "user"),
-    () => logs.question.add({ ...openQuestion, idea: ["idea-9"] }, "user"),
-    () => logs.decision.edit(decision.id, { ideas: ["idea-1", "idea-9"] }, "user", decision.seq),
-  ];
-  for (const write of writes) {
-    const before = contents();
-    await expect(write()).rejects.toMatchObject({ code: "invalid" });
-    expect(contents()).toEqual(before);
-  }
-  const edited = await logs.decision.edit(decision.id, { ideas: ["idea-1"] }, "user", decision.seq);
-  expect(edited.ideas).toEqual(["idea-1"]);
 });
 
 test("from names live items of any brainstorm log; unknown ids are refused and write nothing", async () => {

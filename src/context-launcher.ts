@@ -93,12 +93,12 @@ export type ContextInputs = { root: string; lane?: TaskLane } & Partial<Record<C
 export type ToolRole = AgentRole | "supervisor";
 
 /**
- * - `actions`: the `factory` tool's actions the role may call; "every-action" = every action of ACTIONS with a view
+ * - `actions`: the `factory` tool's actions the role may call
  * - `factoryTools`: tools of factory extensions the role sees; holds "factory" exactly when it has actions
  * - `otherTools`: tools of pi and other extensions; "every-loaded" = every loaded non-factory, non-hidden tool
  */
 export interface RoleTools {
-  actions: readonly ActionName[] | "every-action";
+  actions: readonly ActionName[];
   factoryTools: readonly string[];
   otherTools: readonly string[] | "every-loaded";
 }
@@ -226,8 +226,44 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
   },
 };
 
-/** The user's own pi: it loads the plugin directly, without the visibility filter. */
-export const SUPERVISOR_TOOLS: RoleTools = { actions: "every-action", factoryTools: ["factory", "scout", "brainstorm"], otherTools: "every-loaded" };
+/**
+ * The user's own pi: it loads the plugin directly, without the visibility filter.
+ * The rest is reached by `help {about}` and the CLI; it holds every action the factory calls itself as "supervisor".
+ */
+export const SUPERVISOR_TOOLS: RoleTools = {
+  actions: [
+    "tasks.list",
+    "tasks.get",
+    "tasks.diff",
+    "tasks.start",
+    "tasks.approve",
+    "tasks.retry",
+    "tasks.cancel",
+    "tasks.message",
+    "tasks.wait",
+    "waves.start",
+    "waves.add",
+    "waves.get",
+    "waves.list",
+    "waves.retry",
+    "waves.cancel",
+    "waves.message",
+    "brainstorm.open",
+    "contracts.apply",
+    "decisions.list",
+    "help",
+    "tasks.update",
+    "waves.update",
+    "plans.finish",
+    "plans.get",
+    "points.close",
+    "plans.report",
+    "scouts.start",
+    "scouts.get",
+  ],
+  factoryTools: ["factory", "scout", "brainstorm"],
+  otherTools: "every-loaded",
+};
 
 /** The tools and `factory` actions a role may use. */
 export function roleTools(role: ToolRole): RoleTools {

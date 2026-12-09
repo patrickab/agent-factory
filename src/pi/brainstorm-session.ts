@@ -96,15 +96,15 @@ async function supervisorDiffs(brainstorm: Brainstorm, seen: Record<string, numb
 
 /** The decisions that name none of `newIdeas`, listed for the supervisor to link or ask about; "" when none. */
 function unlinkedDecisionsSection(newIdeas: string[], decisions: Item[]): string {
-  const unlinked = decisions.filter((decision) => !(decision.ideas as string[]).some((idea) => newIdeas.includes(idea)));
+  const unlinked = decisions.filter((decision) => !(decision.from as string[]).some((idea) => newIdeas.includes(idea)));
   if (newIdeas.length === 0 || unlinked.length === 0) return "";
   const lines = unlinked.map((decision) => {
-    const ideas = decision.ideas as string[];
-    return `- ${decision.id}: ${decision.title} (ideas: ${ideas.length > 0 ? ideas.join(", ") : "none"})`;
+    const from = decision.from as string[];
+    return `- ${decision.id}: ${decision.title} (from: ${from.length > 0 ? from.join(", ") : "none"})`;
   });
   return [
     `# decisions that may bear on the new ideas ${newIdeas.join(", ")}`,
-    "Link a decision that bears on a new idea by an edit of its `ideas` with a reason, or ask the owner.",
+    "Link a decision that bears on a new idea by an edit of its `from` with a reason, or ask the owner.",
     ...lines,
   ].join("\n");
 }

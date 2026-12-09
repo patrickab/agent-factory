@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { ACTIONS, type ActionName } from "./core.ts";
 import type { ToolRole } from "./context-launcher.ts";
-import { callFactoryTool, factoryToolParameters } from "./factory-tool.ts";
+import { agentActions, callFactoryTool, factoryToolParameters, hasView } from "./factory-tool.ts";
 import { FactoryError } from "./util.ts";
 import { PARAM_DESCRIPTIONS } from "./feature.ts";
 
@@ -23,4 +23,17 @@ test.each([
   const call = callFactoryTool({ action }, role, {});
   await expect(call).rejects.toBeInstanceOf(FactoryError);
   await expect(call).rejects.toMatchObject({ code: "invalid" });
+});
+
+test("callFactoryTool with role supervisor refuses settings.set and helps with it", async () => {
+  const call = callFactoryTool({ action: "settings.set" }, "supervisor", {});
+  await expect(call).rejects.toMatchObject({ code: "invalid" });
+  const { text } = await callFactoryTool({ action: "help", about: "settings.set" }, "supervisor", {});
+  expect(text).toContain("settings.set");
+});
+
+test("agentActions(\"supervisor\") all have a view and hold every action the factory calls as supervisor", () => {
+  const offered = agentActions("supervisor");
+  expect(offered.filter((name) => !hasView(name))).toEqual([]);
+  expect(offered).toEqual(expect.arrayContaining(["waves.add", "tasks.update", "tasks.retry", "tasks.message", "plans.get", "plans.finish", "scouts.start"]));
 });

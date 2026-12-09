@@ -6,7 +6,6 @@
  *   the registry)
  * - An action without a view is never offered to an agent and prints as JSON
  * - `summary` is the one line of the tool's action list; `help` the full text of the help action and README reference
- * - A `setup` feature's actions are rare: the tool's description names them in one line
  * - `PARAM_DESCRIPTIONS` is the tool schema's one description of a key several actions share
  */
 import { WAVE_TIERS } from "./settings.ts";
@@ -50,8 +49,6 @@ export interface Feature<A extends string = string> {
   notices?: (items: readonly unknown[]) => Notice[];
   /** Its sentences of the `factory` tool's description. */
   toolBlurb?: string;
-  /** Its actions are rare setup actions. */
-  setup?: boolean;
 }
 
 /** `feature` as it is, its action names inferred for `ActionName`. */

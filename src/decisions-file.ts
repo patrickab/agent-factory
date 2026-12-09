@@ -16,11 +16,7 @@ type Decision = Awaited<ReturnType<Brainstorm["logs"]["decision"]["state"]>>[num
 /** `decisions` highest priority first (`itemsByPriority`). */
 export function decisionsMarkdown(decisions: Decision[]): string {
   const sections = decisions.map((decision) => {
-    const links = [
-      decision.closes_questions.length > 0 ? `Answers: ${decision.closes_questions.join(", ")}` : "",
-      decision.ideas.length > 0 ? `Ideas: ${decision.ideas.join(", ")}` : "",
-    ].filter(Boolean);
-    const linksText = links.length > 0 ? `\n\n${links.join("\n")}` : "";
+    const linksText = decision.from.length > 0 ? `\n\nFrom: ${decision.from.join(", ")}` : "";
     return `## ${decision.title} (${decision.id})\n\n${decision.text}${linksText}`;
   });
   const header = "# Decisions\n\nGenerated from the decision log of the plan's brainstorm when a plan lands; edit the decisions in the brainstorm, not here.";

@@ -19,10 +19,10 @@ describe("brainstormGraph", () => {
   test("answers every node once with its parents, the parentless nodes as roots and links to no node as missing", () => {
     const logs = logsOf({
       idea: items({ id: "idea-1", title: "i1", from: ["idea-9"] }, { id: "idea-2", title: "i2", from: ["idea-1", "decision-1", "idea-2"] }),
-      question: items({ id: "question-1", title: "q", idea: ["idea-1"] }),
-      decision: items({ id: "decision-1", title: "d", closes_questions: ["question-1"], ideas: ["idea-1"] }),
+      question: items({ id: "question-1", title: "q", from: ["idea-1"] }),
+      decision: items({ id: "decision-1", title: "d", from: ["question-1", "idea-1"] }),
       plan: items({ id: "plan-1", plan_name: "p" }),
-      specification: items({ id: "specification-1", title: "s", plan_name: "p", ideas: ["idea-1"] }),
+      specification: items({ id: "specification-1", title: "s", plan_name: "p", from: ["idea-1", "plan-1"] }),
     });
     const graph = brainstormGraph({ logs, plans: [plan(["specification-1"])], waves: [wave("building", ["g1"])], tasks: [{ id: "t2", title: "alone", state: "running", from: ["idea-2"] }], agents: [] });
     const ids = graph.nodes.map((node) => node.id);
@@ -30,7 +30,7 @@ describe("brainstormGraph", () => {
     const fromOf = (id: string) => nodeOf(graph, id).from;
     expect(fromOf("idea-2")).toEqual(["idea-1", "decision-1"]);
     expect(fromOf("decision-1")).toEqual(["question-1", "idea-1"]);
-    expect(fromOf("specification-1")).toEqual(["idea-1", "plan-1"]);
+    expect(fromOf("specification-1")).toEqual(["plan-1", "idea-1"]);
     expect(fromOf("w1")).toEqual(["plan-1", "specification-1"]);
     expect(fromOf("t1")).toEqual(["w1"]);
     expect(fromOf("t2")).toEqual(["idea-2"]);
@@ -48,7 +48,7 @@ describe("brainstormGraph", () => {
     ["standalone task done", { tasks: [{ id: "t2", title: "a", state: "done", from: ["specification-1"] }] }, "landed"],
   ];
   test.each(cases)("status with %s", (_name, work, status) => {
-    const logs = logsOf({ idea: items({ id: "idea-1", title: "i" }), specification: items({ id: "specification-1", title: "s", plan_name: "q", ideas: ["idea-1"] }) });
+    const logs = logsOf({ idea: items({ id: "idea-1", title: "i" }), specification: items({ id: "specification-1", title: "s", plan_name: "q", from: ["idea-1"] }) });
     const graph = brainstormGraph({ logs, plans: [], waves: [], tasks: [], agents: [], ...work });
     expect([nodeOf(graph, "specification-1").status, nodeOf(graph, "idea-1").status]).toEqual([status, status]);
   });
@@ -56,8 +56,8 @@ describe("brainstormGraph", () => {
   test("counts a work item once over several paths and walks cycles", () => {
     const logs = logsOf({
       idea: items({ id: "idea-1", title: "i1" }, { id: "idea-3", title: "i3", from: ["idea-4"] }, { id: "idea-4", title: "i4", from: ["idea-3"] }),
-      decision: items({ id: "decision-1", title: "d", ideas: ["idea-1"] }),
-      specification: items({ id: "specification-1", title: "s", plan_name: "p", ideas: ["idea-1"] }),
+      decision: items({ id: "decision-1", title: "d", from: ["idea-1"] }),
+      specification: items({ id: "specification-1", title: "s", plan_name: "p", from: ["idea-1"] }),
     });
     const plans = [plan(["specification-1", "decision-1"])];
     const agents = [agentIn("coder:t1", 1.5, { parentId: "t1" }), agentIn("coder:t2", 0.25, { parentId: "t2" })];
@@ -71,19 +71,28 @@ describe("brainstormGraph", () => {
     const idea = (extra: Record<string, unknown> = {}) => items({ id: "idea-1", title: "i", ...extra });
     const statusOf = (input: Partial<BrainstormGraphInput> & { logs: Logs }) => nodeOf(brainstormGraph({ plans: [], waves: [], tasks: [], agents: [], ...input }), "idea-1").status;
 
-    test("parked, open and decided; a question is answered while a decision closes it", () => {
+    test("parked, open and decided", () => {
       expect(statusOf({ logs: logsOf({ idea: idea({ parked: "yes" }) }) })).toBe("parked");
-      const question = items({ id: "question-1", title: "q", idea: ["idea-1"] });
-      const decision = items({ id: "decision-1", title: "d", closes_questions: ["question-1"], ideas: [] });
+      const question = items({ id: "question-1", title: "q", from: ["idea-1"] });
       expect(statusOf({ logs: logsOf({ idea: idea(), question }) })).toBe("open");
-      const answered = brainstormGraph({ logs: logsOf({ idea: idea(), question, decision }), plans: [], waves: [], tasks: [], agents: [] });
-      expect([nodeOf(answered, "question-1").status, nodeOf(answered, "idea-1").status]).toEqual(["answered", "decided"]);
+      const decision = items({ id: "decision-1", title: "d", from: ["question-1"] });
+      expect(statusOf({ logs: logsOf({ idea: idea(), question, decision }) })).toBe("decided");
+    });
+
+    const questionCases: [string, Parameters<typeof items>, GraphNode["status"]][] = [
+      ["no decision", [], "open"],
+      ["a decision from the question", [{ id: "decision-1", title: "d", from: ["question-1"] }], "answered"],
+      ["a decision from the idea only", [{ id: "decision-1", title: "d", from: ["idea-1"] }], "open"],
+    ];
+    test.each(questionCases)("a question with %s", (_name, decisions, status) => {
+      const logs = logsOf({ idea: idea(), question: items({ id: "question-1", title: "q", from: ["idea-1"] }), decision: items(...decisions) });
+      expect(nodeOf(brainstormGraph({ logs, plans: [], waves: [], tasks: [], agents: [] }), "question-1").status).toBe(status);
     });
 
     test("needsOwner marks open questions and unapproved plans; roots count them", () => {
       const logs = logsOf({
         idea: idea(),
-        question: items({ id: "question-1", title: "q", idea: ["idea-1"] }),
+        question: items({ id: "question-1", title: "q", from: ["idea-1"] }),
         plan: items({ id: "plan-1", plan_name: "p", approved: "no" }, { id: "plan-2", plan_name: "q", approved: "yes" }),
       });
       const graph = brainstormGraph({ logs, plans: [], waves: [], tasks: [], agents: [] });

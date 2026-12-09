@@ -178,21 +178,21 @@ test("factoryTree shows a session's brainstorm as one closed first row of its re
     logs: {
       idea: log([item("idea-1", { title: "one" }), item("idea-2", { title: "two" }), item("idea-3", { title: "three" })]),
       question: log([
-        item("question-1", { title: "q1", idea: ["idea-1"] }),
-        item("question-2", { title: "q2", idea: ["idea-1"] }),
-        item("question-3", { title: "q3", idea: [] }),
+        item("question-1", { title: "q1", from: ["idea-1"] }),
+        item("question-2", { title: "q2", from: ["idea-1"] }),
+        item("question-3", { title: "q3", from: [] }),
       ]),
       decision: log([
-        item("decision-1", { title: "d1", ideas: [], closes_questions: ["question-2"] }),
-        item("decision-2", { title: "d2", ideas: ["idea-2"], closes_questions: [] }),
-        item("decision-3", { title: "d3", ideas: [], closes_questions: [] }),
+        item("decision-1", { title: "d1", from: ["question-2"] }),
+        item("decision-2", { title: "d2", from: ["idea-2"] }),
+        item("decision-3", { title: "d3", from: [] }),
       ]),
       plan: log([item("plan-1", { plan_name: "p1", approved: "yes" })]),
       point: log([]),
       feedback: log([]),
       specification: log([
-        item("specification-1", { title: "s1", plan_name: "p1", ideas: ["idea-1", "idea-2"] }),
-        item("specification-2", { title: "s2", plan_name: "p2", ideas: ["idea-1"] }),
+        item("specification-1", { title: "s1", plan_name: "p1", from: ["idea-1", "idea-2"] }),
+        item("specification-2", { title: "s2", plan_name: "p2", from: ["idea-1"] }),
       ]),
     },
   };
