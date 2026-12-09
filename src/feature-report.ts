@@ -5,7 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { card } from "./cards.ts";
+import { card, cardTask, type CardCommit, type CardSection, type CardSpecification, type CardTask, type FactoryCard } from "./cards.ts";
 import type { Handler } from "./core-shared.ts";
 import { TASK_HANDLERS, type TimelineEntry } from "./core-tasks.ts";
 import { waveTaskViews } from "./core-waves.ts";
@@ -13,11 +13,11 @@ import { lookWave, readScouts, type AgentRow } from "./wave-views.ts";
 import { planView } from "./plan-views.ts";
 import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem, type SessionRole } from "./cold-resumes.ts";
 import { feature, spec, type Handlers } from "./feature.ts";
-import { goalRow, goalState, planWaves, servedGoals, type GoalState } from "./feature-plans.ts";
+import { goalRow, goalState, planNameOf, planWaves, readPlan, servedGoals, type GoalState } from "./feature-plans.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
 import { storePlanRecord, waveFeedback } from "./feedback.ts";
 import { withLock } from "./lock.ts";
-import { readPlanFile } from "./plan-file.ts";
+import { goalMarkdown, readPlanFile, type PlanFile } from "./plan-file.ts";
 import { factoryHome, MODEL_ROLES, type ModelRole } from "./settings.ts";
 import { readArchitectLog, type ArchitectEvent } from "./architect.ts";
 import type { AgentLaunch, Spent, State, TaskAgents } from "./state.ts";
@@ -25,7 +25,7 @@ import { memoryStoreRoot } from "./store.ts";
 import { AGENT_ROLES } from "./role-settings.ts";
 import { readToolFailures, type ToolFailure } from "./tool-failures.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
-import { addUsage, cacheHitRate, cents, dollars, errorText, kiloTokens, short, writeAtomic, type Usage } from "./util.ts";
+import { addUsage, cacheHitRate, cents, dollars, errorText, FactoryError, kiloTokens, short, writeAtomic, type Usage } from "./util.ts";
 import { git } from "./git.ts";
 import { runCommand } from "./run.ts";
 import { listWaves, type WaveFile, type WaveStage, type WaveTime } from "./waves.ts";
@@ -259,8 +259,6 @@ export async function writePlanReport(store: string): Promise<void> {
   });
 }
 
-const MS_PER_MINUTE = 60_000;
-
 /** `<name> <count>, ...` per distinct name in order of first appearance; `none` without any. */
 function countText(names: readonly string[]): string {
   if (names.length === 0) return "none";
@@ -289,68 +287,109 @@ async function migrationLines(wave: WaveFile): Promise<string[]> {
   }
 }
 
-/** The plan's landing summary for the supervisor: goals with waves and merged commits, lead decisions, frictions, open points, totals. */
-export async function planSummary(store: string): Promise<string> {
+/** A wave of the landed plan: its cost in dollars, the goals it serves, and its tasks with their commits once merged. */
+type LandedWave = { wave: WaveFile; cost: number; goals: string[]; tasks: CardTask[] };
+
+/** The wave's tasks; each merged one with its commit, whose subject is the task's title (a conventional title is the commit's title, `commitmsg.ts`). */
+async function cardTasks(wave: WaveFile, report: WaveReport, records: ReadonlyMap<string, TaskRecord>): Promise<CardTask[]> {
+  const { views } = await waveTaskViews(wave.fold, { records });
+  const titles = new Map(wave.fold.tasks.map((task) => [task.key, task.title]));
+  return report.tasks.map(({ key, state }) => {
+    const title = titles.get(key) ?? key;
+    const view = views.get(key);
+    return cardTask({ key, title, state, interrupted: view?.interrupted ?? false, merged: view?.merged ?? null });
+  });
+}
+
+/** The squash commit of a wave that landed squashed: its subject is the wave's title. */
+function squashCommits({ fold }: WaveFile): CardCommit[] {
+  const merge = fold.merge;
+  const isSquashed = merge?.ref !== undefined && (merge.commits ?? 0) >= 2;
+  return isSquashed ? [{ sha: short(merge.to), subject: fold.title }] : [];
+}
+
+/** A specification served by `serving`: their summed cost in dollars, the merged ones' tasks and squash commits. */
+function specificationOf(id: string, title: string, serving: readonly LandedWave[], goal?: string): CardSpecification {
+  const merged = serving.filter((entry) => entry.wave.fold.merge !== null);
+  return { id, title, cost: cents(serving.reduce((sum, entry) => sum + entry.cost, 0)), goal, tasks: merged.flatMap((entry) => entry.tasks), landed: merged.flatMap((entry) => squashCommits(entry.wave)) };
+}
+
+/** Lines of `goalMarkdown` before the goal as planned: its `## id: title` heading and the blank line after it. */
+const GOAL_HEADING_LINES = 2;
+
+/** One specification per goal of the plan file, then one for the merged waves serving none. */
+function planSpecifications(file: PlanFile | null, landedWaves: readonly LandedWave[]): CardSpecification[] {
+  const goalSpecifications = (file?.goals ?? []).map((goal) => {
+    const serving = landedWaves.filter((entry) => entry.goals.includes(goal.id));
+    const asPlanned = goalMarkdown(goal).split("\n").slice(GOAL_HEADING_LINES).join("\n").trim();
+    return specificationOf(goal.id, goal.title, serving, asPlanned);
+  });
+  const unserved = landedWaves.filter((entry) => entry.goals.length === 0 && entry.wave.fold.merge !== null);
+  return unserved.length === 0 ? goalSpecifications : [...goalSpecifications, specificationOf("other", "waves serving no goal", unserved)];
+}
+
+function pointItem(point: Point): string {
+  const place = point.file === null ? "" : ` (${point.file}${point.line === null ? "" : `:${point.line}`})`;
+  return `${point.kind}: ${point.text}${place}`;
+}
+
+/** The summary's sections in order, each only with items: the leads' closings, migrations, decisions, frictions and open points. */
+async function summarySections(store: string, waves: readonly WaveFile[], windows: readonly WaveWindow[], openPoints: readonly Point[]): Promise<CardSection[]> {
+  const closings = waves.map(leadClosing);
+  const migrations = (await Promise.all(waves.map(migrationLines))).flat();
+  const planRecord = await storePlanRecord(store);
+  const isLeadDecision = (item: { from: string[]; by: string }) => planRecord !== null && item.from.includes(planRecord.record.id) && item.by !== "user" && item.by !== "supervisor";
+  const decisions = planRecord === null ? [] : await planRecord.brainstorm.logs.decision.query(isLeadDecision);
+  const feedback = (await Promise.all(waves.map((wave) => waveFeedback(store, wave.declaration.id)))).flat();
+  const toolFailures = await toolFailureSummary(store, windows);
+  const frictions = [...(feedback.length === 0 ? [] : [`feedback: ${countText(feedback.map((entry) => entry.kind))}`]), ...(toolFailures.length === 0 ? [] : [`tool failures: ${toolFailureText(toolFailures)}`])];
+  const sections: CardSection[] = [
+    { title: "deviations", items: closings.flatMap((closing) => closing.deviations) },
+    { title: "owner changes", items: closings.flatMap((closing) => closing.owner_changes) },
+    { title: "breaking changes", items: closings.flatMap((closing) => closing.breaking) },
+    { title: "migrations", items: migrations },
+    { title: "follow-ups", items: closings.flatMap((closing) => closing.follow_ups.slice(0, MAX_FOLLOW_UPS_PER_LEAD)) },
+    { title: "decisions", items: decisions.map((decision) => decision.title) },
+    { title: "frictions", items: frictions },
+    { title: "open points", items: openPoints.map(pointItem) },
+  ];
+  return sections.filter((section) => section.items.length > 0);
+}
+
+/** The plan's landing card for the supervisor (contract `cards-plan`): landing, time, specifications, minors and summary; no wave tag or id. */
+export async function planCard(store: string, landed: { target: string; commit: string }): Promise<FactoryCard> {
+  const plan = await readPlan(store);
+  if (plan === undefined) throw new FactoryError("not_found", `${store} has no plan`);
   const all = await listWaves();
   const records = await tasksById();
   const waves = all.filter((wave) => wave.declaration.plan === store);
   const file = await readPlanFile(store);
   const reports = await Promise.all(waves.map((wave) => waveReport(wave, all, records)));
-  const waveLines = (goalId: string) =>
-    waves.flatMap((wave, index) => {
-      if (!servedGoals(wave.declaration.goals, file).includes(goalId)) return [];
-      const { tag, stage, cost } = reports[index]!.report;
-      const subjects = (wave.fold.merge?.subjects ?? []).map((subject) => `  - ${subject}`);
-      return [`- ${tag} ${stage} ${dollars(cost)}`, ...subjects];
-    });
-  const goals = file?.goals ?? [];
-  const goalSections = goals.flatMap((goal) => [`## ${goal.id}: ${goal.title}`, "", ...waveLines(goal.id), ""]);
-  const closings = waves.map(leadClosing);
-  const migrations = await Promise.all(waves.map(migrationLines));
-  const closingSection = (title: string, linesOf: (index: number) => string[]) => {
-    const goalBlocks = goals.flatMap((goal) => {
-      const lines = waves.flatMap((wave, index) => (servedGoals(wave.declaration.goals, file).includes(goal.id) ? linesOf(index) : []));
-      return lines.length === 0 ? [] : [`- ${goal.id}: ${goal.title}`, ...lines.map((line) => `  - ${line}`)];
-    });
-    const unservedLines = waves.flatMap((wave, index) => (goals.some((goal) => servedGoals(wave.declaration.goals, file).includes(goal.id)) ? [] : linesOf(index)));
-    const unservedBlock = unservedLines.length === 0 ? [] : ["- waves serving no goal of the plan file", ...unservedLines.map((line) => `  - ${line}`)];
-    const blocks = [...goalBlocks, ...unservedBlock];
-    return [`## ${title}`, "", ...(blocks.length === 0 ? ["- none"] : blocks), ""];
-  };
-  const closingSections = [
-    ...closingSection("Deviations from the specification", (index) => closings[index]!.deviations),
-    ...closingSection("What changes for the owner", (index) => closings[index]!.owner_changes),
-    ...closingSection("Breaking changes and migrations", (index) => [...closings[index]!.breaking, ...migrations[index]!]),
-    ...closingSection("Follow-ups", (index) => closings[index]!.follow_ups.slice(0, MAX_FOLLOW_UPS_PER_LEAD)),
-  ];
-  const planRecord = await storePlanRecord(store);
-  const isLeadDecision = (item: { from: string[]; by: string }) => planRecord !== null && item.from.includes(planRecord.record.id) && item.by !== "user" && item.by !== "supervisor";
-  const decisions = planRecord === null ? [] : await planRecord.brainstorm.logs.decision.query(isLeadDecision);
-  const feedback = (await Promise.all(waves.map((wave) => waveFeedback(store, wave.declaration.id)))).flat();
-  const toolFailures = await toolFailureSummary(store, reports.map((wave) => wave.window));
-  const openPoints = (await planPoints(store)).filter((point) => point.state === "open");
-  const cost = reports.reduce((sum, wave) => sum + wave.report.cost, 0);
-  const began = reports.flatMap((wave) => (wave.window.began === null ? [] : [wave.window.began])).sort()[0];
-  const ended = reports.flatMap((wave) => (wave.window.ended === null ? [] : [wave.window.ended])).sort().at(-1);
-  const minutes = began === undefined || ended === undefined ? null : Math.round((Date.parse(ended) - Date.parse(began)) / MS_PER_MINUTE);
-  return [
-    `# Plan ${store}`,
-    "",
-    ...goalSections,
-    ...closingSections,
-    "## Decisions of the leads",
-    "",
-    ...(decisions.length === 0 ? ["- none"] : decisions.map((decision) => `- ${decision.title}`)),
-    "",
-    "## Frictions",
-    "",
-    `- feedback: ${countText(feedback.map((entry) => entry.kind))}`,
-    `- tool failures: ${toolFailureText(toolFailures)}`,
-    "",
-    `## Open points: ${openPoints.length}${openPoints.length === 0 ? "" : ` (${countText(openPoints.map((point) => point.kind))})`}`,
-    "",
-    `## Totals: ${dollars(cost)}, ${minutes === null ? "time unknown" : `${minutes} min`}`,
-  ].join("\n") + "\n";
+  const landedWaves = await Promise.all(
+    waves.map(async (wave, index): Promise<LandedWave> => {
+      const { report } = reports[index]!;
+      return { wave, cost: report.cost, goals: servedGoals(wave.declaration.goals, file), tasks: await cardTasks(wave, report, records) };
+    }),
+  );
+  const windows = reports.map((wave) => wave.window);
+  const points = await planPoints(store);
+  const minors = points.filter((point) => point.kind === "minor");
+  const fixedMinors = minors.filter((point) => point.state === "closed").length;
+  const began = windows.flatMap((window) => (window.began === null ? [] : [window.began])).sort()[0];
+  const ended = windows.flatMap((window) => (window.ended === null ? [] : [window.ended])).sort().at(-1);
+  const planAgentsCost = (await planView(store))?.usage.cost ?? 0;
+  const dollarCost = landedWaves.reduce((sum, entry) => sum + entry.cost, planAgentsCost);
+  const subject = await git(runCommand, plan.repo, ["log", "-1", "--format=%s", landed.commit]);
+  const planName = planNameOf(store);
+  return card("plan", "quiet", `plan ${planName} landed`, {
+    tag: planName,
+    cost: Math.round(dollarCost * 100),
+    landing: { sha: short(landed.commit), subject, target: landed.target },
+    time: began === undefined || ended === undefined ? undefined : Date.parse(ended) - Date.parse(began),
+    specifications: planSpecifications(file, landedWaves),
+    minors: minors.length === 0 ? undefined : { fixed: fixedMinors, open: minors.length - fixedMinors },
+    summary: await summarySections(store, waves, windows, points.filter((point) => point.state === "open")),
+  });
 }
 
 /** Each role with a first-turn cache share, as a rounded percentage. */

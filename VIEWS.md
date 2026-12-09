@@ -51,7 +51,7 @@ A wave that names goals (`goals` of `waves.start`, `waves.update`) shows them in
 
 The orchestrator's question is a notice naming `waves.message`; a message its orchestrator will not read because the wave reviews, merges or waits for approval is an attention notice that starts the supervisor's turn. The question and `plan_failed` carry the wave's state.
 
-A merged wave's notice is one line without a turn; a plan wave's milestone-ending merge does not wake the supervisor, a plan-less milestone's merge does and lists the milestone's waves. The landing of a plan wakes it with the plan summary.
+A merged wave's notice is one line without a turn; a plan wave's milestone-ending merge does not wake the supervisor, a plan-less milestone's merge does, without listing the milestone's waves. A wave's card lists its own tasks, each with its commit once merged. The landing of a plan wakes it with the plan summary.
 
 The architect's notice goes to the session that caused its turn: a turn that ended `done` is quiet, one row per specification with the contracts it provides and consumes; a turn that `failed` or was `interrupted` is an attention notice with the error and a `next` row naming a write of the plan record or a specification to retry.
 
@@ -60,7 +60,7 @@ The architect's notice goes to the session that caused its turn: a turn that end
 ```ts
 interface FactoryCard {
   v: 1;                          // a renderer ignores fields it does not know
-  kind: "wave" | "task" | "scout" | "proof" | "contract" | "decision" | "action";
+  kind: "wave" | "task" | "scout" | "proof" | "contract" | "decision" | "action" | "plan";
   tone: "attention" | "quiet";
   title: string;                 // one line, no "factory:" prefix
   tag?: string; id?: string;     // the wave's tag; the short id
@@ -71,7 +71,23 @@ interface FactoryCard {
   findings?: { severity: "blocker" | "major" | "minor"; file?: string; line?: number; text: string }[];
   text?: string;                 // markdown: a question, a message sent, a report; failures fenced
   answers?: string;              // decision: the notice key it settles
+  tasks?: CardTask[];            // wave card: its own tasks only
+  landing?: CardCommit & { target: string };   // plan card
+  time?: number;                 // plan card: ms
+  specifications?: CardSpecification[];        // plan card
+  minors?: { fixed: number; open: number };    // plan card
+  summary?: CardSection[];       // plan card: non-empty sections in order
 }
+type CardCommit = { sha: string; subject: string };                      // sha: 8 chars
+type CardTask = { key: string; title: string; state: string; commit?: CardCommit };  // commit: its merged commit
+type CardSpecification = {
+  id: string; title: string;     // the goal's
+  cost?: number;                 // dollars, rounded to cents (the card's cost is cents)
+  goal?: string;                 // markdown, without its heading
+  tasks?: CardTask[];            // of the merged waves serving it
+  landed?: CardCommit[];         // squash commit of each serving wave that landed squashed
+};
+type CardSection = { title: string; items: string[] };
 ```
 
 No field is undefined and no list empty: a card survives JSON unchanged. A notice carries `details {key, card}`, a
@@ -83,6 +99,7 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
   follow-up holds the same parts),
   `decision` (a supervisor's action that settles something: `answers` names the notice it settles, read from state
   when the action runs; logged per origin, `decisions.list`), `action` (any other result: lists, settings, models)
+- **Plan card** (`plan`, quiet): the landing note of a plan, built by `planCard` (`src/feature-report.ts`). Head: title, `landing` (target, commit, subject), cost, `time`. Then a specification per goal of the plan (title, dollar cost, goal, `landed` commits, `tasks` with their commits; one more `other` for merged waves serving no goal), `minors` (fixed, open), and `summary` sections (deviations, owner changes, breaking changes, migrations, follow-ups, decisions, frictions, open points; only those with items). Its agent text is the plan summary. No wave ids, task ids or sibling lists
 - **Tones**: `attention` for what needs a ruling (a question, blocked, a task waiting for approve, interrupted,
   tasks that can never start, failing gates); everything else, a merged wave included, is `quiet`
 
@@ -90,7 +107,7 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
 
 Notices (`factory-notice`) and the `factory` tool's calls and results are drawn as cards (`src/pi/cards-tui.ts`):
 icon `◆`, title (toned when it needs a ruling), tag, state, cost, progress, rows, findings by severity (collapsed to
-counts), text. Readable is the default; **Alt+V** toggles every factory card of the session to the agent's text. In
+counts), text. Lists of conventional titles (a card's `tasks`, a specification's `tasks` and `landed`, the specifications, the `landing` subject) are drawn in two aligned columns: the `type(scope)` prefix (muted, padded to the widest of the list), then the text. Collapsed, a plan card hides the specification bodies and the summary; expanded shows each goal, its landed commits and tasks, and the summary sections. Readable is the default; **Alt+V** toggles every factory card of the session to the agent's text. In
 a session that declared waves, a widget above the editor (`src/session-widget.ts`) draws the tree and the agents table
 that `waves.list` also answers (one view model, `src/view-rows.ts`).
 

@@ -5,6 +5,7 @@
  *   predicates
  */
 import { realpath } from "node:fs/promises";
+import type { FactoryCard } from "./cards.ts";
 import { withContractsLock } from "./contracts.ts";
 import { byId, oneLine, type Handler } from "./core-shared.ts";
 import { approveRestingTask, cancelTask, droppedWork, refusal, retryRestingTask, taskLook, taskView, withTaskLock, type TaskView } from "./core-tasks.ts";
@@ -324,8 +325,8 @@ export const WAVE_HANDLERS = {
 } satisfies Record<string, Handler>;
 
 /** The reviewer's `notify_supervisor`: one `note` event, which `notify.ts` turns into one notice to the wave's origin. */
-export async function noteToSupervisor(waveId: string, text: string, taskId: string | null, by?: "orchestrator" | "plan" | "plan_failed"): Promise<void> {
-  await appendWaveEvents(waveId, [{ kind: "note", text, taskId, ...(by === undefined ? {} : { by }) }]);
+export async function noteToSupervisor(waveId: string, text: string, taskId: string | null, by?: "orchestrator" | "plan" | "plan_failed", card?: FactoryCard): Promise<void> {
+  await appendWaveEvents(waveId, [{ kind: "note", text, taskId, ...(by === undefined ? {} : { by }), ...(card === undefined ? {} : { card }) }]);
 }
 
 /** The wave's stage, `interrupted (<stage> ...)` when no runner drives it. */

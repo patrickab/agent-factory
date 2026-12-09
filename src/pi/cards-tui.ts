@@ -8,7 +8,7 @@
 import { BRAINSTORM_DIFF } from "./brainstorm-session.ts";
 import { getMarkdownTheme, type ExtensionAPI, type Theme, type ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Markdown, Text, truncateToWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
-import type { CardFinding, FactoryCard } from "../cards.ts";
+import { duration, type CardFinding, type CardTask, type FactoryCard } from "../cards.ts";
 import { dollars } from "../util.ts";
 
 /** The factory's icon, on every card and every `factory` tool call. */
@@ -19,6 +19,9 @@ const STATUS_KEY = "factory-cards";
 const ROWS = 4;
 const TEXT_LINES = 8;
 const SEVERITIES: readonly CardFinding["severity"][] = ["blocker", "major", "minor"];
+/** `type(scope)!: text` of a conventional commit title; the prefix without its colon. */
+const CONVENTIONAL_TITLE = /^([a-z]+(?:\([^)]*\))?!?):\s*(.*)$/s;
+const COLUMN_GAP = "  ";
 
 export type CardTheme = Pick<Theme, "fg" | "bold">;
 
@@ -61,6 +64,47 @@ function indented(text: string, width: number, indent = "  "): string[] {
   return text.split("\n").flatMap((line) => wrapTextWithAnsi(line, room).map((part) => indent + part));
 }
 
+/** A title split at its conventional prefix; no prefix leaves `prefix` empty. */
+function splitTitle(title: string): { prefix: string; text: string } {
+  const match = CONVENTIONAL_TITLE.exec(title);
+  return match ? { prefix: match[1]!, text: match[2]! } : { prefix: "", text: title };
+}
+
+type TitleEntry = { title: string; note?: string };
+
+/** The prefix column's width of a list of titles: its widest conventional prefix. */
+function prefixWidth(entries: TitleEntry[]): number {
+  return Math.max(0, ...entries.map((entry) => splitTitle(entry.title).prefix.length));
+}
+
+/** One title of a two-column list: the prefix muted and padded to `widest`, then the text and its `note`, wrapped under the text. */
+function columnLines(entry: TitleEntry, widest: number, theme: CardTheme, width: number, indent: string): string[] {
+  const { prefix, text } = splitTitle(entry.title);
+  const column = widest === 0 ? 0 : widest + COLUMN_GAP.length;
+  const lines = indented(entry.note === undefined ? text : `${text} ${entry.note}`, width, indent + " ".repeat(column));
+  if (column === 0) return lines;
+  const prefixCell = theme.fg("muted", prefix.padEnd(widest)) + COLUMN_GAP;
+  return [indent + prefixCell + lines[0]!.slice(indent.length + column), ...lines.slice(1)];
+}
+
+/** Titles in two columns, the prefix column as wide as the list's widest prefix. */
+function titleColumns(entries: TitleEntry[], theme: CardTheme, width: number, indent: string): string[] {
+  const widest = prefixWidth(entries);
+  return entries.flatMap((entry) => columnLines(entry, widest, theme, width, indent));
+}
+
+/** Tasks as title columns, a state other than `done` dim beside the title. */
+function taskColumns(tasks: CardTask[], theme: CardTheme, width: number, indent: string): string[] {
+  const entries = tasks.map((task) => ({ title: task.title, note: task.state === "done" ? undefined : theme.fg("dim", task.state) }));
+  return titleColumns(entries, theme, width, indent);
+}
+
+/** `markdown` rendered to `width` with `indent` before every line. */
+function markdownLines(markdown: string, width: number, indent: string): string[] {
+  const rendered = new Markdown(markdown, 0, 0, getMarkdownTheme()).render(Math.max(1, width - indent.length));
+  return rendered.map((line) => `${indent}${line}`.trimEnd());
+}
+
 function findingPlace(finding: CardFinding): string {
   if (finding.file === undefined) return "";
   return finding.line === undefined ? finding.file : `${finding.file}:${finding.line}`;
@@ -86,6 +130,48 @@ export function cardLines(card: FactoryCard, options: CardRenderOptions, theme: 
     card.cost === undefined ? undefined : dollars(card.cost / 100),
   ].filter((part): part is string => part !== undefined && part !== "");
   if (meta.length > 0) lines.push(...indented(theme.fg("dim", meta.join(" · ")), width));
+  if (card.landing !== undefined) {
+    const { target, sha, subject } = card.landing;
+    const { prefix, text } = splitTitle(subject);
+    const commit = prefix === "" ? text : `${theme.fg("muted", prefix)}${COLUMN_GAP}${text}`;
+    lines.push(...indented(`${theme.fg("muted", "landing:")} ${target} ${theme.fg("dim", sha)} ${commit}`, width));
+  }
+  if (card.time !== undefined) lines.push(...indented(`${theme.fg("muted", "time:")} ${duration(card.time)}`, width));
+
+  const tasks = card.tasks ?? [];
+  const shownTasks = options.expanded ? tasks : tasks.slice(0, ROWS);
+  lines.push(...taskColumns(shownTasks, theme, width, "  "));
+  if (shownTasks.length < tasks.length) {
+    hidden = true;
+    lines.push(...indented(theme.fg("dim", `… ${tasks.length - shownTasks.length} more`), width));
+  }
+
+  const specifications = card.specifications ?? [];
+  const specificationTitles = specifications.map((specification) => ({
+    title: specification.title,
+    note: specification.cost === undefined ? undefined : theme.fg("dim", dollars(specification.cost)),
+  }));
+  const specificationPrefixWidth = prefixWidth(specificationTitles);
+  for (const [index, specification] of specifications.entries()) {
+    lines.push(...columnLines(specificationTitles[index]!, specificationPrefixWidth, theme, width, "  "));
+    const hasBody = specification.goal !== undefined || specification.landed !== undefined || specification.tasks !== undefined;
+    if (!options.expanded) {
+      if (hasBody) hidden = true;
+      continue;
+    }
+    if (specification.goal !== undefined) lines.push(...markdownLines(specification.goal, width, "    "));
+    lines.push(...titleColumns((specification.landed ?? []).map((commit) => ({ title: commit.subject })), theme, width, "    "));
+    lines.push(...taskColumns(specification.tasks ?? [], theme, width, "    "));
+  }
+
+  if (card.minors !== undefined) lines.push(...indented(`${theme.fg("muted", "minors:")} fixed ${card.minors.fixed}, open ${card.minors.open}`, width));
+  const summary = card.summary ?? [];
+  if (options.expanded) {
+    for (const section of summary) {
+      lines.push(...indented(theme.fg("muted", `${section.title}:`), width));
+      for (const item of section.items) lines.push(...indented(`- ${item}`, width, "    "));
+    }
+  } else if (summary.length > 0) hidden = true;
 
   const rows = card.rows ?? [];
   const shownRows = options.expanded ? rows : rows.slice(0, ROWS);
@@ -117,8 +203,7 @@ export function cardLines(card: FactoryCard, options: CardRenderOptions, theme: 
     const source = card.text.split("\n");
     const shown = options.expanded ? source : source.slice(0, TEXT_LINES);
     if (shown.length < source.length) hidden = true;
-    const markdown = new Markdown(shown.join("\n"), 0, 0, getMarkdownTheme());
-    lines.push(...markdown.render(Math.max(1, width - 2)).map((line) => `  ${line}`.trimEnd()));
+    lines.push(...markdownLines(shown.join("\n"), width, "  "));
     if (shown.length < source.length) lines.push(...indented(theme.fg("dim", `… ${source.length - shown.length} more lines`), width));
   }
 

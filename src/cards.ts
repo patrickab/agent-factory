@@ -19,10 +19,29 @@ import type { SlotWait } from "./pi-slots.ts";
 import { dollars, short } from "./util.ts";
 import type { WaveUpdate, WaveView } from "./waves.ts";
 
-export type CardKind = "wave" | "task" | "scout" | "proof" | "contract" | "decision" | "action" | "brainstorm";
+export type CardKind = "wave" | "task" | "scout" | "proof" | "contract" | "decision" | "action" | "brainstorm" | "plan";
 export type CardTone = "attention" | "quiet";
 export type CardRow = { label: string; text: string };
 export type CardFinding = { severity: "blocker" | "major" | "minor"; file?: string; line?: number; text: string };
+/** A commit: `sha` short (8 characters), `subject` its subject line. */
+export type CardCommit = { sha: string; subject: string };
+/** A wave's task; `commit` the one it landed, absent when it landed none. */
+export type CardTask = { key: string; title: string; state: string; commit?: CardCommit };
+/** One specification (goal) of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`. */
+export type CardSpecification = {
+  id: string;
+  title: string;
+  /** Dollars, rounded to cents (unlike `FactoryCard.cost`). */
+  cost?: number;
+  /** Markdown: the goal as planned, without its heading. */
+  goal?: string;
+  /** The tasks of the merged waves serving it, wave order then task order. */
+  tasks?: CardTask[];
+  /** The squash commit of each serving wave that landed squashed. */
+  landed?: CardCommit[];
+};
+/** One section of a plan's summary; `items` is never empty. */
+export type CardSection = { title: string; items: string[] };
 
 /** Version 1 (contract `cards`). A renderer ignores fields it does not know. */
 export interface FactoryCard {
@@ -36,7 +55,7 @@ export interface FactoryCard {
   /** The short id of the wave, task, scout or proof. */
   id?: string;
   state?: string;
-  /** Cents. */
+  /** Cents (the v1 field readers depend on). */
   cost?: number;
   progress?: { done: number; total: number };
   rows?: CardRow[];
@@ -45,21 +64,33 @@ export interface FactoryCard {
   text?: string;
   /** The notice key of the card this one answers (a decision). */
   answers?: string;
+  /** A wave card: its own tasks only. */
+  tasks?: CardTask[];
+  /** Plan card: the landing commit on the target. */
+  landing?: CardCommit & { target: string };
+  /** Plan card: ms from the first wave's start to the last wave's end. */
+  time?: number;
+  /** Plan card: one per goal of the plan file, in its order. */
+  specifications?: CardSpecification[];
+  /** Plan card: minor findings over all its waves. */
+  minors?: { fixed: number; open: number };
+  /** Plan card: the summary's non-empty sections, in order. */
+  summary?: CardSection[];
 }
 
 type Draft = Omit<FactoryCard, "v" | "kind" | "tone" | "title"> & { kind?: CardKind; tone?: CardTone; title?: string };
 
-/** The card with no undefined field, no empty list and no empty text. */
+/** `draft` without undefined, null or empty fields. */
+function compact<T extends object>(draft: T): Partial<T> {
+  return Object.fromEntries(Object.entries(draft).filter(([, value]) => value !== undefined && value !== null && value !== "" && !(Array.isArray(value) && value.length === 0))) as Partial<T>;
+}
+
+/** The card with no undefined field, no empty list and no empty text, inside its specifications too. */
 export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft = {}): FactoryCard {
-  const out: Record<string, unknown> = { v: 1, kind, tone, title };
-  for (const [key, value] of Object.entries(draft)) {
-    if (key === "v" || key === "kind" || key === "tone" || key === "title") continue;
-    if (value === undefined || value === null || value === "") continue;
-    if (Array.isArray(value) && value.length === 0) continue;
-    out[key] = value;
-  }
-  // SAFETY: out holds v, kind, tone and title, and only Draft fields besides: a FactoryCard.
-  return out as unknown as FactoryCard;
+  const { v: _v, kind: _kind, tone: _tone, title: _title, ...fields } = draft as Draft & { v?: 1 };
+  const specifications = fields.specifications?.map((specification) => compact(specification) as CardSpecification);
+  // SAFETY: compact keeps only Draft fields: with v, kind, tone and title a FactoryCard.
+  return { v: 1, kind, tone, title, ...compact({ ...fields, specifications }) } as FactoryCard;
 }
 
 function cents(usage: { cost: number } | null | undefined): number | undefined {
@@ -81,7 +112,7 @@ const stashRow = (files: string[] | undefined): CardRow[] =>
   row("checkout", files && `the uncommitted changes in the target's checkout conflict with the merge in ${files.join(", ")}: resolve them there (git stash list holds them)`);
 
 /** Milliseconds as whole minutes: `41m`, `1h06m`. */
-function duration(ms: number): string {
+export function duration(ms: number): string {
   const minutes = Math.round(ms / 60_000);
   return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}m`;
 }
@@ -179,7 +210,13 @@ function updated(updates: readonly WaveUpdate[]): string {
   return [...changed].map(([name, fields]) => `${name} (${[...fields].join(", ")})`).join(", ");
 }
 
-/** A wave: tag, id, stage, cost, progress, every fact of its stage, its tasks with their ids; the open findings. */
+/** A task: its title, state (`interrupted` over its own) and, once merged, its commit (a wave task's title is its commit's subject). */
+export function cardTask({ key, title, state, interrupted, merged }: { key: string; title: string; state: string; interrupted: boolean; merged: string | null }): CardTask {
+  const task = { key, title, state: interrupted ? "interrupted" : state };
+  return merged === null ? task : { ...task, commit: { sha: short(merged), subject: title } };
+}
+
+/** A wave: tag, id, stage, cost, progress, its tasks, every fact of its stage; the open findings. */
 export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet", kind: CardKind = "wave"): FactoryCard {
   const last = view.reviews.at(-1);
   const multiline = view.detail !== null && view.detail.includes("\n");
@@ -190,6 +227,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
     state: waveState(view),
     cost: cents(view.usage),
     progress: { done: view.counts.done, total: view.counts.total },
+    tasks: view.tasks.map(cardTask),
     rows: [
       ...row("wave", view.title),
       ...row("goals", (view.goals ?? []).join(", ")),
@@ -200,7 +238,6 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
       ...row("waits for", view.stage === "queued" && view.after.map(short).join(", ")),
       ...row("stacked on", view.stackedOn.map(short).join(", ")),
       ...row("can never start", view.stage === "building" && unreachableTasks(view.tasks).join(", ")),
-      ...row("tasks", view.tasks.map((task) => `${task.key} ${task.interrupted ? "interrupted" : task.state} (${short(task.id)})`).join(", ")),
       ...row("scouts", view.scouts.map((scout) => `${scout.concern} ${scout.state}${scout.usage === null ? "" : ` ${dollars(scout.usage.cost)}`}`).join(", ")),
       // Parts under half a minute left out; no row before the wave built for one.
       ...row("time", view.time.total >= 30_000 && Object.entries(view.time).filter(([key, ms]) => key === "total" || ms >= 30_000).map(([key, ms]) => `${key} ${duration(ms)}`).join(" · ")),
@@ -301,14 +338,41 @@ function cardHead({ title, id, state, progress, tag, cost }: FactoryCard): strin
   return head.filter((part) => typeof part === "string" && part !== "").join("  ");
 }
 
+/** A task as the agent reads it: its title, its state unless done. */
+const taskLine = ({ title, state }: CardTask): string => (state === "done" ? title : `${title}  ${state}`);
+
+/** A specification as the agent reads it: `<id>: <title>  $<cost>`, then its goal, landed subjects and task commits one level deeper. */
+function specificationLines({ id, title, cost, goal, landed = [], tasks = [] }: CardSpecification): string[] {
+  const head = cost === undefined ? `${id}: ${title}` : `${id}: ${title}  ${dollars(cost)}`;
+  const details = [
+    ...(goal === undefined ? [] : labelled("goal", goal)),
+    ...landed.flatMap((commit) => labelled("landed", commit.subject)),
+    ...tasks.flatMap((task) => labelled("commit", taskLine(task))),
+  ];
+  return [`  ${head}`, ...details.map((line) => `  ${line}`)];
+}
+
+/** The plan card's parts besides its rows: specifications, minors and summary sections. */
+function planLines({ specifications = [], minors, summary = [] }: FactoryCard): string[] {
+  return [
+    ...specifications.flatMap(specificationLines),
+    ...(minors === undefined ? [] : [`  minors: fixed ${minors.fixed}, open ${minors.open}`]),
+    ...summary.flatMap((section) => [`  ${section.title}:`, ...section.items.map((item) => `    - ${item}`)]),
+  ];
+}
+
 export function cardText(built: FactoryCard): string {
-  const { rows = [], findings = [], text } = built;
+  const { rows = [], findings = [], tasks = [], landing, time, text } = built;
   const lines = [cardHead(built)];
+  if (landing !== undefined) lines.push(`  landing: ${landing.target} at ${landing.sha} ${landing.subject}`);
+  if (time !== undefined) lines.push(`  time: ${duration(time)}`);
   for (const { label, text: value } of rows) if (label !== "next") lines.push(...labelled(label, value));
   for (const finding of findings) {
     const where = finding.file === undefined ? "" : finding.line === undefined ? `${finding.file}  ` : `${finding.file}:${finding.line}  `;
     lines.push(`  ${finding.severity}  ${where}${finding.text.replace(/\s*\n\s*/g, " ")}`);
   }
+  for (const task of tasks) lines.push(`  ${taskLine(task)}`);
+  lines.push(...planLines(built));
   if (text !== undefined) lines.push(text.trimEnd());
   for (const { label, text: value } of rows) if (label === "next") lines.push(`  next: ${value}`);
   return lines.join("\n");

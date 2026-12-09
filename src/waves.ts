@@ -10,6 +10,7 @@
  */
 import type { ScoutState } from "./scouts.ts";
 import type { ContractChange } from "./contracts.ts";
+import type { FactoryCard } from "./cards.ts";
 import { mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { Log, record } from "memory-store";
 import { join } from "node:path";
@@ -223,7 +224,7 @@ export type WaveEvent =
    * with `to`: the coder of `taskId` handed `text` over to the done or cancelled task `to` (`factory_note`); `by` the
    * orchestrator: its `ask_supervisor`, passing on the question of `taskId`'s coder when not null.
    */
-  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed" }
+  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed"; card?: FactoryCard }
   /** The orchestrator's ruling turn on the block of task `key` (null: on the wave's rejection) ended. */
   | { at: string; kind: "ruling"; key: string | null }
   /** A step of its runner ran into a limit (`timedOut`). */
@@ -364,7 +365,7 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, a pi-slot for its reviewer; absent otherwise. */
   waitingForSlot?: SlotWait;
   /** `id`: the task's id, a pending one's too (declared with it). `time`: its wall time so far in ms (`spentUntil`), 0 before it started. `stackedOn`: `stackOf` of a started task neither done nor cancelled, else []. */
-  tasks: { key: string; title: string; after: string[]; stackedOn: string[]; model?: Tier; role: TaskRole; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string }[];
+  tasks: { key: string; title: string; after: string[]; stackedOn: string[]; model?: Tier; role: TaskRole; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string; merged: string | null }[];
   /** Its scouts (the reviewer's and the orchestrator's for it) while one runs or the wave is `orchestrating`, else `[]`: then only in `usage`. */
   scouts: ScoutRow[];
   counts: { total: number; done: number };

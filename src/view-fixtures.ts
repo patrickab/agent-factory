@@ -66,6 +66,7 @@ export const waveTask = (key: string, state: WaveTask["state"], after: string[] 
   context: null,
   time: state === "pending" ? 0 : 480_000,
   id: taskId ?? `${key.padEnd(8, "0").slice(0, 8)}-1111-4222-8333-944445555666`,
+  merged: null,
 });
 
 export function wave(over: Partial<WaveView> = {}): WaveView {

@@ -12,7 +12,7 @@ import { needsAttention } from "./core-tasks.ts";
 import { waveNeedsAttention } from "./core-wait.ts";
 import { FEATURES } from "./features.ts";
 import { isFinal } from "./state.ts";
-import { dollars, short } from "./util.ts";
+import { short } from "./util.ts";
 import { awaitsRuling, awaitsWaveRuling, isRoundsBlock, milestoneEnded, tagPrefix, untoldContractChanges, untoldMessages, waveFinal, waveTasksMerged, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
 
 /**
@@ -76,17 +76,10 @@ export function waveNotice({ view, events }: NoticeWave, origin: string, interru
   const named = interruptedTasks.map((task) => `${view.tasks.find((entry) => entry.taskId === task.id)?.key ?? "a task"} (${short(task.id)})`);
   const title = `wave ${view.tag} ${what}`;
   const tone = event === "merged" || event === "cancelled" ? "quiet" : "attention";
-  const subjects = view.merge?.subjects ?? [];
   const isInforming = tone === "quiet" && endedMilestone.length === 0;
   const notify = isInforming ? lineNotice : notice;
   return notify(`wave:${view.id}:${event}:${n}`, origin, title, () => {
     const built = waveCard(view, title, tone);
-    if (event === "merged") built.rows = [...(built.rows ?? []), ...subjects.map((subject) => ({ label: "commit", text: subject }))];
-    const milestoneRows = endedMilestone.map((wave) => ({ label: wave.tag, text: [wave.stage, ...(wave.goals ?? []).map((id) => `goal ${id}`), dollars(wave.usage?.cost ?? 0), ...(wave.merge?.subjects ?? [])].join(" · ") }));
-    const waveSummaries = endedMilestone.flatMap((wave) => (wave.points === null ? [] : [wave.points]));
-    const milestoneOpenPoints = waveSummaries.reduce((sum, summary) => sum + summary.open, 0);
-    if (waveSummaries.length > 0) milestoneRows.push({ label: "open points", text: `${milestoneOpenPoints} left open by the milestone's waves` });
-    if (milestoneRows.length > 0) built.rows = [...(built.rows ?? []), ...milestoneRows];
     return named.length === 0 ? built : { ...built, rows: [{ label: "interrupted tasks", text: `${named.join(", ")}: waves.retry retries them` }, ...(built.rows ?? [])] };
   });
 }
@@ -170,10 +163,12 @@ function attentionCard(view: WaveView, title: string, text: string, next?: strin
 function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskIds: ReadonlySet<string>, landedPlans: ReadonlySet<string>): Notice[] {
   return events.flatMap((entry, index): Notice[] => {
     if (entry.kind === "note") {
-      const { text, taskId, to, by } = entry as { kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed" };
+      const { text, taskId, to, by, card: noteCard } = entry as { kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed"; card?: FactoryCard };
       if (by === "plan") {
-        const title = text.split("\n")[0];
-        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "quiet", title, { tag: view.tag, id: short(view.id), text })), startsTurn: true }];
+        // A landing note from before notes carried the plan's card was delivered already.
+        if (noteCard === undefined) return [];
+        const planCard = noteCard;
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, planCard.title, () => planCard), startsTurn: true }];
       }
       if (by === "plan_failed") {
         const title = `plans.finish of wave ${view.tag}'s plan did not land`;

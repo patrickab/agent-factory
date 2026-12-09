@@ -6,7 +6,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { approvedPlanStore, caseDir, caseTests, fakeRecord, makeRepo, TASK_AGENTS, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
-import { planSummary, writePlanReport } from "./feature-report.ts";
+import { cardText } from "./cards.ts";
+import { planCard, writePlanReport } from "./feature-report.ts";
 import { appendPoints } from "./feature-points.ts";
 import { storeFeedback, storePlanRecord } from "./feedback.ts";
 import { writePlanFile } from "./plan-file.ts";
@@ -26,7 +27,7 @@ const ORCHESTRATOR_OUTPUT = 4321;
 const ORCHESTRATOR_COST = 0.75;
 
 /** A plan with an orchestrated wave (level low, one pending task, one orchestrator turn) and a wave without a goal. */
-async function planWithTwoWaves(): Promise<{ store: string; orchestrated: string; plain: string }> {
+async function planWithTwoWaves(): Promise<{ repo: string; store: string; orchestrated: string; plain: string }> {
   mkdirSync(join(caseDir, "stores"));
   Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   const repo = makeRepo();
@@ -48,7 +49,7 @@ async function planWithTwoWaves(): Promise<{ store: string; orchestrated: string
   const home = orchestratorHome(orchestrated);
   mkdirSync(home.dir, { recursive: true });
   writeFileSync(join(home.dir, `0_${home.sessionId}.jsonl`), session.map((entry) => JSON.stringify(entry)).join("\n"));
-  return { store, orchestrated, plain };
+  return { repo, store, orchestrated, plain };
 }
 
 test("plans.report answers each wave's orchestrator output and cost, reviews and every task with its state", async () => {
@@ -191,16 +192,16 @@ test("plans.report and run/report.md answer per role the plan's tool failures an
   expect(document).not.toContain("BEFORE");
 });
 
-test("planSummary names the goal with its waves and merged subjects, the leads' decisions, feedback counts and open points", async () => {
+test("planCard builds the cards-plan shape: landing, a specification per goal with its tasks' commits and squashed landing, minors and non-empty summary sections, naming no wave", async () => {
   mkdirSync(join(caseDir, "stores"));
   Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   const repo = makeRepo();
   await callAction("repos.add", {}, { cwd: repo });
   const { store } = (await approvedPlanStore(repo)).plan;
-  await writePlanFile(store, [{ id: "g1", title: "Quiet landing", requirements: ["REQ"] }]);
+  await writePlanFile(store, [{ id: "g1", title: "feat: quiet landing", requirements: ["REQ"] }]);
   const declare = async (tag: string) => {
     const id = crypto.randomUUID();
-    await createWave({ id, repo, tag, plan: store, goals: ["g1"], title: "feat: w", request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
+    await createWave({ id, repo, tag, plan: store, goals: ["g1"], title: "feat: quiet notices", request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
     return id;
   };
   const merged = await declare("plan/merged");
@@ -210,11 +211,22 @@ test("planSummary names the goal with its waves and merged subjects, the leads' 
   mkdirSync(join(repo, "scripts"));
   writeFileSync(join(repo, "scripts", "migrate-x.ts"), "\n");
   execFileSync("git", ["add", "-A"], { cwd: repo });
-  execFileSync("git", ["commit", "--quiet", "-m", "migrate"], { cwd: repo });
-  const closing = (value: string) => ({ kind: "orchestrated", summary: "s", goal: "g", deviations: [`DEVIATION-${value}`], owner_changes: [`OWNER-${value}`], breaking: [`BREAKING-${value}`], follow_ups: [`FOLLOW-${value}`] }) as Parameters<typeof appendWaveEvent>[1];
+  execFileSync("git", ["commit", "--quiet", "-m", "chore: land the plan"], { cwd: repo });
+  const landing = head();
+  const record = { ...fakeRecord(crypto.randomUUID(), repo), wave: merged, plan: store };
+  await writeTask(record);
+  const taskCommit = "fedcba9876543210";
+  writeSession(record, [TASK_ENTRY, { type: "custom", customType: "factory-merge", timestamp: "2026-01-01T00:00:01.000Z", data: { ok: true, commit: taskCommit, error: null, depsSynced: false } }]);
+  const tasks = [
+    { key: "notify", title: "feat(notify): one card", request: "r", after: [], id: record.id },
+    { key: "later", title: "fix: never started", request: "r", after: [], id: crypto.randomUUID() },
+  ];
+  await appendWaveEvent(merged, { kind: "tasks", tasks });
+  await appendWaveEvent(merged, { kind: "task", key: "notify", taskId: record.id, sessionId: record.sessionId });
+  const closing = (value: string) => ({ kind: "orchestrated", summary: "s", goal: "g", deviations: [`DEVIATION-${value}`], owner_changes: [`OWNER-${value}`], breaking: [], follow_ups: [`FOLLOW-${value}`] }) as Parameters<typeof appendWaveEvent>[1];
   await appendWaveEvent(merged, closing("OLD"));
   await appendWaveEvent(merged, closing("NEW"));
-  await appendWaveEvent(merged, { kind: "merge", from: mergedFrom, to: head(), subjects: ["feat: first SUBJECT-A", "fix: second SUBJECT-B"] } as Parameters<typeof appendWaveEvent>[1]);
+  await appendWaveEvent(merged, { kind: "merge", from: mergedFrom, to: landing, ref: "refs/factory/x", commits: 2, subjects: ["feat(notify): one card"] } as Parameters<typeof appendWaveEvent>[1]);
   await appendWaveEvent(merged, { kind: "stage", stage: "merged", reason: null });
   await appendWaveEvent(cancelled, { kind: "stage", stage: "cancelled", reason: null });
   for (const what of ["slow", "slower"]) await storeFeedback(store, { kind: "runtime", what, cost: null, suggestion: null, task: null, wave: merged, role: "coder" });
@@ -222,15 +234,44 @@ test("planSummary names the goal with its waves and merged subjects, the leads' 
   const from = [planRecord.record.id];
   await planRecord.brainstorm.logs.decision.add({ title: "LEAD-DECISION", text: "why", from }, "orchestrator");
   await planRecord.brainstorm.logs.decision.add({ title: "OWNER-DECISION", text: "why", from }, "user");
-  await appendPoints(store, [{ id: "p1", kind: "risk", state: "open", text: "t", file: null, line: null, waveId: merged, wave: "plan/merged", task: null, why: null }]);
+  const point = (id: string, kind: "risk" | "minor", state: "open" | "closed", file: string | null) => ({ id, kind, state, text: `text-${id}`, file, line: file === null ? null : 7, waveId: merged, wave: "plan/merged", task: null, why: null });
+  await appendPoints(store, [point("p1", "risk", "open", "src/a.ts"), point("p2", "minor", "closed", null), point("p3", "minor", "open", null)]);
 
-  const summary = await planSummary(store);
-  for (const expected of ["Quiet landing", "plan/merged merged", "plan/cancelled cancelled", "SUBJECT-A", "SUBJECT-B", "LEAD-DECISION", "runtime 2", "Open points: 1", "DEVIATION-NEW", "OWNER-NEW", "BREAKING-NEW", "FOLLOW-NEW", "run once at deploy: bun scripts/migrate-x.ts"]) expect(summary).toContain(expected);
-  for (const absent of ["OWNER-DECISION", "-OLD", "migrations: not known"]) expect(summary).not.toContain(absent);
+  const built = await planCard(store, { target: "main", commit: landing });
+
+  expect(built).toMatchObject({ kind: "plan", landing: { sha: landing.slice(0, 8), subject: "chore: land the plan", target: "main" }, minors: { fixed: 1, open: 1 } });
+  expect(built.specifications).toEqual([
+    {
+      id: "g1",
+      title: "feat: quiet landing",
+      cost: 0,
+      goal: expect.stringContaining("- REQ"),
+      tasks: [
+        { key: "notify", title: "feat(notify): one card", state: expect.any(String), commit: { sha: taskCommit.slice(0, 8), subject: "feat(notify): one card" } },
+        { key: "later", title: "fix: never started", state: "pending" },
+      ],
+      landed: [{ sha: landing.slice(0, 8), subject: "feat: quiet notices" }],
+    },
+  ]);
+  expect(built.specifications![0]!.goal).not.toContain("g1");
+  expect(built.summary).toEqual([
+    { title: "deviations", items: ["DEVIATION-NEW"] },
+    { title: "owner changes", items: ["OWNER-NEW"] },
+    { title: "migrations", items: ["run once at deploy: bun scripts/migrate-x.ts"] },
+    { title: "follow-ups", items: ["FOLLOW-NEW"] },
+    { title: "decisions", items: ["LEAD-DECISION"] },
+    { title: "frictions", items: ["feedback: runtime 2"] },
+    { title: "open points", items: ["risk: text-p1 (src/a.ts:7)", "minor: text-p3"] },
+  ]);
+  const text = cardText(built);
+  for (const absent of ["plan/merged", "plan/cancelled", merged.slice(0, 8), cancelled.slice(0, 8), record.id.slice(0, 8)]) expect(text).not.toContain(absent);
 });
 
-test("planSummary shows none in each closing section of a plan whose leads report nothing", async () => {
-  const { store } = await planWithTwoWaves();
-  const summary = await planSummary(store);
-  for (const title of ["Deviations from the specification", "What changes for the owner", "Breaking changes and migrations", "Follow-ups"]) expect(summary).toContain(`## ${title}\n\n- none\n`);
+test("planCard puts merged waves serving no goal into one specification and leaves out what a quiet plan has nothing for", async () => {
+  const { repo, store, plain } = await planWithTwoWaves();
+  const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+  await appendWaveEvent(plain, { kind: "merge", from: head, to: head, subjects: [] } as Parameters<typeof appendWaveEvent>[1]);
+  const built = await planCard(store, { target: "main", commit: head });
+  expect(built.specifications).toEqual([{ id: "other", title: "waves serving no goal", cost: 0 }]);
+  expect([built.minors, built.summary]).toEqual([undefined, undefined]);
 });

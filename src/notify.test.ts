@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { card } from "./cards.ts";
 import type { TaskView } from "./core.ts";
 import { orchestratorQuestionKey, pendingNotices, type Notice, type NoticeWave } from "./notify.ts";
 import type { WaveView } from "./waves.ts";
@@ -95,9 +96,10 @@ test("a wave whose own suites failed goes to its orchestrator first; a failed ga
   for (const [name, input, count] of cases) expect([name, pendingNotices([], [input]).length]).toEqual([name, count]);
 });
 
-test("a merged wave's notice lists its commit subjects and starts a turn only when it ends its milestone (the waves under its tag prefix)", () => {
+test("a merged wave's notice carries its own tasks with their commits and starts a turn only when it ends its milestone (the waves under its tag prefix)", () => {
   const merge = { at: "t", from: "a", to: "b", subjects: ["feat: one", "fix: two"] };
-  const merged = wave({ stage: "merged", tag: "p/m1/w1", merge, plan: null });
+  const tasks = [{ ...waveTask("a", "done"), title: "feat: one", merged: "1234567890abcdef" }, waveTask("b", "cancelled")];
+  const merged = wave({ stage: "merged", tag: "p/m1/w1", merge, plan: null, tasks });
   const others: [string, Partial<WaveView>, boolean][] = [
     ["a sibling still open", { tag: "p/m1/w2", stage: "reviewing" }, false],
     ["a sibling cancelled", { tag: "p/m1/w2", stage: "cancelled" }, true],
@@ -109,7 +111,11 @@ test("a merged wave's notice lists its commit subjects and starts a turn only wh
     expect(notice.startsTurn === true).toBe(startsTurn);
   }
   const [alone] = pendingNotices([], [merged]);
-  expect((alone.card.rows ?? []).map((row) => row.text)).toContain("feat: one");
+  expect(alone.card.tasks).toEqual([
+    { key: "a", title: "feat: one", state: "done", commit: { sha: "12345678", subject: "feat: one" } },
+    { key: "b", title: "the b", state: "cancelled" },
+  ]);
+  expect(alone.card.rows?.some((row) => row.label === "commit" || row.label === "tasks")).toBe(false);
   const oneSegment = pendingNotices([], [wave({ stage: "merged", tag: "m1" }), wave({ stage: "reviewing", tag: "m2" })]);
   expect(oneSegment[0].startsTurn).toBeUndefined();
 });
@@ -164,7 +170,7 @@ test("a contract event with done tasks is one notice naming each changed part wi
   expect(pendingNotices([], [wave({}, [none])])).toEqual([]);
 });
 
-test("a merged wave with points shows its minors and open points instead of findings; its milestone sums the open points", () => {
+test("a merged wave with points shows its minors and open points instead of findings; the notice ending its milestone holds nothing of the other wave", () => {
   const merge = { at: "t", from: "a", to: "b", subjects: [] };
   const minors = [{ round: 1, file: "src/a.ts", line: 3, text: "rename x" }];
   const notes = [{ kind: "risk" as const, text: "slow path", task: "core" }];
@@ -184,12 +190,13 @@ test("a merged wave with points shows its minors and open points instead of find
     }
   }
 
-  const first = wave({ id: "wave-one", stage: "merged", tag: "p/m1/w1", merge, plan: null, points: { fixed: 0, left: 0, open: 2, planOpen: 2 } });
-  const second = wave({ id: "wave-two", stage: "merged", tag: "p/m1/w2", merge, plan: null, points: { fixed: 0, left: 0, open: 3, planOpen: 5 } });
-  const ending = pendingNotices([], [first, second]).find((notice) => notice.startsTurn === true);
-  const labels = label(ending!);
-  expect(labels.lastIndexOf("open points")).toBeGreaterThan(labels.indexOf("p/m1/w2"));
-  expect(ending!.card.rows?.findLast((row) => row.label === "open points")?.text).toContain("5");
+  const first = wave({ id: "wave-one", stage: "merged", tag: "p/m1/w1", merge, plan: null, points: { fixed: 0, left: 0, open: 2, planOpen: 2 }, tasks: [waveTask("a", "done")] });
+  const second = wave({ id: "wave-two", stage: "merged", tag: "p/m1/w2", merge, plan: null, points: { fixed: 0, left: 0, open: 3, planOpen: 5 }, tasks: [waveTask("b", "done")] });
+  const ending = pendingNotices([], [first, second]).find((notice) => notice.startsTurn === true)!;
+  const [own, other] = ending.key.includes(first.view.id) ? [first, second] : [second, first];
+  expect(ending.card.tasks?.map((task) => task.key)).toEqual(own.view.tasks.map((task) => task.key));
+  const rowTexts = (ending.card.rows ?? []).flatMap((row) => [row.label, row.text]);
+  expect(rowTexts.some((text) => text.includes(other.view.tag) || text.includes(other.view.tasks[0].title))).toBe(false);
 });
 
 test("the orchestrator's own question names waves.message and stops needing an answer once a message follows; a coder's question does not", () => {
@@ -278,13 +285,18 @@ test("a contract change makes a notice for a wave declared with tasks, or an orc
 
 test("a notice wakes the supervisor only when a plan is done, something went wrong or an agent addresses it", () => {
   const merge = { at: "t", from: "a", to: "b", subjects: ["feat: one"] };
-  const summary = "plan r/p landed on main at abc123\n\n## Waves\n- w1 merged";
-  const planNote = { kind: "note", by: "plan", taskId: null, text: summary } as { kind: string };
+  const landedTask = { key: "notify", title: "feat(notify): LANDED-SUBJECT", state: "done", commit: { sha: "abc12345", subject: "feat(notify): LANDED-SUBJECT" } };
+  const landingCard = card("plan", "quiet", "plan p landed", { tag: "p", landing: { sha: "abc12345", subject: "feat: p", target: "main" }, specifications: [{ id: "g1", title: "feat: quiet landing", cost: 1.5, tasks: [landedTask] }] });
+  const planNote = { kind: "note", by: "plan", taskId: null, text: "plan r/p landed on main at abc123", card: landingCard } as { kind: string };
+  const planNotices = pendingNotices([], [wave({ stage: "merged", tag: "p/m1/w1", merge, plan: "r/p" }, [{ kind: "stage" }, planNote])]).filter((notice) => notice.key.includes(":note:"));
+  expect(planNotices.map((notice) => notice.card)).toEqual([landingCard]);
+  const cardlessPlanNote = { kind: "note", by: "plan", taskId: null, text: "plan r/p landed on main at abc123" } as { kind: string };
+  expect(pendingNotices([], [wave({ stage: "merged", tag: "p/m1/w1", merge, plan: "r/p" }, [{ kind: "stage" }, cardlessPlanNote])]).filter((notice) => notice.key.includes(":note:"))).toEqual([]);
   const question = { kind: "note", by: "orchestrator", taskId: null, text: "Which branch?\nmain or dev" } as { kind: string };
   const fixTasks = { kind: "tasks", by: "reviewer", tasks: [{ key: "fix-a", title: "fix: a" }] } as { kind: string };
   const cases: [string, Notice[], boolean, string[]][] = [
     ["a plan wave's milestone-ending merge", pendingNotices([], [wave({ stage: "merged", tag: "p/m1/w1", merge, plan: "r/p" })]), false, []],
-    ["a plan note", pendingNotices([], [wave({ stage: "merged", tag: "p/m1/w1", merge, plan: "r/p" }, [{ kind: "stage" }, planNote])]).filter((notice) => notice.key.includes(":note:")), true, [summary]],
+    ["a plan note", planNotices, true, ["feat(notify): LANDED-SUBJECT"]],
     ["a plan-less wave's milestone-ending merge", pendingNotices([], [wave({ stage: "merged", tag: "p/m1/w1", merge, plan: null })]), true, []],
     ["a blocked wave", pendingNotices([], [wave({ stage: "blocked", reason: "rejected", attention: true })]), true, []],
     ["an orchestrator question", pendingNotices([], [wave({ goal: "deliver a thing" }, [{ kind: "tasks" }, { kind: "stage" }, question])]), true, ["Which branch?\nmain or dev", "building"]],
