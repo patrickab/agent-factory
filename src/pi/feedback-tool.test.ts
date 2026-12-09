@@ -1,19 +1,12 @@
-/** The `feedback` tool against stores under its own `MEMORY_STORE_ROOT`: where an entry lands, and that the call never ends the turn. */
-import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+/** The `feedback` tool against a plan store of the core fixture: where an entry lands, and that the call never ends the turn. */
+import { describe, expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { openBrainstorm } from "../brainstorm.ts";
 import { waveFeedback } from "../feedback.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
-import { restoreEnv } from "../core-test-kit.ts";
+import { approvedPlanStore, makeRepo, useCoreFixture } from "../core-test-kit.ts";
 
-const scratch = mkdtempSync(join(tmpdir(), "factory-feedback-test-"));
-afterAll(() => rmSync(scratch, { recursive: true, force: true }));
-const root = join(scratch, "store");
-const savedEnv = { ...process.env };
-afterAll(() => restoreEnv(savedEnv));
-process.env.MEMORY_STORE_ROOT = root;
+useCoreFixture();
 
 type Result = { isError?: boolean; content: { text: string }[]; terminate?: boolean; details?: unknown };
 function tool(plan: string | null) {
@@ -23,22 +16,20 @@ function tool(plan: string | null) {
   return (params: unknown) => execute!("call", params, undefined, undefined, {});
 }
 
-beforeEach(() => {
-  rmSync(root, { recursive: true, force: true });
-});
-const store = (name: string) => mkdirSync(join(root, name), { recursive: true });
 
 describe("feedback", () => {
-  test("an entry lands in the store with its task, wave and role, and the turn goes on", async () => {
-    store("plan");
-    const result = await tool("plan")({ kind: "context", what: "read 40 files", cost: "2 rounds" });
+  test("an entry lands in the plan's brainstorm with its task, wave and role, and the turn goes on", async () => {
+    const repo = makeRepo();
+    const { plan, planId } = await approvedPlanStore(repo);
+    const result = await tool(plan.store)({ kind: "context", what: "read 40 files", cost: "2 rounds" });
     expect(result.isError).toBeUndefined();
     expect(result.terminate).toBeUndefined();
-    const [stored] = await waveFeedback("plan", "wave-1");
+    const [stored] = await waveFeedback(plan.store, "wave-1");
     expect(stored).toMatchObject({ kind: "context", what: "read 40 files", cost: "2 rounds", task: "task-1", wave: "wave-1", role: "coder" });
-    await tool("plan")({ kind: "runtime", what: "waited" });
-    expect((await waveFeedback("plan", "wave-1")).map((entry) => entry.what)).toEqual(["read 40 files", "waited"]);
-    expect(await waveFeedback("plan", "other")).toEqual([]);
+    await tool(plan.store)({ kind: "runtime", what: "waited" });
+    expect((await waveFeedback(plan.store, "wave-1")).map((entry) => entry.what)).toEqual(["read 40 files", "waited"]);
+    expect(await waveFeedback(plan.store, "other")).toEqual([]);
+    expect((await (await openBrainstorm(repo)).logs.feedback.state()).map((item) => item.from)).toEqual([[planId], [planId]]);
   });
 
   test("without a store the result holds it", async () => {

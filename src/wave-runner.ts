@@ -17,7 +17,7 @@ import { appendWaveEvents, awaitsWaveRuling, readWave, waveRests, waveFinal, wav
 import { MARKER_POLL_MS, type Next, runner, stopping, stopRunner, log, choice, landed, moveStage, releaseReviewSlot } from "./wave-process.ts";
 import { orchestrate, build, findingLine, rule } from "./wave-build.ts";
 import { suiteRulingDetail, review, merge } from "./wave-review.ts";
-import { advanceWavesPlan, landFinishedPlan, rewritePlanReport } from "./wave-plan.ts";
+import { landFinishedPlan, rewritePlanReport } from "./wave-plan.ts";
 
 /**
  * How long a building wave waits for a poke before it looks at its tasks again. `FACTORY_WAVE_POLL_MS` (tests only)
@@ -73,7 +73,6 @@ async function step(id: string): Promise<Next> {
   if (fold.stage === "queued") return (await startQueuedWave(id)) ? "again" : "rest";
   if (waveTasksMerged(fold.stage) || waveFinal(fold.stage)) {
     for (const failure of await pokeQueuedAfter(id, process.env)) log(id, `poking a queued wave failed: ${failure}`);
-    await advanceWavesPlan(fold, events);
   }
   if (waveFinal(fold.stage)) await landFinishedPlan(fold);
   if (fold.started && !waveFinal(fold.stage)) {

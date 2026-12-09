@@ -1,7 +1,7 @@
 /** The factory tree and the agents table (`view-rows.ts`) over the view fixtures. */
 import { describe, expect, test } from "bun:test";
 import type { AgentRow } from "./wave-views.ts";
-import { agent, NOW, PLAN, plannerView, wave, waveLook, waveTask } from "./view-fixtures.ts";
+import { agent, NOW, planView, wave, waveLook, waveTask } from "./view-fixtures.ts";
 import { agentTable, factoryTree, type TreeRow, type TreeWave } from "./view-rows.ts";
 import type { BrainstormLook } from "./brainstorm.ts";
 
@@ -20,37 +20,26 @@ function allRows(rows: readonly TreeRow[]): TreeRow[] {
   return rows.flatMap((row) => [row, ...allRows(row.rows)]);
 }
 
-describe("factoryTree planners", () => {
-  test("a finished plan's planner stands under the finished row, an open plan's at the top", () => {
-    const done = look(1, "m/a", { stage: "merged", plan: "x/done", counts: { total: 1, done: 1 } });
-    const open = look(2, "n/b", { plan: "x/open", counts: { total: 1, done: 0 } });
-    const planners = [plannerView({ plan: "x/done" }), plannerView({ plan: "x/open" })];
-    const { rows } = factoryTree({ waves: [done, open], planners, planned: [], others: [], pending: [], brainstorm: null }, NOW);
-    expect(rows.filter((row) => row.kind === "planner").map((row) => row.id)).toEqual(["planner:x/open"]);
-    expect(rows.find((row) => row.kind === "finished")!.rows[0]!.id).toBe("planner:x/done");
-  });
-
-  test("an architect's row stands right after its planner's row, at the top or under the finished row", () => {
+describe("factoryTree plans", () => {
+  test("a finished plan's architect stands under the finished row, an open plan's at the top before its live scouts", () => {
     const done = look(1, "m/a", { stage: "merged", plan: "x/done", counts: { total: 1, done: 1 } });
     const open = look(2, "n/b", { plan: "x/open", counts: { total: 1, done: 0 } });
     const withArchitect = (plan: string, state: "done" | "failed") => {
-      const base = plannerView({ plan });
-      const turn = { id: "arch-1", at: base.turns[0]!.at, origin: null, state, error: state === "failed" ? "no architect_done" : null };
+      const base = planView({ plan });
+      const turn = { ...base.architect!.turns[0]!, state, error: state === "failed" ? "no architect_done" : null };
       const architectAgent = agent({ id: `architect:${plan}`, type: "architect", wave: null, started: turn.at, status: state, description: turn.error ?? state });
-      return plannerView({ plan, architect: { agent: { tier: "big", model: "test/big", thinking: null }, usage: usage(0.25), context: 100, firstTurn: null, time: 1000, turns: [turn] }, agents: [...base.agents, architectAgent] });
+      const scouts = state === "done" ? [agent({ id: `scout:${plan}`, type: "scout", wave: null, started: turn.at, status: "running", active: true })] : [];
+      return planView({ plan, architect: { ...base.architect!, turns: [turn] }, agents: [architectAgent, ...scouts] });
     };
-    const planners = [withArchitect("x/done", "failed"), withArchitect("x/open", "done")];
-    const { rows } = factoryTree({ waves: [done, open], planners, planned: [], others: [], pending: [], brainstorm: null }, NOW);
+    const plans = [withArchitect("x/done", "failed"), withArchitect("x/open", "done")];
+    const { rows } = factoryTree({ waves: [done, open], plans, others: [], brainstorm: null }, NOW);
     const finished = rows.find((row) => row.kind === "finished")!;
-    const planRows = (list: TreeRow[]) => list.filter((row) => row.kind === "planner" || row.kind === "architect").map((row) => [row.id, row.mark, row.detail]);
+    const planRows = (list: TreeRow[]) => list.filter((row) => row.kind === "architect" || row.kind === "scout").map((row) => [row.id, row.mark, row.detail]);
     expect(planRows(rows)).toEqual([
-      ["planner:x/open", "waiting", { kind: "planner", id: "x/open" }],
       ["architect:x/open", "done", { kind: "architect", id: "x/open" }],
+      ["scout:x/open", "working", null],
     ]);
-    expect(planRows(finished.rows.slice(0, 2))).toEqual([
-      ["planner:x/done", "waiting", { kind: "planner", id: "x/done" }],
-      ["architect:x/done", "attention", { kind: "architect", id: "x/done" }],
-    ]);
+    expect(planRows(finished.rows)).toEqual([["architect:x/done", "attention", { kind: "architect", id: "x/done" }]]);
   });
 });
 
@@ -61,26 +50,17 @@ describe("factoryTree header", () => {
     look(2, "m/b", { counts: { total: 2, done: 1 }, usage: usage(4) }, { began: minutesBeforeNow(40), ended: null }),
   ];
   const withoutDoneTask = overlapping.map((item) => ({ ...item, view: { ...item.view, counts: { ...item.view.counts, done: 0 } } }));
-  const planner = plannerView({ usage: usage(2) });
+  const plan = planView({ usage: usage(2) });
   test.each([
     ["three done tasks", overlapping, { time: 60 * MINUTE, count: { done: 1, total: 2, of: "waves" }, cost: 9.5, active: 1, tasks: 3, costPerTask: 3.17, timePerTask: 20 * MINUTE }],
     ["no done task", withoutDoneTask, { time: 60 * MINUTE, count: { done: 1, total: 2, of: "waves" }, cost: 9.5, active: 1, tasks: 0, costPerTask: null, timePerTask: null }],
   ] as const)("%s", (_name, waves, header) => {
-    expect(factoryTree({ waves, planners: [planner], planned: [], others: [outside], pending: [], brainstorm: null }, NOW).header).toEqual({ ...header, pending: { goals: 0, plans: [] } });
+    expect(factoryTree({ waves, plans: [plan], others: [outside], brainstorm: null }, NOW).header).toEqual(header);
   });
 
   test("nothing at all", () => {
-    const tree = factoryTree({ waves: [], planners: [], planned: [], others: [], pending: [], brainstorm: null }, NOW);
-    expect(tree).toEqual({ header: { time: 0, count: { done: 0, total: 0, of: "waves" }, cost: 0, active: 0, tasks: 0, costPerTask: null, timePerTask: null, pending: { goals: 0, plans: [] } }, rows: [] });
-  });
-});
-
-describe("factoryTree header pending", () => {
-  test.each([
-    ["plans with and without pending goals", [{ plan: "p/a", goals: 2 }, { plan: "p/b", goals: 0 }, { plan: "p/c", goals: 1 }], { goals: 3, plans: ["p/a", "p/c"] }],
-    ["no plan", [], { goals: 0, plans: [] }],
-  ])("%s", (_name, pending, expected) => {
-    expect(factoryTree({ waves: [], planners: [], planned: [], others: [], pending, brainstorm: null }, NOW).header.pending).toEqual(expected);
+    const tree = factoryTree({ waves: [], plans: [], others: [], brainstorm: null }, NOW);
+    expect(tree).toEqual({ header: { time: 0, count: { done: 0, total: 0, of: "waves" }, cost: 0, active: 0, tasks: 0, costPerTask: null, timePerTask: null }, rows: [] });
   });
 });
 
@@ -94,7 +74,7 @@ describe("factoryTree rows", () => {
       agent({ id: `documenter:${documenter.id}`, type: "documenter", agent: { tier: "small", model: "test/small", thinking: null }, status: "running" }),
       agent({ id: `coder:${coderTask.id}`, type: "coder", agent: { tier: "big", model: "test/big", thinking: null }, status: "running" }),
     ];
-    const [waveRow] = factoryTree({ waves: [waveLook({ view, agents })], planners: [], planned: [], others: [], pending: [], brainstorm: null }, NOW).rows;
+    const [waveRow] = factoryTree({ waves: [waveLook({ view, agents })], plans: [], others: [], brainstorm: null }, NOW).rows;
     const byName = new Map(waveRow!.rows.map((row) => [row.name, row]));
 
     expect(byName.get("guide")).toMatchObject({ type: "documenter", tier: "small", status: "running" });
@@ -109,7 +89,7 @@ describe("factoryTree rows", () => {
     const running = base.agents.find((candidate) => candidate.id === `coder:${view.tasks[1]!.id}`)!;
     const coder = { ...running, time: 7 * MINUTE, context: 1234, agent: { tier: "small", model: "test/small", thinking: null }, status: "running", usage: usage(0.75) } satisfies AgentRow;
     const agents = [...base.agents.map((candidate) => (candidate.id === coder.id ? coder : candidate)), finishedScout];
-    const [waveRow] = factoryTree({ waves: [{ ...base, agents }], planners: [], planned: [], others: [], pending: [], brainstorm: null }, NOW).rows;
+    const [waveRow] = factoryTree({ waves: [{ ...base, agents }], plans: [], others: [], brainstorm: null }, NOW).rows;
 
     expect(waveRow).toMatchObject({ type: "wave", count: { done: 1, total: 3, of: "tasks" }, context: null, tier: null, time: 45 * MINUTE });
     const rows = waveRow!.rows;
@@ -132,12 +112,12 @@ describe("factoryTree rows", () => {
 
   test("a started task's row names the tasks it is stacked on; a pending one keeps its after fact", () => {
     const view = wave({ tasks: [{ ...waveTask("actions", "running"), stackedOn: ["record"] }, waveTask("views", "running"), waveTask("docs", "pending", ["actions"])] });
-    const [waveRow] = factoryTree({ waves: [waveLook({ view, began: minutesBeforeNow(5) })], planners: [], planned: [], others: [], pending: [], brainstorm: null }, NOW).rows;
+    const [waveRow] = factoryTree({ waves: [waveLook({ view, began: minutesBeforeNow(5) })], plans: [], others: [], brainstorm: null }, NOW).rows;
     const facts = waveRow!.rows.filter((row) => row.kind === "task").map((row) => row.facts);
     expect(facts).toEqual([["stacked on record"], [], ["after actions"]]);
   });
 
-  test("a milestone: what needs the supervisor, open waves oldest first, planned entries, then the finished ones; a single wave has no milestone row", () => {
+  test("a milestone: what needs the supervisor, open waves oldest first, then the finished ones; a single wave has no milestone row", () => {
     const merged = look(3, "m/c", { stage: "merged", counts: { total: 2, done: 2 }, usage: usage(2) }, { began: minutesBeforeNow(50), ended: minutesBeforeNow(40) });
     const waves = [
       look(1, "m/b", { usage: usage(1) }, { began: minutesBeforeNow(30) }),
@@ -146,17 +126,15 @@ describe("factoryTree rows", () => {
       look(4, "m/a", { stage: "blocked", attention: true, usage: usage(4) }, { began: minutesBeforeNow(20) }),
       look(5, "n/x"),
     ];
-    const planned = [{ tag: "m/d", title: "feat: d", waits: ["m/b"], at: minutesBeforeNow(10) }];
-    const { rows } = factoryTree({ waves, planners: [], planned, others: [], pending: [], brainstorm: null }, NOW);
+    const { rows } = factoryTree({ waves, plans: [], others: [], brainstorm: null }, NOW);
 
     const milestone = rows.find((row) => row.id === "group:m")!;
-    expect(milestone.rows.map((row) => row.name)).toEqual(["a", "b", "q", "d", "Finished"]);
-    expect(milestone).toMatchObject({ type: "milestone", count: { done: 1, total: 5, of: "waves" }, cost: 7, time: 40 * MINUTE });
-    const [, , queued, plannedRow, finished] = milestone.rows;
+    expect(milestone.rows.map((row) => row.name)).toEqual(["a", "b", "q", "Finished"]);
+    expect(milestone).toMatchObject({ type: "milestone", count: { done: 1, total: 4, of: "waves" }, cost: 7, time: 40 * MINUTE });
+    const [, , queued, finished] = milestone.rows;
     expect(queued!.time).toBe(Date.parse(NOW) - Date.parse(waves[1]!.view.createdAt));
-    expect(plannedRow).toMatchObject({ kind: "planned", type: "wave", time: 10 * MINUTE, cost: null, rows: [] });
     expect(finished).toMatchObject({ open: false, name: "Finished", description: "1", count: { done: 2, total: 2, of: "tasks" }, cost: 2 });
-    const top = factoryTree({ waves: [merged, look(6, "x/y", { stage: "merged", counts: { total: 1, done: 1 }, usage: usage(3) })], planners: [], planned: [], others: [], pending: [], brainstorm: null }, NOW);
+    const top = factoryTree({ waves: [merged, look(6, "x/y", { stage: "merged", counts: { total: 1, done: 1 }, usage: usage(3) })], plans: [], others: [], brainstorm: null }, NOW);
     expect(top.rows.find((row) => row.kind === "finished")).toMatchObject({ id: "finished:", name: "Finished", description: "2", count: { done: 3, total: 3, of: "tasks" }, cost: null });
     expect(top.header.cost).toBe(5);
     expect(rows.find((row) => row.name === "n/x")).toMatchObject({ kind: "wave" });
@@ -165,29 +143,18 @@ describe("factoryTree rows", () => {
     expect(new Set(every.map((row) => row.id)).size).toBe(every.length);
   });
 
-  test.each([
-    ["running", plannerView({ plan: "store/running", doing: "asked", turns: [{ ...plannerView().turns[0]!, state: "running" }], agents: [agent({ id: "planner:store/running", type: "planner", wave: null, active: true, status: "running", time: 2 * MINUTE, usage: usage(0.5) })] }), null],
-    ["done twice", plannerView({ turns: [plannerView().turns[0]!, { ...plannerView().turns[0]!, id: "turn-2", at: minutesBeforeNow(5) }] }), minutesBeforeNow(5)],
-  ] as const)("a planner whose turn is %s stands above the waves with its own numbers", (_name, planner, at) => {
-    const other = plannerView({ plan: "store/other" });
-    const { rows } = factoryTree({ waves: [look(1, "m/w"), look(2, "n/w")], planners: [planner, other], planned: [], others: [], pending: [], brainstorm: null }, NOW);
-    const own = planner.agents.find((candidate) => candidate.type === "planner")!;
-    expect(rows.slice(0, 2).map((row) => row.kind)).toEqual(["planner", "planner"]);
-    expect(rows[0]).toMatchObject({ type: "planner", detail: { kind: "planner", id: planner.plan }, cost: own.usage!.cost, time: own.time, context: planner.context, at });
-    expect(rows[0]!.cost).not.toBe(planner.usage!.cost);
-  });
 });
 
 test("agentTable lists every agent by started with a foot per type in order of first appearance", () => {
   const coder = (id: string, minutes: number, cost: number) => agent({ id: `coder:${id}`, type: "coder", started: minutesBeforeNow(minutes), usage: usage(cost), time: MINUTE });
   const first = { agents: [agent({ id: "orchestrator:1", type: "orchestrator", started: minutesBeforeNow(50) }), coder("a", 20, 1)] };
   const second = { agents: [coder("b", 40, 2)] };
-  const planner = plannerView({ agents: [agent({ id: "planner:p", type: "planner", wave: null, started: minutesBeforeNow(55) })] });
+  const plan = planView({ agents: [agent({ id: "architect:p", type: "architect", wave: null, started: minutesBeforeNow(55) })] });
   const others = [agent({ id: "coder:outside", type: "coder", wave: null, started: minutesBeforeNow(10), usage: usage(0.5), time: MINUTE }), agent({ id: "scout:outside", type: "scout", wave: null, started: minutesBeforeNow(5) })];
 
-  const table = agentTable([first, second], [planner], others);
+  const table = agentTable([first, second], [plan], others);
   expect(table.rows.map((row) => [row.id, row.wave === null])).toEqual([
-    ["planner:p", true],
+    ["architect:p", true],
     ["orchestrator:1", false],
     ["coder:b", false],
     ["coder:a", false],
@@ -195,7 +162,7 @@ test("agentTable lists every agent by started with a foot per type in order of f
     ["scout:outside", true],
   ]);
   expect(table.foot).toEqual([
-    { type: "planner", count: 1, cost: 1.5, time: MINUTE },
+    { type: "architect", count: 1, cost: 1.5, time: MINUTE },
     { type: "orchestrator", count: 1, cost: 1.5, time: MINUTE },
     { type: "coder", count: 3, cost: 3.5, time: 3 * MINUTE },
     { type: "scout", count: 1, cost: 1.5, time: MINUTE },
@@ -221,13 +188,15 @@ test("factoryTree shows a session's brainstorm as one closed first row of its re
         item("decision-3", { title: "d3", ideas: [], closes_questions: [] }),
       ]),
       plan: log([item("plan-1", { plan_name: "p1", approved: "yes" })]),
+      point: log([]),
+      feedback: log([]),
       specification: log([
         item("specification-1", { title: "s1", plan_name: "p1", ideas: ["idea-1", "idea-2"] }),
         item("specification-2", { title: "s2", plan_name: "p2", ideas: ["idea-1"] }),
       ]),
     },
   };
-  const empty = { waves: [], planners: [], planned: [], others: [], pending: [] };
+  const empty = { waves: [], plans: [], others: [] };
   const [brainstormRow] = factoryTree({ ...empty, brainstorm }, NOW).rows;
   expect(brainstormRow).toMatchObject({ id: "brainstorm", kind: "brainstorm", open: false, description: "3 ideas · 3 questions (2 open) · 3 decisions · 1 plans · 2 specifications" });
   type Shape = [string, string, Shape[]];
@@ -257,7 +226,7 @@ test("factoryTree shows a session's brainstorm as one closed first row of its re
 
 describe("factoryTree tasks outside a wave", () => {
   const task = (id: string, started: number, cost: number, active: boolean) => agent({ id: `coder:${id}`, type: "coder", started: minutesBeforeNow(started), usage: usage(cost), active, status: active ? "running" : "done" });
-  const input = { waves: [], planners: [], planned: [], others: [task("t1", 10, 1.5, false), task("t2", 5, 2, true)], pending: [], brainstorm: null };
+  const input = { waves: [], plans: [], others: [task("t1", 10, 1.5, false), task("t2", 5, 2, true)], brainstorm: null };
 
   test("one closed row with their summed cost, newest first, and the running one counts as active", () => {
     const tree = factoryTree(input, NOW);

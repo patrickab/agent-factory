@@ -8,7 +8,6 @@ import { lookPiSlots } from "./pi-slots.ts";
 import { writeStore } from "./store-test-kit.ts";
 import { lockFile } from "./lock.ts";
 import { memoryStoreRoot } from "./store.ts";
-import { writeExecutionPlan } from "./execution-plan.ts";
 import { writePlanFile } from "./plan-file.ts";
 import { callAction } from "./core.ts";
 import { planScouts } from "./scouts.ts";
@@ -189,12 +188,10 @@ test("the brief holds the plan document, the listed contracts' facts, the other 
   for (const text of ["PLAN-DOC", "FACT-TEXT", "OTHER-CONTRACT", "wave-plan-w1", "CONCERN-X", finished.reportPath as string]) expect(brief).toContain(text);
 }, 30_000);
 
-/** A wave whose reading list names `map/area/listed` (a current and a stale fact) and `map/area/gone` (missing); `map/area/other` is not on it. */
-async function readingListWave(): Promise<{ id: string; repo: string }> {
+/** A wave of a plan whose repository's map holds `map/area/listed` (a current and a stale fact) and `map/area/other`. */
+async function mappedWave(): Promise<{ id: string; repo: string }> {
   const store = `plan-${crypto.randomUUID()}`;
   await writePlanFile(store, [{ id: "g1", title: "G", requirements: ["r"] }]);
-  const entry = { tag: "plan/w1", title: "feat: w", goals: ["g1"], scope: "s", after: [], reading: ["map/area/listed", "map/area/gone"], tasks: [], orchestrated: true };
-  await writeExecutionPlan(store, [entry], "planner", false);
   const { id, repo } = await orchestrateableWave("GOAL", [], store);
   writeFileSync(join(repo, "cited.txt"), "before\n");
   git(repo, "add", "cited.txt");
@@ -211,8 +208,8 @@ async function readingListWave(): Promise<{ id: string; repo: string }> {
 /** The system prompt file of the orchestrator of wave `id`. */
 const systemPromptFile = (id: string): string => join(orchestratorHome(id).dir, "system-prompt.md");
 
-test("the system prompt ends with the reading list's files whole and the listing of the others, after the repository's rules; the brief holds no map", async () => {
-  const listed = await readingListWave();
+test("the system prompt ends with the map's listing, stale-marked, after the repository's rules; the brief holds no map", async () => {
+  const listed = await mappedWave();
   const { fold } = await readWave(listed.id);
   // The map in the system prompt is stale-marked at the wave's base: a wave declared after the fact commits.
   const id = crypto.randomUUID();
@@ -224,14 +221,10 @@ test("the system prompt ends with the reading list's files whole and the listing
   git(repo, "branch", "--force", fold.branch, "HEAD");
   await orchestrate(id, repo);
   const systemPrompt = readFileSync(systemPromptFile(id), "utf8");
-  const factLines = systemPrompt.split("\n").filter((line) => line.includes("-FACT at"));
-  expect(factLines.find((line) => line.includes("STALE-FACT"))).toStartWith("- [f1] [stale");
-  expect(factLines.find((line) => line.includes("CURRENT-FACT"))).toStartWith("- [f0] CURRENT-FACT");
-  expect(systemPrompt).toContain("map/area/gone (missing from the map)");
-  expect(systemPrompt.split("\n").some((line) => line.startsWith("- map/area/other"))).toBe(true);
-  expect(systemPrompt).not.toContain("FACT-OTHER");
+  const listedLine = systemPrompt.split("\n").find((line) => line.startsWith("- map/area/listed"));
+  expect(listedLine).toContain("[stale: 1 of 2]");
   expect(systemPrompt.indexOf("REPO-RULES")).toBeGreaterThan(-1);
-  expect(systemPrompt.indexOf("CURRENT-FACT")).toBeGreaterThan(systemPrompt.indexOf("REPO-RULES"));
+  expect(systemPrompt.indexOf("- map/area/listed")).toBeGreaterThan(systemPrompt.indexOf("REPO-RULES"));
   const brief = briefOf(id);
   expect([brief.includes("## The map"), brief.includes("-FACT at")]).toEqual([false, false]);
 }, 30_000);

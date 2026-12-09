@@ -68,7 +68,7 @@ export const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
   repo: "A path inside the git repository the action works on or filters by. Default: the current directory where the action needs one",
   id: "The task, wave or scout the action names: its id or a unique prefix of it",
   tag: "A tag: segments of A-Z a-z 0-9 . _ @ + - joined by /. A tag holds the tags under it: a holds a/b, not ab. Sets a new task's or wave's tag, or filters by it",
-  plan: "The plan's memory-store path, as plans.start answered",
+  plan: "The plan's store: <repository's dir name>/<plan name>",
   request: "The full, self-contained text: a task's for its agent, or a wave's for its reviewer",
   title: "A short title of the task or wave",
   text: "The text the action sends or writes",

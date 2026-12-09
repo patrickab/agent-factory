@@ -1,3 +1,5 @@
+import { createPlanStore } from "./feature-plans.ts";
+import { writePlanFile } from "./plan-file.ts";
 /** The core's wave actions, `tasks.wait` over waves and what the wave's runner asks (`core-waves.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -5,7 +7,7 @@ import { basename, join } from "node:path";
 import { openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
-import { caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "./core-test-kit.ts";
+import { startPlanStore, caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "./core-test-kit.ts";
 import { loadSettings, resolveSettings, saveSettings, WAVE_TIERS } from "./settings.ts";
 import { orchestratorHome, turnSubject } from "./orchestrator.ts";
 import { sessionWave } from "./core-waves.ts";
@@ -23,14 +25,14 @@ useCoreFixture();
 const test = caseTests();
 
 describe("waves", () => {
-  test("plans.start makes the store, the central branch and its worktree; a wave of the plan targets that branch", async () => {
+  test("createPlanStore makes the store, the central branch and its worktree; a wave of the plan targets that branch", async () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const name = `plan-${crypto.randomUUID()}`;
-    const plan = (await callAction("plans.start", { name }, { cwd: repo })) as { store: string; branch: string; worktree: string };
+    const plan = await createPlanStore(repo, name, repo, undefined);
     expect(git(plan.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(name);
-    await expectError(callAction("plans.start", { name }, { cwd: repo }), "refused");
+    await expectError(createPlanStore(repo, name, repo, undefined), "refused");
     const wave = await startWave(repo, [spec("a")], { plan: plan.store });
     expect(wave.target).toBe(name);
   });
@@ -39,7 +41,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const { store } = await startPlanStore(repo);
     const goal = "deliver a thing";
     for (const [extra, code] of [[{ plan: store }, "invalid"], [{ goal }, "invalid"]] as const) {
       await expectError(callAction("waves.start", { tag: TAG, title: "feat: t", request: "r", ...extra }, { cwd: repo }), code);
@@ -56,7 +58,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate() });
     const repo = await registeredRepo();
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const { store } = await startPlanStore(repo);
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-WITH-TASKS", plan: store });
     try {
       const started = await getWave(wave.id);
@@ -70,7 +72,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated", FAKE_RATE_LIMIT: "1", FACTORY_RATE_LIMIT_WAIT_MS: "50", FAKE_PI_HOLD: "1" });
     const repo = await registeredRepo();
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const { store } = await startPlanStore(repo);
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RATE-LIMITED", plan: store });
     try {
       await until(async () => (await readWave(wave.id)).events.some((event) => event.kind === "orchestrated"), 60_000);
@@ -88,7 +90,7 @@ describe("waves", () => {
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     delete process.env.FAKE_ORCHESTRATION;
     const repo = await registeredRepo();
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const { store } = await startPlanStore(repo);
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RETRIED", plan: store });
     try {
       await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
@@ -112,7 +114,7 @@ describe("waves", () => {
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     delete process.env.FAKE_ORCHESTRATION;
     const repo = await registeredRepo();
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const { store } = await startPlanStore(repo);
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RETRIED", plan: store });
     try {
       await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
@@ -139,7 +141,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate(), FAKE_ORCHESTRATION: "orchestrated", FAKE_PI_HOLD: "1" });
     const repo = await registeredRepo();
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const { store } = await startPlanStore(repo);
     const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
     await callAction("waves.add", { id: wave.id, tasks: [spec("a")] });
     releaseOrchestrator();
@@ -251,7 +253,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate(), FAKE_ORCHESTRATION: "orchestrated" });
     const repo = await registeredRepo();
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const { store } = await startPlanStore(repo);
     const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
     try {
       const holder = await holdingWave(wave);
@@ -287,7 +289,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const plan = await startPlanStore(repo);
     const wave = await startWave(repo, [spec("a")], { plan: plan.store });
     const report = (await callAction("plans.report", { plan: plan.store }, { cwd: repo })) as { waves: { tag: string; tasks: unknown[]; feedback: number; cost: number; rejections: unknown[]; timeouts: number }[] };
     expect(report.waves.map((reported) => reported.tag)).toEqual([wave.tag]);
@@ -298,8 +300,8 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated" });
     const repo = await registeredRepo();
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
-    await callAction("plans.write", { plan: store, goals: [{ id: "goal-marker", title: "Goal", requirements: ["REQ-MARKER"] }] }, { cwd: repo });
+    const { store } = await startPlanStore(repo);
+    await writePlanFile(store, [{ id: "goal-marker", title: "Goal", requirements: ["REQ-MARKER"] }]);
     const wave = await startWave(repo, undefined, { goal: "GOAL", plan: store, goals: ["goal-marker"] });
     await until(async () => (await getWave(wave.id)).stage !== "orchestrating");
     const brief = readFileSync(join(orchestratorHome(wave.id).dir, "brief.md"), "utf8");
@@ -311,7 +313,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const plan = await startPlanStore(repo);
     const first = await startWave(repo, [spec("a")], { plan: plan.store });
     const second = await startWave(repo, [spec("b")], { plan: plan.store, tag: "factory/w2" });
     const turn = (prompt: string, cost: number) => [
@@ -335,7 +337,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; worktree: string };
+    const plan = await startPlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
@@ -352,7 +354,7 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const release = join(caseDir, "release");
     git(repo, "worktree", "add", "--quiet", "-b", "release", release);
-    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: release })) as { store: string; worktree: string; target: string };
+    const plan = await startPlanStore(release);
     expect(plan.target).toBe("release");
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
@@ -369,7 +371,7 @@ describe("waves", () => {
     const green = join(caseDir, "green");
     writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [test, -f, ${green}]\n`);
     git(repo, "commit", "-qam", "feat: gated");
-    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; branch: string; worktree: string };
+    const plan = await startPlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
@@ -389,7 +391,7 @@ describe("waves", () => {
     const gateRuns = join(caseDir, "gate-runs");
     writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [sh, -c, "echo ran >> ${gateRuns}"]\n`);
     git(repo, "commit", "-qam", "feat: gated");
-    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; branch: string; worktree: string };
+    const plan = await startPlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
@@ -410,7 +412,7 @@ describe("waves", () => {
     const repo = await registeredRepo();
     writeFileSync(join(repo, "factory.yaml"), "merge_gates:\n  - [\"true\"]\n");
     git(repo, "commit", "-qam", "feat: gated");
-    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; branch: string; worktree: string };
+    const plan = await startPlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
@@ -438,7 +440,7 @@ describe("waves", () => {
     git(repo, "commit", "-qam", "feat: land hook");
     const fact = `factory.yaml holds the hook (factory.yaml:1)\n(explored at ${git(repo, "rev-parse", "HEAD")})`;
     writeStore(storesRoot, basename(repo), { memories: { "map/area/subject": [fact] }, docs: {}, descriptions: { "map/area/subject": "The subject" } });
-    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; worktree: string };
+    const plan = await startPlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
@@ -454,7 +456,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const plan = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string; branch: string; worktree: string };
+    const plan = await startPlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");

@@ -1,29 +1,39 @@
 /**
- * The views' access to the repository's brainstorm (`brainstorm.ts`) as the human role `user`.
+ * The views' access to the repository's brainstorm (`brainstorm.ts`) as the human role `user`, and the approval that
+ * starts a plan.
  * - `brainstorm.get` reads every log and their relation graph, `brainstorm.call` runs one of the user's generated tools
- *   through `Log.perform`
- * - `brainstorm.flush` writes an approved plan's specifications as its plan file's goals once no question under their
- *   ideas is open (`flushApprovedPlan` is the planner runner's own flush before each turn)
- * - `brainstorm.get` and `brainstorm.call` have no view: an agent is never offered them, since they write under the user's name;
- *   `brainstorm.flush` has one, so the supervisor can flush when the owner asks
+ *   through `Log.perform`; after a write of a plan or specification it runs `startApprovedPlan`
+ * - `startApprovedPlan`: an approved plan gets one plan store per repository of its specifications and one wave per
+ *   specification once the specifications it builds on have theirs; idempotent, so every write may call it
+ * - `brainstorm.get` and `brainstorm.call` have no view: an agent is never offered them, since they write under the user's name
  * - `brainstorm.open` marks the calling session as a factory session of the repository's brainstorm (creating the store);
  *   it has a view, so the supervisor's `factory` tool offers it
  */
-import { basename } from "node:path";
-import { card } from "./cards.ts";
+import { basename, join } from "node:path";
+import { architectContracts, architectPending, startArchitect, type SpecificationContracts } from "./architect.ts";
+import { card, notice } from "./cards.ts";
 import { brainstormAnswer } from "./wave-views.ts";
 import { BRAINSTORM_RECORDS, findBrainstorm, lookBrainstorm, markBrainstormSession, openBrainstorm, type Brainstorm, type BrainstormRecordName } from "./brainstorm.ts";
 import { recordGraph, type GraphNode } from "./brainstorm-graph.ts";
+import { isConventionalTitle } from "./commitmsg.ts";
 import { primaryOf, type Params } from "./core-shared.ts";
 import { feature, REPO, spec } from "./feature.ts";
-import { advancePlan } from "./feature-planner.ts";
-import { readPlan } from "./feature-plans.ts";
-import { pendingChanges, writePlanFile, type Goal, type PlanChange } from "./plan-file.ts";
+import { createPlanStore, isPlanLanded } from "./feature-plans.ts";
+import type { RunnerEnv } from "./launch.ts";
+import { withLock } from "./lock.ts";
+import { goalMarkdown, writePlanFile, type Goal } from "./plan-file.ts";
+import type { Notice } from "./notify.ts";
+import type { PlanView } from "./plan-views.ts";
+import { factoryHome } from "./settings.ts";
+import { ls } from "./store.ts";
+import { WAVE_START_HANDLERS } from "./wave-start.ts";
+import { listWaves, type WaveFold } from "./waves.ts";
 import type { Handlers } from "./feature.ts";
 import type { Item } from "memory-store";
 import { FactoryError } from "./util.ts";
 
 const USER_ROLE = "user";
+const RESERVED_PLAN_NAMES = ["map", "brainstorm"];
 
 async function brainstormOf(params: Params, cwd: string | undefined): Promise<Brainstorm> {
   const repo = await primaryOf(params.repo as string, cwd);
@@ -32,53 +42,199 @@ async function brainstormOf(params: Params, cwd: string | undefined): Promise<Br
   return brainstorm;
 }
 
-type ApprovedPlan = { plan: Item; goals: Goal[]; openQuestions: GraphNode[]; missingLinks: string[] };
+/** One specification as approval sees it: its goal, its repository (primary checkout) and the ids it builds on. */
+type ApprovedSpecification = { goal: Goal; title: string; repo: string; buildsOn: string[] };
+type ApprovedPlan = { plan: Item; specifications: ApprovedSpecification[]; openQuestions: GraphNode[]; missingLinks: string[] };
 
 /**
- * The approved plan record and the goals its specifications make, highest priority first; null: not approved or no specification.
- * - `openQuestions`: the open questions on the ideas the specifications realise
- * - `missingLinks`: ids the specifications link to that name no live record
+ * The approved plan record `planName` and its specifications, highest priority first; null when it is not approved.
+ * `openQuestions`: open questions under the specifications' ideas; `missingLinks`: their links to no live record.
  */
 async function approvedSpecifications(brainstorm: Brainstorm, planName: string): Promise<ApprovedPlan | null> {
   const { logs } = await lookBrainstorm(brainstorm);
   const plan = logs.plan.items.find((item) => item.plan_name === planName && item.approved === "yes");
   if (plan === undefined) return null;
-  const specifications = logs.specification.items.filter((item) => item.plan_name === planName);
-  if (specifications.length === 0) return null;
+  const items = logs.specification.items.filter((item) => item.plan_name === planName);
   const graph = recordGraph(logs);
-  const specificationIds = new Set(specifications.map((item) => item.id));
-  const ideaIds = new Set(specifications.flatMap((item) => item.ideas as string[]));
+  const specificationIds = new Set(items.map((item) => item.id));
+  const ideaIds = new Set(items.flatMap((item) => item.ideas as string[]));
   const isOpenQuestionOnIdeas = (node: GraphNode) => node.kind === "question" && node.status === "open" && node.from.some((id) => ideaIds.has(id));
   const openQuestions = graph.nodes.filter(isOpenQuestionOnIdeas);
   const missingLinks = graph.nodes.filter((node) => specificationIds.has(node.id)).flatMap((node) => node.missing);
-  const goals = specifications.map((item) => ({
-    id: item.id,
-    title: item.title as string,
-    today: item.today as string[],
-    requirements: item.requirements as string[],
-    constraints: item.constraints as string[],
-    from: [item.id],
-  }));
-  return { plan, goals, openQuestions, missingLinks };
+  const specifications = await Promise.all(
+    items.map(async (item) => {
+      const repository = item.repository as string;
+      const repo = await primaryOf(repository === "" ? brainstorm.repo : repository, undefined).catch(() => {
+        throw new FactoryError("invalid", `the repository ${repository} of ${item.id} is no git repository`);
+      });
+      const goal: Goal = {
+        id: item.id,
+        title: item.title as string,
+        today: item.today as string[],
+        requirements: item.requirements as string[],
+        constraints: item.constraints as string[],
+        from: [item.id],
+      };
+      const buildsOn = (item.from as string[]).filter((id) => specificationIds.has(id));
+      return { goal, title: item.title as string, repo, buildsOn };
+    }),
+  );
+  return { plan, specifications, openQuestions, missingLinks };
 }
 
-/** The planner runner's flush: never over pending plan-file changes, never advances the plan (the runner plans the change). */
-export async function flushApprovedPlan(store: string): Promise<void> {
-  const plan = await readPlan(store);
-  if (plan === undefined) return;
-  const brainstorm = findBrainstorm(plan.repo);
-  if (brainstorm === null) return;
-  const approved = await approvedSpecifications(brainstorm, plan.store.slice(`${basename(plan.repo)}/`.length));
-  const isFlushable = approved !== null && approved.openQuestions.length === 0 && approved.missingLinks.length === 0;
-  if (!isFlushable || (await pendingChanges(store)).length > 0) return;
-  await writePlanFile(store, approved.goals);
+/** The first cycle among the specifications' builds-on links, as ids; null when there is none. */
+function buildsOnCycle(specifications: ApprovedSpecification[]): string[] | null {
+  const byId = new Map(specifications.map((specification) => [specification.goal.id, specification]));
+  const done = new Set<string>();
+  const visit = (id: string, path: string[]): string[] | null => {
+    if (path.includes(id)) return [...path.slice(path.indexOf(id)), id];
+    if (done.has(id)) return null;
+    for (const next of byId.get(id)?.buildsOn ?? []) {
+      const cycle = visit(next, [...path, id]);
+      if (cycle !== null) return cycle;
+    }
+    done.add(id);
+    return null;
+  };
+  for (const id of byId.keys()) {
+    const cycle = visit(id, []);
+    if (cycle !== null) return cycle;
+  }
+  return null;
 }
 
-/** Adds `store` to the plan record's `factory_plans`; refused when the record changed since `plan` was read. */
-async function recordFactoryPlan(planLog: Brainstorm["logs"]["plan"], plan: Item, store: string): Promise<void> {
-  const factoryPlans = plan.factory_plans as string[];
-  if (factoryPlans.includes(store)) return;
-  await planLog.edit(plan.id, { factory_plans: [...factoryPlans, store] }, "factory", plan.seq, `flushed into ${store}`);
+const storeOf = (repo: string, planName: string) => `${basename(repo)}/${planName}`;
+
+/** Throws unless the approved plan may start: every refusal is checked before anything is created. */
+async function requireStartable(planName: string, approved: ApprovedPlan): Promise<void> {
+  const refused = (message: string) => new FactoryError("refused", `the plan ${planName} ${message}`);
+  if (RESERVED_PLAN_NAMES.includes(planName)) throw new FactoryError("invalid", `the plan name ${planName} is reserved; choose another`);
+  const { specifications, openQuestions, missingLinks } = approved;
+  if (specifications.length === 0) throw refused("has no specification");
+  if (openQuestions.length > 0) throw refused(`has open questions: ${openQuestions.map((question) => `${question.id} (${question.title})`).join(", ")}`);
+  if (missingLinks.length > 0) throw refused(`has specifications linking to ${missingLinks.join(", ")}, which name no live brainstorm record`);
+  const unconventional = specifications.filter((specification) => !isConventionalTitle(specification.title));
+  if (unconventional.length > 0) {
+    const named = unconventional.map((specification) => `${specification.goal.id} (${JSON.stringify(specification.title)})`).join(", ");
+    throw new FactoryError("invalid", `the plan ${planName}: the titles of ${named} are no conventional commit titles like "feat: text"`);
+  }
+  const cycle = buildsOnCycle(specifications);
+  if (cycle !== null) throw refused(`has specifications building on each other in a cycle: ${cycle.join(" -> ")}`);
+  const factoryPlans = approved.plan.factory_plans as string[];
+  for (const repo of new Set(specifications.map((specification) => specification.repo))) {
+    const store = storeOf(repo, planName);
+    if (!factoryPlans.includes(store) && (await ls(store)) !== null) throw refused(`needs the store ${store}, which exists and is no store of this plan`);
+  }
+}
+
+/** Per repository: its plan store (created when missing, recorded in `factory_plans`) with the plan file of its specifications. */
+async function writePlanStores(brainstorm: Brainstorm, planName: string, approved: ApprovedPlan, origin: string | undefined): Promise<void> {
+  let plan = approved.plan;
+  for (const repo of new Set(approved.specifications.map((specification) => specification.repo))) {
+    const store = storeOf(repo, planName);
+    const factoryPlans = plan.factory_plans as string[];
+    if (!factoryPlans.includes(store)) {
+      if ((await ls(store)) === null) await createPlanStore(repo, planName, brainstorm.repo, origin);
+      plan = await brainstorm.logs.plan.edit(plan.id, { factory_plans: [...factoryPlans, store] }, "factory", plan.seq, `the approval created ${store}`);
+    }
+    const goals = approved.specifications.filter((specification) => specification.repo === repo).map((specification) => specification.goal);
+    await writePlanFile(store, goals);
+  }
+}
+
+/** Each specification's wave: the wave of its store whose goals list its id, in any stage. */
+async function specificationWaves(planName: string, specifications: ApprovedSpecification[]): Promise<Map<string, WaveFold>> {
+  const waves = new Map<string, WaveFold>();
+  for (const repo of new Set(specifications.map((specification) => specification.repo))) {
+    const store = storeOf(repo, planName);
+    for (const { declaration, fold } of await listWaves(repo)) {
+      if (declaration.plan !== store) continue;
+      for (const id of declaration.goals ?? []) waves.set(id, fold);
+    }
+  }
+  return waves;
+}
+
+/** Whether the wave of a specification another one builds on lets it start: same repository by `after`, else merged and landed. */
+async function isDependencyReady(dependency: WaveFold | undefined, repo: string, planName: string): Promise<boolean> {
+  if (dependency === undefined) return false;
+  if (dependency.repo === repo) return dependency.stage !== "cancelled";
+  return dependency.stage === "merged" && (await isPlanLanded(storeOf(dependency.repo, planName)));
+}
+
+/**
+ * Each store's architect contracts, its specifications ready to declare; a store whose architect is pending is missing
+ * and its architect is started (it runs the approval again after its done turn).
+ */
+async function architectedStores(planName: string, specifications: ApprovedSpecification[], origin: string | undefined): Promise<Map<string, SpecificationContracts[]>> {
+  const contracts = new Map<string, SpecificationContracts[]>();
+  for (const repo of new Set(specifications.map((specification) => specification.repo))) {
+    const store = storeOf(repo, planName);
+    if (await architectPending(store)) await startArchitect(store, origin ?? null);
+    else contracts.set(store, await architectContracts(store));
+  }
+  return contracts;
+}
+
+/** The architect's provides and consumes of a specification, deduped; empty when it named none. */
+function specificationContracts(architected: SpecificationContracts[], id: string): string[] {
+  const entry = architected.find((candidate) => candidate.specification === id);
+  return entry === undefined ? [] : [...new Set([...entry.provides, ...entry.consumes])];
+}
+
+/** Declares the waves of the specifications that may start; answers the tags declared. */
+async function declareReadyWaves(planName: string, specifications: ApprovedSpecification[], architected: Map<string, SpecificationContracts[]>, context: { origin?: string; env?: RunnerEnv }): Promise<string[]> {
+  const waves = await specificationWaves(planName, specifications);
+  const declared: string[] = [];
+  for (const specification of specifications) {
+    if (waves.has(specification.goal.id)) continue;
+    const store = storeOf(specification.repo, planName);
+    const storeContracts = architected.get(store);
+    if (storeContracts === undefined) continue;
+    const readiness = await Promise.all(specification.buildsOn.map((id) => isDependencyReady(waves.get(id), specification.repo, planName)));
+    if (!readiness.every(Boolean)) continue;
+    const after = specification.buildsOn.map((id) => waves.get(id)!).filter((wave) => wave.repo === specification.repo).map((wave) => wave.id);
+    const tag = `${planName}/${specification.goal.id}`;
+    const goal = goalMarkdown(specification.goal);
+    // DECISION GATE: Wave thinking level of an approved specification: high, since its lead designs a whole specification
+    const contracts = specificationContracts(storeContracts, specification.goal.id);
+    const params = { repo: specification.repo, tag, title: specification.title, plan: store, goals: [specification.goal.id], goal, request: goal, after, thinking: "high", ...(contracts.length > 0 ? { contracts } : {}) };
+    await WAVE_START_HANDLERS["waves.start"](params, { cwd: undefined, signal: undefined, env: context.env, origin: context.origin });
+    declared.push(tag);
+  }
+  return declared;
+}
+
+/**
+ * Starts the approved plan `planName` of `brainstormRepo`'s brainstorm: its plan stores and the waves its specifications
+ * may have now. Idempotent; `waiting`: the specifications still without a wave.
+ */
+export async function startApprovedPlan(brainstormRepo: string, planName: string, context: { origin?: string; env?: RunnerEnv }): Promise<{ declared: string[]; waiting: string[] }> {
+  const lock = join(factoryHome(), "locks", `approval-${basename(brainstormRepo)}-${planName}`);
+  return withLock(lock, `the plan ${planName} is being started`, Infinity, async () => {
+    const brainstorm = findBrainstorm(brainstormRepo);
+    const approved = brainstorm === null ? null : await approvedSpecifications(brainstorm, planName);
+    if (brainstorm === null || approved === null) return { declared: [], waiting: [] };
+    await requireStartable(planName, approved);
+    await writePlanStores(brainstorm, planName, approved, context.origin);
+    const architected = await architectedStores(planName, approved.specifications, context.origin);
+    const declared: string[] = [];
+    // A wave declared in one pass lets the specifications building on it follow in the next.
+    for (;;) {
+      const pass = await declareReadyWaves(planName, approved.specifications, architected, context);
+      if (pass.length === 0) break;
+      declared.push(...pass);
+    }
+    const waves = await specificationWaves(planName, approved.specifications);
+    const waiting = approved.specifications.map((specification) => specification.goal.id).filter((id) => !waves.has(id));
+    return { declared, waiting };
+  });
+}
+
+/** The plan name a written plan or specification item belongs to; undefined for any other record or a purge. */
+export function approvalPlanName(record: string, item: Item | null): string | undefined {
+  const isPlanWrite = (record === "plan" || record === "specification") && item !== null;
+  return isPlanWrite ? (item.plan_name as string) : undefined;
 }
 
 const HANDLERS: Handlers = {
@@ -86,7 +242,7 @@ const HANDLERS: Handlers = {
     const look = await lookBrainstorm(await brainstormOf(params, cwd));
     return brainstormAnswer(look);
   },
-  "brainstorm.call": async (params, { cwd }) => {
+  "brainstorm.call": async (params, { cwd, origin, env }) => {
     const record = params.record as BrainstormRecordName;
     const op = params.op as string;
     if (!BRAINSTORM_RECORDS.includes(record)) throw new FactoryError("invalid", `brainstorm.call: ${record} is no brainstorm record`);
@@ -99,29 +255,14 @@ const HANDLERS: Handlers = {
     if (userOp === "edit" && params.based_on_seq === undefined) throw new FactoryError("invalid", "brainstorm.call: edit needs based_on_seq");
     const data = { ...(params.data as Record<string, unknown> | undefined), id: params.id, based_on_seq: params.based_on_seq, reason: params.reason };
     const item = await log.perform(USER_ROLE, userOp, data, USER_ROLE);
-    return { item };
-  },
-  "brainstorm.flush": async (params, { cwd, env, origin }) => {
-    const brainstorm = await brainstormOf(params, cwd);
-    const repo = brainstorm.repo;
-    const targetRepo = params.target === undefined ? repo : await primaryOf(params.target as string, cwd);
-    const planName = params.plan_name as string;
-    const store = `${basename(targetRepo)}/${planName}`;
-    const plan = await readPlan(store);
-    if (plan === undefined || plan.repo !== targetRepo) throw new FactoryError("not_found", `brainstorm.flush: ${targetRepo} has no plan ${planName}`);
-    const approved = await approvedSpecifications(brainstorm, planName);
-    if (approved === null) throw new FactoryError("refused", `brainstorm.flush: the plan ${planName} is not approved in ${repo}'s brainstorm or has no specification`);
-    if (approved.missingLinks.length > 0) {
-      throw new FactoryError("refused", `brainstorm.flush: the plan ${planName}'s specifications link to ${approved.missingLinks.join(", ")}, which name no live brainstorm record`);
+    const planName = approvalPlanName(record, item);
+    if (planName === undefined) return { item, started: null };
+    try {
+      return { item, started: await startApprovedPlan(brainstorm.repo, planName, { origin, env }) };
+    } catch (error) {
+      if (!(error instanceof FactoryError)) throw error;
+      throw new FactoryError(error.code, `brainstorm.call: ${item!.id} was written, but the plan ${planName} did not start: ${error.message}`);
     }
-    if (approved.openQuestions.length > 0) {
-      const open = approved.openQuestions.map((question) => `${question.id} (${question.title})`).join(", ");
-      throw new FactoryError("refused", `brainstorm.flush: the plan ${planName} has open questions: ${open}`);
-    }
-    const { file, changed, changes } = await writePlanFile(store, approved.goals);
-    await recordFactoryPlan(brainstorm.logs.plan, approved.plan, store);
-    if (changed) await advancePlan(store, { env, origin });
-    return { store, plan_name: planName, at: file.at, goals: file.goals.map((goal) => goal.id), changed, changes };
   },
   "brainstorm.open": async (params, { cwd, origin }) => {
     if (!origin) throw new FactoryError("invalid", "brainstorm.open needs the calling session");
@@ -133,10 +274,20 @@ const HANDLERS: Handlers = {
   },
 };
 
-function changeRow(change: PlanChange) {
-  const goal = (change.new ?? change.old) as Goal;
-  const kind = change.old === null ? "added" : change.new === null ? "removed" : "changed";
-  return { label: change.goal, text: `${kind}: ${goal.title}` };
+/** The notice of a plan's ended latest architect turn, to the session it ran for; none while it runs. */
+function architectNotice(view: PlanView): Notice[] {
+  const turn = view.architect?.turns.at(-1);
+  if (turn === undefined || turn.origin === null || turn.state === "running") return [];
+  const key = `architect:${view.plan}:${turn.id}`;
+  if (turn.state === "done") {
+    const title = `the architect of ${view.plan} wrote the contracts`;
+    const rows = turn.specifications.map(({ specification, provides, consumes }) => ({ label: specification, text: `provides ${provides.join(", ") || "none"} · consumes ${consumes.join(", ") || "none"}` }));
+    return [notice(key, turn.origin, title, () => card("action", "quiet", title, rows.length > 0 ? { rows } : {}))];
+  }
+  const title = `the architect of ${view.plan} ${turn.state}`;
+  const next = { label: "next", text: "write the plan record or one of its specifications (brainstorm) to retry" };
+  const error = turn.error ?? "the runner ended during the turn";
+  return [{ ...notice(key, turn.origin, title, () => card("action", "attention", title, { text: error, rows: [next] })), needsAnswer: true }];
 }
 
 const OPENED_TEXT = [
@@ -153,7 +304,7 @@ export const BRAINSTORM = feature({
         summary: "Read the repository's brainstorm as the user sees it",
         help: [
           "- Answers `{repo, store, logs, graph}`:",
-          "  - `logs`: per record (idea, question, decision, plan, specification) its last `seq` and live `items`, highest priority first",
+          "  - `logs`: per record (idea, question, decision, plan, specification, point, feedback) its last `seq` and live `items`, highest priority first",
           "  - `graph`: `{nodes: {kind, id, title, state, status, cost, from, missing}[], roots}`: records, plus the waves and tasks of the plans they reached",
           "    - `status`: a question's `open` or `answered` (while a live decision closes it); else derived for the node's subtree: `parked`, `open`, `decided`, `planned`, `building` or `landed`",
           "    - `state`: a wave's stage, a task's state, an agent's status; null for a record. `missing`: linked ids that name no node",
@@ -172,17 +323,21 @@ export const BRAINSTORM = feature({
           "- Ops: `add` takes `data`; `edit` takes `id`, `based_on_seq` (the item's seq you last saw) and `data` (only the fields to change); `purge` takes `id`",
           "- `purge` deletes every line of the item from its log, leaving only a purge line: no data of it stays, its id is not reused",
           "- `reason`: optional on every op, stored on the log line",
-          "- `data` fields per record (every record also has `from`: ids `<record>-<n>` of live items of any of the five records it comes from; `priority`: a number, higher first, default 0):",
+          "- `data` fields per record (every record also has `from`: ids `<record>-<n>` of live items of any of the seven records it comes from; `priority`: a number, higher first, default 0):",
           "  - idea: `title` (one line), `text`, `priority`",
           "  - question: `title`, `text`, `idea` (ids of ideas); it is answered while a live decision lists it in `closes_questions`",
           "  - decision: `title`, `text`, `closes_questions` (ids of questions it answers), `ideas` (ids of ideas), `priority`",
-          "  - plan: `plan_name` (its store name after `<repository's dir name>/`), `approved` `yes` or `no`, `priority`",
-          "  - specification: `plan_name`, `title`, `ideas` (ids), `today`, `requirements`, `constraints` (each a list of lines), `priority`",
-          "- Answers `{item}`: the item after the op; `null` after purge",
+          "  - plan: `plan_name` (its store name after `<repository's dir name>/`), `approved` `yes` or `no`, `architect` `yes` (the architect writes the contracts between its specifications before their waves start) or `no` (default), `priority`",
+          "  - specification: `plan_name`, `title` (a conventional commit title: its wave's), `repository` (absolute path; empty: this one), `ideas` (ids), `today`, `requirements`, `constraints` (each a list of lines), `priority`; the same plan's specifications its `from` names are the ones it builds on",
+          "  - point: an open point of a plan's merged wave, written by the factory: `key`, `kind`, `state` (`open`, `closed`, `dropped`), `text`, `file`, `line`, `waveId`, `wave`, `task`, `why`; `from` is its plan record",
+          "  - feedback: what cost an agent of a plan's wave runtime or context: `kind`, `what`, `cost`, `suggestion`, `task`, `wave`; `from` is its plan record",
+          "- After a write of a plan or specification its approved plan starts: a plan store per repository of its specifications, a wave per specification whose builds-on specifications have theirs (another repository's merged and landed)",
+          "- Answers `{item, started}`: the item after the op (`null` after purge); `started`: `{declared: wave tags, waiting: specification ids}` after a plan or specification write, else null",
           "- Refused:",
           "  - an unknown record or op, `edit`/`purge` without `id`, `edit` without `based_on_seq`, a field the record does not have",
           "  - a ref or `from` id that names no live item of its log",
           "  - a stale edit (the item changed after `based_on_seq`): nothing is written, the message shows the item's changes since",
+          "  - after the write, when the approved plan cannot start: no specification, an open question on its ideas, a link to no live record, a title that is no conventional commit title, a builds-on cycle, a repository that is no git repository, a reserved plan name, or a foreign store of that name; the item stays written",
         ].join("\n"),
       },
       {
@@ -196,34 +351,6 @@ export const BRAINSTORM = feature({
       },
       ["record", "op"],
       true,
-    ),
-    "brainstorm.flush": spec(
-      {
-        summary: "Write an approved plan's brainstorm specifications as its plan file's goals",
-        help: [
-          "- The plan is approved when the brainstorm's plan item with this `plan_name` has `approved: yes`; its specifications become the whole goal list, highest priority first, each goal's `from` its specification id",
-          "- `target`: another repository whose plan receives the goals; the brainstorm's plan record lists that store in `factory_plans`, which no other write sets",
-          "- When the goals changed, the plan advances as after a `plans.write`",
-          "- Answers `{store, plan_name, at, goals: goal ids in order, changed, changes: {goal, old, new}[]}` (`old`/`new`: the whole goal before and after, null when absent)",
-          "- Refused when:",
-          "  - the target repository has no plan of this name (`not_found`)",
-          "  - the plan is not approved or has no specification",
-          "  - a question under its specifications' ideas is still open (named by id and title)",
-          "  - a specification links to an id of no live record (named)",
-          "  - plan-file changes are pending",
-        ].join("\n"),
-      },
-      {
-        repo: REPO,
-        plan_name: { type: "string", description: "The plan's store name after `<repository's dir name>/`" },
-        target: { type: "string", description: "Repository whose plan is written (default: the brainstorm's own); the plan record keeps that store in `factory_plans`" },
-      },
-      ["plan_name"],
-      true,
-      (_params, flushed: { store: string; changed: boolean; changes: PlanChange[] }) =>
-        card("action", "quiet", `flushed the approved specifications into ${flushed.store}`, {
-          rows: flushed.changes.length > 0 ? flushed.changes.map(changeRow) : [{ label: "changes", text: flushed.changed ? "goals reordered" : "none" }],
-        }),
     ),
     "brainstorm.open": spec(
       {
@@ -248,4 +375,5 @@ export const BRAINSTORM = feature({
     ),
   },
   handlers: HANDLERS,
+  notices: (items) => (items as readonly PlanView[]).flatMap(architectNotice),
 });

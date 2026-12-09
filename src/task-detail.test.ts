@@ -1,10 +1,8 @@
 import { expect, test } from "bun:test";
 import type { TimelineEntry } from "./core-tasks.ts";
-import type { PlannedState } from "./execution-plan.ts";
 import { detailTarget } from "./pi/task-detail-tui.ts";
-import { pendingDetail, plannerDetail, reviewerDetail, taskDetail } from "./task-detail.ts";
-import { changesMarkdown, type PlanChange } from "./plan-file.ts";
-import { FINDINGS, PLAN, review, task, TASK_ID } from "./view-fixtures.ts";
+import { reviewerDetail, taskDetail } from "./task-detail.ts";
+import { FINDINGS, review, task, TASK_ID } from "./view-fixtures.ts";
 import type { WaveTaskReview } from "./waves.ts";
 
 const at = (minute: number) => `2025-01-02T10:${String(minute).padStart(2, "0")}:00.000Z`;
@@ -59,34 +57,17 @@ test("a reviewer's task reviews oldest first with their findings, and the wave's
   expect(empty).toContain("## Wave reviews\n\n_none_");
 });
 
-test("a planner's execution plan names every entry with its state and waits, or says there is none", () => {
-  const entry = (tag: string, state: PlannedState["state"], after: string[]): PlannedState => ({ tag, title: `feat: ${tag}`, goals: ["G1"], scope: "scope", after, reading: [], tasks: [], orchestrated: true, state, wave: state === "planned" ? null : "3f2a91c0", waits: after });
-  const detail = plannerDetail(PLAN, { at: at(1), by: "planner", waves: [entry("m/declared", "building", []), entry("m/next", "planned", ["m/declared"])] });
-  for (const text of [PLAN, "m/declared", "feat: m/declared", "building", "m/next", "feat: m/next", "planned", "waits for m/declared"]) expect(detail).toContain(text);
-  expect(plannerDetail(PLAN, null)).toContain("no execution plan");
-});
-
 test("a task's detail shows the whole row name; /factory show texts name their targets", () => {
   const name = "a-task-key-longer-than-any-column-of-the-grid-could-ever-show";
   const entries = [entry(0, "task", { title: "t", request: "B" })];
   expect(taskDetail(task(), entries, name)).toContain(name);
   expect(taskDetail(task(), entries)).not.toContain(name);
   expect(taskDetail(task(), entries, undefined)).toBe(taskDetail(task(), entries));
-  expect(["4ae7325b", "orchestrator", "orchestrator 3f2a91c0", "reviewer 3f2a91c0", "planner agent-factory/waves"].map(detailTarget)).toEqual([
+  expect(["4ae7325b", "orchestrator", "orchestrator 3f2a91c0", "reviewer 3f2a91c0", "architect agent-factory/waves"].map(detailTarget)).toEqual([
     { kind: "task", id: "4ae7325b" },
     { kind: "orchestrator", id: "" },
     { kind: "orchestrator", id: "3f2a91c0" },
     { kind: "reviewer", id: "3f2a91c0" },
-    { kind: "planner", id: "agent-factory/waves" },
+    { kind: "architect", id: "agent-factory/waves" },
   ]);
-});
-
-test("pendingDetail: the store's heading and changesMarkdown unchanged, no goal section without changes", () => {
-  const changes: PlanChange[] = [{ goal: "g1", old: { id: "g1", title: "old title", requirements: ["old"] }, new: { id: "g1", title: "new title", requirements: ["new"] } }];
-  const text = pendingDetail("plans/p", changes);
-  expect(text).toContain("# Pending changes of plans/p");
-  expect(text).toContain(changesMarkdown(changes));
-  const empty = pendingDetail("plans/p", []);
-  expect(empty).toContain("# Pending changes of plans/p");
-  expect(empty).toBe("# Pending changes of plans/p\n\n_nothing pending_");
 });

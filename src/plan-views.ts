@@ -1,40 +1,25 @@
-/** A plan's planner and planned waves as clients see them. */
-import { type PendingPlan, type PlannedRow } from "./view-rows.ts";
-import { plannedStates, readExecutionPlan } from "./execution-plan.ts";
-import { readdir, readFile } from "node:fs/promises";
+/** A plan's own agents (architect, plan scouts) as clients see them. */
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { plannersRoot, plannerDir, plannerLockPath, readPlannerLog, type PlannerCause, type PlannerTurnState } from "./planner.ts";
 import { sessionSummary } from "./core-tasks.ts";
 import { type AgentLaunch } from "./state.ts";
-import { architectDir, readArchitectLog } from "./architect.ts";
-import { addUsage, cents, type Usage } from "./util.ts";
+import { architectDir, architectLockPath, architectsRoot, readArchitectLog, type SpecificationContracts } from "./architect.ts";
+import { addUsage, cents, NO_USAGE, type Usage } from "./util.ts";
 import { lockHeld } from "./lock.ts";
 import { scoutUsage } from "./scouts.ts";
-import { pendingChanges } from "./plan-file.ts";
-import { memoryStoreRoot } from "./store.ts";
 import { type AgentRow, byStarted, readScouts, rowUsage, scoutAgentRow } from "./wave-views.ts";
 
 /**
- * A plan's planner as clients see it: a row above the waves, read from its log and its turns' sessions.
- * `usage`: its turns' sessions, its scouts and its architect's turns together, cost in dollars rounded to cents;
- * `context`: the tokens its latest turn's session holds.
+ * A plan's own agents as clients see them: its architect and its scouts (caller kind `plan`), rows above the waves.
+ * `usage`: the architect's turns and the scouts together, cost in dollars rounded to cents.
  */
-export interface PlannerView {
+export interface PlanView {
   plan: string;
-  /** The `agent` of its log's last `launch` event; null before one. */
-  agent: AgentLaunch | null;
-  usage: Usage | null;
-  context: number | null;
-  /** Its turns' wall time in ms. */
-  time: number;
-  /** The cause kind of its running turn; null while none runs. */
-  doing: PlannerCause["kind"] | null;
-  /** Oldest first. */
-  turns: PlannerTurnView[];
-  /** The planner, its architect and its scouts (caller kind `plan`), by `started`. */
-  agents: AgentRow[];
   /** null before the architect's first turn. */
   architect: ArchitectView | null;
+  usage: Usage;
+  /** Its architect and its scouts, by `started`. */
+  agents: AgentRow[];
 }
 
 /** The plan's architect: its turns' sessions and wall time (ms), cost in dollars rounded to cents. */
@@ -50,17 +35,8 @@ export interface ArchitectView {
   turns: ArchitectTurnView[];
 }
 
-export type ArchitectTurnView = { id: string; at: string; origin: string | null; state: "running" | "done" | "failed" | "interrupted"; error: string | null };
-
-export type PlannerTurnView = {
-  id: string;
-  at: string;
-  origin: string | null;
-  cause: PlannerCause["kind"];
-  state: PlannerTurnState;
-  error: string | null;
-  undeclared: { tag: string; error: string }[];
-};
+/** `specifications`: a done turn's contracts per specification, else empty. */
+export type ArchitectTurnView = { id: string; at: string; origin: string | null; state: "running" | "done" | "failed" | "interrupted"; error: string | null; specifications: SpecificationContracts[] };
 
 /** The Pi session file a turn wrote in its directory `dir`, null before it wrote one. */
 export async function turnSession(dir: string): Promise<string | null> {
@@ -68,58 +44,18 @@ export async function turnSession(dir: string): Promise<string | null> {
   return name === undefined ? null : join(dir, name);
 }
 
-/** The planner of `store`, null before its first turn. */
-export async function plannerView(store: string): Promise<PlannerView | null> {
-  const events = await readPlannerLog(store);
-  const starts = events.flatMap((event) => (event.kind === "turn" ? [event] : []));
-  if (starts.length === 0) return null;
-  const isLockHeld = await lockHeld(plannerLockPath(plannerDir(store)));
-  const turns: PlannerTurnView[] = [];
-  let time = 0;
-  for (const start of starts) {
-    const end = events.find((event) => event.kind === "end" && event.id === start.id);
-    const isLatest = start === starts.at(-1);
-    const state: PlannerTurnState = end?.kind === "end" ? end.state : isLatest && isLockHeld ? "running" : "interrupted";
-    const endedAt = end?.at ?? (state === "running" ? new Date().toISOString() : start.at);
-    time += Date.parse(endedAt) - Date.parse(start.at);
-    const error = end?.kind === "end" ? (end.error ?? null) : null;
-    const undeclared = end?.kind === "end" ? (end.undeclared ?? []) : [];
-    turns.push({ id: start.id, at: start.at, origin: start.origin, cause: start.cause.kind, state, error, undeclared });
-  }
-  const summaries = await Promise.all(starts.map(async (start) => sessionSummary(await turnSession(join(plannerDir(store), start.id)))));
-  const turnsUsage = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.usage), null);
+/** The plan's agents of `store`, null when it has neither an architect turn nor a scout. */
+export async function planView(store: string): Promise<PlanView | null> {
   const scouts = await readScouts({ kind: "plan", id: store });
   const architect = await architectView(store);
-  const usage = addUsage(addUsage(turnsUsage, await scoutUsage({ kind: "plan", id: store })), architect?.usage ?? null);
-  const latest = turns.at(-1)!;
-  const agent = events.findLast((event) => event.kind === "launch")?.agent ?? null;
-  const plannerRow: AgentRow = {
-    id: `planner:${store}`,
-    type: "planner",
-    started: turns[0]!.at,
-    time,
-    agent,
-    wave: null,
-    ...rowUsage(turnsUsage),
-    context: summaries.at(-1)!.context,
-    firstTurn: summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.firstTurnUsage), null),
-    status: latest.state,
-    active: latest.state === "running",
-    name: "planner",
-    description: latest.state === "running" ? latest.cause : (latest.error ?? latest.state),
-  };
+  if (architect === null && scouts.length === 0) return null;
+  const usage = addUsage(addUsage(NO_USAGE, await scoutUsage({ kind: "plan", id: store })), architect?.usage ?? null);
   const architectRows = architect === null ? [] : [architectAgentRow(store, architect)];
-  const agents = byStarted([plannerRow, ...architectRows, ...scouts.map((scout) => scoutAgentRow(scout, null))]);
   return {
     plan: store,
-    agent,
-    usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
-    context: summaries.at(-1)!.context,
-    time,
-    doing: latest.state === "running" ? latest.cause : null,
-    turns,
-    agents,
     architect,
+    usage: { ...usage, cost: cents(usage.cost) },
+    agents: byStarted([...architectRows, ...scouts.map((scout) => scoutAgentRow(scout, null))]),
   };
 }
 
@@ -128,7 +64,7 @@ export async function architectView(store: string): Promise<ArchitectView | null
   const events = await readArchitectLog(store);
   const starts = events.flatMap((event) => (event.kind === "turn" ? [event] : []));
   if (starts.length === 0) return null;
-  const isLockHeld = await lockHeld(plannerLockPath(plannerDir(store)));
+  const isLockHeld = await lockHeld(architectLockPath(store));
   const turns: ArchitectTurnView[] = [];
   let time = 0;
   for (const start of starts) {
@@ -138,7 +74,8 @@ export async function architectView(store: string): Promise<ArchitectView | null
     const endedAt = end?.at ?? (state === "running" ? new Date().toISOString() : start.at);
     time += Date.parse(endedAt) - Date.parse(start.at);
     const error = end?.kind === "end" && end.state === "failed" ? end.error : null;
-    turns.push({ id: start.id, at: start.at, origin: start.origin, state, error });
+    const specifications = end?.kind === "end" && end.state === "done" ? end.specifications : [];
+    turns.push({ id: start.id, at: start.at, origin: start.origin, state, error, specifications });
   }
   const summaries = await Promise.all(starts.map(async (start) => sessionSummary(await turnSession(join(architectDir(store), start.id)))));
   const usage = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.usage), null);
@@ -166,40 +103,18 @@ function architectAgentRow(store: string, architect: ArchitectView): AgentRow {
   };
 }
 
-/** Every planner with a turn. */
-/** The stores of the plans `origin` started (`origin:` in their `run/plan.md`), so a plan with no wave and no planner turn yet belongs to its session. */
-export async function startedPlans(origin: string): Promise<string[]> {
-  const root = memoryStoreRoot();
-  const repos = (await readdir(root, { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory());
-  const stores = await Promise.all(
-    repos.map(async (repo) => {
-      const plans = (await readdir(join(root, repo.name), { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory());
-      const owned = await Promise.all(
-        plans.map(async (plan) => {
-          const text = await readFile(join(root, repo.name, plan.name, "run", "plan.md"), "utf8").catch(() => "");
-          return text.split("\n").includes(`origin: ${origin}`) ? `${repo.name}/${plan.name}` : null;
-        }),
-      );
-      return owned.filter((store) => store !== null);
-    }),
-  );
-  return stores.flat();
+/** Every plan with an architect turn. */
+export async function planViews(): Promise<PlanView[]> {
+  const stores = (await readdir(architectsRoot(), { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory()).map((entry) => decodeURIComponent(entry.name));
+  return (await Promise.all(stores.map(planView))).filter((view) => view !== null);
 }
 
-export async function plannerViews(): Promise<PlannerView[]> {
-  const stores = (await readdir(plannersRoot(), { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory()).map((entry) => decodeURIComponent(entry.name));
-  return (await Promise.all(stores.map(plannerView))).filter((view) => view !== null);
+/** The plans whose architect's latest turn is of the Pi session `origin`. */
+export async function architectNoticePlans(origin: string): Promise<PlanView[]> {
+  return (await planViews()).filter((view) => view.architect?.turns.at(-1)?.origin === origin);
 }
 
-/** The entries of the plan's execution plan whose wave is not declared yet. */
-export async function plannedRows(store: string): Promise<PlannedRow[]> {
-  const plan = await readExecutionPlan(store);
-  if (plan === null) return [];
-  const states = await plannedStates(store);
-  return states.flatMap((entry) => (entry.state === "planned" ? [{ tag: entry.tag, title: entry.title, waits: entry.waits, at: plan.at }] : []));
-}
-
-/** Per plan, how many of its goals have a pending plan-file change. */
-export async function pendingPlans(plans: readonly string[]): Promise<PendingPlan[]> {
-  return Promise.all(plans.map(async (plan) => ({ plan, goals: (await pendingChanges(plan)).length })));
+/** The plans whose architect had a turn of the Pi session `origin`. */
+export async function sessionPlanViews(origin: string): Promise<PlanView[]> {
+  return (await planViews()).filter((view) => view.architect?.turns.some((turn) => turn.origin === origin) === true);
 }

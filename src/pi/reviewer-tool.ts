@@ -1,5 +1,5 @@
 /**
- * The factory tools of the role children: wave and task reviewer, orchestrator, planner, architect (`factory-agent.ts`
+ * The factory tools of the role children: wave and task reviewer, orchestrator, architect (`factory-agent.ts`
  * loads it). A factory pi registers every role's tools once (`registerVariants`); a call reads the current agent's values
  * (`agentValue`), so a warm pi serves the next agent; `childRole` tells the roles apart by those values. A user's own
  * pi registers only `submit_verdict`.
@@ -11,10 +11,8 @@
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `scout`, `feedback`, `contract_write`,
  *   `map_read`, `map_write`, `map_retire`, `module_map_write` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `order_wave`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
- * - The plan's planner (`PLANNER_PLAN_ENV`, `planner.ts`) has `scout`, `map_read`,
- *   `map_move`, `map_retire` (read in its turn's worktree), `brainstorm` with a brainstorm store and `plan_done`, which stores the execution plan and ends its turn
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
- *   listing) and `architect_done`, which ends its turn with its decisions and each wave's contracts
+ *   listing) and `architect_done`, which ends its turn with its decisions and each specification's contracts
  */
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -25,7 +23,7 @@ import { appendWaveEvents, listWaves, readWave } from "../waves.ts";
 import { validateTaskSpecs } from "../wave-tasks.ts";
 import { waveContractName, writePlanContract, writeWaveContract } from "../core-contracts.ts";
 import { CONTRACT_DIR, contractKind } from "../contracts.ts";
-import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV, type WaveContracts } from "../architect.ts";
+import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV, type SpecificationContracts } from "../architect.ts";
 import { facts } from "../store.ts";
 import { mapToolContext, registerMapTools } from "./map-tools.ts";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
@@ -33,12 +31,9 @@ import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
 import { WAVE_TASK_FIELDS } from "../feature.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
-import { readExecutionPlan, writeExecutionPlan } from "../execution-plan.ts";
-import { PLANNED_WAVE, returnWaves, WAVE_RETURN } from "../feature-planner.ts";
-import { PLAN_DONE_TOOL, PLANNER_BRAINSTORM_TOOL, PLANNER_PLAN_ENV, PLANNER_REPO_ENV } from "../planner.ts";
-import { findBrainstorm } from "../brainstorm.ts";
 import { FactoryError, isRecord } from "../util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
+import { storePlanRecord } from "../feedback.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
 import { toolError, toolText } from "./tool.ts";
 import { agentChildEnv, agentValue, assignmentStartedAt, isFactoryPi, REVIEW_PLAN_ENV, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
@@ -160,7 +155,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     description: [
       "End your orchestrating turn: the wave then builds.",
       "- Call it exactly once, as your last action; also when add_task held tasks or order_wave queued the wave",
-      "- The decisions are stored as a fact of the wave's own contract, read by its coders, its reviewer and the next orchestrating session",
+      "- The decisions are stored as a fact of the wave's own contract, read by its coders, its reviewer and the next orchestrating session, and as decisions of the plan's brainstorm, for the owner",
     ].join("\n"),
     promptSnippet: "End the orchestrating turn with a summary and the wave's decisions",
     parameters: {
@@ -180,11 +175,18 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       const summary = nonEmptyString(isRecord(params) ? params.summary : undefined);
       if (summary === undefined) return toolError(`${ORCHESTRATION_DONE_TOOL}: summary must not be empty`);
       try {
-        const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined, ORCHESTRATION_DONE_TOOL).map(({ decision, reason }) => `- ${decision}\n  Why: ${reason}`);
-        const name = waveContractName((await findWave(ids.wave)).declaration.tag);
+        const entries = decisionEntries(isRecord(params) ? params.decisions : undefined, ORCHESTRATION_DONE_TOOL);
+        const decisions = entries.map(({ decision, reason }) => `- ${decision}\n  Why: ${reason}`);
+        const { tag } = (await findWave(ids.wave)).declaration;
+        const name = waveContractName(tag);
         const isNewFact = (await facts(ids.plan, `${CONTRACT_DIR}/${name}/decisions`)).length === 0;
         const description = isNewFact ? { description: "The wave's decisions and their reasons" } : {};
         await writeWaveContract(ids.wave, ids.plan, name, { op: "add", path: "decisions", ...description, text: decisions.join("\n") });
+        const planRecord = await storePlanRecord(ids.plan);
+        if (planRecord !== null) {
+          const from = [planRecord.record.id];
+          for (const { decision, reason } of entries) await planRecord.brainstorm.logs.decision.add({ title: decision, text: `${reason}\n\nWave ${tag}`, from }, "orchestrator");
+        }
       } catch (error) {
         return failed(error);
       }
@@ -417,54 +419,7 @@ const parameters = {
   },
 };
 
-/** The planner's tools; a stored `plan_done` ends its turn. */
-function registerPlannerTools(pi: ExtensionAPI, store: () => string): void {
-  registerPlannerBrainstorm(pi);
-  // A warm pi's planner of another repository: registered again with that repository's brainstorm.
-  pi.on("session_start", () => registerPlannerBrainstorm(pi));
-  registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), true);
-  registerMapTools(pi, ["map_read", "map_move", "map_retire"], () => mapToolContext(process.cwd(), "planner"));
-  pi.registerTool({
-    name: PLAN_DONE_TOOL,
-    label: "Plan done",
-    description: [
-      "End your planning turn: store the waves not started, whole and in order.",
-      "- The factory declares each wave once every wave it comes after is merged",
-      "- An invalid plan is refused with the rule it breaks: correct it and call again",
-    ].join("\n"),
-    promptSnippet: "Store the execution plan and end the planning turn",
-    parameters: {
-      type: "object",
-      required: ["waves", "architect"],
-      properties: {
-        waves: { type: "array", items: PLANNED_WAVE, description: "The waves not started, in order, whole" },
-        architect: {
-          type: "boolean",
-          description: "true: the architect writes the contracts between waves not started before any of them is declared",
-        },
-        returns: {
-          type: "array",
-          items: WAVE_RETURN,
-          description: "Started waves returned to their orchestrators, each with its changed requirement, whole. Refused for a wave in review or merging or without an orchestrator",
-        },
-      },
-    } as never,
-    async execute(_toolCallId, params: unknown) {
-      try {
-        const architect = isRecord(params) && params.architect === true;
-        const { plan } = await writeExecutionPlan(store(), isRecord(params) ? params.waves : undefined, "planner", architect);
-        const returns = isRecord(params) && Array.isArray(params.returns) ? (params.returns as { wave: string; requirement: string }[]) : [];
-        const returned = await returnWaves(store(), returns, { env: agentChildEnv() });
-        const returnedText = returned.length > 0 ? ` Returned to their orchestrators: ${returned.join(", ")}.` : "";
-        return { ...toolText(`Execution plan stored: ${plan.waves.length} waves.${returnedText}`, {}), terminate: true };
-      } catch (error) {
-        return failed(error);
-      }
-    },
-  });
-}
-
-/** The architect's tools; a successful `architect_done` ends its turn with its decisions and waves as details. */
+/** The architect's tools; a successful `architect_done` ends its turn with its decisions and specifications as details. */
 function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
   const serialized = inBlockOrder();
   registerMapTools(pi, ["map_read"], () => mapToolContext(process.cwd(), "architect"));
@@ -473,11 +428,11 @@ function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
   pi.registerTool({
     name: ARCHITECT_DONE_TOOL,
     label: "Architect done",
-    description: "End your turn: your decisions with their reasons, and per wave of the execution plan the contracts it provides and consumes. Refused for a tag not in the current execution plan or a contract the plan's store lacks: write it with contract_write first.",
-    promptSnippet: "Store the architect's decisions and each wave's contracts, ending the turn",
+    description: "End your turn: your decisions with their reasons, and per specification the contracts it provides and consumes. Refused for a contract the plan's store lacks: write it with contract_write first.",
+    promptSnippet: "Store the architect's decisions and each specification's contracts, ending the turn",
     parameters: {
       type: "object",
-      required: ["decisions", "waves"],
+      required: ["decisions", "specifications"],
       properties: {
         decisions: {
           type: "array",
@@ -485,18 +440,18 @@ function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
           description: "Your decisions, each with the reason a later reader needs not to undo it",
           items: { type: "object", required: ["decision", "reason"], properties: { decision: { type: "string" }, reason: { type: "string" } } },
         },
-        waves: {
+        specifications: {
           type: "array",
-          description: "Per wave: its tag in the execution plan and the names of the contracts it provides and consumes",
-          items: { type: "object", required: ["tag", "provides", "consumes"], properties: { tag: { type: "string" }, provides: names, consumes: names } },
+          description: "Per specification: its id (`specification-<n>`) and the names of the contracts it provides and consumes",
+          items: { type: "object", required: ["specification", "provides", "consumes"], properties: { specification: { type: "string" }, provides: names, consumes: names } },
         },
       },
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
       try {
         const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined, ARCHITECT_DONE_TOOL);
-        const waves = await architectWaves(store(), isRecord(params) ? params.waves : undefined);
-        return { ...toolText(`Architecture recorded for ${waves.length} waves.`, { decisions, waves }), terminate: true };
+        const specifications = await architectSpecifications(store(), isRecord(params) ? params.specifications : undefined);
+        return { ...toolText(`Architecture recorded for ${specifications.length} specifications.`, { decisions, specifications }), terminate: true };
       } catch (error) {
         return failed(error);
       }
@@ -504,29 +459,21 @@ function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
   });
 }
 
-/** `architect_done`'s waves, checked: tags of the current execution plan, contract names the store holds. */
-async function architectWaves(store: string, raw: unknown): Promise<WaveContracts[]> {
-  if (!Array.isArray(raw)) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: waves must be a list of {tag, provides, consumes}`);
-  const tags = new Set((await readExecutionPlan(store))?.waves.map((wave) => wave.tag) ?? []);
+/** `architect_done`'s specifications, checked: contract names the store holds. */
+async function architectSpecifications(store: string, raw: unknown): Promise<SpecificationContracts[]> {
+  if (!Array.isArray(raw)) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: specifications must be a list of {specification, provides, consumes}`);
   const isNameList = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === "string");
-  const waves: WaveContracts[] = [];
+  const specifications: SpecificationContracts[] = [];
   for (const item of raw) {
-    const tag = isRecord(item) ? item.tag : undefined;
-    if (typeof tag !== "string" || !tags.has(tag)) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: ${String(tag)} is no entry of the current execution plan`);
-    if (!isNameList(item.provides) || !isNameList(item.consumes)) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: wave ${tag} needs provides and consumes, lists of contract names`);
+    const specification = isRecord(item) ? item.specification : undefined;
+    if (typeof specification !== "string") throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: ${String(specification)} is no specification id`);
+    if (!isNameList(item.provides) || !isNameList(item.consumes)) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: ${specification} needs provides and consumes, lists of contract names`);
     for (const name of [...item.provides, ...item.consumes]) {
       if ((await contractKind(store, name)) === null) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: the store ${store} has no contract ${name}; write it with contract_write first`);
     }
-    waves.push({ tag, provides: item.provides, consumes: item.consumes });
+    specifications.push({ specification, provides: item.provides, consumes: item.consumes });
   }
-  return waves;
-}
-
-/** The planner's brainstorm tool when its repository has a brainstorm store; findBrainstorm, never openBrainstorm: a planner turn creates none. */
-function registerPlannerBrainstorm(pi: ExtensionAPI): void {
-  const repo = agentValue(PLANNER_REPO_ENV);
-  const brainstorm = repo ? findBrainstorm(repo) : undefined;
-  if (brainstorm) pi.registerTool(brainstorm.role("planner").tool(PLANNER_BRAINSTORM_TOOL));
+  return specifications;
 }
 
 /** The value `name` of the current agent; refused when the agent is not one that has it. */
@@ -557,14 +504,13 @@ const reviewerIds: ReviewerIds = {
   },
 };
 
-const CHILD_ROLES = ["reviewer", "orchestrator", "architect", "planner"] as const;
+const CHILD_ROLES = ["reviewer", "orchestrator", "architect"] as const;
 type ChildRole = (typeof CHILD_ROLES)[number];
 
 /** Which role child the current values name; the task reviewer is a `reviewer` without a wave. */
 function childRole(): ChildRole {
   if (agentValue(ORCHESTRATOR_PLAN_ENV) && agentValue(ORCHESTRATOR_WAVE_ENV)) return "orchestrator";
   if (agentValue(ARCHITECT_PLAN_ENV)) return "architect";
-  if (agentValue(PLANNER_PLAN_ENV)) return "planner";
   return "reviewer";
 }
 
@@ -604,7 +550,6 @@ const REGISTER_CHILD_ROLE: Record<ChildRole, (pi: ExtensionAPI) => void> = {
   reviewer: registerReviewTools,
   orchestrator: (pi) => registerOrchestratorTools(pi, orchestratorIds),
   architect: (pi) => registerArchitectTools(pi, () => requiredValue(ARCHITECT_PLAN_ENV, "architect")),
-  planner: (pi) => registerPlannerTools(pi, () => requiredValue(PLANNER_PLAN_ENV, "planner")),
 };
 
 export default function (pi: ExtensionAPI) {

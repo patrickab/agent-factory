@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { setDefaultTimeout } from "bun:test";
 
 // Names by which the factory hands a process its role (a pi-slot's pi: its assignment file).
-const ROLE_ENV = [/^FACTORY_(ORCHESTRATOR|PLANNER|REVIEW|SCOUT|TASK)_/, /^FACTORY_CODER_EXTENSIONS$/, /^FACTORY_PI_SLOT_ASSIGNMENT$/];
+const ROLE_ENV = [/^FACTORY_(ORCHESTRATOR|ARCHITECT|REVIEW|SCOUT|TASK)_/, /^FACTORY_CODER_EXTENSIONS$/, /^FACTORY_PI_SLOT_ASSIGNMENT$/];
 for (const name of Object.keys(process.env)) {
   if (ROLE_ENV.some((role) => role.test(name))) delete process.env[name];
 }

@@ -8,7 +8,6 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { architectDir, readArchitectLog } from "./architect.ts";
 import { orchestratorHome, turnSubject } from "./orchestrator.ts";
-import { plannerDir, readPlannerLog } from "./planner.ts";
 import { turnSession } from "./plan-views.ts";
 import { choice, line, Log, number, record, text, type Item } from "memory-store";
 import { reviewerSession } from "./review.ts";
@@ -22,7 +21,7 @@ import { isRecord, piUsage, type Usage } from "./util.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import type { WaveFile } from "./waves.ts";
 
-export const SESSION_ROLES = ["coder", "documenter", "reviewer", "orchestrator", "scout", "planner", "architect"] as const satisfies readonly AgentRole[];
+export const SESSION_ROLES = ["coder", "documenter", "reviewer", "orchestrator", "scout", "architect"] as const satisfies readonly AgentRole[];
 export type SessionRole = (typeof SESSION_ROLES)[number];
 
 const CACHE_LIFETIME_MS: Record<RoleSettings["cacheRetention"], number> = { short: 5 * 60_000, long: 60 * 60_000 };
@@ -163,11 +162,9 @@ async function waveSessions({ fold }: WaveFile, records: ReadonlyMap<string, Tas
 async function planSessions(store: string): Promise<PlanSession[]> {
   const turnPaths = async (dir: string, ids: string[]) => Promise.all(ids.map((id) => turnSession(join(dir, id))));
   const turnIds = (events: readonly { kind: string; id?: string }[]) => events.flatMap((event) => (event.kind === "turn" && event.id !== undefined ? [event.id] : []));
-  const planner = await turnPaths(plannerDir(store), turnIds(await readPlannerLog(store)));
   const architect = await turnPaths(architectDir(store), turnIds(await readArchitectLog(store)));
   const outsideWaves = { wave: null, waveId: null, task: null };
   return [
-    ...planner.map((path) => ({ ...outsideWaves, path, role: "planner" as const })),
     ...architect.map((path) => ({ ...outsideWaves, path, role: "architect" as const })),
     ...(await scoutSessions({ kind: "plan", id: store }, null, null, null)),
   ];

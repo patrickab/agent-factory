@@ -37,7 +37,7 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. This f
   supervisor changes them (`contracts.apply`), and the factory tells the changed fact to the orchestrators of the
   waves listing it (to the tasks of a wave declared with tasks); each orchestrator judges which of its coders it
   affects
-- A plan is declared whole and stays correctable (`plans.write`, `plans.arrange`, `tasks.update`, `waves.update`, `waves.add`, `contracts.apply`)
+- A plan is declared whole and stays correctable (the brainstorm's specifications, `tasks.update`, `waves.update`, `waves.add`, `contracts.apply`)
 - New features register themselves from their own module. A shared table that every feature edits is a conflict
   between every pair of parallel waves
 - Docs are written once per wave by one task, from the code as built
@@ -76,11 +76,11 @@ Where a model, tier or thinking level is chosen or whether a stage runs is decid
 - Task tier and thinking level chosen by the supervisor per call: `src/core-tasks.ts` `tasks.start` handler; `--thinking` passed in `src/runner.ts`; tiers allowed per role: `src/settings.ts` `TASK_TIERS`, `taskCoderTier`
 - Wave models, rounds, review and thinking: `src/wave-start.ts` waves.start; default level: `src/waves.ts` `DEFAULT_THINKING`
 - Orchestrator thinking and model: `src/orchestrator.ts` `TURN_THINKING`, turn launch
-- Planner model and thinking: `src/planner.ts` turn launch; architect: `src/architect.ts` `architectTurnResult`
+- Architect model and thinking: `src/architect.ts` `architectTurnResult`
 - Reviewer and scout models: `src/review-each.ts`, `src/core-scouts.ts` `scoutModel`
 - Scout tier: the supervisor's `mini` or `small`, refused for a factory agent's scout: `src/core-scouts.ts` `scoutTier`
-- Whether a wave is orchestrated: `src/execution-plan.ts` entry `orchestrated`, `src/feature-planner.ts` `declarePlanned`
-- Whether the planner runs: `src/planner.ts` `plannerDue`, `startPlanner`; `src/planner-runner.ts` loop and architect turn (`architectPending` in `src/architect.ts`)
+- Whether the architect runs: `src/architect.ts` `architectPending`, `startArchitect`; `src/architect-runner.ts` its one turn
+- Thinking level of an approved specification's wave: `src/feature-brainstorm.ts` `startApprovedPlan`
 - Which wave stage runs: `src/wave-runner.ts` `step`; orchestrator ruling: `src/waves.ts` `awaitsWaveRuling`
 - Whether a task is reviewed or gets another round: `src/pipeline.ts`
 
@@ -117,7 +117,7 @@ a model or the network.
   - `src/core-waves.ts`: `waves.retry`/`approve`/`cancel`/`remove` handlers and what every wave module shares
   - `src/wave-start.ts`: `waves.start`/`waves.add`, starting queued waves and a wave's tasks
   - `src/wave-views.ts`: `waves.get`/`waves.list`/`sessions.cost` and what the runner, plugin and notifier read
-  - `src/plan-views.ts`: a plan's planner and planned waves as clients see them
+  - `src/plan-views.ts`: a plan's architect and plan scouts as clients see them (`PlanView`)
   - `src/wave-fixes.ts`: conflict tasks and the reviewer's `fix:` tasks
   - `src/wave-runner.ts`: the runner's entry (`bun wave-runner.ts <wave id>`) and its step loop
   - `src/wave-process.ts`: the runner process's state (`CommandRunner`, stop flag), log, stage changes, held review pi-slot
@@ -147,8 +147,7 @@ a model or the network.
   - card kinds and tones: `CardKind`, `CardTone` in `src/cards.ts`; error codes: `FactoryErrorCode` in `src/util.ts`
   - feedback kinds: `FEEDBACK_KINDS` in `src/feedback.ts`; proof states: `ProofState` in `src/gates-prove.ts`;
     scout states and caller kinds: `ScoutState`, `ScoutCallerKind` in `src/scouts.ts`
-  - model roles: `MODEL_ROLES` in `src/settings.ts`; planner turn states and causes: `PlannerTurnState`,
-    `PlannerCause` in `src/planner.ts`
+  - model roles: `MODEL_ROLES` in `src/settings.ts`
   - test kinds: `TEST_KINDS` in `src/task-shape.ts`; task roles: `TASK_ROLES` in `src/task-shape.ts`; task lanes: `TASK_LANES` in `src/task-shape.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
   - agent values (variables an agent's tools read from its pi): `AGENT_VALUE_NAMES` in `src/pi/agent-values.ts`
   - thinking levels: `THINKING_LEVELS` in `src/waves.ts`; level per orchestrator turn: `TURN_THINKING` in

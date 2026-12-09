@@ -6,7 +6,7 @@ import type { WaveStage } from "./waves.ts";
 
 type Logs = BrainstormGraphInput["logs"];
 const items = (...fields: Record<string, unknown>[]) => ({ seq: fields.length, items: fields.map((field) => ({ from: [], ...field }) as unknown as Item) });
-const logsOf = (partial: Partial<Logs>): Logs => ({ idea: items(), question: items(), decision: items(), plan: items(), specification: items(), ...partial });
+const logsOf = (partial: Partial<Logs>): Logs => ({ idea: items(), question: items(), decision: items(), plan: items(), specification: items(), point: items(), feedback: items(), ...partial });
 const wave = (stage: WaveStage, goals: string[]): GraphWaveInput => ({ id: "w1", tag: "p/w1", title: "feat", planName: "p", stage, goals, tasks: [{ id: "t1", title: "task", state: "pending" }] });
 const plan = (goalFrom: string[] | null, landed = false): GraphPlanInput => ({ planName: "p", goals: goalFrom === null ? [] : [{ id: "g1", title: "goal", requirements: ["r"], from: goalFrom }], landed });
 const agentIn = (id: string, cost: number, parent: { parentId: string } | { planName: string }, type: AgentRow["type"] = "coder"): GraphAgentInput => ({
@@ -96,7 +96,7 @@ describe("brainstormGraph", () => {
   test("agents hang under their plan, wave and task; plans, waves and tasks sum them", () => {
     const logs = logsOf({ plan: items({ id: "plan-1", plan_name: "p", approved: "yes" }) });
     const agents = [
-      agentIn("planner:s/p", 1, { planName: "p" }, "planner"),
+      agentIn("architect:s/p", 1, { planName: "p" }, "architect"),
       agentIn("orchestrator:w1", 2, { parentId: "w1" }, "orchestrator"),
       agentIn("reviewer:w1", 4, { parentId: "w1" }, "reviewer"),
       agentIn("coder:t1", 8, { parentId: "t1" }),
@@ -104,7 +104,7 @@ describe("brainstormGraph", () => {
     ];
     const graph = brainstormGraph({ logs, plans: [plan([])], waves: [wave("building", [])], tasks: [], agents });
     expect(nodeOf(graph, "scout:s1").from).toEqual(["t1"]);
-    expect(nodeOf(graph, "planner:s/p").from).toEqual(["plan-1"]);
+    expect(nodeOf(graph, "architect:s/p").from).toEqual(["plan-1"]);
     expect(nodeOf(graph, "coder:t1")).toMatchObject({ kind: "agent", state: "done", cost: 8, tokens: { input: 10, output: 5 }, agent: { role: "coder", tier: "big", model: "a/b", thinking: "high", cacheShare: 0.75, handle: "coder:t1" } });
     expect(nodeOf(graph, "t1")).toMatchObject({ cost: 24, tokens: { input: 20, output: 10 } });
     expect(nodeOf(graph, "w1")).toMatchObject({ cost: 30, tokens: { input: 40, output: 20 } });

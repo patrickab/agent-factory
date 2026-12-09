@@ -17,14 +17,10 @@ import { waveReviewsDir } from "./wave-poke.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { reviewEachDeps } from "./wave-process.ts";
 import { runWave } from "./wave-runner.ts";
-import { branchFolder, caseDir, eachWave, sessionPath, TAG, useWaveFixture, WAVE } from "./wave-test-kit.ts";
+import { branchFolder, caseDir, eachWave, sessionPath, useWaveFixture, WAVE } from "./wave-test-kit.ts";
 import { appendWaveEvent, readWave, type WaveFold } from "./waves.ts";
 import { type TaskStates } from "./wave-tasks.ts";
 import { NO_USAGE } from "./util.ts";
-import { basename } from "node:path";
-import { writeStore } from "./store-test-kit.ts";
-import { writePlanFile } from "./plan-file.ts";
-import { writeExecutionPlan } from "./execution-plan.ts";
 import { loadSettings, resolveSettings } from "./settings.ts";
 
 const test = useWaveFixture();
@@ -47,20 +43,6 @@ describe("review per task", () => {
     expect((await taskReviews()).map((review) => [review.key, review.round, review.verdict, review.base])).toEqual([["a", 1, "approved", call!.base]]);
     // Every task done: the wave then reviews and merges as before.
     expect((await readWave(WAVE())).fold.stage).toBe("merged");
-  });
-
-  test("the wave reviewer's system prompt holds the files its execution-plan entry reads", async () => {
-    mkdirSync(join(caseDir, "stores"), { recursive: true });
-    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
-    const store = `plan-${crypto.randomUUID()}`;
-    await writePlanFile(store, [{ id: "g1", title: "G", requirements: ["r"] }]);
-    const entry = { tag: TAG, title: "feat: w", goals: ["g1"], scope: "s", after: [], reading: ["map/area/listed"], tasks: [], orchestrated: true };
-    await writeExecutionPlan(store, [entry], "planner", false);
-    const repo = await eachWave(["a"], "reviewing", store);
-    const explored = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
-    writeStore(join(caseDir, "stores"), basename(repo), { memories: { "map/area/listed": [`READ-FACT at a.txt:1\n(explored at ${explored})`] }, docs: {}, dirs: ["map"], descriptions: { "map/area/listed": "Listed" } });
-    expect(await runWave(WAVE())).toBe(0);
-    expect(readFileSync(join(waveReviewsDir(WAVE()), "system-prompt.md"), "utf8")).toContain("READ-FACT");
   });
 
   test("a task's review records the reviewer's launch: the repository's reviewer tier, its model, no thinking level", async () => {

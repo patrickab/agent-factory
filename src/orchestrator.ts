@@ -1,7 +1,7 @@
 /**
  * A wave's orchestrator: turns the wave's goal into its contracts and tasks. One Pi session per orchestrated wave, stored in the
  * wave's own directory (`orchestratorHome`), with the map at the wave's base ending its system prompt (the module map, the
- * listing of every map file and its execution-plan entry's reading list whole); resumed for every turn on that wave. The
+ * listing of every map file); resumed for every turn on that wave. The
  * wave's runner calls its turns one after another; the sessions of a plan's waves run side by side, each turn in a pi-slot
  * of its own at the wave branch's tip as the turn starts (detached), released at the turn's end.
  * - Launched like the reviewer (`withRoleSlot`, `runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
@@ -28,7 +28,6 @@ import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from 
 import type { PiEvent } from "./pi-slot-host.ts";
 import { git } from "./git.ts";
 import { runCommand } from "./run.ts";
-import { waveReading } from "./execution-plan.ts";
 import { compose } from "./context-launcher.ts";
 import { ls } from "./store.ts";
 import { planScouts, type PlanScout } from "./scouts.ts";
@@ -122,13 +121,9 @@ async function earlierContractsSection(fold: WaveFold & { plan: string }): Promi
 async function stackLines(fold: WaveFold): Promise<string[]> {
   const earlierWaves = await Promise.all(fold.after.map(async (id) => (await readWave(id)).fold));
   const notMerged = earlierWaves.filter((earlier) => earlier.stage !== "merged");
-  const isMergeOnly = (earlier: WaveFold) => fold.mergeOnly?.includes(earlier.id) ?? false;
-  const tags = (waves: WaveFold[]) => waves.map((earlier) => earlier.tag).join(", ");
-  const stacked = notMerged.filter((earlier) => !isMergeOnly(earlier));
-  const providers = notMerged.filter(isMergeOnly);
-  const stackedLine = `Its branch starts on a stack commit holding the changes of the waves ${tags(stacked)}, not merged yet: their code is in its files, not in its history (git log shows one stack commit, none of their commits).`;
-  const providersLine = `The waves ${tags(providers)} merge before it and provide contracts it consumes: write its tasks against those contracts. No task of it starts before their tasks are done; then its branch is cut again on a stack commit holding their change.`;
-  return [...(stacked.length === 0 ? [] : [stackedLine]), ...(providers.length === 0 ? [] : [providersLine])];
+  if (notMerged.length === 0) return [];
+  const tags = notMerged.map((earlier) => earlier.tag).join(", ");
+  return [`Its branch starts on a stack commit holding the changes of the waves ${tags}, not merged yet: their code is in its files, not in its history (git log shows one stack commit, none of their commits).`];
 }
 
 /** The free pi-slots now; the caller's own turn holds one of them. */
@@ -145,10 +140,10 @@ async function runningSection(running: OrchestratingSituation["running"]): Promi
   return [slotLine, "", ...(taskLines.length === 0 ? ["(no task runs)"] : taskLines)];
 }
 
-/** Who started a scout: a wave's tag (a removed wave's short id), a task's short id or the planner. */
+/** Who started a scout: a wave's tag (a removed wave's short id), a task's short id or its plan. */
 async function scoutStarter(scout: PlanScout): Promise<string> {
   const { kind, id } = scout.caller;
-  if (kind === "plan") return "the planner";
+  if (kind === "plan") return "the plan";
   if (kind !== "wave" || id === null) return `${kind} ${short(id)}`;
   const tag = await readWave(id).then((wave) => wave.fold.tag, () => short(id));
   return `wave ${tag}`;
@@ -252,14 +247,13 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     // DECISION GATE: Orchestrator tier, model and thinking: factory, the repo's `orchestrator` role tier at each turn and TURN_THINKING
     const agent = await orchestratorAgent(fold.repo, TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING));
     await appendWaveEvent(fold.id, { kind: "orchestrator_launch", agent });
-    const reading = await waveReading(fold.plan, fold.tag);
     const tip = await git(runCommand, fold.repo, ["rev-parse", `refs/heads/${fold.branch}`]);
     const slotRequest = { repo: fold.repo, checkout: { commit: tip }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: sessionId }, cancelled: deps.cancelled };
     const run = await withRoleSlot(slotRequest, async (slot, folder) => {
       const turnPrompt = await turn.prompt(folder);
       const prompt = [turnPrompt.text, ...messageSection, ...contractSection].join("\n");
       const values = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: folder, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
-      const launch = { slot, map: { commit: fold.base, named: reading, area: reading }, dir, sessionId, agentRole: "orchestrator" as const, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
+      const launch = { slot, map: { commit: fold.base, named: [] }, dir, sessionId, agentRole: "orchestrator" as const, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
       return await runRoleChild("orchestrator", launch);
     });
     if (run === null || run.end.kind === "cancelled" || deps.cancelled()) return null;

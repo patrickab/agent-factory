@@ -6,7 +6,7 @@ import { sessionBrainstormLook, type BrainstormLook } from "./brainstorm.ts";
 import { brainstormGraph, type BrainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput } from "./brainstorm-graph.ts";
 import { isPlanLanded, servedGoals } from "./feature-plans.ts";
 import { readPlanFile } from "./plan-file.ts";
-import { agentTable, factoryTree, type PendingPlan, type PlannedRow } from "./view-rows.ts";
+import { agentTable, factoryTree } from "./view-rows.ts";
 import { readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, turnSubject } from "./orchestrator.ts";
@@ -29,7 +29,7 @@ import { slotWaitingFor } from "./test-slots.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { type ListingReads, type WaveActionName, findWave, removalBlockers, waveTaskViews } from "./core-waves.ts";
 import { afterLook, queueStalled } from "./wave-start.ts";
-import { type PlannerView, pendingPlans, plannedRows, plannerView, plannerViews, startedPlans } from "./plan-views.ts";
+import { type PlanView, planView, sessionPlanViews } from "./plan-views.ts";
 
 /**
  * A wave's view and the log it was folded from (a notice keys on it), its agents, when it left the queue and when it
@@ -39,7 +39,7 @@ export type WaveLook = { view: WaveView; events: WaveEvent[]; orchestratorUsage:
 
 /** One agent of a wave or a plan as one row (contract views-data/agent-row). */
 export interface AgentRow {
-  /** `<type>:<id>`; id = the plan's store (planner), the wave's id (orchestrator, a wave's reviewer), the task's id (the task's agent, typed by its role, the reviewer of a task outside a wave), the scout's id. The agent's `contexts.get` handle. */
+  /** `<type>:<id>`; id = the plan's store (architect), the wave's id (orchestrator, a wave's reviewer), the task's id (the task's agent, typed by its role, the reviewer of a task outside a wave), the scout's id. The agent's `contexts.get` handle. */
   id: string;
   type: ModelRole | TaskRole;
   /** ISO time its first call began. */
@@ -48,7 +48,7 @@ export interface AgentRow {
   time: number;
   /** Its latest recorded launch; null while none is recorded (a wave reviewer before its first review). */
   agent: AgentLaunch | null;
-  /** Its wave's tag; null for an agent outside a wave: a planner and its scouts, a task started outside a wave with its reviewer and scouts, a scout a Pi session sent itself. */
+  /** Its wave's tag; null for an agent outside a wave: a plan's architect and scouts, a task started outside a wave with its reviewer and scouts, a scout a Pi session sent itself. */
   wave: string | null;
   /** Its own model calls only, `cost` in dollars rounded to cents; null before its first call. */
   usage: Usage | null;
@@ -433,25 +433,25 @@ export interface SessionCost {
   waves: number;
   /** The tasks it started outside a wave, with their scouts. */
   tasks: number;
-  /** The planners it gave a turn, whole: a planner serves one plan. */
-  planners: number;
+  /** The plans whose architect it gave a turn, whole: the architect and the plan's scouts. */
+  plans: number;
   /** The scouts it sent itself. */
   scouts: number;
 }
 
-/** What the factory spent for the Pi session `origin`: every wave, task, planner and scout it started. */
+/** What the factory spent for the Pi session `origin`: every wave, task, plan and scout it started. */
 export async function sessionCost(origin: string): Promise<SessionCost> {
   const all = await listWaves();
   const files = all.filter((file) => file.declaration.origin === origin);
   const records = (await listTasks()).filter((record) => record.origin === origin && record.wave === null);
-  const [waves, tasks, planners, scouts] = await Promise.all([
+  const [waves, tasks, plans, scouts] = await Promise.all([
     Promise.all(files.map(async (file) => (await lookWave(file.declaration.id, all)).view.usage?.cost ?? 0)),
     Promise.all(records.map(async (record) => (await taskLook(record)).usage?.cost ?? 0)),
-    plannerViews().then((views) => views.filter((planner) => planner.turns.some((turn) => turn.origin === origin)).map((planner) => planner.usage?.cost ?? 0)),
+    sessionPlanViews(origin).then((views) => views.map((view) => view.usage.cost)),
     scoutUsage({ kind: "session", id: origin }).then((usage) => [usage?.cost ?? 0]),
   ]);
   const sum = (costs: number[]) => cents(costs.reduce((total, cost) => total + cost, 0));
-  const parts = { waves: sum(waves), tasks: sum(tasks), planners: sum(planners), scouts: sum(scouts) };
+  const parts = { waves: sum(waves), tasks: sum(tasks), plans: sum(plans), scouts: sum(scouts) };
   return { cost: sum(Object.values(parts)), ...parts };
 }
 
@@ -459,15 +459,13 @@ export async function sessionCost(origin: string): Promise<SessionCost> {
  * What notifications (`notify.ts`) judge for the Pi session `origin`: the views of the tasks it started and of the
  * waves it declared, a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
  * not even those (the notifier's finished, delivered ones). `peers`: the other sessions' work on the repositories of
- * its own, the tasks in `skip.peers` (final when read before) left out. `planners`: those with a turn of `origin`,
- * also before their plan has a wave. `planned`: the planned entries of the plans of its waves and planners.
- * `pending`: per plan of those, its goals with a pending plan-file change.
+ * its own, the tasks in `skip.peers` (final when read before) left out. `plans`: those whose architect had a turn of `origin`.
  * `others`: its agents outside its waves (`sessionAgents`).
  */
 export async function noticeInputs(
   origin: string,
   skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string>; peers?: ReadonlySet<string> } = {},
-): Promise<{ tasks: TaskView[]; waves: WaveLook[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; planners: PlannerView[]; planned: PlannedRow[]; pending: PendingPlan[]; others: AgentRow[]; brainstorm: BrainstormLook | null }> {
+): Promise<{ tasks: TaskView[]; waves: WaveLook[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; plans: PlanView[]; others: AgentRow[]; brainstorm: BrainstormLook | null }> {
   const allRecords = await listTasks();
   const all = await listWaves();
   const repos = new Set([...allRecords.filter((record) => record.origin === origin).map((record) => record.repo), ...all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration.repo)]);
@@ -477,11 +475,7 @@ export async function noticeInputs(
   const tasks = await Promise.all(records.map((record) => taskView(record)));
   const waves = await Promise.all(files.map((file) => lookWave(file.declaration.id, all)));
   const peers = { tasks: await Promise.all(peerRecords.map((record) => taskView(record))), waves: all.filter((file) => file.declaration.origin !== origin && repos.has(file.declaration.repo)) };
-  const planners = (await plannerViews()).filter((planner) => planner.turns.some((turn) => turn.origin === origin));
-  const ownPlans = all.flatMap((file) => (file.declaration.origin === origin && file.declaration.plan !== null ? [file.declaration.plan] : []));
-  const plans = [...new Set([...ownPlans, ...planners.map((planner) => planner.plan)])];
-  const planned = (await Promise.all(plans.map(plannedRows))).flat();
-  return { tasks, waves, peers, planners, planned, pending: await pendingPlans(plans), others: await sessionAgents(origin), brainstorm: await sessionBrainstormLook(origin) };
+  return { tasks, waves, peers, plans: await sessionPlanViews(origin), others: await sessionAgents(origin), brainstorm: await sessionBrainstormLook(origin) };
 }
 
 export const WAVE_VIEW_HANDLERS = {
@@ -523,17 +517,14 @@ export const WAVE_VIEW_HANDLERS = {
     const found = looks.filter((look) => look !== null);
     const listed = found.map((look) => look.view);
     const wavePlans = listed.flatMap((view) => (view.plan === null ? [] : [view.plan]));
-    const sessionPlanners = origin === undefined ? [] : (await plannerViews()).filter((planner) => planner.turns.some((turn) => turn.origin === origin));
-    const sessionPlans = new Set(sessionPlanners.map((planner) => planner.plan));
-    const wavePlanners = await Promise.all([...new Set(wavePlans)].filter((plan) => !sessionPlans.has(plan)).map(plannerView));
-    const planners = [...wavePlanners.filter((planner) => planner !== null), ...sessionPlanners];
-    const startedByOrigin = origin === undefined ? [] : await startedPlans(origin);
-    const plans = [...new Set([...wavePlans, ...sessionPlans, ...startedByOrigin])];
-    const planned = (await Promise.all(plans.map(plannedRows))).flat().filter((entry) => tag === undefined || tagInGroup(entry.tag, tag));
+    const sessionPlans = origin === undefined ? [] : await sessionPlanViews(origin);
+    const sessionStores = new Set(sessionPlans.map((view) => view.plan));
+    const wavePlanViews = await Promise.all([...new Set(wavePlans)].filter((plan) => !sessionStores.has(plan)).map(planView));
+    const plans = [...wavePlanViews.filter((view) => view !== null), ...sessionPlans];
     const others = origin === undefined ? [] : await sessionAgents(origin);
     const brainstorm = origin === undefined ? null : await sessionBrainstormLook(origin);
-    const tree = factoryTree({ waves: found, planners, planned, others, pending: await pendingPlans(plans), brainstorm }, new Date().toISOString());
-    return { waves: listed, orchestrators: orchestratorViews(found), planners, tree, agents: agentTable(found, planners, others), brainstorm: brainstorm === null ? null : await brainstormAnswer(brainstorm) };
+    const tree = factoryTree({ waves: found, plans, others, brainstorm }, new Date().toISOString());
+    return { waves: listed, orchestrators: orchestratorViews(found), plans, tree, agents: agentTable(found, plans, others), brainstorm: brainstorm === null ? null : await brainstormAnswer(brainstorm) };
   },
 
 } satisfies Record<string, Handler>;
@@ -588,7 +579,7 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
   }));
   for (const record of standalone) for (const row of await taskAgents(record)) agents.push({ row, parentId: record.id });
   for (const [store, planName] of planNameOfStore) {
-    for (const row of (await plannerView(store))?.agents ?? []) agents.push({ row, planName });
+    for (const row of (await planView(store))?.agents ?? []) agents.push({ row, planName });
   }
   return { ...look, graph: brainstormGraph({ logs: look.logs, plans, waves, tasks, agents }) };
 }

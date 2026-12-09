@@ -131,11 +131,7 @@ export type WidgetClick =
   | { kind: "toggle"; id: string }
   /** `name`: the row's name in full, also when the line shows it cut. */
   | { kind: "detail"; detail: NonNullable<TreeRow["detail"]>; name: string }
-  | { kind: "sort"; column: AgentColumn }
-  /** Show the pending changes of these plans. */
-  | { kind: "pending"; plans: string[] }
-  /** Apply the pending changes of these plans. */
-  | { kind: "flush"; plans: string[] };
+  | { kind: "sort"; column: AgentColumn };
 
 export interface WidgetLine {
   /** Painted; its visible text is no wider than the canvas (counted per code point). */
@@ -160,7 +156,7 @@ export interface WidgetCanvas {
 
 const NEXT_DEPTH: Record<WidgetDepth, WidgetDepth> = { default: "all", all: "none", none: "default" };
 
-/** The state after `click`; `detail`, `pending` and `flush` leave it as it is. */
+/** The state after `click`; `detail` leaves it as it is. */
 export function clicked(state: WidgetState, click: WidgetClick): WidgetState {
   switch (click.kind) {
     case "depth":
@@ -175,8 +171,6 @@ export function clicked(state: WidgetState, click: WidgetClick): WidgetState {
       return { ...state, sort: { column: click.column, descending } };
     }
     case "detail":
-    case "pending":
-    case "flush":
       return state;
   }
 }
@@ -202,7 +196,6 @@ interface GridLine {
   description: Segment[];
   cost: string;
   status: Segment;
-  isDim: boolean;
   isWorking: boolean;
   click: WidgetClick | null;
 }
@@ -239,11 +232,6 @@ function headerLine(view: WidgetView): GridLine {
   const header = view.tree.header;
   const description: Segment[] = [];
   if (view.rulings > 0) description.push({ tone: "warning", text: `${view.rulings} cards to rule on` });
-  const { goals, plans } = header.pending;
-  if (goals > 0) {
-    description.push({ tone: "warning", text: `${goals} goals pending`, click: { kind: "pending", plans } });
-    description.push({ tone: "accent", text: "flush", click: { kind: "flush", plans } });
-  }
   if (header.costPerTask !== null) description.push({ tone: "muted", text: `${dollars(header.costPerTask)}/task` });
   if (header.timePerTask !== null) description.push({ tone: "muted", text: `${timeText(header.timePerTask)}/task` });
   const joined = description.flatMap((segment, index) => (index === 0 ? [segment] : [{ tone: "muted" as const, text: FACT_SEPARATOR }, segment]));
@@ -259,7 +247,6 @@ function headerLine(view: WidgetView): GridLine {
     description: joined,
     cost: dollars(header.cost),
     status: { tone: "dim", text: `${header.active} active` },
-    isDim: false,
     isWorking: false,
     click: { kind: "depth" },
   };
@@ -269,7 +256,7 @@ function rowLineOf(row: TreeRow, lead: string, isOpen: boolean | null, frame: nu
   const twisty = isOpen === null ? "" : isOpen ? "▾ " : "▸ ";
   const marks: Segment[] = [{ tone: "dim", text: `${lead}${twisty}` }];
   if (row.mark !== null) marks.push({ tone: MARK_TONE[row.mark], text: row.mark === "working" ? SPINNER[frame % SPINNER.length]! : MARKS[row.mark] });
-  const descriptionText = [row.description, row.at === null ? "" : clockTime(row.at), ...row.facts].filter((part) => part !== "").join(FACT_SEPARATOR);
+  const descriptionText = [row.description, ...row.facts].filter((part) => part !== "").join(FACT_SEPARATOR);
   const click: WidgetClick | null = isOpen !== null ? { kind: "toggle", id: row.id } : row.detail !== null ? { kind: "detail", detail: row.detail, name: row.name } : null;
   return {
     marks,
@@ -283,7 +270,6 @@ function rowLineOf(row: TreeRow, lead: string, isOpen: boolean | null, frame: nu
     description: descriptionText === "" ? [] : [{ tone: row.kind === "why" ? "warning" : "muted", text: descriptionText }],
     cost: row.cost === null ? "" : dollars(row.cost),
     status: { tone: statusTone(row.mark), text: row.status },
-    isDim: row.kind === "planned",
     isWorking: row.mark === "working",
     click,
   };
@@ -385,7 +371,7 @@ export function widgetLines(view: WidgetView, state: WidgetState, canvas: Widget
     ];
     const visible = cutSegments(segments, canvas.width, false);
     const visibleWidth = visible.reduce((sum, segment) => sum + columns(segment.text), 0);
-    const text = visible.map((segment) => (segment.text === "" ? "" : canvas.paint(line.isDim ? "dim" : segment.tone, segment.text))).join("");
+    const text = visible.map((segment) => (segment.text === "" ? "" : canvas.paint(segment.tone, segment.text))).join("");
     const segmentClicks: WidgetLine["clicks"] = [];
     let column = 0;
     for (const segment of visible) {

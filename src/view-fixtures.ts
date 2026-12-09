@@ -3,7 +3,7 @@ import type { TaskView } from "./core.ts";
 import type { WaveView } from "./waves.ts";
 import type { ProofView } from "./gates-prove.ts";
 import type { AgentRow } from "./wave-views.ts";
-import type { PlannerView } from "./plan-views.ts";
+import type { ArchitectView, PlanView } from "./plan-views.ts";
 import { agentTable, factoryTree, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";
@@ -213,19 +213,16 @@ export function waveLook(over: Partial<TreeWave> = {}): TreeWave {
   };
 }
 
-/** A planner whose one turn ended done; `usage` holds its scouts' cost beside its turns'. */
-export function plannerView(over: Partial<PlannerView> = {}): PlannerView {
-  const turns: PlannerView["turns"] = [{ id: "turn-1", at: "2025-01-02T09:50:00.000Z", origin: SESSION, cause: "asked", state: "done", error: null, undeclared: [] }];
+/** A plan whose architect's one turn ended done; `usage` holds the architect's cost. */
+export function planView(over: Partial<PlanView> = {}): PlanView {
+  const at = "2025-01-02T09:50:00.000Z";
+  const usage = { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, cost: 1.5 };
+  const architect: ArchitectView = { agent: { tier: "big", model: "test/big", thinking: null }, usage, context: 9000, firstTurn: null, time: 300_000, turns: [{ id: "turn-1", at, origin: SESSION, state: "done", error: null, specifications: [] }] };
   return {
     plan: PLAN,
-    agent: { tier: "big", model: "test/big", thinking: null },
-    usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, cost: 2 },
-    context: 9000,
-    time: 300_000,
-    doing: null,
-    turns,
-    agents: [agent({ id: `planner:${PLAN}`, type: "planner", wave: null, started: turns[0]!.at, time: 300_000, status: "done", description: "done", usage: { input: 10, output: 10, cacheRead: 0, cacheWrite: 0, cost: 1.5 } })],
-    architect: null,
+    architect,
+    usage,
+    agents: [agent({ id: `architect:${PLAN}`, type: "architect", wave: null, started: at, time: 300_000, status: "done", description: "done", usage })],
     ...over,
   };
 }
@@ -294,9 +291,9 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
     result: {
       waves: LISTED.map((look) => look.view),
       orchestrators: [],
-      planners: [plannerView()],
-      tree: factoryTree({ waves: LISTED, planners: [plannerView()], planned: [{ tag: "factory/w2", title: "feat: the next wave", waits: ["factory/w1"], at: "2025-01-02T09:55:00.000Z" }], others: [], pending: [{ plan: PLAN, goals: 2 }], brainstorm: null }, NOW),
-      agents: agentTable(LISTED, [plannerView()], []),
+      plans: [planView()],
+      tree: factoryTree({ waves: LISTED, plans: [planView()], others: [], brainstorm: null }, NOW),
+      agents: agentTable(LISTED, [planView()], []),
     },
   },
   "waves.retry": { params: { id: "3f2a" }, result: { wave: wave({ stage: "reviewing" }) } },
@@ -318,7 +315,7 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   },
   "tasks.update": { params: { id: "4ae7325b", request: "SECRET-REQUEST" }, result: { wave: wave(), key: "docs", changed: true } },
   "waves.update": { params: { id: WAVE_ID, request: "SECRET-REQUEST" }, result: { wave: wave(), changed: true } },
-  "sessions.cost": { params: {}, result: { cost: 4.5, waves: 3.25, tasks: 0.5, planners: 0.6, scouts: 0.15 } },
+  "sessions.cost": { params: {}, result: { cost: 4.5, waves: 3.25, tasks: 0.5, plans: 0.6, scouts: 0.15 } },
   "decisions.list": {
     params: {},
     result: {

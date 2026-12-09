@@ -194,14 +194,12 @@ test(
     try {
       process.env.FAKE_VERDICT_wave = "reject";
       process.env.FAKE_ORCHESTRATION = "orchestrated";
-      process.env.FAKE_PLAN = "[]";
       process.env.FAKE_ARCHITECT = JSON.stringify({ contracts: [], done: {} });
       process.env.FAKE_SCOUT = JSON.stringify({ report: "the scout's report" });
       const lease = leaseOf();
       const roles: { assignment: Partial<Assignment>; ends: (events: unknown[]) => void }[] = [
         { assignment: { role: "reviewer", message: "Review the wave" }, ends: (events) => expect(lastToolEnd(events)?.result.details?.findings).toHaveLength(2) },
         { assignment: { role: "orchestrator" }, ends: (events) => expect(lastToolEnd(events)?.result.details?.summary).toBe("orchestrated") },
-        { assignment: { role: "planner" }, ends: (events) => expect(lastToolEnd(events)?.toolName).toBe("plan_done") },
         { assignment: { role: "architect" }, ends: (events) => expect(lastToolEnd(events)?.toolName).toBe("architect_done") },
         {
           assignment: { role: "scout" },

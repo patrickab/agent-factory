@@ -1,7 +1,7 @@
 /**
  * Scouts: read-only explorers of a caller's working directory that write its repository's map (`repo-map` package) and report.
  * - A scout is a directory `scouts/<caller key>/<id>/` under the factory home; grouping by caller (a task, a wave or a
- *   session, or a plan's planner) keeps a task's cost sum to its own scouts' files
+ *   session, or a plan) keeps a task's cost sum to its own scouts' files
  * - `scout.jsonl` holds one item, its declaration and state; a state edit is based on the item just read and a final
  *   state is never edited, so a runner's late `done` never undoes a cancel
  * - `usage.jsonl` holds at most one item, the last usage report, killed or not
@@ -36,7 +36,7 @@ export function scoutSnapshotRef(id: string): string {
 }
 
 export type ScoutCallerKind = "task" | "wave" | "session" | "plan";
-/** `id`: the task's, the wave's, the session's, or the plan's store (its planner's scouts) (null for a caller without one: the CLI). */
+/** `id`: the task's, the wave's, the session's, or the plan's store (null for a caller without one: the CLI). */
 export type ScoutCaller = { kind: ScoutCallerKind; id: string | null };
 export type ScoutState = "queued" | "running" | "done" | "failed" | "cancelled";
 

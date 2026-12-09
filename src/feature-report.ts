@@ -10,7 +10,7 @@ import type { Handler } from "./core-shared.ts";
 import { TASK_HANDLERS, type TimelineEntry } from "./core-tasks.ts";
 import { waveTaskViews } from "./core-waves.ts";
 import { lookWave, readScouts, type AgentRow } from "./wave-views.ts";
-import { plannerView } from "./plan-views.ts";
+import { planView } from "./plan-views.ts";
 import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem, type SessionRole } from "./cold-resumes.ts";
 import { feature, spec, type Handlers } from "./feature.ts";
 import { goalRow, goalState, planWaves, servedGoals, type GoalState } from "./feature-plans.ts";
@@ -20,7 +20,6 @@ import { withLock } from "./lock.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { factoryHome, MODEL_ROLES, type ModelRole } from "./settings.ts";
 import { readArchitectLog, type ArchitectEvent } from "./architect.ts";
-import { readPlannerLog, type PlannerEvent } from "./planner.ts";
 import type { AgentLaunch, Spent, State, TaskAgents } from "./state.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { AGENT_ROLES } from "./role-settings.ts";
@@ -191,18 +190,18 @@ const reportPlan: Handler = async (params) => {
   const orchestrator = cents(waveReports.reduce((sum, wave) => sum + wave.orchestrator.cost, 0));
   const points = await planPoints(plan.store);
   const open = points.filter((point) => point.state === "open");
-  // The planner's turns, scouts and architect belong to no wave: counted once beside them.
-  const planner = await plannerView(plan.store);
-  const plannerCost = planner?.usage?.cost ?? 0;
-  const architectCost = planner?.architect?.usage?.cost ?? 0;
-  const launchesOf = (log: readonly (PlannerEvent | ArchitectEvent)[]) => distinctLaunches(log.flatMap((event) => (event.kind === "launch" ? [event.agent] : [])));
+  // The plan's architect and scouts belong to no wave: counted once beside them.
+  const planAgents = await planView(plan.store);
+  const planCost = planAgents?.usage.cost ?? 0;
+  const architectCost = planAgents?.architect?.usage?.cost ?? 0;
+  const launchesOf = (log: readonly ArchitectEvent[]) => distinctLaunches(log.flatMap((event) => (event.kind === "launch" ? [event.agent] : [])));
   return {
     store: plan.store,
-    cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, plannerCost)),
+    cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, planCost)),
     orchestrator: { cost: orchestrator },
     architect: { cost: architectCost, launches: launchesOf(await readArchitectLog(plan.store)) },
-    planner: { cost: cents(plannerCost - architectCost), launches: launchesOf(await readPlannerLog(plan.store)) },
-    cache: firstTurnCache([...waveAgents, ...(planner?.agents ?? [])]),
+    scouts: { cost: cents(planCost - architectCost) },
+    cache: firstTurnCache([...waveAgents, ...(planAgents?.agents ?? [])]),
     coldResumes: coldResumeSummary(await readColdResumes(plan.store)),
     toolFailures: await toolFailureSummary(plan.store, waveWindows),
     goals: (file?.goals ?? []).map((goal) => ({ id: goal.id, title: goal.title, ...goalState(goal, waveReports) })),
@@ -271,10 +270,10 @@ export const REPORT = feature({
       {
         summary: "Read-only numbers of a plan for the retro, by goal and per wave and task",
         help: [
-          "- `store`, `cost`: the plan's total in dollars, every wave, the planner and the architect counted once",
+          "- `store`, `cost`: the plan's total in dollars, every wave, the architect and the plan's scouts counted once",
           "- `orchestrator {cost}`: the waves' orchestrators summed (already inside each wave's cost)",
-          "- `architect {cost, launches}` (its turns), `planner {cost, launches}` (its turns and scouts); launches are distinct (tier, model, thinking) in order of first use",
-          "- `cache {coder, reviewer, orchestrator, scout, planner, architect}`: per role the share of first-turn input tokens read from the cache, 0..1; null without one",
+          "- `architect {cost, launches}` (its turns), `scouts {cost}` (the plan's own scouts); launches are distinct (tier, model, thinking) in order of first use",
+          "- `cache {coder, reviewer, orchestrator, scout, architect}`: per role the share of first-turn input tokens read from the cache, 0..1; null without one",
           "- `coldResumes {role, count, extraCost}[]`: per role with any, requests sent after the prompt cache expired and their extra cost in dollars",
           "- `toolFailures {role, count, failures {at, role, agent, tool, action, error}[]}[]`: per role with any, failed tool calls oldest first; the supervisor's while the plan's waves ran",
           "- `goals {id, title, cost, waves}[]`: per goal of the plan file its waves and summed cost; a wave serving several goals counts whole in each",
@@ -283,7 +282,7 @@ export const REPORT = feature({
           "- `points {open, closed}`: the open points with kind, place, wave and task; the count of closed ones",
         ].join("\n"),
       },
-      { plan: { type: "string", description: "The plan's store, as plans.start answered" } },
+      { plan: { type: "string", description: "The plan's store, as plans.get names it" } },
       ["plan"],
       false,
       (
@@ -292,7 +291,7 @@ export const REPORT = feature({
           store: string;
           cost: number;
           orchestrator: { cost: number };
-          planner: { cost: number };
+          scouts: { cost: number };
           cache: Record<ModelRole, number | null>;
           coldResumes: ColdResumeSummary;
           toolFailures: ToolFailureSummary;
@@ -304,7 +303,7 @@ export const REPORT = feature({
         card("action", "quiet", `report of plan ${report.store}: $${report.cost}`, {
           rows: [
             { label: "orchestrator", text: `$${report.orchestrator.cost}` },
-            { label: "planner", text: `$${report.planner.cost}` },
+            { label: "plan scouts", text: `$${report.scouts.cost}` },
             { label: "cache", text: cacheText(report.cache) },
             { label: "cold resumes", text: coldResumeText(report.coldResumes) },
             { label: "tool failures", text: toolFailureText(report.toolFailures) },

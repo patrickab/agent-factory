@@ -1,10 +1,11 @@
+import { writePlanFile } from "./plan-file.ts";
 /** The wave as clients see it: waves.list, waves.get, lookWave, sessionAgents (`wave-views.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { markBrainstormSession, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
-import { caseDir, caseSerial, caseTests, expectError, fakeRecord, makeRepo, registeredRepo, RUN, spec, startWave, taskId, until, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, writeExecutionPlanFile, type Listing, writeSession } from "./core-test-kit.ts";
+import { startPlanStore, caseDir, caseSerial, caseTests, expectError, fakeRecord, makeRepo, registeredRepo, RUN, spec, startWave, taskId, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, type Listing, writeSession } from "./core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { lookWave, sessionAgents, type OrchestratorView } from "./wave-views.ts";
 import type { FactoryTree } from "./view-rows.ts";
@@ -59,13 +60,14 @@ describe("waves", () => {
     const brainstormRepo = makeRepo(true, "brainstormed");
     const factoryRepo = await registeredRepo();
     await openBrainstorm(brainstormRepo);
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: factoryRepo })) as { store: string };
+    const { store } = await startPlanStore(factoryRepo);
     const specification = { plan_name: "idea-plan", title: "s", ideas: [] };
     await callAction("brainstorm.call", { repo: brainstormRepo, record: "specification", op: "add", data: specification });
-    await callAction("brainstorm.call", { repo: brainstormRepo, record: "plan", op: "add", data: { plan_name: "idea-plan", approved: "yes" } });
+    // Written by the log, not brainstorm.call: this test links a store by hand instead of approving the plan.
+    await (await openBrainstorm(brainstormRepo)).logs.plan.add({ plan_name: "idea-plan", approved: "yes" }, "user");
     await (await openBrainstorm(brainstormRepo)).logs.plan.edit("plan-1", { factory_plans: [store] }, "factory", 1);
     const goal = { id: "a", title: "Goal a", requirements: ["a works"], from: ["specification-1"] };
-    await callAction("plans.write", { plan: store, goals: [goal] }, { cwd: factoryRepo });
+    await writePlanFile(store, [goal]);
     const { id } = await startWave(factoryRepo, [spec("a")], { plan: store });
     await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
     type Graph = { nodes: { kind: string; id: string; status: string; from: string[] }[] };
@@ -73,21 +75,6 @@ describe("waves", () => {
     const waveNode = graph.nodes.find((node) => node.kind === "wave")!;
     expect([waveNode.id, waveNode.from.includes("plan-1") || waveNode.from.includes("specification-1")]).toEqual([id, true]);
     expect(graph.nodes.find((node) => node.id === "plan-1")!.status).toBe("landed");
-  });
-
-  test("waves.list counts the goals with a pending plan-file change in its tree's header until they are flushed", async () => {
-    mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
-    const repo = await registeredRepo();
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
-    const goal = (id: string, requirement = `${id} works`) => ({ id, title: `Goal ${id}`, requirements: [requirement] });
-    await callAction("plans.write", { plan: store, goals: [goal("a"), goal("b")] }, { cwd: repo });
-    await startWave(repo, [spec("a")], { plan: store });
-    await callAction("plans.write", { plan: store, goals: [goal("a", "a works better"), goal("b")], pending: true }, { cwd: repo });
-    const pendingOfList = async () => ((await callAction("waves.list", { repo }, { cwd: repo })) as { tree: FactoryTree }).tree.header.pending;
-    expect(await pendingOfList()).toEqual({ goals: 1, plans: [store] });
-    await callAction("plans.flush", { plan: store }, { cwd: repo });
-    expect(await pendingOfList()).toEqual({ goals: 0, plans: [] });
   });
 
   test("waves.list answers the orchestrator of an orchestrated wave with what it wrote, none for a wave declared with tasks", async () => {
@@ -251,10 +238,9 @@ describe("waves", () => {
     expect(sessionRows.map((row) => [row.type, row.agent])).toEqual([["coder", fastCoder]]);
   });
 
-  test("waves.list answers the tree with planned entries and the agents table, with origin also the session's agents outside its waves", async () => {
+  test("waves.list answers the tree and the agents table, with origin also the session's agents outside its waves", async () => {
     const repo = makeRepo();
     const store = `team/plan-${caseSerial()}`;
-    writeExecutionPlanFile(store, [{ tag: "p/w1", after: [] }, { tag: "p/w2", after: ["p/w1"] }]);
     const id = waveId(6, 1);
     await createWave({ id, repo, tag: "p/w1", plan: store, title: "feat: p/w1", request: "r", branch: "main-p-w1", target: "main", base: "abc", origin: "session-a", createdAt: new Date().toISOString(), overrides: {} });
     await appendWaveEvent(id, { kind: "tasks", tasks: [{ key: "t", title: "feat: T", request: "r", after: [], id: taskId(1) }] });
@@ -269,11 +255,7 @@ describe("waves", () => {
     const list = async (params: object) => (await callAction("waves.list", params, { cwd: repo })) as Listing;
 
     const all = await list({});
-    expect(all.tree.rows.map((row) => row.id)).toEqual(["group:p"]);
-    expect(all.tree.rows[0]!.rows.map((row) => [row.kind, row.name, row.facts])).toEqual([
-      ["wave", "w1", []],
-      ["planned", "w2", ["after p/w1"]],
-    ]);
+    expect(all.tree.rows.map((row) => [row.id, row.name])).toEqual([[`wave:${id}`, "p/w1"]]);
     const waveAgents = (await lookWave(id)).agents.map((agent) => agent.id);
     expect(all.agents.rows.map((agent) => agent.id)).toEqual(waveAgents);
     expect(waveAgents).toContain(`coder:${inWave.id}`);

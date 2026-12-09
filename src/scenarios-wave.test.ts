@@ -2,6 +2,7 @@
 import { expect } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { approvedPlanStore } from "./core-test-kit.ts";
 import { planPoints } from "./feature-points.ts";
 import { bash, events, scenario, verdict, write, writesNamed } from "./scenario-kit.ts";
 import { readWave } from "./waves.ts";
@@ -241,11 +242,12 @@ scenario(
   },
   async (c) => {
     await c.act("repos.add");
-    const { wave } = await c.act("waves.start", { tag: "s13", title: "feat: wave", request: "review", plan: "plan", tasks: [{ key: "a", title: "feat: add b", request: "WRITE b.txt" }] });
+    const { plan } = await approvedPlanStore(c.repo);
+    const { wave } = await c.act("waves.start", { tag: "s13", title: "feat: wave", request: "review", plan: plan.store, tasks: [{ key: "a", title: "feat: add b", request: "WRITE b.txt" }] });
     expect((await c.wait({ wave: wave.id })).timedOut).toBe(false);
     const done = (await c.act("waves.get", { id: wave.id })).wave;
     expect(done.stage).toBe("merged");
-    const points = await planPoints("plan");
+    const points = await planPoints(plan.store);
     const pointOf = (text: string) => points.find((point) => point.text === text);
     expect([pointOf("MINOR-ONE"), pointOf("MINOR-TWO")].map((point) => [point?.state, point?.why, point?.wave, point?.task])).toEqual([
       ["closed", null, "s13", "a"],

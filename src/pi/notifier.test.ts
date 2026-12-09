@@ -17,7 +17,7 @@ import { taskLockPath, writeTask, type TaskRecord } from "../tasks.ts";
 import { lockFile } from "../lock.ts";
 import { recordScoutState, recordScoutUsage, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
 import { saveSettings } from "../settings.ts";
-import { appendPlannerEvent } from "../planner.ts";
+import { appendArchitectEvent } from "../architect.ts";
 import { appendWaveEvent, createWave, type NewWaveEvent } from "../waves.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "factory-notifier-test-"));
@@ -151,40 +151,12 @@ describe("scout reports to the session that started them", () => {
   });
 });
 
-describe("the planner tells the session whose write started its turn", () => {
-  test("a turn that planned is told once, and the session's widget gets its planner", async () => {
-    process.env.MEMORY_STORE_ROOT = join(scratch, `stores-${caseSerial()}`);
-    const store = `app/plan-${caseSerial()}`;
-    const turn = ID(1);
-    await appendPlannerEvent(store, { kind: "turn", id: turn, cause: { kind: "asked" }, planFileAt: "2026-01-01T00:00:00.000Z", origin: "session-0" });
-    await appendPlannerEvent(store, { kind: "end", id: turn, state: "done", undeclared: [] });
-    const keys: string[] = [];
-    const planners: string[][] = [];
-    const notifier = startNotifier({
-      origin: "session-0",
-      send: (_text, notice) => keys.push(notice.key),
-      isTaskSession: () => false,
-      factoryCheckout: scratch,
-      onWaves: (input) => planners.push(input.planners.map((planner) => planner.plan)),
-    });
-    stops.push(() => notifier.stop());
-    await notifier.look();
-    await notifier.look();
-    expect(keys.filter((key) => key.startsWith("planner:"))).toEqual([`planner:${store}:${turn}`]);
-    expect(planners.at(-1)).toEqual([store]);
-  });
-});
-
 describe("the widget's input", () => {
-  test("holds every wave's look (a merged one as last read), the planned entries of its plan and its planners", async () => {
+  test("holds every wave's look (a merged one as last read) and its plans' agents", async () => {
     process.env.MEMORY_STORE_ROOT = join(scratch, `stores-${caseSerial()}`);
     const store = `app/plan-${caseSerial()}`;
-    const dir = join(process.env.MEMORY_STORE_ROOT, store, "run");
-    mkdirSync(dir, { recursive: true });
-    const entries = ["p/open", "p/later"].map((tag) => ({ tag, title: tag, goals: [], scope: "s", after: [], reading: [], tasks: [], orchestrated: false }));
-    writeFileSync(join(dir, "execution-plan.jsonl"), `${JSON.stringify({ seq: 1, at: "2026-01-01T00:00:00.000Z", by: "planner", op: "add", id: "execution_plan-1", data: { waves: JSON.stringify(entries) } })}\n`);
-    await appendPlannerEvent(store, { kind: "turn", id: ID(9), cause: { kind: "asked" }, planFileAt: "2026-01-01T00:00:00.000Z", origin: "sess-A" });
-    await appendPlannerEvent(store, { kind: "end", id: ID(9), state: "done", undeclared: [] });
+    await appendArchitectEvent(store, { kind: "turn", id: ID(9), origin: "sess-A" });
+    await appendArchitectEvent(store, { kind: "end", id: ID(9), state: "done", decisions: [], specifications: [] });
     await waveOf(1, "sess-A", [{ kind: "stage", stage: "merged", reason: null }]);
     await createWave({ id: ID(2), repo: join(scratch, "repo"), tag: "p/open", plan: store, title: "open", request: "", branch: "wave-2", target: "main", base: "0".repeat(40), contracts: [], origin: "sess-A", createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
     const inputs: TreeInput[] = [];
@@ -199,8 +171,7 @@ describe("the widget's input", () => {
     expect(waves[ID(1)]).toMatchObject({ view: { stage: "merged" }, ended: expect.any(String) });
     expect(waves[ID(2)]).toMatchObject({ ended: null, agents: [] });
     expect(waves[ID(2)].began).toBe(waves[ID(2)].view.createdAt);
-    expect(last.planned.map((entry) => entry.tag)).toEqual(["p/later"]);
-    expect(last.planners.map((planner) => planner.plan)).toEqual([store]);
+    expect(last.plans.map((plan) => plan.plan)).toEqual([store]);
   });
 });
 

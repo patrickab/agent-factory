@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { lookBrainstorm, openBrainstorm } from "./brainstorm.ts";
@@ -76,7 +76,7 @@ test("from names live items of any brainstorm log; unknown ids are refused and w
   expect([idea, question, decision, plan, specification].map((item) => item.from)).toEqual([[], [], [], [], []]);
 
   const files = Object.values(logs).map((log) => log.file);
-  const contents = () => files.map((file) => readFileSync(file, "utf8"));
+  const contents = () => files.map((file) => (existsSync(file) ? readFileSync(file, "utf8") : ""));
   const cases: { write: (from: string[]) => Promise<{ from: string[] }> }[] = [
     { write: (from) => logs.idea.add({ title: "i", text: "", from }, "user") },
     { write: (from) => logs.question.add({ ...openQuestion, from }, "user") },

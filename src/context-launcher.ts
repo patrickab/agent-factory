@@ -32,7 +32,6 @@ import {
   PROMPT_FAST_LANE,
   PROMPT_MAP_LISTING,
   PROMPT_ORCHESTRATOR,
-  PROMPT_PLANNER,
   PROMPT_REVIEWER,
   PROMPT_SCOUT,
   PROMPT_STALE_AREA,
@@ -48,7 +47,6 @@ export type ContextRole =
   | "reviewer-fit"
   | "task-reviewer"
   | "orchestrator"
-  | "planner"
   | "architect"
   | "scout";
 
@@ -205,23 +203,6 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       ],
       otherTools: READING_AND_BASH_TOOLS,
     },
-  },
-  planner: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_PLANNER, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES],
-    first: [
-      { input: "brainstorm" },
-      MAP,
-      { input: "plan", heading: "## The plan" },
-      { input: "startedWaves", heading: "## What each started wave was given" },
-      { input: "contractListing", heading: "## The plan's existing contracts" },
-      { input: "header" },
-      { input: "why", heading: "## Why you get this turn" },
-      { input: "scouts", heading: "## The plan's scouts" },
-      { input: "capacity", heading: "## Agent capacity" },
-      { input: "instruction" },
-    ],
-    // brainstorm is loaded only when the repository has a brainstorm store
-    tools: { actions: [], factoryTools: ["scout", "map_read", "map_move", "map_retire", "plan_done", "brainstorm"], otherTools: READING_TOOLS },
   },
   architect: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_ARCHITECT, ROLE_PROMPT, REPOSITORY_RULES],

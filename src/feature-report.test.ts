@@ -4,7 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
-import { caseDir, caseTests, fakeRecord, makeRepo, TASK_AGENTS, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { approvedPlanStore, caseDir, caseTests, fakeRecord, makeRepo, TASK_AGENTS, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { writePlanReport } from "./feature-report.ts";
 import type { AgentLaunch } from "./state.ts";
 import { orchestratorHome } from "./orchestrator.ts";
@@ -12,7 +12,7 @@ import { memoryStoreRoot } from "./store.ts";
 import { writeTask } from "./tasks.ts";
 import { recordToolFailures } from "./tool-failures.ts";
 import { appendWaveEvent, createWave } from "./waves.ts";
-import { appendPlannerEvent } from "./planner.ts";
+import { appendArchitectEvent } from "./architect.ts";
 import { scoutDir, writeScoutDeclaration } from "./scouts.ts";
 
 useCoreFixture();
@@ -27,7 +27,7 @@ async function planWithTwoWaves(): Promise<{ store: string; orchestrated: string
   Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   const repo = makeRepo();
   await callAction("repos.add", {}, { cwd: repo });
-  const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+  const { store } = (await approvedPlanStore(repo)).plan;
   const declare = async (n: number, extra: Record<string, unknown>) => {
     const id = crypto.randomUUID();
     await createWave({ id, repo, tag: `plan/w${n}`, plan: store, title: "feat: w", request: "r", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {}, ...extra });
@@ -56,7 +56,7 @@ test("plans.report answers each wave's orchestrator output and cost, reviews and
   expect(waveOf(plain)).toMatchObject({ orchestrator: { output: 0, cost: 0 } });
 });
 
-test("plans.report answers the distinct recorded launches of orchestrator, reviewer and planner, the scouts and the tasks' agents", async () => {
+test("plans.report answers the distinct recorded launches of orchestrator, reviewer and architect, the scouts and the tasks' agents", async () => {
   const { store, orchestrated } = await planWithTwoWaves();
   const launch = (tier: string, model: string, thinking: string | null) => ({ tier, model, thinking }) as AgentLaunch;
   const [huge, big] = [launch("huge", "m1", "high"), launch("big", "m2", "medium")];
@@ -74,15 +74,15 @@ test("plans.report answers the distinct recorded launches of orchestrator, revie
   const scoutId = crypto.randomUUID();
   const caller = { kind: "wave" as const, id: orchestrated };
   await writeScoutDeclaration(scoutDir(caller, scoutId), { id: scoutId, caller, repo: caseDir, cwd: caseDir, concern: "CONCERN", questions: [], store: "s", plan: store, writes: ["map/a/b"], commit: "abc", agent: scoutAgent, createdAt: new Date().toISOString() });
-  for (const id of ["t1", "t2"]) await appendPlannerEvent(store, { kind: "launch", id, agent: huge });
+  for (const id of ["t1", "t2"]) await appendArchitectEvent(store, { kind: "launch", id, agent: huge });
   type Wave = { id: string; orchestrator: { launches: AgentLaunch[] }; reviewer: { launches: AgentLaunch[] }; scouts: unknown[]; tasks: { agents: unknown }[] };
-  const report = (await callAction("plans.report", { plan: store })) as { waves: Wave[]; planner: { launches: AgentLaunch[] } };
+  const report = (await callAction("plans.report", { plan: store })) as { waves: Wave[]; architect: { launches: AgentLaunch[] } };
   const wave = report.waves.find((candidate) => candidate.id === orchestrated)!;
   expect(wave.orchestrator.launches).toEqual([huge, big]);
   expect(wave.reviewer.launches).toEqual([firstReviewer, secondReviewer]);
   expect(wave.scouts).toEqual([{ id: scoutId, concern: "CONCERN", agent: scoutAgent }]);
   expect(wave.tasks[0]!.agents).toEqual(TASK_AGENTS);
-  expect(report.planner.launches).toEqual([huge]);
+  expect(report.architect.launches).toEqual([huge]);
   expect(report.waves.some((candidate) => "thinking" in candidate)).toBe(false);
 });
 
@@ -97,7 +97,7 @@ test("plans.report answers per role the cache share of the first assistant messa
   writeSession(record, [TASK_ENTRY, assistant({ input: 20, cacheRead: 60, cacheWrite: 20 })]);
   await appendWaveEvent(orchestrated, { kind: "task", key: "lone", taskId: record.id, sessionId: record.sessionId });
   const { cache } = (await callAction("plans.report", { plan: store })) as { cache: Record<string, number | null> };
-  expect(cache).toEqual({ orchestrator: expect.closeTo(0.6), coder: expect.closeTo(0.6), reviewer: null, planner: null, architect: null, scout: null });
+  expect(cache).toEqual({ orchestrator: expect.closeTo(0.6), coder: expect.closeTo(0.6), reviewer: null, architect: null, scout: null });
 });
 
 test("writePlanReport writes a section per wave with its orchestrator's launches, tasks and rejections, and nothing for a store without a directory", async () => {

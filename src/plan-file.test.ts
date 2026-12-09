@@ -3,9 +3,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { orchestratorHome } from "./orchestrator.ts";
 import { callAction } from "./core.ts";
-import { callFactoryTool } from "./factory-tool.ts";
-import { caseDir, caseTests, expectError, fakeRecord, makeRepo, RUN, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { caseDir, caseTests, expectError, fakeRecord, makeRepo, RUN, startPlanStore, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { writeTask } from "./tasks.ts";
+import { writePlanFile } from "./plan-file.ts";
 import { appendWaveEvent, createWave } from "./waves.ts";
 
 useCoreFixture();
@@ -16,21 +16,22 @@ async function startedPlan(): Promise<{ repo: string; store: string }> {
   Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   const repo = makeRepo();
   await callAction("repos.add", {}, { cwd: repo });
-  const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+  const { store } = await startPlanStore(repo);
   return { repo, store };
 }
 
 const goal = (id: string, requirements = [`${id} works`]) => ({ id, title: `Goal ${id}`, requirements });
 
-describe("plans.write", () => {
-  type Written = { goals: string[]; changed: boolean; changes: { goal: string; old: unknown; new: unknown }[] };
+describe("writePlanFile", () => {
+  type Written = { file: { goals: { id: string }[] }; changed: boolean; changes: { goal: string; old: unknown; new: unknown }[] };
+  const ids = (written: Written) => written.file.goals.map((written) => written.id);
 
   test("an edit is known per goal", async () => {
-    const { repo, store } = await startedPlan();
-    const write = async (goals: unknown[]) => (await callAction("plans.write", { plan: store, goals }, { cwd: repo })) as Written;
+    const { store } = await startedPlan();
+    const write = (goals: unknown[]): Promise<Written> => writePlanFile(store, goals);
 
     const first = await write([goal("a"), goal("b")]);
-    expect(first).toMatchObject({ changed: true, goals: ["a", "b"] });
+    expect([first.changed, ids(first)]).toEqual([true, ["a", "b"]]);
     expect(first.changes).toEqual([
       { goal: "a", old: null, new: goal("a") },
       { goal: "b", old: null, new: goal("b") },
@@ -45,83 +46,29 @@ describe("plans.write", () => {
       { goal: "a", old: goal("a"), new: null },
     ]);
 
-    expect(await write([goal("c"), edited])).toMatchObject({ changed: true, changes: [], goals: ["c", "b"] });
+    const reordered = await write([goal("c"), edited]);
+    expect([reordered.changed, reordered.changes, ids(reordered)]).toEqual([true, [], ["c", "b"]]);
   });
 
   test("an invalid plan file stores nothing", async () => {
-    const { repo, store } = await startedPlan();
+    const { store } = await startedPlan();
     const task = (key: string, extra: Record<string, unknown> = {}) => ({ key, title: `feat: ${key}`, request: `do ${key}`, ...extra });
     const refused: unknown[][] = [
       [],
       [goal("a"), goal("a")],
       [goal("a b")],
       [{ id: "a", title: "Goal a" }],
-      [goal("a", [""])],
       [{ ...goal("a"), tasks: [task("t")] }, { ...goal("b"), tasks: [task("t")] }],
       [{ ...goal("a"), tasks: [task("t", { after: ["nope"] })] }],
       [{ ...goal("a"), tasks: [task("t", { title: "do it" })] }],
     ];
-    for (const goals of refused) await expectError(callAction("plans.write", { plan: store, goals }, { cwd: repo }), "invalid");
-    await expectError(callAction("plans.write", { plan: "nobody/none", goals: [goal("a")] }, { cwd: repo }), "not_found");
+    for (const goals of refused) await expectError(writePlanFile(store, goals), "invalid");
 
-    const written = (await callAction("plans.write", { plan: store, goals: [goal("a"), goal("b")] }, { cwd: repo })) as Written;
+    const written = await writePlanFile(store, [goal("a"), goal("b")]);
     expect(written.changes.map((change) => [change.goal, change.old])).toEqual([
       ["a", null],
       ["b", null],
     ]);
-  });
-});
-
-describe("pending changes", () => {
-  type Written = { at: string; goals: string[]; changed: boolean; changes: unknown[] };
-  type PlanGoals = { at: string; goals: { id: string; requirements: string[] }[] };
-  const editedA = goal("a", ["a works faster"]);
-  const editedB = goal("b", ["b works offline"]);
-
-  /**
-   * A started plan with the applied goals a and b, and pending changes to both.
-   */
-  async function pendingPlan() {
-    const plan = await startedPlan();
-    const call = async (action: string, params: Record<string, unknown> = {}) => callAction(action, { plan: plan.store, ...params }, { cwd: plan.repo });
-    await call("plans.write", { goals: [goal("a"), goal("b")] });
-    const applied = (await call("plans.get")) as PlanGoals;
-    const first = (await call("plans.write", { goals: [editedA, goal("b")], pending: true })) as Written;
-    const second = (await call("plans.write", { goals: [editedA, editedB], pending: true })) as Written;
-    return { ...plan, call, applied, first, second };
-  }
-  const bothChanges = [
-    { goal: "a", old: goal("a"), new: editedA },
-    { goal: "b", old: goal("b"), new: editedB },
-  ];
-
-  test("a pending write changes nothing applied", async () => {
-    const { repo, store, call, applied, first, second } = await pendingPlan();
-    expect(first).toMatchObject({ changed: true, changes: [{ goal: "a", old: goal("a"), new: editedA }] });
-    expect(second).toMatchObject({ changed: true, changes: bothChanges });
-    const now = (await call("plans.get")) as PlanGoals;
-    expect([now.at, now.goals.map((g) => g.requirements)]).toEqual([applied.at, [["a works"], ["b works"]]]);
-    expect(await call("plans.pending")).toEqual({ store, changes: bothChanges });
-    const { card } = await callFactoryTool({ action: "plans.pending", plan: store }, "supervisor", { cwd: repo });
-    const text = (card as { text?: string }).text ?? "";
-    expect(["a works", "a works faster", "b works", "b works offline"].map((requirement) => text.includes(`- ${requirement}\n`) || text.endsWith(`- ${requirement}`))).toEqual([true, true, true, true]);
-    await expectError(call("plans.write", { goals: [goal("a"), goal("c")] }), "refused");
-    expect(((await call("plans.get")) as PlanGoals).at).toBe(applied.at);
-  });
-
-  test("a flush applies every pending change as one version", async () => {
-    const { call, applied } = await pendingPlan();
-    expect(await call("plans.flush")).toMatchObject({ changed: true, goals: ["a", "b"], changes: bothChanges });
-    const now = (await call("plans.get")) as PlanGoals;
-    expect([now.at > applied.at, now.goals.map((g) => g.requirements)]).toEqual([true, [["a works faster"], ["b works offline"]]]);
-    expect(await call("plans.pending")).toMatchObject({ changes: [] });
-    expect(await call("plans.flush")).toMatchObject({ changed: false, changes: [] });
-    expect(await call("plans.write", { goals: [editedA] })).toMatchObject({ changed: true });
-
-    await call("plans.write", { goals: [goal("a")], pending: true });
-    await call("plans.write", { goals: [editedA], pending: true });
-    expect(await call("plans.pending")).toMatchObject({ changes: [] });
-    expect(await call("plans.flush")).toMatchObject({ changed: false, changes: [] });
   });
 });
 
@@ -167,7 +114,7 @@ describe("the plan by goal", () => {
   test("plans.get and plans.report group the waves by goal, a wave counting whole in each", async () => {
     const plan = await startedPlan();
     const goals = [goal("a"), goal("b"), goal("c")];
-    await callAction("plans.write", { plan: plan.store, goals }, { cwd: plan.repo });
+    await writePlanFile(plan.store, goals);
     const one = await plannedWave(plan, 1, ["a"], [{ key: "pending", files: ["src/x.ts"] }, { key: "merged" }]);
     await mergedTask(one.id, "merged", one.taskIds[1], plan.repo, "c0ffee1234567890");
     const two = await plannedWave(plan, 2, ["a", "b"], [{ key: "t" }]);

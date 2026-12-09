@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { handOver, launchSpec, orderWave } from "./core-plan.ts";
-import { caseDir, expectError, fakeRecord, makeRepo, prompts, restingTask, RUN, runnerHolding, TASK_ENTRY, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { startPlanStore, caseDir, expectError, fakeRecord, makeRepo, prompts, restingTask, RUN, runnerHolding, TASK_ENTRY, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { writeTask, type TaskRecord } from "./tasks.ts";
 import type { FactoryErrorCode } from "./util.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
@@ -412,15 +412,15 @@ describe("waves.update with after", () => {
   });
 });
 
-describe("plans.write with goal from", () => {
+describe("plan file goal from", () => {
   test("plans.get answers a goal's from, and no from key for a goal without one", async () => {
     const repo = makeRepo(true, "repo-goal-from");
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const { store } = await startPlanStore(repo);
     const goals = [
       { id: "g1", title: "G1", requirements: ["R"], from: ["specification-1", "idea-2"] },
       { id: "g2", title: "G2", requirements: ["R"] },
     ];
-    await callAction("plans.write", { plan: store, goals });
+    await writePlanFile(store, goals);
     const answered = (await callAction("plans.get", { plan: store })) as { goals: Record<string, unknown>[] };
     const [first, second] = answered.goals;
     expect(first.from).toEqual(["specification-1", "idea-2"]);

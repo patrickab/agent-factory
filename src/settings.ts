@@ -23,7 +23,7 @@ export type Tier = (typeof TIERS)[number];
 export const WAVE_TIERS: readonly Tier[] = ["small", "big", "huge"];
 /** The tiers a `tasks.start` task may name, by its role. */
 export const TASK_TIERS: Record<TaskRole, readonly Tier[]> = { coder: ["mini", "small", "big"], documenter: ["mini", "small", "big"] };
-export const MODEL_ROLES = ["coder", "reviewer", "orchestrator", "scout", "planner", "architect"] as const;
+export const MODEL_ROLES = ["coder", "reviewer", "orchestrator", "scout", "architect"] as const;
 export type ModelRole = (typeof MODEL_ROLES)[number];
 
 export type Scope = "repo" | "task" | "wave";
@@ -41,7 +41,7 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
     schema: {
       type: "object",
       description: "The tier each role runs on; coder: the tiers a task's model may name, the last one its default",
-      properties: { coder: { type: "array", items: TIER }, reviewer: TIER, orchestrator: TIER, scout: TIER, planner: TIER, architect: TIER },
+      properties: { coder: { type: "array", items: TIER }, reviewer: TIER, orchestrator: TIER, scout: TIER, architect: TIER },
     },
     scopes: ALL,
   },

@@ -17,8 +17,8 @@ The views (what agents read, what people see): `VIEWS.md`. Every action's parame
 | **gates** | The commands of the target's `factory.yaml` that must pass on exactly the tree that lands |
 | **wave** | Declared tasks on the branch `<target>-<tag with / as ->`, started in the order of their `after`, then reviewed and merged by the wave's runner |
 | **tag** | Path segments (`plugin/m1/w1`) grouping tasks and waves; filters match the tag or its prefix + `/` |
-| **plan** | A memory-store store a wave works by: its contracts, its feedback and, under `run/`, the wave's home |
-| **point** | Something a reviewer or coder noted that no round acted on (a minor finding, a `risk` or `contract_change` note, a handover to an ended task), with an id, a kind and a state `open` or `closed`. A plan's list is `run/points.jsonl` of the plan's store, appended by the factory only when a wave with a plan merges, and it outlives `waves.remove`; `points.close {plan, ids, drop?}` closes points or, with `drop: true`, removes them (`src/feature-points.ts`) |
+| **plan** | A brainstorm plan record and, per repository of its specifications, a memory-store store its waves work by: its contracts, plan file and, under `run/`, the waves' homes; its points, feedback and leads' decisions are brainstorm records |
+| **point** | Something a reviewer or coder noted that no round acted on (a minor finding, a `risk` or `contract_change` note, a handover to an ended task), with an id, a kind and a state `open` or `closed`. A plan's list is the `point` records of its brainstorm linked to its plan record (`from`), appended by the factory only when a wave with a plan merges, and it outlives `waves.remove`; `points.close {plan, ids, drop?}` closes points or, with `drop: true`, removes them (`src/feature-points.ts`) |
 | **contract** | Facts the tasks of a wave work by (`<plan>/run/contract/<name>/<fact>` or `<plan>/run/contract/<name>.md`); the wave's orchestrator writes them (`contract_write`) and the supervisor changes them (`contracts.apply`), a change as its changed parts (the fact's heading, its old and its new text) reaches the orchestrator of every orchestrated wave listing the contract, which tells only the coders it affects, and the started tasks of a wave declared with tasks; `contracts.apply` answers them as `orchestrators`, `notified`, `kept` and `done`. A direct edit of the store is caught by a coder's check before its next turn and reported to every wave listing the contract |
 | **scout** | A read-only `pi` child that answers a concern from the repository's map and writes what it learns there |
 | **rest** | No runner lives and the task waits (`waiting_approve` with `merge: review`, `waiting_answer`, `blocked`), ended (`done`, `cancelled`; a message runs a `done` task outside a wave again) or was interrupted |
@@ -113,35 +113,29 @@ A wave task may name the files it changes: `files`, repository paths, a director
 
 A wave's task is one text (`request`) or fields: `change`, `contracts` as `{name, fact?}`, `facts` as map paths and `tests` as `{acceptance, unit, integration}` of `{file, interface, given, when, then}` (all lists empty: no test). `src/task-shape.ts` holds the one validator (`checkTaskBody`) and the one renderer (`taskMarkdown`): the wave log stores the body, the coder, the reviewer and every view get its rendering. A task (`tasks.start` or a wave's task spec) takes an optional `role`, `coder` (default) or `documenter` (documentation, prompts, skills, any pure writing; `TASK_ROLES` in `src/task-shape.ts`): the documenter runs on the coder tiers with its own system prompt, and the views name the task's agent by its role. A coder's first message holds, before its task, the module map part (the task's `facts` whole), then the referenced contract facts, built in its session at the start by `compose` (`src/context-launcher.ts`); `workMap` (`src/repo-map.ts`) renders the part's listing and named files (stale facts marked), a task outside a wave has no facts.
 
-`plans.start {repo, name, branch?}` starts a plan: it creates the memory store `<repository's dir name>/<name>` with `run` (the names `map` and `brainstorm` are refused), the central branch (default `name`) off the branch checked out in the caller's cwd (its target, where the plan lands) with its worktree (`agent-worktree` when on PATH), and records repository, branch, worktree and target in the store's `run/plan.md`, the plan's only record. It is refused when the store or the branch exists. Deploy order for a format change: push the branch, deploy, restart every process that writes the converted files (pi-hosts, supervisor sessions), run the one-time scripts, delete the scripts in a commit. A `waves.start` with that `plan` targets the central branch (`src/feature-plans.ts`).
+A plan starts in the brainstorm (`src/feature-brainstorm.ts`, `startApprovedPlan`): once its `plan` record has `approved: yes`, every write of the plan record or of one of its specifications (the user's `brainstorm.call`, the supervisor's brainstorm tool in Pi) runs the approval. It is idempotent and runs under a lock per brainstorm and plan name; a done architect turn and a landed plan store run it again. The user and the supervisor may both approve. It is refused, after the item was written and with nothing created or declared, when the plan has no specification, a question on a specification's ideas is open, a specification links to an id of no live record, a specification title is not a conventional commit title, the specifications it builds on form a cycle, a `repository` is no git repository, the plan name is `map` or `brainstorm`, or a store of that name exists that the plan record does not list.
 
-The plan file holds what the user asked for, once per plan. The supervisor writes it with `plans.write {plan, goals}`, always whole: a goal has an `id`, a `title` and bullets (`today`, `requirements`, `constraints`) and may hold written tasks (`tasks`, as the tasks of `waves.start`). Every write is kept as a version in the plan's store (`run/plan-file.jsonl`, `src/plan-file.ts`); the answer names what changed per goal with its `old` and `new`. The factory never writes into the requirements.
+A specification is one wave's goal. Its `repository` names the repository its wave is built in (empty: the brainstorm's own). Per repository the approval creates the plan store `<repository's dir name>/<plan name>` when missing (`createPlanStore` in `src/feature-plans.ts`): the memory store with `run`, the central branch named after the plan off the branch checked out in the repository's primary checkout (its target, where the plan lands), the branch's worktree (`agent-worktree` when on PATH) and `run/plan.md` with `repository`, `branch`, `worktree`, `target` and `brainstorm` (the repository whose brainstorm holds the plan record; `planRecordOf` finds the record by the store's plan name). The store is added to the plan record's `factory_plans`, which only the approval writes. A `waves.start` with that `plan` targets the central branch. Deploy order for a format change: push the branch, deploy, restart every process that writes the converted files (pi-hosts, supervisor sessions), run the one-time scripts, delete the scripts in a commit.
 
-A change can be held back: `plans.write` with `pending: true` buffers the whole list as a pending version (`goals` is the list as it shall be once applied); no planner turn starts, no wave is declared, no orchestrator wakes. `plans.pending {plan}` shows the pending changes, the old and the new goal each. `plans.flush {plan}` applies all of them as one change and then advances the plan as a write does; nothing pending is not an error. A `plans.write` without `pending` is refused while changes are pending. Only `plans.flush` applies them: a planner turn and a wave declaration work on the last applied version.
+The plan file of each store holds that repository's specifications as goals, highest priority first: a goal has the specification's id, `from: [id]`, a `title` and bullets (`today`, `requirements`, `constraints`). The approval rewrites it whole; every write is kept as a version in the store (`run/plan-file.jsonl`, `src/plan-file.ts`). The factory never writes into the requirements.
 
-A plan with a plan file runs by itself: `plans.start`, then `plans.write`. The first write starts the planner, which forms the waves of the plan as the execution plan; the factory declares each wave once it can start, and the plan lands once it is settled. The supervisor declares no wave of such a plan by hand; it changes the plan file, the order of the waves not started (`plans.arrange`) or the tasks of a declared wave.
+A specification builds on the specifications of the same plan its `from` names. Each specification gets one wave, declared once and never again (a wave of its store listing its id in `goals`, in any stage, cancelled too, counts): tag `<plan name>/<spec id>`, the specification's title, `goals: [id]`, its goal markdown as `goal` and `request`, thinking `high`, and its lead orchestrates it at once. It waits until every specification it builds on has a wave; one in the same repository becomes its `after`, one in another repository must have merged and its store landed (`isPlanLanded`) first. All other waves run side by side. The approval repeats its pass until one declares nothing, so dependents of a wave declared in the same call follow at once.
 
-The execution plan (`src/execution-plan.ts`, its only reader and writer) lives in `run/execution-plan.jsonl` of the plan's store, one version per line, the last one current, each with `at`, `by` (`planner` or `supervisor`) and `architect` (whether it asks for an architect turn, see below). An entry holds a wave: `tag`, `title`, the `goals` it serves, its `scope` (what of its goals it builds), `after` (tags of the plan's waves it comes after), `reading` (map paths its orchestrator starts from), `tasks` (keys of written tasks of the plan file, placed as they are, or, when not orchestrated, tasks written into the entry in the structured shape), `orchestrated` (false: the wave is its tasks, without an orchestrator) and `thinking` (its orchestrator's level, `low`, `medium` or `high`; absent: medium). An entry is started once a wave of the plan carries its tag; a started entry never changes again. Waves not started exist only as entries: a write replaces all of them, keeps the started ones first, and is refused whole when an entry breaks a rule (an unknown goal or task, a task placed twice or nowhere, a cycle, a started tag). An entry is declared (`waves.start` with `goal` and its written tasks, or only its tasks when not orchestrated) when every wave it comes after has merged its tasks, or at once when its remaining waits are all declared waves that provide a contract it consumes (per the newest done architect turn): it then starts them as `mergeOnly` (it orchestrates at once, its tasks start once they merged their tasks); its goal text is its scope and the goals it serves. One behind a cancelled wave waits until the execution plan changes. A declaration that fails leaves the entry planned and is tried again (`src/feature-planner.ts`).
+The architect writes the contracts between a store's specifications (`src/architect.ts`, `src/architect-runner.ts`), only when the plan record has `architect: yes` (default `no`) and until its first done turn (`architectPending`). Until then the approval declares no wave of that store and starts the architect's detached runner instead (`startArchitect`, a pid lock per store; records under `architects/<store>` in the factory home). It is a model role (`roles.architect`, `big` by default), thinking medium, one fresh Pi session on the short cache in a pi-slot checked out at the central branch's tip. Its brief holds the map (`mapPart`: over `maxMapChars` the listing), the plan document and every contract of the store. Its tools are read-only plus `map_read`, `contract_write` (the orchestrator's, creating the store's contract when new; `write_doc` refused) and `architect_done {decisions, specifications}`, which names its decisions with their reasons and per specification the contracts it `provides` and `consumes`; they are passed as the wave's `contracts` at its declaration. After a done turn the runner runs the approval. A failed turn (non-zero exit, changed worktree, no `architect_done`) ends the runner and tells the session that caused it; the next write of the plan record or a specification starts it again.
 
-The planner forms the execution plan: a model role (`roles.planner`, `small` by default) on the plan's repository. Every turn is a fresh Pi session on the short cache, in a pi-slot checked out at the central branch's tip, with its records under `planners/` in the factory home (`src/planner.ts`, `src/planner-runner.ts`). Its brief holds the map (`mapPart`: over `maxMapChars` the listing with stale counts), the plan document of `plans.get`, what each started wave was given, why it gets the turn (the goals changed before and after, the milestone that ended, or that it was asked) and the plan's scouts. Its tools are read-only plus `scout`, `map_read`, `map_move`, `map_retire` and `plan_done {waves, returns?}`, which stores the waves not started as the execution plan (`returns` names a started wave and its changed requirement, see below) and ends the turn (an invalid plan is the tool's error and the turn goes on). It curates the map before it cuts (merges files on one subject, retires facts that no longer hold, scouts the stale facts its plan needs) and sets each orchestrator's thinking level. It writes the tasks of a wave without an orchestrator only when each can be stated completely from the requirements and the map, no task of any other wave; it writes no contract and changes no file. It gets a turn when the plan file changed since its last turn, when a milestone of the plan ended (every wave of a tag prefix final, one merged), and on `plans.arrange {plan}`; a trigger during a turn is taken by the next one. A milestone's turn names every milestone ended since the last turn and first sends scouts to rewrite the map facts the plan's commits made stale, one per map file (`rewriteStaleMap` in `src/feature-planner.ts`). A turn that ends without `plan_done`, with a changed worktree or a failing exit is `failed`, one whose runner died is `interrupted`; neither runs again by itself, the supervisor gets an attention notice and runs `plans.arrange`.
-
-The architect writes the contracts between the waves not started (`src/architect.ts`). The planner decides each turn whether it is needed: `plan_done`'s required `architect` is true when waves not started need interfaces between them (or with other plans) that no contract settles, or the turn's plan-file change alters one. The decision is stored on the execution-plan version (`architect`; a version without it reads false, `plans.arrange` writes false); a version asking for it is always appended, also with unchanged waves. While the current version asks for it and no architect turn for that version ended done, nothing of the plan is declared and the plan is not settled. The planner's runner runs the turn right after such a planner turn, before declaring: a model role (`roles.architect`, `big` by default), thinking medium, a fresh Pi session on the short cache in a pi-slot checked out at the central branch's tip. Its brief holds the map (over `maxMapChars`: the files the reading lists of the planned entries name whole, then the listing of the rest), the plan document, and every contract of the plan's store. Its tools are read-only plus `map_read`, `contract_write` (the orchestrator's, creating the store's contract when new; `write_doc` refused) and `architect_done {decisions, waves}`, which names its decisions with their reasons and per entry the contracts it `provides` and `consumes`. Those of the newest done turn are passed as the wave's `contracts` when the entry is declared. A turn that fails (non-zero exit, changed worktree, no `architect_done`) fails the planner's turn with an error starting `the architect`: the hold stays and the supervisor's retry is the planner's (`plans.arrange {plan}`, a new turn that decides again).
-
-`plans.arrange {plan, waves?}` is the supervisor's one action for the order and grouping of the waves not started: with `waves` (entries as above) they replace the execution plan's entries not started and what can start is declared; without it the planner takes a turn now, refused while one runs and invalid without a plan file. It answers the execution plan with each entry's state, the declared tags and the failed declarations.
-
-A `plans.write` changes no started wave: it stores the plan file, declares what can start and starts the planner's turn, which plans the difference as a follow-up wave. Only when a started wave would build something wrong does the planner name the wave and the changed requirement in `plan_done`'s `returns`; the factory then returns that wave to its orchestrator through `waves.update`, with the requirement appended to its goal. The supervisor still changes a running wave on purpose with `waves.update`. A merged wave is never changed; what it lacks the planner plans as a new wave. Hand-declared waves keep their texts. Written tasks are placed in a wave as they are at its declaration and are not synced later: a declared wave's tasks change with `tasks.update`, `waves.add` and `tasks.cancel`.
-
-`plans.get {plan}` reads the plan file with the state computed per goal: the waves serving it, their tasks (title, state, commit, files) and the cost, and `execution`: the execution plan with each entry's state (`planned` or its wave's stage), wave and the tags it waits for. Its document ends with the execution plan. The state is stored nowhere.
+`plans.get {plan}` reads the plan file with the state computed per goal: the waves serving it, their tasks (title, state, commit, files) and the cost. The state is stored nowhere.
 
 `waves.start` and `waves.update` take `goals`, the ids of the goals a wave serves, checked against the plan file. A wave without `goals` works as before.
 
-`plans.finish {plan}` lands a plan once the owner approved it. It is refused while a wave of the plan is not merged or cancelled, and while the central tip is not known green. Before the tip is proven, the decisions of the repository's brainstorm (`src/brainstorm.ts`) are rendered to `DECISIONS.md` (`src/decisions-file.ts`) and committed on the central branch when they changed, so the target carries them. A tip no factory merge produced gets a gate proof (`src/gates-prove.ts`), and the call is refused until that proof passed. The central branch then lands on the plan's target branch with the waves' landing (`src/merge.ts`: rebase onto a moved target, merge gates only when the rebase moved the tip, autostash of a dirty checkout). The store and the central worktree stay.
+`plans.finish {plan}` lands a plan store. It is refused while a wave of the plan is not merged or cancelled, and while the central tip is not known green. Before the tip is proven, the decisions of the plan's brainstorm (`plan.brainstorm`, `src/brainstorm.ts`) are rendered to `DECISIONS.md` (`src/decisions-file.ts`) and committed on the central branch when they changed, so the target carries them. A tip no factory merge produced gets a gate proof (`src/gates-prove.ts`), and the call is refused until that proof passed. The central branch then lands on the plan's target branch with the waves' landing (`src/merge.ts`: rebase onto a moved target, merge gates only when the rebase moved the tip, autostash of a dirty checkout). The store and the central worktree stay.
 
 Every merge into a repository's target (a task outside a wave, a wave without a plan, a plan's landing; not a merge into a wave branch or a plan's central branch) renders the repository's memory store through repo-map's plugin into `.docs/` (`.docs/module-map.md`, `.docs/map/<area>/<subject>.md`; `renderDocs` in `src/feature-render.ts`, called from `mergeWorktree` through the `render` option of `MergeInput`). It runs after the rebase and commits the changed files in one commit before the merge gates, which therefore run on that tree; the gate-skip shortcuts do not apply when a render commit was made. A repository without a memory store renders nothing. The files are for people; agents read the store. This repository's `.repomapignore` holds `.docs/`, so the module map does not list them. A render failure puts `.docs/` back and the merge lands without the render commit; the declaring session gets one attention notice (records under `<factory home>/render-failures/`, the `render` feature).
 
-A plan lands by itself once it is settled: no entry of the execution plan is planned, no planner turn is due and the planner's last turn ended `done` (a plan without a plan file: always). When the last wave of such a plan ends (`landFinishedPlan` in `src/wave-plan.ts`) and at least one merged, the runner calls `plans.finish` (never pushed). A refusal or failure reaches the supervisor as a note of that wave; `plans.finish` can run again after later waves and lands what is new.
+A plan store lands by itself once every wave of it is final and at least one merged (`landFinishedPlan` in `src/wave-plan.ts`): the runner of the last wave calls `plans.finish` (never pushed), then runs the approval for specifications that waited on that landing. A refusal or failure reaches the supervisor as a note of that wave; `plans.finish` can run again after later waves and lands what is new.
 
-`plans.report {plan}` is the read-only numbers for the retro: per wave its stage, cost, wall time by stage, rejections (task, round and the files their findings cite), timeouts, flaky test names, the count of feedback entries, `orchestrator {output, cost, launches}`, `reviewer {launches}` (each distinct recorded launch: tier, model, thinking, in order of first use), `scouts` (every scout of the wave and its tasks with its recorded launch) and `reviews` (how many reviews of the wave ran); per task, pending ones too, its state, cost, rounds, time by state, questions asked, timeouts, flaky names and its recorded `agents`. It is by goal as well: per goal of the plan file its cost and the waves serving it, and per wave the `goals` it serves. A wave serving several goals counts whole in each; the total counts each wave once. `planner {cost, launches}` is the planner's turns and scouts (`architect {cost, launches}` likewise), counted once in the total. It lists the plan's open points (one row each) and counts the closed ones (`points {open, closed}`). It computes them from what `waves.get` and `tasks.get` read and stores nothing (`src/feature-report.ts`). The wave's runner rewrites `run/report.md` of the plan's store whole from state after every step (`writePlanReport`): per wave its orchestrator's launches (tier, model, thinking), output tokens and cost, the review's outcome and its tasks with their state; it is derived and never read back. `plans.report`'s `cache` field gives per role (coder, reviewer, orchestrator, planner, architect, scout) the share of the input tokens of each session's first assistant turn that was read from the cache, summed per role, null without data; it measures whether first contexts share a cached prefix.
+What a plan gives back lives in its brainstorm, linked to the plan record by `from`: `point` records (open points: a wave's minor findings, notes, handovers; closed with `points.close`), `feedback` records (the feedback tool's, of tasks with a plan) and a `decision` record per decision of a lead's `orchestration_done` (`<reason>` and `Wave <tag>`, by `orchestrator`). The wave contract's `decisions` fact stays for the wave's own agents.
+
+`plans.report {plan}` is the read-only numbers for the retro: per wave its stage, cost, wall time by stage, rejections (task, round and the files their findings cite), timeouts, flaky test names, the count of feedback entries, `orchestrator {output, cost, launches}`, `reviewer {launches}` (each distinct recorded launch: tier, model, thinking, in order of first use), `scouts` (every scout of the wave and its tasks with its recorded launch) and `reviews` (how many reviews of the wave ran); per task, pending ones too, its state, cost, rounds, time by state, questions asked, timeouts, flaky names and its recorded `agents`. It is by goal as well: per goal of the plan file its cost and the waves serving it, and per wave the `goals` it serves. A wave serving several goals counts whole in each; the total counts each wave once. `architect {cost, launches}` is the architect's turns, counted once in the total, and `scouts {cost}` the plan's own scouts. It lists the plan's open points (one row each) and counts the closed ones (`points {open, closed}`). It computes them from what `waves.get` and `tasks.get` read and stores nothing (`src/feature-report.ts`). The wave's runner rewrites `run/report.md` of the plan's store whole from state after every step (`writePlanReport`): per wave its orchestrator's launches (tier, model, thinking), output tokens and cost, the review's outcome and its tasks with their state; it is derived and never read back. `plans.report`'s `cache` field gives per role (coder, reviewer, orchestrator, architect, scout) the share of the input tokens of each session's first assistant turn that was read from the cache, summed per role, null without data; it measures whether first contexts share a cached prefix.
 
 A wave is declared with `tasks`, with a `goal` (requirements and constraints only) and a `plan`, or with both: a goal wave that starts with tasks; neither is refused. A goal wave starts (or, queued, starts later) in the stage `orchestrating`: the wave's orchestrator, its own Pi session whose dir is the wave's (`orchestratorHome` in `src/orchestrator.ts`; its process cwd is the pi-slot of its turn, at the wave branch's tip) resumed by every turn of the wave (orchestrating, a coder's question, a ruling, relaying a change; one turn at a time; the sessions of a plan's waves run side by side, each turn in a pi-slot; the short cache, the wave's `thinking` per kind of turn (`TURN_THINKING`: orchestrating the wave's level, an answer, a relay or a ruling on a block at most medium, a ruling on a rejection high), the tier of the role `orchestrator`, `huge` by default), reads the wave's branch in that pi-slot with the reviewer's read-only guard and tools (`src/pi/reviewer-tool.ts`) and starts from its brief (`orchestratingBrief`). Its turn ends with `orchestration_done {summary, decisions}`, recorded as an `orchestrated` event; the wave then builds. A turn that ends without it, with no task in the wave (unless it holds tasks), or with a changed worktree, and a plan document that cannot be read, block the wave (`infra`), and `waves.retry` runs the turn again (`src/orchestrator.ts`, `orchestrate` in `src/wave-build.ts`). A turn never waits or polls: what it cannot do yet rests in the wave's log.
 
@@ -157,7 +151,7 @@ The orchestrator writes the wave with its own tools (`src/pi/reviewer-tool.ts`):
 
 A task the orchestrator cannot add because a task of an unordered open wave names its files is held: `add_task` adds nothing and records a `held` event (the task's key, the holders' ids), and tells the orchestrator to add what it can and end the turn. The wave's `heldBy` lists the holders (its card shows `orchestration waits`) and the wave builds but does not review. Once every holder is merged, cancelled or removed, its runner returns the wave to `orchestrating`; the orchestrator's brief of that turn shows the stage's detail (the ended waves) and the wave's tasks, and asks for the tasks the wave still lacks. A turn that added no task but holds one does not block the wave.
 
-The factory never changes an orchestrator's context. A session starts from its brief (`brief.md` in the wave's orchestrator directory, written before every orchestrating turn): the plan document of `plans.get` (per goal its state, every wave with its tasks, the execution plan), the wave's contracts with every fact, the names of its own and the store's other contracts, with a plan the facts of the contracts of the waves it comes after that it does not list itself, then its own part: the wave's goal, the wave's tasks with key, state and title whenever it has some (written tasks stay as they are), what runs now with a plan (the free pi-slots and the started tasks of the open waves on its target, with their files) and the plan's scouts with their reports. The map is in the system prompt only, never in the brief; over `maxMapChars` a wave whose execution plan entry has a reading list gets those files whole there first (stale or missing facts marked), then the listing of the rest. The orchestrator writes the tasks that can start now first, the longest first. What a later session needs, the orchestrator leaves in documents: contracts, the map, the decisions of `orchestration_done`.
+The factory never changes an orchestrator's context. A session starts from its brief (`brief.md` in the wave's orchestrator directory, written before every orchestrating turn): the plan document of `plans.get` (per goal its state, every wave with its tasks), the wave's contracts with every fact, the names of its own and the store's other contracts, with a plan the facts of the contracts of the waves it comes after that it does not list itself, then its own part: the wave's goal, the wave's tasks with key, state and title whenever it has some (written tasks stay as they are), what runs now with a plan (the free pi-slots and the started tasks of the open waves on its target, with their files) and the plan's scouts with their reports. The map is in the system prompt only, never in the brief. The orchestrator writes the tasks that can start now first, the longest first. What a later session needs, the orchestrator leaves in documents: contracts, the map, the decisions of `orchestration_done`.
 
 A coder's question (`factory_ask_supervisor`) in a goal wave goes to the orchestrator session of that task's wave, not the supervisor: the wave's runner gives each open question a turn of the orchestrator (`answerQuestion` in `src/orchestrator.ts`, `answerQuestions` in `src/wave-build.ts`). Its last message reaches the coder through `tasks.message`, recorded as a decision of the wave's session. An orchestrator that passes the question on with `ask_supervisor` (the supervisor answers it with `waves.message`), or gives no answer, leaves a note on the task; the supervisor gets it as an attention notice and answers the coder with `tasks.message`. The coder's own `waiting_answer` notice is held back in such a wave (`pendingNotices` in `src/notify.ts`).
 
@@ -171,9 +165,9 @@ A wave starts only on a target tip known green: one with a passed or flaky gate 
 
 A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. A `handover` names `task`, the key of another task of its wave: appended to that task's `change` (a text task's `request`) while it is pending, sent as a message while it runs or rests, and told to the supervisor as an attention notice (a `note` event with `to`) once it is `done` or `cancelled` (`handOver` in `src/core-plan.ts`). A `left` note (`point`, `text`) is the minors task's: it names a listed finding it does not fix and why; at the merge that finding stays `open` with the reason. A `contract_change` request and a `risk` are kept with the task (`factory-note` entries, `TaskView.notes`) and listed with the wave's tasks' keys in `waves.get` (`notes`) and its card, the merged report included, as open points.
 
-1. `waves.start {repo, tag, title, request, tasks?, goal?, goals?, thinking?, after?, mergeOnly?, plan?, contracts?, overrides?}` cuts the wave's branch off
+1. `waves.start {repo, tag, title, request, tasks?, goal?, goals?, thinking?, after?, plan?, contracts?, overrides?}` cuts the wave's branch off
    the target (the plan's central branch with `plan`, else the branch checked out in the caller's cwd) and pokes the wave's runner (`src/wave-runner.ts`), one process per wave, no Pi session. With `after`
-   naming other waves it is `queued` and starts by itself once every one of them has merged its tasks (`reviewing`, `merging` or `merged`): its suites and reviewer may still change it, and a stacked wave is rebased onto the change. Those not yet `merged` are its stack: it starts on a stack commit (`stackCommit`: the target's tip with their branches' own changes merged in; changes that conflict keep it queued and the start is tried again), and `WaveView.stackedOn` names the stack. `mergeOnly` (ids or tags in `after`) names waves it starts without waiting for: it starts on the target's tip, even when they have not merged their tasks, and its orchestrator writes contracts and tasks against theirs; none of its tasks starts until every one of them has merged its tasks. Before its first task its branch is cut again on a stack commit of the waves it comes after not merged (the target's tip when all are; a `recut` event, not while its orchestrator takes a turn), so its coders start on the code they consume. Without a stack it starts on the target's tip as always. Declaring the tag of a cancelled wave again frees its branch: deleted when the target has all of it, else renamed to `<branch>-<first 8 of the cancelled wave's id>`; `waves.remove` leaves a branch another open wave has
+   naming other waves it is `queued` and starts by itself once every one of them has merged its tasks (`reviewing`, `merging` or `merged`): its suites and reviewer may still change it, and a stacked wave is rebased onto the change. Those not yet `merged` are its stack: it starts on a stack commit (`stackCommit`: the target's tip with their branches' own changes merged in; changes that conflict keep it queued and the start is tried again), and `WaveView.stackedOn` names the stack. Without a stack it starts on the target's tip as always. Declaring the tag of a cancelled wave again frees its branch: deleted when the target has all of it, else renamed to `<branch>-<first 8 of the cancelled wave's id>`; `waves.remove` leaves a branch another open wave has
 2. `building`: the runner starts a task once every task it waits for (`after`, transitively, not yet `done`: its stack) has passed
    its review, on a stack commit (`stackCommit`): the tip of the wave's branch with their reviewed changes merged in; reviewed
    changes that conflict make it wait until its stack is merged. With an empty stack it starts on the tip as always.
@@ -193,10 +187,10 @@ A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. 
    `fix: the minor findings of <tag>` (key `minors`, small model) with their list (`- [<point id>] <file>[:<line>]: <text>`): it fixes the
    valid ones and names each it skips with `factory_note {kind: "left", point, text}`. At the merge the fixed ones go onto the plan's list as `closed`, the left ones as `open`. Once per wave, so its own minor findings start no other; the repository
    setting `fixMinors: false` switches it off (`addMinorsFix` in `src/wave-build.ts`)
-4. `reviewing`, once every task is `done` or `cancelled` and every wave of its stack and every `mergeOnly` wave is `merged` (until then it stays
+4. `reviewing`, once every task is `done` or `cancelled` and every wave of its stack is `merged` (until then it stays
    `building`, its stage detail naming those waves): a held pi-slot checked out on the wave's branch, the rebase onto the
    target (every commit kept; from a stack commit `rebase --onto` replays only the wave's own commits, and a conflict's
-   base is likewise the wave's own change, `taskBase`), `merge_gates` (the suites) once per wave, then the reviewer on how the tasks fit. At any stage, a started wave stacked on a cancelled wave (also a `mergeOnly` one) is cancelled by its runner, with a notice. `waves.retry` of a blocked wave goes back to `building` while such a wave is not merged. A failed
+   base is likewise the wave's own change, `taskBase`), `merge_gates` (the suites) once per wave, then the reviewer on how the tasks fit. At any stage, a started wave stacked on a cancelled wave is cancelled by its runner, with a notice. `waves.retry` of a blocked wave goes back to `building` while such a wave is not merged. A failed
    suite blocks the wave with reason `gates` and stores the command's whole output in `suite-output.log` of the wave's
    directory. Its findings become a `fix:`
    task (the wave builds again); with no fix left (at most three per wave), the wave rests `blocked` with reason `rejected` and the orchestrator rules
@@ -208,12 +202,12 @@ A coder leaves notes with `factory_note {kind, text, task?}`; its turn goes on. 
 
 The supervisor's loop:
 
-1. Declare the whole plan: with a plan file `plans.write` (the factory declares the waves, see above), else `waves.start` per wave, later waves with `after`; settle shared interfaces in contracts
+1. Declare the whole plan: approve its brainstorm plan record (the factory declares the waves, see above), else `waves.start` per wave, later waves with `after`; settle shared interfaces in contracts
 2. Wait: `tasks.wait {wave}` (or `{tag}`) answers when everything rests or one needs attention; in Pi the notices
    arrive by themselves; `waves.get` shows where the wave's wall time went (`time`: coding, gates, review, merge,
    waiting, total), computed from its log and its tasks' sessions when read; parallel tasks sum, so the parts may exceed the total
 3. Decide, from the view's `next:` line: answer a question (`tasks.message`), add tasks (`waves.add`), correct the
-   plan (`plans.write`, `plans.arrange`, `tasks.update`, `waves.update`, `contracts.apply`; a new requirement for an orchestrated wave goes into its goal with `waves.update`, or into the plan file, not into tasks the supervisor cuts), `tasks.retry`/`waves.retry` after fixing a cause,
+   plan (the brainstorm's specifications, `tasks.update`, `waves.update`, `contracts.apply`; a new requirement for an orchestrated wave goes into its goal with `waves.update` or a new specification, not into tasks the supervisor cuts), `tasks.retry`/`waves.retry` after fixing a cause,
    or cancel. Each such action is recorded as a decision (`decisions.list`). Then wait again
 
 ## The outside contract
@@ -238,23 +232,23 @@ The supervisor's loop:
   and in task sessions `map_read`, `map_write`, `feedback`, `factory_ask_supervisor` and `factory_note`. Each role's tools and
   factory actions are declared once, in `roleTools` (`src/context-launcher.ts`): the `factory` tool offers a role only its list (coder and documenter: `help`, `tasks.list`, `tasks.get`, `tasks.diff`, `waves.get`; the supervisor: every action). Every agent's failed tool calls are logged (`src/tool-failures.ts`: the plan's `run/tool-failures.jsonl`, else the factory home's) and `plans.report` lists them per role (`toolFailures`). Notices arrive
   in the origin session as `factory-notice` messages with `details {key, card}`. Commands: `/factory init` (a draft
-  `factory.yaml`), `/factory models [add|remove|set ...]`, `/factory waves` (the widget's rows: all open, all closed, the default), `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | planner <plan store>`, and in a
+  `factory.yaml`), `/factory models [add|remove|set ...]`, `/factory waves` (the widget's rows: all open, all closed, the default), `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | architect <plan store>`, and in a
   task's session `/factory start|approve|retry|cancel`
 - **`/factory-defaults`** (`src/pi/defaults-command.ts`): for the repository of the session's directory, lists the four tiers with their model and each role with its tier, each marked `factory default` or `repository`. A pick of a tier then a factory model, or of a role then its tier (the coder: the tiers a task may name), is stored through `settings.set` with every other stored setting kept; the entry `factory default` removes the repository's own value. Outside a registered repository it says so
 - **Session entries** a task's Pi session holds (`src/state.ts`): `factory-task`, `-round`, `-gate`, `-review`,
   `-merge-intent`, `-merge`, `-state`, `-commit-message`, `-question`
 - **Settings** (`settings.get`/`settings.set`, the table `SETTINGS` in `src/settings.ts`): `merge`
   (`auto` | `review`), `maxRounds`, `review`, `models`, `roles`, `preview` (stored for clients),
-  `squash`, `fixMinors`, `maxMapChars` (characters of the rendered map the planner and architect get whole; a larger map reaches them as its listing and named files; default 200,000). Tasks and waves take some as `overrides`. A model must be on the factory models list
+  `squash`, `fixMinors`, `maxMapChars` (characters of the rendered map the architect gets whole; a larger map reaches it as its listing; default 200,000). Tasks and waves take some as `overrides`. A model must be on the factory models list
   (`models.get`/`models.set`)
 - **Model tiers**: `models` names four tiers (`mini`, `small`, `big`, `huge`), `roles` the tier each role runs on: `coder`
-  (a list: the tiers a task's `model` may name, the last its default), `reviewer`, `orchestrator`, `scout`, `planner`, `architect`. `mini` is no
+  (a list: the tiers a task's `model` may name, the last its default), `reviewer`, `orchestrator`, `scout`, `architect`. `mini` is no
   role's tier and no wave task's `model` (`WAVE_TIERS`): only the supervisor names it, for a `tasks.start` task and for its own
   scouts (`scouts.start` `tier`: `mini` or `small`; a factory agent's scout takes no tier and runs on `roles.scout`). Both merge per
   name: `defaults.yaml` < the repository's stored settings < overrides; a wave resolves them once at its declaration.
   `roleModel` in `src/settings.ts` is the only place that picks a role's model; a wave task's tier outside `roles.coder` is
   refused. No role names a model id: a stored `models.reviewer` is not read and is dropped at the next `settings.set`.
-  Names stored before the rename of the advisor are still read: a stored `roles.advisor` is read as `roles.orchestrator`, and wave logs, advisor directories and execution plans written before it are read in today's names.
+  Names stored before the rename of the advisor are still read: a stored `roles.advisor` is read as `roles.orchestrator`, and wave logs and advisor directories written before it are read in today's names.
 - **Environment**: `PI_CODING_AGENT_DIR` (the agent dir, default `~/.pi/agent`), `MEMORY_STORE_ROOT` (default
   `~/.pi/memory_store`), `FACTORY_TEST_JOBS`, and the sizes of the machine-wide
   queues (`src/test-slots.ts`); a taker over the size waits its turn, its task showing `waits for a <queue> slot`:
@@ -335,7 +329,6 @@ settings.set {repo, settings} - Replace the repository's stored settings
       reviewer?: "small" | "big" | "huge"
       orchestrator?: "small" | "big" | "huge"
       scout?: "small" | "big" | "huge"
-      planner?: "small" | "big" | "huge"
       architect?: "small" | "big" | "huge"
     preview?: boolean
     squash?: boolean - Land a wave as one commit (its title, its commits' subjects), its task commits kept under refs/factory/waves/<tag>-<id>
@@ -422,7 +415,6 @@ tasks.start {repo, title, request, overrides?, tag?, role?, from?, lane?, tier?,
       reviewer?: "small" | "big" | "huge"
       orchestrator?: "small" | "big" | "huge"
       scout?: "small" | "big" | "huge"
-      planner?: "small" | "big" | "huge"
       architect?: "small" | "big" | "huge"
   tag?: string - A task tag: segments of A-Z a-z 0-9 . _ @ + - joined by /. Default: the system user
   role?: "coder" | "documenter" - The agent's role; default coder
@@ -508,7 +500,7 @@ tasks.wait {ids?, tag?, wave?, timeoutMs?} - Wait until the watched tasks and wa
 ### waves
 
 ```text
-waves.start {repo, tag, title, request, tasks?, goal?, goals?, thinking?, plan?, after?, mergeOnly?, contracts?, overrides?} - Declare a wave: tasks, a goal its orchestrator works out, or both, on one new branch off the target, reviewed and merged once
+waves.start {repo, tag, title, request, tasks?, goal?, goals?, thinking?, plan?, after?, contracts?, overrides?} - Declare a wave: tasks, a goal its orchestrator works out, or both, on one new branch off the target, reviewed and merged once
   repo: string - A path inside the git repository. Default: the current directory
   tag: string - Its tasks carry it
   title: string - Conventional commit form
@@ -551,7 +543,6 @@ waves.start {repo, tag, title, request, tasks?, goal?, goals?, thinking?, plan?,
   thinking?: "low" | "medium" | "high" - The orchestrator's; default medium
   plan?: string - The plan the wave works from
   after?: string[] - By tag (the newest not cancelled) or id, same repository and target
-  mergeOnly?: string[] - Tags or ids of waves in after that the wave starts beside instead of after
   contracts?: string[] - The coders work by them; core is added when it exists. Needs plan
   overrides?: object - merge review: wait for waves.approve
     merge?: "auto" | "review" - auto: merge a passed round. review: wait for approve
@@ -567,7 +558,6 @@ waves.start {repo, tag, title, request, tasks?, goal?, goals?, thinking?, plan?,
       reviewer?: "small" | "big" | "huge"
       orchestrator?: "small" | "big" | "huge"
       scout?: "small" | "big" | "huge"
-      planner?: "small" | "big" | "huge"
       architect?: "small" | "big" | "huge"
     squash?: boolean - Land a wave as one commit (its title, its commits' subjects), its task commits kept under refs/factory/waves/<tag>-<id>
 
@@ -575,10 +565,9 @@ waves.start {repo, tag, title, request, tasks?, goal?, goals?, thinking?, plan?,
 - Needs tasks, a goal or both; each task starts once the tasks it names in after are done
 - With goal: the wave starts orchestrating; its orchestrator reads the code, writes contracts and the tasks beyond those given
 - With after: queued; its branch is cut and its tasks start once every wave in after has merged its tasks, on a stack commit holding the changes of those not yet merged; a conflict between them keeps it queued
-- mergeOnly: waves of after it starts beside, on the target's tip; its tasks start, and it reviews and merges, only once they merged
 - Settings (merge, rounds, review, models) are resolved once from the repository's over overrides and kept by the wave
 - Answers `{wave}`: the wave's view, stage queued or started
-- Refused (invalid): empty tag, title or request; a title not conventional; neither tasks nor goal; goal, goals or contracts without plan; invalid tasks; mergeOnly naming a wave not in after; a branch name git rejects
+- Refused (invalid): empty tag, title or request; a title not conventional; neither tasks nor goal; goal, goals or contracts without plan; invalid tasks; a branch name git rejects
 - Refused: a repository not registered; a missing model; tasks whose files overlap with no after path between them, or overlap an open wave it is not ordered with; the branch exists and is not a cancelled wave's
 ```
 
@@ -640,22 +629,21 @@ waves.get {id} - Show one wave with its tasks and agents (reads only)
 sessions.cost {origin?} - What the factory spent for a Pi session, in dollars (reads only)
   origin?: string - Default: the calling session
 
-- Counts the waves it declared (their tasks, reviewers, orchestrators and scouts), the tasks it started outside a wave, the planners it gave a turn with their architects, the scouts it sent
-- Answers `{cost, waves, tasks, planners, scouts}`
+- Counts the waves it declared (their tasks, reviewers, orchestrators and scouts), the tasks it started outside a wave, the plans whose architect it gave a turn with their scouts, the scouts it sent
+- Answers `{cost, waves, tasks, plans, scouts}`
 - Refused (invalid): no origin outside a Pi session
 ```
 
 ```text
-waves.list {repo?, tag?, origin?, open?} - List waves with their orchestrators, planners, factory tree and agents table (reads only)
+waves.list {repo?, tag?, origin?, open?} - List waves with their orchestrators, plans' agents, factory tree and agents table (reads only)
   repo?: string - Only this repository's waves
   tag?: string - Only the waves under this tag
   origin?: string - Only the waves this session declared
   open?: boolean - true: only the waves not merged or cancelled
 
 - Filters repo, tag, origin, open combine; none: every wave
-- With origin also the planners the session gave a turn, the session's agents outside its waves, and its brainstorm
-- The tree holds the planned entries of the waves' execution plans
-- Answers `{waves, orchestrators, planners, tree: {header, rows}, agents: {rows, foot}, brainstorm: {repo, store, logs, tree, graph: {nodes, roots}} | null}`; brainstorm is null without origin or for an ordinary session
+- With origin also the plans whose architect the session gave a turn, the session's agents outside its waves, and its brainstorm
+- Answers `{waves, orchestrators, plans, tree: {header, rows}, agents: {rows, foot}, brainstorm: {repo, store, logs, graph: {nodes, roots}} | null}`; brainstorm is null without origin or for an ordinary session
 - Refused (invalid): an empty origin or an invalid tag
 ```
 
@@ -733,10 +721,11 @@ alerts.check {} - Send desktop notifications for notices left unanswered (reads 
 brainstorm.get {repo?} - Read the repository's brainstorm as the user sees it (reads only)
   repo?: string - A path inside the git repository. Default: the current directory
 
-- Answers `{repo, store, logs, tree, graph}`:
-  - `logs`: per record (idea, question, decision, plan, specification) its last `seq` and live `items`, highest priority first
-  - `tree`: `{plans, ideas, questions, decisions}`: the links as ids only; the items live in `logs`
-  - `graph`: `{nodes: {kind, id, title, state, cost, tokens, from, status, needsOwner, needsOwnerCount?, agent?}[], roots}`: records, plus the waves, tasks and agents of the plans they reached
+- Answers `{repo, store, logs, graph}`:
+  - `logs`: per record (idea, question, decision, plan, specification, point, feedback) its last `seq` and live `items`, highest priority first
+  - `graph`: `{nodes: {kind, id, title, state, status, cost, from, missing}[], roots}`: records, plus the waves and tasks of the plans they reached
+    - `status`: a question's `open` or `answered` (while a live decision closes it); else derived for the node's subtree: `parked`, `open`, `decided`, `planned`, `building` or `landed`
+    - `state`: a wave's stage, a task's state, an agent's status; null for a record. `missing`: linked ids that name no node
 - Refused (`not_found`) when the repository has no brainstorm store
 ```
 
@@ -754,32 +743,21 @@ brainstorm.call {repo?, record, op, id?, based_on_seq?, data?, reason?} - Add, e
 - Ops: `add` takes `data`; `edit` takes `id`, `based_on_seq` (the item's seq you last saw) and `data` (only the fields to change); `purge` takes `id`
 - `purge` deletes every line of the item from its log, leaving only a purge line: no data of it stays, its id is not reused
 - `reason`: optional on every op, stored on the log line
-- `data` fields per record (every record also has `from`: ids `<record>-<n>` of live items of any of the five records it comes from; `priority`: a number, higher first, default 0):
+- `data` fields per record (every record also has `from`: ids `<record>-<n>` of live items of any of the seven records it comes from; `priority`: a number, higher first, default 0):
   - idea: `title` (one line), `text`, `priority`
-  - question: `title`, `text`, `idea` (ids of ideas), `state` `open` (initial) or `answered`
-  - decision: `title`, `text`, `closes_questions` (ids of questions it answers: they become answered), `ideas` (ids of ideas), `priority`
-  - plan: `plan_name` (its store name after `<repository's dir name>/`), `approved` `yes` or `no`, `priority`
-  - specification: `plan_name`, `title`, `ideas` (ids), `today`, `requirements`, `constraints` (each a list of lines), `priority`
-- Answers `{item}`: the item after the op; `null` after purge
+  - question: `title`, `text`, `idea` (ids of ideas); it is answered while a live decision lists it in `closes_questions`
+  - decision: `title`, `text`, `closes_questions` (ids of questions it answers), `ideas` (ids of ideas), `priority`
+  - plan: `plan_name` (its store name after `<repository's dir name>/`), `approved` `yes` or `no`, `architect` `yes` (the architect writes the contracts between its specifications before their waves start) or `no` (default), `priority`
+  - specification: `plan_name`, `title` (a conventional commit title: its wave's), `repository` (absolute path; empty: this one), `ideas` (ids), `today`, `requirements`, `constraints` (each a list of lines), `priority`; the same plan's specifications its `from` names are the ones it builds on
+  - point: an open point of a plan's merged wave, written by the factory: `key`, `kind`, `state` (`open`, `closed`, `dropped`), `text`, `file`, `line`, `waveId`, `wave`, `task`, `why`; `from` is its plan record
+  - feedback: what cost an agent of a plan's wave runtime or context: `kind`, `what`, `cost`, `suggestion`, `task`, `wave`; `from` is its plan record
+- After a write of a plan or specification its approved plan starts: a plan store per repository of its specifications, a wave per specification whose builds-on specifications have theirs (another repository's merged and landed)
+- Answers `{item, started}`: the item after the op (`null` after purge); `started`: `{declared: wave tags, waiting: specification ids}` after a plan or specification write, else null
 - Refused:
   - an unknown record or op, `edit`/`purge` without `id`, `edit` without `based_on_seq`, a field the record does not have
   - a ref or `from` id that names no live item of its log
   - a stale edit (the item changed after `based_on_seq`): nothing is written, the message shows the item's changes since
-```
-
-```text
-brainstorm.flush {repo?, plan_name} - Write an approved plan's brainstorm specifications as its plan file's goals
-  repo?: string - A path inside the git repository. Default: the current directory
-  plan_name: string - The plan's store name after `<repository's dir name>/`
-
-- The plan is approved when the brainstorm's plan item with this `plan_name` has `approved: yes`; its specifications become the whole goal list, highest priority first, each goal's `from` its specification id
-- When the goals changed, the plan advances as after a `plans.write`
-- Answers `{store, plan_name, at, goals: goal ids in order, changed, changes: {goal, old, new}[]}` (`old`/`new`: the whole goal before and after, null when absent)
-- Refused when:
-  - the repository has no plan of this name (`not_found`)
-  - the plan is not approved or has no specification
-  - a question under its specifications' ideas is still open (named by id and title)
-  - plan-file changes are pending
+  - after the write, when the approved plan cannot start: no specification, an open question on its ideas, a link to no live record, a title that is no conventional commit title, a builds-on cycle, a repository that is no git repository, a reserved plan name, or a foreign store of that name; the item stays written
 ```
 
 ```text
@@ -797,7 +775,7 @@ brainstorm.open {repo?} - Open the repository's brainstorm for this session
 contexts.get {agent} - What an agent got at each launch: its first context and cache share (reads only)
   agent: string - Handle <type>:<id>: an agents-table row id, a task's contextHandles or a scout's contextHandle
 
-- `agent`: a handle `<type>:<id>`; types orchestrator, reviewer (a wave's, else a standalone task's), planner, architect, scout, coder, documenter
+- `agent`: a handle `<type>:<id>`; types orchestrator, reviewer (a wave's, else a standalone task's), architect, scout, coder, documenter
 - Answers `{agent, contexts: {role, at, parts: {name, source, stable, chars, tokens, text}[], cacheShare}[]}` ordered by `at`; `contexts` is [] when none was recorded
 - Refused (invalid) for a handle without `<type>:` or an unknown type; not_found when the id names no such wave, task or scout
 ```
@@ -920,51 +898,7 @@ waves.update {id, title?, request?, goal?, goals?, after?} - Change a wave's tit
 - Refused: the wave is merged or cancelled; goal for a wave declared with tasks (no orchestrator) or one reviewing, merging, merged or cancelled (declare a new wave); goals for a wave without a plan or ids the plan file lacks; after once a task started or when it makes files overlap with an unordered open wave
 ```
 
-### planner
-
-```text
-plans.arrange {plan, waves?} - Set the order and grouping of a plan's waves not started, or let the planner plan them
-  plan: string - The plan's store
-  waves?: object[] - The waves not started, in order, whole; absent: the planner plans them
-    tag: string - The wave's tag, <milestone>/<wave>; unique in the plan
-    title: string - The wave's title: a conventional commit title
-    goals: string[] - The goal ids of the plan file it serves, at least one
-    scope: string - What of its goals this wave builds; its goal text starts with it
-    after: string[] - Tags of the plan's waves it comes after; []: none
-    reading: string[] - Map files map/<area>/<subject> its orchestrator starts from
-    tasks: any[] - Its tasks in order. A string: the key of a written task of the plan file or of a task the entry already holds. An object: a task written here (change, files, tests required; after may name written tasks), only when orchestrated is false
-    orchestrated: boolean - false: no orchestrator, the wave is its tasks; true: tasks hold keys only
-    thinking?: "low" | "medium" | "high" - The orchestrator's thinking level; absent: medium
-
-- Without waves: the planner takes a turn now
-- With waves: they replace every entry of the execution plan that has no wave yet; a started wave is kept and never named
-- Entry fields beyond their schema line:
-  - tasks: a string is a written task's key (placed as written) or keeps a task the entry already holds; an object is a task written here: a wave task with change, files and tests, without request and replaces
-  - orchestrated false: obvious work, the wave is its tasks (keys and objects); true: an orchestrator designs it, tasks hold keys only
-  - thinking: high for a complex design, low for an easy one
-- The factory declares an entry's wave once every wave it comes after is merged; entries waiting for nothing are declared now
-- Answers {store, at, by, waves, changed, declared, failed, planner}:
-  - waves: the execution plan's entries with state (planned or its wave's stage), wave (id | null) and waits
-  - declared: tags declared now; failed: {tag, error}[] of entries whose declaration failed (they stay planned)
-  - planner: true when the call started a planner turn
-- Invalid when an entry breaks a rule (unknown goal or task, a task placed twice or nowhere, a cycle, a started tag); nothing changes then
-- Invalid without waves and without a plan file; refused while the planner takes a turn
-```
-
 ### plans
-
-```text
-plans.start {repo, name, branch?} - Start a plan: its memory store, a central branch off the target and the branch's worktree
-  repo: string - A path inside the git repository. Default: the current directory
-  name: string - The plan's name: the store's last segment, the default branch
-  branch?: string - The central branch. Default: name
-
-- Store: <repository's dir name>/<name> (map, run); the plan is recorded in its run/plan.md
-- Target: the branch checked out in the caller's cwd; the plan lands there
-- branch: the central branch, off the target. Default: name. waves.start with this plan targets it
-- Answers {store, repo, branch, worktree, target}
-- Refused when the store or the branch exists
-```
 
 ```text
 plans.finish {plan} - Land a finished plan's central branch on its target
@@ -981,88 +915,13 @@ plans.finish {plan} - Land a finished plan's central branch on its target
 ```
 
 ```text
-plans.get {plan} - Read a plan by goal: goals with their state, its waves and the execution plan (reads only)
+plans.get {plan} - Read a plan by goal: goals with their state and its waves (reads only)
   plan: string - The plan's store
 
-- Answers {store, at, goals, waves, execution}:
+- Answers {store, at, goals, waves}:
   - at: when the applied plan file was written; null and goals [] without a plan file
   - goals: the plan file's goals in order, each as written plus cost and waves (tags naming it, oldest first); a wave serving several goals counts whole in each
   - waves: every wave of the plan once: {id, tag, title, stage, goals, cost (its orchestrator's turns included), tasks: {key, title, state, commit (of its last merge) | null, files (declared)}[]}
-  - execution: {at, by, waves} | null; waves: the entries in order, each with state (planned or its wave's stage), wave (id | null) and waits (tags it waits for)
-```
-
-```text
-plans.write {plan, goals, pending?} - Write the plan file: the whole list of the plan's goals in order
-  plan: string - The plan's store
-  goals: object[] - The whole plan file, goals in order
-    id: string - A-Z a-z 0-9 . _ -, unique in the plan file
-    title: string
-    today?: string[] - What exists today and why the goal matters
-    requirements: string[] - At least one
-    constraints?: string[]
-    from?: string[] - Ids of the brainstorm records the goal comes from
-    tasks?: object[] - Tasks you wrote yourself, placed into a wave as they are
-      key: string - Unique in the wave (A-Z a-z 0-9 . _ -)
-      title: string - A conventional commit title
-      after?: string[] - Keys of the wave's tasks it waits for
-      model?: "small" | "big" | "huge" - The tier its coder runs on, one of the wave's roles.coder (default its last): small for easy tasks
-      role?: "coder" | "documenter" - documenter for documentation, prompts, skills and pure writing; coder (default) for code
-      files?: string[] - Repository paths it changes, a directory ending in /. Refused: overlapping files with a task of the wave where neither waits for the other (after), or with a task of an open wave of the same target this wave is not ordered with
-      request?: string - A task as one text instead of `change` and `tests` (the supervisor's own tasks)
-      change?: string - The one prose field: what changes, why, the steps. Nothing another field holds: no file list, no contract text, no map fact, no test, no 'done' section
-      contracts?: object[] - What the task builds against: contracts of the plan by `name`, `fact` = the path of one fact inside it
-        name: string
-        fact?: string
-      facts?: string[] - Map paths the coder must know (`map/<area>/<subject>`, e.g. `map/waves/task-storage`)
-      tests?: object - Required with `change`: the tests the task asks for, by kind. All lists empty or absent = the task has no test. Each test: `file` the repository path of the test file, `interface` what the test goes through, `given` the situation, `when` the action, `then` the expected state
-        acceptance?: object[]
-          file: string
-          interface: string
-          given: string
-          when: string
-          then: string
-        unit?: object[]
-          file: string
-          interface: string
-          given: string
-          when: string
-          then: string
-        integration?: object[]
-          file: string
-          interface: string
-          given: string
-          when: string
-          then: string
-  pending?: boolean - Buffer the write as pending changes
-
-- goals: always the whole list, never a part. Each goal:
-  - id: A-Z a-z 0-9 . _ -, unique in the plan file; title
-  - requirements (at least one), today (what exists and why the goal matters), constraints: bullet strings
-  - from: ids of the brainstorm records it comes from
-  - tasks: tasks you wrote yourself, the fields of waves.start's tasks without replaces; placed into a wave as they are; keys unique and after within the plan file
-- Every write is a version; goals equal to the last version store nothing
-- A write changes no started wave; afterwards waves that can start are declared and the planner takes a turn
-- pending: true buffers the write: goals are the whole list as it shall be once flushed; no planner turn, no wave declared; only plans.flush applies it
-- Answers {store, at, goals (ids in order), changed, changes: {goal, old, new}[]}: per added, changed or removed goal the whole goal before and after (null: absent)
-  - With pending: at, goals and changes are the pending version's; changes: every pending change against the applied goals
-- Refused without pending while changes are pending
-```
-
-```text
-plans.pending {plan} - Read the pending changes of the plan file (reads only)
-  plan: string - The plan's store
-
-- What writes with pending: true buffered, against the applied goals
-- Answers {store, changes: {goal, old, new}[]}: per goal the whole goal before and after (null: absent); [] when nothing is pending
-```
-
-```text
-plans.flush {plan} - Apply the pending changes of the plan file as one new version
-  plan: string - The plan's store
-
-- Then advances the plan as after plans.write: waves that can start are declared, the planner takes one turn on the change
-- Nothing pending: changed false, nothing starts
-- Answers {store, at, goals (ids in order), changed, changes: {goal, old, new}[]}: the applied version after the flush (at null and goals [] without one) and the changes it applied
 ```
 
 ### points
@@ -1084,12 +943,12 @@ points.close {plan, ids, drop?} - Close or drop points of a plan's open-points l
 
 ```text
 plans.report {plan} - Read-only numbers of a plan for the retro, by goal and per wave and task (reads only)
-  plan: string - The plan's store, as plans.start answered
+  plan: string - The plan's store, as plans.get names it
 
-- `store`, `cost`: the plan's total in dollars, every wave, the planner and the architect counted once
+- `store`, `cost`: the plan's total in dollars, every wave, the architect and the plan's scouts counted once
 - `orchestrator {cost}`: the waves' orchestrators summed (already inside each wave's cost)
-- `architect {cost, launches}` (its turns), `planner {cost, launches}` (its turns and scouts); launches are distinct (tier, model, thinking) in order of first use
-- `cache {coder, reviewer, orchestrator, scout, planner, architect}`: per role the share of first-turn input tokens read from the cache, 0..1; null without one
+- `architect {cost, launches}` (its turns), `scouts {cost}` (the plan's own scouts); launches are distinct (tier, model, thinking) in order of first use
+- `cache {coder, reviewer, orchestrator, scout, architect}`: per role the share of first-turn input tokens read from the cache, 0..1; null without one
 - `coldResumes {role, count, extraCost}[]`: per role with any, requests sent after the prompt cache expired and their extra cost in dollars
 - `toolFailures {role, count, failures {at, role, agent, tool, action, error}[]}[]`: per role with any, failed tool calls oldest first; the supervisor's while the plan's waves ran
 - `goals {id, title, cost, waves}[]`: per goal of the plan file its waves and summed cost; a wave serving several goals counts whole in each
@@ -1155,15 +1014,15 @@ Every coder, reviewer and scout starts without Pi's context files. Its system pr
 repository's role prompt (the reviewer's; the coder's, also a documenter's, is a Pi section; a documenter gets the documenter's factory rules instead of the coder's), then the repository's `AGENTS.md`. Every role
 child gets it as the file `system-prompt.md` in its session dir (`--append-system-prompt <path>`), written when the
 session starts (or the file is missing) and kept for its life, so a resume or a later map write patches nothing. For
-the orchestrator and the wave reviewer it ends with the module map part (`MODULE_MAP_PART`), stale-marked against the wave's base commit: the module map rendered from the repository's store (`readModuleMap`), the live listing of every map file (ordered by last change, oldest first), then the files of the wave's execution-plan `reading` whole; the orchestrator and the scout also get a stale-area section (stale module-map entries and stale facts around their `reading` / `writes` files) to refresh. The composition lives in `src/context-launcher.ts` (`moduleMapInputs`, `mapPart`). The coder and documenter get the same part in the first message, with the task's `facts` as the named files; the fast lane and the scout get it without named files; the task reviewer has none. The planner and architect get the whole rendered map (`mapPart`, "The repository's map"; over `maxMapChars` the named files and the listing). The scout runner writes its brief to `prompt.md` and passes it as `@<path>`, so Pi inlines it whole into the scout's first message.
+the orchestrator and the wave reviewer it ends with the module map part (`MODULE_MAP_PART`), stale-marked against the wave's base commit: the module map rendered from the repository's store (`readModuleMap`), the live listing of every map file (ordered by last change, oldest first); the scout also gets a stale-area section (stale module-map entries and stale facts around its `writes` files) to refresh. The composition lives in `src/context-launcher.ts` (`moduleMapInputs`, `mapPart`). The coder and documenter get the same part in the first message, with the task's `facts` as the named files; the fast lane and the scout get it without named files; the task reviewer has none. The architect gets the whole rendered map (`mapPart`, "The repository's map"; over `maxMapChars` the listing). The scout runner writes its brief to `prompt.md` and passes it as `@<path>`, so Pi inlines it whole into the scout's first message.
 
 Every role child's first context runs from the most to the least stable part: the system prompt above; in the first
-message or brief the module map part (the orchestrator and the wave reviewer have it in the system prompt instead; the planner and architect the rendered map), then the plan and the contracts, then the agent's own part (its header with paths and ids,
+message or brief the module map part (the orchestrator and the wave reviewer have it in the system prompt instead; the architect the rendered map), then the plan and the contracts, then the agent's own part (its header with paths and ids,
 why it gets the turn, its task, the wave's state). Sessions of one role and repository thus carry the same bytes up to
 the plan part, so a cache that matches prefixes can reuse them. Inside the parts the order is fixed too, so a part's
 bytes depend only on what it holds, not on the order a wave listed it: contracts go by name, the plan's before the wave
 contracts, in every first context. The orchestrator's plan part puts the contracts of the waves it comes after before
-its own and names its own contract only in its own part. The planner's brainstorm line comes before the map. The
+its own and names its own contract only in its own part. The
 rendered map's order is already fixed (see the map paragraph). Pi's system prompt ends with the session's cwd, which
 is the pi-slot folder the agent runs in, so system blocks are not shared byte for byte across agents.
 
@@ -1173,15 +1032,14 @@ designs or decisions (those are contracts). A fact ends with the commit it was e
 is stale when a file it cites changed since (no stamp: stale); the mark is computed whenever a fact is listed or put
 into a brief or a coder's first message, never stored. `mapPart` renders the current facts only (`renderMap`) within `maxMapChars`: one section per file in stored order, files by the time of their last change (`memory-store ls` `updated`) oldest first, so a write moves only its own file to the end; `map_read` still lists every file with stale marks. Tools
 (`src/pi/map-tools.ts`): scouts `map_read`, `map_write`, `map_retire` on the paths they were started with, and `module_map_write` on any module-map path;
-orchestrators `map_read`, `map_write`, `map_retire`, `module_map_write`; coders `map_read`, `map_write`; the planner `map_read`,
-`map_move`, `map_retire`. Every role runs on the short cache.
+orchestrators `map_read`, `map_write`, `map_retire`, `module_map_write`; coders `map_read`, `map_write`; the architect `map_read`. Every role runs on the short cache.
 
 `src/role-settings.ts` is the one place that says, per role (`ROLE_SETTINGS`), the tools the agent sees and its cache retention (long for the orchestrator, short for the others), and, once for all roles, the extension set every factory pi loads (`FACTORY_EXTENSIONS`). A launcher passes `extensionArgs()` and `agentEnv(role)`, never `--tools`. The factory entry `src/pi/factory-agent.ts` makes every other loaded tool invisible to the model and refuses calls to it.
 
 A scout's report has the sections MISSING, DECISIONS, KEY FACTS, FILES and MEMORY. `FILES` lists the files an orchestrator
 should read for the concern, most important first, each with one reason.
 
-`scouts.start` takes `writes`, the map paths the scout may write. A plan's scouts are shared: `scouts.start` by a caller with a plan, for a concern a queued or running scout of the plan carries, starts none and answers that scout (`joined`); it stays its starter's. An orchestrator's brief lists the plan's scouts with their reports. The planner's scouts are scouts of the plan (caller kind `plan`, its store); their cost is the planner's, their model `roles.scout`.
+`scouts.start` takes `writes`, the map paths the scout may write. A plan's scouts are shared: `scouts.start` by a caller with a plan, for a concern a queued or running scout of the plan carries, starts none and answers that scout (`joined`); it stays its starter's. An orchestrator's brief lists the plan's scouts with their reports. Scouts of the plan itself (caller kind `plan`, its store) are counted in the plan's cost, their model `roles.scout`.
 
 ## Install
 
@@ -1205,7 +1063,7 @@ pi install "$PWD"                  # Pi loads the extension from this clone
   on PATH and a display session exists, else logs once that it cannot; `desktop: false` in `alerts.yaml` switches it
   off. Install: `systemctl --user import-environment DISPLAY WAYLAND_DISPLAY && cp systemd/factory-alerts.* ~/.config/systemd/user/ && systemctl --user enable --now factory-alerts.timer`
 
-The brainstorm is a repository's record of what the user wants, shared by all its sessions: the store `<repository's dir name>/brainstorm` under the memory-store root holds the logs `run/idea.jsonl`, `question.jsonl`, `decision.jsonl`, `plan.jsonl` and `specification.jsonl` (`Log`s of `memory-store`, defined in `src/brainstorm.ts`). Each role has one bundled `brainstorm` tool (`Role.tool`; no per-record tools): the supervisor's in its factory session, with all five logs and the ops add, edit and list (no remove: deleting is the owner's purge through the views); the planner's in its turn, only decisions and specifications, list only. `user`, the human role of the views, has all five with add, edit and purge. A decision answers the questions it names in `closes_questions`: their state becomes `answered` and they stay; the decision's `ideas` name the ideas it bears on, a specification's `ideas` the ideas it realises. Every refs id (`closes_questions`, `ideas`, a question's `idea`) must be a live item of its log, else the write is refused and nothing is written; ids of items purged later are skipped by readers. A changed decision is an edit of it. Every write (the brainstorm tool, `brainstorm.call`) may carry a `reason`, stored on its log line and shown in the turn diff, so an item's history is its lines (`log.since(0)` by id). No item is replaced or hidden by a later stage: an idea stays beside its questions, a question stays when answered, a specification stays beside the decisions until its plan is flushed. `DECISIONS.md` lists the questions each decision answers. The views read the brainstorm with `brainstorm.get {repo}` (every log's last seq and its items, highest priority first, and `tree`: `brainstormTree`, per plan its specifications, their ideas with questions and decisions, then the ideas, questions and decisions outside any specification, and `graph`: the relation graph, `src/brainstorm-graph.ts`) and edit it with `brainstorm.call {repo, record, op, id?, based_on_seq?, data?, reason?}` as `user`; a stale edit is refused with the diff. Neither has a view, so no agent is offered them. The graph has one relation, `from` (a node's parents): over the brainstorm records (their refs links and `from` field), the waves of their plans (from the plan records and the `from` of the goals they serve; a plan's factory plans are its own store in the brainstorm's repository, the stores in the plan record's `factory_plans` (any repository; only `brainstorm.flush`, with its optional `target` repository, writes it)), wave tasks (from their wave) and standalone tasks started with `from`; Agents are nodes of kind `agent` (`id` = the `contexts.get` handle) under their plan's plan records (planner turns, architect, scouts), wave (orchestrator, wave reviewer, scouts) or task (coder, task reviewer, scouts); `state` is the agent's status, `agent` holds `{role, tier, model, thinking, cacheShare, handle}` (recorded launch, first-request cache share) and `cost`/`tokens` `{input, output}` are its own; a plan's, wave's and task's are the sums over the agents below. `roots` are the nodes without parents. Every node has a `status` for its subtree (`parked` for an idea with `parked` yes, `open` with an open question, `building` with live work not all landed, `landed` with all work landed, `planned` with a specification or plan below, else `decided`) and `needsOwner` (an open question or an unapproved plan); roots carry `needsOwnerCount`, the nodes needing the owner in their subtree. An idea, decision, specification or plan record gets a state from the work it leads to: `landed` (every live wave merged in a landed plan, every standalone task done), `factory` (live work not all landed), `planned` (named in a goal's `from`, itself or a descendant), else `brainstorm`; its cost sums its distinct descendant waves and standalone tasks. A Pi session becomes a factory session only by `brainstorm.open {repo}` (needs the calling session's id; it opens the store and writes the mark `brainstorm-sessions/<session id>.json` under the factory home, so the mark survives reloads, restarts and branches; calling it again changes nothing). From the next turn the session has the supervisor's one `brainstorm` tool `{record, op, id?, based_on_seq?, data?, reason?}` (`Role.tool`, writes carry `by supervisor`), and each user turn (not a custom-message run) gets a `brainstorm-diff` message with the brainstorm's changes since the last one, when there are any; when a turn adds an idea, it lists the live decisions not yet linking to it, so the supervisor links them (an edit of their `ideas` with a reason) or asks the owner. Its details are `{repo, logs: {<record>: {from_seq, to_seq}}, card}`; the last seq per log lives on the session branch, in the latest `brainstorm-diff` entry of the repo, and is 0 for every log before the first (`src/pi/brainstorm-session.ts`, `src/feature-brainstorm.ts`). `brainstorm.flush {repo, plan_name}` writes the specifications of an approved plan (a `plan` item with its `plan_name` and `approved` yes) as the plan file's whole goal list, highest priority first, records the store in the plan item's `factory_plans` and advances the plan; it is refused when the plan is not approved, has no specification, has pending plan-file changes or a question of its specifications' ideas is still open (the refusal names them), and has a quiet card view so the supervisor can flush when the owner asks. The factory does the same flush (without advancing, and skipped while changes are pending or such a question is open) before each planner turn.
+The brainstorm is a repository's record of what the user wants, shared by all its sessions: the store `<repository's dir name>/brainstorm` under the memory-store root holds the logs `run/idea.jsonl`, `question.jsonl`, `decision.jsonl`, `plan.jsonl`, `specification.jsonl`, `point.jsonl` and `feedback.jsonl` (`Log`s of `memory-store`, defined in `src/brainstorm.ts`). Each role has one bundled `brainstorm` tool (`Role.tool`; no per-record tools): the supervisor's in its factory session, with all seven logs and the ops add, edit and list (no remove: deleting is the owner's purge through the views). `user`, the human role of the views, has all seven with add, edit and purge. A decision answers the questions it names in `closes_questions`: their state becomes `answered` and they stay; the decision's `ideas` name the ideas it bears on, a specification's `ideas` the ideas it realises. Every refs id (`closes_questions`, `ideas`, a question's `idea`) must be a live item of its log, else the write is refused and nothing is written; ids of items purged later are skipped by readers. A changed decision is an edit of it. Every write (the brainstorm tool, `brainstorm.call`) may carry a `reason`, stored on its log line and shown in the turn diff, so an item's history is its lines (`log.since(0)` by id). No item is replaced or hidden by a later stage: an idea stays beside its questions, a question stays when answered, a specification stays beside the decisions once its plan is approved. A specification's `title` is its wave's conventional commit title, its `repository` the repository its wave is built in (empty: the brainstorm's), and the ids in its `from` naming specifications of the same plan are the ones it builds on. A plan record's `approved: yes` starts the plan (see How a wave runs) and `architect: yes` asks for the architect first; `point` and `feedback` records link to their plan record by `from`. `DECISIONS.md` lists the questions each decision answers. The views read the brainstorm with `brainstorm.get {repo}` (every log's last seq and its items, highest priority first, and `tree`: `brainstormTree`, per plan its specifications, their ideas with questions and decisions, then the ideas, questions and decisions outside any specification, and `graph`: the relation graph, `src/brainstorm-graph.ts`) and edit it with `brainstorm.call {repo, record, op, id?, based_on_seq?, data?, reason?}` as `user`; a stale edit is refused with the diff. Neither has a view, so no agent is offered them. The graph has one relation, `from` (a node's parents): over the brainstorm records (their refs links and `from` field), the waves of their plans (from the plan records and the `from` of the goals they serve; a plan's factory plans are its own store in the brainstorm's repository, the stores in the plan record's `factory_plans` (any repository; only the approval writes it)), wave tasks (from their wave) and standalone tasks started with `from`; Agents are nodes of kind `agent` (`id` = the `contexts.get` handle) under their plan's plan records (architect, scouts), wave (orchestrator, wave reviewer, scouts) or task (coder, task reviewer, scouts); `state` is the agent's status, `agent` holds `{role, tier, model, thinking, cacheShare, handle}` (recorded launch, first-request cache share) and `cost`/`tokens` `{input, output}` are its own; a plan's, wave's and task's are the sums over the agents below. `roots` are the nodes without parents. Every node has a `status` for its subtree (`parked` for an idea with `parked` yes, `open` with an open question, `building` with live work not all landed, `landed` with all work landed, `planned` with a specification or plan below, else `decided`) and `needsOwner` (an open question or an unapproved plan); roots carry `needsOwnerCount`, the nodes needing the owner in their subtree. An idea, decision, specification or plan record gets a state from the work it leads to: `landed` (every live wave merged in a landed plan, every standalone task done), `factory` (live work not all landed), `planned` (named in a goal's `from`, itself or a descendant), else `brainstorm`; its cost sums its distinct descendant waves and standalone tasks. A Pi session becomes a factory session only by `brainstorm.open {repo}` (needs the calling session's id; it opens the store and writes the mark `brainstorm-sessions/<session id>.json` under the factory home, so the mark survives reloads, restarts and branches; calling it again changes nothing). From the next turn the session has the supervisor's one `brainstorm` tool `{record, op, id?, based_on_seq?, data?, reason?}` (`Role.tool`, writes carry `by supervisor`), and each user turn (not a custom-message run) gets a `brainstorm-diff` message with the brainstorm's changes since the last one, when there are any; when a turn adds an idea, it lists the live decisions not yet linking to it, so the supervisor links them (an edit of their `ideas` with a reason) or asks the owner. Its details are `{repo, logs: {<record>: {from_seq, to_seq}}, card}`; the last seq per log lives on the session branch, in the latest `brainstorm-diff` entry of the repo, and is 0 for every log before the first (`src/pi/brainstorm-session.ts`, `src/feature-brainstorm.ts`).
 
 ## Where state lives
 

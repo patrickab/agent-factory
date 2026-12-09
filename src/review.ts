@@ -263,7 +263,7 @@ export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSl
  *   `RATE_LIMIT_RETRIES` the last run is answered as it is
  * - Null: cancelled between runs
  */
-export async function runRoleChild(role: "reviewer" | "orchestrator" | "planner" | "architect" | "scout", input: RoleLaunch): Promise<RoleRun | null> {
+export async function runRoleChild(role: "reviewer" | "orchestrator" | "architect" | "scout", input: RoleLaunch): Promise<RoleRun | null> {
   for (let retry = 0; ; retry++) {
     const run = await runRoleChildOnce(role, input);
     const error = rateLimitError(run.events);
@@ -279,7 +279,7 @@ export type ComposedPrompt = { text: string; parts: ContextPartRecord[] };
 
 export const composedPrompt = (context: { first: string; parts: ContextPartRecord[] }): ComposedPrompt => ({ text: context.first, parts: context.parts.filter((part) => !part.stable) });
 
-async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "planner" | "architect" | "scout", input: RoleLaunch): Promise<RoleRun> {
+async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "architect" | "scout", input: RoleLaunch): Promise<RoleRun> {
   const folder = input.slot.dir;
   await mkdir(input.dir, { recursive: true });
   // A branch checked out here could be moved by a merge during the run and read as the child's edit.

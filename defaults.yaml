@@ -11,5 +11,4 @@ roles:
   reviewer: big
   orchestrator: huge
   scout: small
-  planner: small
   architect: big

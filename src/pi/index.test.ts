@@ -573,7 +573,7 @@ describe("a factory session's brainstorm", () => {
     expect(first.content).toContain("edit idea-1");
     expect(first.content).toContain("add question-1");
     const unchanged = { from_seq: 0, to_seq: 0 };
-    expect(first.details.logs).toEqual({ idea: { from_seq: 0, to_seq: 2 }, question: { from_seq: 0, to_seq: 1 }, decision: unchanged, plan: unchanged, specification: unchanged });
+    expect(first.details.logs).toEqual({ idea: { from_seq: 0, to_seq: 2 }, question: { from_seq: 0, to_seq: 1 }, decision: unchanged, plan: unchanged, specification: unchanged, point: unchanged, feedback: unchanged });
     expect(first.details.card.kind).toBe("brainstorm");
     pi.stored.push({ type: "custom_message", ...first });
 

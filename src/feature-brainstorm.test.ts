@@ -1,12 +1,13 @@
 import { expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BRAINSTORM_RECORDS, brainstormSession, brainstormStore, findBrainstorm, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import { caseDir, caseTests, expectError, failure, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
-import { lockFile } from "./lock.ts";
-import { readPlanFile } from "./plan-file.ts";
-import { plannerDir, plannerLockPath } from "./planner.ts";
+import { startApprovedPlan } from "./feature-brainstorm.ts";
+import { isPlanLanded, readPlan } from "./feature-plans.ts";
+import { landFinishedPlan } from "./wave-plan.ts";
+import { appendWaveEvent, listWaves, readWave } from "./waves.ts";
 import { memoryStoreRoot } from "./store.ts";
 import type { Item } from "memory-store";
 import { factoryHome } from "./settings.ts";
@@ -69,76 +70,86 @@ test("brainstorm.get without a store is not_found, and brainstorm.call refuses o
   }
 });
 
-type Flushed = { store: string; goals: string[]; changed: boolean };
-
-/** A plan `p-<uuid>` started from `repo` (memory-store library under the case's root), its planner's lock held so no runner starts. */
-async function startedPlan(repo: string): Promise<{ store: string; planName: string }> {
+/** A registered repository with its own stores root, as the approval's stores and waves need. */
+async function approvalRepo(name: string): Promise<string> {
   process.env.MEMORY_STORE_ROOT = join(caseDir, "stores");
+  const repo = makeRepo(true, name);
   await callAction("repos.add", {}, { cwd: repo });
-  const planName = `p-${crypto.randomUUID()}`;
-  const { store } = (await callAction("plans.start", { name: planName }, { cwd: repo })) as { store: string };
-  mkdirSync(plannerDir(store), { recursive: true });
-  await lockFile(plannerLockPath(plannerDir(store)), "held by the test");
-  return { store, planName };
+  return repo;
 }
 
-async function addSpecifications(repo: string, planName: string): Promise<void> {
+const specification = (planName: string, title: string, extra: Record<string, unknown> = {}) => ({ plan_name: planName, title, today: [], requirements: [`REQ ${title}`], constraints: [], ...extra });
+const planWaves = async (repo: string, store: string) => (await listWaves(repo)).filter((wave) => wave.declaration.plan === store).map((wave) => wave.declaration);
+
+test("approving a plan through brainstorm.call creates its store and declares a wave per specification, once", async () => {
+  const repo = await approvalRepo("approved");
   const brainstorm = await openBrainstorm(repo);
-  for (const [title, priority, plan_name] of [["one", 1, planName], ["five-a", 5, planName], ["five-b", 5, planName], ["other", 9, "other"]] as const) {
-    await brainstorm.logs.specification.add({ plan_name, title, today: [], requirements: [`REQ ${title}`], constraints: [], priority }, "user");
-  }
-}
+  const a = await brainstorm.logs.specification.add(specification("p", "feat: a"), "user");
+  await brainstorm.logs.specification.add(specification("p", "feat: b", { from: [a.id] }), "user");
+  const plan = await brainstorm.logs.plan.add({ plan_name: "p", approved: "no" }, "user");
 
-const planFileText = (store: string) => {
-  const file = join(memoryStoreRoot(), store, "run", "plan-file.jsonl");
-  return existsSync(file) ? readFileSync(file, "utf8") : "";
-};
+  await callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } });
+  const store = `${basename(repo)}/p`;
+  expect(readFileSync(join(memoryStoreRoot(), store, "run", "plan.md"), "utf8")).toContain(`brainstorm: ${repo}\n`);
+  expect((await brainstorm.logs.plan.state())[0].factory_plans).toEqual([store]);
+  const waves = await planWaves(repo, store);
+  const waveOf = (id: string) => waves.find((wave) => wave.goals?.includes(id))!;
+  expect(waves.map((wave) => [wave.tag, wave.goals])).toEqual([
+    ["p/specification-1", ["specification-1"]],
+    ["p/specification-2", ["specification-2"]],
+  ]);
+  expect(waveOf("specification-2").after).toEqual([waveOf("specification-1").id]);
 
-test("brainstorm.flush writes an approved plan's specifications as its goals, and refuses otherwise", async () => {
+  const edited = (await callAction("brainstorm.call", { repo, record: "specification", op: "edit", id: a.id, based_on_seq: a.seq, data: { priority: 3 } })) as { started: { declared: string[] } };
+  expect(edited.started.declared).toEqual([]);
+  expect(await planWaves(repo, store)).toHaveLength(2);
+});
+
+test("approval refuses a plan with an unconventional title or an open question, leaving the approval written and nothing started", async () => {
   const cases = [
-    { name: "approved", approved: "yes", specified: true, pending: false },
-    { name: "not approved", approved: "no", specified: true, pending: false },
-    { name: "no plan item", approved: null, specified: true, pending: false },
-    { name: "no specification", approved: "yes", specified: false, pending: false },
-    { name: "pending", approved: "yes", specified: true, pending: true },
-  ] as const;
-  for (const [index, setup] of cases.entries()) {
-    const repo = makeRepo(true, `repo-${index}`);
-    const { store, planName } = await startedPlan(repo);
+    { name: "title", title: "do b", isQuestionOpen: false, reason: "conventional" },
+    { name: "question", title: "feat: b", isQuestionOpen: true, reason: "question-1" },
+  ];
+  for (const setup of cases) {
+    const repo = await approvalRepo(`refused-${setup.name}`);
     const brainstorm = await openBrainstorm(repo);
-    if (setup.approved !== null) await brainstorm.logs.plan.add({ plan_name: planName, approved: setup.approved, priority: 1 }, "user");
-    if (setup.specified) await addSpecifications(repo, planName);
-    if (setup.pending) await callAction("plans.write", { plan: store, goals: [{ id: "g", title: "G", requirements: ["R"] }], pending: true });
-    const before = planFileText(store);
-    const flush = () => callAction("brainstorm.flush", { repo, plan_name: planName });
-    if (setup.name !== "approved") {
-      expect((await failure(flush())).code).toBe("refused");
-      expect(planFileText(store)).toBe(before);
-      continue;
-    }
-    const flushed = (await flush()) as Flushed;
-    expect(flushed.changed).toBe(true);
-    const goals = (await readPlanFile(store))!.goals;
-    expect(goals.map((goal) => [goal.id, goal.title])).toEqual([["specification-2", "five-a"], ["specification-3", "five-b"], ["specification-1", "one"]]);
-    expect(flushed.goals).toEqual(goals.map((goal) => goal.id));
-    expect(goals.map((goal) => goal.from)).toEqual(goals.map((goal) => [goal.id]));
-    expect(((await flush()) as Flushed).changed).toBe(false);
+    const idea = await brainstorm.logs.idea.add({ title: "i", text: "t" }, "user");
+    if (setup.isQuestionOpen) await brainstorm.logs.question.add({ title: "open", text: "t", idea: [idea.id] }, "user");
+    await brainstorm.logs.specification.add(specification("p", setup.title, { ideas: [idea.id] }), "user");
+    const plan = await brainstorm.logs.plan.add({ plan_name: "p", approved: "no" }, "user");
+
+    const refusal = await failure(callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } }));
+    expect(["refused", "invalid"]).toContain(refusal.code);
+    expect(refusal.message).toContain(setup.reason);
+    expect((await brainstorm.logs.plan.state())[0].approved).toBe("yes");
+    expect(existsSync(join(memoryStoreRoot(), `${basename(repo)}/p`))).toBe(false);
+    expect(await listWaves(repo)).toEqual([]);
   }
 });
 
-test("brainstorm.flush finds no plan of another repository with the same directory name", async () => {
-  const first = makeRepo();
-  const second = join(caseDir, "elsewhere", "repo");
-  mkdirSync(second, { recursive: true });
-  for (const args of [["init", "--quiet", "-b", "main"], ["commit", "--quiet", "--allow-empty", "-m", "init"]]) git(second, ...args);
-  writeFileSync(join(second, "factory.yaml"), "gates: []\n");
-  const { store, planName } = await startedPlan(first);
-  const brainstorm = await openBrainstorm(second);
-  await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes", priority: 1 }, "user");
-  await addSpecifications(second, planName);
-  const before = planFileText(store);
-  expect((await failure(callAction("brainstorm.flush", { repo: second, plan_name: planName }))).code).toBe("not_found");
-  expect(planFileText(store)).toBe(before);
+test("a specification building on one of another repository gets its wave once that wave merged and its store landed", async () => {
+  const first = await approvalRepo("first");
+  const second = await approvalRepo("second");
+  const brainstorm = await openBrainstorm(first);
+  const a = await brainstorm.logs.specification.add(specification("p", "feat: a"), "user");
+  await brainstorm.logs.specification.add(specification("p", "feat: b", { from: [a.id], repository: second }), "user");
+  await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
+
+  expect(await startApprovedPlan(first, "p", {})).toEqual({ declared: ["p/specification-1"], waiting: ["specification-2"] });
+  const [firstStore, secondStore] = [`${basename(first)}/p`, `${basename(second)}/p`];
+  expect([existsSync(join(memoryStoreRoot(), firstStore)), existsSync(join(memoryStoreRoot(), secondStore))]).toEqual([true, true]);
+  expect(await planWaves(second, secondStore)).toEqual([]);
+
+  const plan = (await readPlan(firstStore))!;
+  writeFileSync(join(plan.worktree, "landed.txt"), "landed\n");
+  git(plan.worktree, "add", "landed.txt");
+  git(plan.worktree, "commit", "-qm", "feat: a");
+  const [waveA] = await planWaves(first, firstStore);
+  await appendWaveEvent(waveA.id, { kind: "stage", stage: "merged", reason: null });
+  await landFinishedPlan((await readWave(waveA.id)).fold);
+
+  expect(await isPlanLanded(firstStore)).toBe(true);
+  expect((await planWaves(second, secondStore)).map((wave) => [wave.tag, wave.goals])).toEqual([["p/specification-2", ["specification-2"]]]);
 });
 
 test("brainstorm.open marks the calling session idempotently and refuses a call without a session", async () => {
@@ -152,61 +163,6 @@ test("brainstorm.open marks the calling session idempotently and refuses a call 
   const marksBefore = readdirSync(marks);
   await expectError(callAction("brainstorm.open", { repo }, { cwd: repo }), "invalid");
   expect(readdirSync(marks)).toEqual(marksBefore);
-});
-
-test("brainstorm.flush with a target writes that repository's plan and records its store, which no brainstorm tool edits", async () => {
-  const brainstormRepo = makeRepo(true, "brainstormed");
-  const targetRepo = makeRepo(true, "target");
-  const { store, planName } = await startedPlan(targetRepo);
-  const brainstorm = await openBrainstorm(brainstormRepo);
-  const planItem = await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes", priority: 1 }, "user");
-  await addSpecifications(brainstormRepo, planName);
-  const flushed = (await callAction("brainstorm.flush", { repo: brainstormRepo, plan_name: planName, target: targetRepo })) as Flushed;
-  expect([flushed.store, flushed.changed]).toEqual([store, true]);
-  expect((await readPlanFile(store))!.goals).toHaveLength(3);
-  const recorded = (await brainstorm.logs.plan.state()).find((item) => item.id === planItem.id)!;
-  expect(recorded.factory_plans).toEqual([store]);
-  const edit = callAction("brainstorm.call", { repo: brainstormRepo, record: "plan", op: "edit", id: planItem.id, based_on_seq: recorded.seq, data: { factory_plans: [] } });
-  expect((await failure(edit)).code).toBe("invalid");
-});
-
-test("brainstorm.flush refuses while a question under the plan's ideas is open, naming it", async () => {
-  const repo = makeRepo();
-  const { store, planName } = await startedPlan(repo);
-  const brainstorm = await openBrainstorm(repo);
-  await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes", priority: 1 }, "user");
-  const idea = await brainstorm.logs.idea.add({ title: "i", text: "t" }, "user");
-  const open = await brainstorm.logs.question.add({ title: "still open", text: "t", idea: [idea.id] }, "user");
-  const answered = await brainstorm.logs.question.add({ title: "answered", text: "t", idea: [idea.id] }, "user");
-  await brainstorm.logs.decision.add({ title: "d", text: "t", closes_questions: [answered.id] }, "user");
-  await brainstorm.logs.specification.add({ plan_name: planName, title: "s", today: [], requirements: ["R"], constraints: [], ideas: [idea.id] }, "user");
-  const flush = () => callAction("brainstorm.flush", { repo, plan_name: planName });
-
-  const before = planFileText(store);
-  const refusal = await failure(flush());
-  expect(refusal.code).toBe("refused");
-  expect(refusal.message).toContain(open.id);
-  expect(refusal.message).not.toContain(answered.id);
-  expect(planFileText(store)).toBe(before);
-
-  await brainstorm.logs.decision.add({ title: "e", text: "t", closes_questions: [open.id] }, "user");
-  expect(((await flush()) as Flushed).changed).toBe(true);
-});
-
-test("brainstorm.flush refuses while a specification links to a purged record, naming it", async () => {
-  const repo = makeRepo();
-  const { store, planName } = await startedPlan(repo);
-  const brainstorm = await openBrainstorm(repo);
-  await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes", priority: 1 }, "user");
-  const idea = await brainstorm.logs.idea.add({ title: "i", text: "t" }, "user");
-  await brainstorm.logs.specification.add({ plan_name: planName, title: "s", today: [], requirements: ["R"], constraints: [], ideas: [idea.id] }, "user");
-  await brainstorm.logs.idea.purge(idea.id, "user");
-
-  const before = planFileText(store);
-  const refusal = await failure(callAction("brainstorm.flush", { repo, plan_name: planName }));
-  expect(refusal.code).toBe("refused");
-  expect(refusal.message).toContain(idea.id);
-  expect(planFileText(store)).toBe(before);
 });
 
 test("brainstorm.call stores the reason on the edit's log line", async () => {

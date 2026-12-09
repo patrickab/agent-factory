@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { roleTools, SUPERVISOR_TOOLS } from "./context-launcher.ts";
 import { agentDir } from "./settings.ts";
 
-export const AGENT_ROLES = ["coder", "documenter", "reviewer", "task-reviewer", "scout", "orchestrator", "planner", "architect"] as const;
+export const AGENT_ROLES = ["coder", "documenter", "reviewer", "task-reviewer", "scout", "orchestrator", "architect"] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
 
 export interface RoleSettings {
@@ -27,7 +27,6 @@ export const ROLE_SETTINGS: Readonly<Record<AgentRole, RoleSettings>> = {
   "task-reviewer": { cacheRetention: "short" },
   scout: { cacheRetention: "short" },
   orchestrator: { cacheRetention: "long" },
-  planner: { cacheRetention: "short" },
   architect: { cacheRetention: "short" },
 };
 

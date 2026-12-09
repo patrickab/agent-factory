@@ -24,7 +24,6 @@ import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
 import { errorText, isBusy, NO_USAGE } from "./util.ts";
 import { taskMarkdown } from "./task-shape.ts";
 import { loadSettings, resolveSettings, roleTier } from "./settings.ts";
-import { waveReading } from "./execution-plan.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveFold, type WaveTaskReview } from "./waves.ts";
 import { stackOf, type TaskStates } from "./wave-tasks.ts";
@@ -91,7 +90,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promi
   const settings = resolveSettings([await loadSettings(fold.repo)]);
   const tier = roleTier(settings, "reviewer");
   const agent = { tier, model: settings.models[tier], thinking: null };
-  const map = { commit: fold.base, named: await waveReading(fold.plan, fold.tag) };
+  const map = { commit: fold.base, named: [] };
   const { diff, diffName, base } = review;
   const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled };
   const run = await withRoleSlot(slotRequest, async (slot, folder) => {

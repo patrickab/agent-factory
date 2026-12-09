@@ -1,14 +1,12 @@
 /**
- * Feedback the agents give about the factory's work (`pi/feedback-tool.ts`): one `feedback` item per entry in the log
- * `<memoryStoreRoot()>/<store>/run/feedback.jsonl`, the store being the task's (for the wave reviewer's fit pass the
- * wave's) `plan`. Items are only added; this module is the log's only reader and writer.
- * - No plan or no such store folder: nothing is stored, the entry stays in the task's session
+ * Feedback the agents give about the factory's work (`pi/feedback-tool.ts`): one brainstorm `feedback` record per entry,
+ * `from` the plan record of the task's (for the wave reviewer's fit pass the wave's) plan store. Records are only added.
+ * - No plan, no such store or no run/plan.md: nothing is stored, the entry stays in the task's session
+ * Provides `FEEDBACK_KINDS` (read by the brainstorm's record at load) and `storePlanRecord`.
  */
-import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
-import { choice, line, Log, record, text } from "memory-store";
-import { memoryStoreRoot } from "./store.ts";
+import { FactoryError } from "./util.ts";
+import type { Brainstorm } from "./brainstorm.ts";
+import type { Item } from "memory-store";
 
 export const FEEDBACK_KINDS = ["runtime", "context", "request", "contract", "tools", "environment", "communication"] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
@@ -24,28 +22,38 @@ export interface FeedbackEntry {
   role: string;
 }
 
-const feedbackRecord = record("feedback", {
-  describe: "What cost an agent runtime or context",
-  fields: { kind: choice(FEEDBACK_KINDS), what: text({ required: true }), cost: text(), suggestion: text(), task: line(), wave: line() },
-});
-
-const feedbackLog = (store: string) => new Log(feedbackRecord, join(memoryStoreRoot(), store, "run", "feedback.jsonl"), {});
 const orNull = (value: string) => (value === "" ? null : value);
 
-/** Adds the entry to `store`'s log: true when it landed, false when there is no store to keep it in. */
+/** The plan record of the plan store `store` and its brainstorm; null when the store has no run/plan.md. */
+export async function storePlanRecord(store: string): Promise<{ brainstorm: Brainstorm; record: Item } | null> {
+  // feature-plans reaches the brainstorm, whose feedback record reads FEEDBACK_KINDS at load: a static import is a cycle
+  const { planRecordOf, readPlan } = await import("./feature-plans.ts");
+  const plan = await readPlan(store);
+  if (plan === undefined) return null;
+  try {
+    return await planRecordOf(plan);
+  } catch (error) {
+    if (error instanceof FactoryError && error.code === "not_found") return null;
+    throw error;
+  }
+}
+
+/** Adds the entry to the brainstorm of `storeName`'s plan: true when it landed, false when there is no plan to keep it. */
 export async function storeFeedback(storeName: string | null, entry: FeedbackEntry): Promise<boolean> {
-  if (storeName === null || !existsSync(join(memoryStoreRoot(), storeName))) return false;
-  const log = feedbackLog(storeName);
-  await mkdir(dirname(log.file), { recursive: true });
+  const planRecord = storeName === null ? null : await storePlanRecord(storeName);
+  if (planRecord === null) return false;
   const { role, ...fields } = entry;
-  await log.add({ ...fields, cost: fields.cost ?? "", suggestion: fields.suggestion ?? "", task: fields.task ?? "", wave: fields.wave ?? "" }, role);
+  const values = { ...fields, cost: fields.cost ?? "", suggestion: fields.suggestion ?? "", task: fields.task ?? "", wave: fields.wave ?? "", from: [planRecord.record.id] };
+  await planRecord.brainstorm.logs.feedback.add(values, role);
   return true;
 }
 
-/** The entries of the wave `wave` in the store `storeName`, oldest first; none without a store. */
+/** The entries of the wave `wave` of the plan of `storeName`, oldest first; none without a plan. */
 export async function waveFeedback(storeName: string | null, wave: string): Promise<FeedbackEntry[]> {
-  if (storeName === null) return [];
-  const items = await feedbackLog(storeName).query((item) => item.wave === wave);
+  const planRecord = storeName === null ? null : await storePlanRecord(storeName);
+  if (planRecord === null) return [];
+  const planId = planRecord.record.id;
+  const items = await planRecord.brainstorm.logs.feedback.query((item) => item.wave === wave && item.from.includes(planId));
   return items.map((item) => ({
     kind: item.kind,
     what: item.what,

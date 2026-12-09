@@ -1,15 +1,18 @@
 /**
- * The repository's brainstorm: one store `<repo dir>/brainstorm` of five Logs (idea, question, decision, plan, specification),
- * shared by every session of the repository, and the roles that see them.
+ * The repository's brainstorm: one store `<repo dir>/brainstorm` of seven Logs (idea, question, decision, plan, specification,
+ * point, feedback), shared by every session of the repository, and the roles that see them. A plan's open points and the
+ * agents' feedback come back from its plan stores as `point` and `feedback` records whose `from` is the plan record.
  * The role tables live here, not in memory-store's log: they name this repository's Logs, which the package cannot know
  * Every refs field and every `from` id is checked against the log it points into when written; a question is answered
  * while a live decision lists it in `closes_questions` (`brainstorm-graph.ts` derives it), so nothing is kept in step by hand.
+ * Registers its seven logs for placeholders (`registerLog`) at module load.
  * Provides `openBrainstorm`, `findBrainstorm`, `lookBrainstorm`, `itemsByPriority`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`; consumes memory-store's log primitive.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { choice, line, lines, Log, priority, record, refs, Role, schema, text, type Field, type Item, type RecordType } from "memory-store";
+import { choice, line, lines, Log, number, priority, record, refs, registerLog, Role, schema, text, type Field, type Item, type RecordType } from "memory-store";
+import { FEEDBACK_KINDS } from "./feedback.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { factoryHome } from "./settings.ts";
 import { FactoryError, writeAtomic } from "./util.ts";
@@ -55,29 +58,60 @@ const planRecord = record("plan", {
   fields: {
     plan_name: line({ describe: "the plan's name" }),
     approved: choice(["yes", "no"], { describe: "yes once the user approved the plan" }),
-    factory_plans: lines({ describe: "factory plan stores this plan was flushed into; only brainstorm.flush writes it", editable: false }),
+    architect: choice(["yes", "no"], { describe: "yes: the architect writes the contracts between the specifications before their waves start", initial: "no" }),
+    factory_plans: lines({ describe: "factory plan stores the approval created for this plan; only the approval writes it", editable: false }),
     priority: priority({ describe: "ordering, higher first" }),
     from: fromField(),
   },
 });
 
 const specificationRecord = record("specification", {
-  describe: "A goal of a plan: what is today, what must hold, and its limits; it stays beside the decisions it rests on until its plan is flushed.",
+  describe: "A goal of a plan: what is today, what must hold, and its limits; approving its plan declares its wave.",
   fields: {
     plan_name: line({ describe: "the plan the specification belongs to" }),
-    title: line({ describe: "the goal in one line" }),
+    title: line({ describe: "the goal in one line, a conventional commit title (feat: ..., fix: ...): its wave's title" }),
+    repository: line({ describe: "absolute path of the repository its wave is built in; empty: this brainstorm's repository", initial: "" }),
     ideas: refs(ideaRecord, { describe: "ids of the ideas this specification realises" }),
     today: lines({ describe: "how things are today" }),
     requirements: lines({ describe: "what must hold when done" }),
     constraints: lines({ describe: "limits the work must keep" }),
     priority: priority({ describe: "ordering, higher first" }),
-    from: fromField(),
+    from: lines({
+      describe: "ids of the ideas, questions, decisions, plans or specifications this record comes from; the specifications of the same plan named here are the ones it builds on: its wave waits for theirs",
+    }),
   },
 });
 
-export const BRAINSTORM_RECORDS = ["idea", "question", "decision", "plan", "specification"] as const;
+export const POINT_KINDS = ["minor", "handover", "risk", "contract_change"] as const;
+export type PointKind = (typeof POINT_KINDS)[number];
+
+const planFromField = () => lines({ describe: "the id of the plan record whose plan store it comes from" });
+
+const pointRecord = record("point", {
+  describe: "Something a reviewer or coder noted in a merged wave of a plan that no round acted on",
+  fields: {
+    key: line({ required: true, describe: "8 hex chars computed from the point's content" }),
+    kind: choice(POINT_KINDS),
+    state: choice(["open", "closed", "dropped"]),
+    text: text(),
+    file: line(),
+    line: number(),
+    waveId: line(),
+    wave: line(),
+    task: line(),
+    why: text({ describe: "why the minors task left it" }),
+    from: planFromField(),
+  },
+});
+
+const feedbackRecord = record("feedback", {
+  describe: "What cost an agent of a plan's wave runtime or context",
+  fields: { kind: choice(FEEDBACK_KINDS), what: text({ required: true }), cost: text(), suggestion: text(), task: line(), wave: line(), from: planFromField() },
+});
+
+export const BRAINSTORM_RECORDS = ["idea", "question", "decision", "plan", "specification", "point", "feedback"] as const;
 export type BrainstormRecordName = (typeof BRAINSTORM_RECORDS)[number];
-export type BrainstormRoleName = "user" | "supervisor" | "planner";
+export type BrainstormRoleName = "user" | "supervisor";
 
 type Fields = Record<string, Field>;
 type Changes<F extends Fields> = Parameters<Log<F>["add"]>[0];
@@ -137,13 +171,13 @@ export type Brainstorm = {
     decision: Log<typeof decisionRecord.fields>;
     plan: Log<typeof planRecord.fields>;
     specification: Log<typeof specificationRecord.fields>;
+    point: Log<typeof pointRecord.fields>;
+    feedback: Log<typeof feedbackRecord.fields>;
   };
   /** The log of `name`, typed without its record's fields. */
   log(name: BrainstormRecordName): Log;
   role(name: BrainstormRoleName): Role;
 };
-
-const PLANNER_RECORDS: readonly BrainstormRecordName[] = ["decision", "specification"];
 
 const SUPERVISOR_OPS: ("add" | "edit" | "list")[] = ["add", "edit", "list"];
 const USER_OPS: ("add" | "edit" | "purge")[] = ["add", "edit", "purge"];
@@ -151,12 +185,10 @@ const USER_OPS: ("add" | "edit" | "purge")[] = ["add", "edit", "purge"];
 /** One schema per role that sees the record, every field in the record's order. */
 function roleSchemas(owner: RecordType) {
   const fields = Object.values(owner.fields);
-  const schemas: Record<string, ReturnType<typeof schema>> = {
+  return {
     supervisor: schema({ fields, ops: SUPERVISOR_OPS }),
     user: schema({ fields, ops: USER_OPS }),
   };
-  if (PLANNER_RECORDS.includes(owner.name as BrainstormRecordName)) schemas.planner = schema({ fields, ops: ["list"] });
-  return schemas;
 }
 
 export function brainstormStore(repo: string): string {
@@ -180,6 +212,8 @@ function brainstormOf(repo: string): Brainstorm {
     decision: new LinkedLog(decisionRecord, fileOf("decision"), roleSchemas(decisionRecord), logOf, { closes_questions: "question", ideas: "idea" }),
     plan: new LinkedLog(planRecord, fileOf("plan"), roleSchemas(planRecord), logOf),
     specification: new LinkedLog(specificationRecord, fileOf("specification"), roleSchemas(specificationRecord), logOf, { ideas: "idea" }),
+    point: new LinkedLog(pointRecord, fileOf("point"), roleSchemas(pointRecord), logOf),
+    feedback: new LinkedLog(feedbackRecord, fileOf("feedback"), roleSchemas(feedbackRecord), logOf),
   };
   const brainstorm: Brainstorm = {
     repo,
@@ -187,13 +221,23 @@ function brainstormOf(repo: string): Brainstorm {
     logs,
     log: logOf,
     role(name) {
-      const seen = name === "planner" ? PLANNER_RECORDS : BRAINSTORM_RECORDS;
-      return new Role(name, seen.map((recordName) => [brainstorm.log(recordName), name]));
+      return new Role(name, BRAINSTORM_RECORDS.map((recordName) => [brainstorm.log(recordName), name]));
     },
   };
   brainstorms.set(repo, brainstorm);
   return brainstorm;
 }
+
+const RECORD_OF: Record<BrainstormRecordName, RecordType> = {
+  idea: ideaRecord,
+  question: questionRecord,
+  decision: decisionRecord,
+  plan: planRecord,
+  specification: specificationRecord,
+  point: pointRecord,
+  feedback: feedbackRecord,
+};
+for (const name of BRAINSTORM_RECORDS) registerLog(RECORD_OF[name], (repo) => brainstormOf(repo).log(name));
 
 /** The brainstorm of `repo` (its primary checkout), its store created when missing. */
 export async function openBrainstorm(repo: string): Promise<Brainstorm> {

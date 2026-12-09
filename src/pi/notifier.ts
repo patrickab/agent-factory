@@ -17,7 +17,6 @@ import { basename, dirname, join, resolve } from "node:path";
 import { callAction, noticeInputs } from "../core.ts";
 import type { WaveLook } from "../wave-views.ts";
 import type { TreeInput } from "../view-rows.ts";
-import { plannerNoticeItems } from "../feature-planner.ts";
 import { isPlanLanded } from "../feature-plans.ts";
 import { isFinal } from "../state.ts";
 import { claimNotices, readDelivered, type Sending } from "../notified.ts";
@@ -28,6 +27,7 @@ import { proofsDir, proofsOf } from "../gates-prove.ts";
 import { endedLandHooksOf, landHooksDir } from "../land-hook.ts";
 import { renderFailuresDir } from "../feature-render.ts";
 import { renderFailuresOf } from "../feature-render.ts";
+import { architectNoticePlans } from "../plan-views.ts";
 import { settingsPath } from "../settings.ts";
 import { memoryStoreRoot } from "../store.ts";
 import { tasksDir } from "../tasks.ts";
@@ -44,7 +44,7 @@ export interface NotifierOptions {
   /** Checked on every look: a session that became a task's own delivers nothing. */
   isTaskSession: () => boolean;
   onError?: (error: unknown) => void;
-  /** After every look: the looks of all of this origin's waves (the finished ones as last read), its planners, planned entries and other agents. */
+  /** After every look: the looks of all of this origin's waves (the finished ones as last read), its plans' agents and other agents. */
   onWaves?: (input: TreeInput) => void;
   /** The factory checkout this plugin was loaded from: its first new commit is told once, later ones are not. */
   factoryCheckout: string;
@@ -244,7 +244,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     for (const id of finishedWaves.keys()) if (fileStamp(wavePath(id)) === null) finishedWaves.delete(id);
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
     const before = new Map([...sessionPaths].filter(([id]) => !skip.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
-    const { tasks, waves, peers, planners, planned, pending, others, brainstorm } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
+    const { tasks, waves, peers, plans, others, brainstorm } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
     sessionIds = new Set([...tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
     for (const task of tasks) {
       if (task.sessionPath === null) continue;
@@ -254,10 +254,6 @@ export function startNotifier(options: NotifierOptions): Notifier {
     }
     // A user's edit of the brainstorm from another view shows at the next look at once.
     if (brainstorm !== null && watchDir(join(memoryStoreRoot(), brainstorm.store, "run"), (name) => name === null || String(name).endsWith(".jsonl"))) again = true;
-    // A plan's pending writes and flushes only append to its plan file: watched so the header's count follows at once.
-    for (const { plan } of pending) {
-      if (watchDir(join(memoryStoreRoot(), plan, "run"), (name) => name === null || basename(String(name)) === "plan-file.jsonl")) again = true;
-    }
     // Every look, not only the first: work interrupted while this session runs is retried too (once per key, claimed).
     if (await retryInterrupted(tasks, waves)) {
       again = true; // the retried work is read afresh
@@ -270,7 +266,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     const open = openWork(tasks, waves);
     const peerNotes = [...peerNotices(origin, open, waves, peers), ...(await settingsNotes(new Set(open.map((work) => work.repo)))), ...factoryNote()];
     // First: a look's last message starts its turn, a peer note never does.
-    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, planner: await plannerNoticeItems(planners), plans: await endedLandHooksOf(origin), render: await renderFailuresOf(origin), landedPlans }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
+    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, plans: await endedLandHooksOf(origin), render: await renderFailuresOf(origin), brainstorm: await architectNoticePlans(origin), landedPlans }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
     const now = Date.now();
     const due = notices.flatMap((notice) => {
       const sending = delivered.get(notice.key);
@@ -296,7 +292,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
       }
     }
     for (const wave of waves) if (waveFinal(wave.view.stage)) finishedWaves.set(wave.view.id, wave);
-    if (!stopped) options.onWaves?.({ waves: [...waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()], planners, planned, others, pending, brainstorm });
+    if (!stopped) options.onWaves?.({ waves: [...waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()], plans, others, brainstorm });
   };
 
   const look = (): Promise<void> => {

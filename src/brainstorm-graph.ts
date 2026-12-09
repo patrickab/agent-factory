@@ -37,6 +37,14 @@ type WorkItem = { isLanded: boolean; isCancelled: boolean };
 
 const idsOf = (value: unknown): string[] => (Array.isArray(value) ? (value as string[]) : []);
 
+/** A node's title: a plan's name, a point's or a feedback's kind and text, every other record's title. */
+function recordTitle(name: BrainstormRecordName, item: Item): string {
+  if (name === "plan") return String(item.plan_name);
+  if (name === "point") return `${String(item.kind)}: ${String(item.text)}`;
+  if (name === "feedback") return `${String(item.kind)}: ${String(item.what)}`;
+  return String(item.title);
+}
+
 export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
   const planRecordIds = (planName: string) => input.logs.plan.items.filter((item) => item.plan_name === planName).map((item) => item.id);
   const recordParents = (name: BrainstormRecordName, item: Item): string[] => {
@@ -59,7 +67,7 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
   const workStatusItems = new Map<string, WorkItem>();
   for (const name of BRAINSTORM_RECORDS) {
     for (const item of input.logs[name].items) {
-      const title = name === "plan" ? String(item.plan_name) : String(item.title);
+      const title = recordTitle(name, item);
       const isOpenQuestion = name === "question" && !answeredQuestions.has(item.id);
       const questionStatus = isOpenQuestion ? "open" : "answered";
       const status = name === "question" ? questionStatus : "decided";

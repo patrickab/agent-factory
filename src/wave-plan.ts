@@ -1,30 +1,22 @@
-/** The wave's part in its plan: advancing the plan, landing a finished plan, the plan report. */
-import { planBranch } from "./feature-plans.ts";
+/** The wave's part in its plan: landing a finished plan, the plan report. */
+import { startApprovedPlan } from "./feature-brainstorm.ts";
+import { planNameOf, readPlan } from "./feature-plans.ts";
 import { writePlanReport } from "./feature-report.ts";
-import { advancePlan, planSettled } from "./feature-planner.ts";
 import { noteToSupervisor } from "./core-waves.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { errorText, FactoryError } from "./util.ts";
-import { readWave, listWaves, waveFinal, type WaveEvent, type WaveFold } from "./waves.ts";
+import { readWave, listWaves, waveFinal, type WaveFold } from "./waves.ts";
 import { log } from "./wave-process.ts";
 
-/** Declares the plan's entries this wave's end lets start (no `env`: a runner has no caller's environment, its waves start with its own); a failed declaration reaches the supervisor once, as a note on this wave. */
-export async function advanceWavesPlan(fold: WaveFold, events: readonly WaveEvent[]): Promise<void> {
-  if (fold.plan === null) return;
-  const { failed } = await advancePlan(fold.plan, { origin: fold.origin ?? undefined });
-  for (const { tag, error } of failed) {
-    const text = `wave ${tag} of plan ${fold.plan} could not be declared: ${error}`;
-    const isNoted = events.some((event) => event.kind === "note" && event.text === text);
-    if (!isNoted) await noteToSupervisor(fold.id, text, null, "plan_failed");
-  }
-}
-
-/** The plan's last wave ended with a merge: `plans.finish` lands the plan; its answer or failure reaches the supervisor as a note (the milestone notice shows the answer). */
+/**
+ * The plan's last wave ended with a merge: `plans.finish` lands the plan; its answer or failure reaches the supervisor as a note (the milestone notice shows the answer).
+ * Once landed, the approval runs again: specifications of other repositories that waited on this store get their wave.
+ */
 export async function landFinishedPlan(fold: WaveFold): Promise<void> {
   // A plan store without `run/plan.md` (a bare contracts store) has nothing to land.
-  if (fold.plan === null || (await planBranch(fold.plan)) === undefined) return;
+  const plan = fold.plan === null ? undefined : await readPlan(fold.plan);
+  if (plan === undefined) return;
   const waves = (await listWaves(fold.repo)).filter((wave) => wave.declaration.plan === fold.plan);
-  if (!(await planSettled(fold.plan))) return;
   const isPlanEnded = waves.every((wave) => waveFinal(wave.fold.stage)) && waves.some((wave) => wave.fold.stage === "merged");
   // Once per plan end: a landing note newer than the last wave's end means it ran; an older one belongs to an earlier end.
   const events = waves.flatMap((wave) => wave.events);
@@ -39,6 +31,12 @@ export async function landFinishedPlan(fold: WaveFold): Promise<void> {
     await noteToSupervisor(fold.id, `plan ${fold.plan} landed on ${target} at ${commit}`, null, "plan");
   } catch (error) {
     await noteToSupervisor(fold.id, `plans.finish of ${fold.plan} did not land: ${errorText(error)}`, null, "plan_failed");
+    return;
+  }
+  try {
+    await startApprovedPlan(plan.brainstorm, planNameOf(plan.store), { origin: fold.origin ?? undefined });
+  } catch (error) {
+    await noteToSupervisor(fold.id, `plan ${fold.plan} landed, but its approval did not start the waiting specifications: ${errorText(error)}`, null, "plan_failed");
   }
 }
 

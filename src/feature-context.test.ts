@@ -6,7 +6,6 @@ import { contextPart, recordContext, type AgentContext, type AgentSession } from
 import { callAction } from "./core.ts";
 import { expectError, fakeRecord, git, ID_1, ID_2, ID_3, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
-import { appendPlannerEvent, plannerDir } from "./planner.ts";
 import { taskReviewsDir } from "./review.ts";
 import type { AgentRole } from "./role-settings.ts";
 import { scoutDir } from "./scouts.ts";
@@ -39,8 +38,6 @@ test("contexts.get answers each agent exactly its own launches, ordered by at", 
   await writeTask(neighbour);
   const home = orchestratorHome(ID_1);
   await mkdir(scoutDir({ kind: "session", id: "s" }, SCOUT_ID), { recursive: true });
-  await appendPlannerEvent(STORE, { kind: "launch", id: "t1", agent: AGENT });
-  await appendPlannerEvent(STORE, { kind: "launch", id: "t2", agent: AGENT });
   await appendArchitectEvent(STORE, { kind: "launch", id: "a1", agent: AGENT });
   const reviews = taskReviewsDir(coderTask.sessionId);
 
@@ -50,10 +47,6 @@ test("contexts.get answers each agent exactly its own launches, ordered by at", 
     [`reviewer:${ID_2}`]: [
       await launch({ dir: reviews, id: "round-1" }, "task-reviewer", "2026-01-01T00:00:03Z", "round 1", 0.1),
       await launch({ dir: reviews, id: "round-2" }, "task-reviewer", "2026-01-01T00:00:04Z", "round 2", 0.2),
-    ],
-    [`planner:${STORE}`]: [
-      await launch({ dir: join(plannerDir(STORE), "t1"), id: "p1" }, "planner", "2026-01-01T00:00:05Z", "turn 1", 0.3),
-      await launch({ dir: join(plannerDir(STORE), "t2"), id: "p2" }, "planner", "2026-01-01T00:00:06Z", "turn 2", 0.4),
     ],
     [`architect:${STORE}`]: [await launch({ dir: join(architectDir(STORE), "a1"), id: "x" }, "architect", "2026-01-01T00:00:07Z", "arch", 0.6)],
     [`scout:${SCOUT_ID}`]: [await launch({ dir: join(scoutDir({ kind: "session", id: "s" }, SCOUT_ID), "session"), id: "sc" }, "scout", "2026-01-01T00:00:08Z", "concern", 0.7)],

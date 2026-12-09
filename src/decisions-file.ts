@@ -1,5 +1,5 @@
 /**
- * DECISIONS.md: the decision log of the repository's brainstorm, rendered and committed on a plan's central branch before
+ * DECISIONS.md: the decision log of the brainstorm that approved a plan (`plan.brainstorm`), rendered and committed on its central branch before
  * it lands, so the target carries the decisions. The brainstorm keeps the full history; the file holds no seq, at, by or reasons.
  */
 import { writeFile } from "node:fs/promises";
@@ -23,13 +23,13 @@ export function decisionsMarkdown(decisions: Decision[]): string {
     const linksText = links.length > 0 ? `\n\n${links.join("\n")}` : "";
     return `## ${decision.title} (${decision.id})\n\n${decision.text}${linksText}`;
   });
-  const header = "# Decisions\n\nGenerated from the decision log of the repository's brainstorm when a plan lands; edit the decisions in the brainstorm, not here.";
+  const header = "# Decisions\n\nGenerated from the decision log of the plan's brainstorm when a plan lands; edit the decisions in the brainstorm, not here.";
   return `${[header, ...sections].join("\n\n")}\n`;
 }
 
 /** Writes and commits DECISIONS.md on the plan's central branch; false without a brainstorm or when it did not change. */
 export async function commitDecisionsFile(plan: Plan): Promise<boolean> {
-  const brainstorm = findBrainstorm(plan.repo);
+  const brainstorm = findBrainstorm(plan.brainstorm);
   if (!brainstorm) return false;
   const decisions = await itemsByPriority(brainstorm.logs.decision);
   await writeFile(join(plan.worktree, DECISIONS_FILE), decisionsMarkdown(decisions));

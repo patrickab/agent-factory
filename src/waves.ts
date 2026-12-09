@@ -133,8 +133,6 @@ export interface WaveDeclaration {
   target: string;
   base: string;
   after?: string[];
-  /** Ids in `after` it starts without waiting for; it still reviews and merges only after they merged. */
-  mergeOnly?: string[];
   /** The gate proof of the target's tip it waits for (`gates-prove.ts` `baseProof`); its flaky names reach the reviewer. */
   proof?: string;
   /** The contracts (memory-store, the store is `plan`) its tasks work by (absent: none). */
@@ -185,7 +183,7 @@ export type WaveEvent =
   | { at: string; kind: "stage"; stage: WaveStage; reason: WaveReason | null; detail?: string }
   /** A queued wave starts: its branch is on `base`, the target's tip or a stack commit on it (`startQueuedWave`), it builds. */
   | { at: string; kind: "start"; base: string }
-  /** A started wave with merge-only waves, before its first task: its branch is cut again on `base` (`mergeOnlyWaveStarts`). */
+  /** A started wave's branch cut again on `base` before its first task. */
   | { at: string; kind: "recut"; base: string }
   /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given. */
   | { at: string; kind: "orchestrated"; summary: string; goal: string }

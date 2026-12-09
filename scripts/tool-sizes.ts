@@ -84,8 +84,6 @@ function launcherValues(role: string): Record<string, string> {
       return { FACTORY_TASK_SESSION: "1" };
     case "orchestrator":
       return { FACTORY_ORCHESTRATOR_PLAN: "plan", FACTORY_ORCHESTRATOR_WAVE: "wave", FACTORY_ORCHESTRATOR_WORKTREE: repo };
-    case "planner":
-      return { FACTORY_PLANNER_PLAN: "plan", FACTORY_PLANNER_REPO: repo };
     case "architect":
       return { FACTORY_ARCHITECT_PLAN: "plan" };
     case "reviewer":

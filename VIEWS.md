@@ -48,7 +48,7 @@ A wave that names goals (`goals` of `waves.start`, `waves.update`) shows them in
 
 A goal wave whose orchestrator could not add tasks because open waves hold their files shows the row `orchestration waits` (the holders' short ids). The orchestrator's question is a notice naming `waves.message`; a message its orchestrator will not read because the wave reviews, merges or waits for approval is an attention notice that starts the supervisor's turn; the orchestrator queuing a wave after others (`order_wave`) is a quiet notice with its reason.
 
-The planner has two notices, both to the session that caused its turn: a turn that ended `done` tells the execution plan quietly (per entry not started: tag, title, goals, what it comes after, its tasks by key, `tasks only` when not orchestrated, `thinking <level>` when set, the first line of its scope); a turn that `failed` or is `interrupted`, or an entry that could not be declared, is an attention notice with the error and `next: plans.arrange`.
+The architect's notice goes to the session that caused its turn: a turn that ended `done` is quiet, one row per specification with the contracts it provides and consumes; a turn that `failed` or was `interrupted` is an attention notice with the error and a `next` row naming a write of the plan record or a specification to retry.
 
 ## The card
 
@@ -98,16 +98,13 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - Name: cut at the 90th percentile of the names drawn, with `…`; the full name is in the row's detail
 - Description: text, time of day, facts (a wave's goals, `stacked on <tags>`; a task's `stacked on <keys>`, work started on reviewed changes that have not merged yet, it merges after them; a task's state only when it needs the supervisor), joined by ` · `; cut first when the canvas is narrow, cost and status stay whole
 - Header: time, count, `<k> cards to rule on`, cost and time per task, total cost, `<n> active`
-- While plan-file changes are pending the header also shows `<n> goals pending` (click: `/factory show pending` for the first plan, `h`/`l` step through the others) and `flush` (click: `plans.flush` for each plan, then a notice with the goals applied); the count follows the plan file by the notifier's watch. In the `waves.list` view data it is `tree.header.pending {goals, plans}`: the goals with a pending change over the plans the look knows, and the stores holding them
-- In the `waves.list` view data the top-level `brainstorm` is `null` outside a factory session, else `{repo, store, logs, tree, graph}` (each log `{seq, items}`; `tree` the ids of the linked tree; `graph` `{nodes, roots}`, the relation graph over records, waves, tasks and their agents (a plan's waves come from its factory plans: `factory_plans`, written by `brainstorm.flush`, any repository) (kind `agent`, with launch, cache share and cost/tokens), each node with `status` and `needsOwner`, roots with `needsOwnerCount`; as `brainstorm.get` answers); the tree's rows of kind `brainstorm` and `brainstorm-item` carry it. Details: `run/views.md` of the plan store
+- In the `waves.list` view data the top-level `brainstorm` is `null` outside a factory session, else `{repo, store, logs, tree, graph}` (each log `{seq, items}`; `tree` the ids of the linked tree; `graph` `{nodes, roots}`, the relation graph over records, waves, tasks and their agents (a plan's waves come from its factory plans: `factory_plans`, written by the plan's approval, any repository) (kind `agent`, with launch, cache share and cost/tokens), each node with `status` and `needsOwner`, roots with `needsOwnerCount`; as `brainstorm.get` answers); the tree's rows of kind `brainstorm` and `brainstorm-item` carry it. Details: `run/views.md` of the plan store
 
 **Rows**
 - The brainstorm: in a factory session (marked by `brainstorm.open`) the tree's first row is `brainstorm`, closed; a click opens it: plans with their specifications, each specification's ideas, each idea's questions and decisions; then ideas in no specification, then loose questions and decisions. An item linked twice shows under each place. Row ids are paths (`brainstorm/plan-1/specification-2/idea-3/question-4`), so each place toggles on its own; there are no group rows. A question's status is open or answered; an idea shows its open count. Other sessions show none
-- The planner: a `planner` row above the waves of its plan, shown as soon as the session has one
-- The architect: an `architect` row right after its plan's planner row, once it took a turn; working while a turn runs, attention when its latest turn failed or was interrupted, else done
+- A plan: its `architect` row above the waves of its plan, once it took a turn, and the plan's own scouts; working while a turn runs, attention when its latest turn failed or was interrupted, else done
 - A wave: its orchestrator row first, a `reviewer` row, then its tasks; scouts under their tasks; both agent rows also under finished waves
-- Planned waves of a plan are dim
-- What is finished stands under one closed row per level named `Finished`, whose description counts it (`<x>` waves, in a wave `<y> tasks`) and whose count shows the tasks; the top one has no cost, the header carries the total; a finished plan's planner and architect stand under the top one
+- What is finished stands under one closed row per level named `Finished`, whose description counts it (`<x>` waves, in a wave `<y> tasks`) and whose count shows the tasks; the top one has no cost, the header carries the total; a finished plan's architect and scouts stand under the top one
 
 **Agents section**
 - Right under the header: `Agents`, `<n> agents`, closed by default
@@ -120,10 +117,9 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - Drag the header line to set the widget's height; the wheel scrolls the lines below the header
 
 **Details** (`src/task-detail.ts`, window `src/pi/task-detail-tui.ts`)
-- `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | planner <plan store> | architect <plan store> | pending <plan store>`, or a click on the row
+- `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | architect <plan store>`, or a click on the row
 - Task: brief, final message, then what was said to and by the coder in order (messages, questions, turn ends, failed gates, rejecting reviews); its facts line starts with the full name when opened from a row
 - Orchestrator: contracts, tasks and questions with answers it wrote
 - Reviewer: task reviews and wave reviews with findings
-- Planner: its execution plan
-- Architect: its turns with state and error, the last done turn's decisions with reasons and per wave the contracts it provides and consumes
+- Architect: its turns with state and error, the last done turn's decisions with reasons and per specification the contracts it provides and consumes
 - j and k scroll, h and l step through the rows of the widget that have a detail, Esc closes

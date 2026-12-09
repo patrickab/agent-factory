@@ -20,6 +20,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { callAction, FactoryError, type TaskView } from "./core.ts";
 import { liveRunners, stopRunners } from "./launch.ts";
+import { openBrainstorm } from "./brainstorm.ts";
+import { createPlanStore, planNameOf, type Plan } from "./feature-plans.ts";
+import { writePlanFile, type Goal } from "./plan-file.ts";
 import { lastFactoryState } from "./runner.ts";
 import { handLockFile, lockFile, lockRunner } from "./lock.ts";
 import { lookPiSlots } from "./pi-slots.ts";
@@ -27,7 +30,6 @@ import { stopProcesses } from "./spawn.ts";
 import { listTasks, type TaskRecord } from "./tasks.ts";
 import { stopWaveRunners } from "./wave-poke.ts";
 import type { AgentTable, FactoryTree } from "./view-rows.ts";
-import { memoryStoreRoot } from "./store.ts";
 import { listWaves, type WaveView } from "./waves.ts";
 
 /**
@@ -61,10 +63,7 @@ import { listWaves, type WaveView } from "./waves.ts";
  *   the last one repeats) and notes the call (`reviewed`) with its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first
  *   writes that file, as a reviewer that edits
  * - orchestrator: as a reviewer, but with `$FAKE_ORCHESTRATION` it ends with that summary, no verdict
- * - planner: notes `planning` with its prompt and `PI_CACHE_RETENTION`; with `$FAKE_PLAN` (the JSON of `waves`, or an
- *   array of such lists: the n-th planner call takes the n-th, the last repeats) it runs the real `plan_done` with it
- *   (`architect` true exactly when `$FAKE_ARCHITECT` is set), emitting that call's `tool_execution_end`
- * - architect: notes `architecting` with its prompt; with `$FAKE_ARCHITECT` (`{contracts: {name, op}[], done}`) it runs
+ * - architect: notes `architecting` with its prompt; with `$FAKE_ARCHITECT` (`{contracts: {name, op}[], done: {decisions, specifications}}`) it runs
  *   the real `contract_write` per item and the real `architect_done` with `done`, emitting that call's
  *   `tool_execution_end`
  */
@@ -136,20 +135,6 @@ const playScout = async (prompt, values, session) => {
   const contentOf = (path) => (existsSync(join(process.cwd(), path)) ? readFileSync(join(process.cwd(), path), "utf8") : "missing");
   const reads = (plan.read ?? []).map((path) => \`\\nread \${path}: \${contentOf(path)}\`).join("");
   message(report + reads, plan.cost ?? 0.25);
-};
-
-const playPlanner = async (prompt, values) => {
-  note("planning", { prompt, cacheRetention: values.PI_CACHE_RETENTION });
-  if (values.FAKE_PLAN !== undefined) {
-    const { plan_done } = await loadTools();
-    const plans = JSON.parse(values.FAKE_PLAN);
-    const isSequence = Array.isArray(plans[0]);
-    const call = noted("planning").length - 1;
-    const waves = isSequence ? plans[Math.min(call, plans.length - 1)] : plans;
-    const result = await plan_done.execute("call", { waves, architect: values.FAKE_ARCHITECT !== undefined });
-    emit({ type: "tool_execution_end", toolName: "plan_done", isError: result.isError === true, result });
-  }
-  emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
 };
 
 const playArchitect = async (prompt, values) => {
@@ -235,7 +220,6 @@ const playRole = async (role, prompt, values, session) => {
   if (CODER_ROLES.includes(role)) return playCoder(prompt, values, session);
   if (playRateLimit(role, values, session)) return;
   if (role === "scout") return playScout(prompt, values, session);
-  if (role === "planner") return playPlanner(prompt, values);
   if (role === "architect") return playArchitect(prompt, values);
   return playReviewer(prompt, values, role, session);
 };
@@ -619,10 +603,19 @@ export const taskOf = (wave: WaveView, key: string) => {
 /** The fake orchestrator's marker file: each turn holds until it exists (`FAKE_REVIEW_GATE`). */
 export const reviewGate = () => join(caseDir, "orchestrator-gate");
 
-export const writeExecutionPlanFile = (store: string, entries: { tag: string; after: string[] }[]) => {
-  const dir = join(memoryStoreRoot(), store, "run");
-  mkdirSync(dir, { recursive: true });
-  const waves = entries.map(({ tag, after }) => ({ tag, title: `feat: ${tag}`, goals: ["g"], scope: "s", after, reading: [], tasks: [], orchestrated: false }));
-  writeFileSync(join(dir, "execution-plan.jsonl"), `${JSON.stringify({ seq: 1, at: "2026-01-01T00:00:00.000Z", by: "planner", op: "add", id: "execution_plan-1", data: { waves: JSON.stringify(waves) } })}\n`);
-};
-export type Listing = { waves: WaveView[]; planners: { plan: string }[]; tree: FactoryTree; agents: AgentTable };
+export type Listing = { waves: WaveView[]; plans: { plan: string }[]; tree: FactoryTree; agents: AgentTable };
+
+/** A plan store of `repo` (its own brainstorm) as the approval creates it, with `goals` as its plan file when given. */
+export async function startPlanStore(repo: string, goals?: Goal[]): Promise<Plan> {
+  const plan = await createPlanStore(repo, `plan-${crypto.randomUUID()}`, repo, undefined);
+  if (goals !== undefined) await writePlanFile(plan.store, goals);
+  return plan;
+}
+
+/** A plan store of `repo` with its approved plan record in `repo`'s brainstorm, as the approval leaves them. */
+export async function approvedPlanStore(repo: string): Promise<{ plan: Plan; planId: string }> {
+  const plan = await startPlanStore(repo);
+  const brainstorm = await openBrainstorm(repo);
+  const record = await brainstorm.logs.plan.add({ plan_name: planNameOf(plan.store), approved: "yes" }, "user");
+  return { plan, planId: record.id };
+}

@@ -3,21 +3,21 @@
  * widget builds it from the looks it holds). Pure: raw numbers, nested rows; formatting, widths and open state are the
  * surface's.
  *
- * Consumes `WaveLook` (view, agents, began, ended) and `PlannerView` of src/wave-views.ts and src/plan-views.ts, planned entries of the
- * execution plans and the session's other agents. Provides `factoryTree` and `agentTable`.
+ * Consumes `WaveLook` (view, agents, began, ended) and `PlanView` of src/wave-views.ts and src/plan-views.ts and the
+ * session's other agents. Provides `factoryTree` and `agentTable`.
  */
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
 import type { BrainstormLook } from "./brainstorm.ts";
 import { recordGraph, type GraphNode } from "./brainstorm-graph.ts";
 import type { AgentRow, WaveLook } from "./wave-views.ts";
-import type { PlannerView } from "./plan-views.ts";
+import type { PlanView } from "./plan-views.ts";
 import type { ModelRole, Tier } from "./settings.ts";
 import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { cents, kiloTokens } from "./util.ts";
 import { waveFinal, type WaveView } from "./waves.ts";
 
-export type TreeRowKind = "planner" | "architect" | "milestone" | "wave" | "planned" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item" | "tasks";
+export type TreeRowKind = "architect" | "milestone" | "wave" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item" | "tasks";
 /** The type column: an agent's role, or the stage of a row that is no single agent. */
 export type TreeRowType = ModelRole | TaskRole | "plan" | "milestone" | "wave";
 export type TreeMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
@@ -39,8 +39,6 @@ export interface TreeRow {
   type: TreeRowType | null;
   name: string;
   description: string;
-  /** ISO time the description speaks of; only on the row of a planner not at work: when it last planned. */
-  at: string | null;
   /** Shown after the description, in order; the first to give way to the width. */
   facts: string[];
   /** Dollars rounded to cents. */
@@ -49,8 +47,8 @@ export interface TreeRow {
   status: string;
   /** Open by default; without meaning for a row with no rows. */
   open: boolean;
-  /** What a click opens: the task's id for `task`, the plan's store for `planner` and `architect`, the wave's id for the others. */
-  detail: { kind: "task" | "orchestrator" | "reviewer" | "planner" | "architect"; id: string } | null;
+  /** What a click opens: the task's id for `task`, the plan's store for `architect`, the wave's id for the others. */
+  detail: { kind: "task" | "orchestrator" | "reviewer" | "architect"; id: string } | null;
   rows: TreeRow[];
 }
 
@@ -63,8 +61,6 @@ export interface TreeHeader {
   tasks: number;
   costPerTask: number | null;
   timePerTask: number | null;
-  /** `goals`: the goals with a pending plan-file change, over all plans of the input. `plans`: the stores of the plans that have one, in the input's order. */
-  pending: { goals: number; plans: string[] };
 }
 export interface FactoryTree {
   header: TreeHeader;
@@ -72,8 +68,6 @@ export interface FactoryTree {
 }
 /** A wave for the tree: its view with its agents and when it began and ended. */
 export type TreeWave = Pick<WaveLook, "view" | "agents" | "began" | "ended">;
-/** An entry of an execution plan whose wave is not declared yet; `at`: its execution plan's `at`. */
-export type PlannedRow = { tag: string; title: string; waits: string[]; at: string };
 
 export interface AgentTable {
   /** Every agent given, by `started`, oldest first. */
@@ -85,15 +79,14 @@ export interface AgentTable {
 const ATTENTION_TASK_STATES: readonly string[] = ["blocked", "waiting_approve"];
 const SCOUT_ROW_STATUSES: readonly string[] = ["queued", "running", "interrupted"];
 
-/** A wave, a planned entry, or a milestone of them under one tag segment. */
+/** A wave, or a milestone of waves under one tag segment. */
 type Item =
   | { kind: "wave"; name: string; wave: TreeWave }
-  | { kind: "planned"; name: string; planned: PlannedRow }
   | { kind: "milestone"; name: string; path: string; items: Item[] };
 type Group = { leaves: Item[]; groups: Map<string, Group> };
 
 /** A row's fields that most rows leave empty. */
-const EMPTY_ROW = { mark: null, time: null, context: null, tier: null, count: null, type: null, description: "", at: null, facts: [], cost: null, status: "", open: true, detail: null, rows: [] } satisfies Omit<TreeRow, "id" | "kind" | "name">;
+const EMPTY_ROW = { mark: null, time: null, context: null, tier: null, count: null, type: null, description: "", facts: [], cost: null, status: "", open: true, detail: null, rows: [] } satisfies Omit<TreeRow, "id" | "kind" | "name">;
 
 function oneLine(text: string): string {
   return scrub(text.replace(/\s+/g, " ").trim());
@@ -133,14 +126,9 @@ function wavesOf(item: Item): TreeWave[] {
   return item.kind === "milestone" ? item.items.flatMap(wavesOf) : [];
 }
 
-function plannedOf(item: Item): PlannedRow[] {
-  if (item.kind === "planned") return [item.planned];
-  return item.kind === "milestone" ? item.items.flatMap(plannedOf) : [];
-}
-
 function isItemFinished(item: Item): boolean {
   const waves = wavesOf(item);
-  return plannedOf(item).length === 0 && waves.length > 0 && waves.every(({ view }) => waveFinal(view.stage));
+  return waves.length > 0 && waves.every(({ view }) => waveFinal(view.stage));
 }
 
 function itemCreatedAt(item: Item, pick: "oldest" | "newest"): string {
@@ -148,10 +136,9 @@ function itemCreatedAt(item: Item, pick: "oldest" | "newest"): string {
   return (pick === "oldest" ? times[0] : times.at(-1)) ?? "";
 }
 
-/** Items in a milestone: what needs the supervisor, then open waves oldest first, then planned entries in their order. */
+/** Items in a milestone: what needs the supervisor, then open waves oldest first. */
 function openOrder(item: Item): number {
-  if (wavesOf(item).some(({ view }) => needsSupervisor(view))) return 0;
-  return wavesOf(item).length > 0 ? 1 : 2;
+  return wavesOf(item).some(({ view }) => needsSupervisor(view)) ? 0 : 1;
 }
 
 function itemsOf(group: Group, path: string): Item[] {
@@ -165,7 +152,7 @@ function itemsOf(group: Group, path: string): Item[] {
   return items;
 }
 
-function tagTree(waves: readonly TreeWave[], planned: readonly PlannedRow[]): Item[] {
+function tagTree(waves: readonly TreeWave[]): Item[] {
   const root: Group = { leaves: [], groups: new Map() };
   const place = (tag: string, leaf: (name: string) => Item) => {
     const segments = tag.split("/");
@@ -178,7 +165,6 @@ function tagTree(waves: readonly TreeWave[], planned: readonly PlannedRow[]): It
     group.leaves.push(leaf(segments.at(-1) ?? tag));
   };
   for (const wave of waves) place(wave.view.tag, (name) => ({ kind: "wave", name, wave }));
-  for (const entry of planned) place(entry.tag, (name) => ({ kind: "planned", name, planned: entry }));
   return itemsOf(root, "");
 }
 
@@ -237,10 +223,7 @@ function waveChildren({ view, agents }: TreeWave): TreeRow[] {
   if (why !== "") rows.push({ ...EMPTY_ROW, id: `why:${view.id}`, kind: "why", name: "", description: why });
   const isTaskFinished = (task: WaveView["tasks"][number]) => task.state === "done" || task.state === "cancelled";
   rows.push(...view.tasks.filter((task) => !isTaskFinished(task)).map((task) => taskRow(task, agents)));
-  for (const scout of agents.filter((agent) => agent.type === "scout" && SCOUT_ROW_STATUSES.includes(agent.status))) {
-    const mark: TreeMark = scout.active ? "working" : scout.status === "interrupted" ? "attention" : "waiting";
-    rows.push({ ...EMPTY_ROW, ...agentNumbers(scout), id: scout.id, kind: "scout", mark, name: "scout", description: oneLine(scout.description) });
-  }
+  rows.push(...agents.filter((agent) => agent.type === "scout" && SCOUT_ROW_STATUSES.includes(agent.status)).map(scoutRow));
   const finished = view.tasks.filter(isTaskFinished).map((task) => taskRow(task, agents));
   if (finished.length === 0) return rows;
   const times = finished.flatMap((row) => (row.time === null ? [] : [row.time]));
@@ -294,29 +277,15 @@ function treeRows(tags: ReadonlyMap<string, string>, now: number) {
     };
   };
 
-  const plannedRow = (name: string, entry: PlannedRow): TreeRow => ({
-    ...EMPTY_ROW,
-    id: `planned:${entry.tag}`,
-    kind: "planned",
-    type: "wave",
-    mark: "waiting",
-    time: since(entry.at),
-    name: oneLine(name),
-    description: oneLine(entry.title),
-    facts: entry.waits.length > 0 ? [`after ${entry.waits.join(", ")}`] : [],
-    status: "planned",
-  });
-
   /** The wall time of `waves`; when none began, the time since the earliest declaration. */
-  const spanTime = (waves: readonly TreeWave[], planned: readonly PlannedRow[]): number => {
+  const spanTime = (waves: readonly TreeWave[]): number => {
     if (waves.some(({ began }) => began !== null)) return wallTime(waves, now);
-    const declared = [...waves.map(({ view }) => view.createdAt), ...planned.map((entry) => entry.at)].sort();
+    const declared = waves.map(({ view }) => view.createdAt).sort();
     return declared[0] === undefined ? 0 : since(declared[0]);
   };
 
   const milestoneRow = (item: Extract<Item, { kind: "milestone" }>, fold: boolean): TreeRow => {
     const views = wavesOf(item).map(({ view }) => view);
-    const planned = plannedOf(item);
     const finals = views.filter((view) => waveFinal(view.stage)).length;
     const isWaiting = views.every((view) => waveFinal(view.stage) || view.stage === "queued");
     const mark: TreeMark = views.some(needsSupervisor) ? "attention" : isItemFinished(item) ? "done" : isWaiting ? "waiting" : "working";
@@ -326,8 +295,8 @@ function treeRows(tags: ReadonlyMap<string, string>, now: number) {
       kind: "milestone",
       type: "milestone",
       mark,
-      time: spanTime(wavesOf(item), planned),
-      count: { done: finals, total: views.length + planned.length, of: "waves" },
+      time: spanTime(wavesOf(item)),
+      count: { done: finals, total: views.length, of: "waves" },
       name: oneLine(item.name),
       cost: sumCost(views.map((view) => view.usage?.cost ?? null)),
       status: mark,
@@ -337,7 +306,6 @@ function treeRows(tags: ReadonlyMap<string, string>, now: number) {
 
   const itemRow = (item: Item, fold: boolean): TreeRow => {
     if (item.kind === "wave") return waveRow(item.name, item.wave);
-    if (item.kind === "planned") return plannedRow(item.name, item.planned);
     return milestoneRow(item, fold);
   };
 
@@ -346,7 +314,7 @@ function treeRows(tags: ReadonlyMap<string, string>, now: number) {
     if (!fold) return [...items].sort((a, b) => itemCreatedAt(b, "newest").localeCompare(itemCreatedAt(a, "newest"))).map((item) => itemRow(item, false));
     const open = items.filter((item) => !isItemFinished(item));
     const finished = items.filter(isItemFinished);
-    const ordered = open.sort((a, b) => openOrder(a) - openOrder(b) || (openOrder(a) === 2 ? 0 : itemCreatedAt(a, "oldest").localeCompare(itemCreatedAt(b, "oldest"))));
+    const ordered = open.sort((a, b) => openOrder(a) - openOrder(b) || itemCreatedAt(a, "oldest").localeCompare(itemCreatedAt(b, "oldest")));
     const rows = ordered.map((item) => itemRow(item, true));
     if (finished.length === 0) return rows;
     const waves = finished.flatMap(wavesOf);
@@ -357,7 +325,7 @@ function treeRows(tags: ReadonlyMap<string, string>, now: number) {
       id: `finished:${path}`,
       kind: "finished",
       type: "wave",
-      time: spanTime(waves, []),
+      time: spanTime(waves),
       count: { done, total, of: "tasks" },
       name: "Finished",
       description: `${waves.length}`,
@@ -371,45 +339,31 @@ function treeRows(tags: ReadonlyMap<string, string>, now: number) {
   return { level };
 }
 
-function plannerRow(planner: PlannerView): TreeRow {
-  const agent = planner.agents.find((candidate) => candidate.type === "planner")!;
-  const latest = planner.turns.at(-1)!;
-  const hasFailed = latest.state !== "done" || latest.undeclared.length > 0;
-  const mark: TreeMark = agent.active ? "working" : hasFailed ? "attention" : "waiting";
-  return {
-    ...EMPTY_ROW,
-    ...agentNumbers(agent),
-    id: `planner:${planner.plan}`,
-    kind: "planner",
-    mark,
-    context: planner.context,
-    name: "planner",
-    description: oneLine(agent.description),
-    at: agent.active ? null : latest.at,
-    facts: [oneLine(planner.plan)],
-    detail: { kind: "planner", id: planner.plan },
-  };
+function scoutRow(scout: AgentRow): TreeRow {
+  const mark: TreeMark = scout.active ? "working" : scout.status === "interrupted" ? "attention" : "waiting";
+  return { ...EMPTY_ROW, ...agentNumbers(scout), id: scout.id, kind: "scout", mark, name: "scout", description: oneLine(scout.description) };
 }
 
-/** The planner's row, followed by its architect's row once the architect took a turn. */
-function plannerRows(planner: PlannerView): TreeRow[] {
-  return planner.architect === null ? [plannerRow(planner)] : [plannerRow(planner), architectRow(planner)];
+/** The plan's architect row once it took a turn, then its scouts at work. */
+function planRows(plan: PlanView): TreeRow[] {
+  const scouts = plan.agents.filter((agent) => agent.type === "scout" && SCOUT_ROW_STATUSES.includes(agent.status)).map(scoutRow);
+  return plan.architect === null ? scouts : [architectRow(plan), ...scouts];
 }
 
-function architectRow(planner: PlannerView): TreeRow {
-  const agent = planner.agents.find((candidate) => candidate.type === "architect")!;
-  const latest = planner.architect!.turns.at(-1)!;
+function architectRow(plan: PlanView): TreeRow {
+  const agent = plan.agents.find((candidate) => candidate.type === "architect")!;
+  const latest = plan.architect!.turns.at(-1)!;
   const mark: TreeMark = agent.active ? "working" : latest.state === "done" ? "done" : "attention";
   return {
     ...EMPTY_ROW,
     ...agentNumbers(agent),
-    id: `architect:${planner.plan}`,
+    id: `architect:${plan.plan}`,
     kind: "architect",
     mark,
     name: "architect",
     description: oneLine(agent.description),
-    facts: [oneLine(planner.plan)],
-    detail: { kind: "architect", id: planner.plan },
+    facts: [oneLine(plan.plan)],
+    detail: { kind: "architect", id: plan.plan },
   };
 }
 
@@ -450,55 +404,48 @@ function tasksRow(others: readonly AgentRow[]): TreeRow[] {
   return [{ ...EMPTY_ROW, id: "tasks", kind: "tasks", name: "Tasks", description: `· ${taskAgents.length}`, cost: sumCost(rows.map((row) => row.cost)), open: false, rows }];
 }
 
-/** A plan of the input with how many of its goals have a pending change (0: none). */
-export type PendingPlan = { plan: string; goals: number };
-
 /** What `factoryTree` is built from. */
-export type TreeInput = { waves: readonly TreeWave[]; planners: readonly PlannerView[]; planned: readonly PlannedRow[]; others: readonly AgentRow[]; pending: readonly PendingPlan[]; brainstorm: BrainstormLook | null };
+export type TreeInput = { waves: readonly TreeWave[]; plans: readonly PlanView[]; others: readonly AgentRow[]; brainstorm: BrainstormLook | null };
 
-/** `others`: the agents outside the waves and planners (`sessionAgents`). `now`: ISO time, the end of everything still open. */
+/** `others`: the agents outside the waves and plans (`sessionAgents`). `now`: ISO time, the end of everything still open. */
 export function factoryTree(input: TreeInput, now: string): FactoryTree {
-  const { waves, planners, planned, others, pending } = input;
+  const { waves, plans, others } = input;
   const nowMs = Date.parse(now);
   const tags = new Map(waves.map(({ view }) => [view.id, view.tag]));
-  const tree = treeRows(tags, nowMs).level(tagTree(waves, planned), "", true);
+  const tree = treeRows(tags, nowMs).level(tagTree(waves), "", true);
   const finishedRow = tree.find((row) => row.kind === "finished");
-  const isPlanFinished = (planner: PlannerView) => {
-    const own = waves.filter(({ view }) => view.plan === planner.plan);
-    const isActive = planner.agents.some((agent) => agent.type === "planner" && agent.active);
-    return !isActive && own.length > 0 && own.every(({ view }) => waveFinal(view.stage)) && (planner.turns.at(-1)?.undeclared.length ?? 0) === 0;
+  const isPlanFinished = (plan: PlanView) => {
+    const own = waves.filter(({ view }) => view.plan === plan.plan);
+    const isActive = plan.agents.some((agent) => agent.active);
+    return !isActive && own.length > 0 && own.every(({ view }) => waveFinal(view.stage));
   };
-  // A finished plan's planner goes under the finished row, so only planners of open plans stand at the top.
-  const finishedPlanners = finishedRow === undefined ? [] : planners.filter(isPlanFinished);
-  if (finishedRow !== undefined) finishedRow.rows = [...finishedPlanners.flatMap(plannerRows), ...finishedRow.rows];
+  // A finished plan's agents go under the finished row, so only those of open plans stand at the top.
+  const finishedPlans = finishedRow === undefined ? [] : plans.filter(isPlanFinished);
+  if (finishedRow !== undefined) finishedRow.rows = [...finishedPlans.flatMap(planRows), ...finishedRow.rows];
   const brainstormRows = input.brainstorm === null ? [] : [brainstormRow(input.brainstorm)];
-  const rows = [...tasksRow(others), ...brainstormRows, ...planners.filter((planner) => !finishedPlanners.includes(planner)).flatMap(plannerRows), ...tree];
+  const rows = [...tasksRow(others), ...brainstormRows, ...plans.filter((plan) => !finishedPlans.includes(plan)).flatMap(planRows), ...tree];
 
-  const agents = [...waves.flatMap((wave) => wave.agents), ...planners.flatMap((planner) => planner.agents), ...others];
+  const agents = [...waves.flatMap((wave) => wave.agents), ...plans.flatMap((plan) => plan.agents), ...others];
   const time = wallTime(waves, nowMs);
   const tasks = waves.reduce((sum, { view }) => sum + view.counts.done, 0);
-  const costs = [...waves.map(({ view }) => view.usage?.cost ?? null), ...planners.map((planner) => planner.usage?.cost ?? null), ...others.map((agent) => agent.usage?.cost ?? null)];
+  const costs = [...waves.map(({ view }) => view.usage?.cost ?? null), ...plans.map((plan) => plan.usage.cost), ...others.map((agent) => agent.usage?.cost ?? null)];
   const cost = sumCost(costs) ?? 0;
   const finals = waves.filter(({ view }) => waveFinal(view.stage)).length;
   const header: TreeHeader = {
     time,
-    count: { done: finals, total: waves.length + planned.length, of: "waves" },
+    count: { done: finals, total: waves.length, of: "waves" },
     cost,
     active: agents.filter((agent) => agent.active).length,
     tasks,
     costPerTask: tasks === 0 ? null : cents(cost / tasks),
     timePerTask: tasks === 0 ? null : time / tasks,
-    pending: {
-      goals: pending.reduce((sum, entry) => sum + entry.goals, 0),
-      plans: pending.filter((entry) => entry.goals > 0).map((entry) => entry.plan),
-    },
   };
   return { header, rows };
 }
 
-/** `others`: the agents outside the waves and planners (`sessionAgents`). */
-export function agentTable(waves: readonly Pick<WaveLook, "agents">[], planners: readonly PlannerView[], others: readonly AgentRow[]): AgentTable {
-  const all = [...waves.flatMap((wave) => wave.agents), ...planners.flatMap((planner) => planner.agents), ...others];
+/** `others`: the agents outside the waves and plans (`sessionAgents`). */
+export function agentTable(waves: readonly Pick<WaveLook, "agents">[], plans: readonly PlanView[], others: readonly AgentRow[]): AgentTable {
+  const all = [...waves.flatMap((wave) => wave.agents), ...plans.flatMap((plan) => plan.agents), ...others];
   const rows = all.sort((a, b) => a.started.localeCompare(b.started));
   const foot = new Map<AgentRow["type"], AgentTable["foot"][number]>();
   for (const row of rows) {

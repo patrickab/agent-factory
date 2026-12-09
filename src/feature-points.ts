@@ -1,23 +1,19 @@
 /**
- * A plan's list of points (`run/points.jsonl` of its store, a `Log` of `memory-store`): what reviewers and coders noted
- * that no round acted on.
+ * A plan's list of points: brainstorm `point` records whose `from` is the plan record and whose wave is of the plan
+ * store; what reviewers and coders noted that no round acted on.
  * - The factory appends a merged wave's points (`recordWavePoints`); `points.close` edits their state
  * - A point's id (its item's `key`) is computed from its content: a point is added only when no item carries its key,
  *   so the same point twice stays once and a dropped one never comes back
  */
 import { createHash } from "node:crypto";
-import { mkdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import type { Item } from "memory-store";
+import type { Brainstorm, PointKind } from "./brainstorm.ts";
 import { card, type CardRow } from "./cards.ts";
 import { feature, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
-import { choice, line, Log, number, record, text, type Item } from "memory-store";
-import { memoryStoreRoot } from "./store.ts";
+import { storePlanRecord } from "./feedback.ts";
 import { FactoryError } from "./util.ts";
-import type { WaveEvent, WaveView } from "./waves.ts";
-
-export const POINT_KINDS = ["minor", "handover", "risk", "contract_change"] as const;
-export type PointKind = (typeof POINT_KINDS)[number];
+import { listWaves, type WaveEvent, type WaveView } from "./waves.ts";
 
 /** Something a reviewer or coder noted, as a plan's list keeps it. */
 export interface Point {
@@ -105,24 +101,8 @@ export function wavePoints(view: WaveView, events: readonly WaveEvent[]): Point[
   return [...byId.values()];
 }
 
-const pointRecord = record("point", {
-  describe: "Something a reviewer or coder noted that no round acted on",
-  fields: {
-    key: line({ required: true }),
-    kind: choice(POINT_KINDS),
-    state: choice(["open", "closed", "dropped"]),
-    text: text(),
-    file: line(),
-    line: number(),
-    waveId: line(),
-    wave: line(),
-    task: line(),
-    why: text(),
-  },
-});
-type PointItem = Item<typeof pointRecord.fields>;
+type PointItem = Item<Brainstorm["logs"]["point"]["record"]["fields"]>;
 
-const pointsLog = (store: string) => new Log(pointRecord, join(memoryStoreRoot(), store, "run", "points.jsonl"), {});
 const orNull = (value: string) => (value === "" ? null : value);
 
 function toPoint(item: PointItem): Point {
@@ -140,21 +120,33 @@ function toPoint(item: PointItem): Point {
   };
 }
 
+/** The point records of `store`: from its plan record and of one of its waves, dropped ones included; null for a store without a plan record. */
+async function storePointItems(store: string): Promise<{ brainstorm: Brainstorm; planId: string; items: PointItem[] } | null> {
+  const planRecord = await storePlanRecord(store);
+  if (planRecord === null) return null;
+  const planId = planRecord.record.id;
+  const waveIds = new Set((await listWaves()).filter((wave) => wave.declaration.plan === store).map((wave) => wave.declaration.id));
+  const items = await planRecord.brainstorm.logs.point.query((item) => item.from.includes(planId) && waveIds.has(item.waveId));
+  return { brainstorm: planRecord.brainstorm, planId, items };
+}
+
 export async function appendPoints(store: string, points: readonly Point[]): Promise<void> {
-  const log = pointsLog(store);
-  const knownKeys = new Set((await log.state()).map((item) => item.key));
+  const storeItems = await storePointItems(store);
+  if (storeItems === null) return;
+  const { brainstorm, planId, items } = storeItems;
+  const knownKeys = new Set(items.map((item) => item.key));
   const newPoints = points.filter((point) => !knownKeys.has(point.id));
-  if (newPoints.length === 0) return;
-  await mkdir(dirname(log.file), { recursive: true });
   for (const { id, ...point } of newPoints) {
-    await log.add({ ...point, key: id, file: point.file ?? "", line: point.line ?? 0, task: point.task ?? "", why: point.why ?? "" }, "factory");
+    const values = { ...point, key: id, file: point.file ?? "", line: point.line ?? 0, task: point.task ?? "", why: point.why ?? "", from: [planId] };
+    await brainstorm.logs.point.add(values, "factory");
   }
 }
 
-/** The plan's points, open and closed, in the order they were added; dropped ones never come back. */
+/** The plan's list: every point of its waves but the dropped ones, oldest first. */
 export async function planPoints(store: string): Promise<Point[]> {
-  const items = await pointsLog(store).query((item) => item.state !== "dropped");
-  return items.map(toPoint);
+  const storeItems = await storePointItems(store);
+  if (storeItems === null) return [];
+  return storeItems.items.filter((item) => item.state !== "dropped").map(toPoint);
 }
 
 const countOpen = (points: readonly Point[]) => points.filter((point) => point.state === "open").length;
@@ -187,12 +179,12 @@ async function closePoints(params: Record<string, unknown>): Promise<CloseResult
   const store = params.plan as string;
   const ids = [...new Set(params.ids as string[])];
   const dropped = params.drop === true;
-  const log = pointsLog(store);
-  const items = new Map((await log.query((item) => item.state !== "dropped")).map((item) => [item.key, item]));
+  const storeItems = await storePointItems(store);
+  const items = new Map((storeItems?.items ?? []).filter((item) => item.state !== "dropped").map((item) => [item.key, item]));
   const unknownIds = ids.filter((id) => !items.has(id));
   if (unknownIds.length > 0) throw new FactoryError("not_found", `No point ${unknownIds.join(", ")} on the list of ${store}`);
   const changedItems = ids.map((id) => items.get(id) as PointItem);
-  for (const item of changedItems) await log.edit(item.id, { state: dropped ? "dropped" : "closed" }, "supervisor", item.seq);
+  for (const item of changedItems) await storeItems?.brainstorm.logs.point.edit(item.id, { state: dropped ? "dropped" : "closed" }, "supervisor", item.seq);
   return { store, changed: changedItems.map(toPoint), dropped, open: countOpen(await planPoints(store)) };
 }
 

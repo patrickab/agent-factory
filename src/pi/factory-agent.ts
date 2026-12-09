@@ -13,7 +13,6 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, VISIBILITY_TOOL, visibleTools } from "../role-settings.ts";
 import { ARCHITECT_PLAN_ENV } from "../architect.ts";
 import { ORCHESTRATOR_PLAN_ENV } from "../orchestrator.ts";
-import { PLANNER_PLAN_ENV } from "../planner.ts";
 import { SCOUT_STORE_ENV } from "../scouts.ts";
 import { sessionTask } from "../tasks.ts";
 import { recordToolFailures } from "../tool-failures.ts";
@@ -27,13 +26,11 @@ const ROLE_EXTENSION: Record<AgentRole, string> = {
   reviewer: "./reviewer-tool.ts",
   "task-reviewer": "./reviewer-tool.ts",
   orchestrator: "./reviewer-tool.ts",
-  planner: "./reviewer-tool.ts",
   architect: "./reviewer-tool.ts",
 };
 /** The agent value naming the plan of each role that has one; the coder kinds' plan is their task's. */
 const PLAN_ENV: Partial<Record<AgentRole, string>> = {
   orchestrator: ORCHESTRATOR_PLAN_ENV,
-  planner: PLANNER_PLAN_ENV,
   architect: ARCHITECT_PLAN_ENV,
   reviewer: REVIEW_PLAN_ENV,
   "task-reviewer": REVIEW_PLAN_ENV,

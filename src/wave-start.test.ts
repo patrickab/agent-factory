@@ -1,3 +1,4 @@
+import { writePlanFile } from "./plan-file.ts";
 /** Declaring a wave, adding its tasks and starting a queued wave and the wave's tasks (`wave-start.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect, spyOn } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -5,8 +6,8 @@ import { join } from "node:path";
 import { waveCard } from "./cards.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
-import { caseDir, caseTests, expectError, fakeRecord, getWave, git, makeRepo, prompts, recordById, registeredRepo, reviewGate, spec, startWave, TAG, taskId, taskOf, until, useCoreFixture, waveId } from "./core-test-kit.ts";
-import { startWaveTasks, WAVE_START_HANDLERS } from "./wave-start.ts";
+import { startPlanStore, caseDir, caseTests, expectError, fakeRecord, getWave, git, makeRepo, prompts, recordById, registeredRepo, reviewGate, spec, startWave, TAG, taskId, taskOf, until, useCoreFixture, waveId } from "./core-test-kit.ts";
+import { startWaveTasks } from "./wave-start.ts";
 import { listTasks, writeTask } from "./tasks.ts";
 import { liveWaveRunners, pokeWave, stopWaveRunners, wavePokePath } from "./wave-poke.ts";
 import { appendWaveEvent, createWave, listWaves, readWave, type WaveReason, type WaveView } from "./waves.ts";
@@ -28,7 +29,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate() });
     const repo = await registeredRepo();
-    const { store } = (await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string };
+    const { store } = await startPlanStore(repo);
     const wave = await startWave(repo, undefined, { goal: "deliver a thing", plan: store });
     try {
       await callAction("waves.add", { id: wave.id, tasks: [spec("a")] });
@@ -43,10 +44,10 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const newPlan = async () => ((await callAction("plans.start", { name: `plan-${crypto.randomUUID()}` }, { cwd: repo })) as { store: string }).store;
+    const newPlan = async () => (await startPlanStore(repo)).store;
     const plan = await newPlan();
     const goal = (id: string) => ({ id, title: `Goal ${id}`, requirements: [`${id} works`] });
-    await callAction("plans.write", { plan, goals: [goal("a"), goal("b")] }, { cwd: repo });
+    await writePlanFile(plan, [goal("a"), goal("b")]);
     const planWithoutFile = await newPlan();
     const refused: [Record<string, unknown>, "invalid" | "refused"][] = [
       [{ goals: ["a"] }, "invalid"],
@@ -298,13 +299,6 @@ describe("waves", () => {
       await until(async () => (await liveWaveRunners(id)).length === 0, 40_000);
     }
 
-    /** Declares factory/w3 after p1 with `mergeOnly` through the handler: the planner's path, which the spec does not check. */
-    async function startWithMergeOnly(repo: string, mergeOnly: string[]): Promise<WaveView> {
-      const params = { repo, tag: "factory/w3", title: "feat: Wave one", request: "review the wave", tasks: [spec("a")], after: ["factory/p1"], mergeOnly };
-      const context = { cwd: repo, signal: undefined, env: process.env, origin: undefined };
-      return ((await WAVE_START_HANDLERS["waves.start"](params, context)) as { wave: WaveView }).wave;
-    }
-
     const restsQueued = async (id: string) => {
       await until(async () => (await liveWaveRunners(id)).length === 0, 40_000);
       return getWave(id);
@@ -352,39 +346,6 @@ describe("waves", () => {
       expect((await getWave(declared.id)).stackedOn).toEqual([p1]);
       await merge(repo, p1);
       expect((await getWave(declared.id)).stackedOn).toEqual([]);
-    }, 40_000);
-
-    test("a merge-only predecessor: it starts at once, its first task only once the predecessor reviews, on a branch holding its change; its cancel cancels the wave", async () => {
-      const repo = await registeredRepo();
-      const p1 = await predecessor(repo, "factory/p1", 1);
-      await appendWaveEvent(p1, { kind: "stage", stage: "building", reason: null });
-      const declared = await startWithMergeOnly(repo, ["factory/p1"]);
-      await until(async () => (await getWave(declared.id)).stage === "building", 40_000);
-      await stopWaveRunners(declared.id);
-      const main = git(repo, "rev-parse", "main");
-      expect([(await readWave(declared.id)).fold.base, git(repo, "rev-parse", "refs/heads/main-factory-w3")]).toEqual([main, main]);
-      expect(await startWaveTasks(declared.id)).toEqual([]);
-      expect(taskOf(await getWave(declared.id), "a").taskId).toBeNull();
-      await appendWaveEvent(p1, { kind: "stage", stage: "reviewing", reason: null });
-      expect(await startWaveTasks(declared.id)).toEqual(["a"]);
-      const tip = git(repo, "rev-parse", "refs/heads/main-factory-w3");
-      expect(git(repo, "show", `${tip}:1.txt`)).toBe("1");
-      expect((await readWave(declared.id)).fold.base).toBe(tip);
-      const record = await recordById(taskOf(await getWave(declared.id), "a").taskId);
-      expect(git(repo, "show", `${record.branch}:1.txt`)).toBe("1");
-      expect((await getWave(declared.id)).stackedOn).toEqual([p1]);
-      await callAction("waves.cancel", { id: p1 });
-      await pokeWave(declared.id);
-      await until(async () => (await getWave(declared.id)).stage === "cancelled", 40_000);
-    }, 40_000);
-
-    test("mergeOnly naming a wave not in after: invalid, no wave declared", async () => {
-      const repo = await registeredRepo();
-      await predecessor(repo, "factory/p1", 1);
-      await predecessor(repo, "factory/p2", 2);
-      await expectError(startWithMergeOnly(repo, ["factory/p2"]), "invalid");
-      expect((await listWaves(repo)).some((wave) => wave.declaration.tag === "factory/w3")).toBe(false);
-      expect(git(repo, "branch", "--list", "main-factory-w3")).toBe("");
     }, 40_000);
 
     test("a stack that conflicts with the target rests silently until the predecessor merged, then it starts on the target's tip", async () => {

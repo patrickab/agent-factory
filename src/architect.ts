@@ -1,43 +1,46 @@
 /**
- * The architect of a plan: a read-only Pi child (`runRoleChild`, role `architect`) that reads the plan, its execution plan,
- * the map and the store's contracts, writes the contracts between the waves (`contract_write`) and ends with
- * `architect_done`: its decisions and per wave the contracts it provides and consumes (`pi/reviewer-tool.ts`, switched
- * by `ARCHITECT_PLAN_ENV`).
- * - Its records live beside the planner's, in `<factory home>/planners/<store URI-encoded>/architect/`: `log.jsonl`
- *   (turns and their ends) and one directory per turn (its fresh Pi session and `brief.md`)
- * - A turn runs inside the planner's runner, under its lock, in a pi-slot of its own at the central branch's tip
- *   (detached), released after the turn
- * - Imports no feature module: `feature-planner.ts` and `planner-runner.ts` import it
+ * The architect of a plan store: a read-only Pi child (`runRoleChild`, role `architect`) that reads the plan, the map and
+ * the store's contracts, writes the contracts between the specifications (`contract_write`) and ends with
+ * `architect_done`: its decisions and per specification the contracts it provides and consumes (`pi/reviewer-tool.ts`,
+ * switched by `ARCHITECT_PLAN_ENV`).
+ * - Asked by the plan record's `architect: yes` (`architectPending`); `startArchitect` starts its detached runner
+ *   (`architect-runner.ts`), which holds `<architectDir>/lock`
+ * - Its records live in `<factory home>/architects/<store URI-encoded>/`: `log.jsonl` (turns and their ends), one
+ *   directory per turn (its fresh Pi session and `brief.md`), `lock` and `runner.log`
+ * - A turn runs in a pi-slot of its own at the central branch's tip (detached), released after the turn
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { CONTRACT_DIR, contractsByStability, readContract } from "./contracts.ts";
-import { plannedStates, readExecutionPlan } from "./execution-plan.ts";
 import { git } from "./git.ts";
-import { plannerDir } from "./planner.ts";
+import { planRecordOf, readPlan } from "./feature-plans.ts";
+import { lockFile, startRunner } from "./lock.ts";
 import { compose, mapPart } from "./context-launcher.ts";
 import { Log, record } from "memory-store";
 import type { AgentLaunch } from "./state.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
 import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "./review.ts";
 import { runCommand } from "./run.ts";
-import { loadSettings, resolveSettings, roleTier } from "./settings.ts";
+import { factoryHome, loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import { ls } from "./store.ts";
 
 export const ARCHITECT_PLAN_ENV = "FACTORY_ARCHITECT_PLAN";
 export const ARCHITECT_DONE_TOOL = "architect_done";
 
-export type WaveContracts = { tag: string; provides: string[]; consumes: string[] };
+export type SpecificationContracts = { specification: string; provides: string[]; consumes: string[] };
 type Decision = { decision: string; reason: string };
-type ArchitectDone = { decisions: Decision[]; waves: WaveContracts[] };
+type ArchitectDone = { decisions: Decision[]; specifications: SpecificationContracts[] };
 export type ArchitectEvent =
   | { at: string; kind: "launch"; id: string; agent: AgentLaunch }
-  | { at: string; kind: "turn"; id: string; executionPlanAt: string; origin: string | null }
+  | { at: string; kind: "turn"; id: string; origin: string | null }
   | ({ at: string; kind: "end"; id: string; state: "done" } & ArchitectDone)
   | { at: string; kind: "end"; id: string; state: "failed"; error: string };
 type Distribute<T> = T extends unknown ? Omit<T, "at"> : never;
 
-export const architectDir = (store: string): string => join(plannerDir(store), "architect");
+export const architectsRoot = (): string => join(factoryHome(), "architects");
+export const architectDir = (store: string): string => join(architectsRoot(), encodeURIComponent(store));
+export const architectLockPath = (store: string): string => join(architectDir(store), "lock");
+const ARCHITECT_RUNNER_PATH = join(import.meta.dirname, "architect-runner.ts");
 
 const architectTurn = record("architect_turn", { describe: "an architect turn's start and end", fields: {} });
 const architectLog = (store: string) => new Log(architectTurn, join(architectDir(store), "log.jsonl"), {});
@@ -51,21 +54,34 @@ export async function appendArchitectEvent(store: string, event: Distribute<Arch
   await architectLog(store).event(event, "factory");
 }
 
-// DECISION GATE: Whether the architect runs before the planned waves: the planner's plan_done request (`architect`), read from its log
-/** Whether the current execution-plan version asks for an architect turn and none ended done for it. */
+// DECISION GATE: Whether a plan store needs the architect: factory, from its plan record's `architect: yes` until a done turn; never by default
+/** Whether the store's plan record asks for the architect and no turn of it ended done. */
 export async function architectPending(store: string): Promise<boolean> {
-  const plan = await readExecutionPlan(store);
-  if (plan === null || !plan.architect) return false;
-  const events = await readArchitectLog(store);
-  const turnsOfVersion = new Set(events.filter((event) => event.kind === "turn" && event.executionPlanAt === plan.at).map((event) => event.id));
-  return !events.some((event) => event.kind === "end" && event.state === "done" && turnsOfVersion.has(event.id));
+  const plan = await readPlan(store);
+  if (plan === undefined) return false;
+  const { record } = await planRecordOf(plan);
+  if (record.architect !== "yes") return false;
+  return !(await readArchitectLog(store)).some((event) => event.kind === "end" && event.state === "done");
 }
 
-/** Per execution-plan tag the contracts of the newest turn that ended done; empty when none did. */
-export async function architectWaveContracts(store: string): Promise<Map<string, { provides: string[]; consumes: string[] }>> {
-  const lastDone = (await readArchitectLog(store)).findLast((event) => event.kind === "end" && event.state === "done");
-  if (lastDone === undefined || lastDone.kind !== "end" || lastDone.state !== "done") return new Map();
-  return new Map(lastDone.waves.map(({ tag, provides, consumes }) => [tag, { provides, consumes }]));
+/** The contracts of each specification from the store's last done architect turn; empty before one. */
+export async function architectContracts(store: string): Promise<SpecificationContracts[]> {
+  const done = (await readArchitectLog(store)).findLast((event) => event.kind === "end" && event.state === "done");
+  return done?.kind === "end" && done.state === "done" ? done.specifications : [];
+}
+
+/** Starts the store's detached architect runner; false when one lives. */
+export async function startArchitect(store: string, origin: string | null): Promise<boolean> {
+  const dir = architectDir(store);
+  await mkdir(dir, { recursive: true });
+  const lock = architectLockPath(store);
+  const isTaken = await lockFile(lock, `the architect of ${store} is busy`).then(
+    () => true,
+    () => false,
+  );
+  if (!isTaken) return false;
+  await startRunner({ lock, argv: [ARCHITECT_RUNNER_PATH, store, origin ?? ""], env: process.env, log: join(dir, "runner.log"), cwd: import.meta.dirname });
+  return true;
 }
 
 /** Every contract of the store with its facts. */
@@ -78,15 +94,13 @@ async function contractsSection(store: string): Promise<string[]> {
 }
 
 async function architectBrief(input: ArchitectInput, worktree: string): Promise<ComposedPrompt> {
-  const planned = (await plannedStates(input.store)).filter((entry) => entry.state === "planned");
-  const reading = [...new Set(planned.flatMap((entry) => entry.reading))];
   const context = await compose("architect", {
     root: worktree,
-    map: await mapPart(worktree, reading),
+    map: await mapPart(worktree, []),
     plan: input.planDocument,
     planContracts: (await contractsSection(input.store)).join("\n").trim(),
     header: `# Architecting the plan ${input.store}\n\nThe code is in ${worktree} (the plan's central branch, read only).`,
-    instruction: `Write the contracts between the waves with contract_write, then end the turn with ${ARCHITECT_DONE_TOOL}.`,
+    instruction: `Write the contracts between the plan's specifications with contract_write, then end the turn with ${ARCHITECT_DONE_TOOL}: per specification id the contracts it provides and consumes.`,
   });
   return composedPrompt(context);
 }
@@ -133,13 +147,12 @@ async function architectTurnResult(input: ArchitectInput, turn: string, log: (te
 /** Runs one architect turn between its `turn` and `end` events; answers why it failed, null when done. */
 export async function runArchitect(input: ArchitectInput, log: (text: string) => void): Promise<string | null> {
   const id = crypto.randomUUID();
-  const executionPlanAt = (await readExecutionPlan(input.store))?.at ?? "";
-  await appendArchitectEvent(input.store, { kind: "turn", id, executionPlanAt, origin: input.origin });
+  await appendArchitectEvent(input.store, { kind: "turn", id, origin: input.origin });
   const result = await architectTurnResult(input, id, log).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
   if (typeof result === "string") {
     await appendArchitectEvent(input.store, { kind: "end", id, state: "failed", error: result });
     return result;
   }
-  await appendArchitectEvent(input.store, { kind: "end", id, state: "done", decisions: result.decisions, waves: result.waves });
+  await appendArchitectEvent(input.store, { kind: "end", id, state: "done", decisions: result.decisions, specifications: result.specifications });
   return null;
 }

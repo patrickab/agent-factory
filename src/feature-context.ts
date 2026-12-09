@@ -9,7 +9,6 @@ import { findWave } from "./core-waves.ts";
 import { feature, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
 import { orchestratorHome } from "./orchestrator.ts";
-import { plannerDir, readPlannerLog } from "./planner.ts";
 import { taskReviewsDir } from "./review.ts";
 import { FactoryError } from "./util.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
@@ -54,7 +53,6 @@ async function agentContexts(handle: string): Promise<AgentContext[]> {
     return readAgentContexts({ dir: home.dir, id: home.sessionId });
   }
   if (type === "reviewer") return reviewerContexts(id);
-  if (type === "planner") return dirsContexts(turnDirs(plannerDir(id), await readPlannerLog(id)));
   if (type === "architect") return dirsContexts(turnDirs(architectDir(id), await readArchitectLog(id)));
   if (type === "scout") return readDirContexts(join(await scoutDirOf(id), "session"));
   if (TASK_AGENT_TYPES.includes(type)) {
@@ -63,7 +61,7 @@ async function agentContexts(handle: string): Promise<AgentContext[]> {
     const session: AgentSession = { dir: task.sessionDir, id: task.sessionId };
     return readAgentContexts(session);
   }
-  throw new FactoryError("invalid", `contexts.get: unknown agent type "${type}"; known: orchestrator, reviewer, planner, architect, scout, ${TASK_AGENT_TYPES.join(", ")}`);
+  throw new FactoryError("invalid", `contexts.get: unknown agent type "${type}"; known: orchestrator, reviewer, architect, scout, ${TASK_AGENT_TYPES.join(", ")}`);
 }
 
 const HANDLERS: Handlers = {
@@ -88,7 +86,7 @@ export const CONTEXT = feature({
   actions: {
     "contexts.get": spec(
       { summary: "What an agent got at each launch: its first context and cache share", help: [
-        "- `agent`: a handle `<type>:<id>`; types orchestrator, reviewer (a wave's, else a standalone task's), planner, architect, scout, coder, documenter",
+        "- `agent`: a handle `<type>:<id>`; types orchestrator, reviewer (a wave's, else a standalone task's), architect, scout, coder, documenter",
         "- Answers `{agent, contexts: {role, at, parts: {name, source, stable, chars, tokens, text}[], cacheShare}[]}` ordered by `at`; `contexts` is [] when none was recorded",
         "- Refused (invalid) for a handle without `<type>:` or an unknown type; not_found when the id names no such wave, task or scout",
       ].join("\n") },

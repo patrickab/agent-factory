@@ -7,7 +7,9 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { card, fenced, type FactoryCard } from "../cards.ts";
-import { BRAINSTORM_RECORDS, brainstormSession, type Brainstorm, itemsByPriority, openBrainstorm } from "../brainstorm.ts";
+import { BRAINSTORM_RECORDS, brainstormSession, itemsByPriority, openBrainstorm, type Brainstorm, type BrainstormRecordName } from "../brainstorm.ts";
+import { approvalPlanName, startApprovedPlan } from "../feature-brainstorm.ts";
+import { errorText } from "../util.ts";
 import type { Item } from "memory-store";
 
 export const BRAINSTORM_DIFF = "brainstorm-diff";
@@ -27,7 +29,30 @@ export async function registerBrainstormTools(pi: ExtensionAPI, origin: string):
   if (mark === null) return;
   registered.add(pi);
   const brainstorm = await openBrainstorm(mark.repo);
-  pi.registerTool(brainstorm.role("supervisor").tool("brainstorm") as never);
+  pi.registerTool(withApproval(brainstorm, origin, brainstorm.role("supervisor").tool("brainstorm")) as never);
+}
+
+type BrainstormTool = ReturnType<ReturnType<Brainstorm["role"]>["tool"]>;
+type ToolParams = { record: string; op: string; id?: string; data?: Record<string, unknown> };
+
+/** The tool, plus `startApprovedPlan` after a successful add or edit of a plan or specification, its outcome appended to the text. */
+function withApproval(brainstorm: Brainstorm, origin: string, tool: BrainstormTool): BrainstormTool {
+  return {
+    ...tool,
+    async execute(...args: Parameters<BrainstormTool["execute"]>) {
+      const answer = await tool.execute(...args);
+      const { record, op, id, data } = args[1] as ToolParams;
+      if (answer.isError || (op !== "add" && op !== "edit")) return answer;
+      const written = op === "add" ? { plan_name: data?.plan_name } : (await brainstorm.log(record as BrainstormRecordName).state()).find((item) => item.id === id);
+      const planName = approvalPlanName(record, (written ?? null) as Item | null);
+      if (planName === undefined) return answer;
+      const outcome = await startApprovedPlan(brainstorm.repo, planName, { origin }).then(
+        ({ declared, waiting }) => `plan ${planName}: declared waves ${declared.join(", ") || "none"}; specifications waiting ${waiting.join(", ") || "none"}`,
+        (error: unknown) => `plan ${planName} did not start (the item stays written): ${errorText(error)}`,
+      );
+      return { ...answer, content: [...answer.content, { type: "text" as const, text: outcome }] };
+    },
+  };
 }
 
 /** Per log, the to_seq of the latest diff message on the branch that holds that log. */

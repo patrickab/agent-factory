@@ -16,7 +16,7 @@ export const WAVES = feature({
   name: "waves",
   actions: {
     "waves.start": spec(
-      { summary: "Declare a wave: tasks, a goal its orchestrator works out, or both, on one new branch off the target, reviewed and merged once", help: "- Branch: `<target>-<tag with / as ->`, cut off the target (a plan's central branch when plan is set, else the checked-out branch)\n- Needs tasks, a goal or both; each task starts once the tasks it names in after are done\n- With goal: the wave starts orchestrating; its orchestrator reads the code, writes contracts and the tasks beyond those given\n- With after: queued; its branch is cut and its tasks start once every wave in after has merged its tasks, on a stack commit holding the changes of those not yet merged; a conflict between them keeps it queued\n- mergeOnly: waves of after it starts beside, on the target's tip; its tasks start, and it reviews and merges, only once they merged\n- Settings (rounds, review, models) are resolved once from the repository's over overrides and kept by the wave\n- Answers `{wave}`: the wave's view, stage queued or started\n- Refused (invalid): empty tag, title or request; a title not conventional; neither tasks nor goal; goal, goals or contracts without plan; invalid tasks; mergeOnly naming a wave not in after; a branch name git rejects\n- Refused: a repository not registered; a missing model; tasks whose files overlap with no after path between them, or overlap an open wave it is not ordered with; the branch exists and is not a cancelled wave's" },
+      { summary: "Declare a wave: tasks, a goal its orchestrator works out, or both, on one new branch off the target, reviewed and merged once", help: "- Branch: `<target>-<tag with / as ->`, cut off the target (a plan's central branch when plan is set, else the checked-out branch)\n- Needs tasks, a goal or both; each task starts once the tasks it names in after are done\n- With goal: the wave starts orchestrating; its orchestrator reads the code, writes contracts and the tasks beyond those given\n- With after: queued; its branch is cut and its tasks start once every wave in after has merged its tasks, on a stack commit holding the changes of those not yet merged; a conflict between them keeps it queued\n- Settings (rounds, review, models) are resolved once from the repository's over overrides and kept by the wave\n- Answers `{wave}`: the wave's view, stage queued or started\n- Refused (invalid): empty tag, title or request; a title not conventional; neither tasks nor goal; goal, goals or contracts without plan; invalid tasks; a branch name git rejects\n- Refused: a repository not registered; a missing model; tasks whose files overlap with no after path between them, or overlap an open wave it is not ordered with; the branch exists and is not a cancelled wave's" },
       {
         repo: REPO,
         tag: { ...TAG, description: "Its tasks carry it" },
@@ -37,12 +37,6 @@ export const WAVES = feature({
           items: { type: "string" },
           description:
             "By tag (the newest not cancelled) or id, same repository and target",
-        },
-        mergeOnly: {
-          type: "array",
-          items: { type: "string" },
-          description:
-            "Tags or ids of waves in after that the wave starts beside instead of after",
         },
         contracts: {
           type: "array",
@@ -76,14 +70,14 @@ export const WAVES = feature({
       waveCard(result.wave, `wave ${result.wave.tag}`),
     ),
     "sessions.cost": spec(
-      { summary: "What the factory spent for a Pi session, in dollars", help: "- Counts the waves it declared (their tasks, reviewers, orchestrators and scouts), the tasks it started outside a wave, the planners it gave a turn with their architects, the scouts it sent\n- Answers `{cost, waves, tasks, planners, scouts}`\n- Refused (invalid): no origin outside a Pi session" },
+      { summary: "What the factory spent for a Pi session, in dollars", help: "- Counts the waves it declared (their tasks, reviewers, orchestrators and scouts), the tasks it started outside a wave, the plans whose architect it gave a turn with their scouts, the scouts it sent\n- Answers `{cost, waves, tasks, plans, scouts}`\n- Refused (invalid): no origin outside a Pi session" },
       { origin: { type: "string", description: "Default: the calling session" } },
       [],
       false,
       (_params, result: SessionCost) => card("action", "quiet", `${dollars(result.cost)} spent by the factory`, { cost: Math.round(result.cost * 100) }),
     ),
     "waves.list": spec(
-      { summary: "List waves with their orchestrators, planners, factory tree and agents table", help: "- Filters repo, tag, origin, open combine; none: every wave\n- With origin also the planners the session gave a turn, the session's agents outside its waves, and its brainstorm\n- The tree holds the planned entries of the waves' execution plans\n- Answers `{waves, orchestrators, planners, tree: {header, rows}, agents: {rows, foot}, brainstorm: {repo, store, logs, graph: {nodes, roots}} | null}`; brainstorm is null without origin or for an ordinary session\n- Refused (invalid): an empty origin or an invalid tag" },
+      { summary: "List waves with their orchestrators, plans' agents, factory tree and agents table", help: "- Filters repo, tag, origin, open combine; none: every wave\n- With origin also the plans whose architect the session gave a turn, the session's agents outside its waves, and its brainstorm\n- Answers `{waves, orchestrators, plans, tree: {header, rows}, agents: {rows, foot}, brainstorm: {repo, store, logs, graph: {nodes, roots}} | null}`; brainstorm is null without origin or for an ordinary session\n- Refused (invalid): an empty origin or an invalid tag" },
       {
         repo: { type: "string", description: "Only this repository's waves" },
         tag: { type: "string", description: "Only the waves under this tag" },
