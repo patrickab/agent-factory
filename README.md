@@ -409,7 +409,7 @@ Under `<agent dir>/factory/`:
   the live runner; `sessions/` the Pi sessions of tasks outside a wave
 - `waves/<id>`: a link to the wave's home, `<plan store>/run/waves/<tag>/<id 8>/` (else `homes/<tag>/<id 8>/`),
   which holds `wave.jsonl` (declaration, then one event per line; a memory-store `Log` with a kept fold beside it, the state every reader uses), `reviews/` and `sessions/`; `waves.remove` leaves
-  it. `index/<repo>.json` per repository: its waves, open ones null, ended ones when they ended. Next to the link: `.lock` (the runner's), `.changed`, `.poke`, `.log`
+  it. `index/<repo>.json` per repository: its waves, open ones null, ended ones when they ended. Next to the link: `.lock` (the runner's), `.changed` (touched after every append; the notifier watches it), `.poke`, `.log`
 - `repos/<URI-encoded path>.yaml`: a repository's settings, its registration; `models.yaml`: the factory models;
   `alerts.yaml`: `desktop: false` switches desktop alerts off
 - `scouts/`, `proofs/`, `decisions/<origin>.jsonl`, `notified.jsonl`, `test-slots/`, `gates-slots/`, `pi-slots/` (the pi-slot pool's state), `cache/sessions/` (only a cache)

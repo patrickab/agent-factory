@@ -197,6 +197,16 @@ async function readPlanMapUse(store: string): Promise<MapUseEntry[]> {
   }
 }
 
+const PATH_CHARACTER = /[A-Za-z0-9._/-]/;
+
+/** Whether `text` holds `path` starting at a token boundary, so `src/pi/` does not cite `pi/`. */
+function isNamedAt(text: string, path: string): boolean {
+  for (let at = text.indexOf(path); at !== -1; at = text.indexOf(path, at + 1)) {
+    if (at === 0 || !PATH_CHARACTER.test(text[at - 1]!)) return true;
+  }
+  return false;
+}
+
 /** The plan's map section from its map-use log and its waves' decisions; undefined without any map-use line. */
 async function mapReport(store: string, waves: readonly { wave: WaveFile; orchestratorReads: number | null }[]): Promise<MapReport | undefined> {
   const uses = await readPlanMapUse(store);
@@ -206,7 +216,7 @@ async function mapReport(store: string, waves: readonly { wave: WaveFile; orches
   const pagesDelivered = pageUses.filter((use) => use.kind === "delivered" && use.overview !== "none");
   const decisions = (await Promise.all(waves.map(({ wave }) => waveDecisions(store, wave)))).flat();
   const pageDirectories = new Set(pageUses.map((use) => use.directory).filter((directory) => directory !== ""));
-  const isCited = (directory: string) => decisions.some((decision) => decision.includes(`${directory}/`));
+  const isCited = (directory: string) => decisions.some((decision) => isNamedAt(decision, `${directory}/`));
   return {
     pagesDelivered: pagesDelivered.length,
     pagesCurrent: pagesDelivered.filter((use) => use.overview === "current").length,

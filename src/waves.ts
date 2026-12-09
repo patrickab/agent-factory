@@ -19,7 +19,7 @@ import type { ContractChange } from "./contracts.ts";
 import type { FactoryCard } from "./cards.ts";
 import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { Log, record, type Fold } from "memory-store";
-import { basename, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import type { Tier, StoredSettings } from "./settings.ts";
 import { closeSpan, isFinal, type AgentLaunch, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
 import type { SlotWait } from "./pi-slots.ts";
@@ -563,9 +563,12 @@ async function planWaves(store: string): Promise<WaveFile[]> {
   const waves: WaveFile[] = [];
   for (const home of await waveHomesUnder(join(memoryStoreRoot(), store, "run", "waves"))) {
     const log = logAt(join(home, LOG_FILE));
-    const state = await keptState(log, basename(home));
+    const { seq, state } = await log.folded();
+    // A home is named by the first 8 characters of its wave's id; a wave still being created has no declaration
+    // yet, and the link to its home comes last.
+    if (state == null) continue;
     const isLinked = (await ifMissing(stat(waveDir(state.declaration.id)), null)) !== null;
-    if (isLinked) waves.push(await waveFileOf(state, log));
+    if (isLinked) waves.push(await waveFileOf({ seq, ...state }, log));
   }
   return waves;
 }
