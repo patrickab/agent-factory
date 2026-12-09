@@ -114,7 +114,7 @@ test("an edited specification changes its open wave's goal and title, and an edi
   await startApprovedPlan(repo, "p", {});
   const waves = await planWaves(repo, `${basename(repo)}/p`);
   const waveOf = (id: string) => waves.find((wave) => wave.goals?.includes(id))!;
-  const waveView = async (id: string) => ((await callAction("waves.get", { id: waveOf(id).id })) as { wave: { goal?: string; title: string } }).wave;
+  const waveView = async (id: string) => ((await callAction("waves.get", { id: waveOf(id).id })) as { wave: { goal?: string; title: string; stage: string } }).wave;
   const edit = async (item: Item, data: Record<string, unknown>) =>
     (await callAction("brainstorm.call", { repo, record: "specification", op: "edit", id: item.id, based_on_seq: item.seq, data })) as { started: { updated: string[] } };
 
@@ -125,6 +125,11 @@ test("an edited specification changes its open wave's goal and title, and an edi
     expect(view.title).toBe(title);
     expect(view.goal).toContain(`REQ ${title}`);
   }
+
+  await appendWaveEvent(waveOf(a.id).id, { kind: "stage", stage: "building", reason: null });
+  const current = (await brainstorm.logs.specification.state()).find((item) => item.id === a.id)!;
+  await edit(current, { requirements: ["REQ restarted"] });
+  expect((await waveView(a.id)).stage).toBe("orchestrating");
 
   await appendWaveEvent(waveOf(a.id).id, { kind: "stage", stage: "merged", reason: null });
   const before = (await brainstorm.logs.specification.state()).find((item) => item.id === a.id)!;

@@ -1,5 +1,5 @@
 /** The wave's part in its plan: landing a finished plan, the plan report. */
-import { planNameOf, readPlan } from "./feature-plans.ts";
+import { FAILED_PROOF_ERROR_PREFIX, planNameOf, readPlan } from "./feature-plans.ts";
 import { writePlanReport } from "./feature-report.ts";
 import { noteToSupervisor } from "./core-waves.ts";
 import { MINORS_TASK, openMinorPoints } from "./feature-points.ts";
@@ -27,7 +27,10 @@ export async function landFinishedPlan(fold: WaveFold): Promise<void> {
   // Once per plan end: a landing note newer than the last wave's end means it ran; an older one belongs to an earlier end.
   const events = waves.flatMap((wave) => wave.events);
   const endedAt = events.filter((event) => event.kind === "stage" && waveFinal(event.stage)).reduce((latest, event) => (event.at > latest ? event.at : latest), "");
-  const isLandingNoted = events.some((event) => event.kind === "note" && (event.by === "plan" || event.by === "plan_failed") && event.at >= endedAt);
+  // A failed proof is re-proven and the plan lands by itself once it passes, so its note must not end the landing.
+  const isLandingNoted = events.some(
+    (event) => event.kind === "note" && (event.by === "plan" || (event.by === "plan_failed" && !event.text.includes(FAILED_PROOF_ERROR_PREFIX))) && event.at >= endedAt,
+  );
   if (!isPlanEnded || isLandingNoted) return;
   if (await declaresMinorsWave(fold, plan.store)) return;
   try {

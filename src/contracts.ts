@@ -40,6 +40,8 @@ const REASON_MARK = "\n  Why: ";
 
 /** The text of a wave contract's `decisions` fact: `- <decision>` then `  Why: <reason>` per entry. */
 export function decisionsFactText(entries: readonly WaveDecision[]): string {
+  const multilineEntry = entries.find(({ decision, reason }) => `${decision}${reason}`.includes("\n"));
+  if (multilineEntry) throw new Error(`A decision and its reason are one line each, got a line break in: ${multilineEntry.decision}`);
   return entries.map(({ decision, reason }) => `${DECISION_MARK}${decision}${REASON_MARK}${reason}`).join("\n");
 }
 

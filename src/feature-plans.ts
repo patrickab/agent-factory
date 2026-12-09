@@ -138,7 +138,7 @@ async function landPlan(plan: Plan, context: CallContext) {
     const failed = (await failingProof(plan.repo, tip))?.failing;
     if (failed) {
       const proving = `proof ${proofId.slice(0, 8)} proves it again and the plan lands by itself once it passes`;
-      throw new FactoryError("failed", `plans.finish: the last proof of ${plan.branch} failed at ${failed.step}: ${failed.tail} (full output ${failed.log}); ${proving}`);
+      throw new FactoryError("failed", `${FAILED_PROOF_ERROR_PREFIX} ${plan.branch} failed at ${failed.step}: ${failed.tail} (full output ${failed.log}); ${proving}`);
     }
     return { store: plan.store, branch: plan.branch, target, proof: proofId };
   }
@@ -162,6 +162,9 @@ async function landPlan(plan: Plan, context: CallContext) {
   await reportLanding(plan, waves, { target, commit }, context);
   return { store: plan.store, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], alreadyLanded: false };
 }
+
+/** Starts the `plans.finish` error of a failed proof; the wave runner knows its note by it. */
+export const FAILED_PROOF_ERROR_PREFIX = "plans.finish: the last proof of";
 
 /** The plan's wave whose final stage came last: the landing's notes go to it. */
 function lastEndedWave(waves: WaveFile[]): WaveFile | undefined {
