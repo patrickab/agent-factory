@@ -432,6 +432,10 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
   const costs = [...waves.map(({ view }) => view.usage?.cost ?? null), ...ended.map((totals) => totals.cost), ...plans.map((plan) => plan.usage.cost), ...others.map((agent) => agent.usage?.cost ?? null)];
   const cost = sumCost(costs) ?? 0;
   const finals = waves.filter(({ view }) => waveFinal(view.stage)).length + ended.length;
+  // timePerTask = Σ time of the listed waves' done tasks / their count: the wall time over the listed waves alone would
+  // be shared by the tasks of the ended waves outside the listing too, whose kept totals hold no time.
+  const doneTaskTimes = waves.flatMap(({ view }) => view.tasks.filter((task) => task.state === "done").map((task) => task.time));
+  const doneTaskTime = doneTaskTimes.reduce((sum, taskTime) => sum + taskTime, 0);
   const header: TreeHeader = {
     time,
     count: { done: finals, total: waves.length + ended.length, of: "waves" },
@@ -439,7 +443,7 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
     active: agents.filter((agent) => agent.active).length,
     tasks,
     costPerTask: tasks === 0 ? null : cents(cost / tasks),
-    timePerTask: tasks === 0 ? null : time / tasks,
+    timePerTask: doneTaskTimes.length === 0 ? null : doneTaskTime / doneTaskTimes.length,
   };
   return { header, rows };
 }

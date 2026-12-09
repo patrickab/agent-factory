@@ -310,6 +310,31 @@ describe("waves", () => {
     expect(listing.tree.header).toMatchObject({ cost: 1.5, tasks: 2, count: { done: 2, total: 2 } });
   });
 
+  test("waves.list {origin}: a wave folded from its kept log has a time on every row; the header's time per task is its done tasks' mean", async () => {
+    const repo = await registeredRepo();
+    const [recent, old] = [waveId(8, 1), waveId(8, 2)];
+    const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+    const longAgo = new Date(Date.now() - 2 * RECENT_WAVES_MS).toISOString();
+    await createWave({ id: recent, repo, tag: "m/recent", plan: null, title: "feat: recent", request: "r", branch: "main-m-recent", target: "main", base: "abc", origin: "session-a", createdAt: minutesAgo(3), overrides: {} });
+    await createWave({ id: old, repo, tag: "m/old", plan: null, title: "feat: old", request: "r", branch: "main-m-old", target: "main", base: "abc", origin: "session-a", createdAt: longAgo, overrides: {} });
+    const record = { ...fakeRecord(taskId(1), repo), wave: recent, origin: "session-a" };
+    await writeTask(record);
+    const twoMinutesLater = new Date(Date.parse(TASK_ENTRY.timestamp) + 2 * 60_000).toISOString();
+    writeSession(record, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: twoMinutesLater, data: { state: "done", round: 1, reason: "" } }]);
+    await appendWaveEvent(recent, { kind: "tasks", tasks: [{ key: "t", title: record.title, request: "r", after: [], id: record.id }] });
+    await appendWaveEvent(recent, { kind: "task", key: "t", taskId: record.id, sessionId: record.sessionId });
+    await appendWaveEvent(recent, { kind: "stage", stage: "merged", reason: null });
+    await appendWaveEvent(old, { at: longAgo, kind: "stage", stage: "merged", reason: null });
+    await appendWaveEvent(old, { at: longAgo, kind: "totals", cost: 1, tasks: 4 });
+
+    const { tree } = (await callAction("waves.list", { origin: "session-a" }, { cwd: repo })) as Listing;
+    const allRows = (rows: FactoryTree["rows"]): FactoryTree["rows"] => rows.flatMap((row) => [row, ...allRows(row.rows)]);
+    const times = [tree.header.time, ...allRows(tree.rows).flatMap((row) => (row.time === null ? [] : [row.time]))];
+    expect(times.length).toBeGreaterThan(1);
+    expect(times.every(Number.isFinite)).toBe(true);
+    expect(tree.header).toMatchObject({ tasks: 5, timePerTask: 2 * 60_000 });
+  });
+
   test("waves.get answers the wave's contracts and each task's request and files", async () => {
     const repo = await registeredRepo();
     const declare = async (n: number, contracts?: string[]) => {
