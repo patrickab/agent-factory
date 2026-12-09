@@ -1,6 +1,6 @@
 /**
  * A scout's read-only `git` tool: runs `git <args>` without a shell, for the history the read tools cannot see.
- * - Only read-only subcommands; `branch` and `tag` only with `--list`
+ * - Only read-only subcommands; `branch` and `tag` only with `--list`, `worktree` only as `worktree list`
  * - Refused as well: options that write a file or start a program, and shell metacharacters (no shell runs them,
  *   but a model that writes them expects chaining or redirection it does not get)
  */
@@ -8,15 +8,22 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { toolError, toolText } from "./tool.ts";
 import { agentChildEnv } from "./agent-values.ts";
 
-const READ_ONLY_SUBCOMMANDS = ["log", "show", "diff", "blame", "grep", "rev-parse", "ls-files", "ls-tree", "cat-file", "branch", "tag", "status"];
-const LIST_ONLY_SUBCOMMANDS = ["branch", "tag"];
+const READ_ONLY_SUBCOMMANDS = ["log", "show", "diff", "blame", "grep", "rev-parse", "ls-files", "ls-tree", "cat-file", "branch", "tag", "worktree", "status"];
 const LIST_FLAGS = ["--list", "-l"];
+const isListedWithFlag = (rest: readonly string[]) => rest.some((arg) => LIST_FLAGS.includes(arg));
+/** The subcommands that only list, and whether their arguments ask for a listing. */
+const LIST_ONLY_SUBCOMMANDS: Record<string, (rest: readonly string[]) => boolean> = {
+  branch: isListedWithFlag,
+  tag: isListedWithFlag,
+  worktree: (rest) => rest[0] === "list",
+};
 /** `--output` writes a file; `--open-files-in-pager` (`-O` of grep) starts a program. */
 const WRITING_LONG_OPTIONS = ["--output", "--open-files-in-pager"];
 const SHELL_METACHARACTERS = /[;&|<>`\n]|\$\(/;
 const MAX_OUTPUT_CHARACTERS = 50_000;
 
-const ALLOWED_TEXT = `allowed: ${READ_ONLY_SUBCOMMANDS.join(", ")} (branch and tag only with --list)`;
+const LIST_ONLY_TEXT = "branch and tag only with --list, worktree only as worktree list";
+const ALLOWED_TEXT = `allowed: ${READ_ONLY_SUBCOMMANDS.join(", ")} (${LIST_ONLY_TEXT})`;
 
 /** Git accepts any unambiguous prefix of a long option, so a prefix of a writing one counts too. */
 function isWritingOption(arg: string): boolean {
@@ -33,7 +40,8 @@ export function gitRefusal(args: readonly string[]): string | null {
   const metacharacterArg = args.find((arg) => SHELL_METACHARACTERS.test(arg));
   if (metacharacterArg !== undefined) return `"${metacharacterArg}" holds a shell metacharacter: no chaining, piping or redirection; pass one git command`;
   if (!READ_ONLY_SUBCOMMANDS.includes(subcommand)) return `"git ${subcommand}" is not read-only or not allowed; ${ALLOWED_TEXT}`;
-  if (LIST_ONLY_SUBCOMMANDS.includes(subcommand) && !rest.some((arg) => LIST_FLAGS.includes(arg))) return `"git ${subcommand}" only lists: add --list`;
+  const isListing = LIST_ONLY_SUBCOMMANDS[subcommand];
+  if (isListing !== undefined && !isListing(rest)) return `"git ${subcommand}" only lists: ${LIST_ONLY_TEXT}`;
   const writingOption = rest.find(isWritingOption);
   if (writingOption !== undefined) return `"${writingOption}" writes a file or starts a program`;
   return null;

@@ -15,6 +15,7 @@ const ALLOWED = [
   ["branch", "--list"],
   ["tag", "-l", "v*"],
   ["status", "--short"],
+  ["worktree", "list"],
   ["log", "-G", "foo$"],
 ];
 
@@ -25,6 +26,7 @@ const REFUSED = [
   ["branch", "new-branch"],
   ["branch", "-D", "main"],
   ["tag", "v1"],
+  ["worktree", "add", "list"],
   ["log", "--output=/tmp/x"],
   ["diff", "--outp", "/tmp/x"],
   ["grep", "-O", "foo"],

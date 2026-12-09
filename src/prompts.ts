@@ -142,6 +142,12 @@ export const PROMPT_TASKS = `### Tasks
 - The factory checks before the review that each named test file is in the task's commit`;
 
 // The architect (src/architect.ts; owner decision 2026-12-01: tier big, thinking medium, its inputs injected into its brief).
+// The roles that never write: their `bash` refuses a writing command (`pi/read-only-bash.ts`), this says why.
+export const PROMPT_READ_ONLY_SHELL = `## Your shell
+
+- Never edit or create a file: the shell is for reading and checking (git history, searches, a test or a type check)
+- A command that writes (redirection to a file, sed -i, rm, mv, cp, a git command that is not read-only, a package install, sudo) is refused before it runs`;
+
 export const PROMPT_ARCHITECT = `## Factory architect
 
 You are the architect of a plan. Each of its specifications becomes one wave with its lead. You define the interfaces between those specifications, and between this plan and other plans, before the leads start, so that every wave can be built in parallel against contracts instead of waiting for code.

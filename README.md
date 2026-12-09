@@ -31,7 +31,7 @@ Invariants every step keeps:
 - Nothing reaches a target but a commit rebased onto it that passed the gates on exactly that tree; a target only
   fast-forwards. A wave's gates and reviewer see only the committed tree: a dirty worktree blocks it (`dirty`)
 - Whoever approves a change did not write it: the reviewer judges and may add `fix:` tasks, it never edits. It has a
-  shell to read the code before the change (`$FACTORY_BASE`) and run a test; `bash` refuses git commands that write,
+  shell to read the code before the change (`$FACTORY_BASE`) and run a test; `bash` refuses commands that write,
   and a worktree it changed is put back and its verdict void
 - A wave never waits silently: whatever needs the supervisor is a resting stage with a `detail` that says why
 - Every notice is sent once per key, also across restarts (`notified.jsonl`). There are no timed reminders and no resend when the origin's session starts; a changed state is a new key. A look's notices start one turn at most, with the last of them, and only when one needs an answer or is marked `startsTurn` (the plan note, the plan-less milestone notice)
@@ -240,6 +240,12 @@ The supervisor's loop:
   (coder and documenter: `help`, `tasks.list`, `tasks.get`, `tasks.diff`, `waves.get`; the supervisor: the run-protocol list;
   the repair-marked actions (`ActionSpec.repair`: `waves.start`, `waves.add`, `tasks.update`, `plans.finish`) stay callable and are reached through `help` and the CLI;
   every other action through `help` and `factory <action> '<json params>'` on the CLI).
+  The read-only roles (task and wave reviewer, fit pass, orchestrator, architect, scout) get the read tools and `bash`
+  behind a guard in code (`src/pi/read-only-bash.ts`): it refuses, naming the rule, output redirection to a file, `tee`
+  to a file, `sed -i`/`perl -i`, `rm`, `mv`, `cp`, `mkdir`, `touch`, `chmod`, `ln` and the like, git commands other than
+  reads (`status`, `diff`, `log`, `show`, `blame`, `grep`, `ls-files`, `rev-parse`, `branch --list`, `worktree list`, ...),
+  package installs and `sudo`, also inside `&&`, pipes, `$(...)`, `bash -c`, `xargs` and `find -exec`; reads, searches,
+  tests and type checks run (their caches may be written). Their prompt says the shell is for reading and checking.
   Every agent's failed tool calls are logged (`src/tool-failures.ts`: the plan's `run/tool-failures.jsonl`, else the factory home's) and `plans.report` lists them per role (`toolFailures`). Notices arrive
   in the origin session as `factory-notice` messages with `details {key, card}`. Commands: `/factory init` (a draft
   `factory.yaml`), `/factory models [add|remove|set ...]`, `/factory waves` (the widget's rows: all open, all closed, the default), `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | architect <plan store>`, and in a

@@ -8,7 +8,7 @@
  * - A wave's reviewer session is resumed for every review: each tool result older than its assignment reaches the model
  *   as a `STUB_PREFIX` line through Pi's `context` hook; the same stubs at every request keep the cached prefix
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, and `notify_supervisor` (`registerReviewerTools`)
- * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
+ * - `bash` refuses a command that writes (`read-only-bash.ts`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `scout`, `feedback`, `contract_write`,
  *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
@@ -29,6 +29,7 @@ import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { FactoryError, isRecord } from "../util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
+import { guardReadOnlyBash } from "./read-only-bash.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
 import { toolError, toolText } from "./tool.ts";
 import { agentValue, assignmentStartedAt, isFactoryPi, REVIEW_PLAN_ENV, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
@@ -42,15 +43,6 @@ export interface ReviewerIds {
   task: string | null;
   plan: string | null;
 }
-
-/**
- * A git subcommand that changes the tree, the index, a branch or a remote, as a word after `git` and its global
- * options, anywhere in the command (`&&`, `;`, `|`, `$(...)`, `bash -c "..."`). A guard against a slip, not a sandbox:
- * an odd read-only command may be refused, and the worktree check after the run (`runReviewer`) is what holds the rule.
- */
-const GIT_WRITE =
-  /(^|[\s;&|("'`])git(\s+(-[Cc]\s+\S+|-{1,2}[\w-]+(=\S+)?))*\s+(commit|push|merge|rebase|reset|checkout|switch|restore|stash|cherry-pick|revert|am|apply|worktree|tag|clean|add|rm|mv|pull|fetch|branch\s+([^;&|]*\s)?-(d|D|m|M|-delete|-move))(?=$|[\s;&|)"'`])/;
-const changesGit = (command: string): boolean => GIT_WRITE.test(command);
 
 const failed = (error: unknown) => toolError(factoryToolError(error));
 /** The body fields `change_task` passes on to `tasks.update`. */
@@ -512,12 +504,7 @@ const REGISTER_CHILD_ROLE: Record<ChildRole, (pi: ExtensionAPI) => void> = {
 };
 
 export default function (pi: ExtensionAPI) {
-  pi.on("tool_call", (event) => {
-    if (event.toolName === "bash" && changesGit(String((event.input as { command?: unknown }).command))) {
-      return { block: true, reason: "Refused: you never change the worktree, the index, a branch or a remote; you read and give instructions." };
-    }
-    return undefined;
-  });
+  guardReadOnlyBash(pi);
   // A factory pi serves every role; a user's own pi has no values, so only the bare reviewer's verdict tool.
   const roles = isFactoryPi() ? CHILD_ROLES : (["reviewer"] as const);
   registerVariants(pi, roles, childRole, (role, rolePi) => REGISTER_CHILD_ROLE[role](rolePi));

@@ -4,14 +4,17 @@
  * - Provides `map_read`, `map_write`, `map_retire` (`map-tools.ts`) on the repository's map: the store, the commit and
  *   the scout's directory come from its agent values at each call, the paths it may write from its record (`readScout`)
  * - Provides the read-only `git` tool (`git-tool.ts`) for the history
+ * - `bash` refuses a command that writes (`read-only-bash.ts`)
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_STORE_ENV, readScout } from "../scouts.ts";
 import { registerGitTool } from "./git-tool.ts";
 import { registerMapTools } from "./map-tools.ts";
+import { guardReadOnlyBash } from "./read-only-bash.ts";
 import { agentValue } from "./agent-values.ts";
 
 export default function (pi: ExtensionAPI) {
+  guardReadOnlyBash(pi);
   registerGitTool(pi);
   registerMapTools(pi, ["map_read", "map_write", "map_retire"], async () => {
     const store = agentValue(SCOUT_STORE_ENV);

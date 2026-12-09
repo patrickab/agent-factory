@@ -27,6 +27,7 @@ import {
   PROMPT_FAST_LANE,
   PROMPT_MAP_LISTING,
   PROMPT_ORCHESTRATOR,
+  PROMPT_READ_ONLY_SHELL,
   PROMPT_REVIEWER,
   PROMPT_SCOUT,
   PROMPT_STALE_AREA,
@@ -111,12 +112,12 @@ const MODULE_MAP_PART: readonly ContextPart[] = [MODULE_MAP, MAP_LISTING, MAP_FI
 const ROLE_PROMPT: ContextPart = { input: "rolePrompt" };
 
 const TASK_FIRST: readonly ContextPart[] = [...MODULE_MAP_PART, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
-const TASK_REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_REVIEWER, ROLE_PROMPT, REPOSITORY_RULES];
+const TASK_REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_REVIEWER, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES];
 const REVIEWER_SYSTEM: readonly ContextPart[] = [...TASK_REVIEWER_SYSTEM, ...MODULE_MAP_PART];
 
 export const LENS_READING_TOOLS = ["symbol_search", "module_report", "read_symbol", "read_enclosing", "project_report"] as const;
-const READING_TOOLS = ["read", "grep", "find", "ls", ...LENS_READING_TOOLS];
-const READING_AND_BASH_TOOLS = [...READING_TOOLS, "bash"];
+// `bash` is behind the read-only guard of these roles (`pi/read-only-bash.ts`)
+const READING_AND_BASH_TOOLS = ["read", "grep", "find", "ls", "bash", ...LENS_READING_TOOLS];
 // A user extension's tool stays visible to the roles that edit files
 const EDITING_TOOLS: RoleTools = {
   actions: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
@@ -173,7 +174,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
     tools: { actions: [], factoryTools: ["read_diff", "submit_verdict"], otherTools: READING_AND_BASH_TOOLS },
   },
   orchestrator: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ...MODULE_MAP_PART, STALE_AREA],
+    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ...MODULE_MAP_PART, STALE_AREA],
     first: [
       { input: "plan", heading: "## The plan" },
       { input: "earlierContracts", heading: "## The contracts of the waves you come after" },
@@ -198,7 +199,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
     },
   },
   architect: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_ARCHITECT, ROLE_PROMPT, REPOSITORY_RULES],
+    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_ARCHITECT, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES],
     first: [
       MODULE_MAP,
       MAP_LISTING,
@@ -207,10 +208,10 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "header" },
       { input: "instruction" },
     ],
-    tools: { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_TOOLS },
+    tools: { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_AND_BASH_TOOLS },
   },
   scout: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, REPOSITORY_RULES],
+    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, PROMPT_READ_ONLY_SHELL, REPOSITORY_RULES],
     first: [
       PROMPT_SCOUT,
       MODULE_MAP,
@@ -221,7 +222,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "questions", heading: "## Questions" },
       SCOUT_BRIEF_INSTRUCTION,
     ],
-    tools: { actions: [], factoryTools: ["git", "map_read", "map_write", "map_retire"], otherTools: READING_TOOLS },
+    tools: { actions: [], factoryTools: ["git", "map_read", "map_write", "map_retire"], otherTools: READING_AND_BASH_TOOLS },
   },
 };
 
