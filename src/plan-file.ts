@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { isContractName } from "./contracts.ts";
 import { Log, record, text } from "memory-store";
 import type { Tier } from "./settings.ts";
-import type { ContractRef, TaskTest, TestKind, TextBody, TaskRole } from "./task-shape.ts";
+import type { ContractRef, TaskTest, TextBody, TaskRole } from "./task-shape.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { FactoryError, isRecord } from "./util.ts";
 import { validateTaskSpecs } from "./wave-tasks.ts";
@@ -16,7 +16,7 @@ import { validateTaskSpecs } from "./wave-tasks.ts";
 /** A task the supervisor wrote itself: placed into a wave as it is, never rewritten. The fields of a `waves.start` task without `replaces`. */
 export type WrittenTask = { key: string; title: string; after?: string[]; model?: Tier; role?: TaskRole; files?: string[] } & (
   | TextBody
-  | { change: string; contracts?: ContractRef[]; facts?: string[]; tests: Partial<Record<TestKind, TaskTest[]>> }
+  | { change: string; contracts?: ContractRef[]; facts?: string[]; tests: TaskTest[] }
 );
 /** One goal: what the user asked for, as bullets. `today`: what exists today and why the goal matters. `from`: ids of the brainstorm records it comes from. */
 export type Goal = { id: string; title: string; today?: string[]; requirements: string[]; constraints?: string[]; from?: string[]; tasks?: WrittenTask[] };

@@ -129,9 +129,9 @@ describe("foldWave", () => {
 });
 
 test("an update event sets the given body fields of a structured task and names them", async () => {
-  const unitTest = { file: "src/a.test.ts", interface: "a()", given: "g", when: "w", then: "t" };
-  const declared = { key: "a", title: "Task a", change: "do a", contracts: [{ name: "core" }], facts: ["map/a"], tests: { acceptance: [], unit: [], integration: [] }, after: [], id: "id-a" };
-  const tests = { acceptance: [], unit: [unitTest], integration: [] };
+  const unitTest = { file: "src/a.test.ts", kind: "lasting" as const, proves: "a works" };
+  const declared = { key: "a", title: "Task a", change: "do a", contracts: [{ name: "core" }], facts: ["map/a"], tests: [], after: [], id: "id-a" };
+  const tests = [unitTest];
   const fold = await read([
     { at: "t1", kind: "tasks", tasks: [declared] },
     { at: "t2", kind: "update", key: "a", tests, facts: ["map/b"] },

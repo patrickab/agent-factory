@@ -17,8 +17,8 @@ useCoreFixture();
 const spec = (key: string, after: string[] = []) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() });
 const taskOf = (wave: WaveView, key: string) => wave.tasks.find((task) => task.key === key);
 type Updated = { wave: WaveView; key: string; changed: boolean; told: boolean; request?: string };
-const unitTest = (file: string) => ({ file, interface: "a()", given: "an a", when: "it runs", then: "it answers" });
-const structured = (key: string) => ({ key, title: `feat: Task ${key}`, change: `CHANGE-${key}`, contracts: [{ name: "api" }], facts: ["map/a"], tests: { acceptance: [], unit: [unitTest("src/old.test.ts")], integration: [] }, after: [], id: crypto.randomUUID() });
+const unitTest = (file: string) => ({ file, kind: "lasting" as const, proves: "a answers when it runs" });
+const structured = (key: string) => ({ key, title: `feat: Task ${key}`, change: `CHANGE-${key}`, contracts: [{ name: "api" }], facts: ["map/a"], tests: [unitTest("src/old.test.ts")], after: [], id: crypto.randomUUID() });
 const renderingOf = async (id: string, key: string) => ((await callAction("waves.get", { id })) as { wave: { tasks: { key: string; request: string }[] } }).wave.tasks.find((task) => task.key === key)?.request;
 const update = async (params: Record<string, unknown>) => (await callAction("tasks.update", params)) as Updated;
 
@@ -129,7 +129,7 @@ describe("tasks.update of a started task", () => {
 describe("tasks.update of a pending structured task", () => {
   test("body fields change by kind; the same values change nothing; a wrong field or body is invalid", async () => {
     const { id } = await writtenWave(7, [structured("st"), spec("tx")]);
-    const newTests = { unit: [unitTest("src/new.test.ts")] };
+    const newTests = [unitTest("src/new.test.ts")];
     const changed = await update({ wave: id, key: "st", tests: newTests });
     expect(changed.changed).toBe(true);
     expect(changed.request).toContain("src/new.test.ts");
@@ -139,7 +139,7 @@ describe("tasks.update of a pending structured task", () => {
     const before = [await renderingOf(id, "st"), await renderingOf(id, "tx")];
     const refusals: Record<string, unknown>[] = [
       { key: "st", request: "do it" },
-      { key: "st", tests: { unit: [{ ...unitTest("src/x.test.ts"), then: undefined }] } },
+      { key: "st", tests: [{ ...unitTest("src/x.test.ts"), proves: undefined }] },
       { key: "tx", change: "a change" },
     ];
     for (const params of refusals) await expectError(update({ wave: id, ...params }), "invalid");

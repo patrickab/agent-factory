@@ -68,7 +68,7 @@ describe("the launch prefix", () => {
   test("a structured wave task's start payload holds its referenced contract fact, the read command of the other contract and its map paths", async () => {
     const repo = await registeredRepo();
     writeStore(storeRoot, basename(repo), { memories: { "map/waves/x": ["MAP-FACT-TEXT"] }, docs: {}, dirs: ["map"], descriptions: { "map/waves/x": "x" } });
-    const task = { key: "a", title: "feat: Task a", change: "Build a", contracts: [{ name: "api", fact: "answer" }], facts: ["map/waves/x"], tests: { unit: [] } };
+    const task = { key: "a", title: "feat: Task a", change: "Build a", contracts: [{ name: "api", fact: "answer" }], facts: ["map/waves/x"], tests: [] };
     const started = (await callAction("waves.start", { tag: "team/w1", title: "feat: Wave", request: "r", plan: STORE, contracts: ["one", "api"], tasks: [task] }, { cwd: repo, origin: "session-0" })) as { wave: WaveView };
     const taskId = async () => ((await callAction("waves.get", { id: started.wave.id })) as { wave: WaveView }).wave.tasks[0].taskId;
     await until(async () => (await taskId()) !== null, 20_000);

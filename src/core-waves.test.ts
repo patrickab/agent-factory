@@ -675,14 +675,14 @@ describe("waiting on waves and the wave actions", () => {
 
   test("sessionWave answers the test files the wave's task names now, none for a text task", async () => {
     const [structured, text] = await writtenWave("/r", ["running", "running"]);
-    const unitTest = { file: "src/a.test.ts", interface: "a()", given: "g", when: "w", then: "t" };
-    const tests = { acceptance: [{ ...unitTest, file: "src/b.test.ts" }], unit: [unitTest], integration: [unitTest] };
+    const unitTest = { file: "src/a.test.ts", kind: "lasting" as const, proves: "a works" };
+    const tests = [{ ...unitTest, file: "src/b.test.ts", kind: "acceptance" as const }, unitTest, unitTest];
     const body = { change: "c", contracts: [], facts: [] };
     await appendWaveEvent(WAVE(), { kind: "update", key: "a", ...body, tests });
     const testFilesOf = async (record: TaskRecord) => (await sessionWave(record.sessionId))?.testFiles;
     expect(await testFilesOf(structured)).toEqual(["src/b.test.ts", "src/a.test.ts"]);
     expect(await testFilesOf(text)).toEqual([]);
-    await appendWaveEvent(WAVE(), { kind: "update", key: "a", tests: { acceptance: [], unit: [{ ...unitTest, file: "src/c.test.ts" }], integration: [] } });
+    await appendWaveEvent(WAVE(), { kind: "update", key: "a", tests: [{ ...unitTest, file: "src/c.test.ts" }] });
     expect(await testFilesOf(structured)).toEqual(["src/c.test.ts"]);
   });
 

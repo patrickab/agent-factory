@@ -8,7 +8,7 @@
  */
 import { FactoryError, isRecord } from "./util.ts";
 
-export const TEST_KINDS = ["acceptance", "unit", "integration"] as const;
+export const TEST_KINDS = ["acceptance", "lasting"] as const;
 export type TestKind = (typeof TEST_KINDS)[number];
 /** Which system prompt a task's agent starts with; absent: coder. */
 export const TASK_ROLES = ["coder", "documenter"] as const;
@@ -16,7 +16,7 @@ export type TaskRole = (typeof TASK_ROLES)[number];
 export const TASK_LANES = ["standard", "fast"] as const;
 export type TaskLane = (typeof TASK_LANES)[number];
 /** One test the task asks for. */
-export type TaskTest = { file: string; interface: string; given: string; when: string; then: string };
+export type TaskTest = { file: string; kind: TestKind; proves: string };
 /** What the task builds against: a contract of the plan, or one fact of it. */
 export type ContractRef = { name: string; fact?: string };
 /** A task as one text: the supervisor's, the reviewer's fix, the factory's own (conflict, minors). */
@@ -26,18 +26,17 @@ export type StructuredBody = {
   change: string;
   contracts: ContractRef[];
   facts: string[];
-  tests: Record<TestKind, TaskTest[]>;
+  tests: TaskTest[];
 };
 export type TaskBody = TextBody | StructuredBody;
 
 /** The repository paths of the test files `task` names under `kinds`, each once; none for a text task. */
 export function testFiles(task: TaskBody, kinds: readonly TestKind[] = TEST_KINDS): string[] {
   if (!("change" in task)) return [];
-  const files = kinds.flatMap((kind) => task.tests[kind].map((test) => test.file));
+  const files = task.tests.filter((test) => kinds.includes(test.kind)).map((test) => test.file);
   return [...new Set(files)];
 }
 
-const TEST_FIELDS = ["file", "interface", "given", "when", "then"] as const;
 const STRUCTURED_ONLY_FIELDS = ["contracts", "facts", "tests"] as const;
 
 function invalid(message: string): FactoryError {
@@ -62,19 +61,15 @@ function checkContractRef(value: unknown, where: string): ContractRef {
   return { name, fact: nonEmptyString(value.fact, `${where}.fact`) };
 }
 
-function checkTest(value: unknown, where: string): TaskTest {
-  if (!isRecord(value)) throw invalid(`${where} must be an object {${TEST_FIELDS.join(", ")}}`);
-  const field = (name: (typeof TEST_FIELDS)[number]) => nonEmptyString(value[name], `${where}.${name}`);
-  return { file: field("file"), interface: field("interface"), given: field("given"), when: field("when"), then: field("then") };
-}
-
-function checkTests(value: unknown, where: string): Record<TestKind, TaskTest[]> {
-  if (!isRecord(value)) throw invalid(`${where} must be an object with the kinds ${TEST_KINDS.join(", ")}`);
-  const tests = {} as Record<TestKind, TaskTest[]>;
-  for (const kind of TEST_KINDS) {
-    tests[kind] = optionalList(value[kind], `${where}.${kind}`).map((test, index) => checkTest(test, `${where}.${kind}[${index}]`));
-  }
-  return tests;
+function checkTests(value: unknown, where: string): TaskTest[] {
+  if (!Array.isArray(value)) throw invalid(`${where} must be an array of {file, kind, proves}`);
+  return value.map((test, index) => {
+    const at = `${where}[${index}]`;
+    if (!isRecord(test)) throw invalid(`${at} must be an object {file, kind, proves}`);
+    const kind = test.kind as TestKind;
+    if (!TEST_KINDS.includes(kind)) throw invalid(`${at}.kind must be one of ${TEST_KINDS.join(", ")}`);
+    return { file: nonEmptyString(test.file, `${at}.file`), kind, proves: nonEmptyString(test.proves, `${at}.proves`) };
+  });
 }
 
 /** The body of `raw` checked and normalised; `where` starts every error (e.g. "tasks[0]"). */
@@ -89,7 +84,7 @@ export function checkTaskBody(raw: Record<string, unknown>, where: string): Task
   }
   if (raw.request !== undefined) throw invalid(`${where} must have either request or change, not both`);
   const change = nonEmptyString(raw.change, `${where}.change`);
-  if (raw.tests === undefined) throw invalid(`${where}.tests is required with change (all kinds empty: no test)`);
+  if (raw.tests === undefined) throw invalid(`${where}.tests is required with change ([]: no test)`);
   const contracts = optionalList(raw.contracts, `${where}.contracts`).map((ref, index) =>
     checkContractRef(ref, `${where}.contracts[${index}]`),
   );
@@ -102,13 +97,8 @@ function section(heading: string, lines: string[]): string[] {
   return lines.length === 0 ? [] : [`### ${heading}\n${lines.join("\n")}`];
 }
 
-function testLines(tests: Record<TestKind, TaskTest[]>): string[] {
-  const lines = TEST_KINDS.flatMap((kind) =>
-    tests[kind].map(
-      (test) =>
-        `- ${kind} \`${test.file}\` through \`${test.interface}\`\n  - given: ${test.given}\n  - when: ${test.when}\n  - then: ${test.then}`,
-    ),
-  );
+function testLines(tests: TaskTest[]): string[] {
+  const lines = tests.map((test) => `- ${test.kind} \`${test.file}\`: ${test.proves}`);
   return lines.length === 0 ? ["none"] : lines;
 }
 
@@ -130,8 +120,8 @@ const NON_EMPTY_STRING_SCHEMA = { type: "string", minLength: 1 };
 
 const TEST_ENTRY_SCHEMA: Record<string, unknown> = {
   type: "object",
-  properties: Object.fromEntries(TEST_FIELDS.map((field) => [field, NON_EMPTY_STRING_SCHEMA])),
-  required: [...TEST_FIELDS],
+  properties: { file: NON_EMPTY_STRING_SCHEMA, kind: { type: "string", enum: [...TEST_KINDS] }, proves: NON_EMPTY_STRING_SCHEMA },
+  required: ["file", "kind", "proves"],
 };
 
 /** JSON-schema properties of a task's body, shared by every action and tool that writes a task. */
@@ -160,9 +150,9 @@ export const TASK_BODY_PROPERTIES: Record<string, Record<string, unknown>> = {
     items: { type: "string", minLength: 1 },
   },
   tests: {
-    type: "object",
+    type: "array",
     description:
-      "Required with `change`: the tests the task asks for, by kind. All lists empty or absent = the task has no test. Each test: `file` the repository path of the test file, `interface` what the test goes through, `given` the situation, `when` the action, `then` the expected state",
-    properties: Object.fromEntries(TEST_KINDS.map((kind) => [kind, { type: "array", items: TEST_ENTRY_SCHEMA }])),
+      "Required with `change`: the tests the task writes or changes, `[]` = no test. `kind` acceptance: proves the task done, its file is removed before the merge; lasting: stays in the repository",
+    items: TEST_ENTRY_SCHEMA,
   },
 };
