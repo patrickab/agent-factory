@@ -1,11 +1,13 @@
 /**
  * Declaring a wave (`waves.start`), adding its tasks (`waves.add`), starting a queued wave and the wave's tasks.
  * - `waves.start` declares a wave in full or not at all: a step that fails leaves no branch, no record, no task
+ * - A plan's wave that gets a gate proof starts on its central branch synced with the plan's target (`syncPlanBranch`)
  */
 import { realpath, rm } from "node:fs/promises";
 import { baseProof, proofNeedsAttention, proofRests, proofView } from "./gates-prove.ts";
 import { waveContracts } from "./core-contracts.ts";
-import { planBranch, requireSpecifications } from "./feature-plans.ts";
+import { requireSpecifications, syncConflictText, syncPlanBranch } from "./feature-plans.ts";
+import { readPlanState } from "./plan-state.ts";
 import { launchSpec } from "./core-plan.ts";
 import { nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { coderModels } from "./core-settings.ts";
@@ -353,8 +355,8 @@ export const WAVE_START_HANDLERS = {
     // DECISION GATE: Models a wave needs: factory, reviewer, a coder per task spec tier, an orchestrator only when the wave has a goal
     await requireModels({ reviewer: roleModel(tiers, "reviewer"), ...coderModels(tiers, specs), ...(goal === undefined ? {} : { orchestrator: roleModel(tiers, "orchestrator") }) });
     // A plan's wave reads its target from the plan alone, whatever the caller's cwd.
-    const centralBranch = params.plan === undefined ? undefined : await planBranch(params.plan as string);
-    const target = centralBranch ?? (await checkedOutBranch(runCommand, cwd));
+    const plan = params.plan === undefined ? null : await readPlanState(params.plan as string);
+    const target = plan?.branch ?? (await checkedOutBranch(runCommand, cwd));
     await requireTarget(repo, target);
     const branch = waveBranchName(target, tag);
     if ((await runCommand(["git", "check-ref-format", "--branch", branch], { cwd: repo })).exitCode !== 0) {
@@ -362,6 +364,11 @@ export const WAVE_START_HANDLERS = {
     }
     const after = resolveAfter(params.after as string[] | undefined, await listWaves({ repo }), { id: "", tag, target }, "waves.start");
     checkFileOverlaps(specs);
+    // The tip proven below holds what landed on the plan's target meanwhile; a wave with after starts on its waves' merges.
+    if (plan !== null && after.length === 0) {
+      const { conflicts } = await syncPlanBranch(plan);
+      if (conflicts.length > 0) throw new FactoryError("refused", `waves.start: ${syncConflictText(plan, conflicts)}, then start the wave again`);
+    }
     // Last of the checks: freeing changes git state, so a refused start leaves it as it was.
     if (await localBranchExists(repo, branch)) await freeCancelledWavesBranch(repo, branch, target, tag);
     // A queued wave's branch moves to the target's tip when it starts (`startQueuedWave`); one without `after` starts at once, its tasks wait for the proof.

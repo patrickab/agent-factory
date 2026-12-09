@@ -1,6 +1,8 @@
 /**
  * Plans: a plan's memory store with its central branch and worktree. Its identity lives in the store's plan log and
- * fold (`plan-state.ts`); nothing lives in the factory home. `waves.start` reads `planBranch`.
+ * fold (`plan-state.ts`); nothing lives in the factory home. Gate proofs read `planBranch`.
+ * - `syncPlanBranch` is the one home of bringing the plan's target into its central branch: `waves.start`, `waves.retry`
+ *   and `plans.finish` run it before they prove or retry anything on the central branch
  */
 import { basename, join } from "node:path";
 import { card, lineNotice, notice } from "./cards.ts";
@@ -14,17 +16,17 @@ import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { feature, repair, spec, type Handlers } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
-import { checkedOutBranch, git } from "./git.ts";
+import { checkedOutBranch, git, mergeTrees } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
 import { startLandHook, type LandHookEnd } from "./land-hook.ts";
-import { mergeTask, type MergeResult } from "./merge.ts";
+import { MERGE_ATTEMPTS, mergeTask, moveBranch, TARGET_MOVED_EXIT, type MergeResult } from "./merge.ts";
 import type { Notice } from "./notify.ts";
 import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { create, ls } from "./store.ts";
-import type { State } from "./state.ts";
-import { cents, errorText, FactoryError, short } from "./util.ts";
+import { passed, type State } from "./state.ts";
+import { cents, errorText, FactoryError, outputTail, short } from "./util.ts";
 import { listWaves, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
 import { appendPlanEvent, readPlanState, type PlanState } from "./plan-state.ts";
 
@@ -127,6 +129,41 @@ export async function createPlanStore(repo: string, planName: string, brainstorm
   }
 }
 
+/** The central tip after a sync, unchanged when `conflicts` (the paths the target's merge conflicts on) is not empty. */
+type PlanSync = { tip: string; conflicts: string[] };
+
+/**
+ * Brings `plan.target`'s tip into the central branch: nothing when central holds it already, a fast-forward when central
+ * has no commits of its own, else one merge commit (first parent central, second the target) built without a worktree.
+ * - The branch moves through the merge step's guarded move (`moveBranch`): the plan's worktree follows it
+ * - A central branch that moved meanwhile (a wave merged into it) is read again, `MERGE_ATTEMPTS` times at most
+ */
+export async function syncPlanBranch(plan: PlanState): Promise<PlanSync> {
+  const { repo, branch, target } = plan;
+  const tipOf = (name: string) => git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${name}^{commit}`]);
+  const isAncestor = async (ancestor: string, descendant: string) => (await runCommand(["git", "merge-base", "--is-ancestor", ancestor, descendant], { cwd: repo })).exitCode === 0;
+  for (let attempt = 1; ; attempt++) {
+    const [central, targetTip] = await Promise.all([tipOf(branch), tipOf(target)]);
+    if (await isAncestor(targetTip, central)) return { tip: central, conflicts: [] };
+    let synced = targetTip;
+    if (!(await isAncestor(central, targetTip))) {
+      const base = await git(runCommand, repo, ["merge-base", central, targetTip]);
+      const { tree, conflicts } = await mergeTrees(runCommand, repo, base, central, targetTip);
+      if (conflicts.length > 0) return { tip: central, conflicts };
+      synced = await git(runCommand, repo, ["commit-tree", "--no-gpg-sign", tree, "-p", central, "-p", targetTip, "-m", `Merge ${target} into ${branch}`]);
+    }
+    const moved = await moveBranch({ exec: runCommand, cleanup: runCommand, cwd: repo, branch, commit: synced, before: central, name: synced });
+    if (moved.exitCode === TARGET_MOVED_EXIT && attempt < MERGE_ATTEMPTS) continue;
+    if (!passed(moved)) throw new FactoryError("failed", `moving ${branch} to ${target} merged into it failed: ${outputTail(moved.output)}`);
+    return { tip: synced, conflicts: [] };
+  }
+}
+
+/** Why a sync's conflict stops its caller, and the merge by hand that resolves it. */
+export function syncConflictText(plan: PlanState, conflicts: readonly string[]): string {
+  return `merging ${plan.target} into the central branch ${plan.branch} conflicts on ${conflicts.join(", ")}; merge ${plan.target} into ${plan.branch} by hand in the plan's worktree ${plan.worktree}`;
+}
+
 /**
  * Lands the central branch into the plan's target branch with the waves' landing (`mergeTask`): its tip proven green
  * first (`baseProof`), so the merge gates run only when the rebase moved it. Then removes the waves' review worktrees.
@@ -162,8 +199,10 @@ export async function isPlanLanded(store: string): Promise<boolean> {
 }
 
 /**
- * `alreadyLanded` when the target holds the central tip: an earlier caller landed it, nothing runs again. `proof` while
- * the tip's proof runs: its runner pokes the plan's last wave when it passes, whose runner lands the plan then.
+ * `alreadyLanded` when the target holds the central tip: an earlier caller landed it, nothing runs again. Else the
+ * target is synced into the central branch first (`syncPlanBranch`; a conflict fails the landing). `proof` (with the
+ * synced `commit`) while that tip's proof runs: its runner pokes the plan's last wave when it passes, whose runner
+ * lands the plan then.
  */
 async function landPlan(plan: PlanState, context: CallContext) {
   const { env, origin } = context;
@@ -172,15 +211,20 @@ async function landPlan(plan: PlanState, context: CallContext) {
   if (open.length > 0) throw new FactoryError("refused", `plans.finish: the waves ${open.join(", ")} are not merged or cancelled; wait for them or cancel them`);
 
   const { target } = plan;
-  const centralTip = () => git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
-  const tip = await centralTip();
-  if (await isTipOnTarget(plan, tip)) {
+  const landedTip = await git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
+  if (await isTipOnTarget(plan, landedTip)) {
     // A wave declared after the landing that brought no commit (cancelled) leaves the tip landed: the plan is landed again.
     // Judged from the waves checked above: a wave declared since is still open, the landing must not cover it.
     const landedAt = plan.landed?.at;
     const isLandedAlready = landedAt !== undefined && waves.every((wave) => wave.declaration.createdAt <= landedAt);
-    if (!isLandedAlready) await appendPlanEvent(plan.plan, { kind: "landed", target, commit: tip });
-    return { plan: plan.plan, branch: plan.branch, target, commit: tip, stashConflicts: [], alreadyLanded: true };
+    if (!isLandedAlready) await appendPlanEvent(plan.plan, { kind: "landed", target, commit: landedTip });
+    return { plan: plan.plan, branch: plan.branch, target, commit: landedTip, stashConflicts: [], alreadyLanded: true };
+  }
+  const { tip, conflicts } = await syncPlanBranch(plan);
+  if (conflicts.length > 0) {
+    const reason = `plans.finish: ${plan.branch} did not land on ${target}: ${syncConflictText(plan, conflicts)}`;
+    await appendPlanEvent(plan.plan, { kind: "landing_failed", reason });
+    throw new FactoryError("failed", reason);
   }
   const proofId = await baseProof(plan.repo, plan.branch, tip, origin ?? null, env ?? process.env);
   // baseProof answers a passed proof of the tip or a running one; a failed one is never reused, so a new proof runs.
@@ -188,9 +232,9 @@ async function landPlan(plan: PlanState, context: CallContext) {
     const failed = (await failingProof(plan.repo, tip))?.failing;
     if (failed) {
       const proving = `proof ${proofId.slice(0, 8)} proves it again and the plan lands by itself once it passes`;
-      throw new FactoryError("failed", `plans.finish: the last proof of ${plan.branch} failed at ${failed.step}: ${failed.tail} (full output ${failed.log}); ${proving}`);
+      throw new FactoryError("failed", `plans.finish: the last proof of ${plan.branch} at ${tip} failed at ${failed.step}: ${failed.tail} (full output ${failed.log}); ${proving}`);
     }
-    return { plan: plan.plan, branch: plan.branch, target, proof: proofId };
+    return { plan: plan.plan, branch: plan.branch, target, commit: tip, proof: proofId };
   }
 
   const { config } = await loadTaskFiles(runCommand, plan.worktree, tip);
@@ -367,26 +411,29 @@ export const PLANS = feature({
   actions: {
     "plans.finish": repair(spec(
       {
-        summary: "Land a finished plan's central branch on its target",
+        summary: "Land a finished plan's central branch on its target, after merging the target into it",
         help: [
           "- Call once the owner approved the merge",
-          "- Proves the central tip green, then lands it on the target: rebase onto a moved target, autostash of a dirty checkout",
+          "- Brings the target into the central branch first (fast-forward or one merge commit), proves that tip green, then lands it on the target: rebase onto a moved target, autostash of a dirty checkout",
           "- The store and the central worktree stay",
           "- Answers {plan, branch, target, commit, stashConflicts, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
-          "- Answers {plan, branch, target, proof} while the tip's proof runs: the plan lands by itself once it passes",
+          "- Answers {plan, branch, target, commit, proof} while the proof of commit (the synced tip) runs: the plan lands by itself once it passes",
           "- A landing notes the plan's card on its last ended wave and starts the specifications that waited on it",
           "- Refused while a wave of the plan is not merged or cancelled",
-          "- A failed proof of the tip is answered with its gate and log; a new proof runs and the plan lands by itself once it passes",
-          "- Fails on a rebase conflict, a failed merge gate or uncommitted changes in the central worktree",
+          "- A failed proof of the tip is answered with its commit, gate and log; a new proof runs and the plan lands by itself once it passes",
+          "- Fails on a conflict merging the target into the central branch (merge it by hand in the central worktree), a rebase conflict, a failed merge gate or uncommitted changes in the central worktree",
         ].join("\n"),
       },
       { plan: { type: "string", description: "The plan's store" } },
       ["plan"],
       true,
-      (_params, finished: { plan: string; branch: string; target: string } & ({ commit: string } | { proof: string })) =>
-        "proof" in finished
+      (_params, finished: { plan: string; branch: string; target: string; commit: string; proof?: string }) =>
+        finished.proof !== undefined
           ? card("action", "quiet", `plan ${finished.plan} waits for its proof`, {
-              rows: [{ label: "proof", text: `lands by itself once proof ${short(finished.proof)} passes` }],
+              rows: [
+                { label: "proof", text: `lands by itself once proof ${short(finished.proof)} passes` },
+                { label: "commit", text: `${finished.branch} at ${short(finished.commit)}` },
+              ],
             })
           : card("action", "quiet", `finished plan ${finished.plan}`, {
               rows: [

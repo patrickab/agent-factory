@@ -3,6 +3,8 @@
  * every wave module shares.
  * - A stage change is a compare-and-append on the log (`waves.ts`), then a poke; `WaveView.actions` holds the same
  *   predicates
+ * - `waves.retry` of a plan's wave syncs the plan's target into its central branch (`syncPlanBranch`) before anything
+ *   else: a conflict blocks the wave and the retry does nothing more
  */
 import { readdir, realpath } from "node:fs/promises";
 import type { FactoryCard } from "./cards.ts";
@@ -10,6 +12,8 @@ import { withContractsLock } from "./contracts.ts";
 import { byId, oneLine, type Handler } from "./core-shared.ts";
 import { approveRestingTask, cancelTask, droppedWork, refusal, retryRestingTask, taskLook, taskView, withTaskLock, type TaskView } from "./core-tasks.ts";
 import { git } from "./git.ts";
+import { syncConflictText, syncPlanBranch } from "./feature-plans.ts";
+import { readPlanState } from "./plan-state.ts";
 import { deleteTask, localBranchExists, type RunnerEnv } from "./launch.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { runCommand } from "./run.ts";
@@ -201,12 +205,26 @@ export function isRedOnBase(task: TaskView): boolean {
   return task.state === "waiting_approve" && task.reason?.startsWith(BASE_RED) === true;
 }
 
+/** The tip of the wave's target a retry works from: a plan's central branch synced first, `conflict` when that sync conflicts. */
+async function retryBase(declaration: WaveDeclaration): Promise<{ commit: string; conflict: string | null }> {
+  const plan = declaration.plan === null ? null : await readPlanState(declaration.plan);
+  if (plan === null) return { commit: await git(runCommand, declaration.repo, ["rev-parse", "--verify", `refs/heads/${declaration.target}^{commit}`]), conflict: null };
+  const { tip, conflicts } = await syncPlanBranch(plan);
+  return { commit: tip, conflict: conflicts.length === 0 ? null : syncConflictText(plan, conflicts) };
+}
+
 export const WAVE_HANDLERS = {
   "waves.retry": async (params, { env }) => {
     const file = await findWave(params.id);
     const { view } = await lookWave(file.declaration.id);
     const { id } = view;
     if (!view.actions.includes("waves.retry")) throw new FactoryError("refused", `wave ${short(id)} is ${waveStageText(view)}, retry needs blocked (not rejected: rule on it with waves.add or a ruling) or interrupted`);
+    const { commit, conflict } = await retryBase(file.declaration);
+    if (conflict !== null) {
+      const detail = `${conflict}; waves.retry tries again after that merge`;
+      await appendWaveEvents(id, (fold) => (waveFinal(fold.stage) ? null : [{ kind: "stage", stage: "blocked", reason: "conflict", detail }]));
+      return { wave: (await lookWave(id)).view, commit, retried: [], refused: [] };
+    }
     // Blocked with tasks not started or not finished (a launch failed): build again, the runner starts them. Blocked
     // otherwise: review and merge again from the rebase. Interrupted: the runner resumes the stage the log holds.
     if (view.stage === "blocked") {
@@ -241,7 +259,7 @@ export const WAVE_HANDLERS = {
     const retried = outcomes.filter((outcome) => outcome.why === null).map((outcome) => outcome.id);
     const refused = outcomes.flatMap((outcome) => (outcome.why === null ? [] : [{ id: outcome.id, why: outcome.why }]));
     await pokeWaveRunner(id, env);
-    return { wave: (await lookWave(id)).view, retried, refused };
+    return { wave: (await lookWave(id)).view, commit, retried, refused };
   },
 
   "waves.cancel": async (params, { env }) => {

@@ -16,6 +16,11 @@ hooks:
 # After every coder turn and at a task's merge into its wave's branch: types only, in the gates queue.
 gates:
   - [bun, run, types]
+# At the merge of a fast-lane task and of a wave task into its wave's branch, after the gates: the test files the
+# change reaches (changed tests and tests importing a changed module, transitively). The factory sets FACTORY_BASE
+# to the commit the rebased change sits on.
+task_gates:
+  - [bun, scripts/changed-tests.ts]
 # Once per wave before it merges, and at the merge of a task outside a wave: types and the whole suite.
 merge_gates:
   - [bun, run, types]

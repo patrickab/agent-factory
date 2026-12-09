@@ -1,6 +1,7 @@
 /**
- * The merge step of a passed task or wave: commit, rebase onto the target, merge gates, then under the merge lock the
- * fast-forward where the target is checked out, else a compare-and-swap `update-ref`.
+ * The merge step of a passed task or wave: commit, rebase onto the target, merge gates, then the target's guarded move
+ * (`moveBranch`: under the merge lock, the fast-forward where the target is checked out, else a compare-and-swap
+ * `update-ref`). A plan's sync of its central branch (`feature-plans.ts`) moves that branch the same way.
  * - A cancel ends the wait for the merge lock, never the update
  * - `mergeTask` never throws: a failure is a `failed` result; a conflict or a failing gate is a result of its own
  * - Reports the step that cannot be undone (`intent`) right before it, so a resume can tell whether it happened
@@ -40,8 +41,8 @@ const LOCK_WAIT_MS = 60_000;
 const LOCK_BUSY_EXIT = 75;
 /** How often a queued merge looks whether it is its turn, or the target moved. */
 const QUEUE_POLL_MS = 2_000;
-/** Exit code of `MOVE_TARGET_SCRIPT` when the main branch moved past the task's base: rebase again and retry. */
-const TARGET_MOVED_EXIT = 4;
+/** Exit code of `MOVE_TARGET_SCRIPT` when the branch moved past the base of the commit it was to move to: read again and retry. */
+export const TARGET_MOVED_EXIT = 4;
 /** How often a merge rebases again after the main branch moved during its merge gates. */
 export const MERGE_ATTEMPTS = 3;
 /**
@@ -299,22 +300,6 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   const conflicts = await rebaseWorktree(exec, cleanup, root, task.mainBranch, stack);
   if (conflicts) return { kind: "conflict", files: conflicts, stack };
 
-  /**
-   * Moves the target to `landing` under the merge lock, `name` in its reflog (the task branch; a squash commit's id).
-   * Each try takes the lock or gives up at once. The update is not killed by a cancel: a fast-forward cut in half
-   * leaves the target's checkout partly updated. The wait between tries is, and a lock that stays taken ends in a timeout.
-   */
-  const moveTarget = async (landing: string, before: string, name: string): Promise<CommandResult> => {
-    const argv = ["flock", "-n", "-E", String(LOCK_BUSY_EXIT), lock, "sh", "-c", MOVE_TARGET_SCRIPT, "sh", primary, task.mainBranch, name, landing, before];
-    for (const deadline = Date.now() + LOCK_WAIT_MS; ; ) {
-      const result = await cleanup(argv, { cwd: root, maxStdoutChars: 100_000 });
-      if (result.exitCode !== LOCK_BUSY_EXIT) return result;
-      if (Date.now() > deadline) throw new Error(timedOut(`the wait for the merge lock ${lock}`, LOCK_WAIT_MS));
-      status("wait for the merge lock");
-      if ((await exec(["sleep", "1"], { cwd: root })).killed) throw new Error("cancelled while waiting for the merge lock");
-    }
-  };
-
   /** The ticket's turn: rebase, merge gates, move the target. Again from the rebase when the target moved anyway. */
   const turn = async (): Promise<MergeResult> => {
     // Rebase, gates, move: again from the rebase while another merge lands on the main branch during the gates.
@@ -364,7 +349,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       landing = input.squash === undefined ? head : await squashCommit(exec, root, head, onto, input.squash);
       // A squash commit is no branch tip: the move fast-forwards to the commit itself.
       intent({ commit: landing, before: target });
-      moveResult = await moveTarget(landing, target, landing === head ? task.branch : landing);
+      moveResult = await moveBranch({ exec, cleanup, cwd: root, branch: task.mainBranch, commit: landing, before: target, name: landing === head ? task.branch : landing, status });
       if (moveResult.exitCode === TARGET_MOVED_EXIT && attempt < MERGE_ATTEMPTS) continue;
       if (!passed(moveResult)) return fail(`update of ${task.mainBranch} refused: ${tail(moveResult.output)}`);
       break;
@@ -412,6 +397,42 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     return await turn();
   } finally {
     await leaveQueue(ticket);
+  }
+}
+
+interface BranchMove {
+  exec: Exec;
+  /** Runs the move itself, which a cancel must not cut in half. */
+  cleanup: Exec;
+  /** Inside the repository: its merge lock and primary checkout are found from here. */
+  cwd: string;
+  branch: string;
+  /** Where `branch` moves to; it must descend from `before`. */
+  commit: string;
+  /** `branch`'s tip as the caller read it. */
+  before: string;
+  /** A commit-ish of `commit` for the fast-forward and the reflog (a branch name or the commit itself). */
+  name: string;
+  status?: (text: string) => void;
+}
+
+/**
+ * Moves `branch` to `commit` under the merge lock (`MOVE_TARGET_SCRIPT`); exit `TARGET_MOVED_EXIT` when the branch
+ * moved meanwhile, nothing moved. Each try takes the lock or gives up at once. The update is not killed by a cancel: a
+ * fast-forward cut in half leaves the branch's checkout partly updated. The wait between tries is, and a lock that
+ * stays taken ends in a timeout.
+ */
+export async function moveBranch(move: BranchMove): Promise<CommandResult> {
+  const { exec, cleanup, cwd, branch, commit, before, name } = move;
+  const { primary, gitDir } = await primaryCheckout(exec, cwd);
+  const lock = join(gitDir, "factory-merge.lock");
+  const argv = ["flock", "-n", "-E", String(LOCK_BUSY_EXIT), lock, "sh", "-c", MOVE_TARGET_SCRIPT, "sh", primary, branch, name, commit, before];
+  for (const deadline = Date.now() + LOCK_WAIT_MS; ; ) {
+    const result = await cleanup(argv, { cwd, maxStdoutChars: 100_000 });
+    if (result.exitCode !== LOCK_BUSY_EXIT) return result;
+    if (Date.now() > deadline) throw new Error(timedOut(`the wait for the merge lock ${lock}`, LOCK_WAIT_MS));
+    move.status?.("wait for the merge lock");
+    if ((await exec(["sleep", "1"], { cwd })).killed) throw new Error("cancelled while waiting for the merge lock");
   }
 }
 

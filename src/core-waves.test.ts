@@ -404,6 +404,46 @@ describe("waves", () => {
     expect(hook.commit).toBe(git(repo, "rev-parse", "HEAD"));
   });
 
+  /** A plan's wave blocked by its failed gate proof: the merge gate passes once `fixed` exists in the tree. */
+  async function planWaveBlockedByProof() {
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    writeFileSync(join(repo, "factory.yaml"), "merge_gates:\n  - [test, -f, fixed]\n");
+    git(repo, "commit", "-qam", "feat: gated");
+    const plan = await startPlanStore(repo);
+    const wave = await startWave(repo, [spec("a")], { plan: plan.plan });
+    await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
+    expect((await getWave(wave.id)).reason).toBe("gates");
+    return { repo, plan, wave };
+  }
+
+  test("waves.retry of a plan's wave blocked by its proof proves its central branch with what landed on the plan's target", async () => {
+    const { repo, wave } = await planWaveBlockedByProof();
+    const failedProof = (await readWave(wave.id)).fold.proof;
+    writeFileSync(join(repo, "fixed"), "");
+    git(repo, "add", "fixed");
+    git(repo, "commit", "-qm", "fix: the gate");
+    const fix = git(repo, "rev-parse", "HEAD");
+
+    const { commit } = (await callAction("waves.retry", { id: wave.id })) as { commit: string };
+    expect(git(repo, "merge-base", "--is-ancestor", fix, commit)).toBe("");
+    await until(async () => (await readWave(wave.id)).fold.proof !== failedProof);
+    const proof = (await readWave(wave.id)).fold.proof as string;
+    await until(async () => (await proofView(proof)).state === "passed", 60_000);
+    expect((await proofView(proof)).commit).toBe(commit);
+  });
+
+  test("waves.retry of a plan's wave whose target conflicts with its central branch blocks it on the conflict", async () => {
+    const { repo, plan, wave } = await planWaveBlockedByProof();
+    for (const [cwd, text] of [[plan.worktree, "planned\n"], [repo, "landed\n"]]) {
+      writeFileSync(join(cwd, "a.txt"), text);
+      git(cwd, "commit", "-qam", "feat: a");
+    }
+    await callAction("waves.retry", { id: wave.id });
+    expect(await getWave(wave.id)).toMatchObject({ stage: "blocked", reason: "conflict" });
+  });
+
   test("a task with after starts once its predecessor is done (its runner pokes the wave); a wave without changes ends merged", async () => {
     // The wave runner never polls in this test: only the pokes of the tasks' runners move it on.
     process.env.FACTORY_WAVE_POLL_MS = "600000";
