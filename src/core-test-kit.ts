@@ -33,8 +33,11 @@ import type { AgentTable, FactoryTree } from "./view-rows.ts";
 import { listWaves, type WaveView } from "./waves.ts";
 
 // Without the preload (bunfig.toml), the factory home and memory-store root are the real ones and fixtures leak into them.
-for (const [name, path] of [["factory home", factoryHome()], ["memory-store root", process.env.MEMORY_STORE_ROOT ?? "(unset)"]]) {
-  if (relative(realpathSync(tmpdir()), resolve(path)).startsWith("..")) {
+const memoryStoreRoot = process.env.MEMORY_STORE_ROOT;
+if (memoryStoreRoot === undefined) throw new Error("MEMORY_STORE_ROOT is unset: run the tests from the repository root so the preload src/test-preload.ts (bunfig.toml) sets it");
+const tempDir = resolve(tmpdir());
+for (const [name, path] of [["factory home", factoryHome()], ["memory-store root", memoryStoreRoot]]) {
+  if (relative(tempDir, resolve(path)).startsWith("..")) {
     throw new Error(`The ${name} ${path} is outside the temp dir: run the tests from the repository root so the preload src/test-preload.ts (bunfig.toml) sets them`);
   }
 }

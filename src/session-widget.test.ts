@@ -202,6 +202,12 @@ describe("the Agents section", () => {
     return head.clicks.find((range) => range.from <= at && at < range.to)!.click;
   };
 
+  test("the section counts the foot's agents and shows when only the foot holds some", () => {
+    const footOnly = { rows: [], foot: [{ type: "coder" as const, count: 3, cost: 1, time: 1000 }] };
+    const lines = widgetLines({ tree, agents: footOnly, rulings: 0 }, initialWidgetState(), WIDE).map((line) => line.text);
+    expect(lines.some((text) => text.includes("Agents") && text.includes("3 agents"))).toBe(true);
+  });
+
   test("closed: one section line below the header; open: head, agents by started, foot per type in aligned columns", () => {
     const closed = draw(initialWidgetState());
     expect(closed[1]!.clicks.map((range) => range.click)).toEqual([{ kind: "toggle", id: AGENTS_ROW }]);

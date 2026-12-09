@@ -17,7 +17,9 @@ let changes = 0;
 const folds = await readWaveFolds();
 const stale = folds.filter((fold) => waveFinal(fold.stage) && (fold.totals === undefined || fold.totals.doneTaskTime === undefined));
 for (const fold of stale) {
-  await recordWaveTotals(fold.id);
+  await recordWaveTotals(fold.id).catch((error: unknown) => {
+    throw new Error(`wave ${fold.id} ${fold.tag}: recording totals failed`, { cause: error });
+  });
   console.log(`wave ${fold.id} ${fold.tag}: totals recorded`);
   changes++;
 }

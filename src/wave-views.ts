@@ -536,7 +536,9 @@ export const WAVE_VIEW_HANDLERS = {
     const looks = await Promise.all(files.map((file) => lookWave(file.declaration.id, all, read).catch((error: unknown) => (error instanceof FactoryError && error.code === "not_found" ? null : Promise.reject(error)))));
     const found = looks.filter((look) => look !== null);
     const listed = found.map((look) => look.view);
-    const { agents: others, doneTasks } = origin === undefined ? { agents: [], doneTasks: [] } : await sessionAgents(origin);
+    const { agents: others, doneTasks: sessionDoneTasks } = origin === undefined ? { agents: [], doneTasks: [] } : await sessionAgents(origin);
+    // The session's standalone tasks belong to the whole session: a narrowed header must not average them in.
+    const doneTasks = isNarrowed || repo !== undefined ? [] : sessionDoneTasks;
     const brainstorm = origin === undefined ? null : await sessionBrainstormLook(origin);
     // A session's tree holds every wave it ever declared: those outside the listing from their folds.
     const isSessionTotal = origin !== undefined && params.id === undefined && plan === undefined;
