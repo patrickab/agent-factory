@@ -17,10 +17,10 @@ async function architect(store: string, origin: string | null): Promise<void> {
   const plan = await readPlanState(store);
   if (plan === null) throw new Error(`the store ${store} has no plan record`);
   const { card } = await callFactoryTool({ action: "plans.get", plan: store }, "supervisor", { origin: origin ?? undefined });
-  const input = { store, repo: plan.repo, branch: plan.branch, planDocument: card.text as string, origin };
+  const input = { plan: store, repo: plan.repo, branch: plan.branch, planDocument: card.text as string, origin };
   const error = await runArchitect(input, (text) => console.error(text));
   if (error !== null) throw new Error(`the architect failed: ${error}`);
-  await startApprovedPlan(plan.brainstorm, planNameOf(store), { origin: origin ?? undefined, env: process.env });
+  await startApprovedPlan(plan.brainstormRepo, planNameOf(store), { origin: origin ?? undefined, env: process.env });
 }
 
 if (import.meta.main) {

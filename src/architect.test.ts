@@ -1,4 +1,3 @@
-import { writePlanFile } from "./plan-file.ts";
 /** The architect's turn (`architect.ts`) and its tools in the role child's extension, over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -32,14 +31,13 @@ const DONE = {
   ],
 };
 
-/** A started plan with goal `a`, the map fact `map/area/topic` and contract `core`. */
+/** A started plan with the map fact `map/area/topic` and contract `core`. */
 async function plannedPlan(): Promise<Plan> {
   mkdirSync(storeRoot(), { recursive: true });
   Object.assign(process.env, { MEMORY_STORE_ROOT: storeRoot() });
   const repo = makeRepo(true, "repo");
   await callAction("repos.add", {}, { cwd: repo });
-  const { store } = await startPlanStore(repo);
-  await writePlanFile(store, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
+  const { plan: store } = await startPlanStore(repo);
   const mapStore = basename(repo);
   const mapData = readStore(storeRoot(), mapStore);
   writeStore(storeRoot(), mapStore, { ...mapData, dirs: ["map"], descriptions: { [READING_FILE]: "Topic" }, memories: { ...mapData.memories, [READING_FILE]: [`The topic fact\nfiles: a.txt\n(explored at ${git(repo, "rev-parse", "HEAD")})`] } });
@@ -50,7 +48,7 @@ async function plannedPlan(): Promise<Plan> {
 
 async function architect(plan: Plan): Promise<string | null> {
   const record = (await readPlanState(plan.store))!;
-  return runArchitect({ store: plan.store, repo: plan.repo, branch: record.branch, planDocument: "THE PLAN DOCUMENT", origin: null }, () => {});
+  return runArchitect({ plan: plan.store, repo: plan.repo, branch: record.branch, planDocument: "THE PLAN DOCUMENT", origin: null }, () => {});
 }
 
 const ends = async (plan: Plan) => (await readArchitectLog(plan.store)).filter((event) => event.kind === "end");
@@ -156,7 +154,7 @@ describe("approval with the architect", () => {
 
     await until(async () => (await plan.waves()).length === 2);
     expect((await ends(plan)).map((end) => end.state)).toEqual(["done"]);
-    expect((await plan.waves()).map((wave) => [wave.goals, wave.contracts])).toEqual([
+    expect((await plan.waves()).map((wave) => [wave.specifications, wave.contracts])).toEqual([
       [["specification-1"], ["c"]],
       [["specification-2"], ["c"]],
     ]);
@@ -166,7 +164,7 @@ describe("approval with the architect", () => {
   test("declares the wave at once and runs no architect turn by default", async () => {
     const plan = await approvablePlan("no", ["feat: a"]);
     await plan.approve();
-    expect((await plan.waves()).map((wave) => wave.goals)).toEqual([["specification-1"]]);
+    expect((await plan.waves()).map((wave) => wave.specifications)).toEqual([["specification-1"]]);
     expect(await readArchitectLog(plan.store)).toEqual([]);
   });
 });

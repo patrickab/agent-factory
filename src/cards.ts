@@ -70,7 +70,7 @@ export interface FactoryCard {
   landing?: CardCommit & { target: string };
   /** Plan card: ms from the first wave's start to the last wave's end. */
   time?: number;
-  /** Plan card: one per goal of the plan file, in its order. */
+  /** Plan card: one per specification of the plan, in its order. */
   specifications?: CardSpecification[];
   /** Plan card: minor findings over all its waves. */
   minors?: { fixed: number; open: number };
@@ -230,7 +230,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
     tasks: view.tasks.map(cardTask),
     rows: [
       ...row("wave", view.title),
-      ...row("goals", (view.goals ?? []).join(", ")),
+      ...row("specifications", (view.specifications ?? []).join(", ")),
       ...row("origin", view.origin === null && "none: this wave reports to nobody"),
       ...row("active", view.stages.join(", ")),
       ...row("interrupted", view.interrupted && `${view.stage}, no runner lives`),

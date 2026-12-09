@@ -105,23 +105,23 @@ function toPoint(item: PointItem): Point {
 }
 
 /** The point records of `store`: from its plan record and of one of its waves, dropped ones included; null for a store without a plan record. */
-async function storePointItems(store: string): Promise<{ brainstorm: Brainstorm; planId: string; items: PointItem[] } | null> {
-  const planRecord = await storePlanRecord(store);
-  if (planRecord === null) return null;
-  const planId = planRecord.record.id;
+async function storePointItems(store: string): Promise<{ brainstorm: Brainstorm; planRecord: string; items: PointItem[] } | null> {
+  const brainstormPlan = await storePlanRecord(store);
+  if (brainstormPlan === null) return null;
+  const planRecord = brainstormPlan.record.id;
   const waveIds = new Set((await listWaves({ plan: store })).map((wave) => wave.declaration.id));
-  const items = await planRecord.brainstorm.logs.point.query((item) => item.from.includes(planId) && waveIds.has(item.waveId));
-  return { brainstorm: planRecord.brainstorm, planId, items };
+  const items = await brainstormPlan.brainstorm.logs.point.query((item) => item.from.includes(planRecord) && waveIds.has(item.waveId));
+  return { brainstorm: brainstormPlan.brainstorm, planRecord, items };
 }
 
 export async function appendPoints(store: string, points: readonly Point[]): Promise<void> {
   const storeItems = await storePointItems(store);
   if (storeItems === null) return;
-  const { brainstorm, planId, items } = storeItems;
+  const { brainstorm, planRecord, items } = storeItems;
   const knownKeys = new Set(items.map((item) => item.key));
   const newPoints = points.filter((point) => !knownKeys.has(point.id));
   for (const { id, ...point } of newPoints) {
-    const values = { ...point, key: id, file: point.file ?? "", line: point.line ?? 0, task: point.task ?? "", why: point.why ?? "", from: [planId] };
+    const values = { ...point, key: id, file: point.file ?? "", line: point.line ?? 0, task: point.task ?? "", why: point.why ?? "", from: [planRecord] };
     await brainstorm.logs.point.add(values, "factory");
   }
 }

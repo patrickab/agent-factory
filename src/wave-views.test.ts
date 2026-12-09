@@ -1,4 +1,3 @@
-import { writePlanFile } from "./plan-file.ts";
 /** The wave as clients see it: waves.list, waves.get, lookWave, sessionAgents (`wave-views.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -61,14 +60,12 @@ describe("waves", () => {
     const brainstormRepo = makeRepo(true, "brainstormed");
     const factoryRepo = await registeredRepo();
     await openBrainstorm(brainstormRepo);
-    const { store, target, worktree } = await startPlanStore(factoryRepo);
+    const { plan: store, target, worktree } = await startPlanStore(factoryRepo);
     const specification = { plan_name: "idea-plan", title: "s" };
     await callAction("brainstorm.call", { repo: brainstormRepo, record: "specification", op: "add", data: specification });
     // Written by the log, not brainstorm.call: this test links a store by hand instead of approving the plan.
     await (await openBrainstorm(brainstormRepo)).logs.plan.add({ plan_name: "idea-plan", approved: "yes" }, "user");
     await (await openBrainstorm(brainstormRepo)).logs.plan.edit("plan-1", { factory_plans: [store] }, "factory", 1);
-    const goal = { id: "a", title: "Goal a", requirements: ["a works"], from: ["specification-1"] };
-    await writePlanFile(store, [goal]);
     const { id } = await startWave(factoryRepo, [spec("a")], { plan: store });
     await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
     await appendPlanEvent(store, { kind: "landed", target, commit: git(worktree, "rev-parse", "HEAD").trim() });
@@ -139,7 +136,7 @@ describe("waves", () => {
     const scout = async (caller: ScoutCaller, createdAt: string, cost: number) => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
-      await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], store: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt });
+      await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt });
       await recordScoutUsage(dir, usage(1, 0, cost));
       await recordScoutState(dir, "done");
     };
@@ -184,7 +181,7 @@ describe("waves", () => {
     const scout = async (caller: ScoutCaller, createdAt: string) => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
-      await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], store: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt });
+      await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt });
       await recordScoutUsage(dir, { ...reviewUsage, cost: 0.25 });
     };
     await scout({ kind: "task", id: own.id }, at(4));
@@ -226,7 +223,7 @@ describe("waves", () => {
     writeSession(record, [{ ...TASK_ENTRY, data: { ...TASK_ENTRY.data, agents: { ...TASK_AGENTS, coder: coderLaunch } } }, assistant(at(2))]);
     const scoutLaunch = { tier: "mini" as const, model: "x/s", thinking: null };
     const scoutId = crypto.randomUUID();
-    await writeScoutDeclaration(scoutDir({ kind: "wave", id }, scoutId), { id: scoutId, caller: { kind: "wave", id }, repo, cwd: repo, concern: "c", questions: [], store: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: scoutLaunch, createdAt: at(4) });
+    await writeScoutDeclaration(scoutDir({ kind: "wave", id }, scoutId), { id: scoutId, caller: { kind: "wave", id }, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: scoutLaunch, createdAt: at(4) });
     const sessionTask = { ...fakeRecord(taskId(2), repo), origin: "session-launch", createdAt: at(5) };
     await writeTask(sessionTask);
     const fastCoder = { tier: "small" as const, model: "x/f", thinking: null };

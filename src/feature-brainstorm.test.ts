@@ -91,11 +91,11 @@ test("approving a plan through brainstorm.call creates its store and declares a 
 
   await callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } });
   const store = `${basename(repo)}/p`;
-  expect((await readPlanState(store))?.brainstorm).toBe(repo);
+  expect((await readPlanState(store))?.brainstormRepo).toBe(repo);
   expect((await brainstorm.logs.plan.state())[0].factory_plans).toEqual([store]);
   const waves = await planWaves(repo, store);
-  const waveOf = (id: string) => waves.find((wave) => wave.goals?.includes(id))!;
-  expect(waves.map((wave) => [wave.tag, wave.goals])).toEqual([
+  const waveOf = (id: string) => waves.find((wave) => wave.specifications?.includes(id))!;
+  expect(waves.map((wave) => [wave.tag, wave.specifications])).toEqual([
     ["p/specification-1", ["specification-1"]],
     ["p/specification-2", ["specification-2"]],
   ]);
@@ -114,7 +114,7 @@ test("an edited specification changes its open wave's goal and title, and an edi
   await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
   await startApprovedPlan(repo, "p", {});
   const waves = await planWaves(repo, `${basename(repo)}/p`);
-  const waveOf = (id: string) => waves.find((wave) => wave.goals?.includes(id))!;
+  const waveOf = (id: string) => waves.find((wave) => wave.specifications?.includes(id))!;
   const waveView = async (id: string) => ((await callAction("waves.get", { id: waveOf(id).id })) as { wave: { goal?: string; title: string; stage: string } }).wave;
   const edit = async (item: Item, data: Record<string, unknown>) =>
     (await callAction("brainstorm.call", { repo, record: "specification", op: "edit", id: item.id, based_on_seq: item.seq, data })) as { started: { updated: string[] } };
@@ -173,7 +173,7 @@ test("a specification building on one of another repository gets its wave once t
   const second = await approvalRepo("second");
   const brainstorm = await openBrainstorm(first);
   const a = await brainstorm.logs.specification.add(specification("p", "feat: a"), "user");
-  await brainstorm.logs.specification.add(specification("p", "feat: b", { from: [a.id], repository: second }), "user");
+  await brainstorm.logs.specification.add(specification("p", "feat: b", { from: [a.id], repo: second }), "user");
   await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
 
   expect(await startApprovedPlan(first, "p", {})).toEqual({ declared: ["p/specification-1"], updated: [], waiting: ["specification-2"] });
@@ -190,7 +190,7 @@ test("a specification building on one of another repository gets its wave once t
   await landFinishedPlan((await readWave(waveA.id)).fold);
 
   expect(await isPlanLanded(firstStore)).toBe(true);
-  expect((await planWaves(second, secondStore)).map((wave) => [wave.tag, wave.goals])).toEqual([["p/specification-2", ["specification-2"]]]);
+  expect((await planWaves(second, secondStore)).map((wave) => [wave.tag, wave.specifications])).toEqual([["p/specification-2", ["specification-2"]]]);
 });
 
 test("brainstorm.open marks the calling session idempotently and refuses a call without a session", async () => {

@@ -5,7 +5,7 @@
 import { realpath, rm } from "node:fs/promises";
 import { baseProof, proofNeedsAttention, proofRests, proofView } from "./gates-prove.ts";
 import { waveContracts } from "./core-contracts.ts";
-import { planBranch } from "./feature-plans.ts";
+import { planBranch, requireSpecifications } from "./feature-plans.ts";
 import { launchSpec } from "./core-plan.ts";
 import { nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { coderModels } from "./core-settings.ts";
@@ -22,7 +22,6 @@ import { errorText, FactoryError, isRecord, short } from "./util.ts";
 import { appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, removeWave, waveTasksMerged, waveClosed, isThinkingLevel, type NewWaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveOverrides, type WaveReason, type WaveStage } from "./waves.ts";
 import { passedReview, stackOf, startableKeys, startsTasks, unreachableKeys, validateTaskSpecs, checkFileOverlaps, type TaskStates } from "./wave-tasks.ts";
 import { liveWaveRunners, pokeWave, stopWaveRunners, waveDir } from "./wave-poke.ts";
-import { requireGoals } from "./plan-file.ts";
 import { detachOrphanedBranch, findWave, pokeWaveRunner, waveRecords, waveTaskViews, wavesAfter } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { conflictBranch, conflictTask, markersCommit } from "./wave-fixes.ts";
@@ -313,11 +312,12 @@ function retargetEvents(fold: WaveFold, replacing: ReadonlyMap<string, string>):
   return waiting.map((task) => ({ kind: "update", key: task.key, after: (task.after ?? []).map((key) => replacing.get(key) ?? key) }));
 }
 
-/** A `goals` param: goal ids, duplicates dropped, order kept; undefined when not given. */
-export function goalIds(action: string, goals: unknown): string[] | undefined {
-  if (goals === undefined) return undefined;
-  if (!(Array.isArray(goals) && goals.every((id) => typeof id === "string"))) throw new FactoryError("invalid", `${action}: goals must be an array of goal ids`);
-  return [...new Set(goals)];
+/** A `specifications` param: specification ids, duplicates dropped, order kept; undefined when not given. */
+export function specificationIds(action: string, specifications: unknown): string[] | undefined {
+  if (specifications === undefined) return undefined;
+  const isIdList = Array.isArray(specifications) && specifications.every((id) => typeof id === "string");
+  if (!isIdList) throw new FactoryError("invalid", `${action}: specifications must be an array of specification ids`);
+  return [...new Set(specifications)];
 }
 
 export const WAVE_START_HANDLERS = {
@@ -328,17 +328,17 @@ export const WAVE_START_HANDLERS = {
     if (tag === undefined) throw new FactoryError("invalid", "waves.start needs a tag");
     if (title === undefined) throw new FactoryError("invalid", "waves.start needs a title that is not empty");
     requireConventionalTitle("waves.start: title", title);
-    if (request === undefined) throw new FactoryError("invalid", "waves.start needs a request (the reviewer's instructions) that is not empty");
     if (params.plan !== undefined && nonEmpty(params.plan) === undefined) throw new FactoryError("invalid", "waves.start: plan must not be empty");
     const goal = nonEmpty(params.goal);
+    if (goal === undefined && request === undefined) throw new FactoryError("invalid", "waves.start needs a goal or a request (an instruction for the wave's reviewer) that is not empty");
     if (goal === undefined && params.tasks === undefined) throw new FactoryError("invalid", "waves.start needs tasks, a goal (its orchestrator writes the tasks) or both");
     if (goal !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: a wave with a goal needs a plan");
-    const goals = goalIds("waves.start", params.goals);
-    if (goals !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: goals need a plan");
+    const specifications = specificationIds("waves.start", params.specifications);
+    if (specifications !== undefined && params.plan === undefined) throw new FactoryError("invalid", "waves.start: specifications need a plan");
     // DECISION GATE: Wave thinking level: the caller of waves.start (supervisor); stored on the declaration, absent = DEFAULT_THINKING
     if (params.thinking !== undefined && !isThinkingLevel(params.thinking)) throw new FactoryError("invalid", "waves.start: thinking must be one of low, medium, high");
     const specs = params.tasks === undefined ? [] : validateTaskSpecs(params.tasks);
-    if (goals !== undefined && goals.length > 0) await requireGoals("waves.start", params.plan as string, goals);
+    if (specifications !== undefined && specifications.length > 0) await requireSpecifications("waves.start", params.plan as string, specifications);
     const contracts = await waveContracts(params.plan as string | undefined, params.contracts as string[] | undefined);
     const given = checkSettings(params.overrides, "wave", "waves.start: overrides.");
     const repo = await primaryOf(params.repo as string, cwd);
@@ -375,9 +375,9 @@ export const WAVE_START_HANDLERS = {
       tag,
       plan: (params.plan as string | undefined) ?? null,
       title,
-      request,
+      ...(request === undefined ? {} : { request }),
       ...(goal === undefined ? {} : { goal }),
-      ...(goals === undefined || goals.length === 0 ? {} : { goals }),
+      ...(specifications === undefined || specifications.length === 0 ? {} : { specifications }),
       ...(params.thinking === undefined ? {} : { thinking: params.thinking }),
       branch,
       target,

@@ -1,12 +1,11 @@
 import { createPlanStore, planNameOf } from "./feature-plans.ts";
-import { writePlanFile } from "./plan-file.ts";
 /** The core's wave actions, `tasks.wait` over waves and what the wave's runner asks (`core-waves.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
-import { startPlanStore, caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "./core-test-kit.ts";
+import { approvedPlanStore, startPlanStore, caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "./core-test-kit.ts";
 import { loadSettings, resolveSettings, saveSettings, WAVE_TIERS } from "./settings.ts";
 import { orchestratorHome, turnSubject } from "./orchestrator.ts";
 import { sessionWave } from "./core-waves.ts";
@@ -33,7 +32,7 @@ describe("waves", () => {
     const plan = await createPlanStore(repo, name, repo, undefined);
     expect(git(plan.worktree, "rev-parse", "--abbrev-ref", "HEAD")).toBe(name);
     await expectError(createPlanStore(repo, name, repo, undefined), "refused");
-    const wave = await startWave(repo, [spec("a")], { plan: plan.store });
+    const wave = await startWave(repo, [spec("a")], { plan: plan.plan });
     expect(wave.target).toBe(name);
   });
 
@@ -41,7 +40,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const { store } = await startPlanStore(repo);
+    const { plan: store } = await startPlanStore(repo);
     const goal = "deliver a thing";
     for (const [extra, code] of [[{ plan: store }, "invalid"], [{ goal }, "invalid"]] as const) {
       await expectError(callAction("waves.start", { tag: TAG, title: "feat: t", request: "r", ...extra }, { cwd: repo }), code);
@@ -58,7 +57,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate() });
     const repo = await registeredRepo();
-    const { store } = await startPlanStore(repo);
+    const { plan: store } = await startPlanStore(repo);
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-WITH-TASKS", plan: store });
     try {
       const started = await getWave(wave.id);
@@ -72,7 +71,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated", FAKE_RATE_LIMIT: "1", FACTORY_RATE_LIMIT_WAIT_MS: "50", FAKE_PI_HOLD: "1" });
     const repo = await registeredRepo();
-    const { store } = await startPlanStore(repo);
+    const { plan: store } = await startPlanStore(repo);
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RATE-LIMITED", plan: store });
     try {
       await until(async () => (await readWave(wave.id)).events.some((event) => event.kind === "orchestrated"), 60_000);
@@ -90,7 +89,7 @@ describe("waves", () => {
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     delete process.env.FAKE_ORCHESTRATION;
     const repo = await registeredRepo();
-    const { store } = await startPlanStore(repo);
+    const { plan: store } = await startPlanStore(repo);
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RETRIED", plan: store });
     try {
       await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
@@ -114,7 +113,7 @@ describe("waves", () => {
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     delete process.env.FAKE_ORCHESTRATION;
     const repo = await registeredRepo();
-    const { store } = await startPlanStore(repo);
+    const { plan: store } = await startPlanStore(repo);
     const wave = await startWave(repo, [spec("a")], { goal: "GOAL-RETRIED", plan: store });
     try {
       await until(async () => (await getWave(wave.id)).stage === "blocked", 60_000);
@@ -141,7 +140,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate(), FAKE_ORCHESTRATION: "orchestrated", FAKE_PI_HOLD: "1" });
     const repo = await registeredRepo();
-    const { store } = await startPlanStore(repo);
+    const { plan: store } = await startPlanStore(repo);
     const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
     await callAction("waves.add", { id: wave.id, tasks: [spec("a")] });
     releaseOrchestrator();
@@ -240,23 +239,22 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const plan = await startPlanStore(repo);
-    const wave = await startWave(repo, [spec("a")], { plan: plan.store });
-    const report = (await callAction("plans.report", { plan: plan.store }, { cwd: repo })) as { waves: { tag: string; tasks: unknown[]; feedback: number; cost: number; rejections: unknown[]; timeouts: number }[] };
+    const { plan } = await approvedPlanStore(repo);
+    const wave = await startWave(repo, [spec("a")], { plan: plan.plan });
+    const report = (await callAction("plans.report", { plan: plan.plan }, { cwd: repo })) as { waves: { tag: string; tasks: unknown[]; feedback: number; cost: number; rejections: unknown[]; timeouts: number }[] };
     expect(report.waves.map((reported) => reported.tag)).toEqual([wave.tag]);
     expect(report.waves[0]).toMatchObject({ feedback: 0, cost: 0, rejections: [], timeouts: 0 });
   });
 
-  test("the brief of a plan's orchestrated wave holds the plan file's goals with their requirements and the goals it serves", async () => {
+  test("the brief of a plan's orchestrated wave holds the plan's specifications with their requirements and the specifications it serves", async () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated" });
     const repo = await registeredRepo();
-    const { store } = await startPlanStore(repo);
-    await writePlanFile(store, [{ id: "goal-marker", title: "Goal", requirements: ["REQ-MARKER"] }]);
-    const wave = await startWave(repo, undefined, { goal: "GOAL", plan: store, goals: ["goal-marker"] });
+    const { plan: { plan: store }, specificationIds: [served] } = await approvedPlanStore(repo, [{ title: "feat: marker", requirements: ["REQ-MARKER"] }]);
+    const wave = await startWave(repo, undefined, { goal: "GOAL", plan: store, specifications: [served] });
     await until(async () => (await getWave(wave.id)).stage !== "orchestrating");
     const brief = readFileSync(join(orchestratorHome(wave.id).dir, "brief.md"), "utf8");
-    for (const text of ["REQ-MARKER", "goal-marker"]) expect(brief).toContain(text);
+    for (const text of ["REQ-MARKER", served]) expect(brief).toContain(text);
     await stopWaveRunners(wave.id);
   });
 
@@ -264,9 +262,9 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const plan = await startPlanStore(repo);
-    const first = await startWave(repo, [spec("a")], { plan: plan.store });
-    const second = await startWave(repo, [spec("b")], { plan: plan.store, tag: "factory/w2" });
+    const { plan } = await approvedPlanStore(repo);
+    const first = await startWave(repo, [spec("a")], { plan: plan.plan });
+    const second = await startWave(repo, [spec("b")], { plan: plan.plan, tag: "factory/w2" });
     const turn = (prompt: string, cost: number) => [
       { type: "message", timestamp: new Date().toISOString(), message: { role: "user", content: [{ type: "text", text: prompt }] } },
       { type: "message", timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: "done" }], usage: { input: 1, output: 1, cost: { total: cost } } } },
@@ -279,7 +277,7 @@ describe("waves", () => {
       mkdirSync(orchestratorHome(id).dir, { recursive: true });
       writeFileSync(join(orchestratorHome(id).dir, `0_${orchestratorHome(id).sessionId}.jsonl`), entries.map((entry) => JSON.stringify(entry)).join("\n"));
     }
-    const report = (await callAction("plans.report", { plan: plan.store }, { cwd: repo })) as { cost: number; orchestrator: { cost: number }; waves: { tag: string; cost: number }[] };
+    const report = (await callAction("plans.report", { plan: plan.plan }, { cwd: repo })) as { cost: number; orchestrator: { cost: number }; waves: { tag: string; cost: number }[] };
     const costOf = (tag: string) => report.waves.find((wave) => wave.tag === tag)?.cost;
     expect([costOf(first.tag), costOf(second.tag), report.orchestrator.cost, report.cost]).toEqual([1.5, 0.25, 1.75, 1.75]);
   });
@@ -295,7 +293,7 @@ describe("waves", () => {
     writeFileSync(join(repo, "moved.txt"), "moved\n");
     git(repo, "add", "moved.txt");
     git(repo, "commit", "-qm", "feat: moved");
-    await callAction("plans.finish", { plan: plan.store }, { cwd: repo });
+    await callAction("plans.finish", { plan: plan.plan }, { cwd: repo });
     expect(git(repo, "ls-tree", "--name-only", "HEAD", "planned.txt", "moved.txt")).toBe("moved.txt\nplanned.txt");
   });
 
@@ -310,7 +308,7 @@ describe("waves", () => {
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
-    await callAction("plans.finish", { plan: plan.store }, { cwd: repo });
+    await callAction("plans.finish", { plan: plan.plan }, { cwd: repo });
     expect(git(repo, "ls-tree", "--name-only", "release", "planned.txt")).toBe("planned.txt");
     expect(git(repo, "ls-tree", "--name-only", "HEAD", "planned.txt")).toBe("");
   });
@@ -326,7 +324,7 @@ describe("waves", () => {
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
-    const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo }) as Promise<object>;
+    const finish = () => callAction("plans.finish", { plan: plan.plan }, { cwd: repo }) as Promise<object>;
     expect(await finish()).toHaveProperty("proof");
     await until(async () => (await failingProof(repo, git(repo, "rev-parse", plan.branch))) !== undefined);
     writeFileSync(green, "");
@@ -346,7 +344,7 @@ describe("waves", () => {
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
-    const finish = () => callAction("plans.finish", { plan: plan.store }, { cwd: repo }) as Promise<{ alreadyLanded: boolean }>;
+    const finish = () => callAction("plans.finish", { plan: plan.plan }, { cwd: repo }) as Promise<{ alreadyLanded: boolean }>;
     expect(await finish()).toHaveProperty("proof");
     const proofIds = () => readdirSync(proofsDir()).filter((name) => name.endsWith(".jsonl")).map((name) => name.slice(0, -".jsonl".length));
     await until(async () => (await Promise.all(proofIds().map(proofView))).every((proof) => proof.state === "passed"));
@@ -364,19 +362,19 @@ describe("waves", () => {
     const green = join(caseDir, "green");
     writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [sh, -c, "until test -f ${green}; do sleep 0.05; done"]\n`);
     git(repo, "commit", "-qam", "feat: gated");
-    const plan = await startPlanStore(repo);
+    const { plan } = await approvedPlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
     const id = crypto.randomUUID();
     const base = git(repo, "rev-parse", plan.branch);
-    await createWave({ id, repo, tag: `${planNameOf(plan.store)}/w1`, plan: plan.store, title: "feat: w", request: "r", branch: `${plan.branch}-w1`, target: plan.branch, base, origin: null, createdAt: new Date().toISOString(), overrides: {} });
+    await createWave({ id, repo, tag: `${planNameOf(plan.plan)}/w1`, plan: plan.plan, title: "feat: w", request: "r", branch: `${plan.branch}-w1`, target: plan.branch, base, origin: null, createdAt: new Date().toISOString(), overrides: {} });
     await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
     const notes = async () => (await readWave(id)).events.filter((event) => event.kind === "note");
 
     await landFinishedPlan((await readWave(id)).fold);
     expect(await notes()).toEqual([]);
-    expect(await callAction("plans.finish", { plan: plan.store }, { cwd: repo })).toHaveProperty("proof");
+    expect(await callAction("plans.finish", { plan: plan.plan }, { cwd: repo })).toHaveProperty("proof");
 
     writeFileSync(green, "");
     await until(async () => (await notes()).length > 0, 60_000);
@@ -399,7 +397,7 @@ describe("waves", () => {
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
-    await callAction("plans.finish", { plan: plan.store }, { cwd: repo });
+    await callAction("plans.finish", { plan: plan.plan }, { cwd: repo });
     const declarations = readdirSync(landHooksDir()).filter((name) => /^[^.]+\.json$/.test(name));
     expect(declarations).toHaveLength(1);
     const hook = JSON.parse(readFileSync(join(landHooksDir(), declarations[0]), "utf8")) as { commit: string };

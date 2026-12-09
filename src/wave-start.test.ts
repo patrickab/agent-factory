@@ -1,4 +1,3 @@
-import { writePlanFile } from "./plan-file.ts";
 /** Declaring a wave, adding its tasks and starting a queued wave and the wave's tasks (`wave-start.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect, spyOn } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -6,7 +5,7 @@ import { join } from "node:path";
 import { waveCard } from "./cards.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
-import { startPlanStore, caseDir, caseTests, expectError, fakeRecord, getWave, git, makeRepo, prompts, recordById, registeredRepo, reviewGate, spec, startWave, TAG, taskId, taskOf, until, useCoreFixture, waveId } from "./core-test-kit.ts";
+import { approvedPlanStore, startPlanStore, caseDir, caseTests, expectError, fakeRecord, getWave, git, makeRepo, prompts, recordById, registeredRepo, reviewGate, spec, startWave, TAG, taskId, taskOf, until, useCoreFixture, waveId } from "./core-test-kit.ts";
 import { startWaveTasks } from "./wave-start.ts";
 import { listTasks, writeTask } from "./tasks.ts";
 import { liveWaveRunners, pokeWave, stopWaveRunners, wavePokePath } from "./wave-poke.ts";
@@ -29,7 +28,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate() });
     const repo = await registeredRepo();
-    const { store } = await startPlanStore(repo);
+    const { plan: store } = await startPlanStore(repo);
     const wave = await startWave(repo, undefined, { goal: "deliver a thing", plan: store });
     try {
       await callAction("waves.add", { id: wave.id, tasks: [spec("a")] });
@@ -40,26 +39,24 @@ describe("waves", () => {
     }
   });
 
-  test("a wave names the plan file's goals it serves; goals without a plan, an unknown id or a plan without a plan file are refused", async () => {
+  test("a wave names the plan's specifications it serves; specifications without a plan, an unknown id or a plan without a plan record are refused", async () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const newPlan = async () => (await startPlanStore(repo)).store;
-    const plan = await newPlan();
-    const goal = (id: string) => ({ id, title: `Goal ${id}`, requirements: [`${id} works`] });
-    await writePlanFile(plan, [goal("a"), goal("b")]);
-    const planWithoutFile = await newPlan();
-    const refused: [Record<string, unknown>, "invalid" | "refused"][] = [
-      [{ goals: ["a"] }, "invalid"],
-      [{ plan, goals: ["nope"] }, "invalid"],
-      [{ plan: planWithoutFile, goals: ["a"] }, "refused"],
+    const specification = (id: string) => ({ title: `feat: ${id}`, requirements: [`${id} works`] });
+    const { plan: { plan }, specificationIds: [a, b] } = await approvedPlanStore(repo, [specification("a"), specification("b")]);
+    const { plan: planWithoutRecord } = await startPlanStore(repo);
+    const refused: [Record<string, unknown>, "invalid" | "not_found"][] = [
+      [{ specifications: [a] }, "invalid"],
+      [{ plan, specifications: ["nope"] }, "invalid"],
+      [{ plan: planWithoutRecord, specifications: [a] }, "not_found"],
     ];
     for (const [extra, code] of refused) {
       await expectError(startWave(repo, [spec("a")], { tag: "factory/refused", ...extra }), code);
       expect((await listWaves({ repo })).some((wave) => wave.declaration.tag === "factory/refused")).toBe(false);
     }
-    const wave = await startWave(repo, [spec("a")], { plan, goals: ["a", "b", "a"] });
-    expect((await getWave(wave.id)).goals).toEqual(["a", "b"]);
+    const wave = await startWave(repo, [spec("a")], { plan, specifications: [a, b, a] });
+    expect((await getWave(wave.id)).specifications).toEqual([a, b]);
   });
 
   test("waves.add to a rejected wave returns it to building; after may name existing keys", async () => {

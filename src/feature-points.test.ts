@@ -64,7 +64,7 @@ describe("the plan's list", () => {
   beforeEach(async () => {
     repo = makeRepo();
     const approved = await approvedPlanStore(repo);
-    store = approved.plan.store;
+    store = approved.plan.plan;
     planId = approved.planId;
     id = wave().id;
     await createWave({ id, repo, tag: "p/w1", plan: store, title: "feat: w", request: "r", branch: "main-p-w1", target: "main", base: "abc", origin: null, createdAt: AT, overrides: {} });
@@ -114,7 +114,7 @@ describe("the plan's list", () => {
 
 test("a store without a plan record keeps no points", async () => {
   const repo = makeRepo();
-  const { store } = await startPlanStore(repo);
+  const { plan: store } = await startPlanStore(repo);
   const id = wave().id;
   await createWave({ id, repo, tag: "p/w1", plan: store, title: "feat: w", request: "r", branch: "main-p-w1", target: "main", base: "abc", origin: null, createdAt: AT, overrides: {} });
   const view = wave({ id, plan: store, tasks: withMinors(), minors: findings.slice(0, 1) });

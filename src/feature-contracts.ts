@@ -20,20 +20,20 @@ export const CONTRACTS = feature({
           "- Told: every open wave of the plan listing the contract",
           "  - Orchestrated wave: its orchestrator gets the change at its next turn (a building wave is poked); coders are not told directly",
           "  - Wave declared with tasks: running tasks get a follow-up, other started ones keep it for their next turn, pending ones read it at launch, done ones are reported",
-          "- Answers `{store, name, changed, changes, notified, kept, done, orchestrators: {wave, tag}[]}`; nothing changed: empty lists; a change that only adds reports no done task",
-          "- A contract the store does not hold is created: write_doc makes the one document, any other op a directory of facts",
+          "- Answers `{plan, name, changed, changes, notified, kept, done, orchestrators: {wave, tag}[]}`; nothing changed: empty lists; a change that only adds reports no done task",
+          "- A contract the plan does not hold is created: write_doc makes the one document, any other op a directory of facts",
           "- Refused: an op other than write_doc on a one-document contract; an invalid op or path",
         ].join("\n"),
       },
       {
-        store: { type: "string", description: "The memory-store that holds the contract (the plan)" },
+        plan: { type: "string", description: "The memory-store that holds the contract (the plan)" },
         name: { type: "string", description: "run/contract/<name>/ or run/contract/<name>.md" },
         op: {
           type: "object",
           description: "One memory-store op on the contract",
         },
       },
-      ["store", "name", "op"],
+      ["plan", "name", "op"],
       true,
       (params, result: { name: string; changes: ContractChange[]; notified: ContractTask[]; kept: ContractTask[]; done: ContractTask[]; orchestrators: { wave: string; tag: string }[] }) => {
         const keys = (tasks: ContractTask[]) => tasks.map((task) => `${task.tag}:${task.key}`).join(", ");
@@ -49,7 +49,7 @@ export const CONTRACTS = feature({
           ...(result.orchestrators.length > 0 ? [{ label: "orchestrators", text: result.orchestrators.map((wave) => wave.tag).join(", ") }] : []),
         ]);
       },
-      (params) => contractCause(params.store, params.name),
+      (params) => contractCause(params.plan, params.name),
     ),
   },
   get handlers(): Handlers {

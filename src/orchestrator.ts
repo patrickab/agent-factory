@@ -53,7 +53,7 @@ export function orchestratorHome(waveId: string): { dir: string; sessionId: stri
   return { dir: join(waveDir(waveId), "orchestrator"), sessionId: "orchestrator" };
 }
 
-/** The lead's closing of a wave, restated in full by every `orchestration_done`. */
+/** The orchestrator's closing of a wave, restated in full by every `orchestration_done`. */
 export type OrchestrationClosing = { summary: string; deviations: string[]; owner_changes: string[]; breaking: string[]; follow_ups: string[] };
 
 /** What an orchestrating turn produced: the last `orchestration_done` closing (null: it ended without one) and whether it edited. */
@@ -182,7 +182,7 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, folder: str
       : isGoalChanged
         ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; change_task for a task of yours whose fields change; message_task for a started task the changed goal affects without changing its fields; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
         : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`;
-  const goals = fold.goals ?? [];
+  const specifications = fold.specifications ?? [];
   const header = [
     `# Wave ${fold.tag}: ${fold.title}`,
     "",
@@ -193,12 +193,12 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, folder: str
   const lines = (section: string[]): string => section.join("\n").trim();
   const context = await compose("orchestrator", {
     root: folder,
-    plan: planDocument ?? `The store ${fold.plan} has no plan record.`,
+    planDocument: planDocument ?? `The store ${fold.plan} has no plan record.`,
     earlierContracts: fold.after.length === 0 ? undefined : lines(await earlierContractsSection(fold)),
     ownContracts: lines(await contractsSection(fold)),
     header: lines(header),
     goal: fold.goal,
-    servedGoals: goals.length === 0 ? undefined : `The wave serves the goals: ${goals.join(", ")}`,
+    specifications: specifications.length === 0 ? undefined : `The wave serves the specifications: ${specifications.join(", ")}`,
     why: fold.detail ?? undefined,
     goalBefore: isGoalChanged ? before : undefined,
     tasks: isTasksShown ? tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`).join("\n") || "(none)" : undefined,

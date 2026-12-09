@@ -23,7 +23,6 @@ import { liveRunners, stopRunners } from "./launch.ts";
 import { openBrainstorm } from "./brainstorm.ts";
 import { createPlanStore, planNameOf } from "./feature-plans.ts";
 import type { PlanState } from "./plan-state.ts";
-import { writePlanFile, type Goal } from "./plan-file.ts";
 import { lastFactoryState } from "./runner.ts";
 import { handLockFile, lockFile, lockRunner } from "./lock.ts";
 import { lookPiSlots } from "./pi-slots.ts";
@@ -614,17 +613,24 @@ export const reviewGate = () => join(caseDir, "orchestrator-gate");
 
 export type Listing = { waves: WaveView[]; plans: { plan: string }[]; tree: FactoryTree; agents: AgentTable };
 
-/** A plan store of `repo` (its own brainstorm) as the approval creates it, with `goals` as its plan file when given. */
-export async function startPlanStore(repo: string, goals?: Goal[]): Promise<PlanState> {
-  const plan = await createPlanStore(repo, `plan-${crypto.randomUUID()}`, repo, undefined);
-  if (goals !== undefined) await writePlanFile(plan.store, goals);
-  return plan;
+/** A plan store of `repo` (its own brainstorm) as the approval creates it, without its plan record. */
+export async function startPlanStore(repo: string): Promise<PlanState> {
+  return createPlanStore(repo, `plan-${crypto.randomUUID()}`, repo, undefined);
 }
 
-/** A plan store of `repo` with its approved plan record in `repo`'s brainstorm, as the approval leaves them. */
-export async function approvedPlanStore(repo: string): Promise<{ plan: PlanState; planId: string }> {
+/** The fields of a seeded specification record; the record's defaults for the others (`repo` "": the brainstorm's own). */
+export type SeededSpecification = { title: string; repo?: string; today?: string[]; requirements?: string[]; constraints?: string[]; from?: string[] };
+
+/**
+ * A plan store of `repo` with its approved plan record and `specifications` in `repo`'s brainstorm, as the approval
+ * leaves them; `specificationIds` in the order given.
+ */
+export async function approvedPlanStore(repo: string, specifications: SeededSpecification[] = []): Promise<{ plan: PlanState; planId: string; specificationIds: string[] }> {
   const plan = await startPlanStore(repo);
   const brainstorm = await openBrainstorm(repo);
-  const record = await brainstorm.logs.plan.add({ plan_name: planNameOf(plan.store), approved: "yes" }, "user");
-  return { plan, planId: record.id };
+  const planName = planNameOf(plan.plan);
+  const record = await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes" }, "user");
+  const specificationIds: string[] = [];
+  for (const specification of specifications) specificationIds.push((await brainstorm.logs.specification.add({ plan_name: planName, ...specification }, "user")).id);
+  return { plan, planId: record.id, specificationIds };
 }

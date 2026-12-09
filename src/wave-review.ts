@@ -23,7 +23,7 @@ import { runner, stopping, log, type StageChoice, type Chooser, choice, targetCo
 function waveTask(declaration: WaveFold): MergedTask {
   return {
     title: declaration.title,
-    request: declaration.request,
+    request: declaration.request ?? "",
     settings: { branch: declaration.target, merge: "auto", maxRounds: 1, review: true },
     branch: declaration.branch,
     mainBranch: declaration.target,

@@ -130,14 +130,14 @@ export interface WaveDeclaration {
   tag: string;
   plan: string | null;
   title: string;
-  /** The reviewer's instructions. */
-  request: string;
+  /** An extra instruction for the wave's reviewer beside its goal (absent: none). */
+  request?: string;
   /** The requirements and constraints, no steps: the wave starts `orchestrating`; its orchestrator alone decides the tasks and their order (a requirement needing another wave first goes to the supervisor with `ask_supervisor`). */
   goal?: string;
   /** Its orchestrator's thinking level when it orchestrates the wave; absent: `DEFAULT_THINKING`. */
   thinking?: ThinkingLevel;
-  /** The goal ids of the plan's plan file the wave serves; absent: none. */
-  goals?: string[];
+  /** The ids of the plan's specifications the wave serves; absent: none. */
+  specifications?: string[];
   branch: string;
   target: string;
   base: string;
@@ -214,9 +214,9 @@ export type WaveEvent =
   /**
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
    * the wave's title and request; `goal` (without `key`): the new goal of an orchestrated wave, whole. `after` without `key`:
-   * the ids of the waves it waits for from now on (it is queued again). `goals` without `key`: the goal ids the wave serves from now on.
+   * the ids of the waves it waits for from now on (it is queued again). `specifications` without `key`: the specification ids the wave serves from now on.
    */
-  | ({ at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; goals?: string[]; after?: string[]; model?: Tier } & Partial<StructuredBody>)
+  | ({ at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; specifications?: string[]; after?: string[]; model?: Tier } & Partial<StructuredBody>)
   /** The supervisor's word to the wave's orchestrator (`waves.message`): an answer to its question, or unasked. */
   | { at: string; kind: "message"; text: string }
   /** A turn of the orchestrator on the wave was given `count` messages it had not been told, and `contracts` contract events (absent: none). */
@@ -837,9 +837,9 @@ function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }
       fold.goal = event.goal;
       fold.orchestration = null;
     }
-    if (event.goals !== undefined) {
-      fields.push("goals");
-      fold.goals = event.goals;
+    if (event.specifications !== undefined) {
+      fields.push("specifications");
+      fold.specifications = event.specifications;
     }
     if (event.after !== undefined) {
       fields.push("after");

@@ -24,37 +24,37 @@ export interface FeedbackEntry {
 
 const orNull = (value: string) => (value === "" ? null : value);
 
-/** The plan record of the plan store `store` and its brainstorm; null when the store is no plan. */
-export async function storePlanRecord(store: string): Promise<{ brainstorm: Brainstorm; record: Item } | null> {
+/** The plan record of the plan store `plan` and its brainstorm; null when the store is no plan. */
+export async function storePlanRecord(plan: string): Promise<{ brainstorm: Brainstorm; record: Item } | null> {
   // feature-plans reaches the brainstorm, whose feedback record reads FEEDBACK_KINDS at load: a static import is a cycle
   const { planRecordOf } = await import("./feature-plans.ts");
   const { readPlanState } = await import("./plan-state.ts");
-  const plan = await readPlanState(store);
-  if (plan === null) return null;
+  const planState = await readPlanState(plan);
+  if (planState === null) return null;
   try {
-    return await planRecordOf(plan);
+    return await planRecordOf(planState);
   } catch (error) {
     if (error instanceof FactoryError && error.code === "not_found") return null;
     throw error;
   }
 }
 
-/** Adds the entry to the brainstorm of `storeName`'s plan: true when it landed, false when there is no plan to keep it. */
-export async function storeFeedback(storeName: string | null, entry: FeedbackEntry): Promise<boolean> {
-  const planRecord = storeName === null ? null : await storePlanRecord(storeName);
-  if (planRecord === null) return false;
+/** Adds the entry to the brainstorm of `plan`'s plan record: true when it landed, false when there is no plan to keep it. */
+export async function storeFeedback(plan: string | null, entry: FeedbackEntry): Promise<boolean> {
+  const brainstormPlan = plan === null ? null : await storePlanRecord(plan);
+  if (brainstormPlan === null) return false;
   const { role, ...fields } = entry;
-  const values = { ...fields, cost: fields.cost ?? "", suggestion: fields.suggestion ?? "", task: fields.task ?? "", wave: fields.wave ?? "", from: [planRecord.record.id] };
-  await planRecord.brainstorm.logs.feedback.add(values, role);
+  const values = { ...fields, cost: fields.cost ?? "", suggestion: fields.suggestion ?? "", task: fields.task ?? "", wave: fields.wave ?? "", from: [brainstormPlan.record.id] };
+  await brainstormPlan.brainstorm.logs.feedback.add(values, role);
   return true;
 }
 
-/** The entries of the wave `wave` of the plan of `storeName`, oldest first; none without a plan. */
-export async function waveFeedback(storeName: string | null, wave: string): Promise<FeedbackEntry[]> {
-  const planRecord = storeName === null ? null : await storePlanRecord(storeName);
-  if (planRecord === null) return [];
-  const planId = planRecord.record.id;
-  const items = await planRecord.brainstorm.logs.feedback.query((item) => item.wave === wave && item.from.includes(planId));
+/** The entries of the wave `wave` of the plan store `plan`, oldest first; none without a plan. */
+export async function waveFeedback(plan: string | null, wave: string): Promise<FeedbackEntry[]> {
+  const brainstormPlan = plan === null ? null : await storePlanRecord(plan);
+  if (brainstormPlan === null) return [];
+  const planRecord = brainstormPlan.record.id;
+  const items = await brainstormPlan.brainstorm.logs.feedback.query((item) => item.wave === wave && item.from.includes(planRecord));
   return items.map((item) => ({
     kind: item.kind,
     what: item.what,

@@ -9,7 +9,7 @@ import { ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAV
 import { REVIEW_DIFF_ENV } from "../review.ts";
 import { AGENT_ROLE_ENV } from "../role-settings.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
-import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_ID_ENV, SCOUT_STORE_ENV } from "../scouts.ts";
+import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_ID_ENV, SCOUT_MAP_STORE_ENV } from "../scouts.ts";
 import { TASK_WAVE_ENV } from "../wave-poke.ts";
 
 /** Set only in the environment of a host's pi: the absolute path of the assignment file. */
@@ -39,7 +39,7 @@ export const AGENT_VALUE_NAMES: readonly string[] = [
   REVIEW_DIFF_ENV,
   SCOUT_ID_ENV,
   SCOUT_DIR_ENV,
-  SCOUT_STORE_ENV,
+  SCOUT_MAP_STORE_ENV,
   SCOUT_COMMIT_ENV,
 ];
 

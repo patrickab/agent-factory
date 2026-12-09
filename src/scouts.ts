@@ -27,7 +27,7 @@ export const SCOUT_RUNNER_PATH = join(import.meta.dirname, "scout-runner.ts");
 export const SCOUT_ID_ENV = "FACTORY_SCOUT_ID";
 /** The scout child's environment: its directory, its map's store and the commit it stamps facts with. */
 export const SCOUT_DIR_ENV = "FACTORY_SCOUT_DIR";
-export const SCOUT_STORE_ENV = "FACTORY_SCOUT_STORE";
+export const SCOUT_MAP_STORE_ENV = "FACTORY_SCOUT_MAP_STORE";
 export const SCOUT_COMMIT_ENV = "FACTORY_SCOUT_COMMIT";
 
 /** The ref that keeps a scout's snapshot of its caller's folder alive while the scout runs. */
@@ -52,7 +52,7 @@ export interface ScoutDeclaration {
   concern: string;
   questions: string[];
   /** The map's store of `repo` (`repoStoreName`): the scout reads and writes it. */
-  store: string;
+  mapStore: string;
   /** The caller's plan store, null for a caller without a plan. */
   plan: string | null;
   /** The map paths it may write (`mapPath`), at least one. */
@@ -122,7 +122,7 @@ const scout = record("scout", {
     caller_id: line(nullableLine),
     repo: line(fixed),
     cwd: line(fixed),
-    store: line(fixed),
+    map_store: line(fixed),
     commit: line(fixed),
     created_at: line(fixed),
     plan: line(nullableLine),
@@ -167,9 +167,9 @@ export async function writeScoutDeclaration(dir: string, declaration: ScoutDecla
   await mkdir(dir, { recursive: true });
   const log = scoutLog(dir);
   if ((await log.state()).length > 0) throw new FactoryError("invalid", `scout ${declaration.id} exists in ${dir}`);
-  const { caller, createdAt, questions, agent, id: _id, ...rest } = declaration;
+  const { caller, createdAt, questions, agent, mapStore, id: _id, ...rest } = declaration;
   const oneLineQuestions = questions.map((question) => question.replace(/\s*\n\s*/g, " "));
-  await log.add({ ...rest, caller_kind: caller.kind, caller_id: caller.id, tier: agent.tier, model: agent.model, thinking: agent.thinking, created_at: createdAt, questions: oneLineQuestions, state: "queued" }, writer());
+  await log.add({ ...rest, map_store: mapStore, caller_kind: caller.kind, caller_id: caller.id, tier: agent.tier, model: agent.model, thinking: agent.thinking, created_at: createdAt, questions: oneLineQuestions, state: "queued" }, writer());
 }
 
 function scoutDeclaration(dir: string, item: Item<typeof scout.fields>): ScoutDeclaration {
@@ -180,7 +180,7 @@ function scoutDeclaration(dir: string, item: Item<typeof scout.fields>): ScoutDe
     cwd: item.cwd,
     concern: item.concern,
     questions: item.questions,
-    store: item.store,
+    mapStore: item.map_store,
     plan: item.plan,
     writes: item.writes,
     commit: item.commit,

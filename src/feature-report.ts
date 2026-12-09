@@ -12,13 +12,12 @@ import { lookWave, readScouts, type AgentRow } from "./wave-views.ts";
 import { planView } from "./plan-views.ts";
 import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem, type SessionRole } from "./cold-resumes.ts";
 import { feature, spec, type Handlers } from "./feature.ts";
-import { goalRow, goalState, planNameOf, planStageFields, planStageText, planWaves, servedGoals, type GoalState, type PlanStageFields } from "./feature-plans.ts";
+import { planNameOf, planSpecifications, planStageFields, planStageText, planWaves, servedSpecifications, specificationMarkdown, specificationRow, specificationState, type PlanSpecification, type PlanStageFields, type SpecificationState } from "./feature-plans.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
 import { waveFeedback } from "./feedback.ts";
 import { CONTRACT_DIR, decisionsOfFact } from "./contracts.ts";
 import { waveContractName } from "./core-contracts.ts";
 import { withLock } from "./lock.ts";
-import { goalMarkdown, readPlanFile, type PlanFile } from "./plan-file.ts";
 import { readPlanState, type PlanState } from "./plan-state.ts";
 import { factoryHome, MODEL_ROLES, type ModelRole } from "./settings.ts";
 import { readArchitectLog, type ArchitectEvent } from "./architect.ts";
@@ -169,7 +168,7 @@ function coldResumeText(summary: ColdResumeSummary): string {
 /** Read-only numbers of every wave and task of the plan, from what `waves.get` and `tasks.get` compute. */
 const reportPlan: Handler = async (params) => {
   const { plan, waves } = await planWaves("plans.report", params);
-  const file = await readPlanFile(plan.store);
+  const specifications = await planSpecifications(plan.plan);
   const records = await tasksById();
   const questionsOf = async (taskId: string | null) => {
     if (taskId === null || !records.has(taskId)) return 0;
@@ -186,30 +185,30 @@ const reportPlan: Handler = async (params) => {
       const taskIds = new Map(wave.fold.tasks.map((task) => [task.key, task.taskId]));
       const tasks = await Promise.all(report.tasks.map(async (task) => ({ ...task, questions: await questionsOf(taskIds.get(task.key) ?? null) })));
       const feedback = (await waveFeedback(wave.declaration.plan, wave.declaration.id)).length;
-      return { ...report, goals: servedGoals(wave.declaration.goals, file), feedback, tasks };
+      return { ...report, specifications: servedSpecifications(wave.declaration.specifications, specifications), feedback, tasks };
     }),
   );
   // Each wave's cost holds its own orchestrator session; `orchestrator` names their sum.
   const orchestrator = cents(waveReports.reduce((sum, wave) => sum + wave.orchestrator.cost, 0));
-  const points = await planPoints(plan.store);
+  const points = await planPoints(plan.plan);
   const open = points.filter((point) => point.state === "open");
   // The plan's architect and scouts belong to no wave: counted once beside them.
-  const planAgents = await planView(plan.store);
+  const planAgents = await planView(plan.plan);
   const planCost = planAgents?.usage.cost ?? 0;
   const architectCost = planAgents?.architect?.usage?.cost ?? 0;
   const launchesOf = (log: readonly ArchitectEvent[]) => distinctLaunches(log.flatMap((event) => (event.kind === "launch" ? [event.agent] : [])));
-  await writePlanReport(plan.store);
+  await writePlanReport(plan.plan);
   return {
-    store: plan.store,
+    plan: plan.plan,
     ...planStageFields(plan),
     cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, planCost)),
     orchestrator: { cost: orchestrator },
-    architect: { cost: architectCost, launches: launchesOf(await readArchitectLog(plan.store)) },
+    architect: { cost: architectCost, launches: launchesOf(await readArchitectLog(plan.plan)) },
     scouts: { cost: cents(planCost - architectCost) },
     cache: firstTurnCache([...waveAgents, ...(planAgents?.agents ?? [])]),
-    coldResumes: coldResumeSummary(await readColdResumes(plan.store)),
-    toolFailures: await toolFailureSummary(plan.store, waveWindows),
-    goals: (file?.goals ?? []).map((goal) => ({ id: goal.id, title: goal.title, ...goalState(goal, waveReports) })),
+    coldResumes: coldResumeSummary(await readColdResumes(plan.plan)),
+    toolFailures: await toolFailureSummary(plan.plan, waveWindows),
+    specifications: specifications.map((specification) => ({ id: specification.id, title: specification.title, ...specificationState(specification, waveReports) })),
     waves: waveReports,
     points: { open, closed: points.length - open.length },
   };
@@ -242,7 +241,7 @@ function waveReportMarkdown(wave: WaveReport): string[] {
 function planReportMarkdown(plan: PlanState, waves: readonly WaveReport[], coldResumes: ColdResumeSummary, toolFailures: ToolFailureSummary): string {
   const minorsWaves = plan.minorsWaves.length === 0 ? "none" : plan.minorsWaves.map(short).join(", ");
   const header = [
-    `# Report of plan ${plan.store}`,
+    `# Report of plan ${plan.plan}`,
     "",
     `- stage: ${planStageText(plan)}`,
     `- minors waves: ${minorsWaves}`,
@@ -276,11 +275,11 @@ function countText(names: readonly string[]): string {
   return [...new Set(names)].map((name) => `${name} ${names.filter((other) => other === name).length}`).join(", ");
 }
 
-type LeadClosing = { deviations: string[]; owner_changes: string[]; breaking: string[]; follow_ups: string[] };
-const MAX_FOLLOW_UPS_PER_LEAD = 2;
+type OrchestratorClosing = { deviations: string[]; owner_changes: string[]; breaking: string[]; follow_ups: string[] };
+const MAX_FOLLOW_UPS_PER_ORCHESTRATOR = 2;
 
 /** The wave's closing: its last `orchestrated` event restates it whole; a field it lacks is []. */
-function leadClosing(wave: WaveFile): LeadClosing {
+function orchestratorClosing(wave: WaveFile): OrchestratorClosing {
   const closing = wave.events.findLast((event) => event.kind === "orchestrated");
   if (closing?.kind !== "orchestrated") return { deviations: [], owner_changes: [], breaking: [], follow_ups: [] };
   return { deviations: closing.deviations ?? [], owner_changes: closing.owner_changes ?? [], breaking: closing.breaking ?? [], follow_ups: closing.follow_ups ?? [] };
@@ -298,8 +297,8 @@ async function migrationLines(wave: WaveFile): Promise<string[]> {
   }
 }
 
-/** A wave of the landed plan: its cost in dollars, the goals it serves, and its tasks with their commits once merged. */
-type LandedWave = { wave: WaveFile; cost: number; goals: string[]; tasks: CardTask[] };
+/** A wave of the landed plan: its cost in dollars, the specifications it serves, and its tasks with their commits once merged. */
+type LandedWave = { wave: WaveFile; cost: number; specifications: string[]; tasks: CardTask[] };
 
 /** The wave's tasks; each merged one with its commit, whose subject is the task's title (a conventional title is the commit's title, `commitmsg.ts`). */
 async function cardTasks(wave: WaveFile, report: WaveReport, records: ReadonlyMap<string, TaskRecord>): Promise<CardTask[]> {
@@ -325,18 +324,18 @@ function specificationOf(id: string, title: string, serving: readonly LandedWave
   return { id, title, cost: cents(serving.reduce((sum, entry) => sum + entry.cost, 0)), goal, tasks: merged.flatMap((entry) => entry.tasks), landed: merged.flatMap((entry) => squashCommits(entry.wave)) };
 }
 
-/** Lines of `goalMarkdown` before the goal as planned: its `## id: title` heading and the blank line after it. */
-const GOAL_HEADING_LINES = 2;
+/** Lines of `specificationMarkdown` before the specification as planned: its `## id: title` heading and the blank line after it. */
+const SPECIFICATION_HEADING_LINES = 2;
 
-/** One specification per goal of the plan file, then one for the merged waves serving none. */
-function planSpecifications(file: PlanFile | null, landedWaves: readonly LandedWave[]): CardSpecification[] {
-  const goalSpecifications = (file?.goals ?? []).map((goal) => {
-    const serving = landedWaves.filter((entry) => entry.goals.includes(goal.id));
-    const asPlanned = goalMarkdown(goal).split("\n").slice(GOAL_HEADING_LINES).join("\n").trim();
-    return specificationOf(goal.id, goal.title, serving, asPlanned);
+/** One card specification per specification of the plan, then one for the merged waves serving none. */
+function cardSpecifications(specifications: readonly PlanSpecification[], landedWaves: readonly LandedWave[]): CardSpecification[] {
+  const planned = specifications.map((specification) => {
+    const serving = landedWaves.filter((entry) => entry.specifications.includes(specification.id));
+    const asPlanned = specificationMarkdown(specification).split("\n").slice(SPECIFICATION_HEADING_LINES).join("\n").trim();
+    return specificationOf(specification.id, specification.title, serving, asPlanned);
   });
-  const unserved = landedWaves.filter((entry) => entry.goals.length === 0 && entry.wave.fold.merge !== null);
-  return unserved.length === 0 ? goalSpecifications : [...goalSpecifications, specificationOf("other", "waves serving no goal", unserved)];
+  const unserved = landedWaves.filter((entry) => entry.specifications.length === 0 && entry.wave.fold.merge !== null);
+  return unserved.length === 0 ? planned : [...planned, specificationOf("other", "waves serving no specification", unserved)];
 }
 
 function pointItem(point: Point): string {
@@ -350,9 +349,9 @@ async function waveDecisions(store: string, wave: WaveFile): Promise<string[]> {
   return decisionFacts.flatMap((fact) => decisionsOfFact(fact.text));
 }
 
-/** The summary's sections in order, each only with items: the leads' closings, migrations, decisions, frictions and open points. */
+/** The summary's sections in order, each only with items: the orchestrators' closings, migrations, decisions, frictions and open points. */
 async function summarySections(store: string, waves: readonly WaveFile[], windows: readonly WaveWindow[], openPoints: readonly Point[]): Promise<CardSection[]> {
-  const closings = waves.map(leadClosing);
+  const closings = waves.map(orchestratorClosing);
   const migrations = (await Promise.all(waves.map(migrationLines))).flat();
   const decisions = (await Promise.all(waves.map((wave) => waveDecisions(store, wave)))).flat();
   const feedback = (await Promise.all(waves.map((wave) => waveFeedback(store, wave.declaration.id)))).flat();
@@ -363,7 +362,7 @@ async function summarySections(store: string, waves: readonly WaveFile[], window
     { title: "owner changes", items: closings.flatMap((closing) => closing.owner_changes) },
     { title: "breaking changes", items: closings.flatMap((closing) => closing.breaking) },
     { title: "migrations", items: migrations },
-    { title: "follow-ups", items: closings.flatMap((closing) => closing.follow_ups.slice(0, MAX_FOLLOW_UPS_PER_LEAD)) },
+    { title: "follow-ups", items: closings.flatMap((closing) => closing.follow_ups.slice(0, MAX_FOLLOW_UPS_PER_ORCHESTRATOR)) },
     { title: "decisions", items: decisions },
     { title: "frictions", items: frictions },
     { title: "open points", items: openPoints.map(pointItem) },
@@ -379,12 +378,12 @@ export async function planCard(store: string): Promise<FactoryCard> {
   if (landed === null) throw new FactoryError("refused", `plan ${store} has not landed`);
   const waves = await listWaves({ plan: store });
   const records = await tasksById();
-  const file = await readPlanFile(store);
+  const specifications = await planSpecifications(store);
   const reports = await Promise.all(waves.map((wave) => waveReport(wave, waves, records)));
   const landedWaves = await Promise.all(
     waves.map(async (wave, index): Promise<LandedWave> => {
       const { report } = reports[index]!;
-      return { wave, cost: report.cost, goals: servedGoals(wave.declaration.goals, file), tasks: await cardTasks(wave, report, records) };
+      return { wave, cost: report.cost, specifications: servedSpecifications(wave.declaration.specifications, specifications), tasks: await cardTasks(wave, report, records) };
     }),
   );
   const windows = reports.map((wave) => wave.window);
@@ -402,7 +401,7 @@ export async function planCard(store: string): Promise<FactoryCard> {
     cost: Math.round(dollarCost * 100),
     landing: { sha: short(landed.commit), subject, target: landed.target },
     time: began === undefined || ended === undefined ? undefined : Date.parse(ended) - Date.parse(began),
-    specifications: planSpecifications(file, landedWaves),
+    specifications: cardSpecifications(specifications, landedWaves),
     minors: minors.length === 0 ? undefined : { fixed: fixedMinors, open: minors.length - fixedMinors },
     summary: await summarySections(store, waves, windows, points.filter((point) => point.state === "open")),
   });
@@ -419,17 +418,17 @@ export const REPORT = feature({
   actions: {
     "plans.report": spec(
       {
-        summary: "Read-only numbers of a plan for the retro, by goal and per wave and task",
+        summary: "Read-only numbers of a plan for the retro, by specification and per wave and task",
         help: [
-          "- `store`, `cost`: the plan's total in dollars, every wave, the architect and the plan's scouts counted once",
+          "- `plan`, `cost`: the plan's total in dollars, every wave, the architect and the plan's scouts counted once",
           "- `stage` (open, landed, landing_failed), `landed {target, commit, at} | null` (the last landing), `landingFailure {reason, at} | null` (the last failed landing, cleared by a landing), `minorsWaves` (ids of the minors waves the plan declared)",
           "- `orchestrator {cost}`: the waves' orchestrators summed (already inside each wave's cost)",
           "- `architect {cost, launches}` (its turns), `scouts {cost}` (the plan's own scouts); launches are distinct (tier, model, thinking) in order of first use",
           "- `cache {coder, reviewer, orchestrator, scout, architect}`: per role the share of first-turn input tokens read from the cache, 0..1; null without one",
           "- `coldResumes {role, count, extraCost}[]`: per role with any, requests sent after the prompt cache expired and their extra cost in dollars",
           "- `toolFailures {role, count, failures {at, role, agent, tool, action, error}[]}[]`: per role with any, failed tool calls oldest first; the supervisor's while the plan's waves ran",
-          "- `goals {id, title, cost, waves}[]`: per goal of the plan file its waves and summed cost; a wave serving several goals counts whole in each",
-          "- `waves[]`: id, tag, stage, orchestrator {output, cost, launches}, reviewer {launches}, scouts {id, concern, agent}[], cost, timeMs per stage, reviews, rejections with cited files, timeouts, flaky, goals, feedback count",
+          "- `specifications {id, title, cost, waves}[]`: per specification of the plan its waves and summed cost; a wave serving several counts whole in each",
+          "- `waves[]`: id, tag, stage, orchestrator {output, cost, launches}, reviewer {launches}, scouts {id, concern, agent}[], cost, timeMs per stage, reviews, rejections with cited files, timeouts, flaky, specifications, feedback count",
           "- `waves[].tasks[]`: key, state (pending before it started), cost, rounds, timeMs, timeouts, flaky, questions, agents (coder and reviewer launches)",
           "- `points {open, closed}`: the open points with kind, place, wave and task; the count of closed ones",
         ].join("\n"),
@@ -440,19 +439,19 @@ export const REPORT = feature({
       (
         _params,
         report: PlanStageFields & {
-          store: string;
+          plan: string;
           cost: number;
           orchestrator: { cost: number };
           scouts: { cost: number };
           cache: Record<ModelRole, number | null>;
           coldResumes: ColdResumeSummary;
           toolFailures: ToolFailureSummary;
-          goals: ({ id: string; title: string } & GoalState)[];
-          waves: { tag: string; cost: number; goals: string[]; tasks: unknown[] }[];
+          specifications: ({ id: string; title: string } & SpecificationState)[];
+          waves: { tag: string; cost: number; specifications: string[]; tasks: unknown[] }[];
           points: { open: Point[]; closed: number };
         },
       ) =>
-        card("action", "quiet", `report of plan ${report.store}: $${report.cost}`, {
+        card("action", "quiet", `report of plan ${report.plan}: $${report.cost}`, {
           rows: [
             { label: "stage", text: planStageText(report) },
             { label: "orchestrator", text: `$${report.orchestrator.cost}` },
@@ -460,8 +459,8 @@ export const REPORT = feature({
             { label: "cache", text: cacheText(report.cache) },
             { label: "cold resumes", text: coldResumeText(report.coldResumes) },
             { label: "tool failures", text: toolFailureText(report.toolFailures) },
-            ...report.goals.map((goal) => goalRow(goal)),
-            ...report.waves.filter((wave) => wave.goals.length === 0).map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` })),
+            ...report.specifications.map((specification) => specificationRow(specification)),
+            ...report.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` })),
             ...report.points.open.map(pointRow),
             ...(report.points.closed === 0 ? [] : [{ label: "closed points", text: String(report.points.closed) }]),
           ],

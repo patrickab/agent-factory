@@ -98,9 +98,9 @@ async function architectBrief(input: ArchitectInput, worktree: string): Promise<
   const context = await compose("architect", {
     root: worktree,
     ...(await moduleMapInputs(worktree, { named: [] })),
-    plan: input.planDocument,
-    planContracts: (await contractsSection(input.store)).join("\n").trim(),
-    header: `# Architecting the plan ${input.store}\n\nThe code is in ${worktree} (the plan's central branch, read only).`,
+    planDocument: input.planDocument,
+    planContracts: (await contractsSection(input.plan)).join("\n").trim(),
+    header: `# Architecting the plan ${input.plan}\n\nThe code is in ${worktree} (the plan's central branch, read only).`,
     instruction: `Write the contracts between the plan's specifications with contract_write, then end the turn with ${ARCHITECT_DONE_TOOL}: per specification id the contracts it provides and consumes.`,
   });
   return composedPrompt(context);
@@ -117,26 +117,26 @@ function architectDone(events: readonly PiEvent[]): ArchitectDone | null {
   return done;
 }
 
-type ArchitectInput = { store: string; repo: string; branch: string; planDocument: string; origin: string | null };
+type ArchitectInput = { plan: string; repo: string; branch: string; planDocument: string; origin: string | null };
 
 /** One turn: its directory, pi-slot and child; the done call's details, or why it failed. */
 async function architectTurnResult(input: ArchitectInput, turn: string, log: (text: string) => void): Promise<ArchitectDone | string> {
-  const dir = join(architectDir(input.store), turn);
+  const dir = join(architectDir(input.plan), turn);
   await mkdir(dir, { recursive: true });
   const tip = await git(runCommand, input.repo, ["rev-parse", `${input.branch}^{commit}`]);
   // DECISION GATE: Architect tier and thinking: factory, from the repo's `architect` role tier; thinking fixed at medium
   const settings = resolveSettings([await loadSettings(input.repo)]);
   const tier = roleTier(settings, "architect");
   const agent: AgentLaunch = { tier, model: settings.models[tier], thinking: "medium" };
-  const values = { [ARCHITECT_PLAN_ENV]: input.store };
-  const slotRequest = { repo: input.repo, checkout: { commit: tip }, owner: { kind: "plan" as const, id: input.store }, child: false, cancelled: () => false };
+  const values = { [ARCHITECT_PLAN_ENV]: input.plan };
+  const slotRequest = { repo: input.repo, checkout: { commit: tip }, owner: { kind: "plan" as const, id: input.plan }, child: false, cancelled: () => false };
   const run = await withRoleSlot(slotRequest, async (slot) => {
     const briefFile = join(dir, "brief.md");
     const brief = await architectBrief(input, slot.dir);
     await writeFile(briefFile, brief.text);
     const prompt = `The plan needs your architecture: its brief is in ${briefFile}, read it with the read tool.`;
     const launch = { slot, dir, sessionId: crypto.randomUUID(), agentRole: "architect" as const, agent, rolePrompt: undefined, prompt, promptParts: brief.parts, values, log, cancelled: () => false };
-    await appendArchitectEvent(input.store, { kind: "launch", id: turn, agent });
+    await appendArchitectEvent(input.plan, { kind: "launch", id: turn, agent });
     return await runRoleChild("architect", launch);
   });
   if (run === null) return "the architect got no agent slot";
@@ -148,12 +148,12 @@ async function architectTurnResult(input: ArchitectInput, turn: string, log: (te
 /** Runs one architect turn between its `turn` and `end` events; answers why it failed, null when done. */
 export async function runArchitect(input: ArchitectInput, log: (text: string) => void): Promise<string | null> {
   const id = crypto.randomUUID();
-  await appendArchitectEvent(input.store, { kind: "turn", id, origin: input.origin });
+  await appendArchitectEvent(input.plan, { kind: "turn", id, origin: input.origin });
   const result = await architectTurnResult(input, id, log).catch((error: unknown) => (error instanceof Error ? error.message : String(error)));
   if (typeof result === "string") {
-    await appendArchitectEvent(input.store, { kind: "end", id, state: "failed", error: result });
+    await appendArchitectEvent(input.plan, { kind: "end", id, state: "failed", error: result });
     return result;
   }
-  await appendArchitectEvent(input.store, { kind: "end", id, state: "done", decisions: result.decisions, specifications: result.specifications });
+  await appendArchitectEvent(input.plan, { kind: "end", id, state: "done", decisions: result.decisions, specifications: result.specifications });
   return null;
 }

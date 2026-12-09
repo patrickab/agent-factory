@@ -42,10 +42,10 @@ export async function landFinishedPlan(fold: WaveFold): Promise<void> {
  * that `plan` did not list. A failed declaration is noted and the plan lands without it.
  */
 async function declaresMinorsWave(fold: WaveFold, plan: PlanState): Promise<boolean> {
-  const planName = planNameOf(plan.store);
-  const after = await appendPlanEvent(plan.store, async (current) => {
+  const planName = planNameOf(plan.plan);
+  const after = await appendPlanEvent(plan.plan, async (current) => {
     if (current === null || current.minorsWaves.length > 0 || !resolveSettings([await loadSettings(fold.repo)]).fixMinors) return null;
-    const minors = await openMinorPoints(plan.store);
+    const minors = await openMinorPoints(plan.plan);
     if (minors.length === 0) return null;
     const list = minors.map((point) => `- [${point.id}] ${point.file ?? ""}${point.line === null ? "" : `:${point.line}`}: ${point.text} (wave ${point.wave})`).join("\n");
     const taskRequest = `The plan's reviews kept these minor findings. Fix the valid ones. For each one you do not fix, call \`factory_note\` with \`kind: "left"\`, its id (in brackets) as \`point\` and why as \`text\`.\n\n${list}`;
@@ -55,7 +55,7 @@ async function declaresMinorsWave(fold: WaveFold, plan: PlanState): Promise<bool
       tag: `${planName}/minors`,
       title,
       request: "Fix of minor findings: reject only for a blocker or major finding.",
-      plan: plan.store,
+      plan: plan.plan,
       tasks: [{ key: MINORS_TASK, title, request: taskRequest, model: "small" }],
     };
     try {

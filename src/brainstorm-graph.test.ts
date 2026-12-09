@@ -7,8 +7,8 @@ import type { WaveStage } from "./waves.ts";
 type Logs = BrainstormGraphInput["logs"];
 const items = (...fields: Record<string, unknown>[]) => ({ seq: fields.length, items: fields.map((field) => ({ from: [], ...field }) as unknown as Item) });
 const logsOf = (partial: Partial<Logs>): Logs => ({ idea: items(), question: items(), decision: items(), plan: items(), specification: items(), point: items(), feedback: items(), ...partial });
-const wave = (stage: WaveStage, goals: string[]): GraphWaveInput => ({ id: "w1", tag: "p/w1", title: "feat", planName: "p", stage, goals, tasks: [{ id: "t1", title: "task", state: "pending" }] });
-const plan = (goalFrom: string[] | null, landed = false): GraphPlanInput => ({ planName: "p", goals: goalFrom === null ? [] : [{ id: "g1", title: "goal", requirements: ["r"], from: goalFrom }], landed });
+const wave = (stage: WaveStage, specifications: string[]): GraphWaveInput => ({ id: "w1", tag: "p/w1", title: "feat", planName: "p", stage, specifications, tasks: [{ id: "t1", title: "task", state: "pending" }] });
+const plan = (landed = false): GraphPlanInput => ({ planName: "p", landed });
 const agentIn = (id: string, cost: number, parent: { parentId: string } | { planName: string }, type: AgentRow["type"] = "coder"): GraphAgentInput => ({
   row: { id, type, started: "", time: 0, agent: { tier: "big", model: "a/b", thinking: "high" }, wave: null, usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost }, context: null, cacheHit: null, firstTurn: { input: 50, output: 1, cacheRead: 150, cacheWrite: 0, cost: 0 }, status: "done", active: false, name: id, description: id },
   ...parent,
@@ -24,7 +24,7 @@ describe("brainstormGraph", () => {
       plan: items({ id: "plan-1", plan_name: "p" }),
       specification: items({ id: "specification-1", title: "s", plan_name: "p", from: ["idea-1", "plan-1"] }),
     });
-    const graph = brainstormGraph({ logs, plans: [plan(["specification-1"])], waves: [wave("building", ["g1"])], tasks: [{ id: "t2", title: "alone", state: "running", from: ["idea-2"] }], agents: [] });
+    const graph = brainstormGraph({ logs, plans: [plan()], waves: [wave("building", ["specification-1"])], tasks: [{ id: "t2", title: "alone", state: "running", from: ["idea-2"] }], agents: [] });
     const ids = graph.nodes.map((node) => node.id);
     expect(ids).toEqual(["idea-1", "idea-2", "question-1", "decision-1", "plan-1", "specification-1", "w1", "t1", "t2"]);
     const fromOf = (id: string) => nodeOf(graph, id).from;
@@ -39,12 +39,12 @@ describe("brainstormGraph", () => {
   });
 
   const cases: [string, Partial<BrainstormGraphInput>, GraphNode["status"]][] = [
-    ["no goal, no wave", {}, "planned"],
-    ["goal, no wave", { plans: [plan(["specification-1"])] }, "planned"],
-    ["cancelled wave only", { plans: [plan(["specification-1"])], waves: [wave("cancelled", ["g1"])] }, "planned"],
-    ["building wave", { plans: [plan(["specification-1"])], waves: [wave("building", ["g1"])] }, "building"],
-    ["merged, plan not landed", { plans: [plan(["specification-1"])], waves: [wave("merged", ["g1"])] }, "building"],
-    ["merged, plan landed", { plans: [plan(["specification-1"], true)], waves: [wave("merged", ["g1"])] }, "landed"],
+    ["no plan, no wave", {}, "planned"],
+    ["plan, no wave", { plans: [plan()] }, "planned"],
+    ["cancelled wave only", { plans: [plan()], waves: [wave("cancelled", ["specification-1"])] }, "planned"],
+    ["building wave", { plans: [plan()], waves: [wave("building", ["specification-1"])] }, "building"],
+    ["merged, plan not landed", { plans: [plan()], waves: [wave("merged", ["specification-1"])] }, "building"],
+    ["merged, plan landed", { plans: [plan(true)], waves: [wave("merged", ["specification-1"])] }, "landed"],
     ["standalone task done", { tasks: [{ id: "t2", title: "a", state: "done", from: ["specification-1"] }] }, "landed"],
   ];
   test.each(cases)("status with %s", (_name, work, status) => {
@@ -57,11 +57,11 @@ describe("brainstormGraph", () => {
     const logs = logsOf({
       idea: items({ id: "idea-1", title: "i1" }, { id: "idea-3", title: "i3", from: ["idea-4"] }, { id: "idea-4", title: "i4", from: ["idea-3"] }),
       decision: items({ id: "decision-1", title: "d", from: ["idea-1"] }),
-      specification: items({ id: "specification-1", title: "s", plan_name: "p", from: ["idea-1"] }),
+      specification: items({ id: "specification-1", title: "s", plan_name: "p", from: ["idea-1", "decision-1"] }),
     });
-    const plans = [plan(["specification-1", "decision-1"])];
+    const plans = [plan()];
     const agents = [agentIn("coder:t1", 1.5, { parentId: "t1" }), agentIn("coder:t2", 0.25, { parentId: "t2" })];
-    const graph = brainstormGraph({ logs, plans, waves: [wave("building", ["g1"])], tasks: [{ id: "t2", title: "alone", state: "running", from: ["idea-1"] }], agents });
+    const graph = brainstormGraph({ logs, plans, waves: [wave("building", ["specification-1"])], tasks: [{ id: "t2", title: "alone", state: "running", from: ["idea-1"] }], agents });
     expect(nodeOf(graph, "idea-1").cost).toBe(1.75);
     expect([nodeOf(graph, "idea-3").status, nodeOf(graph, "idea-4").status]).toEqual(["decided", "decided"]);
     expect(graph.roots).not.toContain("idea-3");
@@ -111,7 +111,7 @@ describe("brainstormGraph", () => {
       agentIn("coder:t1", 8, { parentId: "t1" }),
       agentIn("scout:s1", 16, { parentId: "t1" }, "scout"),
     ];
-    const graph = brainstormGraph({ logs, plans: [plan([])], waves: [wave("building", [])], tasks: [], agents });
+    const graph = brainstormGraph({ logs, plans: [plan()], waves: [wave("building", [])], tasks: [], agents });
     expect(nodeOf(graph, "scout:s1").from).toEqual(["t1"]);
     expect(nodeOf(graph, "architect:s/p").from).toEqual(["plan-1"]);
     expect(nodeOf(graph, "coder:t1")).toMatchObject({ kind: "agent", state: "done", cost: 8, tokens: { input: 10, output: 5 }, agent: { role: "coder", tier: "big", model: "a/b", thinking: "high", cacheShare: 0.75, handle: "coder:t1" } });

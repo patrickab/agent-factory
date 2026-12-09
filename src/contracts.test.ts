@@ -112,7 +112,7 @@ describe("the launch prefix", () => {
 
 describe("contracts.apply", () => {
   test("an op that changes nothing tells nobody", async () => {
-    const answer = (await callAction("contracts.apply", { store: STORE, name: "one", op: { op: "write_doc", text: "one document" } })) as { changed: string[]; done: unknown[] };
+    const answer = (await callAction("contracts.apply", { plan: STORE, name: "one", op: { op: "write_doc", text: "one document" } })) as { changed: string[]; done: unknown[] };
     expect(answer).toMatchObject({ changed: [], done: [] });
   });
 
@@ -123,7 +123,7 @@ describe("contracts.apply", () => {
     await expectError(start({ contracts: ["api"] }), "refused");
     await expectError(start({ plan: STORE, contracts: ["../x"] }), "invalid");
     await expectError(start({ plan: STORE, contracts: ["api", "nope"] }), "refused");
-    const apply = (params: Record<string, unknown>) => callAction("contracts.apply", { store: STORE, name: "api", ...params });
+    const apply = (params: Record<string, unknown>) => callAction("contracts.apply", { plan: STORE, name: "api", ...params });
     await expectError(apply({ name: "../x", op: { op: "add", path: "a", text: "t" } }), "invalid");
     await expectError(apply({ op: { op: "drop", path: "a" } }), "invalid");
     await expectError(apply({ op: { op: "add", path: "../core.md", text: "t" } }), "invalid");
@@ -134,7 +134,7 @@ describe("contracts.apply", () => {
   });
 
   test("contracts.apply on a missing contract creates it", async () => {
-    const apply = (name: string, op: Record<string, unknown>) => callAction("contracts.apply", { store: STORE, name, op });
+    const apply = (name: string, op: Record<string, unknown>) => callAction("contracts.apply", { plan: STORE, name, op });
     await apply("fresh-dir", { op: "add", path: "a", text: "fact text" });
     expect([...(await readContract(STORE, "fresh-dir")).values()].join("")).toContain("fact text");
     await apply("fresh-doc", { op: "write_doc", text: "doc text" });
@@ -142,7 +142,7 @@ describe("contracts.apply", () => {
   });
 
   test("fact ops: a new path gets a description, a lone fact needs no id, several do", async () => {
-    const apply = (op: Record<string, unknown>) => callAction("contracts.apply", { store: STORE, name: "api", op }) as Promise<{ fact?: { path: string; id: string } }>;
+    const apply = (op: Record<string, unknown>) => callAction("contracts.apply", { plan: STORE, name: "api", op }) as Promise<{ fact?: { path: string; id: string } }>;
     const factsAt = (path: string) => readStore(storeRoot, STORE).memories[`run/contract/api/${path}`] ?? [];
     const added = await apply({ op: "add", path: "lone", text: "first" });
     expect(added.fact?.path).toBe("run/contract/api/lone");
@@ -180,7 +180,7 @@ describe("contracts.apply", () => {
     }
     writeSession(await readTask(asked), [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "waiting_answer", round: 1, reason: "start" } }]);
 
-    const answer = (await callAction("contracts.apply", { store: STORE, name: "api", op: { op: "update", path: "answer", id: "f0", text: "{ok, raced}" } })) as { kept: { key: string }[] };
+    const answer = (await callAction("contracts.apply", { plan: STORE, name: "api", op: { op: "update", path: "answer", id: "f0", text: "{ok, raced}" } })) as { kept: { key: string }[] };
     expect(answer.kept.map((task) => task.key)).toEqual(["ask"]);
     expect((await readTask(asked)).contractNotes).toHaveLength(1);
     // No session yet: its stamp is the launch's; the check before its first coder turn says it, once.
@@ -200,7 +200,7 @@ describe("contracts.apply", () => {
     await writeTask(record);
     writeSession(record, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "done", round: 1, reason: "r" } }]);
     await appendWaveEvent(wave, { kind: "stage", stage: "merged", reason: null });
-    const answer = (await callAction("contracts.apply", { store: STORE, name: "api", op: { op: "update", path: "answer", id: "f0", text: "{changed}" } })) as { done: unknown[] };
+    const answer = (await callAction("contracts.apply", { plan: STORE, name: "api", op: { op: "update", path: "answer", id: "f0", text: "{changed}" } })) as { done: unknown[] };
     expect(answer.done).toEqual([]);
     expect((await readWave(wave)).events.some((event) => event.kind === "contract")).toBe(false);
   });
@@ -218,7 +218,7 @@ describe("a contract change on an orchestrated wave", () => {
     await writeTask(record);
     writeSession(record, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "waiting_answer", round: 1, reason: "start" } }]);
 
-    const answer = (await callAction("contracts.apply", { store: STORE, name: "api", op: { op: "update", path: "answer", id: "f0", text: "{changed}" } })) as Record<string, { wave: string }[]>;
+    const answer = (await callAction("contracts.apply", { plan: STORE, name: "api", op: { op: "update", path: "answer", id: "f0", text: "{changed}" } })) as Record<string, { wave: string }[]>;
     expect(answer.orchestrators.map((told) => told.wave)).toEqual([wave]);
     expect([answer.notified, answer.kept, answer.done]).toEqual([[], [], []]);
     expect((await readTask(id)).contractNotes).toBeUndefined();
@@ -346,7 +346,7 @@ describe("the changed parts of a contract", () => {
   test("an addition lists no done task, a change of existing text does; a started task gets only the changed part", async () => {
     const repo = await registeredRepo();
     const text = "# Rules\nkeep it small\nno fallbacks\n\n## Shapes\nanswer is ok\nerrors are codes";
-    await callAction("contracts.apply", { store: STORE, name: "one", op: { op: "write_doc", text } });
+    await callAction("contracts.apply", { plan: STORE, name: "one", op: { op: "write_doc", text } });
     const wave = `cafe0000-${RUN}-4000-8000-00000000000f`;
     const doneId = `abc90000-${RUN}-4000-8000-000000000009`;
     await createWave({ id: wave, repo, tag: "team/w6", plan: STORE, title: "w", request: "r", branch: "main-team-w6", target: "main", base: "abc", origin: "session-0", createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, contracts: ["one"] });
@@ -363,7 +363,7 @@ describe("the changed parts of a contract", () => {
     const lastEvent = async () => (await readWave(wave)).events.filter((event) => event.kind === "contract").at(-1) as { done: string[]; changes: ContractChange[] };
 
     const appended = `${text}\n\n## Limits\nat most ten parts`;
-    const added = (await callAction("contracts.apply", { store: STORE, name: "one", op: { op: "write_doc", text: appended } })) as Answer;
+    const added = (await callAction("contracts.apply", { plan: STORE, name: "one", op: { op: "write_doc", text: appended } })) as Answer;
     expect([added.done, onlyAdds(added.changes), added.changes.length > 0]).toEqual([[], true, true]);
     expect(await lastEvent()).toMatchObject({ done: [], changes: added.changes });
     const addedNotes = (await readTask(ID_4)).contractNotes ?? [];
@@ -371,7 +371,7 @@ describe("the changed parts of a contract", () => {
     expect([addedNotes[0]?.includes("at most ten parts"), addedNotes[0]?.includes("keep it small")]).toEqual([true, false]);
     expect((await readTask(ID_4)).contracts?.one).toEqual(stampOf(await readContract(STORE, "one")));
 
-    const changed = (await callAction("contracts.apply", { store: STORE, name: "one", op: { op: "write_doc", text: appended.replace("answer is ok", "answer is ok or raced") } })) as Answer;
+    const changed = (await callAction("contracts.apply", { plan: STORE, name: "one", op: { op: "write_doc", text: appended.replace("answer is ok", "answer is ok or raced") } })) as Answer;
     expect(changed.done.map((task) => task.key)).toEqual(["a"]);
     expect((await lastEvent()).done).toEqual(["a"]);
     const note = (await readTask(ID_4)).contractNotes?.at(-1) ?? "";

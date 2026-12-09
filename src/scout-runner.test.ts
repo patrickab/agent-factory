@@ -30,7 +30,7 @@ function declarationIn(repo: string): ScoutDeclaration {
     cwd: repo,
     concern: "CONCERN",
     questions: ["QUESTION"],
-    store: basename(repo),
+    mapStore: basename(repo),
     plan: null,
     writes: ["map/area/one"],
     commit,

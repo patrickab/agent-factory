@@ -253,7 +253,7 @@ function treeRows(tags: ReadonlyMap<string, string>, now: number) {
     const rejections = view.reviews.filter((review) => review.verdict === "rejected").length;
     const isQueued = view.stage === "queued";
     const facts = [
-      (view.goals ?? []).join(", "),
+      (view.specifications ?? []).join(", "),
       isQueued && view.after.length > 0 ? `after ${view.after.map((id) => oneLine(tags.get(id) ?? id.slice(0, 8))).join(", ")}` : "",
       view.stackedOn.length > 0 ? `stacked on ${view.stackedOn.map((id) => oneLine(tags.get(id) ?? id.slice(0, 8))).join(", ")}` : "",
       slotWait(view.waitingForSlot),

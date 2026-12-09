@@ -12,7 +12,6 @@ import { waveContractName, writePlanContract } from "./core-contracts.ts";
 import { planCard, writePlanReport } from "./feature-report.ts";
 import { appendPoints } from "./feature-points.ts";
 import { storeFeedback, storePlanRecord } from "./feedback.ts";
-import { writePlanFile } from "./plan-file.ts";
 import { appendPlanEvent } from "./plan-state.ts";
 import type { AgentLaunch } from "./state.ts";
 import { orchestratorHome } from "./orchestrator.ts";
@@ -35,7 +34,7 @@ async function planWithTwoWaves(): Promise<{ repo: string; store: string; orches
   Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   const repo = makeRepo();
   await callAction("repos.add", {}, { cwd: repo });
-  const { store } = (await approvedPlanStore(repo)).plan;
+  const { plan: store } = (await approvedPlanStore(repo)).plan;
   const declare = async (n: number, extra: Record<string, unknown>) => {
     const id = crypto.randomUUID();
     await createWave({ id, repo, tag: `plan/w${n}`, plan: store, title: "feat: w", request: "r", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {}, ...extra });
@@ -81,7 +80,7 @@ test("plans.report answers the distinct recorded launches of orchestrator, revie
   const scoutAgent = launch("mini", "m3", null);
   const scoutId = crypto.randomUUID();
   const caller = { kind: "wave" as const, id: orchestrated };
-  await writeScoutDeclaration(scoutDir(caller, scoutId), { id: scoutId, caller, repo: caseDir, cwd: caseDir, concern: "CONCERN", questions: [], store: "s", plan: store, writes: ["map/a/b"], commit: "abc", agent: scoutAgent, createdAt: new Date().toISOString() });
+  await writeScoutDeclaration(scoutDir(caller, scoutId), { id: scoutId, caller, repo: caseDir, cwd: caseDir, concern: "CONCERN", questions: [], mapStore: "s", plan: store, writes: ["map/a/b"], commit: "abc", agent: scoutAgent, createdAt: new Date().toISOString() });
   for (const id of ["t1", "t2"]) await appendArchitectEvent(store, { kind: "launch", id, agent: huge });
   type Wave = { id: string; orchestrator: { launches: AgentLaunch[] }; reviewer: { launches: AgentLaunch[] }; scouts: unknown[]; tasks: { agents: unknown }[] };
   const report = (await callAction("plans.report", { plan: store })) as { waves: Wave[]; architect: { launches: AgentLaunch[] } };
@@ -216,16 +215,15 @@ test("plans.report and run/report.md carry the plan's stage from its plan log: o
   }
 });
 
-test("planCard builds the cards-plan shape: landing, a specification per goal with its tasks' commits and squashed landing, minors and non-empty summary sections, naming no wave", async () => {
+test("planCard builds the cards-plan shape: landing, a specification per specification of the plan with its tasks' commits and squashed landing, minors and non-empty summary sections, naming no wave", async () => {
   mkdirSync(join(caseDir, "stores"));
   Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
   const repo = makeRepo();
   await callAction("repos.add", {}, { cwd: repo });
-  const { store } = (await approvedPlanStore(repo)).plan;
-  await writePlanFile(store, [{ id: "g1", title: "feat: quiet landing", requirements: ["REQ"] }]);
+  const { plan: { plan: store }, specificationIds: [served] } = await approvedPlanStore(repo, [{ title: "feat: quiet landing", requirements: ["REQ"] }]);
   const declare = async (tag: string, createdAt: string) => {
     const id = crypto.randomUUID();
-    await createWave({ id, repo, tag, plan: store, goals: ["g1"], title: "feat: quiet notices", request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base: "abc", origin: null, createdAt, overrides: {} });
+    await createWave({ id, repo, tag, plan: store, specifications: [served!], title: "feat: quiet notices", request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base: "abc", origin: null, createdAt, overrides: {} });
     return id;
   };
   const merged = await declare("plan/merged", "2026-01-01T00:00:00.000Z");
@@ -254,8 +252,8 @@ test("planCard builds the cards-plan shape: landing, a specification per goal wi
   await appendWaveEvent(merged, { kind: "stage", stage: "merged", reason: null });
   await appendWaveEvent(cancelled, { kind: "stage", stage: "cancelled", reason: null });
   for (const what of ["slow", "slower"]) await storeFeedback(store, { kind: "runtime", what, cost: null, suggestion: null, task: null, wave: merged, role: "coder" });
-  const planRecord = (await storePlanRecord(store))!;
-  await planRecord.brainstorm.logs.decision.add({ title: "BRAINSTORM-DECISION", text: "why", from: [planRecord.record.id] }, "orchestrator");
+  const brainstormPlan = (await storePlanRecord(store))!;
+  await brainstormPlan.brainstorm.logs.decision.add({ title: "BRAINSTORM-DECISION", text: "why", from: [brainstormPlan.record.id] }, "orchestrator");
   const decisionsFact = (decisions: string[]) => ({ op: "add", path: "decisions", description: "d", text: decisionsFactText(decisions.map((decision) => ({ decision, reason: "why" }))) });
   await writePlanContract(store, waveContractName("plan/merged"), decisionsFact(["MERGED-A", "MERGED-B"]));
   await writePlanContract(store, waveContractName("plan/cancelled"), decisionsFact(["CANCELLED-A"]));
@@ -268,7 +266,7 @@ test("planCard builds the cards-plan shape: landing, a specification per goal wi
   expect(built).toMatchObject({ kind: "plan", landing: { sha: landing.slice(0, 8), subject: "chore: land the plan", target: "main" }, minors: { fixed: 1, open: 1 } });
   expect(built.specifications).toEqual([
     {
-      id: "g1",
+      id: served,
       title: "feat: quiet landing",
       cost: 0,
       goal: expect.stringContaining("- REQ"),
@@ -279,7 +277,7 @@ test("planCard builds the cards-plan shape: landing, a specification per goal wi
       landed: [{ sha: landing.slice(0, 8), subject: "feat: quiet notices" }],
     },
   ]);
-  expect(built.specifications![0]!.goal).not.toContain("g1");
+  expect(built.specifications![0]!.goal).not.toContain(`## ${served}`);
   expect(built.summary).toEqual([
     { title: "deviations", items: ["DEVIATION-NEW"] },
     { title: "owner changes", items: ["OWNER-NEW"] },
@@ -293,13 +291,13 @@ test("planCard builds the cards-plan shape: landing, a specification per goal wi
   for (const absent of ["plan/merged", "plan/cancelled", merged.slice(0, 8), cancelled.slice(0, 8), record.id.slice(0, 8)]) expect(text).not.toContain(absent);
 });
 
-test("planCard puts merged waves serving no goal into one specification and leaves out what a quiet plan has nothing for", async () => {
+test("planCard puts merged waves serving no specification into one specification and leaves out what a quiet plan has nothing for", async () => {
   const { repo, store, plain } = await planWithTwoWaves();
   const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
   await appendWaveEvent(plain, { kind: "merge", from: head, to: head, subjects: [] } as Parameters<typeof appendWaveEvent>[1]);
   await expect(planCard(store)).rejects.toMatchObject({ code: "refused" });
   await appendPlanEvent(store, { kind: "landed", target: "main", commit: head });
   const built = await planCard(store);
-  expect(built.specifications).toEqual([{ id: "other", title: "waves serving no goal", cost: 0 }]);
+  expect(built.specifications).toEqual([{ id: "other", title: "waves serving no specification", cost: 0 }]);
   expect([built.minors, built.summary]).toEqual([undefined, undefined]);
 });

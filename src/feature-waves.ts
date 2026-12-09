@@ -16,12 +16,12 @@ export const WAVES = feature({
   name: "waves",
   actions: {
     "waves.start": repair(spec(
-      { summary: "Declare a wave: tasks, a goal its orchestrator works out, or both, on one new branch off the target, reviewed and merged once", help: "- Branch: `<target>-<tag with / as ->`, cut off the target (a plan's central branch when plan is set, else the checked-out branch)\n- Needs tasks, a goal or both; each task starts once the tasks it names in after are done\n- With goal: the wave starts orchestrating; its orchestrator reads the code, writes contracts and the tasks beyond those given\n- With after: queued; its branch is cut and its tasks start once every wave in after has merged its tasks, on a stack commit holding the changes of those not yet merged; a conflict between them keeps it queued\n- Without after on a tip not known green: starts at once while its gate proof runs; its tasks start once the proof passed; a failing proof blocks it (`gates`) until waves.retry\n- Settings (rounds, review, models) are resolved once from the repository's over overrides and kept by the wave\n- Answers `{wave}`: the wave's view, stage queued or started\n- Refused (invalid): empty tag, title or request; a title not conventional; neither tasks nor goal; goal, goals or contracts without plan; invalid tasks; a branch name git rejects\n- Refused: a repository not registered; a missing model; tasks whose files overlap with no after path between them; the branch exists and is not a cancelled wave's" },
+      { summary: "Declare a wave: tasks, a goal its orchestrator works out, or both, on one new branch off the target, reviewed and merged once", help: "- Branch: `<target>-<tag with / as ->`, cut off the target (a plan's central branch when plan is set, else the checked-out branch)\n- Needs tasks, a goal or both; each task starts once the tasks it names in after are done\n- With goal: the wave starts orchestrating; its orchestrator reads the code, writes contracts and the tasks beyond those given\n- With after: queued; its branch is cut and its tasks start once every wave in after has merged its tasks, on a stack commit holding the changes of those not yet merged; a conflict between them keeps it queued\n- Without after on a tip not known green: starts at once while its gate proof runs; its tasks start once the proof passed; a failing proof blocks it (`gates`) until waves.retry\n- Settings (rounds, review, models) are resolved once from the repository's over overrides and kept by the wave\n- Answers `{wave}`: the wave's view, stage queued or started\n- Refused (invalid): empty tag or title; a title not conventional; neither goal nor request; neither tasks nor goal; goal, specifications or contracts without plan; invalid tasks; a branch name git rejects\n- Refused: a repository not registered; a missing model; tasks whose files overlap with no after path between them; the branch exists and is not a cancelled wave's" },
       {
         repo: REPO,
         tag: { ...TAG, description: "Its tasks carry it" },
         title: { type: "string", description: "Conventional commit form" },
-        request: { type: "string", description: "The reviewer's instructions for the whole diff" },
+        request: { type: "string", description: "An extra instruction for the wave's reviewer beside the goal. Needed without a goal" },
         tasks: {
           type: "array",
           description:
@@ -29,7 +29,7 @@ export const WAVES = feature({
           items: WAVE_TASK_ITEM,
         },
         goal: { type: "string", description: "Instead of or beside tasks; the orchestrator decides the tasks and their order. Needs plan" },
-        goals: { type: "array", items: { type: "string" }, description: "Ids of the plan file's goals the wave serves, a link only. Needs plan with a plan file" },
+        specifications: { type: "array", items: { type: "string" }, description: "Ids of the plan's specifications the wave serves, a link only. Needs plan" },
         thinking: { type: "string", enum: [...THINKING_LEVELS], description: "The orchestrator's; default medium" },
         plan: { type: "string", description: "The plan the wave works from" },
         after: {

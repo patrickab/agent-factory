@@ -157,7 +157,7 @@ export const SCOUT = {
   repo: "/home/u/repo",
   concern: "how a.txt is made",
   questions: [],
-  store: "repo",
+  mapStore: "repo",
   plan: "repo/plan",
   writes: ["map/a/b"],
   commit: "abc123",
@@ -303,9 +303,9 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   "scouts.get": { params: { id: "5c0a" }, result: { scout: { ...SCOUT, state: "running", report: null, reportPath: null, written: ["map/a/b"] } } },
   "gates.prove": { params: { repo: "." }, result: { proof: proof({ state: "running", running: true, failing: null, steps: [], flaky: [], endedAt: null }) } },
   "contracts.apply": {
-    params: { store: "team/plan", name: "api", op: { op: "update", path: "answer", text: "t" } },
+    params: { plan: "team/plan", name: "api", op: { op: "update", path: "answer", text: "t" } },
     result: {
-      store: "team/plan",
+      plan: "team/plan",
       name: "api",
       changed: ["run/contract/api/answer"],
       notified: [{ wave: WAVE_ID, tag: "factory/w1", key: "record", task: "4ae7325b-1111-4000-8000-000000000000" }],

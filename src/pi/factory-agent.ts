@@ -13,7 +13,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, VISIBILITY_TOOL, visibleTools } from "../role-settings.ts";
 import { ARCHITECT_PLAN_ENV } from "../architect.ts";
 import { ORCHESTRATOR_PLAN_ENV } from "../orchestrator.ts";
-import { SCOUT_STORE_ENV } from "../scouts.ts";
+import { SCOUT_MAP_STORE_ENV } from "../scouts.ts";
 import { sessionTask } from "../tasks.ts";
 import { recordToolFailures } from "../tool-failures.ts";
 import { agentValue, assignmentSystemPrompt, REVIEW_PLAN_ENV } from "./agent-values.ts";
@@ -34,7 +34,7 @@ const PLAN_ENV: Partial<Record<AgentRole, string>> = {
   architect: ARCHITECT_PLAN_ENV,
   reviewer: REVIEW_PLAN_ENV,
   "task-reviewer": REVIEW_PLAN_ENV,
-  scout: SCOUT_STORE_ENV,
+  scout: SCOUT_MAP_STORE_ENV,
 };
 const EXTENSIONS = [...new Set(Object.values(ROLE_EXTENSION))];
 

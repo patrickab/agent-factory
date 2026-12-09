@@ -91,7 +91,7 @@ function launcherValues(role: string): Record<string, string> {
     case "task-reviewer":
       return { FACTORY_REVIEW_WAVE: "wave", FACTORY_REVIEW_TASK: "task" };
     case "scout":
-      return { FACTORY_SCOUT_ID: "scout", FACTORY_SCOUT_DIR: repo, FACTORY_SCOUT_STORE: join(scratch, "store"), FACTORY_SCOUT_COMMIT: "HEAD" };
+      return { FACTORY_SCOUT_ID: "scout", FACTORY_SCOUT_DIR: repo, FACTORY_SCOUT_MAP_STORE: join(scratch, "store"), FACTORY_SCOUT_COMMIT: "HEAD" };
     default:
       throw new Error(`no launcher values for role ${role}`);
   }

@@ -5,12 +5,11 @@ import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { handOver, launchSpec } from "./core-plan.ts";
-import { startPlanStore, caseDir, expectError, fakeRecord, makeRepo, prompts, restingTask, RUN, runnerHolding, TASK_ENTRY, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { approvedPlanStore, caseDir, expectError, fakeRecord, makeRepo, prompts, restingTask, RUN, runnerHolding, TASK_ENTRY, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { writeTask, type TaskRecord } from "./tasks.ts";
 import type { FactoryErrorCode } from "./util.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
 import { appendWaveEvent, createWave, readWave, type WaveDeclaration, type WaveReason, type WaveStage, type WaveTaskEntry, type WaveView } from "./waves.ts";
-import { writePlanFile } from "./plan-file.ts";
 
 useCoreFixture();
 
@@ -187,24 +186,23 @@ describe("tasks.update by wave and key", () => {
 });
 
 describe("waves.update", () => {
-  test("goals replace the wave's link to the plan file without a stage change; unknown ids and a wave without a plan are refused", async () => {
-    const plan = `plan-${crypto.randomUUID()}`;
-    const goal = (goalId: string) => ({ id: goalId, title: `Goal ${goalId}`, requirements: [`${goalId} works`] });
-    await writePlanFile(plan, [goal("a"), goal("b")]);
-    const { id } = await writtenWave(4, [spec("p")], [], { plan, goals: ["a"] });
+  test("specifications replace the wave's link to the plan's specifications without a stage change; unknown ids and a wave without a plan are refused", async () => {
+    const specification = (title: string) => ({ title: `feat: ${title}`, requirements: [`${title} works`] });
+    const { plan: { plan }, specificationIds: [a, b] } = await approvedPlanStore(makeRepo(true, "repo-specifications"), [specification("a"), specification("b")]);
+    const { id } = await writtenWave(4, [spec("p")], [], { plan, specifications: [a] });
     const stage = (await readWave(id)).fold.stage;
-    const updateGoals = async (goals: string[]) => (await callAction("waves.update", { id, goals })) as { wave: WaveView; changed: boolean };
+    const updateSpecifications = async (specifications: string[]) => (await callAction("waves.update", { id, specifications })) as { wave: WaveView; changed: boolean };
 
-    const first = await updateGoals(["b"]);
+    const first = await updateSpecifications([b]);
     expect(first.changed).toBe(true);
-    expect(first.wave.goals).toEqual(["b"]);
+    expect(first.wave.specifications).toEqual([b]);
     expect(first.wave.stage).toBe(stage);
-    expect(first.wave.updates.at(-1)?.fields).toContain("goals");
-    expect((await updateGoals(["b"])).changed).toBe(false);
-    expect((await updateGoals([])).wave.goals ?? []).toEqual([]);
-    await expectError(updateGoals(["nope"]), "invalid");
+    expect(first.wave.updates.at(-1)?.fields).toContain("specifications");
+    expect((await updateSpecifications([b])).changed).toBe(false);
+    expect((await updateSpecifications([])).wave.specifications ?? []).toEqual([]);
+    await expectError(updateSpecifications(["nope"]), "invalid");
     const { id: withoutPlan } = await writtenWave(5, [spec("p")]);
-    await expectError(callAction("waves.update", { id: withoutPlan, goals: ["a"] }), "refused");
+    await expectError(callAction("waves.update", { id: withoutPlan, specifications: [a] }), "refused");
   });
 
   test("replaces title and reviewer instructions, an event shown by waves.get; nothing changed without one", async () => {
@@ -396,21 +394,5 @@ describe("waves.update with after", () => {
     const result = await held(started.id, () => updateWave({ id: started.id, goal: "G1", after: [other.tag] }));
     expect(result.wave).toMatchObject({ goal: "G1", stage: "queued" });
     expect((await events(started.id)).at(-1)).toMatchObject({ kind: "update", goal: "G1", after: [other.id] });
-  });
-});
-
-describe("plan file goal from", () => {
-  test("plans.get answers a goal's from, and no from key for a goal without one", async () => {
-    const repo = makeRepo(true, "repo-goal-from");
-    const { store } = await startPlanStore(repo);
-    const goals = [
-      { id: "g1", title: "G1", requirements: ["R"], from: ["specification-1", "idea-2"] },
-      { id: "g2", title: "G2", requirements: ["R"] },
-    ];
-    await writePlanFile(store, goals);
-    const answered = (await callAction("plans.get", { plan: store })) as { goals: Record<string, unknown>[] };
-    const [first, second] = answered.goals;
-    expect(first.from).toEqual(["specification-1", "idea-2"]);
-    expect("from" in second).toBe(false);
   });
 });

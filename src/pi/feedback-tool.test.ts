@@ -21,14 +21,14 @@ describe("feedback", () => {
   test("an entry lands in the plan's brainstorm with its task, wave and role, and the turn goes on", async () => {
     const repo = makeRepo();
     const { plan, planId } = await approvedPlanStore(repo);
-    const result = await tool(plan.store)({ kind: "context", what: "read 40 files", cost: "2 rounds" });
+    const result = await tool(plan.plan)({ kind: "context", what: "read 40 files", cost: "2 rounds" });
     expect(result.isError).toBeUndefined();
     expect(result.terminate).toBeUndefined();
-    const [stored] = await waveFeedback(plan.store, "wave-1");
+    const [stored] = await waveFeedback(plan.plan, "wave-1");
     expect(stored).toMatchObject({ kind: "context", what: "read 40 files", cost: "2 rounds", task: "task-1", wave: "wave-1", role: "coder" });
-    await tool(plan.store)({ kind: "runtime", what: "waited" });
-    expect((await waveFeedback(plan.store, "wave-1")).map((entry) => entry.what)).toEqual(["read 40 files", "waited"]);
-    expect(await waveFeedback(plan.store, "other")).toEqual([]);
+    await tool(plan.plan)({ kind: "runtime", what: "waited" });
+    expect((await waveFeedback(plan.plan, "wave-1")).map((entry) => entry.what)).toEqual(["read 40 files", "waited"]);
+    expect(await waveFeedback(plan.plan, "other")).toEqual([]);
     expect((await (await openBrainstorm(repo)).logs.feedback.state()).map((item) => item.from)).toEqual([[planId], [planId]]);
   });
 

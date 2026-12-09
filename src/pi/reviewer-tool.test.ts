@@ -81,8 +81,8 @@ describe("reviewer tools", () => {
   test("feedback in the fit pass (no task) is the wave's: stored with task null and listed by waves.get", async () => {
     const { plan } = await approvedPlanStore(makeRepo(true, "fit-feedback-repo"));
     const id = crypto.randomUUID();
-    await createWave({ id, repo: plan.repo, tag: "rt/fb", plan: plan.store, title: "wave", request: "r", branch: "main-rt-fb", target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
-    const feedback = tools({ wave: id, task: null, plan: plan.store }).get("feedback")!;
+    await createWave({ id, repo: plan.repo, tag: "rt/fb", plan: plan.plan, title: "wave", request: "r", branch: "main-rt-fb", target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
+    const feedback = tools({ wave: id, task: null, plan: plan.plan }).get("feedback")!;
     const result = await call(feedback, { kind: "context", what: "the fit pass read every task's diff again" });
     expect(result.isError).toBeUndefined();
     const { wave } = (await callAction("waves.get", { id })) as { wave: WaveView };
@@ -127,7 +127,7 @@ describe("reviewer tools", () => {
   /** An orchestrated wave of `plan` (its store under the fixture's root), or of a bare store "plan-adv" without a plan record. */
   async function withOrchestratedWave(body: (tools: Map<string, { execute: Execute }>, root: string, id: string) => Promise<void>, plan?: PlanState): Promise<void> {
     const root = plan === undefined ? join(caseDir, "adv-stores") : process.env.MEMORY_STORE_ROOT!;
-    const store = plan?.store ?? "plan-adv";
+    const store = plan?.plan ?? "plan-adv";
     if (plan === undefined) writeStore(root, store, { memories: {}, docs: {}, dirs: ["run"] });
     const id = crypto.randomUUID();
     await createWave({ id, repo: plan?.repo ?? makeRepo(), tag: "team/w@1", plan: store, title: "wave", request: "r", branch: "main-adv", target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
@@ -175,7 +175,7 @@ describe("reviewer tools", () => {
     });
   });
 
-  test("the lead's feedback lands in the plan's brainstorm, from its plan record; orchestration_done's decisions only in the wave's contract", async () => {
+  test("the orchestrator's feedback lands in the plan's brainstorm, from its plan record; orchestration_done's decisions only in the wave's contract", async () => {
     const repo = makeRepo(true, "returns-repo");
     const { plan, planId } = await approvedPlanStore(repo);
     await withOrchestratedWave(async (registered, root) => {
@@ -189,7 +189,7 @@ describe("reviewer tools", () => {
       const fromOf = async (log: { state(): Promise<{ from: string[] }[]> }) => (await log.state()).map((item) => item.from);
       expect(await fromOf(brainstorm.logs.feedback)).toEqual([[planId]]);
       expect(await brainstorm.logs.decision.state()).toEqual([]);
-      const stored = readStore(root, plan.store).memories["run/contract/wave-team-w-1/decisions"]!;
+      const stored = readStore(root, plan.plan).memories["run/contract/wave-team-w-1/decisions"]!;
       expect(decisionsOfFact(stored[0]!)).toEqual(decisions.map(({ decision }) => decision));
     }, plan);
   });

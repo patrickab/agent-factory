@@ -164,6 +164,7 @@ export async function reviewFit(fold: WaveFold, input: { root: string; round: nu
   const prompt = async (folder: string) => composedPrompt(await compose("reviewer-fit", {
     root: folder,
     contracts: text(contracts.lines),
+    goal: fold.goal,
     request: fold.request,
     tasks: fold.tasks.filter((task) => task.taskId !== null).map((task) => `- ${task.key}: ${task.title}`).join("\n"),
     gates: text(gatesSection(input.gates)),
@@ -171,7 +172,7 @@ export async function reviewFit(fold: WaveFold, input: { root: string; round: nu
     instruction: text([
       `Review how the tasks of the wave "${fold.title}" fit together (wave review round ${input.round}): every task is done and merged into ${fold.branch}, the wave is rebased onto ${fold.target} and its merge_gates passed.`,
       `Its review folder is ${folder}: read its files there by absolute path. read_diff shows the wave's whole change against ${fold.target}; it is the only diff you get.`,
-      `You judged each task on its own above (earlier tool results are stubs starting with ${STUB_PREFIX}). Judge now only what lies between the tasks: interfaces that do not match, the same thing built twice, one task undoing another, a piece of the request no task covered.`,
+      `You judged each task on its own above (earlier tool results are stubs starting with ${STUB_PREFIX}). Judge now only what lies between the tasks: interfaces that do not match, the same thing built twice, one task undoing another, a piece of the goal or request no task covered.`,
       `Only blocker and major findings count; the factory turns them into one fix: task of the wave. Finish with ${VERDICT_TOOL}.`,
     ]),
   }));

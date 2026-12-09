@@ -52,11 +52,11 @@ export type ContextInput =
   | "contracts"
   | "request"
   | "header"
-  | "plan"
+  | "planDocument"
   | "earlierContracts"
   | "ownContracts"
   | "goal"
-  | "servedGoals"
+  | "specifications"
   | "why"
   | "goalBefore"
   | "tasks"
@@ -160,6 +160,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
     system: REVIEWER_SYSTEM,
     first: [
       { input: "contracts" },
+      { input: "goal", heading: "## The wave's goal" },
       { input: "request", heading: "## The wave's request" },
       { input: "tasks", heading: "## The wave's tasks" },
       { input: "gates" },
@@ -176,12 +177,12 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
   orchestrator: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ...MODULE_MAP_PART, STALE_AREA],
     first: [
-      { input: "plan", heading: "## The plan" },
+      { input: "planDocument", heading: "## The plan" },
       { input: "earlierContracts", heading: "## The contracts of the waves you come after" },
       { input: "ownContracts", heading: "## Your contracts" },
       { input: "header" },
       { input: "goal", heading: "## Goal" },
-      { input: "servedGoals" },
+      { input: "specifications" },
       { input: "why", heading: "## Why you get this turn" },
       { input: "goalBefore", heading: "## The goal before (your last finished turn was given it)" },
       { input: "tasks", heading: "## The wave's tasks" },
@@ -203,7 +204,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
     first: [
       MODULE_MAP,
       MAP_LISTING,
-      { input: "plan", heading: "## The plan" },
+      { input: "planDocument", heading: "## The plan" },
       { input: "planContracts", heading: "## The plan's contracts" },
       { input: "header" },
       { input: "instruction" },

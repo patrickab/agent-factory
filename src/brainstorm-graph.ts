@@ -1,6 +1,6 @@
 /**
  * The brainstorm's relation graph: brainstorm records, waves of its plans and tasks as nodes, each with the ids it
- * comes from (`from`, one relation kind over the record links, goals' `from` and tasks' `from`).
+ * comes from (`from`, one relation kind over the record links, the specifications a wave serves and tasks' `from`).
  * Every node gets one `status`: a question's open or answered (answered while a live decision closes it), any other
  * node's derived for its subtree; `needsOwner` marks an open question or an unapproved plan. A link to an id of no
  * node is listed in the node's `missing`. Ideas, decisions and specifications get a cost from the work items they lead to.
@@ -8,7 +8,6 @@
  */
 import type { Item } from "memory-store";
 import { BRAINSTORM_RECORDS, type BrainstormLook, type BrainstormRecordName } from "./brainstorm.ts";
-import type { Goal } from "./plan-file.ts";
 import type { State } from "./state.ts";
 import { cacheHitRate, cents } from "./util.ts";
 import type { AgentRow } from "./wave-views.ts";
@@ -27,8 +26,8 @@ type GraphAgent = { role: AgentRow["type"]; tier: string | null; model: string |
 export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string | null; status: GraphStatus; cost: number; tokens: GraphTokens; from: string[]; missing: string[]; needsOwner: boolean; needsOwnerCount?: number; agent?: GraphAgent };
 export type BrainstormGraph = { nodes: GraphNode[]; roots: string[] };
 export type GraphTaskInput = { id: string; title: string; state: State | "pending" };
-export type GraphWaveInput = { id: string; tag: string; title: string; planName: string; stage: WaveStage; goals: string[]; tasks: GraphTaskInput[] };
-export type GraphPlanInput = { planName: string; goals: Goal[]; landed: boolean };
+export type GraphWaveInput = { id: string; tag: string; title: string; planName: string; stage: WaveStage; specifications: string[]; tasks: GraphTaskInput[] };
+export type GraphPlanInput = { planName: string; landed: boolean };
 /** An agent hangs under its plan's plan records (`planName`) or under the wave or task `parentId`. */
 export type GraphAgentInput = { row: AgentRow } & ({ planName: string } | { parentId: string });
 export type BrainstormGraphInput = { logs: BrainstormLook["logs"]; plans: GraphPlanInput[]; waves: GraphWaveInput[]; tasks: (GraphTaskInput & { from: string[] })[]; agents: GraphAgentInput[] };
@@ -52,10 +51,6 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
     if (name !== "specification") return from;
     return [...new Set([...planRecordIds(String(item.plan_name)), ...from])];
   };
-  const goalFrom = (wave: GraphWaveInput): string[] => {
-    const goals = input.plans.find((plan) => plan.planName === wave.planName)?.goals ?? [];
-    return wave.goals.flatMap((goalId) => goals.find((goal) => goal.id === goalId)?.from ?? []);
-  };
   const landedPlans = new Set(input.plans.filter((plan) => plan.landed).map((plan) => plan.planName));
   const answeredQuestions = new Set(input.logs.decision.items.flatMap((decision) => idsOf(decision.from)));
 
@@ -78,7 +73,7 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
     const work = { isLanded: wave.stage === "merged" && landedPlans.has(wave.planName), isCancelled: wave.stage === "cancelled" };
     const node = newNode("wave", wave.id, `${wave.tag}: ${wave.title}`, wave.stage);
     workStatusItems.set(wave.id, work);
-    draft.push({ node, parents: [...planRecordIds(wave.planName), ...goalFrom(wave)], work });
+    draft.push({ node, parents: [...planRecordIds(wave.planName), ...wave.specifications], work });
     for (const task of wave.tasks) {
       workStatusItems.set(task.id, work);
       draft.push({ node: newNode("task", task.id, task.title, task.state), parents: [wave.id], work: null });

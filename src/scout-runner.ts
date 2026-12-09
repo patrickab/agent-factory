@@ -23,7 +23,7 @@ import {
   SCOUT_COMMIT_ENV,
   SCOUT_DIR_ENV,
   SCOUT_ID_ENV,
-  SCOUT_STORE_ENV,
+  SCOUT_MAP_STORE_ENV,
   ScoutOutput,
   type ScoutDeclaration,
 } from "./scouts.ts";
@@ -84,7 +84,7 @@ async function main(dir: string): Promise<void> {
         rolePrompt: undefined,
         prompt: brief.text,
         promptParts: brief.parts,
-        values: { [SCOUT_DIR_ENV]: dir, [SCOUT_STORE_ENV]: declaration.store, [SCOUT_COMMIT_ENV]: declaration.commit, [SCOUT_ID_ENV]: declaration.id },
+        values: { [SCOUT_DIR_ENV]: dir, [SCOUT_MAP_STORE_ENV]: declaration.mapStore, [SCOUT_COMMIT_ENV]: declaration.commit, [SCOUT_ID_ENV]: declaration.id },
         log: (text) => console.error(text),
         cancelled: () => isStopping,
         onEvent: async (event) => {

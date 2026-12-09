@@ -93,12 +93,12 @@ export async function waitForScout(dir: string, signal?: AbortSignal): Promise<{
 /** A concern compared as scouts are joined: trimmed, whitespace runs as one space, case ignored. */
 const concernKey = (concern: string) => concern.trim().replace(/\s+/g, " ").toLowerCase();
 
-/** The dir of a queued or running scout of the map `store` on the same concern, null without one. */
-async function runningScoutOn(store: string, concern: string): Promise<string | null> {
+/** The dir of a queued or running scout of the map `mapStore` on the same concern, null without one. */
+async function runningScoutOn(mapStore: string, concern: string): Promise<string | null> {
   const key = concernKey(concern);
   for (const dir of await scoutDirs()) {
     const scout = await readScout(dir).catch(() => undefined);
-    if (scout === undefined || scout.declaration.store !== store || concernKey(scout.declaration.concern) !== key) continue;
+    if (scout === undefined || scout.declaration.mapStore !== mapStore || concernKey(scout.declaration.concern) !== key) continue;
     const isActiveState = scout.fold.state === "queued" || scout.fold.state === "running";
     if (isActiveState && (await lockHeld(scoutLockPath(dir)))) return dir;
   }
@@ -129,8 +129,8 @@ export type ScoutRequest = { caller: ScoutCaller; plan: string | null; wave: str
 /** The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the scout's directory. */
 export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise<{ dir: string; joined: boolean }> {
   const repo = await primaryOf(request.dir, undefined);
-  const store = await repoStoreName(repo);
-  const joinedDir = await runningScoutOn(store, request.concern);
+  const mapStore = await repoStoreName(repo);
+  const joinedDir = await runningScoutOn(mapStore, request.concern);
   if (joinedDir !== null) return { dir: joinedDir, joined: true };
   const writes = request.writes.map(mapPath);
   const commit = await git(runCommand, request.dir, ["rev-parse", "HEAD"]).catch(() => {
@@ -138,7 +138,7 @@ export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise
   });
   const { caller, plan, wave, dir, concern, questions } = request;
   const agent = await scoutAgent(repo, wave, request.tier);
-  const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, store, plan, writes, commit, agent, createdAt: new Date().toISOString() };
+  const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, mapStore, plan, writes, commit, agent, createdAt: new Date().toISOString() };
   // The toplevel, not `dir`: snapshotTree stages `.` relative to its root, so a subdir would miss files.
   const toplevel = await git(runCommand, dir, ["rev-parse", "--show-toplevel"]);
   const snapshot = await snapshotCommit(runCommand, toplevel, `chore: the folder of scout ${declaration.id}`);

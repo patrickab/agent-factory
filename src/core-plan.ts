@@ -9,10 +9,10 @@
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { findTask, pendingWaveTask, TASK_HANDLERS, taskView } from "./core-tasks.ts";
 import { findWave } from "./core-waves.ts";
-import { goalIds, resolveAfter } from "./wave-start.ts";
+import { resolveAfter, specificationIds } from "./wave-start.ts";
 import { lookWave } from "./wave-views.ts";
+import { requireSpecifications } from "./feature-plans.ts";
 import { requireModels } from "./models.ts";
-import { requireGoals } from "./plan-file.ts";
 import { resolveSettings, roleModel, type Tier } from "./settings.ts";
 import { readTask } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
@@ -170,13 +170,13 @@ async function updateWave(params: Params, env?: RunnerEnv): Promise<{ wave: Wave
   const goal = textParam("waves.update", params, "goal");
   const names = params.after;
   if (names !== undefined && !(Array.isArray(names) && names.every((name) => typeof name === "string"))) throw new FactoryError("invalid", "waves.update: after must be an array of wave names");
-  const goals = goalIds("waves.update", params.goals);
-  if (title === undefined && request === undefined && goal === undefined && names === undefined && goals === undefined) throw new FactoryError("invalid", "waves.update needs title, request, goal, goals or after");
+  const specifications = specificationIds("waves.update", params.specifications);
+  if (title === undefined && request === undefined && goal === undefined && names === undefined && specifications === undefined) throw new FactoryError("invalid", "waves.update needs title, request, goal, specifications or after");
   const file = await findWave(params.id);
-  if (goals !== undefined) {
+  if (specifications !== undefined) {
     const { plan } = file.declaration;
-    if (plan === null) throw new FactoryError("refused", `wave ${short(file.declaration.id)} has no plan, it serves no goals`);
-    if (goals.length > 0) await requireGoals("waves.update", plan, goals);
+    if (plan === null) throw new FactoryError("refused", `wave ${short(file.declaration.id)} has no plan, it serves no specifications`);
+    if (specifications.length > 0) await requireSpecifications("waves.update", plan, specifications);
   }
   const { id, tag, target, repo } = file.declaration;
   const waves = names === undefined ? [] : await listWaves({ repo });
@@ -196,7 +196,7 @@ async function updateWave(params: Params, env?: RunnerEnv): Promise<{ wave: Wave
     if (title !== undefined && title !== fold.title) event.title = title;
     if (request !== undefined && request !== fold.request) event.request = request;
     if (goal !== undefined && goal !== fold.goal) event.goal = goal;
-    if (goals !== undefined && !Bun.deepEquals(goals, fold.goals ?? [])) event.goals = goals;
+    if (specifications !== undefined && !Bun.deepEquals(specifications, fold.specifications ?? [])) event.specifications = specifications;
     const isOrderChanged = after !== undefined && (after.length !== fold.after.length || after.some((other) => !fold.after.includes(other)));
     if (isOrderChanged) event.after = after;
     if (Object.keys(event).length === 1) return null;

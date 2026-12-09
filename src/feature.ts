@@ -73,7 +73,7 @@ export const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
   id: "The task, wave or scout the action names: its id or a unique prefix of it",
   tag: "A tag: segments of A-Z a-z 0-9 . _ @ + - joined by /. A tag holds the tags under it: a holds a/b, not ab. Sets a new task's or wave's tag, or filters by it",
   plan: "The plan's store: <repository's dir name>/<plan name>",
-  request: "The full, self-contained text: a task's for its agent, or a wave's for its reviewer",
+  request: "The full, self-contained text for a task's agent, or an extra instruction for a wave's reviewer",
   title: "A short title of the task or wave",
   text: "The text the action sends or writes",
   ids: "Ids the action works on",
@@ -87,7 +87,7 @@ export const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
   force: "Also drop commits its target branch lacks and uncommitted changes",
   tasks: "Wave tasks: key unique in the wave (A-Z a-z 0-9 . _ -), title, a body (request, or change with tests and contracts, facts), after: keys it waits for, model, role, files",
   goal: "An orchestrated wave's requirements and constraints, whole: no steps, order or split",
-  goals: "goal ids a wave serves, or a plan file's whole goals",
+  specifications: "Ids of the plan's specifications a wave serves",
   contracts: "Contracts of the plan: names for a wave (run/contract/<name>/ or run/contract/<name>.md), {name, fact?} for a task, fact = the path of one fact inside it",
   overrides: "Settings over the repository's stored ones",
 };

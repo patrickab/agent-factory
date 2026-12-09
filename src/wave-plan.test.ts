@@ -28,7 +28,7 @@ describe("the wave runner", () => {
     // The store exists before the wave is declared, so the wave's home lies in it.
     mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
     const repo = await waveRepo(undefined, state, {}, store);
-    await appendPlanEvent(store, { kind: "declared", repo, name: store, branch: "plan", worktree: repo, target: "main", brainstorm: repo, origin: null });
+    await appendPlanEvent(store, { kind: "declared", repo, planName: store, branch: "plan", worktree: repo, target: "main", brainstormRepo: repo, origin: null });
     return join(memoryStoreRoot(), store, "run", "report.md");
   }
 

@@ -66,7 +66,7 @@ const specificationRecord = record("specification", {
   fields: {
     plan_name: line({ describe: "the plan the specification belongs to" }),
     title: line({ describe: "the goal in one line, a conventional commit title (feat: ..., fix: ...): its wave's title" }),
-    repository: line({ describe: "absolute path of the repository its wave is built in; empty: this brainstorm's repository", initial: "" }),
+    repo: line({ describe: "absolute path of the repository its wave is built in; empty: this brainstorm's repository", initial: "" }),
     today: lines({ describe: "how things are today" }),
     requirements: lines({ describe: "what must hold when done" }),
     constraints: lines({ describe: "limits the work must keep" }),

@@ -1,0 +1,47 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { openBrainstorm } from "./brainstorm.ts";
+import { approvedPlanStore, caseDir, expectError, makeRepo, startPlanStore, useCoreFixture } from "./core-test-kit.ts";
+import { planSpecifications, specificationMarkdown, type PlanSpecification } from "./feature-plans.ts";
+
+useCoreFixture();
+
+describe("planSpecifications", () => {
+  test("answers the plan record's specifications of the plan's own repository, [] without one, not_found without a plan record", async () => {
+    mkdirSync(join(caseDir, "stores"), { recursive: true });
+    const repo = makeRepo(true, "planned");
+    const otherRepo = makeRepo(true, "other");
+    const idea = await (await openBrainstorm(repo)).logs.idea.add({ title: "an idea" }, "user");
+    const own = { title: "feat: own", today: ["T"], requirements: ["R"], constraints: ["C"], from: [idea.id] };
+    const { plan, specificationIds } = await approvedPlanStore(repo, [own, { title: "feat: named", repo }, { title: "feat: elsewhere", repo: otherRepo }]);
+    await (await openBrainstorm(repo)).logs.specification.add({ plan_name: "another-plan", title: "feat: other plan" }, "user");
+    const [ownId, namedId] = specificationIds;
+    expect(await planSpecifications(plan.plan)).toEqual([
+      { id: ownId!, repo, ...own },
+      { id: namedId!, title: "feat: named", repo, today: [], requirements: [], constraints: [], from: [] },
+    ]);
+
+    const { plan: withoutSpecifications } = await approvedPlanStore(repo);
+    expect(await planSpecifications(withoutSpecifications.plan)).toEqual([]);
+
+    const { plan: withoutRecord } = await startPlanStore(repo);
+    await expectError(planSpecifications(withoutRecord), "not_found");
+  });
+});
+
+test("specificationMarkdown renders a specification as the goal the approval stored for it", () => {
+  const specification: PlanSpecification = {
+    id: "specification-19",
+    title: "chore(store): no tracked .docs and no tests in the real root",
+    repo: "/repo",
+    today: ["Rendered .docs files are tracked; tests have written stores into ~/.pi/memory_store"],
+    requirements: ["Tracked .docs/map and .docs/module-map.md are removed", "Tests never write into the real store root: running without an isolated root fails loudly"],
+    constraints: ["Evidence and line refs in ~/git/gigachad-bot/review2-agent-factory.md and review2-memory-store.md"],
+    from: ["idea-40"],
+  };
+  // The goal of the wave declared for specification-19 before the plan file was removed.
+  const storedGoal =
+    "## specification-19: chore(store): no tracked .docs and no tests in the real root\n\nFrom: specification-19\n\n### Today\n- Rendered .docs files are tracked; tests have written stores into ~/.pi/memory_store\n\n### Requirements\n- Tracked .docs/map and .docs/module-map.md are removed\n- Tests never write into the real store root: running without an isolated root fails loudly\n\n### Constraints\n- Evidence and line refs in ~/git/gigachad-bot/review2-agent-factory.md and review2-memory-store.md\n";
+  expect(specificationMarkdown(specification)).toBe(storedGoal);
+});

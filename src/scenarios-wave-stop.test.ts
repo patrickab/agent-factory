@@ -76,7 +76,7 @@ scenario("S6 a cancelled conflict task restores the wave's branch, the wave bloc
       await c.until(async () => (await state("d")).state === "done" && (await state("w")).state === "waiting_answer" && (await state("r")).state === "running");
       const asking = (await state("w")).taskId;
       await c.until(() => events(c.notices).includes(`task:${asking}:waiting_answer`));
-      const applied = await c.act("contracts.apply", { store: "plan", name: "api", op: { op: "update", path: "answer", id: "f0", text: "FACT-2" } });
+      const applied = await c.act("contracts.apply", { plan: "plan", name: "api", op: { op: "update", path: "answer", id: "f0", text: "FACT-2" } });
       const keys = (tasks: { key: string }[]) => tasks.map((task) => task.key);
       expect([keys(applied.notified), keys(applied.kept), keys(applied.done)]).toEqual([["r"], ["w"], ["d"]]);
       release();

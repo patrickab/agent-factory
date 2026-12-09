@@ -149,7 +149,7 @@ export function orchestratorQuestionKey(waveId: string, events: readonly { kind:
   return index === -1 ? undefined : `wave:${waveId}:note:${index}`;
 }
 
-/** A wave note that needs the supervisor: the wave's state, goals, tasks and open points, the note verbatim as text. */
+/** A wave note that needs the supervisor: the wave's state, specifications, tasks and open points, the note verbatim as text. */
 function attentionCard(view: WaveView, title: string, text: string, next?: string): FactoryCard {
   const built = waveCard(view, title, "attention");
   const nextRows = next === undefined ? [] : [{ label: "next", text: next }];

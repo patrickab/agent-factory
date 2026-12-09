@@ -13,7 +13,7 @@ import { memoryStoreRoot } from "./store.ts";
 import { ifMissing, writeAtomic } from "./util.ts";
 
 export type PlanEvent = { at: string } & (
-  | { kind: "declared"; repo: string; name: string; branch: string; worktree: string; target: string; brainstorm: string; origin: string | null }
+  | { kind: "declared"; repo: string; planName: string; branch: string; worktree: string; target: string; brainstormRepo: string; origin: string | null }
   | { kind: "landed"; target: string; commit: string }
   | { kind: "landing_failed"; reason: string }
   | { kind: "minors_declared"; wave: string }
@@ -23,14 +23,14 @@ export type PlanEvent = { at: string } & (
 export type NewPlanEvent = PlanEvent extends infer Event ? (Event extends PlanEvent ? Omit<Event, "at"> : never) : never;
 
 export interface PlanState {
-  store: string;
-  name: string;
+  plan: string;
+  planName: string;
   repo: string;
   branch: string;
   worktree: string;
   target: string;
   /** The repository whose brainstorm holds the plan record. */
-  brainstorm: string;
+  brainstormRepo: string;
   origin: string | null;
   stage: "open" | "landed" | "landing_failed";
   /** The last landing; kept until a later one replaces it. */
@@ -50,7 +50,7 @@ const statePath = (store: string) => join(runDir(store), "plan-state.json");
 function applyEvent(store: string, state: PlanState | null, event: PlanEvent): PlanState {
   if (event.kind === "declared") {
     const { kind: _kind, at: _at, ...declared } = event;
-    return { store, ...declared, stage: "open", landed: null, landingFailure: null, minorsWaves: [] };
+    return { plan: store, ...declared, stage: "open", landed: null, landingFailure: null, minorsWaves: [] };
   }
   if (state === null) throw new Error(`plan ${store}: its log starts with ${event.kind}, not declared`);
   switch (event.kind) {

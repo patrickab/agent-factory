@@ -4,8 +4,7 @@
  */
 import { sessionBrainstormLook, type BrainstormLook } from "./brainstorm.ts";
 import { brainstormGraph, type BrainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput } from "./brainstorm-graph.ts";
-import { isPlanLanded, servedGoals } from "./feature-plans.ts";
-import { readPlanFile } from "./plan-file.ts";
+import { isPlanLanded, servedSpecifications } from "./feature-plans.ts";
 import { agentTable, factoryTree } from "./view-rows.ts";
 import { readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -435,7 +434,7 @@ function taskReviewerRow(task: TaskView, reviews: ReviewTotal): AgentRow {
 /** What the factory spent for one Pi session, in dollars: each part and their sum (`sessions.cost`). */
 export interface SessionCost {
   cost: number;
-  /** The waves it declared: their tasks, reviewers, advisors and scouts. */
+  /** The waves it declared: their tasks, reviewers, orchestrators and scouts. */
   waves: number;
   /** The tasks it started outside a wave, with their scouts. */
   tasks: number;
@@ -564,9 +563,7 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
   const storesWithWaves = [...new Set(allWaves.flatMap((file) => file.declaration.plan ?? []))];
   const storesOf = factoryStoresByPlanName(look, planNames);
   const planNameOfStore = new Map([...storesOf].flatMap(([planName, stores]) => stores.map((store) => [store, planName] as const)).reverse());
-  const files = new Map(await Promise.all([...planNameOfStore.keys()].map(async (store) => [store, await readPlanFile(store)] as const)));
-  // Goal ids repeat across plans: the graph reads them as `<store>#<id>`.
-  const goalKey = (store: string, goalId: string) => `${store}#${goalId}`;
+  const specificationsOf = (planName: string) => look.logs.specification.items.filter((item) => item.plan_name === planName);
   const waves: GraphWaveInput[] = [];
   const agents: GraphAgentInput[] = [];
   for (const file of allWaves) {
@@ -580,8 +577,8 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
     for (const caller of [{ kind: "wave" as const, id: view.id }, ...view.tasks.flatMap((task) => (task.taskId === null ? [] : [{ kind: "task" as const, id: task.taskId }]))]) {
       for (const scout of await readScouts(caller)) agents.push({ row: scoutAgentRow(scout, view.tag), parentId: caller.id });
     }
-    const goals = servedGoals(file.declaration.goals, files.get(store) ?? null).map((goalId) => goalKey(store, goalId));
-    waves.push({ id: view.id, tag: view.tag, title: view.title, planName, stage: view.stage, goals, tasks });
+    const specifications = servedSpecifications(file.declaration.specifications, specificationsOf(planName));
+    waves.push({ id: view.id, tag: view.tag, title: view.title, planName, stage: view.stage, specifications, tasks });
   }
   const plans: GraphPlanInput[] = await Promise.all(planNames.map(async (planName) => {
     const planStores = storesOf.get(planName)!;
@@ -589,8 +586,7 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
     const storesWithWork = planStores.filter((store) => storesWithWaves.includes(store));
     const isEveryStoreLanded = (await Promise.all(storesWithWork.map(isPlanLanded))).every(Boolean);
     const landed = stages.length > 0 && milestoneEnded(stages) && isEveryStoreLanded;
-    const goals = planStores.flatMap((store) => (files.get(store)?.goals ?? []).map((goal) => ({ ...goal, id: goalKey(store, goal.id) })));
-    return { planName, goals, landed };
+    return { planName, landed };
   }));
   const standalone = [...(await tasksById()).values()].filter((record) => record.repo === look.repo && record.wave === null && (record.from?.length ?? 0) > 0);
   const tasks = await Promise.all(standalone.map(async (record) => {

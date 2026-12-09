@@ -55,7 +55,7 @@ describe("scouts.start", () => {
       timedOut: boolean;
     };
     expect(result.timedOut).toBe(false);
-    expect(result.scout).toMatchObject({ state: "done", caller: { kind: "session", id: "session-1" }, concern: "how a.txt is made", questions: ["who writes it?"], store: MAP_STORE, agent: { tier: "small", model: "a/b", thinking: null } });
+    expect(result.scout).toMatchObject({ state: "done", caller: { kind: "session", id: "session-1" }, concern: "how a.txt is made", questions: ["who writes it?"], mapStore: MAP_STORE, agent: { tier: "small", model: "a/b", thinking: null } });
     expect(result.scout.report).toContain("KEY FACTS\n- a.txt:1 holds a");
   });
 
@@ -185,7 +185,7 @@ describe("scouting cost", () => {
     scoutPlan({ hold: true, cost: 0.5 });
     const { scout } = (await callAction("scouts.start", { concern: "a", writes: WRITES }, { cwd: folder })) as { scout: ScoutView };
     expect(scout.caller).toEqual({ kind: "task", id: ID_1 });
-    expect(scout).toMatchObject({ store: MAP_STORE, plan: PLAN });
+    expect(scout).toMatchObject({ mapStore: MAP_STORE, plan: PLAN });
     const [dir] = await scoutDirs({ kind: "task", id: ID_1 });
     await until(async () => (await readScout(dir)).fold.usage !== null);
     signalRunner(Number(readFileSync(scoutLockPath(dir), "utf8").split(" ")[0]), "SIGKILL");
@@ -234,7 +234,7 @@ describe("shared scouts of a repository", () => {
 
     const elsewhere = await start({ concern: "how the map is written", writes: WRITES }, makeRepo(true, "other"), "session-1");
     expect(elsewhere.joined).toBe(false);
-    expect(elsewhere.scout.store).toBe("other");
+    expect(elsewhere.scout.mapStore).toBe("other");
   });
 
   test("planScouts lists the plan's scouts oldest first, with their state and report", async () => {
@@ -285,7 +285,7 @@ describe("shared scouts of a repository", () => {
     const sent = await sendScout({ caller, plan: PLAN, wave: null, dir: repo, concern: "a", questions: [], writes: ["map/a/b"] });
     const { scout, timedOut } = await waitForScout(sent.dir);
     expect(timedOut).toBe(false);
-    expect(scout).toMatchObject({ state: "done", caller, plan: PLAN, writes: ["map/a/b"], store: MAP_STORE });
+    expect(scout).toMatchObject({ state: "done", caller, plan: PLAN, writes: ["map/a/b"], mapStore: MAP_STORE });
   });
 });
 
@@ -297,7 +297,7 @@ describe("scout records", () => {
     cwd: "/r/w",
     concern: "how a works",
     questions: [],
-    store: "map",
+    mapStore: "map",
     plan: null,
     writes: ["map/a/b"],
     commit: "c",

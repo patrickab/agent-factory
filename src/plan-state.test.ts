@@ -9,8 +9,8 @@ useCoreFixture();
 const test = caseTests();
 
 const STORE = "repo/p";
-const declared: NewPlanEvent = { kind: "declared", repo: "/r", name: "p", branch: "p", worktree: "/w", target: "main", brainstorm: "/r", origin: null };
-const open = { store: STORE, name: "p", repo: "/r", branch: "p", worktree: "/w", target: "main", brainstorm: "/r", origin: null, stage: "open", landed: null, landingFailure: null, minorsWaves: [] };
+const declared: NewPlanEvent = { kind: "declared", repo: "/r", planName: "p", branch: "p", worktree: "/w", target: "main", brainstormRepo: "/r", origin: null };
+const open = { plan: STORE, planName: "p", repo: "/r", branch: "p", worktree: "/w", target: "main", brainstormRepo: "/r", origin: null, stage: "open", landed: null, landingFailure: null, minorsWaves: [] };
 const runDir = () => join(memoryStoreRoot(), STORE, "run");
 
 const cases: { name: string; events: NewPlanEvent[]; expected: Partial<PlanState> }[] = [

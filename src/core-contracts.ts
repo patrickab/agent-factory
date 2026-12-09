@@ -78,23 +78,23 @@ async function factDefaults(store: string, name: string, raw: Params, path: stri
 }
 
 async function applyContract(params: Params, author: { by?: string; orchestrator?: string }): Promise<{ changed: string[]; changes: ContractChange[]; fact?: { path: string; id: string } }> {
-  const store = nonEmpty(params.store);
+  const plan = nonEmpty(params.plan);
   const name = nonEmpty(params.name);
-  if (store === undefined) throw new FactoryError("invalid", "contracts.apply needs store, the memory-store of the contract");
+  if (plan === undefined) throw new FactoryError("invalid", "contracts.apply needs plan, the plan store of the contract");
   if (name === undefined || !isContractName(name)) throw new FactoryError("invalid", "contracts.apply needs name, a contract name (A-Z a-z 0-9 . _ -)");
   return withContractsLock(async () => {
-    const op = await storeOp(store, name, params.op);
-    const before = await readContract(store, name);
-    const [result] = await apply(store, [op]);
+    const op = await storeOp(plan, name, params.op);
+    const before = await readContract(plan, name);
+    const [result] = await apply(plan, [op]);
     const fact = result.ok && result.id !== undefined && op.op !== "write_doc" ? { fact: { path: result.path, id: result.id } } : {};
-    const after = await readContract(store, name);
+    const after = await readContract(plan, name);
     const changes = contractChanges(before, after);
     const changed = [...new Set(changes.map((change) => change.path))].sort();
-    if (changes.length === 0) return { store, name, changed, changes, ...fact, notified: [], kept: [], done: [], orchestrators: [] };
+    if (changes.length === 0) return { plan, name, changed, changes, ...fact, notified: [], kept: [], done: [], orchestrators: [] };
     const note = contractNote(name, changes);
     const stamp = stampOf(after);
-    const reported = await reportContractChange(store, name, changes, stamp, author, (record, state) => notifyTask(record, name, stamp, note, state === "running"));
-    return { store, name, changed, changes, ...fact, ...reported };
+    const reported = await reportContractChange(plan, name, changes, stamp, author, (record, state) => notifyTask(record, name, stamp, note, state === "running"));
+    return { plan, name, changed, changes, ...fact, ...reported };
   });
 }
 
@@ -125,15 +125,15 @@ export function waveContractName(tag: string): string {
 
 /** The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on. */
 export async function writeWaveContract(waveId: string, plan: string, name: string, op: unknown): Promise<unknown> {
-  const result = await applyContract({ store: plan, name, op }, { orchestrator: waveId });
+  const result = await applyContract({ plan, name, op }, { orchestrator: waveId });
   const listing = { kind: "contract" as const, name, paths: result.changed, changes: result.changes, done: [], orchestrator: waveId };
   await appendWaveEvents(waveId, (fold) => ((fold.contracts ?? []).includes(name) ? null : [listing]));
   return result;
 }
 
 /** The architect's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; no wave lists it. */
-export async function writePlanContract(store: string, name: string, op: unknown): Promise<unknown> {
-  return applyContract({ store, name, op }, {});
+export async function writePlanContract(plan: string, name: string, op: unknown): Promise<unknown> {
+  return applyContract({ plan, name, op }, {});
 }
 
 export const CONTRACT_HANDLERS = {

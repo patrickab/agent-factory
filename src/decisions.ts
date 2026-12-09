@@ -77,12 +77,12 @@ export async function orchestratorQuestionCause(id: unknown): Promise<Cause> {
   return cause(orchestratorQuestionKey(file.declaration.id, file.events));
 }
 
-/** The latest rejection or block among the waves of `store` that list the contract `name`. */
-export async function contractCause(store: unknown, name: unknown): Promise<Cause> {
+/** The latest rejection or block among the waves of `plan` that list the contract `name`. */
+export async function contractCause(plan: unknown, name: unknown): Promise<Cause> {
   let latest: { at: string; key: string } | undefined;
-  for (const file of await listWaves({ plan: String(store) })) {
+  for (const file of await listWaves({ plan: String(plan) })) {
     const fold = file.fold;
-    if (fold.plan !== store || !(fold.contracts ?? []).includes(String(name))) continue;
+    if (fold.plan !== plan || !(fold.contracts ?? []).includes(String(name))) continue;
     if (fold.stage !== "blocked") continue;
     const key = await waveKey(file);
     const at = file.events.findLast((event) => event.kind === "stage")?.at ?? "";
