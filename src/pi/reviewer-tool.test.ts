@@ -115,9 +115,9 @@ describe("reviewer tools", () => {
     const storeEnv = { MEMORY_STORE_ROOT: root };
     await withExtension({ ...storeEnv, FACTORY_ORCHESTRATOR_PLAN: "plan-map", FACTORY_ORCHESTRATOR_WAVE: crypto.randomUUID(), FACTORY_ORCHESTRATOR_WORKTREE: repo }, async (registered) => {
       const mapWrite = registered.get("map_write");
-      const added = await call(mapWrite, { path: "map/waves/log", description: "who writes a wave", text: "only waves.ts writes it (src/waves.ts:1)" });
+      const added = await call(mapWrite, { path: "map/waves/log", description: "who writes a wave", text: "only waves.ts writes it (src/waves.ts:1)", files: ["a.txt"] });
       expect(added.isError).toBeUndefined();
-      expect(readStore(root, mapStore).memories["map/waves/log"]).toEqual([`only waves.ts writes it (src/waves.ts:1)\n(explored at ${commit})`]);
+      expect(readStore(root, mapStore).memories["map/waves/log"]).toEqual([`only waves.ts writes it (src/waves.ts:1)\nfiles: a.txt\n(explored at ${commit})`]);
       expect((await call(mapWrite, { path: "../run/contract/core.md", description: "d", text: "t" })).isError).toBe(true);
     });
   });

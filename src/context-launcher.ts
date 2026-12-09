@@ -14,12 +14,7 @@ import type { AgentRole } from "./role-settings.ts";
 import type { TaskLane } from "./task-shape.ts";
 import type { ActionName } from "./core.ts";
 import { readJsonl } from "./util.ts";
-// Registers the brainstorm logs, which the role prompts' placeholders name.
-import "./brainstorm.ts";
-import { primaryCheckout } from "./git.ts";
-import { runCommand } from "./run.ts";
-import { loadSettings, resolveSettings } from "./settings.ts";
-import { mapFacts, mapListing, mapPathOrNull, readMap, readModuleMap, renderMap, repoStoreName, staleEntries, staleFacts, type MapFile } from "repo-map";
+import { mapFacts, mapListing, mapPathOrNull, readMap, readModuleMap, repoStoreName, staleFacts, type MapFile } from "repo-map";
 import {
   CODER_REQUEST_LINE,
   PROMPT_AGENT_COMMUNICATION,
@@ -198,7 +193,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
     tools: {
       actions: [],
       factoryTools: [
-        "scout", "feedback", "contract_write", "map_read", "map_write", "map_retire", "module_map_write",
+        "scout", "feedback", "contract_write", "map_read", "map_write", "map_retire",
         "add_task", "change_task", "retry_task", "message_task", "order_wave", "ask_supervisor", "orchestration_done",
       ],
       otherTools: READING_AND_BASH_TOOLS,
@@ -227,7 +222,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "questions", heading: "## Questions" },
       SCOUT_BRIEF_INSTRUCTION,
     ],
-    tools: { actions: [], factoryTools: ["git", "map_read", "map_write", "map_retire", "module_map_write"], otherTools: READING_TOOLS },
+    tools: { actions: [], factoryTools: ["git", "map_read", "map_write", "map_retire"], otherTools: READING_TOOLS },
   },
 };
 
@@ -366,26 +361,11 @@ async function mapFilesOf(dir: string, tip: string | undefined): Promise<MapFile
   return readMap(await repoStoreName(dir), dir, { tip });
 }
 
-/** Every file the facts of `files` cite, with each folder above it as `<dir>/`. */
-function citedModulePaths(files: readonly MapFile[]): Set<string> {
-  const paths = new Set<string>();
-  for (const cite of files.flatMap((file) => file.facts.flatMap((fact) => fact.cites))) {
-    const parts = cite.replace(/^\.\//, "").split("/");
-    paths.add(parts.join("/"));
-    for (let depth = 1; depth < parts.length; depth++) paths.add(`${parts.slice(0, depth).join("/")}/`);
-  }
-  return paths;
-}
-
-/** The stale module-map entries and stale facts of the map files `area` (contract map-composition: stale-area); "" when none. */
-async function staleAreaOf(dir: string, files: readonly MapFile[], area: readonly string[]): Promise<string> {
+/** The stale facts of the map files `area` (contract map-composition: stale-area); "" when none. */
+function staleAreaOf(files: readonly MapFile[], area: readonly string[]): string {
   const areaPaths = new Set(area.map((path) => mapPathOrNull(path) ?? path));
   const areaFiles = files.filter((file) => areaPaths.has(file.path));
-  const modulePaths = citedModulePaths(areaFiles);
-  const entries = (await staleEntries(dir)).filter((entry) => modulePaths.has(entry.path));
-  const entryLines = entries.map((entry) => `- ${entry.path}: ${entry.reason}`);
-  const factLines = staleFacts(areaFiles).map((fact) => `- ${fact.path} [${fact.id}]: ${fact.reason}`);
-  return [...entryLines, ...factLines].join("\n");
+  return staleFacts(areaFiles).map((fact) => `- ${fact.path} [${fact.id}]: ${fact.reason}`).join("\n");
 }
 
 /** The module map, the map's listing, the `named` files whole and what is stale in `area` of `dir`'s repository (contract map-composition: inputs). */
@@ -395,25 +375,15 @@ export async function moduleMapInputs(dir: string, map: { named: readonly string
     moduleMap: await readModuleMap(dir),
     mapListing: mapListing(files) || "(empty)",
     mapFiles: namedFilesWhole(files, map.named),
-    staleArea: map.area === undefined ? "" : await staleAreaOf(dir, files, map.area),
+    staleArea: map.area === undefined ? "" : staleAreaOf(files, map.area),
   };
 }
 
-const OVER_LIMIT_LINE = "The map is over its size limit: read a file's facts with map_read.";
-
-/**
- * The map as an agent's context, the body under the one heading the context declarations give it.
- * - Within the repository's `maxMapChars`: the rendered map (current facts only)
- * - Over it: the `named` files whole (a missing one named), then the listing of the others
- */
+/** The map as an agent's context, the body under the one heading the context declarations give it: the `named` files whole (a missing one named), then the listing of the others. */
 export async function mapPart(dir: string, named: readonly string[], tip?: string): Promise<string> {
   const files = await mapFilesOf(dir, tip);
-  const rendered = renderMap(files);
-  const { primary } = await primaryCheckout(runCommand, dir);
-  const { maxMapChars } = resolveSettings([await loadSettings(primary)]);
-  if (rendered.length <= maxMapChars) return rendered;
   const namedPaths = new Set(named.map((path) => mapPathOrNull(path) ?? path));
   const otherFiles = files.filter((file) => !namedPaths.has(file.path));
   const namedPart = namedFilesWhole(files, named);
-  return [OVER_LIMIT_LINE, ...(namedPart === "" ? [] : [namedPart]), mapListing(otherFiles) || "(empty)"].join("\n\n");
+  return [...(namedPart === "" ? [] : [namedPart]), mapListing(otherFiles) || "(empty)"].join("\n\n");
 }

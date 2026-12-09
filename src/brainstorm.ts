@@ -5,13 +5,12 @@
  * The role tables live here, not in memory-store's log: they name this repository's Logs, which the package cannot know
  * Every refs field and every `from` id is checked against the log it points into when written; a question is answered
  * while a live decision lists it in `closes_questions` (`brainstorm-graph.ts` derives it), so nothing is kept in step by hand.
- * Registers its seven logs for placeholders (`registerLog`) at module load.
  * Provides `openBrainstorm`, `findBrainstorm`, `lookBrainstorm`, `itemsByPriority`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`; consumes memory-store's log primitive.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { choice, line, lines, Log, number, priority, record, refs, registerLog, Role, schema, text, type Field, type Item, type RecordType } from "memory-store";
+import { choice, line, lines, Log, number, priority, record, refs, Role, schema, text, type Field, type Item, type RecordType } from "memory-store";
 import { FEEDBACK_KINDS } from "./feedback.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { factoryHome } from "./settings.ts";
@@ -227,17 +226,6 @@ function brainstormOf(repo: string): Brainstorm {
   brainstorms.set(repo, brainstorm);
   return brainstorm;
 }
-
-const RECORD_OF: Record<BrainstormRecordName, RecordType> = {
-  idea: ideaRecord,
-  question: questionRecord,
-  decision: decisionRecord,
-  plan: planRecord,
-  specification: specificationRecord,
-  point: pointRecord,
-  feedback: feedbackRecord,
-};
-for (const name of BRAINSTORM_RECORDS) registerLog(RECORD_OF[name], (repo) => brainstormOf(repo).log(name));
 
 /** The brainstorm of `repo` (its primary checkout), its store created when missing. */
 export async function openBrainstorm(repo: string): Promise<Brainstorm> {

@@ -1,16 +1,15 @@
 /**
- * The map tools of every agent over the `repo-map` package: `map_read`, `map_write`, `map_retire`, `map_move` and
- * `module_map_write` (the module map's one-line descriptions).
+ * The map tools of every agent over the `repo-map` package: `map_read`, `map_write`, `map_retire` and `map_move`.
  * - The store and the commit come from the caller's context, never from the model; the write rules are the package's
  * - A scout's writes (`scoutDir` in the context) are appended to its written log
  * - With `writes` in the context the writing tools refuse every other path; nothing is written
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { DESCRIPTION_PROMPT, headCommit, mapFactsOf, mapListing, mapMove, mapPath, mapRetire, mapWrite, readMap, removeDescriptions, repoStoreName, writeDescriptions } from "repo-map";
+import { headCommit, mapFactsOf, mapListing, mapMove, mapPath, mapRetire, mapWrite, readMap, repoStoreName } from "repo-map";
 import { writtenLog } from "../scouts.ts";
 import { toolError, toolText } from "./tool.ts";
 
-export const MAP_TOOLS = ["map_read", "map_write", "map_retire", "map_move", "module_map_write"] as const;
+export const MAP_TOOLS = ["map_read", "map_write", "map_retire", "map_move"] as const;
 export type MapToolName = (typeof MAP_TOOLS)[number];
 /**
  * The map's store, a checkout of its repository and that checkout's HEAD; `by`: the writing role; `writes`: the only
@@ -53,22 +52,23 @@ const TOOLS: Record<MapToolName, MapTool> = {
   map_write: {
     label: "Map write",
     description:
-      "Write a fact to the repository's map: what holds in the code, each claim with file:line.\n- Without `id`: adds a fact to the file; a new file needs `description`\n- With `id`: replaces that fact\n- The commit you explored at is stamped for you\n- A caller limited to its own paths (a scout's `writes`) is refused any other path; nothing is written",
+      "Write a fact to the repository's map: what holds in the code, with the files it is about.\n- Without `id`: adds a fact to the file; a new file needs `description`\n- With `id`: replaces that fact\n- The commit you explored at is stamped for you\n- A caller limited to its own paths (a scout's `writes`) is refused any other path; nothing is written",
     promptSnippet: "Add a fact to a map file, or replace one by its id",
     parameters: {
       type: "object",
-      required: ["path", "text"],
+      required: ["path", "text", "files"],
       properties: {
         path: { type: "string", description: `The file on the subject (${PATH_HINT}): the existing one, else a new one` },
-        text: { type: "string", description: "The fact: what holds, each claim with file:line" },
+        text: { type: "string", description: "The fact: what holds in the code" },
+        files: { type: "array", items: { type: "string" }, description: "The repository files the fact is about, relative to the repository root" },
         description: { type: "string", description: "One line: what the file covers; required for a new file, replaces the file's" },
         id: { type: "string", description: "The id of the fact to replace (map_read shows it); omit to add" },
       },
     },
     writes: (params) => [params.path],
-    async run(params, { store, commit, by, scoutDir }) {
-      const { path, text, description, id } = params as { path: string; text: string; description?: string; id?: string };
-      const written = await mapWrite({ store, commit, path, text, description, id });
+    async run(params, { store, cwd, commit, by, scoutDir }) {
+      const { path, text, files, description, id } = params as { path: string; text: string; files: string[]; description?: string; id?: string };
+      const written = await mapWrite({ store, repositoryDir: cwd, commit, path, text, files, description, id });
       if (scoutDir !== undefined) await writtenLog(scoutDir).add({ op: written.op, path: written.path }, by);
       return toolText(`${written.op === "add" ? "added a fact to" : "replaced the fact in"} ${written.path}`, written);
     },
@@ -101,36 +101,6 @@ const TOOLS: Record<MapToolName, MapTool> = {
     async run(params, { store }) {
       const moved = await mapMove(store, params.from as string, params.into as string);
       return toolText(`moved ${moved.moved} facts from ${moved.from} into ${moved.into}`, moved);
-    },
-  },
-  module_map_write: {
-    label: "Module map write",
-    description: `Write or remove one-line descriptions of the module map's paths (files, folders ending in \`/\`, relative to the repository root).\n\n${DESCRIPTION_PROMPT}`,
-    promptSnippet: "Describe module map paths in one line each, or remove their descriptions",
-    parameters: {
-      type: "object",
-      required: [],
-      properties: {
-        lines: {
-          type: "array",
-          description: "The descriptions to write",
-          items: {
-            type: "object",
-            required: ["path", "line"],
-            properties: { path: { type: "string", description: "The path as the module map shows it" }, line: { type: "string", description: "One line" } },
-          },
-        },
-        remove: { type: "array", items: { type: "string" }, description: "Paths whose descriptions to remove; give `lines`, `remove` or both" },
-      },
-    },
-    writes: () => [],
-    async run(params, { cwd, by }) {
-      const lines = (params.lines as { path: string; line: string }[] | undefined) ?? [];
-      const remove = (params.remove as string[] | undefined) ?? [];
-      if (lines.length === 0 && remove.length === 0) throw new Error("give `lines` or `remove`; nothing was written");
-      if (lines.length > 0) await writeDescriptions(cwd, lines, by);
-      if (remove.length > 0) await removeDescriptions(cwd, remove, by);
-      return toolText(`wrote ${lines.length} lines, removed ${remove.length} paths`);
     },
   },
 };

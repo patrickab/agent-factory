@@ -129,11 +129,11 @@ describe("scouts.start", () => {
 
   test("a scout writes only its paths of the repository's map, stamped with its HEAD", async () => {
     const repo = makeRepo();
-    scoutPlan({ writes: [{ path: "map/a/b", description: "b", text: "a.txt:1 holds a" }, { path: "map/a/c", description: "c", text: "a.txt:1 holds c" }] });
+    scoutPlan({ writes: [{ path: "map/a/b", description: "b", text: "a.txt:1 holds a", files: ["a.txt"] }, { path: "map/a/c", description: "c", text: "a.txt:1 holds c", files: ["a.txt"] }] });
     const { scout } = (await callAction("scouts.start", { concern: "a", writes: ["map/a/b"], wait: true }, { cwd: repo, origin: "s" })) as { scout: ScoutView };
     const head = git(repo, "rev-parse", "HEAD");
     const memories = readStore(storeRoot(), MAP_STORE).memories;
-    expect(memories["map/a/b"]).toEqual([`a.txt:1 holds a\n(explored at ${head})`]);
+    expect(memories["map/a/b"]).toEqual([`a.txt:1 holds a\nfiles: a.txt\n(explored at ${head})`]);
     expect(memories["map/a/c"] ?? []).toEqual([]);
     expect(scout.written).toEqual(["map/a/b"]);
   });

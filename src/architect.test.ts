@@ -42,7 +42,7 @@ async function plannedPlan(): Promise<Plan> {
   await writePlanFile(store, [{ id: "a", title: "Goal a", requirements: ["REQ-A"] }]);
   const mapStore = basename(repo);
   const mapData = readStore(storeRoot(), mapStore);
-  writeStore(storeRoot(), mapStore, { ...mapData, dirs: ["map"], descriptions: { [READING_FILE]: "Topic" }, memories: { ...mapData.memories, [READING_FILE]: [`The topic fact\n(explored at ${git(repo, "rev-parse", "HEAD")})`] } });
+  writeStore(storeRoot(), mapStore, { ...mapData, dirs: ["map"], descriptions: { [READING_FILE]: "Topic" }, memories: { ...mapData.memories, [READING_FILE]: [`The topic fact\nfiles: a.txt\n(explored at ${git(repo, "rev-parse", "HEAD")})`] } });
   const planData = readStore(storeRoot(), store);
   writeStore(storeRoot(), store, { ...planData, memories: { ...planData.memories, "run/contract/core/rules": ["core rules hold"] } });
   return { repo, store };
@@ -98,7 +98,7 @@ describe("runArchitect", () => {
     expect(readStore(storeRoot(), plan.store).memories["run/contract/api/shape"]).toBeDefined();
 
     const brief = readFileSync(join(architectDir(plan.store), turn.id, "brief.md"), "utf8");
-    for (const part of ["THE PLAN DOCUMENT", READING_FILE, "The topic fact", "core rules hold"]) expect(brief).toContain(part);
+    for (const part of ["THE PLAN DOCUMENT", READING_FILE, "map/area/topic", "core rules hold"]) expect(brief).toContain(part);
     expect(brief).not.toContain("## The reading lists of the waves not started");
     const architectOrder = ["## The repository's map", "## The plan\n", "## The plan's contracts", "# Architecting the plan", "The code is in"].map((part) => brief.indexOf(part));
     expect(architectOrder.every((index, at) => index >= 0 && (at === 0 || index > architectOrder[at - 1]!))).toBe(true);

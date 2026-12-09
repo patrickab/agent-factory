@@ -200,7 +200,7 @@ async function mappedWave(): Promise<{ id: string; repo: string }> {
   writeFileSync(join(repo, "cited.txt"), "after\n");
   git(repo, "commit", "--quiet", "-am", "change cited");
   // Seeded ids count from the newest: the current fact is f0, the stale one f1.
-  const listed = [`STALE-FACT at cited.txt:1\n(explored at ${explored})`, `CURRENT-FACT at cited.txt:1\n(explored at ${git(repo, "rev-parse", "HEAD")})`];
+  const listed = [`STALE-FACT at cited.txt:1\nfiles: cited.txt\n(explored at ${explored})`, `CURRENT-FACT at cited.txt:1\nfiles: cited.txt\n(explored at ${git(repo, "rev-parse", "HEAD")})`];
   writeMap(repo, { "map/area/listed": listed, "map/area/other": [`FACT-OTHER\n(explored at ${explored})`] });
   return { id, repo };
 }

@@ -3,7 +3,6 @@ import { beforeEach, expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
-import { writeDescriptions } from "repo-map";
 import { writeStore } from "./store-test-kit.ts";
 import { scoutBrief } from "./scout-runner.ts";
 import { waitForScout } from "./core-scouts.ts";
@@ -43,7 +42,9 @@ function declarationIn(repo: string): ScoutDeclaration {
 test("the module map comes before the listing, concern and questions", async () => {
   const repo = makeRepo();
   const declaration = declarationIn(repo);
-  await writeDescriptions(repo, [{ path: "a.txt", line: "MODULE-MAP" }], "test");
+  writeFileSync(join(repo, "m.ts"), "// MODULE-MAP\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "module");
   const brief = (await scoutBrief(declaration, repo)).text;
   const order = ["## The module map", "MODULE-MAP", "map/area/one", "CONCERN", "QUESTION"].map((text) => brief.indexOf(text));
   expect(order.every((index) => index >= 0)).toBe(true);

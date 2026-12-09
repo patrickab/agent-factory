@@ -232,7 +232,7 @@ The repository's map keeps what was learned about its code, a file per subject w
 /** The heading and instruction of the stale module-map entries and map facts of an agent's area. */
 export const PROMPT_STALE_AREA = `## Stale in your area
 
-The module-map entries and map facts of your area that are stale: refresh them. Describe a \`missing\` path and fix a \`changed\` one with module_map_write, drop a \`gone\` one with its \`remove\`; check a stale fact against the code and replace it (map_write with its id) or retire it (map_retire).`;
+The map facts of your area that are stale: refresh them. Check a stale fact against the code and replace it (map_write with its id) or retire it (map_retire).`;
 
 /** The scout's closing line, the last part of its first message. */
 export const SCOUT_BRIEF_INSTRUCTION = "The text above is your brief as a scout: follow it and end with the report it describes.";

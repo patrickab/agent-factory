@@ -4,10 +4,10 @@
  *   factory home tells the declaring session once (`render` notices)
  * - A repository without a memory store renders nothing and records nothing
  */
-import { mkdir, readdir, readFile } from "node:fs/promises";
-import { join } from "node:path";
-import { MemoryStoreError, renderMemoryStore } from "memory-store";
-import { repoMapPlugin, repoStoreName } from "repo-map";
+import { mkdir, readdir, readFile, rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { MemoryStoreError } from "memory-store";
+import { mapFacts, readMap, readModuleMap, repoStoreName } from "repo-map";
 import { card, notice } from "./cards.ts";
 import { feature } from "./feature.ts";
 import { commitFile, git } from "./git.ts";
@@ -31,14 +31,25 @@ export async function renderDocs(exec: Exec, root: string, failure: { origin: st
   let repo = root;
   try {
     repo = await repoStoreName(root);
-    const rendered = await renderMemoryStore(repo, join(root, DOCS_DIR), [repoMapPlugin(root)]);
-    if (rendered.written.length === 0) return false;
+    const mapFiles = await readMap(repo, root);
+    if (mapFiles.length === 0) return false;
+    await writeDocs(join(root, DOCS_DIR), { "module-map": await readModuleMap(root), ...Object.fromEntries(mapFiles.map((file) => [file.path, mapFacts([file])])) });
     return await commitFile(exec, root, DOCS_DIR, RENDER_COMMIT_SUBJECT);
   } catch (error) {
     if (error instanceof MemoryStoreError && error.code === "memory_store_missing") return false;
     await restoreDocs(exec, root);
     await writeRenderFailure({ ...failure, repo, error: errorText(error) });
     return false;
+  }
+}
+
+/** Replaces `docsDir` whole by one `<name>.md` per entry of `pages`. */
+async function writeDocs(docsDir: string, pages: Record<string, string>): Promise<void> {
+  await rm(docsDir, { recursive: true, force: true });
+  for (const [name, text] of Object.entries(pages)) {
+    const path = join(docsDir, `${name}.md`);
+    await mkdir(dirname(path), { recursive: true });
+    await writeAtomic(path, text);
   }
 }
 

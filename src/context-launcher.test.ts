@@ -3,11 +3,9 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { writeDescriptions } from "repo-map";
 import { compose, contextPart, mapPart, moduleMapInputs, readAgentContexts, recordContext } from "./context-launcher.ts";
 import { PROMPT_ORCHESTRATOR, SCOUT_BRIEF_INSTRUCTION } from "./prompts.ts";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
-import { saveSettings } from "./settings.ts";
 import { writeStore } from "./store-test-kit.ts";
 
 useCoreFixture();
@@ -90,13 +88,13 @@ test("readAgentContexts folds launches, their parts and first answers; a missing
 });
 
 const storeRoot = () => join(caseDir, "stores");
-const stamped = (text: string, commit: string) => `${text}\n(explored at ${commit})`;
+const stamped = (text: string, file: string, commit: string) => `${text}\nfiles: ${file}\n(explored at ${commit})`;
 
 /** A repository with tracked `a.ts` and `b.ts`, its store under the case's root. */
 function mapRepo(): string {
   process.env.MEMORY_STORE_ROOT = storeRoot();
   const repo = makeRepo();
-  writeFileSync(join(repo, "a.ts"), "a\n");
+  writeFileSync(join(repo, "a.ts"), "/** A-DESCRIPTION */\na\n");
   writeFileSync(join(repo, "b.ts"), "b\n");
   git(repo, "add", "-A");
   git(repo, "commit", "--quiet", "-m", "files");
@@ -107,18 +105,17 @@ test("moduleMapInputs: the module map, the listing by last change and the named 
   const repo = mapRepo();
   const head = git(repo, "rev-parse", "HEAD");
   writeStore(storeRoot(), basename(repo), {
-    memories: { "map/x/old": [stamped("OLD-FACT a.ts:1", head)], "map/x/new": [stamped("NEW-FACT b.ts:1", head)] },
+    memories: { "map/x/old": [stamped("OLD-FACT", "a.ts", head)], "map/x/new": [stamped("NEW-FACT", "b.ts", head)] },
     docs: {},
     dirs: ["map"],
     descriptions: { "map/x/old": "old", "map/x/new": "new" },
     updated: { "map/x/old": "2001-01-01T00:00:00Z", "map/x/new": "2000-01-01T00:00:00Z" },
   });
-  await writeDescriptions(repo, [{ path: "a.ts", line: "A-DESCRIPTION" }], "test");
 
   const inputs = await moduleMapInputs(repo, { named: ["map/x/old", "map/x/missing"] });
 
-  expect(inputs.moduleMap).toContain("A-DESCRIPTION");
-  expect(inputs.moduleMap).toContain("b.ts — ?");
+  expect(inputs.moduleMap).toContain("a.ts — A-DESCRIPTION");
+  expect(inputs.moduleMap).toContain("- b.ts\n");
   expect(inputs.mapListing.indexOf("map/x/new")).toBeLessThan(inputs.mapListing.indexOf("map/x/old"));
   expect(inputs.mapFiles).toContain("OLD-FACT");
   expect(inputs.mapFiles).not.toContain("NEW-FACT");
@@ -126,35 +123,29 @@ test("moduleMapInputs: the module map, the listing by last change and the named 
   expect(inputs.staleArea).toBe("");
 });
 
-test("mapPart: the rendered map within maxMapChars; over it the named files whole, a missing one named, the others listed", async () => {
+test("mapPart: the named files whole, a missing one named, the others listed", async () => {
   const repo = mapRepo();
   const first = git(repo, "rev-parse", "HEAD");
   writeFileSync(join(repo, "a.ts"), "changed\n");
   git(repo, "commit", "--quiet", "-am", "change a");
   const head = git(repo, "rev-parse", "HEAD");
   writeStore(storeRoot(), basename(repo), {
-    memories: { "map/area/one": [stamped("STALE-ONE a.ts:1", first), stamped("CURRENT-ONE b.ts:1", head)], "map/area/two": [stamped("FACT-TWO b.ts:1", head)] },
+    memories: { "map/area/one": [stamped("STALE-ONE", "a.ts", first), stamped("CURRENT-ONE", "b.ts", head)], "map/area/two": [stamped("FACT-TWO", "b.ts", head)] },
     docs: {},
     dirs: ["map"],
     descriptions: { "map/area/one": "one", "map/area/two": "two" },
   });
   const named = ["map/area/one", "map/area/missing"];
 
-  const within = await mapPart(repo, named);
-  expect(within).toContain("CURRENT-ONE");
-  expect(within).toContain("FACT-TWO");
-  expect(within).not.toContain("STALE-ONE");
-
-  await saveSettings(repo, { maxMapChars: 1 });
-  const over = await mapPart(repo, named);
-  expect(over).toContain("CURRENT-ONE");
-  expect(over).toContain("STALE-ONE");
-  expect(over).toContain("### map/area/missing (missing from the map)");
-  expect(over).toContain("- map/area/two — two · 1 facts");
-  expect(over).not.toContain("FACT-TWO");
+  const part = await mapPart(repo, named);
+  expect(part).toContain("CURRENT-ONE");
+  expect(part).toContain("STALE-ONE");
+  expect(part).toContain("### map/area/missing (missing from the map)");
+  expect(part).toContain("- map/area/two — two · 1 facts");
+  expect(part).not.toContain("FACT-TWO");
 });
 
-test("moduleMapInputs with an area: the stale module-map entries its facts cite and its stale facts, nothing outside it", async () => {
+test("moduleMapInputs with an area: its stale facts with their changed files, nothing current or outside it", async () => {
   process.env.MEMORY_STORE_ROOT = storeRoot();
   const repo = makeRepo();
   mkdirSync(join(repo, "src"));
@@ -167,7 +158,7 @@ test("moduleMapInputs with an area: the stale module-map entries its facts cite 
   git(repo, "commit", "--quiet", "-am", "change a");
   const head = git(repo, "rev-parse", "HEAD");
   writeStore(storeRoot(), basename(repo), {
-    memories: { "map/x/y": [stamped("A-FACT src/a.ts:1", first)], "map/z/w": [stamped("B-FACT src/b.ts:1", head)] },
+    memories: { "map/x/y": [stamped("A-FACT", "src/a.ts", first), stamped("C-FACT", "src/b.ts", first)], "map/z/w": [stamped("B-FACT", "src/b.ts", head)] },
     docs: {},
     dirs: ["map"],
     descriptions: { "map/x/y": "y", "map/z/w": "w" },
@@ -175,9 +166,8 @@ test("moduleMapInputs with an area: the stale module-map entries its facts cite 
 
   const { staleArea } = await moduleMapInputs(repo, { named: [], area: ["map/x/y"] });
 
-  expect(staleArea).toContain("- src/a.ts: missing");
-  expect(staleArea).toContain("- src/: missing");
-  expect(staleArea).toMatch(/- map\/x\/y \[\w+\]: /);
+  expect(staleArea.split("\n")).toHaveLength(1);
+  expect(staleArea).toMatch(/^- map\/x\/y \[\w+\]: changed src\/a\.ts$/);
   expect(staleArea).not.toContain("src/b.ts");
   expect(staleArea).not.toContain("map/z/w");
   expect((await moduleMapInputs(repo, { named: [] })).staleArea).toBe("");
