@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { answerQuestion, relayChanges, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
 import { oneLine } from "./core-shared.ts";
 import { isRedOnBase, noteToSupervisor, waveTaskViews } from "./core-waves.ts";
-import { afterLook, startWaveTasks } from "./wave-start.ts";
+import { afterLook, proofGate, startWaveTasks } from "./wave-start.ts";
 import { undoConflictBranch } from "./wave-fixes.ts";
 import { reviewNext } from "./review-each.ts";
 import type { Finding } from "./state.ts";
@@ -121,6 +121,14 @@ export async function build(fold: WaveFold): Promise<Next> {
     const holdDetail = `its tasks are done; it reviews once the waves it comes after merged: ${stackedOn.map(short).join(", ")}`;
     const held = await appendWaveEvents(id, (now) => (now.stage === "building" && now.detail !== holdDetail ? [{ kind: "stage", stage: "building", reason: null, detail: holdDetail }] : null));
     if (held !== null) log(id, holdDetail);
+    return "wait";
+  }
+  const gate = await proofGate(fold);
+  if (gate.state === "failed") return move("blocked", "gates", gate.detail);
+  if (gate.state === "running") {
+    const proofDetail = `its tasks start once the gate proof ${short(gate.id)} of ${fold.target} passed`;
+    const waiting = await appendWaveEvents(id, (now) => (now.stage === "building" && now.detail !== proofDetail ? [{ kind: "stage", stage: "building", reason: null, detail: proofDetail }] : null));
+    if (waiting !== null) log(id, proofDetail);
     return "wait";
   }
   const env = process.env;

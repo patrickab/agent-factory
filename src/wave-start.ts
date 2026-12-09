@@ -50,7 +50,7 @@ async function freeCancelledWavesBranch(repo: string, branch: string, target: st
 type AfterLook = { waiting: string[]; stackedOn: string[]; never: string | null };
 
 /**
- * A queued wave that can start and that nothing starts: every wave it names is merged, its proof rests, and neither its
+ * A queued wave that can start and that nothing starts: every wave it names is merged, and neither its
  * runner nor one of theirs lives (a merged wave's runner died before it poked). It counts as interrupted; `waves.retry`
  * pokes it. One it would stack on waits for that wave's runner, which pokes it (a stack that conflicts waits for the merge).
  */
@@ -58,7 +58,7 @@ export async function queueStalled(fold: WaveFold, look: AfterLook, running: boo
   const isWaiting = look.waiting.length > 0 || look.stackedOn.length > 0;
   if (fold.stage !== "queued" || running || look.never !== null || isWaiting) return false;
   for (const id of fold.after) if ((await liveWaveRunners(id)).length > 0) return false;
-  return fold.proof === undefined || proofRests(await proofView(fold.proof));
+  return true;
 }
 
 /**
@@ -120,14 +120,6 @@ export async function startQueuedWave(id: string): Promise<boolean> {
   if (waiting.length > 0) return false;
   const block = async (detail: string, reason: WaveReason = "infra") =>
     (await appendWaveEvents(id, (now) => (now.stage === "queued" ? [{ kind: "stage", stage: "blocked", reason, detail }] : null))) !== null;
-  if (fold.proof !== undefined) {
-    const proof = await proofView(fold.proof);
-    if (!proofRests(proof)) return false;
-    if (proofNeedsAttention(proof)) {
-      const failure = proof.failing === null ? "was interrupted" : `failed at ${proof.failing.step}: ${proof.failing.tail}\n(full output: ${proof.failing.log})`;
-      return block(`the gate proof ${short(proof.id)} of ${fold.target} ${failure}; fix the target, then waves.cancel and start the wave again`, "gates");
-    }
-  }
   let base: string | null;
   try {
     base = await cutWaveBranch(fold, stackedOn);
@@ -155,6 +147,37 @@ async function cutWaveBranch(fold: WaveFold, stackedOn: readonly string[]): Prom
   if (base === null) return null;
   await git(runCommand, repo, ["branch", "--force", branch, base]);
   return base;
+}
+
+export type ProofGate = { state: "passed" } | { state: "running"; id: string } | { state: "failed"; detail: string };
+
+/** Whether the wave's tasks may start: its gate proof (none, passed or flaky) passed, still runs, or failed. */
+export async function proofGate(fold: Pick<WaveFold, "proof" | "target">): Promise<ProofGate> {
+  if (fold.proof === undefined) return { state: "passed" };
+  const proof = await proofView(fold.proof);
+  if (!proofRests(proof)) return { state: "running", id: proof.id };
+  if (!proofNeedsAttention(proof)) return { state: "passed" };
+  const shown = `the gate proof ${short(proof.id)} of ${fold.target}`;
+  if (proof.failing === null) return { state: "failed", detail: `${shown} was interrupted; waves.retry proves it again` };
+  const { step, tail, log } = proof.failing;
+  return { state: "failed", detail: `${shown} failed at ${step}: ${tail}\n(full output: ${log}); fix the target, then waves.retry` };
+}
+
+/**
+ * `waves.retry` on a wave whose gate proof failed or was interrupted: its still empty branch moves to the target's
+ * tip, which is proven again (`baseProof`). Resolves with the `proof` event for that tip; null when its proof is fine.
+ */
+export async function reproveWave(fold: WaveFold, env: RunnerEnv): Promise<NewWaveEvent | null> {
+  if (fold.proof === undefined || !proofNeedsAttention(await proofView(fold.proof))) return null;
+  let tip: string | null;
+  try {
+    tip = await cutWaveBranch(fold, []);
+  } catch (error) {
+    throw new FactoryError("failed", `its branch ${fold.branch} cannot move to ${fold.target}: ${oneLine(errorText(error))}`);
+  }
+  if (tip === null) throw new FactoryError("failed", `its branch ${fold.branch} cannot move to ${fold.target}`);
+  const proof = await baseProof(fold.repo, fold.target, tip, fold.origin, env);
+  return { kind: "proof", base: tip, ...(proof === null ? {} : { proof }) };
 }
 
 /** The stack commit on `target` of the changes of the waves `ids`, in order; null when they conflict or a branch is gone. */
@@ -199,7 +222,7 @@ export async function pokeQueuedAfter(id: string, env?: RunnerEnv): Promise<stri
  */
 export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: AbortSignal): Promise<string[]> {
   const { declaration, fold } = await readWave(id);
-  if (!startsTasks(fold.stage)) return [];
+  if (!startsTasks(fold.stage) || (await proofGate(fold)).state !== "passed") return [];
   const { states } = await waveTaskViews(fold);
   // The wave's resolved models and roles: stored settings changed since never reach its tasks.
   const { models, roles, maxRounds, review } = declaration.overrides;
@@ -341,7 +364,7 @@ export const WAVE_START_HANDLERS = {
     checkFileOverlaps(specs);
     // Last of the checks: freeing changes git state, so a refused start leaves it as it was.
     if (await localBranchExists(repo, branch)) await freeCancelledWavesBranch(repo, branch, target, tag);
-    // A queued wave's branch moves to the target's tip when it starts (`startQueuedWave`).
+    // A queued wave's branch moves to the target's tip when it starts (`startQueuedWave`); one without `after` starts at once, its tasks wait for the proof.
     const base = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${target}^{commit}`]);
     // A wave after others starts on a tip their merge produced: known green.
     const proof = after.length > 0 ? null : await baseProof(repo, target, base, origin ?? null, env ?? process.env);

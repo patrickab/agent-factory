@@ -21,7 +21,7 @@ import { line, Log, record } from "memory-store";
 import type { RunnerEnv } from "./spawn.ts";
 import { passed } from "./state.ts";
 import { pokeWave } from "./wave-poke.ts";
-import { listWaves } from "./waves.ts";
+import { listWaves, waveFinal } from "./waves.ts";
 import { errorText, FactoryError, ifMissing, outputTail } from "./util.ts";
 
 export type ProofState = "running" | "passed" | "flaky" | "failing";
@@ -161,7 +161,7 @@ async function startProof(repo: string, branch: string, commit: string, origin: 
 }
 
 /**
- * The proof a wave starting on `commit` waits for, null when the tip is known green without one: it has no
+ * The proof the tasks of a wave on `commit` wait for, null when the tip is known green without one: it has no
  * `merge_gates`, or a wave's merge produced it. A passed, flaky or running proof of the tip is reused, else one starts.
  */
 export async function baseProof(repo: string, branch: string, commit: string, origin: string | null, env: RunnerEnv): Promise<string | null> {
@@ -267,7 +267,7 @@ export async function runProof(id: string): Promise<void> {
   await proofLog(id).event({ ...end, steps }, "factory");
   log(id, end.state);
   for (const wave of await listWaves(declaration.repo)) {
-    if (wave.fold.stage === "queued" && wave.fold.proof === id) await pokeWave(wave.fold.id).catch((error: unknown) => log(id, `poking wave ${wave.fold.id.slice(0, 8)} failed: ${errorText(error)}`));
+    if (!waveFinal(wave.fold.stage) && wave.fold.proof === id) await pokeWave(wave.fold.id).catch((error: unknown) => log(id, `poking wave ${wave.fold.id.slice(0, 8)} failed: ${errorText(error)}`));
   }
 }
 

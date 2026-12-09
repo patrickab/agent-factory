@@ -112,8 +112,9 @@ export function isThinkingLevel(value: unknown): value is ThinkingLevel {
 
 /**
  * Line 1 of a wave's file. `base`: the commit the wave branched from; `origin`: the declaring Pi session's id. `after`:
- * the ids of the waves it waits for (absent: none); such a wave, or one with a `proof`, is declared `queued`, its branch cut at the target's
+ * the ids of the waves it waits for (absent: none); such a wave is declared `queued`, its branch cut at the target's
  * tip: its `start` event moves it to the target's tip or to a stack commit of the waves it is stacked on, its new `base`.
+ * A wave without `after` starts at once on `base`, even while its `proof` runs: its tasks wait for the proof to pass.
  */
 export interface WaveDeclaration {
   id: string;
@@ -133,7 +134,7 @@ export interface WaveDeclaration {
   target: string;
   base: string;
   after?: string[];
-  /** The gate proof of the target's tip it waits for (`gates-prove.ts` `baseProof`); its flaky names reach the reviewer. */
+  /** The gate proof of `base` its tasks wait for (`gates-prove.ts` `baseProof`); a `proof` event replaces it in the fold, whose flaky names reach the reviewer. */
   proof?: string;
   /** The contracts (memory-store, the store is `plan`) its tasks work by (absent: none). */
   contracts?: string[];
@@ -186,6 +187,8 @@ export type WaveEvent =
   | { at: string; kind: "stage"; stage: WaveStage; reason: WaveReason | null; detail?: string }
   /** A queued wave starts: its branch is on `base`, the target's tip or a stack commit on it (`startQueuedWave`), it builds. */
   | { at: string; kind: "start"; base: string }
+  /** `waves.retry` moved the branch to the target's tip `base` and proved it again: `proof` absent when that tip is known green. */
+  | { at: string; kind: "proof"; base: string; proof?: string }
   /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given. */
   | { at: string; kind: "orchestrated"; summary: string; goal: string }
   | ({ kind: "gate"; commit?: string } & WaveGate)
@@ -238,7 +241,7 @@ export function awaitsRuling(events: readonly WaveEvent[], key: string | null, s
 // DECISION GATE: Whether the orchestrator rules on the wave: factory, from the stage, an orchestrator, and the wave's events
 /**
  * Whether an orchestrated wave still awaits its orchestrator's ruling on the wave: its rejection, or its own suites
- * failing (blocked `gates` right after a failed `gate` event). A failed gate proof of a queued wave has no `gate`
+ * failing (blocked `gates` right after a failed `gate` event). A failed gate proof blocks `building` with no `gate`
  * event before its stage event and stays the supervisor's, as does `infra`.
  */
 export function awaitsWaveRuling(stage: WaveStage, isOrchestrated: boolean, events: readonly WaveEvent[]): boolean {
@@ -481,7 +484,7 @@ export async function removeWave(id: string): Promise<void> {
 /** The wave's state from its declaration and events: a declared wave is `building` (`orchestrating` with a goal), `queued` with `after`. */
 function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): WaveFold {
   const after = declaration.after ?? [];
-  const queued = after.length > 0 || declaration.proof !== undefined;
+  const queued = after.length > 0;
   const firstStage: WaveStage = declaration.goal === undefined ? "building" : "orchestrating";
   const stage: WaveStage = queued ? "queued" : firstStage;
   const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, points: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, orchestration: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
@@ -534,6 +537,11 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         fold.stage = firstStage;
         fold.reason = null;
         fold.detail = null;
+        break;
+      case "proof":
+        fold.base = event.base;
+        if (event.proof === undefined) delete fold.proof;
+        else fold.proof = event.proof;
         break;
       case "orchestrated":
         if (event.goal === undefined || event.goal === fold.goal) fold.orchestration = event.summary;

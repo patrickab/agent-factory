@@ -17,12 +17,12 @@ import { isFinal, type Spent, type State } from "./state.ts";
 import { listTasks, sessionTask, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
 import { testFiles } from "./task-shape.ts";
 import { errorText, FactoryError, isBusy, short, type Usage } from "./util.ts";
-import { appendWaveEvents, listWaves, readWave, removeWave, waveFinal, type WaveDeclaration, type WaveFile, type WaveFold, type WaveStage, type WaveView } from "./waves.ts";
+import { appendWaveEvents, listWaves, readWave, removeWave, waveFinal, type NewWaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveStage, type WaveView } from "./waves.ts";
 import { type TaskStates } from "./wave-tasks.ts";
 import { liveWaveRunners, lockWave, pokeWave, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
 import { cancelScouts } from "./scouts.ts";
-import { recordNeverStart } from "./wave-start.ts";
+import { recordNeverStart, reproveWave } from "./wave-start.ts";
 import { lookWave } from "./wave-views.ts";
 import { undoConflictBranch } from "./wave-fixes.ts";
 
@@ -214,7 +214,9 @@ export const WAVE_HANDLERS = {
       // An orchestrator that ended without orchestration or without a task: its turn runs again.
       if (file.fold.goal !== undefined && file.fold.orchestration === null) to = "orchestrating";
       if (!file.fold.started) to = "queued";
-      await moveWave(id, "blocked", to, "retry needs blocked or interrupted");
+      // Blocked by a failed gate proof: the target's tip is proven again.
+      const reproved = await reproveWave(file.fold, env ?? process.env);
+      await moveWave(id, "blocked", to, "retry needs blocked or interrupted", reproved === null ? [] : [reproved]);
     }
     // Its tasks a dead runner left running (`interrupted`) run again through `tasks.retry`'s internals, those waiting
     // on a red base (`BASE_RED`) merge again through `tasks.approve`'s; a refusal is named in the answer and keeps no
@@ -331,11 +333,11 @@ function waveStageText(view: WaveView): string {
   return view.interrupted ? `interrupted (${view.stage}, no runner)` : view.stage;
 }
 
-/** Appends the stage `to` when the wave is at `from` (compare-and-append), else `refused` naming `what`. */
-async function moveWave(id: string, from: WaveStage, to: WaveStage, what: string): Promise<void> {
+/** Appends `ahead` and the stage `to` when the wave is at `from` (compare-and-append), else `refused` naming `what`. */
+async function moveWave(id: string, from: WaveStage, to: WaveStage, what: string, ahead: NewWaveEvent[] = []): Promise<void> {
   await appendWaveEvents(id, (fold) => {
     if (fold.stage !== from) throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage}, ${what}`);
-    return [{ kind: "stage", stage: to, reason: null }];
+    return [...ahead, { kind: "stage", stage: to, reason: null }];
   });
 }
 
