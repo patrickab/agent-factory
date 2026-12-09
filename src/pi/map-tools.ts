@@ -39,7 +39,7 @@ const TOOLS: Record<MapToolName, MapTool> = {
   map_read: {
     label: "Map read",
     description:
-      "Read the repository's map. Without paths: the listing of its files (path, description, fact count, stale mark). With paths: those files whole, every fact with its id and, when stale, the changed files it cites.",
+      "Read the repository's map. Without paths: the listing of its files (path, description, fact count, stale mark). With paths: those files whole, every fact with its id and, when stale, the changed files it lists.",
     promptSnippet: "Read the repository's map: its listing, or files with their facts and ids",
     parameters: { type: "object", required: [], properties: { paths: { type: "array", items: { type: "string" }, description: `Files to read whole (${PATH_HINT}); omit for the listing` } } },
     writes: () => [],
@@ -52,15 +52,15 @@ const TOOLS: Record<MapToolName, MapTool> = {
   map_write: {
     label: "Map write",
     description:
-      "Write a fact to the repository's map: what holds in the code, with the files it is about.\n- Without `id`: adds a fact to the file; a new file needs `description`\n- With `id`: replaces that fact\n- The commit you explored at is stamped for you\n- A caller limited to its own paths (a scout's `writes`) is refused any other path; nothing is written",
+      "Write a fact to the repository's map: what the code does not say itself (why, traps, owners, invariants), one short paragraph of at most 800 characters.\n- `files`: the repository files it rests on; it turns stale when one changes\n- Not what one read of a file shows, nor a repeat of the module map (file header comments) or the architecture docs\n- Without `id`: adds a fact to the file; a new file needs `description`\n- With `id`: replaces that fact\n- The commit you explored at is stamped for you\n- A caller limited to its own paths (a scout's `writes`) is refused any other path; nothing is written",
     promptSnippet: "Add a fact to a map file, or replace one by its id",
     parameters: {
       type: "object",
       required: ["path", "text", "files"],
       properties: {
         path: { type: "string", description: `The file on the subject (${PATH_HINT}): the existing one, else a new one` },
-        text: { type: "string", description: "The fact: what holds in the code" },
-        files: { type: "array", items: { type: "string" }, description: "The repository files the fact is about, relative to the repository root" },
+        text: { type: "string", description: "The fact: why, traps, owners, invariants; at most 800 characters" },
+        files: { type: "array", items: { type: "string" }, description: "The repository files the fact rests on, relative to the repository root; it turns stale when one changes" },
         description: { type: "string", description: "One line: what the file covers; required for a new file, replaces the file's" },
         id: { type: "string", description: "The id of the fact to replace (map_read shows it); omit to add" },
       },

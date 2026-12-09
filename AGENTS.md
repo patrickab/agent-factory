@@ -60,7 +60,7 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. This f
 - Always the simplest and most maintainable solution: little code, easy to follow, one home for each piece of data and one path to read it. A feature that adds a second path beside an existing one, or a copy of data that already lives somewhere, is designed again first
 - A fallback exists only for a failure that really happens
 - The codebase must stay small enough to keep in one's head: a change that removes code is as welcome as one that adds a feature
-- Before writing a helper, grep for its twin in the codebase (`util.ts` reads and writes the factory's files), Bun and the packages Pi provides: a second copy of a mechanism drifts from the first
+- Before writing a helper, grep for its twin in the codebase (`util.ts` holds the factory's helpers; lock and file helpers live in memory-store, which `src/lock.ts` and `src/util.ts` re-export), Bun and the packages Pi provides: a second copy of a mechanism drifts from the first
 - Trust what the factory produced: a schema is checked once, where it is owned; no re-validation, no field-by-field copy, no `?? zero` for a value never null: each extra check is one more rule to keep in step
 - No knob, parameter, interface or export without a caller that sets it, and a test is not that caller: each is a path every reader follows and nobody runs
 - Throw the error the caller needs where the fact is known: a wrapper that only re-codes an error is one more hop to read

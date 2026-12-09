@@ -56,17 +56,12 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
     default: true,
     scopes: ["repo"],
   },
-  maxMapChars: {
-    schema: { type: "integer", minimum: 1, description: "Characters of the rendered map (current facts) agents get whole; a larger map reaches them as its listing and their reading list" },
-    default: 200_000,
-    scopes: ["repo"],
-  },
 };
 
 export type TierModels = Record<Tier, string>;
 export type Roles = { coder: Tier[] } & Record<Exclude<ModelRole, "coder">, Tier>;
 /** Settings as stored or given: every key optional. */
-export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean; maxMapChars?: number };
+export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean };
 export type ModelSettings = { models: TierModels; roles: Roles };
 export type ResolvedSettings = Required<Omit<StoredSettings, keyof ModelSettings>> & ModelSettings;
 

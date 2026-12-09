@@ -142,7 +142,7 @@ async function landPlan(plan: Plan, { env, origin }: CallContext) {
   // The plan branched off its target: its base is on the target, so the landing replays every commit of the plan.
   const baseSha = await git(runCommand, plan.repo, ["merge-base", tip, `refs/heads/${target}`]);
   const task = { title: `merge plan ${plan.store}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha };
-  const { result } = await mergeTask({ exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip, render: { origin: origin ?? null } });
+  const { result } = await mergeTask({ exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
   if (result.kind !== "merged") throw new FactoryError("failed", `plans.finish: ${plan.branch} did not land on ${target}: ${landingFailure(result)}`);
 
   // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.

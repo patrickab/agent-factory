@@ -98,9 +98,9 @@ describe("runArchitect", () => {
     expect(readStore(storeRoot(), plan.store).memories["run/contract/api/shape"]).toBeDefined();
 
     const brief = readFileSync(join(architectDir(plan.store), turn.id, "brief.md"), "utf8");
-    for (const part of ["THE PLAN DOCUMENT", READING_FILE, "map/area/topic", "core rules hold"]) expect(brief).toContain(part);
+    for (const part of ["THE PLAN DOCUMENT", READING_FILE, "core rules hold"]) expect(brief).toContain(part);
     expect(brief).not.toContain("## The reading lists of the waves not started");
-    const architectOrder = ["## The repository's map", "## The plan\n", "## The plan's contracts", "# Architecting the plan", "The code is in"].map((part) => brief.indexOf(part));
+    const architectOrder = ["## The module map", "## The plan\n", "## The plan's contracts", "# Architecting the plan", "The code is in"].map((part) => brief.indexOf(part));
     expect(architectOrder.every((index, at) => index >= 0 && (at === 0 || index > architectOrder[at - 1]!))).toBe(true);
 
     const rpc = noted<{ type: string; provider?: string; modelId?: string; level?: string }>("rpc");

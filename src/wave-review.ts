@@ -324,8 +324,6 @@ export async function merge(fold: WaveFold): Promise<Chooser | null> {
       before = data.before;
     },
     status: (text) => log(id, `merge: ${text}`),
-    // A plan's wave merges into the plan's central branch: the landing renders.
-    ...(fold.plan === null ? { render: { origin: fold.origin } } : {}),
     asIs: true,
     acceptanceTests: fold.tasks.flatMap((task) => testFiles(task, ["acceptance"])),
     gated: fold.gatedCommit,

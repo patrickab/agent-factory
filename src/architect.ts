@@ -15,7 +15,7 @@ import { CONTRACT_DIR, contractsByStability, readContract } from "./contracts.ts
 import { git } from "./git.ts";
 import { planRecordOf, readPlan } from "./feature-plans.ts";
 import { lockFile, startRunner } from "./lock.ts";
-import { compose, mapPart } from "./context-launcher.ts";
+import { compose, moduleMapInputs } from "./context-launcher.ts";
 import { Log, record } from "memory-store";
 import type { AgentLaunch } from "./state.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
@@ -96,7 +96,7 @@ async function contractsSection(store: string): Promise<string[]> {
 async function architectBrief(input: ArchitectInput, worktree: string): Promise<ComposedPrompt> {
   const context = await compose("architect", {
     root: worktree,
-    map: await mapPart(worktree, []),
+    ...(await moduleMapInputs(worktree, { named: [] })),
     plan: input.planDocument,
     planContracts: (await contractsSection(input.store)).join("\n").trim(),
     header: `# Architecting the plan ${input.store}\n\nThe code is in ${worktree} (the plan's central branch, read only).`,

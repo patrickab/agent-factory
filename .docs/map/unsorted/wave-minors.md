@@ -1,6 +1,0 @@
-# map/unsorted/wave-minors — Minor findings storage, addMinorsFix, and their display (worktree version, NOT friction's)
-
-- [ijf] Display: cards.ts:99-100 findingsOf adds every minor as "text (task K, review N)"; waveCard cards.ts:223 findings = [] when view.points !== null, else last review's findings + all view.minors + notes; when points exist, rows are "minors: fixed X, left Y" and "open points" (cards.ts:218-219). waveNotice notify.ts:82 uses waveCard (merged is quiet, notify.ts:72) and only adds commit subjects (notify.ts:83) and milestone open-points rows (notify.ts:85-87). WaveView.points (waves.ts:374) is set from the `points` event (waves.ts:573-575). Fixtures view-fixtures.ts:40,94 minors: [].
-(explored at 40b7c0710e8b2cf180402b0c14330ed795f8a690)
-- [3ke] Storage: MinorFinding {round,file,line|null,text,task?} src/state.ts:114; minorFindings() state.ts:123; appended on the factory-review entry state.ts:321 into TaskView.minors (field core-tasks.ts:104, read core-tasks.ts:332; snapshot field state.ts:221, initial [] state.ts:306). WaveView.minors waves.ts:384, built in wave-views.ts:106-109 = tasks' minors (task=key) then own `review` events' minors via minorFindings(review.round, review.findings); put in the view wave-views.ts:137. Test: state.test.ts.
-(explored at cce544bdefb46f86eaecb54f2fc4eed6819ff36d)

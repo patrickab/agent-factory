@@ -2,7 +2,7 @@
  * The one home of every role's initial context: the ordered parts of its system prompt and of its first message.
  * - A launcher gathers inputs (data, or a section body rendered from data) and calls `compose`; the order of the parts
  *   and their headings live in `CONTEXTS`
- * - The map parts come from the `repo-map` package: `moduleMapInputs` and `mapPart` compose them for a directory
+ * - The map parts come from the `repo-map` package: `moduleMapInputs` composes them for a directory
  * - Imports only `node:`, plain modules and packages: the scout runner and the coder's Pi load it
  * - Each role's declaration also holds its tools and `factory` actions (`roleTools`); role-settings and core only as types
  */
@@ -47,7 +47,6 @@ export type ContextRole =
 
 /** The named inputs a launcher supplies. */
 export type ContextInput =
-  | "map"
   | "rolePrompt"
   | "contracts"
   | "request"
@@ -104,7 +103,6 @@ export interface RoleTools {
 }
 
 const REPOSITORY_RULES: ContextPart = { file: ["AGENTS.md", "CLAUDE.md"], heading: "## The repository's rules ({file})" };
-const MAP: ContextPart = { input: "map", heading: "## The repository's map" };
 const MODULE_MAP: ContextPart = { input: "moduleMap", heading: "## The module map" };
 const MAP_LISTING: ContextPart = { input: "mapListing", heading: PROMPT_MAP_LISTING };
 const MAP_FILES: ContextPart = { input: "mapFiles", heading: "## The map files of your work" };
@@ -202,7 +200,8 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
   architect: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_ARCHITECT, ROLE_PROMPT, REPOSITORY_RULES],
     first: [
-      MAP,
+      MODULE_MAP,
+      MAP_LISTING,
       { input: "plan", heading: "## The plan" },
       { input: "planContracts", heading: "## The plan's contracts" },
       { input: "header" },
@@ -413,13 +412,4 @@ export async function moduleMapInputs(dir: string, map: { named: readonly string
     mapFiles: namedFilesWhole(files, map.named),
     staleArea: map.area === undefined ? "" : staleAreaOf(files, map.area),
   };
-}
-
-/** The map as an agent's context, the body under the one heading the context declarations give it: the `named` files whole (a missing one named), then the listing of the others. */
-export async function mapPart(dir: string, named: readonly string[], tip?: string): Promise<string> {
-  const files = await mapFilesOf(dir, tip);
-  const namedPaths = new Set(named.map((path) => mapPathOrNull(path) ?? path));
-  const otherFiles = files.filter((file) => !namedPaths.has(file.path));
-  const namedPart = namedFilesWhole(files, named);
-  return [...(namedPart === "" ? [] : [namedPart]), mapListing(otherFiles) || "(empty)"].join("\n\n");
 }

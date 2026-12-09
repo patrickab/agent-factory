@@ -1,6 +1,0 @@
-# map/unsorted/planner-role-wiring — Where a new read-only "planner" role would plug in: settings roles, prompts, runRoleChild, reviewer-tool env switch, cache env
-
-- [2nz] Planner and architect roles are wired. runRoleChild review.ts:269, runRoleChildOnce :288, SYSTEM_PROMPT_FILE :39, DIFF_WATCH_ENV :286. ROLE_SETTINGS role-settings.ts:23 (planner :32, architect :33), AGENT_ROLES :12. Extension switch in src/pi/reviewer-tool.ts: childRole() :601, REGISTER_CHILD_ROLE :640, registerPlannerTools :458, registerArchitectTools :505, default export :647. CONTEXTS in context-launcher.ts:144 (planner :212, architect :229). Planner/architect launch lines (planner.ts, architect.ts, settings.ts roleTier/roleModel) not re-checked.
-(explored at 6315923bf060145f1319ffaeb0edeb6c8af83255)
-- [184] Trap: role-child tools must register synchronously: src/pi/reviewer-tool.ts:647 (default export, sync) and :640 (REGISTER_CHILD_ROLE). The kit's fake pi (src/core-test-kit.ts) calls tools directly. Values come from agent values set by the launcher; registerPlannerTools (reviewer-tool.ts:458) and registerArchitectTools (:505) take `store` as a lazy callback (requiredValue of PLANNER_PLAN_ENV/ARCHITECT_PLAN_ENV, :643-644). Brainstorm found with sync `findBrainstorm(repo)` (imported :44, used :565), never opened.
-(explored at 6315923bf060145f1319ffaeb0edeb6c8af83255)

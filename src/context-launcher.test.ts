@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { compose, contextPart, mapPart, moduleMapInputs, readAgentContexts, recordContext } from "./context-launcher.ts";
+import { compose, contextPart, moduleMapInputs, readAgentContexts, recordContext } from "./context-launcher.ts";
 import { PROMPT_ORCHESTRATOR, SCOUT_BRIEF_INSTRUCTION } from "./prompts.ts";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { writeStore } from "./store-test-kit.ts";
@@ -121,28 +121,6 @@ test("moduleMapInputs: the module map, the listing by last change and the named 
   expect(inputs.mapFiles).not.toContain("NEW-FACT");
   expect(inputs.mapFiles).toContain("### map/x/missing (missing from the map)");
   expect(inputs.staleArea).toBe("");
-});
-
-test("mapPart: the named files whole, a missing one named, the others listed", async () => {
-  const repo = mapRepo();
-  const first = git(repo, "rev-parse", "HEAD");
-  writeFileSync(join(repo, "a.ts"), "changed\n");
-  git(repo, "commit", "--quiet", "-am", "change a");
-  const head = git(repo, "rev-parse", "HEAD");
-  writeStore(storeRoot(), basename(repo), {
-    memories: { "map/area/one": [stamped("STALE-ONE", "a.ts", first), stamped("CURRENT-ONE", "b.ts", head)], "map/area/two": [stamped("FACT-TWO", "b.ts", head)] },
-    docs: {},
-    dirs: ["map"],
-    descriptions: { "map/area/one": "one", "map/area/two": "two" },
-  });
-  const named = ["map/area/one", "map/area/missing"];
-
-  const part = await mapPart(repo, named);
-  expect(part).toContain("CURRENT-ONE");
-  expect(part).toContain("STALE-ONE");
-  expect(part).toContain("### map/area/missing (missing from the map)");
-  expect(part).toContain("- map/area/two — two · 1 facts");
-  expect(part).not.toContain("FACT-TWO");
 });
 
 test("moduleMapInputs with an area: its stale facts with their changed files, nothing current or outside it", async () => {

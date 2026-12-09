@@ -7,7 +7,7 @@ import { procStart } from "./lock.ts";
 import { hostPaths, startAgent, type Assignment, type HostFile, type HostLease } from "./pi-slot-host.ts";
 import { lastSlotDir, sessionFolder } from "./session-move.ts";
 import { factoryHome } from "./settings.ts";
-import { isBusy } from "./util.ts";
+import { FactoryError } from "./util.ts";
 
 useCoreFixture();
 
@@ -107,7 +107,7 @@ await new Promise(() => {});
     writeFileSync(gate, "");
     const killedAt = Date.now();
     let run = await startAgent(lease, assignmentOf()).catch((error) => error);
-    while (isBusy(run) && Date.now() - killedAt < 2_000) run = await startAgent(lease, assignmentOf()).catch((error) => error);
+    while (run instanceof FactoryError && run.code === "busy" && Date.now() - killedAt < 2_000) run = await startAgent(lease, assignmentOf()).catch((error) => error);
     expect(Date.now() - killedAt).toBeLessThan(2_000);
     expect((await run.idle()).kind).toBe("settled");
     await run.close();

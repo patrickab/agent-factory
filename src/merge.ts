@@ -5,7 +5,6 @@
  * - `mergeTask` never throws: a failure is a `failed` result; a conflict or a failing gate is a result of its own
  * - Reports the step that cannot be undone (`intent`) right before it, so a resume can tell whether it happened
  * - The factory's own commits run no commit hooks and are not signed (`--no-verify --no-gpg-sign`)
- * - A merge into a repository's target (`render`) commits the rendered `.docs` on the rebased tip before its gates
  */
 import { basename, join } from "node:path";
 import { commitMessageFallback, commitText, type CommitMessage } from "./commitmsg.ts";
@@ -29,7 +28,6 @@ import {
 import { STACK_SUBJECT } from "./launch.ts";
 import { joinQueue, leaveQueue, queueAhead } from "./queue.ts";
 import { timedOut, type CommandResult, type Exec } from "./run.ts";
-import { renderDocs } from "./feature-render.ts";
 import { gateData, passed, type GateData, type MergeData, type MergeIntentData, type Task } from "./state.ts";
 import { ERROR_TAIL_CHARS, errorText, outputTail } from "./util.ts";
 
@@ -99,8 +97,6 @@ export interface MergeInput {
    * commits in order (called on every landing attempt, only for two or more commits).
    */
   squash?: SquashLanding;
-  /** A merge into a repository's target: render the map into `.docs` on the rebased tip before the gates. */
-  render?: { origin: string | null };
 }
 
 export interface SquashLanding {
@@ -325,13 +321,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     let moveResult: CommandResult;
     let head: string;
     let landing: string;
-    // HEAD before this attempt's render commit; a retry drops that commit, a rendered .docs never rebases.
-    let beforeRender: string | null = null;
     for (let attempt = 1; ; attempt++) {
-      if (beforeRender !== null) {
-        await git(exec, root, ["reset", "-q", "--keep", beforeRender]);
-        beforeRender = null;
-      }
       // The first attempt rebases only when the target moved since the rebase before the queue.
       if (attempt > 1 || (await targetMoved(exec, root, task))) {
         status(attempt === 1 ? `rebase onto ${task.mainBranch}` : `rebase onto ${task.mainBranch} again, it moved (attempt ${attempt})`);
@@ -341,19 +331,15 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       }
       // The rebase brings the target's .gitignore: a file it stopped ignoring is somebody's work, not merge gate output.
       if (asIs && (await worktreeChanges(exec, root, true))) return { kind: "dirty" };
-      if (input.render) {
-        const unrendered = await git(exec, root, ["rev-parse", "HEAD"]);
-        if (await renderDocs(exec, root, { origin: input.render.origin, branch: task.mainBranch })) beforeRender = unrendered;
-      }
       const onto = await taskBase(exec, root, task);
       const unpruned = await git(exec, root, ["rev-parse", "HEAD"]);
       // Removed before the gates so the gated tree is the landed one; a retry's rebase keeps the removal commit and finds
-      // nothing left to remove, a reset to `beforeRender` drops it and it is made again.
+      // nothing left to remove.
       head = input.acceptanceTests ? await deleteAcceptanceTests(exec, root, onto, input.acceptanceTests) : unpruned;
       const removedAcceptanceTests = head !== unpruned;
       // Merge gates that are the round's gates, on the base the round passed them on (the squash keeps the tree), would
       // only repeat that run.
-      const isRoundTree = onto === ontoBefore && sameGates && beforeRender === null && !removedAcceptanceTests;
+      const isRoundTree = onto === ontoBefore && sameGates && !removedAcceptanceTests;
       const skip = isRoundTree || (input.gated != null && head === input.gated);
       const env = input.baseEnv ? { FACTORY_BASE: onto } : undefined;
       try {

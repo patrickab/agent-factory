@@ -431,7 +431,7 @@ describe("waves", () => {
     expect(git(repo, "rev-parse", "HEAD")).toBe(git(repo, "rev-parse", plan.branch));
   });
 
-  test("plans.finish renders the repository's map into the landed tip and its after_land hook gets that tip", async () => {
+  test("plans.finish runs its after_land hook on the landed tip", async () => {
     const storesRoot = join(caseDir, "stores");
     mkdirSync(storesRoot);
     Object.assign(process.env, { MEMORY_STORE_ROOT: storesRoot });
@@ -445,7 +445,6 @@ describe("waves", () => {
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
     await callAction("plans.finish", { plan: plan.store }, { cwd: repo });
-    expect(git(repo, "ls-tree", "-r", "--name-only", "HEAD", ".docs").split("\n").sort()).toEqual([".docs/map/area/subject.md", ".docs/module-map.md"]);
     const declarations = readdirSync(landHooksDir()).filter((name) => /^[^.]+\.json$/.test(name));
     expect(declarations).toHaveLength(1);
     const hook = JSON.parse(readFileSync(join(landHooksDir(), declarations[0]), "utf8")) as { commit: string };

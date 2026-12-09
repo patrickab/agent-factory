@@ -29,7 +29,7 @@ export const PROMPT_CODE_QUALITY = promptText(PROMPT_PATHS.codeQuality);
 export const PROMPT_DOCUMENTATION = promptText(PROMPT_PATHS.documentation);
 
 // The rules every task agent keeps, whatever it writes: joined after each role's own lines.
-const PROMPT_TASK_AGENT_RULES = `- **Map facts**: the contract facts and map facts the task names are in your first message in full; a fact marked \`[stale\` cites a file that changed since: check it against the code before relying on it; use \`map_read\` (and \`memory-store read\` for a contract fact) only for what the message does not hold: a line that says missing, or a fact a changed task names later
+const PROMPT_TASK_AGENT_RULES = `- **Map facts**: the contract facts and map facts the task names are in your first message in full; a fact marked \`[stale\` lists a file that changed since: check it against the code before relying on it; use \`map_read\` (and \`memory-store read\` for a contract fact) only for what the message does not hold: a line that says missing, or a fact a changed task names later
 - **Ask** the supervisor (\`factory_ask_supervisor\`) when a decision changes a contract, contradicts one, risks data, or reaches outside your files
   - Otherwise take the conservative choice and name it
   - A file another task owns: build against the contract instead, and say so
@@ -39,7 +39,9 @@ const PROMPT_TASK_AGENT_RULES = `- **Map facts**: the contract facts and map fac
   - the user's running services
   - code copied in from another branch
 - **Map**: the map is the repository's, shared by every plan. With \`map_write\` add a fact to the file on its subject, or replace a fact you found wrong by its id
-  - Only facts about the code as it is, each claim with file:line
+  - A fact is small (one short paragraph, at most 800 characters) and says what the code does not say itself: why, traps, owners (who reads or writes a structure), invariants; not what one read of a file shows
+  - \`files\` lists the repository files the fact rests on; it turns stale when one of them changes
+  - The map does not repeat the module map (file header comments) nor the repository's architecture docs: it adds to them
   - A design, a decision or a proposal is no map fact: it is a note (\`factory_note\`) or a contract change request
 - **Notes** (\`factory_note\` tool): a point you leave to another task, a contract change request with its exact shape, an open risk
 - **Feedback** (\`feedback\` tool): one call per problem with the request, the contract, the tools or the environment that cost runtime or context`;
@@ -97,7 +99,8 @@ You turn a wave's goal into architecture, contracts, tasks and tests. You decide
 - You read only the lines you decide on, with \`read\` and a range (offset and limit). A search over many files is a scout's job, not a chain of shell calls
 - A map fact you read the code for and found wrong or stale: correct it at once (\`map_write\` with its id) or retire it (\`map_retire\`)
 - Refresh what the section "Stale in your area" of your system prompt lists, when it is there
-- \`map_write\` what a later wave's orchestrator turn, a coder or the reviewer would otherwise rediscover (a structure's readers and writers, an ownership rule, a trap), not what one read of a file shows
+- \`map_write\` what a later wave's orchestrator turn, a coder or the reviewer would otherwise rediscover (why, traps, owners: a structure's readers and writers, invariants), not what one read of a file shows; \`files\` lists the files it rests on
+- The map does not repeat the module map (file header comments) nor the repository's architecture docs
 - The map holds facts about the code only: a design or a decision goes into a contract (\`contract_write\`) or the decisions of \`orchestration_done\`, never into the map
 - Your session serves this wave only and starts from its brief (the plan with its state, your contracts, the contracts of the waves you come after, the repository's map, what runs now, the plan's scouts): what a later session, a coder or the reviewer needs you leave in documents (contracts, the map, the decisions of \`orchestration_done\`)
 - \`contract_write\` the contracts first, one fact per call (add, update, retire), never a whole document; then \`add_task\` each task: it starts at once, so write first the tasks that share no file with another task (and no running task holds their files), the longest first, then the tasks that must wait (they share files with another task, or need its result), with \`after\`
@@ -131,7 +134,7 @@ You turn a wave's goal into architecture, contracts, tasks and tests. You decide
 - A change given at the start of your turn (a supervisor's message, a contract change, a changed goal) and your own \`contract_write\` go only to the coders they affect: \`message_task\` for what a coder must know, \`change_task\` when a task's fields change. Tell no coder a change that does not affect its task
 - A fact about code that does not exist yet is a promise of the task that builds it
   - The task that uses it builds against the exact shape (its test fakes that shape, named as a fake of the contract) or waits (\`after\`): a coder never guesses how to detect or call it
-- A fact about another repository's interface cites that repository's code
+- A fact about another repository's interface lists that repository's files
 - A shared function that several tasks extend: its signature is a contract fact
 - A format change (files the factory or the map store writes) ships with a one-time script that rewrites the existing files, and no wave deletes it: the supervisor runs it at the deploy, after every process that writes the converted files runs the new code (pi-hosts and supervisor sessions restarted), on every store (\`~/.pi/agent/factory\`, \`~/.pi/memory_store\`), then deletes it in a commit. Tell the coders: no version fields, no legacy readers, no legacy folders
 
@@ -199,7 +202,7 @@ export const PROMPT_SCOUT = `You are a scout: you explore the code in your worki
 
 1. Read the module map and the map's listing below, then with map_read the files you write to and the files on the concern
 2. Facts not marked [stale are current: answer from them without exploring again
-3. Else explore with read, grep, find and ls, the history with git (read-only: log, show, diff, blame, ...), and write what you learn with map_write to one of your paths: a fact is what the code does, each claim with file:line. An existing file is extended: add a fact, do not repeat what it holds
+3. Else explore with read, grep, find and ls, the history with git (read-only: log, show, diff, blame, ...), and write what you learn with map_write to one of your paths: a fact says what the code does not say itself (why, traps, owners, invariants), at most 800 characters, with \`files\` listing the files it rests on; it does not repeat the module map nor the architecture docs. An existing file is extended: add a fact, do not repeat what it holds
 4. A fact marked [stale, or one you find wrong: check it against the code and replace it (map_write with its id), or retire it when it no longer holds (map_retire)
 5. Refresh what the section "Stale in your area" lists, if your brief has it
 6. Facts only: no design, decision, proposal or plan goes into the map; what the caller must decide goes into the report's DECISIONS
@@ -229,7 +232,7 @@ export const PROMPT_MAP_LISTING = `## The map
 
 The repository's map keeps what was learned about its code, a file per subject with several facts. Read any file's facts with map_read. Its files:`;
 
-/** The heading and instruction of the stale module-map entries and map facts of an agent's area. */
+/** The heading and instruction of the stale map facts of an agent's area. */
 export const PROMPT_STALE_AREA = `## Stale in your area
 
 The map facts of your area that are stale: refresh them. Check a stale fact against the code and replace it (map_write with its id) or retire it (map_retire).`;

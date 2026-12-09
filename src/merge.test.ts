@@ -6,16 +6,14 @@ import { afterAll, describe, expect } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "./config.ts";
 import { abortLeftoverRebase, snapshotTree, taskBase, taskGit, treeDiff } from "./git.ts";
-import { RENDER_COMMIT_SUBJECT } from "./feature-render.ts";
 import { STACK_SUBJECT } from "./launch.ts";
 import { commitRestingWork, MERGE_ATTEMPTS, mergeTask, rebaseWorktree, squashCommit, type MergeInput, type MergeOutcome } from "./merge.ts";
 import { joinQueue, leaveQueue } from "./queue.ts";
 import { caseSerial, caseTests, restoreEnv, TASK_AGENTS, until } from "./core-test-kit.ts";
 import { CommandRunner, type Exec } from "./run.ts";
-import { writeStore } from "./store-test-kit.ts";
 import { slotPool, withSlot } from "./test-slots.ts";
 import type { MergeData, Settings, Task } from "./state.ts";
 
@@ -217,32 +215,6 @@ describe("mergeTask", () => {
       if (after !== null) expect(readFileSync(join(repo(), "lines.txt"), "utf8")).toBe(after);
       expect(gitIn(repo(), "stash", "list") !== "").toBe(conflicts !== undefined);
       if (conflicts !== undefined) expect(gitIn(repo(), "show", "stash@{0}:lines.txt")).toBe(user.trim());
-    });
-  }
-
-  for (const isRendered of [true, false]) {
-    test(`a target merge ${isRendered ? "with" : "without"} render lands ${isRendered ? "the gated .docs on top" : "no .docs, its gates skipped by gated"}`, async () => {
-      process.env.MEMORY_STORE_ROOT = join(scratch, `stores-${caseSerial()}`);
-      const fact = `README.md says readme (README.md:1)\n(explored at ${gitIn(repo(), "rev-parse", "HEAD")})`;
-      writeStore(process.env.MEMORY_STORE_ROOT, basename(repo()), { memories: { "map/area/subject": [fact] }, docs: {}, descriptions: { "map/area/subject": "The subject" } });
-      const worktree = addWorktree(`render-${isRendered}`);
-      const task = await taskIn(worktree);
-      writeFileSync(join(worktree, "feature.txt"), "feature\n");
-      gitIn(worktree, "add", "-A");
-      gitIn(worktree, "commit", "--quiet", "-m", "feat: add feature");
-      const tip = gitIn(worktree, "rev-parse", "HEAD");
-      const config = { ...noGates, merge_gates: [["sh", "-c", "test -f .docs/module-map.md"]] };
-      const outcome = await mergeTask({ ...input(worktree, task, config), asIs: true, gated: tip, ...(isRendered ? { render: { origin: null } } : {}) });
-      expect(mergeData(outcome).ok).toBe(true);
-      const docs = gitIn(repo(), "ls-tree", "-r", "--name-only", "main", ".docs");
-      if (isRendered) {
-        expect(outcome.gates.length).toBe(1);
-        expect([gitIn(repo(), "rev-parse", "main~1"), gitIn(repo(), "log", "-1", "--format=%s", "main")]).toEqual([tip, RENDER_COMMIT_SUBJECT]);
-        expect(docs.split("\n").sort()).toEqual([".docs/map/area/subject.md", ".docs/module-map.md"]);
-      } else {
-        expect(outcome.gates).toEqual([]);
-        expect([gitIn(repo(), "rev-parse", "main"), docs]).toEqual([tip, ""]);
-      }
     });
   }
 
