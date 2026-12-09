@@ -189,7 +189,7 @@ describe("waves", () => {
     await scout({ kind: "task", id: own.id }, at(4));
     await scout({ kind: "session", id: "session-a" }, at(6));
 
-    const { agents } = await sessionAgents("session-a");
+    const agents = await sessionAgents("session-a");
     expect(agents.map((agent) => [agent.id, agent.wave, agent.usage?.cost])).toEqual([
       [`coder:${own.id}`, null, 0.5],
       [`reviewer:${own.id}`, null, 2],
@@ -235,7 +235,7 @@ describe("waves", () => {
     const { agents } = await lookWave(id);
     const agentOf = (type: string) => agents.find((agent) => agent.type === type)?.agent;
     expect([agentOf("orchestrator"), agentOf("reviewer"), agentOf("coder"), agentOf("scout")]).toEqual([orchestratorLaunch, reviewerLaunch, coderLaunch, scoutLaunch]);
-    const { agents: sessionRows } = await sessionAgents("session-launch");
+    const sessionRows = await sessionAgents("session-launch");
     expect(sessionRows.map((row) => [row.type, row.agent])).toEqual([["coder", fastCoder]]);
   });
 
@@ -321,7 +321,7 @@ describe("waves", () => {
     expect(listing.tree.header.cost).toBe(1.5);
   });
 
-  test("waves.list {origin}: the header and the agents foot cover the session's whole history whatever the listing window; time per task is the done tasks' mean", async () => {
+  test("waves.list {origin}: the header and the agents foot cover the session's whole history whatever the listing window; time per task is the mean over the ended plans' done tasks", async () => {
     const repo = await registeredRepo();
     const origin = `session-totals-${caseSerial()}`;
     const store = `team/plan-${caseSerial()}`;
@@ -362,7 +362,7 @@ describe("waves", () => {
     expect(windowed.tree.header).toEqual(all.tree.header);
     const footCount = windowed.agents.foot.reduce((sum, entry) => sum + entry.count, 0);
     expect([footCount, all.agents.rows.length]).toEqual([4, 4]);
-    expect(windowed.tree.header.timePerTask).toBe((2 + 4) * 60_000 / 2);
+    expect(windowed.tree.header.timePerTask).toBe(2 * 60_000);
   });
 
   test("waves.list {origin}: a wave folded from its kept log has a time on every row", async () => {

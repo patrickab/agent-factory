@@ -22,7 +22,7 @@ function allRows(rows: readonly TreeRow[]): TreeRow[] {
   return rows.flatMap((row) => [row, ...allRows(row.rows)]);
 }
 
-const empty: TreeInput = { waves: [], ended: [], plans: [], maps: {}, others: [], doneTasks: [], brainstorm: null };
+const empty: TreeInput = { waves: [], ended: [], plans: [], maps: {}, others: [], brainstorm: null };
 const GROUPS = ["now", "plans", "history"] as const;
 
 /** Every row of every group. */
@@ -87,13 +87,14 @@ describe("factoryTree groups", () => {
     expect(planRow!.rows.map((row) => row.kind)).toEqual(["architect", "wave", "wave"]);
   });
 
-  test("the header's per-task numbers average every done task; its throughput spans the newest ended plans", () => {
-    // Plan k: one fold of k minutes, $k and one done task of k minutes; ended k minutes after the first.
-    const plan = (k: number) => waveFold({ id: waveId(k), plan: `app/p${k}`, createdAt: minutesBeforeNow(60), spent: { since: minutesBeforeNow(60 - k), ms: {} }, totals: { cost: k, tasks: 1, doneTaskTime: k * MINUTE, doneTaskCost: k, agents: {}, began: minutesBeforeNow(60), ended: minutesBeforeNow(60 - k) } });
-    const ended = [1, 2, 3, 4, 5, 6].map(plan);
+  test("the header's per-task numbers span the done tasks of the newest 10 ended plans", () => {
+    // Plan k: one fold with one done task of k/2 minutes and $k, $k+1 all in; the plan lasts k minutes, ends k minutes after the first.
+    const plan = (k: number) => waveFold({ id: waveId(k), plan: `app/p${k}`, createdAt: minutesBeforeNow(60), spent: { since: minutesBeforeNow(60 - k), ms: {} }, totals: { cost: k + 1, tasks: 1, doneTaskTime: (k / 2) * MINUTE, doneTaskCost: k, agents: {}, began: minutesBeforeNow(60), ended: minutesBeforeNow(60 - k) } });
+    const ended = Array.from({ length: 12 }, (_, index) => plan(index + 1));
     const outside = agent({ id: "coder:outside", type: "coder", wave: null, active: true, status: "running", usage: usage(0.5) });
-    expect(factoryTree({ ...empty, ended, others: [outside] }, NOW).header).toEqual({ active: 1, cost: 21.5, costPerTask: 3.5, timePerTask: 3.5 * MINUTE, planTimePerTask: 4 * MINUTE, averagedPlans: 5 });
-    expect(factoryTree(empty, NOW)).toEqual({ header: { active: 0, cost: 0, costPerTask: null, timePerTask: null, planTimePerTask: null, averagedPlans: 0 }, now: [], plans: [], history: [] });
+    // The newest 10 are plans 3..12: their mean k is 7.5.
+    expect(factoryTree({ ...empty, ended, others: [outside] }, NOW).header).toEqual({ active: 1, cost: 90.5, costPerTask: 7.5, timePerTask: 3.75 * MINUTE, allInCostPerTask: 8.5, planTimePerTask: 7.5 * MINUTE, averagedPlans: 10 });
+    expect(factoryTree(empty, NOW)).toEqual({ header: { active: 0, cost: 0, costPerTask: null, timePerTask: null, allInCostPerTask: null, planTimePerTask: null, averagedPlans: 0 }, now: [], plans: [], history: [] });
   });
 
   test("a wave row names its repository and splits its title; in now it tells its step and plan", () => {
@@ -114,7 +115,7 @@ describe("factoryTree rows", () => {
       agent({ id: `documenter:${documenter.id}`, type: "documenter", agent: { tier: "small", model: "test/small", thinking: null }, status: "running" }),
       agent({ id: `coder:${coderTask.id}`, type: "coder", agent: { tier: "big", model: "test/big", thinking: null }, status: "running" }),
     ];
-    const [waveRow] = factoryTree({ waves: [waveLook({ view, agents })], plans: [], maps: {}, others: [], doneTasks: [], ended: [], brainstorm: null }, NOW).now;
+    const [waveRow] = factoryTree({ waves: [waveLook({ view, agents })], plans: [], maps: {}, others: [], ended: [], brainstorm: null }, NOW).now;
     const byName = new Map(waveRow!.rows.map((row) => [row.name, row]));
 
     expect(byName.get("guide")).toMatchObject({ type: "documenter", tier: "small", status: "running" });
@@ -129,7 +130,7 @@ describe("factoryTree rows", () => {
     const running = base.agents.find((candidate) => candidate.id === `coder:${view.tasks[1]!.id}`)!;
     const coder = { ...running, time: 7 * MINUTE, context: 1234, agent: { tier: "small", model: "test/small", thinking: null }, status: "running", usage: usage(0.75) } satisfies AgentRow;
     const agents = [...base.agents.map((candidate) => (candidate.id === coder.id ? coder : candidate)), finishedScout];
-    const [waveRow] = factoryTree({ waves: [{ ...base, agents }], plans: [], maps: {}, others: [], doneTasks: [], ended: [], brainstorm: null }, NOW).now;
+    const [waveRow] = factoryTree({ waves: [{ ...base, agents }], plans: [], maps: {}, others: [], ended: [], brainstorm: null }, NOW).now;
 
     expect(waveRow).toMatchObject({ type: "wave", count: { done: 1, total: 3, of: "tasks" }, context: null, tier: null, time: 45 * MINUTE });
     const rows = waveRow!.rows;
@@ -152,7 +153,7 @@ describe("factoryTree rows", () => {
 
   test("a started task's row names the tasks it is stacked on; a pending one keeps its after fact", () => {
     const view = wave({ tasks: [{ ...waveTask("actions", "running"), stackedOn: ["record"] }, waveTask("views", "running"), waveTask("docs", "pending", ["actions"])] });
-    const [waveRow] = factoryTree({ waves: [waveLook({ view, began: minutesBeforeNow(5) })], plans: [], maps: {}, others: [], doneTasks: [], ended: [], brainstorm: null }, NOW).now;
+    const [waveRow] = factoryTree({ waves: [waveLook({ view, began: minutesBeforeNow(5) })], plans: [], maps: {}, others: [], ended: [], brainstorm: null }, NOW).now;
     const facts = waveRow!.rows.filter((row) => row.kind === "task").map((row) => row.facts);
     expect(facts).toEqual([["stacked on record"], [], ["after actions"]]);
   });

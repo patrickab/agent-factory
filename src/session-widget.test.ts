@@ -1,3 +1,4 @@
+/** The session widget (`session-widget.ts`): its lines, clicks, scrolling and header over trees of the view fixtures. */
 import { describe, expect, test } from "bun:test";
 import { AGENTS_ROW, clicked, columnTitle, dragged, initialWidgetState, MIN_WIDGET_LINES, scrolled, windowed, widgetLines, type AgentColumn, type WidgetClick, type WidgetState, type WidgetView } from "./session-widget.ts";
 import { agent, NOW, planView, wave, waveLook, waveTask } from "./view-fixtures.ts";
@@ -7,7 +8,7 @@ const identity = (_tone: string, text: string) => text;
 const canvas = (width: number) => ({ width, frame: 0, paint: identity });
 const NO_AGENTS = { rows: [], foot: [] };
 const ALL: WidgetState = { ...initialWidgetState(), depth: "all" };
-const EMPTY_INPUT: TreeInput = { waves: [], plans: [], maps: {}, others: [], doneTasks: [], ended: [], brainstorm: null };
+const EMPTY_INPUT: TreeInput = { waves: [], plans: [], maps: {}, others: [], ended: [], brainstorm: null };
 /** The groups in the order drawn, with their section ids and default open state. */
 const GROUPS = [
   { group: "now", title: "Now", id: "#now", open: true },
@@ -177,6 +178,14 @@ describe("widgetLines", () => {
     const lines = widgetLines(view(empty, 2), initialWidgetState(), canvas(120));
     expect(lines.map((line) => line.text.trim().split("  ")[0])).toEqual(["Factory", "Now"]);
     expect(lines[0]!.clicks.map((range) => range.click)).toEqual([{ kind: "depth" }]);
+  });
+
+  test("the header's durations read `<x>min <y>s`, under a minute `<y>s`", () => {
+    const empty = factoryTree(EMPTY_INPUT, NOW);
+    const header = { ...empty.header, timePerTask: 168_000, planTimePerTask: 48_000, averagedPlans: 10 };
+    const [headerLine] = widgetLines(view({ ...empty, header }, 1), initialWidgetState(), canvas(200));
+    expect(headerLine!.text).toContain("2min 48s/task");
+    expect(headerLine!.text).toContain("throughput 48s/task");
   });
 });
 

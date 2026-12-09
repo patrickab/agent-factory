@@ -330,7 +330,7 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
       waves: LISTED.map((look) => look.view),
       orchestrators: [],
       plans: [planView()],
-      tree: factoryTree({ waves: LISTED, plans: [planView()], maps: {}, others: [], doneTasks: [], ended: [], brainstorm: null }, NOW),
+      tree: factoryTree({ waves: LISTED, plans: [planView()], maps: {}, others: [], ended: [], brainstorm: null }, NOW),
       agents: agentTable(LISTED, [planView()], [], []),
     },
   },

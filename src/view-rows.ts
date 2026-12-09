@@ -74,13 +74,15 @@ export interface TreeHeader {
   active: number;
   /** Dollars, cents-rounded: the session's total. */
   cost: number;
-  /** Dollars, cents-rounded: the mean of every done task's own cost (listed waves, ended folds, tasks outside a wave); null without one. */
+  /** Dollars, cents-rounded: the mean of the done tasks' own cost over the done tasks of the averaged plans; null without one. */
   costPerTask: number | null;
-  /** ms: the mean of every done task's own time, over the same tasks; null without one. */
+  /** ms: the mean of the done tasks' own time, over the same tasks; null without one. */
   timePerTask: number | null;
-  /** ms, throughput: the averaged plans' durations over their done tasks; null when they have no done task. */
+  /** Dollars, cents-rounded: the averaged plans' whole cost (every agent) over the same tasks; null without one. */
+  allInCostPerTask: number | null;
+  /** ms, throughput: the averaged plans' durations over the same tasks; null without one. */
   planTimePerTask: number | null;
-  /** How many ended plans `planTimePerTask` spans, 0..`RECENT_PLANS`. */
+  /** How many ended plans the per-task numbers span, 0..`RECENT_PLANS`, newest first. */
   averagedPlans: number;
 }
 export interface FactoryTree {
@@ -90,7 +92,7 @@ export interface FactoryTree {
   history: TreeRow[];
 }
 /** A done task's own time (ms, all its states) and cost (dollars). */
-export type DoneTask = { time: number; cost: number };
+type DoneTask = { time: number; cost: number };
 
 /** The done tasks of a looked wave; its kept `Totals` sum the same. */
 export function doneWaveTasks(view: WaveView): DoneTask[] {
@@ -111,7 +113,7 @@ export interface AgentTable {
 }
 
 /** The ended plans the header's averages span, newest first. */
-const RECENT_PLANS = 5;
+const RECENT_PLANS = 10;
 const ATTENTION_TASK_STATES: readonly string[] = ["blocked", "waiting_approve"];
 const SCOUT_ROW_STATUSES: readonly string[] = ["queued", "running", "interrupted"];
 /** `type(scope)!: text`: the prefix without its colon, then the text. */
@@ -289,6 +291,9 @@ interface WaveEntry {
   ended: string | null;
   cost: number | null;
   doneTasks: number;
+  /** The done tasks' own cost (dollars) and time (ms), summed. */
+  doneTaskCost: number;
+  doneTaskTime: number;
   needsRuling: boolean;
   look: TreeWave | null;
   row: TreeRow;
@@ -296,11 +301,15 @@ interface WaveEntry {
 
 function lookEntry(look: TreeWave, tags: ReadonlyMap<string, string>, now: number): WaveEntry {
   const { view } = look;
-  return { plan: view.plan, specifications: view.specifications ?? [], stage: view.stage, createdAt: view.createdAt, ended: look.ended, cost: view.usage?.cost ?? null, doneTasks: view.counts.done, needsRuling: needsSupervisor(view), look, row: waveRow(look, tags, now) };
+  const doneTasks = doneWaveTasks(view);
+  const doneTaskCost = doneTasks.reduce((sum, task) => sum + task.cost, 0);
+  const doneTaskTime = doneTasks.reduce((sum, task) => sum + task.time, 0);
+  return { plan: view.plan, specifications: view.specifications ?? [], stage: view.stage, createdAt: view.createdAt, ended: look.ended, cost: view.usage?.cost ?? null, doneTasks: doneTasks.length, doneTaskCost, doneTaskTime, needsRuling: needsSupervisor(view), look, row: waveRow(look, tags, now) };
 }
 
 function foldEntry(fold: EndedFold): WaveEntry {
-  return { plan: fold.plan, specifications: fold.specifications ?? [], stage: fold.stage, createdAt: fold.createdAt, ended: fold.totals.ended, cost: fold.totals.cost, doneTasks: fold.totals.tasks, needsRuling: false, look: null, row: foldRow(fold) };
+  const { totals } = fold;
+  return { plan: fold.plan, specifications: fold.specifications ?? [], stage: fold.stage, createdAt: fold.createdAt, ended: totals.ended, cost: totals.cost, doneTasks: totals.tasks, doneTaskCost: totals.doneTaskCost, doneTaskTime: totals.doneTaskTime, needsRuling: false, look: null, row: foldRow(fold) };
 }
 
 function scoutRow(scout: AgentRow): TreeRow {
@@ -386,6 +395,8 @@ interface Plan {
   time: number | null;
   cost: number | null;
   doneTasks: number;
+  doneTaskCost: number;
+  doneTaskTime: number;
   needsRuling: boolean;
 }
 
@@ -413,6 +424,8 @@ function plansOf(waves: readonly WaveEntry[], views: readonly PlanView[], now: n
       time: first === undefined ? null : (end === null ? now : Date.parse(end)) - Date.parse(first),
       cost: sumCost([...planWaves.map((wave) => wave.cost), ...planViews.map((view) => view.usage.cost)]),
       doneTasks: planWaves.reduce((sum, wave) => sum + wave.doneTasks, 0),
+      doneTaskCost: planWaves.reduce((sum, wave) => sum + wave.doneTaskCost, 0),
+      doneTaskTime: planWaves.reduce((sum, wave) => sum + wave.doneTaskTime, 0),
       needsRuling: planWaves.some((wave) => wave.needsRuling) || planViews.some((view) => view.architect !== null && architectRow(view).mark === "attention"),
     };
   });
@@ -498,7 +511,7 @@ function nowRows(waves: readonly WaveEntry[], plans: readonly PlanView[], tasks:
 
 /**
  * What `factoryTree` is built from: state files only. `ended`: the folds of the session's ended waves left out of
- * `waves`; `maps`: by plan store; `doneTasks`: the session's done tasks outside a wave (`sessionAgents`).
+ * `waves`; `maps`: by plan store.
  */
 export type TreeInput = {
   waves: readonly TreeWave[];
@@ -506,7 +519,6 @@ export type TreeInput = {
   plans: readonly PlanView[];
   maps: Readonly<Record<string, MapReport>>;
   others: readonly AgentRow[];
-  doneTasks: readonly DoneTask[];
   brainstorm: BrainstormLook | null;
 };
 
@@ -536,18 +548,18 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
   const agents = [...input.waves.flatMap((wave) => wave.agents), ...input.plans.flatMap((plan) => plan.agents), ...input.others];
   const costs = [...waves.map((wave) => wave.cost), ...input.plans.map((plan) => plan.usage.cost), ...input.others.map((agent) => agent.usage?.cost ?? null)];
   const averaged = endedPlans.slice(0, RECENT_PLANS);
-  const averagedTasks = averaged.reduce((sum, plan) => sum + plan.doneTasks, 0);
-  const averagedTime = averaged.reduce((sum, plan) => sum + (plan.time ?? 0), 0);
-  const doneTasks = [...input.waves.flatMap(({ view }) => doneWaveTasks(view)), ...input.doneTasks];
-  const doneCount = doneTasks.length + input.ended.reduce((sum, fold) => sum + fold.totals.tasks, 0);
-  const doneCost = doneTasks.reduce((sum, task) => sum + task.cost, 0) + input.ended.reduce((sum, fold) => sum + fold.totals.doneTaskCost, 0);
-  const doneTime = doneTasks.reduce((sum, task) => sum + task.time, 0) + input.ended.reduce((sum, fold) => sum + fold.totals.doneTaskTime, 0);
+  const sumOverAveraged = (value: (plan: Plan) => number) => averaged.reduce((sum, plan) => sum + value(plan), 0);
+  const averagedTasks = sumOverAveraged((plan) => plan.doneTasks);
+  const perAveragedTask = (total: number) => (averagedTasks === 0 ? null : total / averagedTasks);
+  const perTaskCost = perAveragedTask(sumOverAveraged((plan) => plan.doneTaskCost));
+  const allInCost = perAveragedTask(sumOverAveraged((plan) => plan.cost ?? 0));
   const header: TreeHeader = {
     active: agents.filter((agent) => agent.active).length,
     cost: sumCost(costs) ?? 0,
-    costPerTask: doneCount === 0 ? null : cents(doneCost / doneCount),
-    timePerTask: doneCount === 0 ? null : doneTime / doneCount,
-    planTimePerTask: averagedTasks === 0 ? null : averagedTime / averagedTasks,
+    costPerTask: perTaskCost === null ? null : cents(perTaskCost),
+    timePerTask: perAveragedTask(sumOverAveraged((plan) => plan.doneTaskTime)),
+    allInCostPerTask: allInCost === null ? null : cents(allInCost),
+    planTimePerTask: perAveragedTask(sumOverAveraged((plan) => plan.time ?? 0)),
     averagedPlans: averaged.length,
   };
   return {

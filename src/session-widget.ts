@@ -219,6 +219,14 @@ function timeText(ms: number | null): string {
   return duration(ms) || "0s";
 }
 
+/** A header duration: `2min 48s`, under a minute `48s`. */
+function minutesSeconds(ms: number): string {
+  const totalSeconds = Math.round(ms / 1000);
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return minutes === 0 ? `${seconds}s` : `${minutes}min ${seconds}s`;
+}
+
 function clockTime(iso: string): string {
   const date = new Date(iso);
   return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
@@ -240,9 +248,13 @@ function headerLine(view: WidgetView): GridLine {
   const header = view.tree.header;
   const description: Segment[] = [];
   if (view.rulings > 0) description.push({ tone: "warning", text: `${view.rulings} cards to rule on` });
-  if (header.costPerTask !== null) description.push({ tone: "muted", text: `${dollars(header.costPerTask)}/task` });
-  if (header.timePerTask !== null) description.push({ tone: "muted", text: `${timeText(header.timePerTask)}/task` });
-  if (header.planTimePerTask !== null) description.push({ tone: "muted", text: `throughput ${timeText(header.planTimePerTask)}/task · last ${count(header.averagedPlans, "plan")}` });
+  const perTask = [
+    header.costPerTask === null ? null : `${dollars(header.costPerTask)}/task`,
+    header.allInCostPerTask === null ? null : `all-in ${dollars(header.allInCostPerTask)}/task`,
+    header.timePerTask === null ? null : `${minutesSeconds(header.timePerTask)}/task`,
+    header.planTimePerTask === null ? null : `throughput ${minutesSeconds(header.planTimePerTask)}/task`,
+  ].filter((text) => text !== null);
+  if (perTask.length > 0) description.push(...[`last ${count(header.averagedPlans, "plan")}`, ...perTask].map((text) => ({ tone: "muted" as const, text })));
   const joined = description.flatMap((segment, index) => (index === 0 ? [segment] : [{ tone: "muted" as const, text: FACT_SEPARATOR }, segment]));
   return {
     marks: [],
