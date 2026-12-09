@@ -57,6 +57,9 @@ const failed = (error: unknown) => toolError(factoryToolError(error));
 /** The body fields `change_task` passes on to `tasks.update`. */
 const CHANGE_TASK_FIELDS = Object.keys(TASK_BODY_PROPERTIES).filter((field) => field !== "request");
 const nonEmptyString = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
+/** The non-empty strings of an optional array param ([] when absent). */
+const stringList = (value: unknown): string[] => (Array.isArray(value) ? value.map(nonEmptyString).filter((item) => item !== undefined) : []);
+const CLOSING_PARAMS = ["deviations", "owner_changes", "breaking", "follow_ups"] as const;
 
 /** Replaces each tool result `stubOf` names a text for by that text after `STUB_PREFIX`, through Pi's `context` hook. */
 function stubEarlierToolResults(pi: ExtensionAPI): void {
@@ -153,6 +156,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       "End your orchestrating turn: the wave then builds.",
       "- Call it exactly once, as your last action",
       "- The decisions are stored as a fact of the wave's own contract, read by its coders, its reviewer and the next orchestrating session, and as decisions of the plan's brainstorm, for the owner",
+      "- deviations, owner_changes, breaking and follow_ups: restate them in full for the goal as it stands on every call, since the latest call replaces the earlier ones; empty when nothing applies",
     ].join("\n"),
     promptSnippet: "End the orchestrating turn with a summary and the wave's decisions",
     parameters: {
@@ -166,11 +170,16 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
           description: "The wave's decisions, each with the reason a later reader needs not to undo it",
           items: { type: "object", required: ["decision", "reason"], properties: { decision: { type: "string" }, reason: { type: "string" } } },
         },
+        deviations: { type: "array", items: { type: "string" }, description: "Each requirement not met or met differently, with its reason" },
+        owner_changes: { type: "array", items: { type: "string" }, description: "What the owner sees or does differently and how to try it, one line each" },
+        breaking: { type: "array", items: { type: "string" }, description: "Removed or renamed actions, fields, events, stored formats" },
+        follow_ups: { type: "array", maxItems: 2, items: { type: "string" }, description: "Work the goal leaves for later" },
       },
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
       const summary = nonEmptyString(isRecord(params) ? params.summary : undefined);
       if (summary === undefined) return toolError(`${ORCHESTRATION_DONE_TOOL}: summary must not be empty`);
+      const closing = Object.fromEntries(CLOSING_PARAMS.map((name) => [name, stringList(isRecord(params) ? params[name] : undefined)]));
       try {
         const entries = decisionEntries(isRecord(params) ? params.decisions : undefined, ORCHESTRATION_DONE_TOOL);
         const decisions = entries.map(({ decision, reason }) => `- ${decision}\n  Why: ${reason}`);
@@ -187,7 +196,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       } catch (error) {
         return failed(error);
       }
-      return { ...toolText("Orchestration recorded.", { summary }), terminate: true };
+      return { ...toolText("Orchestration recorded.", { summary, ...closing }), terminate: true };
     }),
   });
   registerContractWriteTool(pi, serialized, (name, op) => writeWaveContract(ids.wave, ids.plan, name, op));

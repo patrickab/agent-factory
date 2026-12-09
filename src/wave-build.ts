@@ -50,9 +50,9 @@ export async function orchestrate(fold: WaveFold): Promise<Next> {
   const blocked = (why: string) => choice("blocked", "infra", `the orchestrator ${why}; waves.retry runs its turn again`);
   let choose: Chooser;
   if (run.edited.length > 0) choose = blocked("changed its worktree");
-  else if (run.summary === null) choose = blocked("ended without orchestration_done");
+  else if (run.closing === null) choose = blocked("ended without orchestration_done");
   else {
-    const orchestrated: NewWaveEvent[] = [{ kind: "orchestrated", summary: run.summary, goal }];
+    const orchestrated: NewWaveEvent[] = [{ kind: "orchestrated", ...run.closing, goal }];
     choose = (now) => {
       if (now.goal !== fold.goal) return choice("orchestrating", null, null, orchestrated)(now);
       const isEmpty = now.tasks.length === 0;

@@ -190,7 +190,7 @@ export type WaveEvent =
   /** `waves.retry` moved the branch to the target's tip `base` and proved it again: `proof` absent when that tip is known green. */
   | { at: string; kind: "proof"; base: string; proof?: string }
   /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given. */
-  | { at: string; kind: "orchestrated"; summary: string; goal: string }
+  | { at: string; kind: "orchestrated"; summary: string; goal: string; deviations?: string[]; owner_changes?: string[]; breaking?: string[]; follow_ups?: string[] }
   | ({ kind: "gate"; commit?: string } & WaveGate)
   | ({ kind: "review" } & WaveReview)
   | ({ kind: "task_review" } & WaveTaskReview)

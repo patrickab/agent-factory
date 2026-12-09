@@ -1,11 +1,15 @@
 /** `plans.report` and the plan's document `run/report.md` (`feature-report.ts`), over the fixture of `core-test-kit.ts`. */
 import { expect, setSystemTime } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { approvedPlanStore, caseDir, caseTests, fakeRecord, makeRepo, TASK_AGENTS, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
-import { writePlanReport } from "./feature-report.ts";
+import { planSummary, writePlanReport } from "./feature-report.ts";
+import { appendPoints } from "./feature-points.ts";
+import { storeFeedback, storePlanRecord } from "./feedback.ts";
+import { writePlanFile } from "./plan-file.ts";
 import type { AgentLaunch } from "./state.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { memoryStoreRoot } from "./store.ts";
@@ -185,4 +189,48 @@ test("plans.report and run/report.md answer per role the plan's tool failures an
   const document = readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8");
   for (const error of ["CODER-A", "CODER-B", "ORCH", "INSIDE"]) expect(document).toContain(error);
   expect(document).not.toContain("BEFORE");
+});
+
+test("planSummary names the goal with its waves and merged subjects, the leads' decisions, feedback counts and open points", async () => {
+  mkdirSync(join(caseDir, "stores"));
+  Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
+  const repo = makeRepo();
+  await callAction("repos.add", {}, { cwd: repo });
+  const { store } = (await approvedPlanStore(repo)).plan;
+  await writePlanFile(store, [{ id: "g1", title: "Quiet landing", requirements: ["REQ"] }]);
+  const declare = async (tag: string) => {
+    const id = crypto.randomUUID();
+    await createWave({ id, repo, tag, plan: store, goals: ["g1"], title: "feat: w", request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base: "abc", origin: null, createdAt: new Date().toISOString(), overrides: {} });
+    return id;
+  };
+  const merged = await declare("plan/merged");
+  const cancelled = await declare("plan/cancelled");
+  const head = () => execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
+  const mergedFrom = head();
+  mkdirSync(join(repo, "scripts"));
+  writeFileSync(join(repo, "scripts", "migrate-x.ts"), "\n");
+  execFileSync("git", ["add", "-A"], { cwd: repo });
+  execFileSync("git", ["commit", "--quiet", "-m", "migrate"], { cwd: repo });
+  const closing = (value: string) => ({ kind: "orchestrated", summary: "s", goal: "g", deviations: [`DEVIATION-${value}`], owner_changes: [`OWNER-${value}`], breaking: [`BREAKING-${value}`], follow_ups: [`FOLLOW-${value}`] }) as Parameters<typeof appendWaveEvent>[1];
+  await appendWaveEvent(merged, closing("OLD"));
+  await appendWaveEvent(merged, closing("NEW"));
+  await appendWaveEvent(merged, { kind: "merge", from: mergedFrom, to: head(), subjects: ["feat: first SUBJECT-A", "fix: second SUBJECT-B"] } as Parameters<typeof appendWaveEvent>[1]);
+  await appendWaveEvent(merged, { kind: "stage", stage: "merged", reason: null });
+  await appendWaveEvent(cancelled, { kind: "stage", stage: "cancelled", reason: null });
+  for (const what of ["slow", "slower"]) await storeFeedback(store, { kind: "runtime", what, cost: null, suggestion: null, task: null, wave: merged, role: "coder" });
+  const planRecord = (await storePlanRecord(store))!;
+  const from = [planRecord.record.id];
+  await planRecord.brainstorm.logs.decision.add({ title: "LEAD-DECISION", text: "why", from }, "orchestrator");
+  await planRecord.brainstorm.logs.decision.add({ title: "OWNER-DECISION", text: "why", from }, "user");
+  await appendPoints(store, [{ id: "p1", kind: "risk", state: "open", text: "t", file: null, line: null, waveId: merged, wave: "plan/merged", task: null, why: null }]);
+
+  const summary = await planSummary(store);
+  for (const expected of ["Quiet landing", "plan/merged merged", "plan/cancelled cancelled", "SUBJECT-A", "SUBJECT-B", "LEAD-DECISION", "runtime 2", "Open points: 1", "DEVIATION-NEW", "OWNER-NEW", "BREAKING-NEW", "FOLLOW-NEW", "run once at deploy: bun scripts/migrate-x.ts"]) expect(summary).toContain(expected);
+  for (const absent of ["OWNER-DECISION", "-OLD", "migrations: not known"]) expect(summary).not.toContain(absent);
+});
+
+test("planSummary shows none in each closing section of a plan whose leads report nothing", async () => {
+  const { store } = await planWithTwoWaves();
+  const summary = await planSummary(store);
+  for (const title of ["Deviations from the specification", "What changes for the owner", "Breaking changes and migrations", "Follow-ups"]) expect(summary).toContain(`## ${title}\n\n- none\n`);
 });

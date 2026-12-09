@@ -2,7 +2,7 @@
 import { beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
+import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_TURN_LOCK, orchestrationClosing, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { writeStore } from "./store-test-kit.ts";
@@ -166,7 +166,7 @@ test("a wave's orchestrating turn does not wait for another wave's running turn"
   const a = await orchestrateableWave("GOAL-A", [], "plan-shared");
   const b = await orchestrateableWave("GOAL-B", [], "plan-shared");
   await lockFile(join(orchestratorHome(a.id).dir, ORCHESTRATOR_TURN_LOCK), "a turn of A runs");
-  expect(await orchestrate(b.id, b.repo)).toMatchObject({ summary: "orchestrated" });
+  expect(await orchestrate(b.id, b.repo)).toMatchObject({ closing: { summary: "orchestrated" } });
 }, 30_000);
 
 /** Puts `memories` (paths `map/<area>/<subject>`) into the map of the repository `repo`. */
@@ -331,3 +331,11 @@ test("a ruling on the wave opens differently for failed suites and a rejection, 
   }
   expect(prompts[0].split("\n")[0]).not.toBe(prompts[1].split("\n")[0]);
 }, 60_000);
+
+test("orchestrationClosing answers the last successful orchestration_done, missing lists as []", () => {
+  const done = (details: object, isError = false) => ({ type: "tool_execution_end", toolName: ORCHESTRATION_DONE_TOOL, isError, result: { details } });
+  const full = { summary: "s1", deviations: ["d"], owner_changes: ["o"], breaking: ["b"], follow_ups: ["f"] };
+  expect(orchestrationClosing([])).toBeNull();
+  expect(orchestrationClosing([done({ summary: "s0", deviations: ["old"] }), done(full), done({ summary: "bad" }, true)] as never)).toEqual(full);
+  expect(orchestrationClosing([done({ summary: "s" })] as never)).toEqual({ summary: "s", deviations: [], owner_changes: [], breaking: [], follow_ups: [] });
+});

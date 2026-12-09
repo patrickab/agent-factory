@@ -7,6 +7,7 @@ from the state. Three forms come from it:
   the `result` in a tool's `details`. Every action's parameters: `factory actions <name>`
 - **Agent's text**: the card as text (`cardText`), for a model's context: the `factory` tool in Pi, the
   CLI without `--json`, the text of a notice
+  (an informational notice's text is the card's one line, `cardLine`)
 - **Card**: for people. A surface (Pi's TUI, gigachad-bot) renders the card and never parses the
   agent's text
 
@@ -21,7 +22,7 @@ from the state. Three forms come from it:
 - `tasks.list` and `waves.list` show what is not finished, then a count of the rest. `tasks.timeline` has no agent's
   text: it is not in the agent's tools, the CLI prints JSON
 
-A task that asks, as a notice in its origin session (`factory: ` before the card's text):
+A task that asks, as a notice in its origin session (`factory: ` before the card's text; an informational notice is only the card's one line, `cardLine`):
 
 ```
 factory: a coder asks  id 4ae7325b  waiting_answer  factory/w1  $2.10
@@ -48,7 +49,9 @@ A wave blocked by a failed suite (`gates` or `base_red`) shows the suite's outpu
 
 A wave that names goals (`goals` of `waves.start`, `waves.update`) shows them in the row `goals`, on every card of the wave. Grouping by goal is `plans.get` and `plans.report`; a timeline keeps its order.
 
-The orchestrator's question is a notice naming `waves.message`; a message its orchestrator will not read because the wave reviews, merges or waits for approval is an attention notice that starts the supervisor's turn.
+The orchestrator's question is a notice naming `waves.message`; a message its orchestrator will not read because the wave reviews, merges or waits for approval is an attention notice that starts the supervisor's turn. The question and `plan_failed` carry the wave's state.
+
+A merged wave's notice is one line without a turn; a plan wave's milestone-ending merge does not wake the supervisor, a plan-less milestone's merge does and lists the milestone's waves. The landing of a plan wakes it with the plan summary.
 
 The architect's notice goes to the session that caused its turn: a turn that ended `done` is quiet, one row per specification with the contracts it provides and consumes; a turn that `failed` or was `interrupted` is an attention notice with the error and a `next` row naming a write of the plan record or a specification to retry.
 

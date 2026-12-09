@@ -1,13 +1,13 @@
 /**
  * The repository's brainstorm inside a factory session: a Pi session that holds no task and whose origin (session id) is
  * marked by `brainstorm.open` (`brainstormSession` of src/brainstorm.ts, a file under the factory home). Once marked, the session gets
- * the supervisor's brainstorm tools, and each user turn carries the brainstorm's changes since the last one,
- * with the live decisions not yet linked to the turn's new ideas.
+ * the supervisor's brainstorm tools, and each user turn carries the brainstorm's changes since the last one: the owner's
+ * and the supervisor's verbatim, the factory's as counts per plan, with the live decisions not yet linked to the turn's new ideas.
  * The seqs read so far live only in the session branch: the `details.logs` of its last `brainstorm-diff` message.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { card, fenced, type FactoryCard } from "../cards.ts";
-import { BRAINSTORM_RECORDS, brainstormSession, itemsByPriority, openBrainstorm, type Brainstorm, type BrainstormRecordName } from "../brainstorm.ts";
+import { BRAINSTORM_RECORDS, brainstormSession, itemsByPriority, openBrainstorm, type Brainstorm, type BrainstormRecordName, type BrainstormRoleName } from "../brainstorm.ts";
 import { approvalPlanName, startApprovedPlan } from "../feature-brainstorm.ts";
 import { errorText } from "../util.ts";
 import type { Item } from "memory-store";
@@ -19,6 +19,10 @@ type LogRange = { from_seq: number; to_seq: number };
 type TurnDiffDetails = { repo: string; logs: Record<string, LogRange>; card: FactoryCard };
 
 const DIFF_HEADING = "The brainstorm's changes since your last turn (the user's edits through the views and other sessions' edits):";
+const FACTORY_COUNTS_HEADING = "# the factory's writes per plan (read them with the brainstorm tool's list)";
+
+/** The `by` of actions shown verbatim; every other `by` is the factory's, shown as counts. */
+const VERBATIM_AUTHORS: ReadonlySet<string> = new Set<BrainstormRoleName>(["user", "supervisor"]);
 
 const registered = new WeakSet<ExtensionAPI>();
 
@@ -83,20 +87,42 @@ function diffMessage(repo: string, logs: Record<string, LogRange>, text: string)
 async function supervisorDiffs(brainstorm: Brainstorm, seen: Record<string, number>): Promise<{ text: string; logs: Record<string, LogRange> }> {
   const logs: Record<string, LogRange> = {};
   const parts: string[] = [];
+  const planRecords = new Map((await brainstorm.logs.plan.state()).map((plan) => [plan.id, plan]));
+  const countsByPlan = new Map<string, Map<BrainstormRecordName, Set<string>>>();
   for (const name of BRAINSTORM_RECORDS) {
     const log = brainstorm.log(name);
     const fromSeq = seen[name] ?? 0;
     const actions = await log.since(fromSeq);
     logs[name] = { from_seq: fromSeq, to_seq: Math.max(fromSeq, ...actions.map((action) => action.seq)) };
-    const diff = log.schema("supervisor").diff(actions);
+    const diff = log.schema("supervisor").diff(actions.filter((action) => VERBATIM_AUTHORS.has(action.by)));
     if (diff) parts.push(`# ${name}\n${diff}`);
+    const factoryActions = actions.filter((action) => !VERBATIM_AUTHORS.has(action.by));
+    if (factoryActions.length === 0) continue;
+    const liveItems = new Map((await log.state()).map((item) => [item.id, item as Item]));
+    for (const action of factoryActions) {
+      const item = liveItems.get(action.id!);
+      if (item === undefined) continue;
+      const planId = planRecords.has(item.id) ? item.id : ((item.from ?? []) as string[]).find((id) => planRecords.has(id));
+      if (planId === undefined) continue;
+      const counts = countsByPlan.get(planId) ?? new Map<BrainstormRecordName, Set<string>>();
+      countsByPlan.set(planId, counts);
+      counts.set(name, (counts.get(name) ?? new Set()).add(item.id));
+    }
+  }
+  if (countsByPlan.size > 0) {
+    const lines = [...countsByPlan].map(([planId, counts]) => {
+      const tallies = BRAINSTORM_RECORDS.filter((name) => counts.has(name)).map((name) => `${name} ${counts.get(name)!.size}`);
+      return `- ${planRecords.get(planId)!.plan_name}: ${tallies.join(", ")}`;
+    });
+    parts.push([FACTORY_COUNTS_HEADING, ...lines].join("\n"));
   }
   return { text: parts.join("\n\n"), logs };
 }
 
 /** The decisions that name none of `newIdeas`, listed for the supervisor to link or ask about; "" when none. */
 function unlinkedDecisionsSection(newIdeas: string[], decisions: Item[]): string {
-  const unlinked = decisions.filter((decision) => !(decision.from as string[]).some((idea) => newIdeas.includes(idea)));
+  const verbatimDecisions = decisions.filter((decision) => VERBATIM_AUTHORS.has(decision.by));
+  const unlinked = verbatimDecisions.filter((decision) => !(decision.from as string[]).some((idea) => newIdeas.includes(idea)));
   if (newIdeas.length === 0 || unlinked.length === 0) return "";
   const lines = unlinked.map((decision) => {
     const from = decision.from as string[];

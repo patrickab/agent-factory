@@ -3,8 +3,8 @@
  * - Looks whenever the watched files change; a slow look (`FALLBACK_MS`) catches a runner that died, which changes no file
  * - A look claims its notices (`claimNotices`) before it sends them: each reaches one session once, also after a
  *   restart and when two sessions race. Looks never overlap
- * - An open notice that needs an answer is sent again as a one-line reminder (`REMINDER_MINUTES`), and at a
- *   notifier's first look whatever the time: a session that restarted or lost it in a compaction gets it back
+ * - A notice is sent once per key, never again on a timer or after a restart: its key names the state it reports
+ *   (round and `at`, stage event index, `silentSince`), so a changed state is a new key
  * - A look's notices start one turn at most: only its last message starts one, when any of them needs an answer
  * - Work of this origin found interrupted is retried once (`retryInterrupted`); a second interruption is reported
  * - Peer notes (`peerNotices`), one line each, never start a turn: what other sessions' work did on the repositories
@@ -58,21 +58,6 @@ export interface Notifier {
 
 const DEBOUNCE_MS = 500;
 const FALLBACK_MS = 60_000;
-/** Minutes from a notice's last sending to its reminder, by its sendings so far: 10, 30, then every 60. */
-const REMINDER_MINUTES = [10, 30, 60];
-
-function isReminderDue(sending: Sending, now: number): boolean {
-  return now - sending.last > REMINDER_MINUTES[Math.min(sending.count, REMINDER_MINUTES.length) - 1] * 60_000;
-}
-
-/** One line: what is open, since when, the actions valid now. */
-function reminderText(notice: Notice, sending: Sending, now: number): string {
-  const minutes = Math.round((now - sending.first) / 60_000);
-  const open = minutes < 120 ? `${minutes} min` : `${Math.round(minutes / 60)} h`;
-  const next = notice.card.rows?.find((row) => row.label === "next")?.text;
-  return `factory: still open after ${open}: ${notice.card.title} (${notice.card.id})${next === undefined ? "" : `; next: ${next}`}`;
-}
-
 /** `.log` files are runners' output, written all the time: no record changes there. */
 function relevant(name: string | Buffer | null): boolean {
   return name === null || !String(name).endsWith(".log");
@@ -129,7 +114,6 @@ export function startNotifier(options: NotifierOptions): Notifier {
   /** This origin's scouts whose report is delivered: never read again. */
   const reportedScouts = new Set<string>();
   const scoutCaller = { kind: "session" as const, id: origin };
-  let firstLook = true;
   /** Other sessions' tasks that were final when read: their merge is judged, never read again. */
   const settledPeers = new Set<string>();
   /** Each repository's stored settings as last read, JSON by key: a later read names the keys that changed. */
@@ -265,19 +249,11 @@ export function startNotifier(options: NotifierOptions): Notifier {
     const peerNotes = [...peerNotices(origin, open, waves, peers), ...(await settingsNotes(new Set(open.map((work) => work.repo)))), ...factoryNote()];
     // First: a look's last message starts its turn, a peer note never does.
     const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, plans: await endedLandHooksOf(origin), brainstorm: await architectNoticePlans(origin), landedPlans }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
-    const now = Date.now();
-    const due = notices.flatMap((notice) => {
-      const sending = delivered.get(notice.key);
-      if (sending === undefined) return [notice];
-      const isReminded = notice.needsAnswer && (firstLook || isReminderDue(sending, now));
-      // A first look sends it whole: a session that restarted or compacted has lost the original.
-      return isReminded ? [{ ...notice, text: firstLook ? notice.text : reminderText(notice, sending, now), sent: sending.count }] : [];
-    });
+    const due = notices.filter((notice) => !delivered.has(notice.key));
     if (stopped) return;
     const claimed = await claimNotices(due);
     const startsTurn = claimed.some((notice) => notice.needsAnswer || notice.startsTurn);
     claimed.forEach((notice, index) => send(notice.text, notice, startsTurn && index === claimed.length - 1));
-    firstLook = false;
     for (const task of peers.tasks) if (task.state !== null && isFinal(task.state)) settledPeers.add(task.id);
     // Claimed here or by a racing session: delivered either way.
     for (const scout of scouts) if (notices.some((notice) => notice.key === scoutNoticeKey(scout.id))) reported(scout.id);

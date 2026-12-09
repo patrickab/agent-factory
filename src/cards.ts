@@ -4,6 +4,7 @@
  * - `present`: a card that cannot be built is a quiet one titled `fallback`, never a failure: an action that happened
  *   must not be reported as failed
  * - Tone `attention` only for what needs a ruling; everything else is `quiet`
+ * - `lineNotice`: a notice that only informs reaches the agent as one line; it reads details through actions
  * - Cost is in cents. A card has no undefined field and no empty list: it survives a JSON round trip unchanged
  */
 import { plural, scrub } from "./agent-view.ts";
@@ -295,10 +296,14 @@ function labelled(label: string, text: string): string[] {
  * A card as the agent reads it: one header line (title, the id when the title lacks it, state, progress, tag, cost),
  * `label: text` per row, one line per finding, the text as it is (a report is read whole), then `next:`.
  */
-export function cardText(built: FactoryCard): string {
-  const { title, id, state, progress, tag, cost, rows = [], findings = [], text } = built;
+function cardHead({ title, id, state, progress, tag, cost }: FactoryCard): string {
   const head = [title, id !== undefined && !title.includes(id) && `id ${id}`, state, progress && `${progress.done}/${progress.total} done`, tag !== undefined && !title.includes(tag) && tag, cost !== undefined && dollars(cost / 100)];
-  const lines = [head.filter((part) => typeof part === "string" && part !== "").join("  ")];
+  return head.filter((part) => typeof part === "string" && part !== "").join("  ");
+}
+
+export function cardText(built: FactoryCard): string {
+  const { rows = [], findings = [], text } = built;
+  const lines = [cardHead(built)];
   for (const { label, text: value } of rows) if (label !== "next") lines.push(...labelled(label, value));
   for (const finding of findings) {
     const where = finding.file === undefined ? "" : finding.line === undefined ? `${finding.file}  ` : `${finding.file}:${finding.line}  `;
@@ -307,6 +312,18 @@ export function cardText(built: FactoryCard): string {
   if (text !== undefined) lines.push(text.trimEnd());
   for (const { label, text: value } of rows) if (label === "next") lines.push(`  next: ${value}`);
   return lines.join("\n");
+}
+
+/** The row labels a line notice keeps beside its head. */
+const LINE_ROW_LABELS = ["open points", "plan"];
+
+/** A card as one line: its head, the rows labelled `LINE_ROW_LABELS`, then `next:`. */
+export function cardLine(built: FactoryCard): string {
+  const rows = built.rows ?? [];
+  const oneLine = (value: string) => value.replace(/\s*\n\s*/g, " ");
+  const kept = rows.filter((row) => LINE_ROW_LABELS.includes(row.label)).map((row) => ` · ${row.label}: ${oneLine(row.text)}`);
+  const next = rows.filter((row) => row.label === "next").map((row) => `  next: ${oneLine(row.text)}`);
+  return oneLine([cardHead(built), ...kept, ...next].join(""));
 }
 
 /**
@@ -330,4 +347,10 @@ export function present(build: () => FactoryCard | FactoryCard[], fallback: stri
 export function notice(key: string, origin: string, title: string, build: () => FactoryCard): Notice {
   const { card, text } = present(build, title);
   return { key, origin, text: `factory: ${text}`, card, needsAnswer: false };
+}
+
+/** `notice`, its text one line (`cardLine`): for a notice that only informs, details stay with `waves.get`. */
+export function lineNotice(key: string, origin: string, title: string, build: () => FactoryCard): Notice {
+  const { card } = present(build, title);
+  return { key, origin, text: `factory: ${scrub(cardLine(card))}`, card, needsAnswer: false };
 }

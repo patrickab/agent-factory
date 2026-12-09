@@ -11,7 +11,7 @@
  */
 import { basename, join } from "node:path";
 import { architectContracts, architectPending, startArchitect, type SpecificationContracts } from "./architect.ts";
-import { card, notice } from "./cards.ts";
+import { card, lineNotice, notice } from "./cards.ts";
 import { brainstormAnswer } from "./wave-views.ts";
 import { BRAINSTORM_RECORDS, findBrainstorm, lookBrainstorm, markBrainstormSession, openBrainstorm, type Brainstorm, type BrainstormRecordName } from "./brainstorm.ts";
 import { recordGraph, type GraphNode } from "./brainstorm-graph.ts";
@@ -282,7 +282,7 @@ function architectNotice(view: PlanView): Notice[] {
   if (turn.state === "done") {
     const title = `the architect of ${view.plan} wrote the contracts`;
     const rows = turn.specifications.map(({ specification, provides, consumes }) => ({ label: specification, text: `provides ${provides.join(", ") || "none"} · consumes ${consumes.join(", ") || "none"}` }));
-    return [notice(key, turn.origin, title, () => card("action", "quiet", title, rows.length > 0 ? { rows } : {}))];
+    return [lineNotice(key, turn.origin, title, () => card("action", "quiet", title, rows.length > 0 ? { rows } : {}))];
   }
   const title = `the architect of ${view.plan} ${turn.state}`;
   const next = { label: "next", text: "write the plan record or one of its specifications (brainstorm) to retry" };

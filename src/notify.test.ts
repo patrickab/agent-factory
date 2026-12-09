@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import type { TaskView } from "./core.ts";
-import { orchestratorQuestionKey, pendingNotices, type NoticeWave } from "./notify.ts";
+import { orchestratorQuestionKey, pendingNotices, type Notice, type NoticeWave } from "./notify.ts";
 import type { WaveView } from "./waves.ts";
-import { SESSION, TASK_ID, WAVE_ID, task as fixtureTask, wave as fixtureWave, waveTask } from "./view-fixtures.ts";
+import { SESSION, TASK_ID, WAVE_ID, proof, task as fixtureTask, wave as fixtureWave, waveTask } from "./view-fixtures.ts";
 
 const task = (over: Partial<TaskView> = {}) => fixtureTask({ origin: SESSION, running: false, ...over });
 const wave = (over: Partial<WaveView> = {}, events: { kind: string }[] = [{ kind: "tasks" }, { kind: "stage" }]): NoticeWave => ({ view: fixtureWave({ running: false, ...over }), events });
@@ -97,7 +97,7 @@ test("a wave whose own suites failed goes to its orchestrator first; a failed ga
 
 test("a merged wave's notice lists its commit subjects and starts a turn only when it ends its milestone (the waves under its tag prefix)", () => {
   const merge = { at: "t", from: "a", to: "b", subjects: ["feat: one", "fix: two"] };
-  const merged = wave({ stage: "merged", tag: "p/m1/w1", merge });
+  const merged = wave({ stage: "merged", tag: "p/m1/w1", merge, plan: null });
   const others: [string, Partial<WaveView>, boolean][] = [
     ["a sibling still open", { tag: "p/m1/w2", stage: "reviewing" }, false],
     ["a sibling cancelled", { tag: "p/m1/w2", stage: "cancelled" }, true],
@@ -109,14 +109,33 @@ test("a merged wave's notice lists its commit subjects and starts a turn only wh
     expect(notice.startsTurn === true).toBe(startsTurn);
   }
   const [alone] = pendingNotices([], [merged]);
-  expect(alone.text).toContain("feat: one");
+  expect((alone.card.rows ?? []).map((row) => row.text)).toContain("feat: one");
   const oneSegment = pendingNotices([], [wave({ stage: "merged", tag: "m1" }), wave({ stage: "reviewing", tag: "m2" })]);
   expect(oneSegment[0].startsTurn).toBeUndefined();
 });
 
+test("an informing wave notice that ends no milestone is one line with tag, state and open points; a ruling keeps its whole text", () => {
+  const points = { open: 3, planOpen: 5, fixed: 0, left: 0 };
+  const merge = { at: "t", from: "a", to: "b", subjects: ["feat: one"] };
+  const question = { kind: "note", text: "Which branch?\nmain or dev", by: "orchestrator" } as { kind: string };
+  const cases: [string, NoticeWave, boolean, string[]][] = [
+    ["merged", wave({ stage: "merged", tag: "p/m", merge, points }), true, ["p/m", "merged", "3 of this wave"]],
+    ["cancelled", wave({ stage: "cancelled", tag: "p/c", detail: "stacked on\na cancelled wave", points }), true, ["p/c", "cancelled", "3 of this wave"]],
+    ["blocked", wave({ stage: "blocked", reason: "gates", detail: "gates failed\nsecond line" }), false, ["gates failed\nsecond line"]],
+    ["question", wave({ goal: "deliver a thing" }, [{ kind: "tasks" }, { kind: "stage" }, question]), false, ["Which branch?\nmain or dev"]],
+  ];
+  const openSibling = wave({ stage: "reviewing", tag: "p/open", id: "f".repeat(WAVE_ID.length) });
+  for (const [name, input, isOneLine, holds] of cases) {
+    const [notice] = pendingNotices([], [input, openSibling]);
+    expect([name, notice.text.includes("\n")]).toEqual([name, !isOneLine]);
+    for (const part of holds) expect(notice.text).toContain(part);
+    expect(notice.text).not.toContain("feat: one");
+  }
+});
+
 test("a milestone whose last open wave is cancelled after the others merged wakes the supervisor", () => {
-  const merged = wave({ stage: "merged", tag: "p/m1/w1" });
-  const cancelled = wave({ stage: "cancelled", tag: "p/m1/w2", id: "c".repeat(WAVE_ID.length) });
+  const merged = wave({ stage: "merged", tag: "p/m1/w1", plan: null });
+  const cancelled = wave({ stage: "cancelled", tag: "p/m1/w2", plan: null, id: "c".repeat(WAVE_ID.length) });
   expect(pendingNotices([], [merged, cancelled]).some((notice) => notice.startsTurn === true && notice.key.includes(cancelled.view.id))).toBe(true);
 });
 
@@ -165,8 +184,8 @@ test("a merged wave with points shows its minors and open points instead of find
     }
   }
 
-  const first = wave({ id: "wave-one", stage: "merged", tag: "p/m1/w1", merge, points: { fixed: 0, left: 0, open: 2, planOpen: 2 } });
-  const second = wave({ id: "wave-two", stage: "merged", tag: "p/m1/w2", merge, points: { fixed: 0, left: 0, open: 3, planOpen: 5 } });
+  const first = wave({ id: "wave-one", stage: "merged", tag: "p/m1/w1", merge, plan: null, points: { fixed: 0, left: 0, open: 2, planOpen: 2 } });
+  const second = wave({ id: "wave-two", stage: "merged", tag: "p/m1/w2", merge, plan: null, points: { fixed: 0, left: 0, open: 3, planOpen: 5 } });
   const ending = pendingNotices([], [first, second]).find((notice) => notice.startsTurn === true);
   const labels = label(ending!);
   expect(labels.lastIndexOf("open points")).toBeGreaterThan(labels.indexOf("p/m1/w2"));
@@ -255,4 +274,28 @@ test("a contract change makes a notice for a wave declared with tasks, or an orc
   }
   const [notice] = pendingNotices([], [wave(orchestrated, [{ kind: "tasks" }, contract(replaced)])]).filter((each) => each.key.includes(":contract:"));
   expect(notice.card.rows?.find((row) => row.label === "done tasks")?.text).toBe("record");
+});
+
+test("a notice wakes the supervisor only when a plan is done, something went wrong or an agent addresses it", () => {
+  const merge = { at: "t", from: "a", to: "b", subjects: ["feat: one"] };
+  const summary = "plan r/p landed on main at abc123\n\n## Waves\n- w1 merged";
+  const planNote = { kind: "note", by: "plan", taskId: null, text: summary } as { kind: string };
+  const question = { kind: "note", by: "orchestrator", taskId: null, text: "Which branch?\nmain or dev" } as { kind: string };
+  const fixTasks = { kind: "tasks", by: "reviewer", tasks: [{ key: "fix-a", title: "fix: a" }] } as { kind: string };
+  const cases: [string, Notice[], boolean, string[]][] = [
+    ["a plan wave's milestone-ending merge", pendingNotices([], [wave({ stage: "merged", tag: "p/m1/w1", merge, plan: "r/p" })]), false, []],
+    ["a plan note", pendingNotices([], [wave({ stage: "merged", tag: "p/m1/w1", merge, plan: "r/p" }, [{ kind: "stage" }, planNote])]).filter((notice) => notice.key.includes(":note:")), true, [summary]],
+    ["a plan-less wave's milestone-ending merge", pendingNotices([], [wave({ stage: "merged", tag: "p/m1/w1", merge, plan: null })]), true, []],
+    ["a blocked wave", pendingNotices([], [wave({ stage: "blocked", reason: "rejected", attention: true })]), true, []],
+    ["an orchestrator question", pendingNotices([], [wave({ goal: "deliver a thing" }, [{ kind: "tasks" }, { kind: "stage" }, question])]), true, ["Which branch?\nmain or dev", "building"]],
+    ["a reviewer fix-task notice", pendingNotices([], [wave({}, [{ kind: "tasks" }, fixTasks])]), false, []],
+    ["a failing gate proof", pendingNotices([], [], { gates: [proof({ state: "failing", origin: SESSION })] }), true, []],
+  ];
+  for (const [name, notices, wakes, holds] of cases) {
+    expect([name, notices.length]).toEqual([name, 1]);
+    const [notice] = notices;
+    expect([name, notice.needsAnswer || notice.startsTurn === true]).toEqual([name, wakes]);
+    if (!wakes) expect([name, notice.text.includes("\n")]).toEqual([name, false]);
+    for (const part of holds) expect(notice.text).toContain(part);
+  }
 });

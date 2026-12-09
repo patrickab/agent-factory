@@ -248,34 +248,26 @@ describe("gate proofs", () => {
   });
 });
 
-describe("reminders of an open notice that needs an answer", () => {
-  const MINUTE = 60_000;
-
-  test("one per interval after its last sending (10, 30, then 60 minutes), none once the state that raised it ends", async () => {
+describe("a notice that needs an answer", () => {
+  test("is sent once per key: not on a timer, not after a restart; a new state of its task is sent once", async () => {
     let now = Date.parse("2026-02-01T00:00:00.000Z");
-    const pass = async (minutes: number) => {
-      now += minutes * MINUTE;
-      setSystemTime(now);
-      await a.look();
-      return a.sent.length;
-    };
     setSystemTime(now);
     const { file } = await taskOf(1, "sess-A", "waiting_answer");
     const a = notifierOf("sess-A");
     await a.look();
-    expect([await pass(9), await pass(2), await pass(29), await pass(2), await pass(59), await pass(2), await pass(61)]).toEqual([1, 2, 2, 3, 3, 4, 5]);
-    appendFileSync(file, `${JSON.stringify({ type: "custom", customType: "factory-state", data: { state: "done", round: 1, reason: "approved" }, timestamp: "2026-01-01T00:02:00.000Z" })}\n`);
-    expect([await pass(0), await pass(120)]).toEqual([5, 5]);
-  });
-
-  test("a new notifier sends an open one at its first look, whatever the time", async () => {
-    await taskOf(1, "sess-A", "blocked");
-    const first = notifierOf("sess-A");
-    await first.look();
+    for (const hours of [1, 3, 24]) {
+      now += hours * 3_600_000;
+      setSystemTime(now);
+      await a.look();
+    }
     const restarted = notifierOf("sess-A");
     await restarted.look();
+    expect([a.sent.length, restarted.sent.length]).toEqual([1, 0]);
+    appendFileSync(file, `${JSON.stringify({ type: "custom", customType: "factory-state", data: { state: "waiting_answer", round: 2, reason: "gates_failed" }, timestamp: "2026-01-01T00:02:00.000Z" })}\n`);
     await restarted.look();
-    expect([first.sent.length, restarted.sent.length]).toEqual([1, 1]);
+    await a.look();
+    await restarted.look();
+    expect(a.sent.length + restarted.sent.length).toBe(2);
   });
 
   test("the notices of one look start one turn, with its last message, only when one needs an answer", async () => {
@@ -363,13 +355,4 @@ test("a notifier tells a moved factory checkout once, however many commits follo
     counts.push(session.peers.length);
   }
   expect(counts).toEqual([0, 1, 1]);
-});
-
-test("a notifier's first look sends an open notice that needs an answer whole, as first sent", async () => {
-  await taskOf(1, "sess-A", "waiting_answer");
-  const first = notifierOf("sess-A");
-  await first.look();
-  const restarted = notifierOf("sess-A");
-  await restarted.look();
-  expect(restarted.sent).toEqual(first.sent);
 });

@@ -1,5 +1,5 @@
 /** Gate proofs: a branch's merge_gates proven in the background (`gates-prove.ts`). */
-import { notice, proofCard } from "./cards.ts";
+import { lineNotice, notice, proofCard } from "./cards.ts";
 import { feature, REPO, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
 import { PROOF_HANDLERS, type ProofView } from "./gates-prove.ts";
@@ -14,7 +14,9 @@ function proofNotices(proofs: readonly ProofView[]): Notice[] {
     const what = event === "passed" ? "pass" : event === "flaky" ? "pass, flaky" : event === "failing" ? "fail" : "were interrupted";
     const title = `the gates of ${proof.branch} ${what}`;
     const tone = event === "failing" || event === "interrupted" ? "attention" : "quiet";
-    notices.push(notice(`proof:${proof.id}:${event}`, proof.origin, title, () => proofCard(proof, title, tone)));
+    const build = () => proofCard(proof, title, tone);
+    const key = `proof:${proof.id}:${event}`;
+    notices.push(tone === "quiet" ? lineNotice(key, proof.origin, title, build) : { ...notice(key, proof.origin, title, build), needsAnswer: true });
   }
   return notices;
 }

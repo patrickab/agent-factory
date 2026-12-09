@@ -1,7 +1,7 @@
 /** The wave's part in its plan: landing a finished plan, the plan report. */
 import { startApprovedPlan } from "./feature-brainstorm.ts";
 import { planNameOf, readPlan } from "./feature-plans.ts";
-import { writePlanReport } from "./feature-report.ts";
+import { planSummary, writePlanReport } from "./feature-report.ts";
 import { noteToSupervisor } from "./core-waves.ts";
 import { MINORS_TASK, openMinorPoints } from "./feature-points.ts";
 import { withLock } from "./lock.ts";
@@ -14,7 +14,7 @@ import { readWave, listWaves, waveFinal, type WaveFold } from "./waves.ts";
 import { log } from "./wave-process.ts";
 
 /**
- * The plan's last wave ended with a merge: `plans.finish` lands the plan; its answer or failure reaches the supervisor as a note (the milestone notice shows the answer).
+ * The plan's last wave ended with a merge: `plans.finish` lands the plan; its landing with the plan's summary, or its failure, reaches the supervisor as a note.
  * Before landing, the plan's open minor findings get one minors wave; the plan lands once it is final.
  * Once landed, the approval runs again: specifications of other repositories that waited on this store get their wave.
  */
@@ -35,7 +35,14 @@ export async function landFinishedPlan(fold: WaveFold): Promise<void> {
     const { target, commit, alreadyLanded } = result as { target: string; commit: string; alreadyLanded: boolean };
     // Another wave's runner landed it while this one waited for the plan's lock.
     if (alreadyLanded) return;
-    await noteToSupervisor(fold.id, `plan ${fold.plan} landed on ${target} at ${commit}`, null, "plan");
+    const landing = `plan ${fold.plan} landed on ${target} at ${commit}`;
+    let summary: string;
+    try {
+      summary = await planSummary(plan.store);
+    } catch (error) {
+      summary = `summary failed: ${errorText(error)}`;
+    }
+    await noteToSupervisor(fold.id, `${landing}\n\n${summary}`, null, "plan");
   } catch (error) {
     await noteToSupervisor(fold.id, `plans.finish of ${fold.plan} did not land: ${errorText(error)}`, null, "plan_failed");
     return;

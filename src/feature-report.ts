@@ -15,7 +15,7 @@ import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem,
 import { feature, spec, type Handlers } from "./feature.ts";
 import { goalRow, goalState, planWaves, servedGoals, type GoalState } from "./feature-plans.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
-import { waveFeedback } from "./feedback.ts";
+import { storePlanRecord, waveFeedback } from "./feedback.ts";
 import { withLock } from "./lock.ts";
 import { readPlanFile } from "./plan-file.ts";
 import { factoryHome, MODEL_ROLES, type ModelRole } from "./settings.ts";
@@ -25,7 +25,9 @@ import { memoryStoreRoot } from "./store.ts";
 import { AGENT_ROLES } from "./role-settings.ts";
 import { readToolFailures, type ToolFailure } from "./tool-failures.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
-import { addUsage, cacheHitRate, cents, dollars, kiloTokens, short, writeAtomic, type Usage } from "./util.ts";
+import { addUsage, cacheHitRate, cents, dollars, errorText, kiloTokens, short, writeAtomic, type Usage } from "./util.ts";
+import { git } from "./git.ts";
+import { runCommand } from "./run.ts";
 import { listWaves, type WaveFile, type WaveStage, type WaveTime } from "./waves.ts";
 
 export type TaskReport = {
@@ -255,6 +257,97 @@ export async function writePlanReport(store: string): Promise<void> {
     const reports = waves.map((wave) => wave.report);
     await writeAtomic(join(storeDir, "run", "report.md"), planReportMarkdown(store, reports, coldResumes, toolFailures));
   });
+}
+
+const MS_PER_MINUTE = 60_000;
+
+/** `<name> <count>, ...` per distinct name in order of first appearance; `none` without any. */
+function countText(names: readonly string[]): string {
+  if (names.length === 0) return "none";
+  return [...new Set(names)].map((name) => `${name} ${names.filter((other) => other === name).length}`).join(", ");
+}
+
+type LeadClosing = { deviations: string[]; owner_changes: string[]; breaking: string[]; follow_ups: string[] };
+const MAX_FOLLOW_UPS_PER_LEAD = 2;
+
+/** The wave's closing: its last `orchestrated` event restates it whole; a field it lacks is []. */
+function leadClosing(wave: WaveFile): LeadClosing {
+  const closing = wave.events.findLast((event) => event.kind === "orchestrated");
+  if (closing?.kind !== "orchestrated") return { deviations: [], owner_changes: [], breaking: [], follow_ups: [] };
+  return { deviations: closing.deviations ?? [], owner_changes: closing.owner_changes ?? [], breaking: closing.breaking ?? [], follow_ups: closing.follow_ups ?? [] };
+}
+
+/** The deploy line of each migration script the wave's merge added; a failed git call is a line of its own. */
+async function migrationLines(wave: WaveFile): Promise<string[]> {
+  const merge = wave.fold.merge;
+  if (merge === null) return [];
+  try {
+    const added = await git(runCommand, wave.declaration.repo, ["diff", "--name-only", "--diff-filter=A", merge.from, merge.to, "--", "scripts/migrate-*.ts"]);
+    return added.split("\n").filter(Boolean).map((path) => `run once at deploy: bun ${path}`);
+  } catch (error) {
+    return [`migrations: not known (${errorText(error)})`];
+  }
+}
+
+/** The plan's landing summary for the supervisor: goals with waves and merged commits, lead decisions, frictions, open points, totals. */
+export async function planSummary(store: string): Promise<string> {
+  const all = await listWaves();
+  const records = await tasksById();
+  const waves = all.filter((wave) => wave.declaration.plan === store);
+  const file = await readPlanFile(store);
+  const reports = await Promise.all(waves.map((wave) => waveReport(wave, all, records)));
+  const waveLines = (goalId: string) =>
+    waves.flatMap((wave, index) => {
+      if (!servedGoals(wave.declaration.goals, file).includes(goalId)) return [];
+      const { tag, stage, cost } = reports[index]!.report;
+      const subjects = (wave.fold.merge?.subjects ?? []).map((subject) => `  - ${subject}`);
+      return [`- ${tag} ${stage} ${dollars(cost)}`, ...subjects];
+    });
+  const goals = file?.goals ?? [];
+  const goalSections = goals.flatMap((goal) => [`## ${goal.id}: ${goal.title}`, "", ...waveLines(goal.id), ""]);
+  const closings = waves.map(leadClosing);
+  const migrations = await Promise.all(waves.map(migrationLines));
+  const closingSection = (title: string, linesOf: (index: number) => string[]) => {
+    const goalBlocks = goals.flatMap((goal) => {
+      const lines = waves.flatMap((wave, index) => (servedGoals(wave.declaration.goals, file).includes(goal.id) ? linesOf(index) : []));
+      return lines.length === 0 ? [] : [`- ${goal.id}: ${goal.title}`, ...lines.map((line) => `  - ${line}`)];
+    });
+    return [`## ${title}`, "", ...(goalBlocks.length === 0 ? ["- none"] : goalBlocks), ""];
+  };
+  const closingSections = [
+    ...closingSection("Deviations from the specification", (index) => closings[index]!.deviations),
+    ...closingSection("What changes for the owner", (index) => closings[index]!.owner_changes),
+    ...closingSection("Breaking changes and migrations", (index) => [...closings[index]!.breaking, ...migrations[index]!]),
+    ...closingSection("Follow-ups", (index) => closings[index]!.follow_ups.slice(0, MAX_FOLLOW_UPS_PER_LEAD)),
+  ];
+  const planRecord = await storePlanRecord(store);
+  const isLeadDecision = (item: { from: string[]; by: string }) => planRecord !== null && item.from.includes(planRecord.record.id) && item.by !== "user" && item.by !== "supervisor";
+  const decisions = planRecord === null ? [] : await planRecord.brainstorm.logs.decision.query(isLeadDecision);
+  const feedback = (await Promise.all(waves.map((wave) => waveFeedback(store, wave.declaration.id)))).flat();
+  const toolFailures = await toolFailureSummary(store, reports.map((wave) => wave.window));
+  const openPoints = (await planPoints(store)).filter((point) => point.state === "open");
+  const cost = reports.reduce((sum, wave) => sum + wave.report.cost, 0);
+  const began = reports.flatMap((wave) => (wave.window.began === null ? [] : [wave.window.began])).sort()[0];
+  const ended = reports.flatMap((wave) => (wave.window.ended === null ? [] : [wave.window.ended])).sort().at(-1);
+  const minutes = began === undefined || ended === undefined ? null : Math.round((Date.parse(ended) - Date.parse(began)) / MS_PER_MINUTE);
+  return [
+    `# Plan ${store}`,
+    "",
+    ...goalSections,
+    ...closingSections,
+    "## Decisions of the leads",
+    "",
+    ...(decisions.length === 0 ? ["- none"] : decisions.map((decision) => `- ${decision.title}`)),
+    "",
+    "## Frictions",
+    "",
+    `- feedback: ${countText(feedback.map((entry) => entry.kind))}`,
+    `- tool failures: ${toolFailureText(toolFailures)}`,
+    "",
+    `## Open points: ${openPoints.length}${openPoints.length === 0 ? "" : ` (${countText(openPoints.map((point) => point.kind))})`}`,
+    "",
+    `## Totals: ${dollars(cost)}, ${minutes === null ? "time unknown" : `${minutes} min`}`,
+  ].join("\n") + "\n";
 }
 
 /** Each role with a first-turn cache share, as a rounded percentage. */

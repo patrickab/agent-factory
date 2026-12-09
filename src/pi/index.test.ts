@@ -604,6 +604,24 @@ describe("a factory session's brainstorm", () => {
     expect(editOnly.content).not.toContain("decision-");
   });
 
+  test("the factory's writes come as counts per plan, the owner's verbatim", async () => {
+    const brainstorm = await openBrainstorm(repo);
+    const plan = await brainstorm.logs.plan.add({ plan_name: "quiet", approved: "no" }, "user");
+    const pointFields = { file: "f.ts", line: 1, waveId: "w1", wave: "w", task: "t", why: "-" };
+    const point = await brainstorm.logs.point.add({ ...pointFields, key: "aaaaaaaa", kind: "minor", state: "open", text: "point text one", from: [plan.id] }, "factory");
+    await brainstorm.logs.point.edit(point.id, { state: "closed" }, "factory", point.seq);
+    await brainstorm.logs.point.add({ ...pointFields, key: "bbbbbbbb", kind: "risk", state: "open", text: "point text two", from: [plan.id] }, "factory");
+    await brainstorm.logs.feedback.add({ kind: "context", what: "feedback text", from: [plan.id] }, "coder");
+    await brainstorm.logs.decision.add({ title: "wave decision", text: "decision text", from: [plan.id] }, "orchestrator");
+    await brainstorm.logs.idea.add({ title: "owner idea", text: "x" }, "user");
+    await markBrainstormSession(ORIGIN, repo);
+    const { content } = await userTurn(await factorySession());
+    expect(content).toContain("owner idea");
+    expect(content.split("\n").filter((line: string) => line.includes("quiet: "))).toEqual(["- quiet: decision 1, point 2, feedback 1"]);
+    for (const factoryText of ["point text one", "point text two", "feedback text", "decision text", "wave decision"]) expect(content).not.toContain(factoryText);
+    expect(content).not.toContain("decision-1");
+  });
+
   test("a restart reads the seqs from the branch: nothing resent over the stored message, all again without it", async () => {
     const brainstorm = await openBrainstorm(repo);
     await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");

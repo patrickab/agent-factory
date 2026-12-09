@@ -10,7 +10,7 @@
  *   their states, the plan document (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave
  *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, what runs
  *   now (free pi-slots, the started tasks of the open waves on its target), the plan's scouts
- * - Its turn ends with `orchestration_done {summary}`; the wave runner (`wave-build.ts`) moves the stage
+ * - Its turn ends with `orchestration_done {summary, deviations, owner_changes, breaking, follow_ups}`; the wave runner (`wave-build.ts`) moves the stage
  * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
  *   so does a wave whose holders ended (the stage's `detail` says why), told its tasks to add what it still lacks
  * - Every turn on a wave is given the supervisor's messages not told yet (`untoldMessages`), after the prompt's text;
@@ -53,19 +53,25 @@ export function orchestratorHome(waveId: string): { dir: string; sessionId: stri
   return { dir: join(waveDir(waveId), "orchestrator"), sessionId: "orchestrator" };
 }
 
-/** What an orchestrating turn produced: the `orchestration_done` summary (null: it ended without one) and whether it edited. */
-export type OrchestratorRun = { summary: string | null; edited: string[] };
+/** The lead's closing of a wave, restated in full by every `orchestration_done`. */
+export type OrchestrationClosing = { summary: string; deviations: string[]; owner_changes: string[]; breaking: string[]; follow_ups: string[] };
+
+/** What an orchestrating turn produced: the last `orchestration_done` closing (null: it ended without one) and whether it edited. */
+export type OrchestratorRun = { closing: OrchestrationClosing | null; edited: string[] };
 
 /** The fields of the orchestrator's events that this module reads. */
-type OrchestratorEvent = { type?: string; toolName?: string; isError?: boolean; result?: { details?: { summary?: string } }; message?: Parameters<typeof messageText>[0] & { role?: string } };
+type OrchestratorEvent = { type?: string; toolName?: string; isError?: boolean; result?: { details?: Partial<OrchestrationClosing> }; message?: Parameters<typeof messageText>[0] & { role?: string } };
 
-/** The `orchestration_done` summary in the orchestrator's events, null when it never called it. */
-function orchestrationSummary(events: readonly PiEvent[]): string | null {
-  let summary: string | null = null;
+/** The last successful `orchestration_done` closing in the orchestrator's events, null when it never called it. */
+export function orchestrationClosing(events: readonly PiEvent[]): OrchestrationClosing | null {
+  let closing: OrchestrationClosing | null = null;
   for (const event of events as OrchestratorEvent[]) {
-    if (event.type === "tool_execution_end" && event.toolName === ORCHESTRATION_DONE_TOOL && !event.isError) summary = event.result?.details?.summary ?? null;
+    if (event.type !== "tool_execution_end" || event.toolName !== ORCHESTRATION_DONE_TOOL || event.isError) continue;
+    const details = event.result?.details;
+    if (details?.summary === undefined) continue;
+    closing = { summary: details.summary, deviations: details.deviations ?? [], owner_changes: details.owner_changes ?? [], breaking: details.breaking ?? [], follow_ups: details.follow_ups ?? [] };
   }
-  return summary;
+  return closing;
 }
 
 /**
@@ -278,7 +284,7 @@ export async function runOrchestrator(fold: WaveFold & { plan: string }, planDoc
     return { text: `${opening}: its brief is in ${briefFile}, read it with the read tool.`, parts: brief.parts };
   };
   const run = await orchestratorTurn(fold, { kind: "orchestrate", prompt, questionTask: null }, deps);
-  return run === null ? null : { summary: orchestrationSummary(run.events), edited: run.edited };
+  return run === null ? null : { closing: orchestrationClosing(run.events), edited: run.edited };
 }
 
 const ORCHESTRATING_PROMPT = /^(?:A wave needs orchestrating|The goal of wave \S+ changed): its brief is in /;

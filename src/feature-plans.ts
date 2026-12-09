@@ -3,7 +3,7 @@
  * (repository, branch, worktree, target lines); nothing lives in the factory home. `waves.start` reads `planBranch`.
  */
 import { basename, join } from "node:path";
-import { card, notice } from "./cards.ts";
+import { card, lineNotice, notice } from "./cards.ts";
 import { loadTaskFiles } from "./config.ts";
 import { nonEmpty, type CallContext, type Handler } from "./core-shared.ts";
 import { findBrainstorm, type Brainstorm } from "./brainstorm.ts";
@@ -164,7 +164,9 @@ function landHookNotice(hook: LandHookEnd): Notice {
     { label: "landed", text: `${hook.branch} at ${short(hook.commit)}` },
     { label: "log", text: hook.log },
   ];
-  return notice(`land-hook:${hook.id}:ended`, hook.origin, title, () => card("action", tone, title, { text: hook.tail, rows }));
+  const key = `land-hook:${hook.id}:ended`;
+  const build = () => card("action", tone, title, { text: hook.tail, rows });
+  return hook.exitCode === 0 ? lineNotice(key, hook.origin, title, build) : { ...notice(key, hook.origin, title, build), needsAnswer: true };
 }
 
 /** The plan of the store `params.plan` and its waves, oldest first; `not_found` when the store is no plan. */
