@@ -12,7 +12,7 @@ import { planCard } from "./feature-report.ts";
 import type { Item } from "memory-store";
 import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
-import { feature, spec, type Handlers } from "./feature.ts";
+import { feature, repair, spec, type Handlers } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
 import { checkedOutBranch, git } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
@@ -299,7 +299,7 @@ function landingFailure(result: Exclude<MergeResult, { kind: "merged" }>): strin
 export const PLANS = feature({
   name: "plans",
   actions: {
-    "plans.finish": spec(
+    "plans.finish": repair(spec(
       {
         summary: "Land a finished plan's central branch on its target",
         help: [
@@ -328,7 +328,7 @@ export const PLANS = feature({
                 { label: "commit", text: finished.commit },
               ],
             }),
-    ),
+    )),
     "plans.get": spec(
       {
         summary: "Read a plan by goal: goals with their state and its waves",

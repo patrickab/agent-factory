@@ -13,9 +13,15 @@ describe("parseFactoryConfig", () => {
     expect(parseFactoryConfig({ preview: { processes: [] } }).gates).toEqual([]);
   });
 
+  test("an unknown hooks key is an error naming it, the three known ones parse", () => {
+    expect(() => parseFactoryConfig({ hooks: { after_lands: [["x"]] } })).toThrow("hooks.after_lands");
+    const hooks = { after_create: [["a"]], after_merge: [["b"]], after_land: [["c"]] };
+    expect(parseFactoryConfig({ hooks }).hooks).toEqual(hooks);
+  });
+
   test("reads hooks, gates and protected, ignores the keys inside the known ones", () => {
     const config = parseFactoryConfig({
-      hooks: { after_create: [["npm", "ci"]], after_merge: [["bun", "install"]], before_remove: [] },
+      hooks: { after_create: [["npm", "ci"]], after_merge: [["bun", "install"]] },
       gates: [["bash", "factory/gates.sh", "lint"], ["sleep", 1]],
       protected: ["factory.yaml", "secrets/**"],
       preview: { processes: [] },

@@ -31,6 +31,8 @@ export interface ActionSpec {
   mutates: boolean;
   view?: View;
   decides?: CauseReader;
+  /** A repair action: callable, but left out of the supervisor's `factory` tool (`offeredActions`). */
+  repair?: true;
 }
 
 export type Handlers = Readonly<Record<string, Handler>>;
@@ -58,6 +60,11 @@ export function feature<A extends string>(declared: Feature<A>): Feature<A> {
 
 export function spec(text: ActionText, properties: Record<string, Schema>, required: string[], mutates: boolean, view?: View, decides?: CauseReader): ActionSpec {
   return { ...text, params: { type: "object", required, properties }, mutates, view, decides };
+}
+
+/** `action` marked as a repair action. */
+export function repair(action: ActionSpec): ActionSpec {
+  return { ...action, repair: true };
 }
 
 /** The tool schema's description of each param key two or more offered actions declare: true for every one of them. */

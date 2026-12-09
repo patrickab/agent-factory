@@ -129,9 +129,9 @@ async function measureSupervisor(): Promise<RoleReport> {
 }
 
 async function measureFactoryTool(): Promise<RoleReport[]> {
-  const { agentActions, factoryToolDescription, factoryToolParameters } = await import("../src/factory-tool.ts");
+  const { factoryToolDescription, factoryToolParameters, offeredActions } = await import("../src/factory-tool.ts");
   const factoryTool = (role: "coder" | "supervisor") => {
-    const actions = agentActions(role);
+    const actions = offeredActions(role);
     return sizeOf({ name: "factory", description: factoryToolDescription(actions), parameters: factoryToolParameters(actions) });
   };
   return [

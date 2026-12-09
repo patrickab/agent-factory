@@ -8,7 +8,7 @@ import { FACTORY_TOOLS, visibleTools, type AgentRole } from "../role-settings.ts
 import { useCoreFixture } from "../core-test-kit.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import factoryAgent from "./factory-agent.ts";
-import { agentActions, factoryToolDescription } from "../factory-tool.ts";
+import { agentActions, factoryToolDescription, offeredActions } from "../factory-tool.ts";
 
 useCoreFixture();
 
@@ -109,7 +109,7 @@ test("before_agent_start puts the assignment's prompt in pi's addendum and activ
 
 test("the factory tool offers the supervisor's actions at load and the coder's after a coder's session start", async () => {
   const { tools, fire } = await loadedPi();
-  expect(tools.get("factory").parameters.properties.action.enum).toEqual(agentActions("supervisor"));
+  expect(tools.get("factory").parameters.properties.action.enum).toEqual(offeredActions("supervisor"));
 
   assign("coder", { FACTORY_TASK_SESSION: "1" });
   await fire("session_start", { reason: "startup" });

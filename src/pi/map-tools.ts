@@ -1,15 +1,15 @@
 /**
- * The map tools of every agent over the `repo-map` package: `map_read`, `map_write`, `map_retire` and `map_move`.
+ * The map tools of every agent over the `repo-map` package: `map_read`, `map_write`, and `map_retire`.
  * - The store and the commit come from the caller's context, never from the model; the write rules are the package's
  * - A scout's writes (`scoutDir` in the context) are appended to its written log
  * - With `writes` in the context the writing tools refuse every other path; nothing is written
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { headCommit, mapFactsOf, mapListing, mapMove, mapPath, mapRetire, mapWrite, readMap, repoStoreName } from "repo-map";
+import { headCommit, mapFactsOf, mapListing, mapPath, mapRetire, mapWrite, readMap, repoStoreName } from "repo-map";
 import { writtenLog } from "../scouts.ts";
 import { toolError, toolText } from "./tool.ts";
 
-export const MAP_TOOLS = ["map_read", "map_write", "map_retire", "map_move"] as const;
+export const MAP_TOOLS = ["map_read", "map_write", "map_retire"] as const;
 export type MapToolName = (typeof MAP_TOOLS)[number];
 /**
  * The map's store, a checkout of its repository and that checkout's HEAD; `by`: the writing role; `writes`: the only
@@ -39,7 +39,7 @@ const TOOLS: Record<MapToolName, MapTool> = {
   map_read: {
     label: "Map read",
     description:
-      "Read the repository's map. Without paths: the listing of its files (path, description, fact count, stale mark). With paths: those files whole, every fact with its id and, when stale, the changed files it lists.",
+      "Read the repository's map. Without paths: the listing of its files (path, description, fact count, stale mark). With paths: those files whole, every fact with its id and, when stale, the changed files it lists (a fact names the files it rests on, never line numbers).",
     promptSnippet: "Read the repository's map: its listing, or files with their facts and ids",
     parameters: { type: "object", required: [], properties: { paths: { type: "array", items: { type: "string" }, description: `Files to read whole (${PATH_HINT}); omit for the listing` } } },
     writes: () => [],
@@ -52,15 +52,15 @@ const TOOLS: Record<MapToolName, MapTool> = {
   map_write: {
     label: "Map write",
     description:
-      "Write a fact to the repository's map: what the code does not say itself (why, traps, owners, invariants), one short paragraph of at most 800 characters.\n- `files`: the repository files it rests on; it turns stale when one changes\n- Not what one read of a file shows, nor a repeat of the module map (file header comments) or the architecture docs\n- Without `id`: adds a fact to the file; a new file needs `description`\n- With `id`: replaces that fact\n- The commit you explored at is stamped for you\n- A caller limited to its own paths (a scout's `writes`) is refused any other path; nothing is written",
+      "Write a fact to the repository's map: what the code does not say itself (why, traps, owners, invariants), one short paragraph of at most 800 characters.\n- `files`: the repository files it rests on; it turns stale when one changes\n- Name files, never line numbers: lines go stale at every edit, `files` marks the fact stale instead\n- Not what one read of a file shows, nor a repeat of the module map (file header comments) or the architecture docs\n- Without `id`: adds a fact to the file; a new file needs `description`\n- With `id`: replaces that fact\n- The commit you explored at is stamped for you\n- A caller limited to its own paths (a scout's `writes`) is refused any other path; nothing is written",
     promptSnippet: "Add a fact to a map file, or replace one by its id",
     parameters: {
       type: "object",
       required: ["path", "text", "files"],
       properties: {
         path: { type: "string", description: `The file on the subject (${PATH_HINT}): the existing one, else a new one` },
-        text: { type: "string", description: "The fact: why, traps, owners, invariants; at most 800 characters" },
-        files: { type: "array", items: { type: "string" }, description: "The repository files the fact rests on, relative to the repository root; it turns stale when one changes" },
+        text: { type: "string", description: "The fact: why, traps, owners, invariants; at most 800 characters; no line numbers, name files instead" },
+        files: { type: "array", items: { type: "string" }, description: "The repository files the fact rests on, relative to the repository root, never line numbers; it turns stale when one changes" },
         description: { type: "string", description: "One line: what the file covers; required for a new file, replaces the file's" },
         id: { type: "string", description: "The id of the fact to replace (map_read shows it); omit to add" },
       },
@@ -75,7 +75,7 @@ const TOOLS: Record<MapToolName, MapTool> = {
   },
   map_retire: {
     label: "Map retire",
-    description: "Retire a fact of a map file that no longer holds, by its id; without `id` every fact of the file. A caller limited to its own paths is refused any other.",
+    description: "Retire a fact of a map file that no longer holds (facts name files, never line numbers), by its id; without `id` every fact of the file. A caller limited to its own paths is refused any other.",
     promptSnippet: "Retire a map fact that no longer holds",
     parameters: {
       type: "object",
@@ -86,21 +86,6 @@ const TOOLS: Record<MapToolName, MapTool> = {
     async run(params, { store }) {
       const retired = await mapRetire(store, params.path as string, params.id as string | undefined);
       return toolText(`retired ${retired.retired} facts of ${retired.path}`, retired);
-    },
-  },
-  map_move: {
-    label: "Map move",
-    description: "Move every fact of one map file into another, texts and stamps unchanged: to merge two files on one subject or to sort a file out of map/unsorted. A caller limited to its own paths needs both files among them.",
-    promptSnippet: "Move a map file's facts into another file",
-    parameters: {
-      type: "object",
-      required: ["from", "into"],
-      properties: { from: { type: "string", description: `The file to empty (${PATH_HINT})` }, into: { type: "string", description: `The file that gets its facts (${PATH_HINT})` } },
-    },
-    writes: (params) => [params.from, params.into],
-    async run(params, { store }) {
-      const moved = await mapMove(store, params.from as string, params.into as string);
-      return toolText(`moved ${moved.moved} facts from ${moved.from} into ${moved.into}`, moved);
     },
   },
 };

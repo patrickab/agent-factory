@@ -36,6 +36,9 @@ export function hookTimeoutMs(): number {
   return Number(process.env.FACTORY_HOOK_TIMEOUT_MS) || 10 * 60_000;
 }
 
+/** The keys under `hooks`; any other is an error. */
+const KNOWN_HOOKS = ["after_create", "after_merge", "after_land"];
+
 /** The top-level keys of `factory.yaml`; any other is an error (a misspelt `task_gates` must not pass unnoticed). `preview` belongs to the backend. */
 const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "preview"];
 
@@ -58,6 +61,10 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
   if (unknown.length > 0) throw new Error(`factory.yaml: unknown key ${unknown.join(", ")} (known: ${KNOWN_KEYS.join(", ")})`);
   const hooks = raw.hooks ?? {};
   if (!isRecord(hooks)) throw new Error("factory.yaml: hooks must be a mapping");
+  const unknownHooks = Object.keys(hooks).filter((key) => !KNOWN_HOOKS.includes(key));
+  if (unknownHooks.length > 0) {
+    throw new Error(`factory.yaml: unknown key ${unknownHooks.map((key) => `hooks.${key}`).join(", ")} (known: ${KNOWN_HOOKS.join(", ")})`);
+  }
   const globs = raw.protected ?? DEFAULT_PROTECTED;
   if (!Array.isArray(globs) || !globs.every((glob) => typeof glob === "string" && glob !== "")) {
     throw new Error("factory.yaml: protected must be a list of globs");

@@ -156,3 +156,22 @@ scenario(
     expect(c.git("show", "main~1:a.txt")).toBe("main");
   },
 );
+
+/** A gate red on every tree, naming its failing file in the reruns trailer (`innerReruns`). */
+const GATE_RED_EVERYWHERE = `gates:\n  - [sh, -c, 'echo ''gate-reruns: {"flaky": [], "reran": ["red.test.ts"]}''; exit 1']\n`;
+
+scenario(
+  "S19 a fast-lane task whose merge gate fails on a file red on its base too rests waiting_approve, its coder not called again",
+  ({ role }) => (role === "coder" ? [write("b.txt", "b\n")] : undefined),
+  async (c) => {
+    const before = c.git("rev-parse", "main");
+    const task = await c.act("tasks.start", { title: "feat: add b", request: "add b.txt", lane: "fast" });
+    await c.wait({ ids: [task.id] });
+    const resting = await c.act("tasks.get", { id: task.id });
+    expect([resting.state, resting.round]).toEqual(["waiting_approve", 1]);
+    expect(resting.reason).toStartWith("base is red: ");
+    expect(c.calls.filter((call) => call.role === "coder")).toHaveLength(1);
+    expect(c.git("rev-parse", "main")).toBe(before);
+  },
+  { factory: GATE_RED_EVERYWHERE },
+);

@@ -1,30 +1,26 @@
-# Tool sizes
-
-Characters of `name` + `description` + `JSON.stringify(parameters)` of every tool the factory registers, per role; regenerate with `bun scripts/tool-sizes.ts`.
-
 ## Totals
 
 | role | tools | chars |
 | --- | --- | --- |
-| coder | 7 | 6116 |
-| documenter | 7 | 6116 |
-| reviewer | 6 | 3103 |
-| task-reviewer | 3 | 1292 |
-| scout | 5 | 2675 |
-| orchestrator | 14 | 12541 |
-| architect | 4 | 2132 |
-| supervisor | 2 | 19545 |
-| factory (task session) | 1 | 1688 |
-| factory (not a task session) | 1 | 17965 |
+| coder | 7 | 6404 |
+| documenter | 7 | 6404 |
+| reviewer | 6 | 3280 |
+| task-reviewer | 3 | 1469 |
+| scout | 5 | 2929 |
+| orchestrator | 13 | 11232 |
+| architect | 4 | 2322 |
+| supervisor | 2 | 9198 |
+| factory (task session) | 1 | 1761 |
+| factory (not a task session) | 1 | 7618 |
 
 ## coder
 
 | tool | chars |
 | --- | --- |
-| factory | 1688 |
+| factory | 1761 |
 | feedback | 726 |
-| map_read | 421 |
-| map_write | 1328 |
+| map_read | 478 |
+| map_write | 1486 |
 | factory_ask_supervisor | 816 |
 | factory_note | 1025 |
 | factory_visibility | 112 |
@@ -33,10 +29,10 @@ Characters of `name` + `description` + `JSON.stringify(parameters)` of every too
 
 | tool | chars |
 | --- | --- |
-| factory | 1688 |
+| factory | 1761 |
 | feedback | 726 |
-| map_read | 421 |
-| map_write | 1328 |
+| map_read | 478 |
+| map_write | 1486 |
 | factory_ask_supervisor | 816 |
 | factory_note | 1025 |
 | factory_visibility | 112 |
@@ -49,7 +45,7 @@ Characters of `name` + `description` + `JSON.stringify(parameters)` of every too
 | scout | 730 |
 | feedback | 726 |
 | notify_supervisor | 355 |
-| submit_verdict | 919 |
+| submit_verdict | 1096 |
 | factory_visibility | 112 |
 
 ## task-reviewer
@@ -57,7 +53,7 @@ Characters of `name` + `description` + `JSON.stringify(parameters)` of every too
 | tool | chars |
 | --- | --- |
 | read_diff | 261 |
-| submit_verdict | 919 |
+| submit_verdict | 1096 |
 | factory_visibility | 112 |
 
 ## scout
@@ -65,9 +61,9 @@ Characters of `name` + `description` + `JSON.stringify(parameters)` of every too
 | tool | chars |
 | --- | --- |
 | git | 417 |
-| map_read | 421 |
-| map_write | 1328 |
-| map_retire | 397 |
+| map_read | 478 |
+| map_write | 1486 |
+| map_retire | 436 |
 | factory_visibility | 112 |
 
 ## orchestrator
@@ -76,24 +72,24 @@ Characters of `name` + `description` + `JSON.stringify(parameters)` of every too
 | --- | --- |
 | scout | 730 |
 | feedback | 726 |
-| contract_write | 668 |
-| map_read | 421 |
-| map_write | 1328 |
-| map_retire | 397 |
-| add_task | 3432 |
-| change_task | 2269 |
+| contract_write | 801 |
+| map_read | 478 |
+| map_write | 1486 |
+| map_retire | 436 |
+| add_task | 2480 |
+| change_task | 1507 |
 | retry_task | 304 |
 | message_task | 411 |
 | ask_supervisor | 365 |
-| orchestration_done | 778 |
+| orchestration_done | 1396 |
 | factory_visibility | 112 |
 
 ## architect
 
 | tool | chars |
 | --- | --- |
-| map_read | 421 |
-| contract_write | 668 |
+| map_read | 478 |
+| contract_write | 801 |
 | architect_done | 931 |
 | factory_visibility | 112 |
 
@@ -101,20 +97,20 @@ Characters of `name` + `description` + `JSON.stringify(parameters)` of every too
 
 | tool | chars |
 | --- | --- |
-| factory | 17965 |
+| factory | 7618 |
 | scout | 1580 |
 
 ## factory (task session)
 
 | tool | chars |
 | --- | --- |
-| factory | 1688 |
+| factory | 1761 |
 
 ## factory (not a task session)
 
 | tool | chars |
 | --- | --- |
-| factory | 17965 |
+| factory | 7618 |
 
 Note: `brainstorm` is excluded everywhere: it registers only with a brainstorm store or a marked session.
 Note: "not measured" = a visible tool the factory does not register (pi built-ins, pi-lens, other extensions).

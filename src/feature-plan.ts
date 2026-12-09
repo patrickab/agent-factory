@@ -3,7 +3,7 @@ import { WAVE_TIERS } from "./settings.ts";
 import { decision, waveCard } from "./cards.ts";
 import { PLAN_HANDLERS } from "./core-plan.ts";
 import { taskCause, waveCause } from "./decisions.ts";
-import { feature, ID, spec, WAVE_ID } from "./feature.ts";
+import { feature, ID, repair, spec, WAVE_ID } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
 import { short } from "./util.ts";
 import { TASK_BODY_PROPERTIES } from "./task-shape.ts";
@@ -12,7 +12,7 @@ import type { WaveView } from "./waves.ts";
 export const PLAN = feature({
   name: "plan",
   actions: {
-    "tasks.update": spec(
+    "tasks.update": repair(spec(
       {
         summary: "Change a task of a wave: a pending one's title, after, model or body, a started one's body",
         help: [
@@ -48,7 +48,7 @@ export const PLAN = feature({
         return decision(waveCard(result.wave, ""), `updated task ${result.key} of wave ${result.wave.tag}`, result.request, rows);
       },
       (params) => (params.id === undefined ? waveCause(params.wave) : taskCause(params.id)),
-    ),
+    )),
     "waves.update": spec(
       {
         summary: "Change a wave's title, reviewer request, goal, goals or the waves it waits for",

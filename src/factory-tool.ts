@@ -1,7 +1,8 @@
 /**
  * The `factory` tool as Pi offers it (`pi/tool.ts`): name, description, schema and answer,
  * built from `ACTIONS`.
- * - Description and schema are functions of the actions offered: the caller's role declares them (`agentActions`)
+ * - Description and schema are functions of the actions offered: the caller's role declares them (`agentActions`),
+ *   repair actions left out (`offeredActions`); those stay callable, reached by `help` and the CLI
  * - `actionView` never throws: the agent must not retry what already happened
  * - A decision's cause is read before the action runs; a log that fails never fails the answer
  */
@@ -42,6 +43,11 @@ export function hasView(name: string): boolean {
 /** The actions `role` may call: its declared list. */
 export function agentActions(role: ToolRole): ActionName[] {
   return [...roleTools(role).actions];
+}
+
+/** The actions the `factory` tool offers `role`: its callable ones but the repair actions. */
+export function offeredActions(role: ToolRole): ActionName[] {
+  return agentActions(role).filter((name) => ACTIONS[name].repair !== true);
 }
 
 const withoutDescription = ({ description: _description, ...shape }: Schema): Schema => shape;

@@ -133,7 +133,7 @@ export const TASK_BODY_PROPERTIES: Record<string, Record<string, unknown>> = {
   change: {
     type: "string",
     description:
-      "The one prose field: what changes, why, the steps. Nothing another field holds: no file list, no contract text, no map fact, no test, no 'done' section",
+      "The one prose field: the outcome (what must hold afterwards, and why) and the place (files, section or function). Not how to edit: no steps, no code. Nothing another field holds: no file list, no contract text, no map fact, no test, no 'done' section",
   },
   contracts: {
     type: "array",

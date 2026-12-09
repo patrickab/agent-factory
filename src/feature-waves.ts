@@ -6,7 +6,7 @@ import { WAVE_HANDLERS } from "./core-waves.ts";
 import { type SessionCost, WAVE_VIEW_HANDLERS } from "./wave-views.ts";
 import { WAVE_START_HANDLERS } from "./wave-start.ts";
 import { waveCause } from "./decisions.ts";
-import { feature, REPO, spec, TAG, WAVE_ID, WAVE_TASK_ITEM } from "./feature.ts";
+import { feature, repair, REPO, spec, TAG, WAVE_ID, WAVE_TASK_ITEM } from "./feature.ts";
 import { schemaOf } from "./settings.ts";
 import type { Handlers } from "./feature.ts";
 import { THINKING_LEVELS, waveFinal, type WaveView } from "./waves.ts";
@@ -15,7 +15,7 @@ import { dollars, short } from "./util.ts";
 export const WAVES = feature({
   name: "waves",
   actions: {
-    "waves.start": spec(
+    "waves.start": repair(spec(
       { summary: "Declare a wave: tasks, a goal its orchestrator works out, or both, on one new branch off the target, reviewed and merged once", help: "- Branch: `<target>-<tag with / as ->`, cut off the target (a plan's central branch when plan is set, else the checked-out branch)\n- Needs tasks, a goal or both; each task starts once the tasks it names in after are done\n- With goal: the wave starts orchestrating; its orchestrator reads the code, writes contracts and the tasks beyond those given\n- With after: queued; its branch is cut and its tasks start once every wave in after has merged its tasks, on a stack commit holding the changes of those not yet merged; a conflict between them keeps it queued\n- Without after on a tip not known green: starts at once while its gate proof runs; its tasks start once the proof passed; a failing proof blocks it (`gates`) until waves.retry\n- Settings (rounds, review, models) are resolved once from the repository's over overrides and kept by the wave\n- Answers `{wave}`: the wave's view, stage queued or started\n- Refused (invalid): empty tag, title or request; a title not conventional; neither tasks nor goal; goal, goals or contracts without plan; invalid tasks; a branch name git rejects\n- Refused: a repository not registered; a missing model; tasks whose files overlap with no after path between them; the branch exists and is not a cancelled wave's" },
       {
         repo: REPO,
@@ -49,8 +49,8 @@ export const WAVES = feature({
       ["repo", "tag", "title", "request"],
       true,
       (_params, result: { wave: WaveView }) => waveCard(result.wave, `${result.wave.stage === "queued" ? "declared" : "started"} wave ${result.wave.tag}`),
-    ),
-    "waves.add": spec(
+    )),
+    "waves.add": repair(spec(
       { summary: "Add tasks to a wave", help: "- after may name the wave's existing keys\n- A blocked or reviewing wave builds again\n- Pending tasks that can never start (a task they wait for was cancelled or removed) are dropped: they count as cancelled\n- Answers `{wave}`\n- Refused: a merged or cancelled wave; invalid tasks or a missing model; overlapping files as for waves.start" },
       {
         id: WAVE_ID,
@@ -65,7 +65,7 @@ export const WAVES = feature({
         return { ...decision(waveCard(result.wave, ""), `added ${plural(added.length, "task")} to wave ${result.wave.tag}`, text), kind: "action" };
       },
       (params) => waveCause(params.id, ["blocked"]),
-    ),
+    )),
     "waves.get": spec({ summary: "Show one wave with its tasks and agents", help: "- Answers `{wave, agents}`\n  - wave: declaration, stage, contracts, tasks (request as markdown, files, state, usage), counts, task reviews, reviews, merge, feedback, usage\n  - agents: AgentRow each with its recorded launch; its id is the contexts.get handle\n- Refused (not_found): no wave matches id" }, { id: WAVE_ID }, ["id"], false, (_params, result: { wave: WaveView }) =>
       waveCard(result.wave, `wave ${result.wave.tag}`),
     ),

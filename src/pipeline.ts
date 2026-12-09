@@ -4,8 +4,8 @@
  * - A rebase conflict becomes a `conflict` round, a merge gate failing on the rebased branch a `gates` round
  * - A hook or gate that exits `INFRA_EXIT` (75, EX_TEMPFAIL) says the environment is broken, not the change: the task
  *   ends `blocked` without feedback to the coder
- * - A merge gate whose failing tests fail on the task's base too is the base's failure: the task rests
- *   `waiting_approve`, `base is red: <files>`, uncharged; an approve runs its merge again
+ * - A merge gate whose failing tests fail on the base of a wave or fast-lane task too is the base's failure: the task
+ *   rests `waiting_approve`, `base is red: <files>`, uncharged; an approve runs its merge again
  * - A fast-lane task runs no gates in its rounds: its merge runs `gates` and `task_gates` on the rebased branch
  */
 import { COMMIT_MESSAGE_PROMPT, commitMessageFallback, parseCommitMessage } from "./commitmsg.ts";

@@ -137,7 +137,7 @@ export const PROMPT_TASKS = `### Tasks
 - A task never asks for a test run or for load (a benchmark, a test loop)
 - A task names the map path of a fact about the code in \`facts\` and never writes the fact out in \`change\`
 - A test of kind \`acceptance\` proves the task done and its file is removed before the merge gates, so it gets a file of its own; \`lasting\` tests stay
-- \`change\` states what to write and where: the file and the section or place in it
+- \`change\` states the outcome (what must hold afterwards, and why) and the place (files, the section or function where it lands). How to edit is the coder's: no prose patch, no constants, assertions or code lines to write
 - Reference the single contract \`fact\` when one fact is what the task builds against: the coder gets each referenced contract in full
 - The factory checks before the review that each named test file is in the task's commit`;
 

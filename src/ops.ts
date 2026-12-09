@@ -229,7 +229,11 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       const gates = wave !== null ? changeGates : isFastLane ? { ...changeGates, roundGates: [] } : {};
       return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
     },
-    failingOnBase: async (argv, output) => ((await deps.wave()) === null ? [] : failingOnBase(runner, root, task, argv, output, taskFilesNow.config.hooks.after_create, () => runner.cancelled)),
+    // A standard standalone task's rounds ran the gates on its own tree: a red merge gate is its coder's to fix.
+    failingOnBase: async (argv, output) => {
+      const isRerunOnBase = (await deps.wave()) !== null || task.settings.lane === "fast";
+      return isRerunOnBase ? failingOnBase(runner, root, task, argv, output, taskFilesNow.config.hooks.after_create, () => runner.cancelled) : [];
+    },
     openRebase: () => rebaseInProgress(runner.run, root),
     // A follow-up run on a done task is a commit of its own: the task title already named the first one.
     askCommitMessage: () => !isConventionalTitle(task.title) || session.snapshot?.mergedCommit != null,

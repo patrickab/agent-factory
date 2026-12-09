@@ -2,7 +2,7 @@
  * The `factory` tool in Pi: every core action for an agent, one tool call per action. Its name, description, schema
  * and answer come from `factory-tool.ts`.
  * - Sequential: one call at a time. Every failure is an `isError` result without details
- * - It offers the actions the caller's role declares (`toolRole`, `agentActions`)
+ * - It offers the actions the caller's role declares (`toolRole`, `offeredActions`)
  * - A call passes the session's id as `origin`: `tasks.start` and `waves.start` record it, notifications go there
  * - Every call runs in a child, `bun <checkout>/src/cli.ts <action> - --tool`: a session (and pi-host) keeps the modules
  *   it loaded, the child loads the checkout as it is on disk, so an updated factory needs no reload
@@ -11,7 +11,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import { agentError } from "../agent-view.ts";
 import type { FactoryCard } from "../cards.ts";
-import { actionView, agentActions, factoryToolDescription, FACTORY_TOOL_NAME, factoryToolError, factoryToolParameters } from "../factory-tool.ts";
+import { actionView, factoryToolDescription, FACTORY_TOOL_NAME, factoryToolError, factoryToolParameters, offeredActions } from "../factory-tool.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
 import type { ToolRole } from "../context-launcher.ts";
 import { AGENT_ROLE_ENV } from "../role-settings.ts";
@@ -83,13 +83,13 @@ export function toolRole(branch: Iterable<{ type: string }>): ToolRole {
 export function registerFactoryTool(pi: ExtensionAPI, scouts?: ScoutTracker, view: CardSwitch = { agentText: false }): void {
   // An assigned role is known at registration (a factory pi registers again at each session start); a session that
   // gets its task later is checked per call.
-  const offeredActions = agentActions(toolRole([]));
+  const actions = offeredActions(toolRole([]));
   pi.registerTool({
     name: FACTORY_TOOL_NAME,
     label: "Factory",
-    description: factoryToolDescription(offeredActions),
+    description: factoryToolDescription(actions),
     promptSnippet: "Look up the factory's tasks and waves, and act on them as far as your role allows (help lists the actions)",
-    parameters: factoryToolParameters(offeredActions),
+    parameters: factoryToolParameters(actions),
     executionMode: "sequential",
     ...factoryToolRenderers(view),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {

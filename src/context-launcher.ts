@@ -228,6 +228,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
 /**
  * The user's own pi: it loads the plugin directly, without the visibility filter.
  * The rest is reached by `help {about}` and the CLI; it holds every action the factory calls itself as "supervisor".
+ * The `factory` tool leaves out the repair-marked ones (`offeredActions`); they stay callable.
  */
 export const SUPERVISOR_TOOLS: RoleTools = {
   actions: [

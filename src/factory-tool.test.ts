@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { ACTIONS, type ActionName } from "./core.ts";
 import type { ToolRole } from "./context-launcher.ts";
-import { agentActions, callFactoryTool, factoryToolParameters, hasView } from "./factory-tool.ts";
+import { agentActions, callFactoryTool, factoryToolParameters, hasView, offeredActions } from "./factory-tool.ts";
 import { FactoryError } from "./util.ts";
 import { PARAM_DESCRIPTIONS } from "./feature.ts";
 
@@ -36,4 +36,13 @@ test("agentActions(\"supervisor\") all have a view and hold every action the fac
   const offered = agentActions("supervisor");
   expect(offered.filter((name) => !hasView(name))).toEqual([]);
   expect(offered).toEqual(expect.arrayContaining(["waves.add", "tasks.update", "tasks.retry", "tasks.message", "plans.get", "plans.finish", "scouts.start"]));
+});
+
+test("offeredActions(\"supervisor\") leaves out the repair actions, which stay callable", async () => {
+  const offered = offeredActions("supervisor");
+  expect(offered.filter((name) => ACTIONS[name].repair === true)).toEqual([]);
+  expect(offered).toEqual(expect.arrayContaining(["waves.list", "waves.get", "plans.get", "plans.report", "contracts.apply"]));
+  expect(offered).not.toContain("plans.finish");
+  const call = callFactoryTool({ action: "plans.finish", plan: "/no/such/plan" }, "supervisor", {});
+  await expect(call).rejects.toMatchObject({ code: "not_found" });
 });

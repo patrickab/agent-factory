@@ -98,12 +98,19 @@ describe("contracts.apply", () => {
     const apply = (params: Record<string, unknown>) => callAction("contracts.apply", { store: STORE, name: "api", ...params });
     await expectError(apply({ name: "../x", op: { op: "add", path: "a", text: "t" } }), "invalid");
     await expectError(apply({ op: { op: "drop", path: "a" } }), "invalid");
-    await expectError(apply({ name: "nope", op: { op: "add", path: "a", text: "t" } }), "not_found");
     await expectError(apply({ op: { op: "add", path: "../core.md", text: "t" } }), "invalid");
     await expectError(apply({ name: "one", op: { op: "add", path: "a", text: "t" } }), "refused");
     await expectError(apply({ op: { op: "update", path: "missing", id: "x", text: "t" } }), "failed");
     expect(readStore(storeRoot, STORE).memories["run/contract/api/a"]).toBeUndefined();
     expect(((await callAction("waves.list", {})) as { waves: WaveView[] }).waves).toEqual([]);
+  });
+
+  test("contracts.apply on a missing contract creates it", async () => {
+    const apply = (name: string, op: Record<string, unknown>) => callAction("contracts.apply", { store: STORE, name, op });
+    await apply("fresh-dir", { op: "add", path: "a", text: "fact text" });
+    expect([...(await readContract(STORE, "fresh-dir")).values()].join("")).toContain("fact text");
+    await apply("fresh-doc", { op: "write_doc", text: "doc text" });
+    expect([...(await readContract(STORE, "fresh-doc")).values()].join("")).toContain("doc text");
   });
 
   test("fact ops: a new path gets a description, a lone fact needs no id, several do", async () => {
