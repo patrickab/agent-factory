@@ -51,7 +51,7 @@ export async function contractKind(store: string, name: string): Promise<"dir" |
 }
 
 /** The facts of the contract `name` (path -> text), read in one call; an empty map when it does not exist. */
-export async function readContract(store: string, name: string): Promise<ContractFacts> {
+export async function readContract(store: string, name: string, withIds = false): Promise<ContractFacts> {
   const paths: string[] = [];
   const walk = async (dir: string): Promise<boolean> => {
     const listed = await ls(store, dir);
@@ -61,7 +61,7 @@ export async function readContract(store: string, name: string): Promise<Contrac
     return true;
   };
   if (!(await walk(contractDir(name)))) paths.push(contractDocument(name));
-  const texts = await read(store, paths);
+  const texts = await read(store, paths, withIds);
   return new Map(paths.flatMap((path, index) => (texts[index] === null ? [] : [[path, texts[index] as string] as const])));
 }
 

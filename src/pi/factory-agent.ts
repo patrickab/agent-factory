@@ -131,8 +131,12 @@ export default async function (pi: ExtensionAPI) {
   });
   pi.on("tool_call", (event) => {
     const role = currentRole();
-    if (visible(role).includes(event.toolName)) return;
-    return { block: true, reason: `${event.toolName} is not a tool of the factory role ${role}` };
+    if (!visible(role).includes(event.toolName)) {
+      return { block: true, reason: `${event.toolName} is not a tool of the factory role ${role}` };
+    }
+    // A range is the only read exemption of pi-rtk-optimizer's compaction; offset 1 is the file start.
+    const isUnrangedRead = event.toolName === "read" && event.input.offset === undefined && event.input.limit === undefined;
+    if (isUnrangedRead) event.input.offset = 1;
   });
 
   recordToolFailures(pi, async (ctx) => {

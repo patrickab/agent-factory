@@ -89,7 +89,7 @@ async function contractsSection(store: string): Promise<string[]> {
   const entries = await ls(store, CONTRACT_DIR);
   const names = [...(entries?.dirs ?? []), ...(entries?.facts ?? [])].map((path) => basename(path, ".md"));
   if (names.length === 0) return ["(none)"];
-  const texts = await Promise.all(contractsByStability(names).map(async (name) => [`### ${name}`, "", ...[...(await readContract(store, name))].map(([path, text]) => `#### ${path}\n\n${text}\n`)]));
+  const texts = await Promise.all(contractsByStability(names).map(async (name) => [`### ${name}`, "", ...[...(await readContract(store, name, true))].map(([path, text]) => `#### ${path}\n\n${text}\n`)]));
   return texts.flat();
 }
 

@@ -3,7 +3,7 @@
  * - `apply` and `create` throw `failed` naming each failed op; `read`, `facts` and `ls` say "not there" with null or none
  * - Imports only Bun, `node:`, plain plugin modules and the `memory-store` package: the task runner and the scout's Pi child load it
  */
-import { applyMemoryOps, createMemoryStore, defaultRoot, listMemories, MemoryStoreError, readMemories, readMemory, renderList } from "memory-store";
+import { applyMemoryOps, createMemoryStore, defaultRoot, listMemories, MemoryStoreError, readMemories, readMemory, renderList, type MemoryOpResult } from "memory-store";
 import { FactoryError } from "./util.ts";
 
 /** Where memory-store keeps its stores: `MEMORY_STORE_ROOT`, else `~/.pi/memory_store`. */
@@ -21,10 +21,11 @@ async function mustSucceed<T>(command: string, store: string, call: () => Promis
 }
 
 /** Applies `ops` to `store`; ops that succeed stay applied when others fail. */
-export async function apply(store: string, ops: unknown[]): Promise<void> {
+export async function apply(store: string, ops: unknown[]): Promise<MemoryOpResult[]> {
   const results = await mustSucceed("apply", store, () => applyMemoryOps(store, ops));
   const failures = results.flatMap((result) => (result.ok ? [] : [`${String(result.op)} ${String(result.path)}: ${result.error}: ${result.message}`]));
   if (failures.length > 0) throw new FactoryError("failed", `memory-store apply ${store} failed: ${failures.join("; ")}`);
+  return results;
 }
 
 /** Creates `store` when missing and declares `dirs` in it; idempotent. */

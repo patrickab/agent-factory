@@ -124,7 +124,7 @@ function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<type
       required: ["name", "op"],
       properties: {
         name: { type: "string", description: "The contract's name (A-Z a-z 0-9 . _ -)" },
-        op: { type: "object", description: "{op: add | update | retire | write_doc, path?, description?, text?}: path names the fact inside a directory contract; write_doc takes only text" },
+        op: { type: "object", description: "{op: add | update | retire | write_doc, path?, id?, description?, text?}: path names the fact inside a directory contract; id is needed for update/retire only when the path holds several facts; description is optional, a new fact path gets a default; write_doc takes only text" },
       },
     } as never,
     execute: (_toolCallId, params: unknown) => serialized(async () => {
@@ -132,7 +132,8 @@ function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<type
       if (name === undefined) return toolError("contract_write: name must not be empty");
       try {
         const result = await write(name, isRecord(params) ? params.op : undefined);
-        return toolText(`Contract ${name} written.`, result);
+        const fact = isRecord(result) && isRecord(result.fact) ? result.fact : undefined;
+        return toolText(fact === undefined ? `Contract ${name} written.` : `Contract ${name} written: ${String(fact.path)}, fact id ${String(fact.id)}.`, result);
       } catch (error) {
         return failed(error);
       }

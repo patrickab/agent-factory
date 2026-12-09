@@ -7,7 +7,7 @@
  *   so the change reaches every other orchestrator whose wave lists the contract and never the writer. The answer and the wave's event name the changed parts (`contractChanges`). Pending tasks read the contract at their launch
  */
 import { contractKind, type ContractChange, contractNote, CONTRACT_DIR, contractChanges, isContractName, readContract, reportContractChange, stampOf, WAVE_CONTRACT_PREFIX, withContractsLock } from "./contracts.ts";
-import { apply } from "./store.ts";
+import { apply, facts } from "./store.ts";
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { messageTask } from "./launch.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
@@ -54,10 +54,28 @@ async function storeOp(store: string, name: string, raw: unknown, creates: boole
   if (given === undefined) throw new FactoryError("invalid", "contracts.apply: op.path names the fact (its path inside the contract)");
   const path = given.startsWith(dir) ? given : `${dir}${given}`;
   if (path.split("/").some((part) => part === "" || part === "." || part === "..")) throw new FactoryError("invalid", `contracts.apply: ${given} is no fact path inside the contract ${name}`);
-  return { ...raw, path };
+  return { ...raw, path, ...(await factDefaults(store, name, raw, path)) };
 }
 
-async function applyContract(params: Params, author: { by?: string; orchestrator?: string }, creates = false): Promise<{ changed: string[]; changes: ContractChange[] }> {
+/**
+ * The id an update or retire needs when the path holds one fact, and the description a new fact path needs; the
+ * library would overwrite an existing path's description, so it is only set on a path without facts.
+ */
+async function factDefaults(store: string, name: string, raw: Params, path: string): Promise<Params> {
+  const needsId = (raw.op === "update" || raw.op === "retire") && raw.id === undefined;
+  const needsDescription = raw.op === "add" && raw.description === undefined;
+  if (!needsId && !needsDescription) return {};
+  const present = await facts(store, path);
+  if (needsDescription) return present.length === 0 ? { description: `Contract ${name}: ${path.slice(`${CONTRACT_DIR}/${name}/`.length)}` } : {};
+  if (present.length === 0) throw new FactoryError("not_found", `contracts.apply: ${path} holds no fact to ${String(raw.op)}`);
+  if (present.length > 1) {
+    const choices = present.map((fact) => `${fact.id}: ${fact.text.split("\n")[0]}`).join("; ");
+    throw new FactoryError("invalid", `contracts.apply: ${path} holds several facts, give op.id, one of ${choices}`);
+  }
+  return { id: present[0].id };
+}
+
+async function applyContract(params: Params, author: { by?: string; orchestrator?: string }, creates = false): Promise<{ changed: string[]; changes: ContractChange[]; fact?: { path: string; id: string } }> {
   const store = nonEmpty(params.store);
   const name = nonEmpty(params.name);
   if (store === undefined) throw new FactoryError("invalid", "contracts.apply needs store, the memory-store of the contract");
@@ -65,15 +83,16 @@ async function applyContract(params: Params, author: { by?: string; orchestrator
   return withContractsLock(async () => {
     const op = await storeOp(store, name, params.op, creates);
     const before = await readContract(store, name);
-    await apply(store, [op]);
+    const [result] = await apply(store, [op]);
+    const fact = result.ok && result.id !== undefined && op.op !== "write_doc" ? { fact: { path: result.path, id: result.id } } : {};
     const after = await readContract(store, name);
     const changes = contractChanges(before, after);
     const changed = [...new Set(changes.map((change) => change.path))].sort();
-    if (changes.length === 0) return { store, name, changed, changes, notified: [], kept: [], done: [], orchestrators: [] };
+    if (changes.length === 0) return { store, name, changed, changes, ...fact, notified: [], kept: [], done: [], orchestrators: [] };
     const note = contractNote(name, changes);
     const stamp = stampOf(after);
     const reported = await reportContractChange(store, name, changes, stamp, author, (record, state) => notifyTask(record, name, stamp, note, state === "running"));
-    return { store, name, changed, changes, ...reported };
+    return { store, name, changed, changes, ...fact, ...reported };
   });
 }
 

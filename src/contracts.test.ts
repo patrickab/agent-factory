@@ -106,6 +106,26 @@ describe("contracts.apply", () => {
     expect(((await callAction("waves.list", {})) as { waves: WaveView[] }).waves).toEqual([]);
   });
 
+  test("fact ops: a new path gets a description, a lone fact needs no id, several do", async () => {
+    const apply = (op: Record<string, unknown>) => callAction("contracts.apply", { store: STORE, name: "api", op }) as Promise<{ fact?: { path: string; id: string } }>;
+    const factsAt = (path: string) => readStore(storeRoot, STORE).memories[`run/contract/api/${path}`] ?? [];
+    const added = await apply({ op: "add", path: "lone", text: "first" });
+    expect(added.fact?.path).toBe("run/contract/api/lone");
+    expect(typeof added.fact?.id).toBe("string");
+    const cases: [Record<string, unknown>, string, string[]][] = [
+      [{ op: "update", path: "lone", text: "second" }, "lone", ["second"]],
+      [{ op: "update", path: "lone", id: added.fact?.id, text: "third" }, "lone", ["third"]],
+      [{ op: "retire", path: "lone" }, "lone", []],
+    ];
+    for (const [op, path, texts] of cases) {
+      await apply(op);
+      expect(factsAt(path)).toEqual(texts);
+    }
+    await apply({ op: "add", path: "two", text: "a" });
+    await apply({ op: "add", path: "two", text: "b" });
+    await expectError(apply({ op: "update", path: "two", text: "c" }), "invalid");
+  });
+
   test("an apply racing a launch: a launched task without its task event yet is told by the apply, or by its check when its session has not started", async () => {
     const repo = await registeredRepo();
     const wave = `cafe0000-${RUN}-4000-8000-00000000000c`;

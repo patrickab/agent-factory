@@ -57,6 +57,15 @@ test("a task reviewer sees only its tools: the rest is hidden and refused", asyn
   expect(readResults.some((result) => result?.block)).toBe(false);
 });
 
+test("a read without offset or limit gets offset 1; a ranged read stays as given", async () => {
+  unassign = assignAgentValues({ [AGENT_ROLE_ENV]: "task-reviewer" });
+  const { pi, fire } = fakePi();
+  await factoryAgent(pi);
+  const inputs: Record<string, number>[] = [{}, { offset: 5 }, { limit: 10 }];
+  for (const input of inputs) await fire("tool_call", { toolName: "read", input });
+  expect(inputs).toEqual([{ offset: 1 }, { offset: 5 }, { limit: 10 }]);
+});
+
 test("without a role the extension loads, and a run or a tool call throws", async () => {
   const { pi, fire } = fakePi();
   await factoryAgent(pi);

@@ -6,7 +6,7 @@ import { runCommand } from "./run.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
 import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slots.ts";
 import { contextPart, readAgentContexts } from "./context-launcher.ts";
-import { parseFindings, rateLimitError, readReviewerOutput, runReview, runReviewer, runRoleChild, withRoleSlot, type ReviewerLaunch } from "./review.ts";
+import { parseFindings, rateLimitError, reviewPatch, readReviewerOutput, runReview, runReviewer, runRoleChild, withRoleSlot, type ReviewerLaunch } from "./review.ts";
 import { lastSlotDir, sessionFolder } from "./session-move.ts";
 import type { Finding, Task } from "./state.ts";
 import { writeTask } from "./tasks.ts";
@@ -306,4 +306,28 @@ describe("role children in pi-slots, with the host's fake pi", () => {
     },
     HOST_TEST_TIMEOUT_MS,
   );
+});
+
+describe("reviewPatch", () => {
+  const fileSection = (path: string, lineCount: number): string =>
+    `diff --git a/${path} b/${path}\n${Array.from({ length: lineCount - 1 }, (_, index) => `+line ${index}`).join("\n")}\n`;
+
+  test("names the cut file with its left-out lines and every later file, uncapped", () => {
+    const first = fileSection("one.ts", 5);
+    const second = fileSection("two.ts", 10);
+    const patch = first + second + fileSection("three.ts", 4);
+    const paths = ["one.ts", "two.ts", "three.ts"];
+    expect(reviewPatch({ paths, patch }, patch.length)).not.toContain("TRUNCATED");
+
+    const cutAfterTwoLinesOfSecond = first.length + second.split("\n").slice(0, 2).join("\n").length + 1;
+    const cut = reviewPatch({ paths, patch }, cutAfterTwoLinesOfSecond);
+    const marker = cut.slice(cut.indexOf("TRUNCATED"));
+    expect(marker).toContain("two.ts (8 of its 10 lines");
+    expect(marker).toContain("three.ts (4 lines)");
+    expect(marker).not.toContain("one.ts");
+
+    const many = Array.from({ length: 510 }, (_, index) => `f${index}.ts`);
+    const manyCut = reviewPatch({ paths: many, patch: many.map((path) => fileSection(path, 2)).join("") }, 10);
+    for (const path of many) expect(manyCut.slice(manyCut.indexOf("TRUNCATED"))).toContain(`- ${path} (`);
+  });
 });

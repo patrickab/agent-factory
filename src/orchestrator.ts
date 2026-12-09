@@ -83,7 +83,7 @@ async function contractsSection(fold: WaveFold & { plan: string }): Promise<stri
   const listed = contractsByStability(fold.contracts ?? []);
   const contractTexts = await Promise.all(
     listed.map(async (name) => {
-      const facts = await readContract(fold.plan, name);
+      const facts = await readContract(fold.plan, name, true);
       return [`### ${name}`, "", ...[...facts].map(([path, text]) => `#### ${path}\n\n${text}\n`)];
     }),
   );
@@ -109,7 +109,7 @@ async function earlierContractsSection(fold: WaveFold & { plan: string }): Promi
     fold.after.map(async (id) => {
       const earlier = (await readWave(id)).fold;
       const names = contractsByStability(earlier.contracts ?? []).filter((name) => !ownContracts.includes(name));
-      const contracts = await Promise.all(names.map(async (name) => [`#### ${name}`, "", ...[...(await readContract(fold.plan, name))].map(([path, text]) => `##### ${path}\n\n${text}\n`)]));
+      const contracts = await Promise.all(names.map(async (name) => [`#### ${name}`, "", ...[...(await readContract(fold.plan, name, true))].map(([path, text]) => `##### ${path}\n\n${text}\n`)]));
       const facts = contracts.flat();
       return [`### ${earlier.tag}`, "", ...(facts.length === 0 ? ["(no contract beside yours)", ""] : facts)];
     }),
