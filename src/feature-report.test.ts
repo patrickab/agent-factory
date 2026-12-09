@@ -247,7 +247,7 @@ test("planCard builds the cards-plan shape: landing, a specification per goal wi
       cost: 0,
       goal: expect.stringContaining("- REQ"),
       tasks: [
-        { key: "notify", title: "feat(notify): one card", state: expect.any(String), commit: { sha: taskCommit.slice(0, 8), subject: "feat(notify): one card" } },
+        { key: "notify", title: "feat(notify): one card", state: "interrupted", commit: { sha: taskCommit.slice(0, 8), subject: "feat(notify): one card" } },
         { key: "later", title: "fix: never started", state: "pending" },
       ],
       landed: [{ sha: landing.slice(0, 8), subject: "feat: quiet notices" }],
