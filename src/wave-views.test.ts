@@ -56,26 +56,32 @@ describe("waves", () => {
     expect(brainstorm).toEqual((await callAction("brainstorm.get", { repo })) as typeof brainstorm);
   });
 
-  test("the brainstorm graph shows the merged waves of a plan in another repository, linked by factory_plans", async () => {
+  test("the brainstorm graph shows the waves of a plan in another repository, linked by factory_plans: landed whatever the wave's age, building once started", async () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const brainstormRepo = makeRepo(true, "brainstormed");
     const factoryRepo = await registeredRepo();
     await openBrainstorm(brainstormRepo);
     const { plan: store, target, worktree } = await startPlanStore(factoryRepo);
+    const { plan: startedStore } = await startPlanStore(factoryRepo);
     const specification = { plan_name: "idea-plan", title: "s" };
     await callAction("brainstorm.call", { repo: brainstormRepo, record: "specification", op: "add", data: specification });
-    // Written by the log, not brainstorm.call: this test links a store by hand instead of approving the plan.
-    await (await openBrainstorm(brainstormRepo)).logs.plan.add({ plan_name: "idea-plan", approved: "yes" }, "user");
-    await (await openBrainstorm(brainstormRepo)).logs.plan.edit("plan-1", { factory_plans: [store] }, "factory", 1);
+    // Written by the log, not brainstorm.call: this test links stores by hand instead of approving the plans.
+    const plans = (await openBrainstorm(brainstormRepo)).logs.plan;
+    await plans.add({ plan_name: "idea-plan", approved: "yes" }, "user");
+    await plans.edit("plan-1", { factory_plans: [store] }, "factory", 1);
+    const startedPlan = await plans.add({ plan_name: "started-plan", approved: "yes" }, "user");
+    await plans.edit(startedPlan.id, { factory_plans: [startedStore] }, "factory", startedPlan.seq);
     const { id } = await startWave(factoryRepo, [spec("a")], { plan: store });
-    await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
+    const longAgo = new Date(Date.now() - 2 * RECENT_WAVES_MS).toISOString();
+    await appendWaveEvent(id, { at: longAgo, kind: "stage", stage: "merged", reason: null });
     await appendPlanEvent(store, { kind: "landed", target, commit: git(worktree, "rev-parse", "HEAD").trim() });
     type Graph = { nodes: { kind: string; id: string; status: string; from: string[] }[] };
     const { graph } = (await callAction("brainstorm.get", { repo: brainstormRepo })) as { graph: Graph };
     const waveNode = graph.nodes.find((node) => node.kind === "wave")!;
     expect([waveNode.id, waveNode.from.includes("plan-1") || waveNode.from.includes("specification-1")]).toEqual([id, true]);
-    expect(graph.nodes.find((node) => node.id === "plan-1")!.status).toBe("landed");
+    const statusOf = (nodeId: string) => graph.nodes.find((node) => node.id === nodeId)!.status;
+    expect([statusOf("plan-1"), statusOf("plan-2")]).toEqual(["landed", "building"]);
   });
 
   test("waves.list answers the orchestrator of an orchestrated wave with what it wrote, none for a wave declared with tasks", async () => {

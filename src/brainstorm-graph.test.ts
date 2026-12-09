@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Item } from "memory-store";
 import type { AgentRow } from "./wave-views.ts";
-import { brainstormGraph, type BrainstormGraphInput, type GraphAgentInput, type GraphNode, type GraphPlanInput, type GraphWaveInput } from "./brainstorm-graph.ts";
+import { brainstormGraph, type BrainstormGraphInput, type GraphAgentInput, type GraphNode, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "./brainstorm-graph.ts";
 import type { WaveStage } from "./waves.ts";
 
 type Logs = BrainstormGraphInput["logs"];
 const items = (...fields: Record<string, unknown>[]) => ({ seq: fields.length, items: fields.map((field) => ({ from: [], ...field }) as unknown as Item) });
 const logsOf = (partial: Partial<Logs>): Logs => ({ idea: items(), question: items(), decision: items(), plan: items(), specification: items(), point: items(), feedback: items(), ...partial });
 const wave = (stage: WaveStage, specifications: string[]): GraphWaveInput => ({ id: "w1", tag: "p/w1", title: "feat", planName: "p", stage, specifications, tasks: [{ id: "t1", title: "task", state: "pending" }] });
-const plan = (landed = false): GraphPlanInput => ({ planName: "p", landed });
+const plan = (status: PlanStatus = "building"): GraphPlanInput => ({ planName: "p", status });
 const agentIn = (id: string, cost: number, parent: { parentId: string } | { planName: string }, type: AgentRow["type"] = "coder"): GraphAgentInput => ({
   row: { id, type, started: "", time: 0, agent: { tier: "big", model: "a/b", thinking: "high" }, wave: null, usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost }, context: null, cacheHit: null, firstTurn: { input: 50, output: 1, cacheRead: 150, cacheWrite: 0, cost: 0 }, status: "done", active: false, name: id, description: id },
   ...parent,
@@ -44,13 +44,35 @@ describe("brainstormGraph", () => {
     ["cancelled wave only", { plans: [plan()], waves: [wave("cancelled", ["specification-1"])] }, "planned"],
     ["building wave", { plans: [plan()], waves: [wave("building", ["specification-1"])] }, "building"],
     ["merged, plan not landed", { plans: [plan()], waves: [wave("merged", ["specification-1"])] }, "building"],
-    ["merged, plan landed", { plans: [plan(true)], waves: [wave("merged", ["specification-1"])] }, "landed"],
+    ["merged, plan landed", { plans: [plan("landed")], waves: [wave("merged", ["specification-1"])] }, "landed"],
     ["standalone task done", { tasks: [{ id: "t2", title: "a", state: "done", from: ["specification-1"] }] }, "landed"],
   ];
   test.each(cases)("status with %s", (_name, work, status) => {
     const logs = logsOf({ idea: items({ id: "idea-1", title: "i" }), specification: items({ id: "specification-1", title: "s", plan_name: "q", from: ["idea-1"] }) });
     const graph = brainstormGraph({ logs, plans: [], waves: [], tasks: [], agents: [], ...work });
     expect([nodeOf(graph, "specification-1").status, nodeOf(graph, "idea-1").status]).toEqual([status, status]);
+  });
+
+  describe("a plan's status from its stores", () => {
+    const logs = logsOf({
+      idea: items({ id: "idea-1", title: "i" }),
+      plan: items({ id: "plan-1", plan_name: "p", approved: "yes", from: ["idea-1"] }),
+      specification: items({ id: "specification-1", title: "s", plan_name: "p" }),
+    });
+    const statusesOf = (input: Partial<BrainstormGraphInput>) => {
+      const graph = brainstormGraph({ logs, plans: [], waves: [], tasks: [], agents: [], ...input });
+      return ["plan-1", "specification-1", "idea-1"].map((id) => nodeOf(graph, id).status);
+    };
+    test("a started plan without waves reads building on the plan node and its idea", () => {
+      const [planStatus, , ideaStatus] = statusesOf({ plans: [plan("building")] });
+      expect([planStatus, ideaStatus]).toEqual(["building", "building"]);
+    });
+    test("a landed plan reads landed on the plan node, its specifications and idea", () => {
+      expect(statusesOf({ plans: [plan("landed")], waves: [wave("blocked", ["specification-1"])] })).toEqual(["landed", "landed", "landed"]);
+    });
+    test("a plan naming no store reads planned", () => {
+      expect(statusesOf({ plans: [plan("planned")] })).toEqual(["planned", "planned", "planned"]);
+    });
   });
 
   test("counts a work item once over several paths and walks cycles", () => {

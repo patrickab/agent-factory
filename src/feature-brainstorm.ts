@@ -332,7 +332,7 @@ export const BRAINSTORM = feature({
           "- Answers `{repo, store, logs, graph}`:",
           "  - `logs`: per record (idea, question, decision, plan, specification, point, feedback) its last `seq` and live `items`, highest priority first",
           "  - `graph`: `{nodes: {kind, id, title, state, status, cost, from, missing}[], roots}`: records, plus the waves and tasks of the plans they reached",
-          "    - `status`: a question's `open` or `answered` (while a live decision closes it); else derived for the node's subtree: `parked`, `open`, `decided`, `planned`, `building` or `landed`",
+          "    - `status`: a question's `open` or `answered` (while a live decision closes it); a plan's from its stores (`factory_plans`): `planned` names none, `landed` all landed, else `building`; else derived for the node's subtree: `parked`, `open`, `decided`, `planned`, `building` or `landed`",
           "    - `state`: a wave's stage, a task's state, an agent's status; null for a record. `missing`: linked ids that name no node",
           "- Refused (`not_found`) when the repository has no brainstorm store",
         ].join("\n"),
