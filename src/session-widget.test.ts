@@ -7,7 +7,7 @@ const identity = (_tone: string, text: string) => text;
 const canvas = (width: number) => ({ width, frame: 0, paint: identity });
 const NO_AGENTS = { rows: [], foot: [] };
 const ALL: WidgetState = { ...initialWidgetState(), depth: "all" };
-const EMPTY_INPUT: TreeInput = { waves: [], plans: [], maps: {}, others: [], ended: [], brainstorm: null };
+const EMPTY_INPUT: TreeInput = { waves: [], plans: [], maps: {}, others: [], doneTasks: [], ended: [], brainstorm: null };
 /** The groups in the order drawn, with their section ids and default open state. */
 const GROUPS = [
   { group: "now", title: "Now", id: "#now", open: true },
@@ -186,7 +186,7 @@ describe("the Agents section", () => {
     agent({ id: "coder:a", type: "coder", started: "2025-01-02T10:01:00.000Z", time: 30_000, status: "running", usage: null, wave: "factory/w1" }),
     agent({ id: "scout:s", type: "scout", started: "2025-01-02T10:02:00.000Z", time: 30_000, status: "done", wave: null, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.5 } }),
     agent({ id: "coder:b", type: "coder", started: "2025-01-02T10:03:00.000Z", time: 10_000, status: "done", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.5 } }),
-  ]);
+  ], []);
   const tree = factoryTree({ ...EMPTY_INPUT, waves: [waveLook()] }, NOW);
   const agentsView: WidgetView = { tree, agents, rulings: 0 };
   const WIDE = canvas(400);

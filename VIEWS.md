@@ -122,7 +122,8 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - Prefix: the conventional `type(scope)` prefix of a wave's or task's title, muted, padded to the widest drawn; the description holds the text after it. Absent when no row has one
 - Name: cut at the 90th percentile of the names drawn, with `…`; the full name is in the row's detail
 - Description: text, a row in `Now`'s step (what moves it: its active agents, running task keys, or why it waits), time of day, facts (a wave's specifications, `stacked on <tags>`; a task's `stacked on <keys>`, work started on reviewed changes that have not merged yet, it merges after them; a task's state only when it needs the supervisor), joined by ` · `; a plan's map numbers (`map <n> delivered, … refused`); cut first when the canvas is narrow, cost and status stay whole
-- Header: `Factory`, `<k> cards to rule on`, cost and time per task over the last ≤5 ended plans (Σ cost or Σ plan duration ÷ Σ done tasks, with `last <n> plans`), the session's total cost, `<n> active` (agents at work); no time, count or type
+- Header: `Factory`, `<k> cards to rule on`, cost and time per task (the means of every done task's own cost and time: listed waves, ended waves by their kept totals, tasks outside a wave), `throughput <t>/task · last <n> plans` (Σ plan duration ÷ Σ done tasks over the last ≤5 ended plans), the session's total cost, `<n> active` (agents at work); no time, count or type
+- With an origin the header covers the session's whole history whatever the listing window: its listed waves, its ended waves outside the listing by their kept totals, every plan of those waves' stores and the plans whose architect it gave a turn, its agents and tasks outside waves. Narrowing by id, plan, tag or repo narrows it too
 - In the `waves.list` view data the top-level `brainstorm` is `null` outside a factory session, else `{repo, store, logs, tree, graph}` (each log `{seq, items}`; `tree` the ids of the linked tree; `graph` `{nodes, roots}`, the relation graph over records, waves, tasks and their agents (a plan's waves come from its factory plans: `factory_plans`, written by the plan's approval, any repository) (kind `agent`, with launch, cache share and cost/tokens), each node with `status` and `needsOwner`, roots with `needsOwnerCount`; as `brainstorm.get` answers); the tree's rows of kind `brainstorm` and `brainstorm-item` carry it. Details: `run/views.md` of the plan store
 
 **Rows**
@@ -143,8 +144,9 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - The brainstorm: in a factory session (marked by `brainstorm.open`) the first row of `Plans` is `brainstorm`, closed; a click opens it: records nested by their `from`: plans with their specifications, each specification's ideas, each idea's questions and decisions; then ideas in no specification, then loose questions and decisions. An item with several parents shows under each place. Row ids are paths (`plans/brainstorm/plan-1/specification-2/idea-3/question-4`), so each place toggles on its own. A question's status is open or answered; an idea shows its open count. Other sessions show none
 
 **Agents section**
-- Right under the header: `Agents`, `<n> agents`, closed by default
-- Open: a head, one line per agent, a foot line per type
+- Right under the header: `Agents`, `<n> agents`, closed by default; drawn when `<n>` is not 0
+- Open: a head, one line per agent of the listing, a foot line per type
+- The foot also adds the kept agents of the session's ended waves outside the listing, so it and `<n>` (the sum of its counts) are the same whatever the window
 - Columns: started, time, type, tier, wave, cost, context, cache, status
 - A click on a column name sorts by it; again flips ▲/▼; the foot is never sorted
 

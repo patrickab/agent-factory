@@ -5,7 +5,7 @@
 import { sessionBrainstormLook, type BrainstormLook } from "./brainstorm.ts";
 import { brainstormGraph, type BrainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput } from "./brainstorm-graph.ts";
 import { isPlanLanded, servedSpecifications } from "./feature-plans.ts";
-import { agentTable, factoryTree, type TreeInput } from "./view-rows.ts";
+import { agentTable, agentTotals, doneWaveTasks, factoryTree, type DoneTask, type TreeInput } from "./view-rows.ts";
 import { readMapReport, type MapReport } from "./map-use.ts";
 import { readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
@@ -18,7 +18,7 @@ import { type AgentLaunch, isFinal, messageText, minorFindings, type MinorFindin
 import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
 import { taskMarkdown, type TaskRole } from "./task-shape.ts";
 import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage, type Usage } from "./util.ts";
-import { appendWaveEvent, milestoneEnded, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type ScoutRow, type WaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveView } from "./waves.ts";
+import { appendWaveEvent, milestoneEnded, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type ScoutRow, type WaveEvent, type EndedFold, type WaveDeclaration, type WaveFile, type WaveFold, type WaveView } from "./waves.ts";
 import { stackOf, stuckKeys, waveCounts, waveTaskState } from "./wave-tasks.ts";
 import { liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-poke.ts";
 import { lastReviewerWrite, reviewerSession } from "./review.ts";
@@ -145,8 +145,12 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
 
 /** Records what the ended wave `id` spent and finished (a `totals` event), so the factory's totals read its fold alone. */
 export async function recordWaveTotals(id: string): Promise<void> {
-  const { view } = await lookWave(id);
-  await appendWaveEvent(id, { kind: "totals", cost: view.usage?.cost ?? 0, tasks: view.counts.done });
+  const { view, agents, began, ended } = await lookWave(id);
+  if (ended === null) throw new FactoryError("refused", `wave ${id} has no totals before its final stage, it is ${view.stage}`);
+  const doneTasks = doneWaveTasks(view);
+  const doneTaskTime = doneTasks.reduce((sum, task) => sum + task.time, 0);
+  const doneTaskCost = doneTasks.reduce((sum, task) => sum + task.cost, 0);
+  await appendWaveEvent(id, { kind: "totals", cost: view.usage?.cost ?? 0, tasks: view.counts.done, doneTaskTime, doneTaskCost, agents: agentTotals(agents), began: began ?? view.createdAt, ended });
 }
 
 /** The agents of a wave by `started`: its orchestrator, its reviewer, the coder of each started task, every scout of the wave and its tasks. */
@@ -394,22 +398,25 @@ async function reviewerSilentSince(fold: WaveFold, tasks: TaskView[]): Promise<s
 
 /**
  * The agents of the Pi session `origin` that belong to no wave, by `started`: per task it started outside a wave the
- * coder, the reviewer (once it reviewed) and the task's scouts; the scouts the session sent itself.
+ * coder, the reviewer (once it reviewed) and the task's scouts; the scouts the session sent itself. `doneTasks`: those
+ * tasks that are done, from the same look.
  */
-export async function sessionAgents(origin: string): Promise<AgentRow[]> {
+export async function sessionAgents(origin: string): Promise<{ agents: AgentRow[]; doneTasks: DoneTask[] }> {
   const records = (await listTasks()).filter((record) => record.origin === origin && record.wave === null);
-  const taskRows = records.map(taskAgents);
+  const tasks = await Promise.all(records.map(taskAgents));
   const ownScouts = (await readScouts({ kind: "session", id: origin })).map((scout) => scoutAgentRow(scout, null));
-  return byStarted([...(await Promise.all(taskRows)).flat(), ...ownScouts]);
+  return { agents: byStarted([...tasks.flatMap((task) => task.agents), ...ownScouts]), doneTasks: tasks.flatMap((task) => (task.done === null ? [] : [task.done])) };
 }
 
-/** The agents of a task outside a wave: its coder, its reviewer (once it reviewed) and its scouts. */
-async function taskAgents(record: TaskRecord): Promise<AgentRow[]> {
-  const { view, ownUsage, firstTurnUsage, reviews, spent } = await taskLook(record);
+/** The agents of a task outside a wave (its coder, its reviewer once it reviewed, its scouts), and its numbers once done. */
+async function taskAgents(record: TaskRecord): Promise<{ agents: AgentRow[]; done: DoneTask | null }> {
+  const { view, usage, ownUsage, firstTurnUsage, reviews, spent } = await taskLook(record);
   const rows = [coderRow(record.tag, view, ownUsage, firstTurnUsage, spent.running ?? 0, null)];
   if (reviews !== null) rows.push(taskReviewerRow(view, reviews));
   const scouts = await readScouts({ kind: "task", id: record.id });
-  return [...rows, ...scouts.map((scout) => scoutAgentRow(scout, null))];
+  const time = Object.values(spent).reduce((total, ms) => total + ms, 0);
+  const done = view.state === "done" ? { time, cost: usage?.cost ?? 0 } : null;
+  return { agents: [...rows, ...scouts.map((scout) => scoutAgentRow(scout, null))], done };
 }
 
 /** The reviewer of a task outside a wave: each review a session of its own, one row for all of them. */
@@ -465,14 +472,15 @@ export async function sessionCost(origin: string): Promise<SessionCost> {
  * What notifications (`notify.ts`) judge for the Pi session `origin`: the views of the tasks it started and of the
  * waves it declared, a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
  * not even those (the notifier's finished, delivered ones). `peers`: the other sessions' work on the repositories of
- * its own, the tasks in `skip.peers` (final when read before) left out. `plans`: those whose architect had a turn of `origin`.
- * `others`: its agents outside its waves (`sessionAgents`). `ended`: the folds of its ended waves outside `waves` and `skip.waves`.
+ * its own, the tasks in `skip.peers` (final when read before) left out.
+ * `others`, `doneTasks`: its agents and done tasks outside its waves (`sessionAgents`). `ended`: the folds of its ended waves outside `waves` and `skip.waves`.
+ * `plans`: as `treePlanViews` reads them for its waves (`skip.waves` too) and ended waves.
  * `maps`: the map reports of the plan stores of its waves (`skip.waves` too), ended waves and plans.
  */
 export async function noticeInputs(
   origin: string,
   skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string>; peers?: ReadonlySet<string> } = {},
-): Promise<{ tasks: TaskView[]; waves: WaveLook[]; ended: WaveFold[]; maps: TreeInput["maps"]; peers: { tasks: TaskView[]; waves: WaveFile[] }; plans: PlanView[]; others: AgentRow[]; brainstorm: BrainstormLook | null }> {
+): Promise<{ tasks: TaskView[]; waves: WaveLook[]; ended: EndedFold[]; maps: TreeInput["maps"]; peers: { tasks: TaskView[]; waves: WaveFile[] }; plans: PlanView[]; others: AgentRow[]; doneTasks: DoneTask[]; brainstorm: BrainstormLook | null }> {
   const allRecords = await listTasks();
   const all = await listWaves();
   const repos = new Set([...allRecords.filter((record) => record.origin === origin).map((record) => record.repo), ...all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration.repo)]);
@@ -484,10 +492,11 @@ export async function noticeInputs(
   const peers = { tasks: await Promise.all(peerRecords.map((record) => taskView(record))), waves: all.filter((file) => file.declaration.origin !== origin && repos.has(file.declaration.repo)) };
   const shownIds = new Set([...all.map((file) => file.declaration.id), ...(skip.waves ?? [])]);
   const ended = await sessionEndedFolds(origin, shownIds, {});
-  const plans = await sessionPlanViews(origin);
   const ownFiles = all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration);
+  const plans = await treePlanViews(origin, [...ownFiles, ...ended]);
   const maps = await mapReports([...ownFiles, ...ended, ...plans.map((view) => ({ plan: view.plan }))]);
-  return { tasks, waves, ended, maps, peers, plans, others: await sessionAgents(origin), brainstorm: await sessionBrainstormLook(origin) };
+  const { agents: others, doneTasks } = await sessionAgents(origin);
+  return { tasks, waves, ended, maps, peers, plans, others, doneTasks, brainstorm: await sessionBrainstormLook(origin) };
 }
 
 export const WAVE_VIEW_HANDLERS = {
@@ -527,31 +536,37 @@ export const WAVE_VIEW_HANDLERS = {
     const looks = await Promise.all(files.map((file) => lookWave(file.declaration.id, all, read).catch((error: unknown) => (error instanceof FactoryError && error.code === "not_found" ? null : Promise.reject(error)))));
     const found = looks.filter((look) => look !== null);
     const listed = found.map((look) => look.view);
-    const wavePlans = listed.flatMap((view) => (view.plan === null ? [] : [view.plan]));
-    const sessionPlans = origin === undefined ? [] : await sessionPlanViews(origin);
-    const sessionStores = new Set(sessionPlans.map((view) => view.plan));
-    const wavePlanViews = await Promise.all([...new Set(wavePlans)].filter((plan) => !sessionStores.has(plan)).map(planView));
-    const plans = [...wavePlanViews.filter((view) => view !== null), ...sessionPlans];
-    const others = origin === undefined ? [] : await sessionAgents(origin);
+    const { agents: others, doneTasks } = origin === undefined ? { agents: [], doneTasks: [] } : await sessionAgents(origin);
     const brainstorm = origin === undefined ? null : await sessionBrainstormLook(origin);
     // A session's tree holds every wave it ever declared: those outside the listing from their folds.
     const isSessionTotal = origin !== undefined && params.id === undefined && plan === undefined;
     const ended = isSessionTotal ? await sessionEndedFolds(origin, new Set(files.map((file) => file.declaration.id)), { repo, tag }) : [];
+    const plans = await treePlanViews(origin, [...listed, ...ended]);
     const maps = await mapReports([...listed, ...ended, ...plans.map((view) => ({ plan: view.plan }))]);
-    const tree = factoryTree({ waves: found, ended, plans, maps, others, brainstorm }, new Date().toISOString());
-    return { waves: listed, orchestrators: orchestratorViews(found), plans, tree, agents: agentTable(found, plans, others), brainstorm: brainstorm === null ? null : await brainstormAnswer(brainstorm) };
+    const tree = factoryTree({ waves: found, ended, plans, maps, others, doneTasks, brainstorm }, new Date().toISOString());
+    return { waves: listed, orchestrators: orchestratorViews(found), plans, tree, agents: agentTable(found, plans, others, ended), brainstorm: brainstorm === null ? null : await brainstormAnswer(brainstorm) };
   },
 
 } satisfies Record<string, Handler>;
 
 /** The folds of the ended waves (those with kept totals) the Pi session `origin` declared, narrowed by `filter`, but those in `shownIds`. */
-async function sessionEndedFolds(origin: string, shownIds: ReadonlySet<string>, filter: { repo?: string; tag?: string }): Promise<WaveFold[]> {
-  const isChosen = (fold: WaveFold): boolean =>
+async function sessionEndedFolds(origin: string, shownIds: ReadonlySet<string>, filter: { repo?: string; tag?: string }): Promise<EndedFold[]> {
+  const isChosen = (fold: WaveFold): fold is EndedFold =>
+    fold.totals !== undefined &&
     fold.origin === origin &&
     !shownIds.has(fold.id) &&
     (filter.repo === undefined || fold.repo === filter.repo) &&
     (filter.tag === undefined || tagInGroup(fold.tag, filter.tag));
-  return (await readWaveFolds()).filter((fold) => isChosen(fold) && fold.totals !== undefined);
+  return (await readWaveFolds()).filter(isChosen);
+}
+
+/** The tree's plans: the view of every plan store of `waves`, and with `origin` the plans whose architect it gave a turn. */
+async function treePlanViews(origin: string | undefined, waves: readonly { plan: string | null }[]): Promise<PlanView[]> {
+  const sessionPlans = origin === undefined ? [] : await sessionPlanViews(origin);
+  const sessionStores = new Set(sessionPlans.map((view) => view.plan));
+  const waveStores = new Set(waves.flatMap((wave) => (wave.plan === null ? [] : [wave.plan])));
+  const wavePlanViews = await Promise.all([...waveStores].filter((store) => !sessionStores.has(store)).map(planView));
+  return [...wavePlanViews.filter((view) => view !== null), ...sessionPlans];
 }
 
 /** The map reports of the plan stores `of` names, by store; a store without one is left out. */
@@ -606,7 +621,7 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
     const { view } = await taskLook(record);
     return { id: record.id, title: record.title, state: view.state ?? ("pending" as const), from: record.from ?? [] };
   }));
-  for (const record of standalone) for (const row of await taskAgents(record)) agents.push({ row, parentId: record.id });
+  for (const record of standalone) for (const row of (await taskAgents(record)).agents) agents.push({ row, parentId: record.id });
   for (const [store, planName] of planNameOfStore) {
     for (const row of (await planView(store))?.agents ?? []) agents.push({ row, planName });
   }

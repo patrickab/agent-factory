@@ -8,8 +8,8 @@
  * `widgetLines` and `clicked`: draw the `FactoryTree` and `AgentTable` of `view-rows.ts` on one grid
  * (`tree marks | time | context | tier | type | name | prefix | description | cost | status`), building no row itself.
  * They provide painted lines with their click ranges; `WidgetState` holds what the user set by mouse. Below the header
- * line stands the `Agents` section (closed by default): the session's agents in columns of their own
- * (`AGENT_COLUMNS`), sorted by the clicked column, with a foot line per type. Then one section line per tree group
+ * line stands the `Agents` section (closed by default): the session's listed agents in columns of their own
+ * (`AGENT_COLUMNS`), sorted by the clicked column, with a foot line per type over all its agents; its count is the foot's. Then one section line per tree group
  * (`TREE_GROUPS`: `Now` and `Plans` open by default, `History` closed), each toggled like a row.
  *
  * The height (`windowed`, `scrolled`, `dragged`): Pi sets none, so the surface draws a window of the lines.
@@ -242,7 +242,7 @@ function headerLine(view: WidgetView): GridLine {
   if (view.rulings > 0) description.push({ tone: "warning", text: `${view.rulings} cards to rule on` });
   if (header.costPerTask !== null) description.push({ tone: "muted", text: `${dollars(header.costPerTask)}/task` });
   if (header.timePerTask !== null) description.push({ tone: "muted", text: `${timeText(header.timePerTask)}/task` });
-  if (header.averagedPlans > 0) description.push({ tone: "muted", text: `last ${count(header.averagedPlans, "plan")}` });
+  if (header.planTimePerTask !== null) description.push({ tone: "muted", text: `throughput ${timeText(header.planTimePerTask)}/task · last ${count(header.averagedPlans, "plan")}` });
   const joined = description.flatMap((segment, index) => (index === 0 ? [segment] : [{ tone: "muted" as const, text: FACT_SEPARATOR }, segment]));
   return {
     marks: [],
@@ -469,9 +469,11 @@ function agentCells(row: AgentRowData): Record<AgentColumn, string> {
 
 /** The `Agents` section's line and, while open, the table's head, agent and foot lines; unpainted. */
 function agentsSection(table: AgentTable, state: WidgetState, width: number): SectionLine[] {
-  if (table.rows.length === 0) return [];
+  // The foot also counts the session's ended waves outside the listed rows, so the count is its sum.
+  const agentCount = table.foot.reduce((sum, entry) => sum + entry.count, 0);
+  if (agentCount === 0) return [];
   const isOpen = isRowOpen(state, AGENTS_ROW, false);
-  const section = sectionLine(`${isOpen ? "▾ " : "▸ "}Agents${GAP}${count(table.rows.length, "agent")}`, AGENTS_ROW, width);
+  const section = sectionLine(`${isOpen ? "▾ " : "▸ "}Agents${GAP}${count(agentCount, "agent")}`, AGENTS_ROW, width);
   if (!isOpen) return [section];
 
   const arrow = state.sort.descending ? " ▼" : " ▲";

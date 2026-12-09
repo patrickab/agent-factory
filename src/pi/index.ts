@@ -66,7 +66,7 @@ const WAVES_WIDGET = "factory-waves";
 /** Terminal rows the widget never takes by dragging: left to Pi's editor and transcript. */
 const ROWS_LEFT_TO_PI = 8;
 /** The tree input before any wave, plan agent or agent exists. */
-const EMPTY_TREE_INPUT: TreeInput = { waves: [], ended: [], plans: [], maps: {}, others: [], brainstorm: null };
+const EMPTY_TREE_INPUT: TreeInput = { waves: [], ended: [], plans: [], maps: {}, others: [], doneTasks: [], brainstorm: null };
 
 /** The text of the last assistant message of a session branch, empty when there is none. */
 function lastAssistantText(entries: Iterable<{ type: string }>): string {
@@ -317,7 +317,7 @@ export default function (pi: ExtensionAPI) {
     // Built at every render: the times of what is open run on between two looks.
     const view = (): WidgetView => {
       const { input } = widget;
-      return { tree: factoryTree(input, new Date().toISOString()), agents: agentTable(input.waves, input.plans, input.others), rulings };
+      return { tree: factoryTree(input, new Date().toISOString()), agents: agentTable(input.waves, input.plans, input.others, input.ended), rulings };
     };
     const allLines = (canvas: WidgetCanvas) => widgetLines(view(), widget.state, canvas);
     if (allLines({ width: 0, frame: 0, paint: (_tone, text) => text }).length === 0) return hideWidget();

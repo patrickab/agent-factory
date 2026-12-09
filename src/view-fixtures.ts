@@ -1,6 +1,6 @@
 /** Fixture views for the tests of the agent view and the cards: one full view per action, as `callAction` answers it. */
 import type { TaskView } from "./core.ts";
-import type { WaveFold, WaveView } from "./waves.ts";
+import type { EndedFold, WaveView } from "./waves.ts";
 import type { ProofView } from "./gates-prove.ts";
 import type { AgentRow } from "./wave-views.ts";
 import type { ArchitectView, PlanView } from "./plan-views.ts";
@@ -111,7 +111,7 @@ export function wave(over: Partial<WaveView> = {}): WaveView {
 }
 
 /** An ended wave as its fold keeps it: merged at `spent.since`, with its kept totals. */
-export function waveFold(over: Partial<WaveFold> = {}): WaveFold {
+export function waveFold(over: Partial<EndedFold> = {}): EndedFold {
   return {
     id: WAVE_ID,
     repo: "/home/me/git/app",
@@ -143,7 +143,7 @@ export function waveFold(over: Partial<WaveFold> = {}): WaveFold {
     gatedCommit: null,
     spent: { since: "2025-01-02T10:30:00.000Z", ms: {} },
     timeouts: [],
-    totals: { cost: 1, tasks: 1 },
+    totals: { cost: 1, tasks: 1, doneTaskTime: 1_200_000, doneTaskCost: 0.5, agents: { coder: { count: 1, cost: 1, time: 1_800_000 } }, began: "2025-01-02T10:00:00.000Z", ended: "2025-01-02T10:30:00.000Z" },
     ...over,
   };
 }
@@ -330,8 +330,8 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
       waves: LISTED.map((look) => look.view),
       orchestrators: [],
       plans: [planView()],
-      tree: factoryTree({ waves: LISTED, plans: [planView()], maps: {}, others: [], ended: [], brainstorm: null }, NOW),
-      agents: agentTable(LISTED, [planView()], []),
+      tree: factoryTree({ waves: LISTED, plans: [planView()], maps: {}, others: [], doneTasks: [], ended: [], brainstorm: null }, NOW),
+      agents: agentTable(LISTED, [planView()], [], []),
     },
   },
   "waves.retry": { params: { id: "3f2a" }, result: { wave: wave({ stage: "reviewing" }) } },

@@ -20,7 +20,7 @@ import type { FactoryCard } from "./cards.ts";
 import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { Log, record, type Fold } from "memory-store";
 import { dirname, join } from "node:path";
-import type { Tier, StoredSettings } from "./settings.ts";
+import type { ModelRole, Tier, StoredSettings } from "./settings.ts";
 import { closeSpan, isFinal, type AgentLaunch, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
 import type { SlotWait } from "./pi-slots.ts";
 import { withLock } from "./lock.ts";
@@ -238,10 +238,27 @@ export type WaveEvent =
   /** A step of its runner ran into a limit (`timedOut`). */
   | ({ at: string; kind: "timeout" } & Timeout)
   /** What the wave spent and finished, recorded once it reached a final stage (`recordWaveTotals`). */
-  | ({ at: string; kind: "totals" } & WaveTotals);
+  | ({ at: string; kind: "totals" } & Totals);
 
-/** A wave's cost in dollars and its done tasks, kept in its fold for the factory's totals without reading its tasks. */
-export type WaveTotals = { cost: number; tasks: number };
+/** Per agent type: how many agents, their cost in dollars (unrounded) and their summed row time in ms. */
+export type AgentTotal = { count: number; cost: number; time: number };
+
+/** What an ended wave spent and finished, kept in its fold for the factory's totals without reading its tasks or agents. */
+export type Totals = {
+  /** Dollars, unrounded: the wave's whole cost (`WaveView.usage.cost`). */
+  cost: number;
+  /** Done tasks. */
+  tasks: number;
+  /** The done tasks' own time summed, ms: each task's time over all its states (`WaveView.tasks[].time`). */
+  doneTaskTime: number;
+  /** The done tasks' own cost summed, dollars (their `usage.cost`, scouts included). */
+  doneTaskCost: number;
+  /** By `AgentRow.type`; a type without an agent is absent. */
+  agents: Partial<Record<ModelRole | TaskRole, AgentTotal>>;
+  /** ISO wall interval: its start event (else its declaration) to its final stage. */
+  began: string;
+  ended: string;
+};
 
 /** The orchestrator's ruling turns at most on one task's blocks, and on one wave's rejections and failed suites together; then the supervisor rules. */
 const ORCHESTRATOR_RULINGS = 2;
@@ -350,8 +367,11 @@ export interface WaveFold extends WaveDeclaration {
   /** The `timeout` events, oldest first. */
   timeouts: ({ at: string } & Timeout)[];
   /** Its last `totals` event; absent before it ended. */
-  totals?: WaveTotals;
+  totals?: Totals;
 }
+
+/** An ended wave's fold with its kept totals. */
+export type EndedFold = WaveFold & { totals: Totals };
 
 /** A scout as a view row: `usage.cost` in cents, `context` the tokens its session holds now. */
 export type ScoutRow = { id: string; concern: string; state: ScoutState | "interrupted"; usage: Usage | null; context: number | null };

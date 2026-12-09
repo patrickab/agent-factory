@@ -10,14 +10,14 @@
  *   even when the body outlives its timeout and the next test has started
  */
 import type { TaskAgents } from "./state.ts";
-import { loadDefaults } from "./settings.ts";
+import { factoryHome, loadDefaults } from "./settings.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { afterAll, afterEach, beforeEach, expect, test as bunTest } from "bun:test";
 import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { callAction, FactoryError, type TaskView } from "./core.ts";
 import { liveRunners, stopRunners } from "./launch.ts";
 import { openBrainstorm } from "./brainstorm.ts";
@@ -32,9 +32,11 @@ import { stopWaveRunners } from "./wave-poke.ts";
 import type { AgentTable, FactoryTree } from "./view-rows.ts";
 import { listWaves, type WaveView } from "./waves.ts";
 
-// Without the preload, memory-store falls back to the real root and fixtures leak into it.
-if (!process.env.MEMORY_STORE_ROOT) {
-  throw new Error("MEMORY_STORE_ROOT is unset: tests must run with the preload src/test-preload.ts (bunfig.toml) so they never write into the real memory-store root");
+// Without the preload (bunfig.toml), the factory home and memory-store root are the real ones and fixtures leak into them.
+for (const [name, path] of [["factory home", factoryHome()], ["memory-store root", process.env.MEMORY_STORE_ROOT ?? "(unset)"]]) {
+  if (relative(realpathSync(tmpdir()), resolve(path)).startsWith("..")) {
+    throw new Error(`The ${name} ${path} is outside the temp dir: run the tests from the repository root so the preload src/test-preload.ts (bunfig.toml) sets them`);
+  }
 }
 
 /**

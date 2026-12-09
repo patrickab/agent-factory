@@ -7,7 +7,7 @@ import { callAction } from "./core.ts";
 import { startPlanStore, caseDir, caseSerial, caseTests, expectError, fakeRecord, git, makeRepo, registeredRepo, RUN, spec, startWave, taskId, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, type Listing, writeSession } from "./core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { appendPlanEvent } from "./plan-state.ts";
-import { lookWave, sessionAgents, type OrchestratorView } from "./wave-views.ts";
+import { lookWave, recordWaveTotals, sessionAgents, type OrchestratorView } from "./wave-views.ts";
 import type { FactoryTree, TreeRow } from "./view-rows.ts";
 import { writeMapReport } from "./map-use.ts";
 import { planNameOf } from "./feature-plans.ts";
@@ -189,7 +189,7 @@ describe("waves", () => {
     await scout({ kind: "task", id: own.id }, at(4));
     await scout({ kind: "session", id: "session-a" }, at(6));
 
-    const agents = await sessionAgents("session-a");
+    const { agents } = await sessionAgents("session-a");
     expect(agents.map((agent) => [agent.id, agent.wave, agent.usage?.cost])).toEqual([
       [`coder:${own.id}`, null, 0.5],
       [`reviewer:${own.id}`, null, 2],
@@ -235,7 +235,7 @@ describe("waves", () => {
     const { agents } = await lookWave(id);
     const agentOf = (type: string) => agents.find((agent) => agent.type === type)?.agent;
     expect([agentOf("orchestrator"), agentOf("reviewer"), agentOf("coder"), agentOf("scout")]).toEqual([orchestratorLaunch, reviewerLaunch, coderLaunch, scoutLaunch]);
-    const sessionRows = await sessionAgents("session-launch");
+    const { agents: sessionRows } = await sessionAgents("session-launch");
     expect(sessionRows.map((row) => [row.type, row.agent])).toEqual([["coder", fastCoder]]);
   });
 
@@ -307,7 +307,7 @@ describe("waves", () => {
     await appendWaveEvent(recent, { kind: "stage", stage: "merged", reason: null });
     for (const id of [old, otherSession]) {
       await appendWaveEvent(id, { at: longAgo, kind: "stage", stage: "cancelled", reason: null });
-      await appendWaveEvent(id, { at: longAgo, kind: "totals", cost: 1.5, tasks: 2 });
+      await appendWaveEvent(id, { at: longAgo, kind: "totals", cost: 1.5, tasks: 2, doneTaskTime: 0, doneTaskCost: 0, agents: {}, began: longAgo, ended: longAgo });
     }
     const report = { pagesDelivered: 4, pagesCurrent: 3, confirms: 2, replacements: 1, refusedWrites: 0, pagesCited: 5, orchestratorReadsBeforeFirstTask: [] };
     await writeMapReport(store, report);
@@ -319,6 +319,50 @@ describe("waves", () => {
     expect(planRow.rows.map((row) => [row.id, row.description, row.count])).toEqual([[`history/wave:${old}`, "t/old", { done: 2, total: 0, of: "tasks" }]]);
     expect(listing.tree.history.map((row) => row.id)).toEqual([`history/wave:${recent}`, `history/plan:${planNameOf(store)}`]);
     expect(listing.tree.header.cost).toBe(1.5);
+  });
+
+  test("waves.list {origin}: the header and the agents foot cover the session's whole history whatever the listing window; time per task is the done tasks' mean", async () => {
+    const repo = await registeredRepo();
+    const origin = `session-totals-${caseSerial()}`;
+    const store = `team/plan-${caseSerial()}`;
+    const longAgo = new Date(Date.now() - 2 * RECENT_WAVES_MS).toISOString();
+    const scout = async (caller: ScoutCaller, cost: number) => {
+      const scoutId = crypto.randomUUID();
+      const dir = scoutDir(caller, scoutId);
+      await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt: longAgo });
+      await recordScoutUsage(dir, { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost });
+      await recordScoutState(dir, "done");
+    };
+    const [old, open] = [waveId(9, 1), waveId(9, 2)];
+    await createWave({ id: old, repo, tag: "h/old", plan: store, title: "feat: old", request: "r", branch: "main-h-old", target: "main", base: "abc", origin, createdAt: longAgo, overrides: {} });
+    const minutesAfterEntry = (minutes: number) => new Date(Date.parse(TASK_ENTRY.timestamp) + minutes * 60_000).toISOString();
+    const doneAfter = (minutes: number) => ({ type: "custom", customType: "factory-state", timestamp: minutesAfterEntry(minutes), data: { state: "done", round: 1, reason: "" } });
+    const coder = { ...fakeRecord(taskId(1), repo), wave: old, origin, createdAt: longAgo };
+    await writeTask(coder);
+    writeSession(coder, [
+      TASK_ENTRY,
+      { type: "message", timestamp: TASK_ENTRY.timestamp, message: { role: "assistant", content: [{ type: "text", text: "work" }], usage: { input: 10, output: 1, cost: { total: 0.5 } } } },
+      doneAfter(2),
+    ]);
+    await appendWaveEvent(old, { kind: "tasks", tasks: [{ key: "t", title: coder.title, request: "r", after: [], id: coder.id }] });
+    await appendWaveEvent(old, { kind: "task", key: "t", taskId: coder.id, sessionId: coder.sessionId });
+    await scout({ kind: "wave", id: old }, 0.1);
+    await scout({ kind: "plan", id: store }, 0.2);
+    await appendWaveEvent(old, { at: longAgo, kind: "stage", stage: "merged", reason: null });
+    await recordWaveTotals(old);
+    await createWave({ id: open, repo, tag: "h/open", plan: null, title: "feat: open", request: "r", branch: "main-h-open", target: "main", base: "abc", origin, createdAt: new Date().toISOString(), overrides: {} });
+    const standalone = { ...fakeRecord(taskId(2), repo), origin };
+    await writeTask(standalone);
+    writeSession(standalone, [TASK_ENTRY, doneAfter(4)]);
+
+    const list = async (params: object) => (await callAction("waves.list", { origin, ...params }, { cwd: repo })) as Listing;
+    const windowed = await list({});
+    const all = await list({ all: true });
+    expect(windowed.waves.map((wave) => wave.id)).toEqual([open]);
+    expect(windowed.tree.header).toEqual(all.tree.header);
+    const footCount = windowed.agents.foot.reduce((sum, entry) => sum + entry.count, 0);
+    expect([footCount, all.agents.rows.length]).toEqual([4, 4]);
+    expect(windowed.tree.header.timePerTask).toBe((2 + 4) * 60_000 / 2);
   });
 
   test("waves.list {origin}: a wave folded from its kept log has a time on every row", async () => {
@@ -336,7 +380,7 @@ describe("waves", () => {
     await appendWaveEvent(recent, { kind: "task", key: "t", taskId: record.id, sessionId: record.sessionId });
     await appendWaveEvent(recent, { kind: "stage", stage: "merged", reason: null });
     await appendWaveEvent(old, { at: longAgo, kind: "stage", stage: "merged", reason: null });
-    await appendWaveEvent(old, { at: longAgo, kind: "totals", cost: 1, tasks: 4 });
+    await appendWaveEvent(old, { at: longAgo, kind: "totals", cost: 1, tasks: 4, doneTaskTime: 0, doneTaskCost: 0, agents: {}, began: longAgo, ended: longAgo });
 
     const { tree } = (await callAction("waves.list", { origin: "session-a" }, { cwd: repo })) as Listing;
     const allRows = (rows: TreeRow[]): TreeRow[] => rows.flatMap((row) => [row, ...allRows(row.rows)]);
