@@ -459,3 +459,243 @@ A pending task's `after` cannot be extended, and every docs task edits README.md
 Wave quiet/specification-12
 
 From: plan-12
+
+## A landed plan gets one plan card (decision-70)
+
+Head: plan, landing commit on the target, cost, time. Per specification: its title and cost, its goal collapsed, its tasks each with its commit subject; then minors (fixed/open); then the plan summary (deviations, what changes for the owner, migrations, follow-ups).
+
+From: idea-11
+
+## A wave card shows only its own wave (decision-71)
+
+Tasks with their commits, time, review, open points. No list of the plan's other waves.
+
+From: idea-11
+
+## Conventional commit subjects are aligned in two columns (decision-72)
+
+type(scope) forms one column, the text another, in every card and list that shows commit subjects or titles.
+
+From: idea-11
+
+## The supervisor's plan summary keeps goals and commit subjects (decision-73)
+
+Per specification its goal and its commit subjects (per commit, and the squashed landing subject), because they serve planning and answers; ids, times per step and repeated sibling lists stay out.
+
+From: idea-11
+
+## The card shape is contract cards-plan in store gigachad-bot/plan-card. It adds kind `plan` and the fields tasks, landing, time, specifications, minors and summary to card v1. The supervisor was asked to hand it to the agent-factory-dev wave plan-card/specification-14 (1d9e7d20), which produces it. (decision-74)
+
+The producer wave had written no shape yet when this wave was orchestrated. Without one exact shape both sides would guess. Structured fields (not prose rows) follow its requirement that Pi's TUI and gigachad-bot render the same data.
+
+Wave plan-card/specification-15
+
+From: plan-13
+
+## One parser, `splitConventionalTitle` in features/pi/factoryCard.ts, and one cell pair, `ConventionalTitleCells` in FactoryCard.tsx. The caller owns the grid, so the prefix column aligns over a whole list. (decision-75)
+
+The frontend had no conventional-title parser. One home keeps every list split the same way. Alignment needs one CSS grid per list, not per row.
+
+Wave plan-card/specification-15
+
+From: plan-13
+
+## Consecutive `commit` rows of older wave-merge cards are grouped into one aligned commit list. (decision-76)
+
+Notices already in transcripts carry their commit subjects as rows, and the alignment requirement applies to them too.
+
+Wave plan-card/specification-15
+
+From: plan-13
+
+## The wave card's own-wave rule is met by drawing the structured `tasks` field. The reader does not filter rows. (decision-77)
+
+Which rows a card carries is the factory's choice (contract cards: draw as computed). The frontend cannot reliably tell which rows belong to a sibling wave.
+
+Wave plan-card/specification-15
+
+From: plan-13
+
+## Task plan-card comes after aligned-titles. (decision-78)
+
+Both edit factoryCard.ts and FactoryCard.tsx, and the plan card uses the aligned cells.
+
+Wave plan-card/specification-15
+
+From: plan-13
+
+## Commit subjects come from WaveMerge.subjects (already recorded at each wave's merge); no per-task subject field is added (decision-79)
+
+The subjects are exactly the wave's task commits, oldest first. Task titles are conventional commit subjects, so the subject stands for the task. A per-task copy would be a second home for the same data
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## The plan card is computed once at landing and stored as a FactoryCard on the by:"plan" note event (card field); notify delivers it as is (decision-80)
+
+Its data (lead closings, points, costs, git migrations) needs I/O that the pure notify cannot do. Storing it at the event keeps one view model per event. No migration: older landing notes are already delivered
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## The plan card's agent text (cardText) is the supervisor's plan summary; planSummary is removed (decision-81)
+
+One structure for both forms (AGENTS.md: two readers, same event data); the text keeps goal and commit subjects per specification and loses wave tags/ids
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## The plan card keeps kind "wave" and FactoryCard stays v:1 with the new optional fields commits/groups (decision-82)
+
+gigachad-bot drops unknown card kinds and ignores unknown fields; a new kind would hide the card there until it is updated
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## The squashed landing subject of a specification is its wave's title when merge.ref is set and merge.commits >= 2 (decision-83)
+
+squashMessage's first line is the wave title, and a wave of one commit lands as that commit (wave-review.ts landedSquash)
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## The landing commit's short sha stays in the plan card's landed row, also in the agent text (decision-84)
+
+Requirement 1 asks for the landing commit; 'no ids' is read as no wave/task ids and no sibling lists
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## Plan-less milestone merges still wake the supervisor but no longer list the milestone's waves or sum their open points (decision-85)
+
+Requirement: wave merge cards without sibling lists; the wake itself is unchanged
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## The TUI shows no task keys: commits render as two columns, type(scope) and text (decision-86)
+
+The goal asks for two columns, and the commit subject is the task's title
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## The card shape is gigachad-bot's contract cards-plan: kind plan, CardCommit {sha, subject}, CardTask, CardSpecification (cost in dollars), CardSection, the fields tasks/landing/time/specifications/minors/summary (decision-87)
+
+The supervisor gave it as the one shape both repositories build; the earlier groups/commits shape is dropped
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## CardSpecification gains an optional factory field landed: CardCommit[] (each squashed serving wave's commit, subject = wave title) (decision-88)
+
+Requirement 4 keeps the squashed landing subject per specification; cards-plan has no place for it and readers ignore unknown fields
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## A task's commit is {sha: short(TaskView.merged), subject: task title}; WaveView.tasks gains merged (decision-89)
+
+The pure waveCard needs the commit in the view. Wave task titles are required to be conventional subjects, and such a title is used as the commit title unchanged, so no git read and no stored copy of the subject are needed
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## FactoryCard.cost stays in cents; only CardSpecification.cost is in dollars (decision-90)
+
+cards-plan says so explicitly (v1 field unchanged). This was asked of the supervisor because its message could be read as all costs in dollars
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## Closing entries, lead decisions, frictions and open points are plan-level summary sections, not per specification (decision-91)
+
+cards-plan has summary as CardSection[] at the plan level
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## The plan card is computed once at landing and stored on the by:"plan" note event; notify delivers it as is; planSummary is removed (decision-92)
+
+Its data needs I/O that pure notify cannot do; one view model per event, and its cardText is the supervisor's summary
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## Plan-less milestone merges still wake the supervisor but list no other wave (decision-93)
+
+Requirement: wave cards without sibling lists; the wake itself is unchanged
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## The card shape is gigachad-bot's contract cards-plan: kind plan, CardCommit {sha, subject}, CardTask, CardSpecification (cost in dollars), CardSection, the fields tasks/landing/time/specifications/minors/summary (decision-94)
+
+The supervisor gave it as the one shape both repositories build
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## CardSpecification gains an optional factory field landed: CardCommit[] (each squashed serving wave's commit, subject = wave title) (decision-95)
+
+Requirement 4 keeps the squashed landing subject per specification; the supervisor accepted it
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## A task's commit is {sha: short(TaskView.merged), subject: task title}; WaveView.tasks gains merged (decision-96)
+
+Pure waveCard needs the commit in the view; wave task titles are conventional subjects used unchanged as commit titles
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## FactoryCard.cost stays in cents and CardSpecification.cost is in dollars; each field's doc comment names its unit (decision-97)
+
+The supervisor confirmed it: readers in gigachad-bot and Pi's TUI depend on the v1 cents field
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## Closing entries, lead decisions, frictions and open points are plan-level summary sections; only non-empty ones are sent (decision-98)
+
+cards-plan has summary as CardSection[] at the plan level
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## The plan card is computed once at landing and stored on the by:"plan" note event; notify delivers it as is; planSummary is removed (decision-99)
+
+Its data needs I/O that pure notify cannot do; one view model per event, and its cardText is the supervisor's summary
+
+Wave plan-card/specification-14
+
+From: plan-13
+
+## Plan-less milestone merges still wake the supervisor but list no other wave (decision-100)
+
+Requirement: wave cards without sibling lists; the wake is unchanged
+
+Wave plan-card/specification-14
+
+From: plan-13
