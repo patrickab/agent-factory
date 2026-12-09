@@ -16,7 +16,7 @@ import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { feature, repair, spec, type Handlers } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
-import { checkedOutBranch, git, mergeTrees } from "./git.ts";
+import { checkedOutBranch, git, mergeTrees, nulList } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
 import { startLandHook, type LandHookEnd } from "./land-hook.ts";
 import { MERGE_ATTEMPTS, mergeTask, moveBranch, TARGET_MOVED_EXIT, type MergeResult } from "./merge.ts";
@@ -155,6 +155,11 @@ export async function syncPlanBranch(plan: PlanState): Promise<PlanSync> {
     const moved = await moveBranch({ exec: runCommand, cleanup: runCommand, cwd: repo, branch, commit: synced, before: central, name: synced });
     if (moved.exitCode === TARGET_MOVED_EXIT && attempt < MERGE_ATTEMPTS) continue;
     if (!passed(moved)) throw new FactoryError("failed", `moving ${branch} to ${target} merged into it failed: ${outputTail(moved.output)}`);
+    const [, stashConflictText = ""] = moved.stdout.split(/\n(.*)/s);
+    const stashConflicts = nulList(stashConflictText);
+    if (stashConflicts.length > 0) {
+      throw new FactoryError("failed", `${branch} moved to ${synced}, but the plan's worktree ${plan.worktree} had uncommitted changes that conflict with it on ${stashConflicts.join(", ")}; resolve them there`);
+    }
     return { tip: synced, conflicts: [] };
   }
 }
