@@ -1,3 +1,8 @@
 # map/brainstorm/records-and-flush — Brainstorm records, flush into plan-file goals, goal->wave links, waves.list brainstorm answer
 
-(no current facts)
+- [ttq] Records src/brainstorm.ts: idea :21, question :32 (no stored state: answered while a live decision lists it in closes_questions, derived in brainstorm-graph.ts), decision :42, plan :54 {plan_name, approved yes|no, factory_plans (editable: false), priority, from}, specification :65 {plan_name, title, ideas refs, today, requirements, constraints, priority, from}; BRAINSTORM_RECORDS :79. LinkedLog :89 checks `targets` fields (any field kind, by field name -> log name) and `from` ids on add/edit (:110-129). Logs at <memoryStoreRoot>/<basename(repo)>/brainstorm/run/<name>.jsonl; lookBrainstorm :256.
+Writers: brainstorm.call (src/feature-brainstorm.ts:89, `Log.perform` as role "user"; the action has no view, so no agent is offered it) and the supervisor's brainstorm tool (src/pi/brainstorm-session.ts:31, `brainstorm.role("supervisor").tool("brainstorm")`, memory-store's role tool, ops add/edit/list, run inside the supervisor's Pi process): both may set a plan's `approved`.
+memory-store fills a field's `initial` only when an item is written (Log.withDefaults, node_modules/memory-store/ts/log/records.ts:397-405): items written before a new field read without it.
+Answer: brainstormAnswer src/wave-views.ts:550 builds the graph from every wave whose plan store a plan name reaches (factoryStoresByPlanName: several stores per plan name are supported), reading plan files (readPlanFile) and isPlanLanded per store; brainstorm-graph.ts brainstormGraph :40, recordGraph :152.
+(explored at 6d2bc8a8c4becaa3f0fba41c970251ed35f6d8b5)
+(explored at 6d2bc8a8c4becaa3f0fba41c970251ed35f6d8b5)
