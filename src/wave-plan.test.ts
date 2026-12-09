@@ -3,10 +3,19 @@
  * `wave-test-kit.ts`.
  */
 import { describe, expect } from "bun:test";
-import { mkdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { loadDefaults } from "./settings.ts";
+import { basename, join } from "node:path";
+import { openBrainstorm } from "./brainstorm.ts";
+import { callAction } from "./core.ts";
+import { git } from "./core-test-kit.ts";
+import { startApprovedPlan } from "./feature-brainstorm.ts";
+import { isPlanLanded, readPlan } from "./feature-plans.ts";
+import { appendPoints, MINORS_TASK, type Point } from "./feature-points.ts";
+import { landFinishedPlan } from "./wave-plan.ts";
+import { appendWaveEvent, listWaves, readWave } from "./waves.ts";
 import { runWave } from "./wave-runner.ts";
-import { getWave, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { caseDir, commit, getWave, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { memoryStoreRoot } from "./store.ts";
 
 const test = useWaveFixture();
@@ -23,4 +32,58 @@ describe("the wave runner", () => {
     expect(report).toContain(`: cancelled`);
   });
 
+});
+
+describe("landFinishedPlan and the plan's minor findings", () => {
+  const minor = (waveId: string, text: string): Point => ({ id: text, kind: "minor", state: "open", text, file: "a.ts", line: 1, waveId, wave: "p/specification-1", task: "a", why: null });
+
+  /** An approved plan `p` whose only wave merged and left two open minor points. */
+  async function endedPlan(name: string): Promise<{ repo: string; store: string; waveId: string }> {
+    process.env.MEMORY_STORE_ROOT = join(caseDir, "stores");
+    const repo = join(caseDir, name);
+    mkdirSync(repo);
+    git(repo, "init", "--quiet", "-b", "main");
+    mkdirSync(join(caseDir, "agent", "factory"), { recursive: true });
+    writeFileSync(join(caseDir, "agent", "factory", "models.yaml"), Bun.YAML.stringify(Object.values(loadDefaults().models)));
+    commit(repo, "factory.yaml", "gates: []\n", "init");
+    await callAction("repos.add", {}, { cwd: repo });
+    const brainstorm = await openBrainstorm(repo);
+    await brainstorm.logs.specification.add({ plan_name: "p", title: "feat: a", today: [], requirements: ["REQ a"], constraints: [] }, "user");
+    await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
+    await startApprovedPlan(repo, "p", {});
+    const store = `${basename(repo)}/p`;
+    const plan = (await readPlan(store))!;
+    commit(plan.worktree, "landed.txt", "landed\n", "feat: a");
+    const [wave] = await listWaves(repo);
+    await appendWaveEvent(wave.declaration.id, { kind: "stage", stage: "merged", reason: null });
+    await appendPoints(store, [minor(wave.declaration.id, "m1"), minor(wave.declaration.id, "m2")]);
+    return { repo, store, waveId: wave.declaration.id };
+  }
+  const minorsWaves = async (repo: string) => (await listWaves(repo)).filter((wave) => wave.declaration.tag === "p/minors");
+  const land = async (waveId: string) => landFinishedPlan((await readWave(waveId)).fold);
+
+  test("an ended plan with open minor points gets one minors wave and lands once it is final", async () => {
+    const { repo, store, waveId } = await endedPlan("minors");
+    await land(waveId);
+    const [declared] = await minorsWaves(repo);
+    const [task] = declared.fold.tasks;
+    expect([declared.fold.tasks.length, task.key]).toEqual([1, MINORS_TASK]);
+    const taskText = JSON.stringify(task);
+    expect(taskText).toContain("[m1]");
+    expect(taskText).toContain("[m2]");
+    expect(await isPlanLanded(store)).toBe(false);
+
+    await appendWaveEvent(declared.declaration.id, { kind: "stage", stage: "cancelled", reason: null });
+    await land(waveId);
+    expect(await isPlanLanded(store)).toBe(true);
+    expect(await minorsWaves(repo)).toHaveLength(1);
+  });
+
+  test("with fixMinors off an ended plan lands without a minors wave", async () => {
+    const { repo, store, waveId } = await endedPlan("no-minors");
+    await callAction("settings.set", { repo, settings: { fixMinors: false } });
+    await land(waveId);
+    expect(await isPlanLanded(store)).toBe(true);
+    expect(await minorsWaves(repo)).toEqual([]);
+  });
 });

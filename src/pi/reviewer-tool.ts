@@ -413,6 +413,10 @@ const parameters = {
             description: "blocker: breaks the task or the build. major: a real bug or a missed requirement. Only these reject. minor: everything else; stored, it never rejects",
           },
           text: { type: "string", description: "What breaks and why, one or two sentences" },
+          unchanged: {
+            type: "boolean",
+            description: "true when this finding is that the file is missing from the change or unchanged: the factory checks it against the change's paths",
+          },
         },
       },
     },

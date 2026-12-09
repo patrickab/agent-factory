@@ -79,7 +79,7 @@ export type WaveReviewerRun = ReviewerRun & { verdict: "approved" | "rejected" |
  * with `diff` behind `read_diff`: the same directory, model and tools at every resume. `taskId` the task under review
  * (null: the wave's fit pass), its change from `base` on. Null when cut short.
  */
-async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promise<ComposedPrompt>, review: { diff: TaskDiff; diffName: string; commit: string; base: string }, taskId: string | null, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
+async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promise<ComposedPrompt>, review: { diff: TaskDiff; changed: readonly string[]; diffName: string; commit: string; base: string }, taskId: string | null, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
   const dir = waveReviewsDir(fold.id);
   // The wave's base: the same role prompt at every resume of the session.
   const { prompts } = await loadTaskFiles(deps.exec, fold.repo, fold.base);
@@ -91,11 +91,11 @@ async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promi
   const tier = roleTier(settings, "reviewer");
   const agent = { tier, model: settings.models[tier], thinking: null };
   const map = { commit: fold.base, named: [] };
-  const { diff, diffName, base } = review;
+  const { diff, changed, diffName, base } = review;
   const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled };
   const run = await withRoleSlot(slotRequest, async (slot, folder) => {
     const composed = await prompt(folder);
-    return runReviewer({ slot, map, dir, sessionId: fold.id, agentRole: "reviewer", agent, rolePrompt: prompts.reviewer, prompt: composed.text, promptParts: composed.parts, diff, diffName, base, values, cancelled: deps.cancelled, log: deps.log });
+    return runReviewer({ slot, map, dir, sessionId: fold.id, agentRole: "reviewer", agent, rolePrompt: prompts.reviewer, prompt: composed.text, promptParts: composed.parts, diff, changed, diffName, base, values, cancelled: deps.cancelled, log: deps.log });
   });
   if (run === null || run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
@@ -125,6 +125,8 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const previous = reviews.at(-1);
   const since = previous !== undefined && previous.base === base ? previous : null;
   const diff = await treeDiff(exec, fold.repo, since?.tree ?? base, tree);
+  // A finding's `unchanged` claim is checked against the task's whole change, not the incremental diff.
+  const changed = since === null ? diff.paths : (await git(exec, fold.repo, ["diff", "--name-only", base, tree])).split("\n").filter((path) => path !== "");
   const contracts = await contractsSection(fold);
   const followUps = followUpMessages(entries);
   // The gates of the task's last gated round: the state under review passed them.
@@ -146,7 +148,7 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
     ]),
   }));
   deps.log(`review of task ${key}, round ${round}`);
-  const run = await runWaveReviewer(fold, prompt, { diff, diffName: `${key}-round-${round}`, commit, base }, record.id, deps);
+  const run = await runWaveReviewer(fold, prompt, { diff, changed, diffName: `${key}-round-${round}`, commit, base }, record.id, deps);
   if (run === null) return null;
   const { sessionId, agent, verdict, status, findings, usage, wallMs } = run;
   return { kind: "task_review", key, taskId: record.id, round, tree, base, change, contracts: contracts.hash, sessionId, agent, verdict, status, findings, usage, wallMs };
@@ -176,7 +178,7 @@ export async function reviewFit(fold: WaveFold, input: { root: string; round: nu
   deps.log(`fit pass, wave review round ${input.round}`);
   // A role folder never has a branch checked out: the fit pass runs in a slot of its own at the review folder's HEAD.
   const commit = await git(deps.exec, input.root, ["rev-parse", "HEAD"]);
-  return runWaveReviewer(fold, prompt, { diff: input.diff, diffName: `wave-round-${input.round}`, commit, base: input.diff.base }, null, deps);
+  return runWaveReviewer(fold, prompt, { diff: input.diff, changed: input.diff.paths, diffName: `wave-round-${input.round}`, commit, base: input.diff.base }, null, deps);
 }
 
 /** The `fix:` task of a fit pass's blocker and major findings. */

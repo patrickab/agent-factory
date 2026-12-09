@@ -28,7 +28,7 @@ import type { PointsSummary } from "./feature-points.ts";
 const LOG_LOCK_WAIT_MS = 10_000;
 
 export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | "merging" | "merged" | "blocked" | "cancelled";
-export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed" | "rejected";
+export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed" | "rejected" | "base_red";
 
 /**
  * A task spec as the `tasks` event stores it, its body (`TaskBody`) flat on it. `key` unique in the wave,
@@ -161,8 +161,11 @@ export type WaveReview = {
  * `base`: a later round with the same change takes an approval over unreviewed.
  */
 export type WaveTaskReview = WaveReview & { key: string; taskId: string; tree: string; base: string; change: string; contracts: string | null };
-/** `flaky`: the failing test names (else the commands) of the steps that failed and then passed on their rerun; absent when none. */
-export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean; wallMs: number; log: string | null; flaky?: string[] };
+/**
+ * `flaky`: the failing test names (else the commands) of the steps that failed and then passed on their rerun; absent when none.
+ * `baseRed`: the failing files of a failed gate that fail on the wave's base too; absent when none or not checked.
+ */
+export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean; wallMs: number; log: string | null; flaky?: string[]; baseRed?: string[] };
 /**
  * The commit range that reached the target. A `squash` wave's (one commit, `to`) also names `ref`, the ref that keeps
  * its task commits, and `commits`, how many; absent otherwise.

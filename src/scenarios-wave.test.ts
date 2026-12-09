@@ -2,8 +2,6 @@
 import { expect } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { approvedPlanStore } from "./core-test-kit.ts";
-import { planPoints } from "./feature-points.ts";
 import { bash, events, scenario, verdict, write, writesNamed } from "./scenario-kit.ts";
 import { readWave } from "./waves.ts";
 
@@ -109,12 +107,12 @@ scenario(
   })(),
   async (c) => {
     await c.act("repos.add");
-    const { wave } = await c.act("waves.start", { tag: "s5", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
+    const { wave } = await c.act("waves.start", { tag: "s5", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }, { key: "y", title: "feat: add c", request: "WRITE c.txt" }] });
     const waited = await c.wait({ wave: wave.id });
     expect([waited.timedOut, waited.attention]).toEqual([false, []]);
     const merged = (await c.act("waves.get", { id: wave.id })).wave;
-    expect([merged.stage, merged.tasks.length]).toEqual(["merged", 2]);
-    for (const file of ["b.txt", "e.txt"]) expect(c.git("show", `main:${file}`)).toBe(file);
+    expect([merged.stage, merged.tasks.length]).toEqual(["merged", 3]);
+    for (const file of ["b.txt", "c.txt", "e.txt"]) expect(c.git("show", `main:${file}`)).toBe(file);
     await c.until(() => events(c.notices).includes(`wave:${wave.id}:merged`));
     expect(events(c.notices)).toEqual([`wave:${wave.id}:fix`, `wave:${wave.id}:merged`]);
   },
@@ -130,11 +128,11 @@ scenario(
   },
   async (c) => {
     await c.act("repos.add");
-    const { wave } = await c.act("waves.start", { tag: "s5", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
+    const { wave } = await c.act("waves.start", { tag: "s5", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }, { key: "y", title: "feat: add c", request: "WRITE c.txt" }] });
     const waited = await c.wait({ wave: wave.id });
     expect([waited.timedOut, waited.attention]).toEqual([false, [wave.id]]);
     const rejected = (await c.act("waves.get", { id: wave.id })).wave;
-    expect([rejected.stage, rejected.reason, rejected.tasks.length]).toEqual(["blocked", "rejected", 4]);
+    expect([rejected.stage, rejected.reason, rejected.tasks.length]).toEqual(["blocked", "rejected", 5]);
     expect(c.git("rev-list", "--count", "main")).toBe("1");
     await c.until(() => events(c.notices).includes(`wave:${wave.id}:blocked`));
     expect(events(c.notices).sort()).toEqual([`wave:${wave.id}:blocked`, ...Array(3).fill(`wave:${wave.id}:fix`)]);
@@ -227,33 +225,4 @@ scenario(
   },
   {},
   120_000,
-);
-
-scenario(
-  "S13 a merged wave's points go onto its plan's list: the minors task's fixed ones closed, its left one open",
-  (call) => {
-    if (call.role === "reviewer") {
-      const isFirstReview = !call.prompt.includes("MINOR-ONE") && call.prompt.includes("b.txt");
-      return isFirstReview ? verdict({ file: "b.txt", severity: "minor", text: "MINOR-ONE" }, { file: "b.txt", severity: "minor", text: "MINOR-TWO" }) : verdict();
-    }
-    if (!call.prompt.includes("MINOR-ONE")) return writesNamed(call);
-    const left = call.prompt.match(/\[(\w+)\][^\n]*MINOR-TWO/)?.[1];
-    return [write("m.txt", "m\n"), { name: "factory_note", args: { kind: "left", point: left, text: "LEFT-WHY" } }];
-  },
-  async (c) => {
-    await c.act("repos.add");
-    const { plan } = await approvedPlanStore(c.repo);
-    const { wave } = await c.act("waves.start", { tag: "s13", title: "feat: wave", request: "review", plan: plan.store, tasks: [{ key: "a", title: "feat: add b", request: "WRITE b.txt" }] });
-    expect((await c.wait({ wave: wave.id })).timedOut).toBe(false);
-    const done = (await c.act("waves.get", { id: wave.id })).wave;
-    expect(done.stage).toBe("merged");
-    const points = await planPoints(plan.store);
-    const pointOf = (text: string) => points.find((point) => point.text === text);
-    expect([pointOf("MINOR-ONE"), pointOf("MINOR-TWO")].map((point) => [point?.state, point?.why, point?.wave, point?.task])).toEqual([
-      ["closed", null, "s13", "a"],
-      ["open", "LEFT-WHY", "s13", "a"],
-    ]);
-    expect(done.points).toEqual({ fixed: 1, left: 1, open: 1, planOpen: 1 });
-  },
-  { store: { memories: {}, docs: {} } },
 );

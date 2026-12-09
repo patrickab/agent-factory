@@ -5,7 +5,6 @@ import { oneLine } from "./core-shared.ts";
 import { isRedOnBase, noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { afterLook, startWaveTasks } from "./wave-start.ts";
 import { undoConflictBranch } from "./wave-fixes.ts";
-import { MINORS_TASK, minorPointId } from "./feature-points.ts";
 import { reviewNext } from "./review-each.ts";
 import type { Finding } from "./state.ts";
 import { callFactoryTool } from "./factory-tool.ts";
@@ -13,10 +12,9 @@ import { errorText, FactoryError, short } from "./util.ts";
 import { clearPoke, wavePokePath } from "./wave-poke.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { approveRestingTask, cancelTask, type TaskView } from "./core-tasks.ts";
-import { loadSettings, resolveSettings } from "./settings.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
 import { appendWaveEvents, awaitsRuling, isRoundsBlock, orchestratedGoal, readWave, listWaves, waveFinal, untoldContractChanges, untoldMessages, type NewWaveEvent, type WaveFold, type WaveReason, type WaveStage } from "./waves.ts";
-import { allCancelled, readyForReview, validateTaskSpecs, stackOf, strandedKeys, stuckKeys, type TaskStates, waveTaskState } from "./wave-tasks.ts";
+import { allCancelled, readyForReview, stackOf, strandedKeys, stuckKeys, type TaskStates, waveTaskState } from "./wave-tasks.ts";
 import { MARKER_POLL_MS, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, reviewEachDeps } from "./wave-process.ts";
 import { wavePlanDocument, rewritePlanReport } from "./wave-plan.ts";
 
@@ -139,7 +137,6 @@ export async function build(fold: WaveFold): Promise<Next> {
   if (relayed === null) return "wait";
   if (relayed === false) return move("blocked", "infra", "the orchestrator's turn passing on messages and contract changes failed; waves.retry runs it again");
   if (readyForReview(fold, states)) {
-    if (await addMinorsFix(fold, views)) return "again";
     const { stackedOn } = await afterLook(fold);
     if (stackedOn.length === 0) {
       await move("reviewing", null);
@@ -269,22 +266,6 @@ async function ruleOnBlockedTask(fold: WaveFold, views: ReadonlyMap<string, Task
 export async function rule(fold: WaveFold, task: { id: string; key: string } | null, detail: string): Promise<void> {
   const ran = await ruleOn({ ...fold, plan: fold.plan as string }, task, detail, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(fold.id, text) });
   if (ran) await appendWaveEvents(fold.id, [{ kind: "ruling", key: task?.key ?? null }]);
-}
-
-/**
- * Once per wave, before its review: one small-model `fix:` task with the minor findings its tasks' reviews kept,
- * unless the repository's `fixMinors` is off. Answers whether it added the task.
- */
-async function addMinorsFix(fold: WaveFold, views: ReadonlyMap<string, TaskView>): Promise<boolean> {
-  const isAdded = fold.tasks.some((task) => task.key === MINORS_TASK);
-  if (isAdded || !resolveSettings([await loadSettings(fold.repo)]).fixMinors) return false;
-  const minors = fold.tasks.flatMap((task) => (views.get(task.key)?.minors ?? []).map((minor) => ({ minor, id: minorPointId(fold.id, task.key, minor) })));
-  if (minors.length === 0) return false;
-  const list = minors.map(({ minor, id }) => `- [${id}] ${minor.file}${minor.line === null ? "" : `:${minor.line}`}: ${minor.text}`).join("\n");
-  const request = `The wave's reviews kept these minor findings. Fix the valid ones. For each one you do not fix, call \`factory_note\` with \`kind: "left"\`, its id (in brackets) as \`point\` and why as \`text\`.\n\n${list}`;
-  const tasks = validateTaskSpecs([{ key: MINORS_TASK, title: `fix: the minor findings of ${fold.tag}`, request, model: "small" }], fold.tasks);
-  const written = await appendWaveEvents(fold.id, (now) => (now.stage === "building" && !now.tasks.some((task) => task.key === MINORS_TASK) ? [{ kind: "tasks", tasks }] : null));
-  return written !== null;
 }
 
 /**

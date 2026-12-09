@@ -109,7 +109,10 @@ export function parseFindings(value: unknown): Finding[] | string {
     if (line !== null && !(typeof line === "number" && Number.isInteger(line))) return `findings[${index}].line is not an integer or null`;
     if (!SEVERITIES.includes(finding.severity as Severity)) return `findings[${index}].severity is not one of ${SEVERITIES.join(", ")}`;
     if (typeof finding.text !== "string" || finding.text === "") return `findings[${index}].text is not a string`;
-    findings.push({ file: finding.file, line, severity: finding.severity as Severity, text: finding.text });
+    if (finding.unchanged !== undefined && typeof finding.unchanged !== "boolean") return `findings[${index}].unchanged is not a boolean`;
+    const parsed: Finding = { file: finding.file, line, severity: finding.severity as Severity, text: finding.text };
+    if (finding.unchanged === true) parsed.unchanged = true;
+    findings.push(parsed);
   }
   return findings;
 }
@@ -197,6 +200,8 @@ export interface ReviewerLaunch extends RoleLaunch {
   /** The commit the reviewed change starts at: the reviewer's `FACTORY_BASE`. */
   base: string;
   diff: Pick<TaskDiff, "paths" | "patch">;
+  /** The paths of the whole change under review against its base: checks a finding's `unchanged` claim. */
+  changed: readonly string[];
   /** The diff file's name in `dir`, without `.diff.json`. */
   diffName: string;
 }
@@ -380,7 +385,7 @@ export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun> {
   else if (output.findings === null) status = "malformed";
   return {
     status,
-    findings: status === "ok" ? (output.findings ?? []) : [],
+    findings: status === "ok" ? checkedClaims(output.findings ?? [], input.changed) : [],
     sessionId: input.sessionId,
     sessionFile: await reviewerSession(input.dir, input.sessionId),
     agent: input.agent,
@@ -388,6 +393,15 @@ export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun> {
     wallMs: isFollowUpDue ? first.durationMs + last.durationMs : last.durationMs,
     edited: last.edited,
   };
+}
+
+/** Downgrade to minor each claim that a file is missing or unchanged whose file is in fact in the change. */
+function checkedClaims(findings: readonly Finding[], changed: readonly string[]): Finding[] {
+  return findings.map((finding) => {
+    const isFalseClaim = finding.unchanged === true && changed.includes(finding.file);
+    if (!isFalseClaim) return finding;
+    return { ...finding, severity: "minor", text: `${finding.text} (checked: ${finding.file} is in the change)` };
+  });
 }
 
 const VERDICT_FOLLOW_UP = `You ended without calling \`${VERDICT_TOOL}\`. Call it now with your findings: a verdict written as text does not count, and an empty findings list approves.`;
@@ -453,7 +467,7 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
   const repo = (await primaryCheckout(input.exec, input.root)).primary;
   const owner = await taskOwner(input.root);
   const slotRequest = { repo, checkout: { commit: reviewed }, owner, child: true, cancelled: input.cancelled };
-  const launch = { dir: reviewsDir, sessionId: randomUUID(), base: input.diff.base, agentRole: "task-reviewer" as const, agent, rolePrompt: input.rolePrompt, prompt, promptParts: parts.filter((part) => !part.stable), diff: input.diff, diffName: `round-${round}` };
+  const launch = { dir: reviewsDir, sessionId: randomUUID(), base: input.diff.base, agentRole: "task-reviewer" as const, agent, rolePrompt: input.rolePrompt, prompt, promptParts: parts.filter((part) => !part.stable), diff: input.diff, changed: input.diff.paths, diffName: `round-${round}` };
   // A task outside a wave: its Pi's stderr is the task's log.
   const log = (text: string) => console.error(`review: ${text}`);
   const run = (await withRoleSlot(slotRequest, (slot) => runReviewer({ ...launch, slot, cancelled: input.cancelled, log }))) ?? abortedRun(agent);

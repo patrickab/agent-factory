@@ -52,7 +52,7 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
     scopes: ["repo", "wave"],
   },
   fixMinors: {
-    schema: { type: "boolean", description: "Once every task of a wave is done, add one small-model fix: task for the minor findings its reviews kept" },
+    schema: { type: "boolean", description: "Once every wave of a plan ended, one wave with a small-model fix: task for the plan's open minor findings" },
     default: true,
     scopes: ["repo"],
   },

@@ -59,7 +59,8 @@ import { listWaves, type WaveView } from "./waves.ts";
  *   message costs `$FAKE_SCOUT.cost`; for each path of `$FAKE_SCOUT.read` (relative to its cwd) it appends
  *   `read <path>: <content>` (or `read <path>: missing`) to the report
  * - reviewer, task reviewer: notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
- *   sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`;
+ *   sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`,
+ *   `unchanged`: one major finding on x.txt claiming it unchanged;
  *   the last one repeats) and notes the call (`reviewed`) with its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first
  *   writes that file, as a reviewer that edits
  * - orchestrator: as a reviewer, but with `$FAKE_ORCHESTRATION` it ends with that summary, no verdict
@@ -161,7 +162,9 @@ const playReviewer = async (prompt, values, role, session) => {
   if (values.FAKE_REVIEW_WRITE) writeFileSync(values.FAKE_REVIEW_WRITE, "edited by the reviewer\\n");
   const verdicts = (values["FAKE_VERDICT_" + key] ?? "approve").split(" ");
   const verdict = verdicts[Math.min(noted("reviewed").filter((call) => call.key === key).length, verdicts.length - 1)];
-  const findings = verdict === "reject" ? [{ file: "x.txt", line: 1, severity: "major", text: "x is wrong" }, { file: "x.txt", line: null, severity: "minor", text: "style" }] : [];
+  const findings = verdict === "reject" ? [{ file: "x.txt", line: 1, severity: "major", text: "x is wrong" }, { file: "x.txt", line: null, severity: "minor", text: "style" }]
+    : verdict === "unchanged" ? [{ file: "x.txt", line: null, severity: "major", text: "x.txt is unchanged", unchanged: true }]
+    : [];
   note("reviewed", { key, prompt, role, diff: values.FACTORY_REVIEW_DIFF ? readFileSync(values.FACTORY_REVIEW_DIFF, "utf8") : null, base: values.FACTORY_BASE, start, end: Date.now() });
   emit({ type: "session", id: session.id });
   const isOrchestrating = values.FAKE_ORCHESTRATION !== undefined && role === "orchestrator";

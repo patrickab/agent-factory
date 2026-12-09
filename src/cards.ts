@@ -182,7 +182,7 @@ function updated(updates: readonly WaveUpdate[]): string {
 export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet", kind: CardKind = "wave"): FactoryCard {
   const last = view.reviews.at(-1);
   const multiline = view.detail !== null && view.detail.includes("\n");
-  const failedGate = view.stage === "blocked" && view.reason === "gates" ? view.gates.findLast((gate) => !gate.passed) : undefined;
+  const failedGate = view.stage === "blocked" && (view.reason === "gates" || view.reason === "base_red") ? view.gates.findLast((gate) => !gate.passed) : undefined;
   return card(kind, tone, title, {
     tag: view.tag,
     id: short(view.id),
@@ -206,6 +206,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
       ...timeoutsRow(view.timeouts),
       ...row("review", view.stage === "reviewing" ? `${view.reviews.length + 1} runs` : last && `${last.round}: ${last.verdict}${last.verdict === "failed" ? ` (${last.status})` : ""}`),
       ...row("gates failed", failedGate?.phase),
+      ...row("red on base", failedGate?.baseRed?.join(", ")),
       ...row("merged", view.merge !== null && `${short(view.merge.from)}..${short(view.merge.to)} into ${view.target}`),
       ...stashRow(view.merge?.stashConflicts),
       ...row("history", view.merge?.ref !== undefined && `${view.merge.ref} (${plural(view.merge.commits ?? 0, "commit")})`),

@@ -108,6 +108,8 @@ export interface Finding {
   line: number | null;
   severity: Severity;
   text: string;
+  /** The finding claims `file` is missing from the change or unchanged: checked by the factory against the change's paths. */
+  unchanged?: true;
 }
 
 /** A minor finding as stored (`TaskView.minors`, `WaveView.minors`): never starts a round, kept with its review's round. */

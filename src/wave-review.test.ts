@@ -10,7 +10,7 @@ import { git, noted, until } from "./core-test-kit.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { liveWaveRunners } from "./wave-poke.ts";
 import { runWave } from "./wave-runner.ts";
-import { BRANCH, caseDir, commit, getWave, waveHeldSlots, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, eachWave, getWave, waveHeldSlots, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { appendWaveEvent, readWave } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
 
@@ -114,6 +114,28 @@ describe("the wave runner", () => {
       const wave = await getWave();
       expect([wave.stage, wave.reason]).toEqual(["blocked", "gates"]);
     }, 30_000);
+
+    /** `merge_gates`: one step naming x.test.ts as failing in its trailer, exiting 1 on the base too unless `passesOnBase`. */
+    const trailerGate = (passesOnBase: boolean) => {
+      const step = `${passesOnBase ? '[ -n "$FACTORY_TESTS" ] && exit 0; ' : ""}echo 'gate-reruns: {"flaky":[],"reran":["x.test.ts"]}'; exit 1`;
+      return `gates: []\nmerge_gates:\n  - ["sh", "-c", ${JSON.stringify(step)}]\n`;
+    };
+
+    test("all failing files red on the base too: blocked base_red, baseRed on the gate, no ruling turn", async () => {
+      await waveRepo(trailerGate(false), "done", {}, "plan-store", "deliver b and c");
+      await runWave(WAVE());
+      const wave = await getWave();
+      expect([wave.stage, wave.reason, wave.gates.at(-1)?.baseRed]).toEqual(["blocked", "base_red", ["x.test.ts"]]);
+      expect(noted("reviewed")).toEqual([]);
+    }, 30_000);
+
+    test("failing files green on the base: blocked gates, no baseRed, one ruling turn", async () => {
+      await waveRepo(trailerGate(true), "done", {}, "plan-store", "deliver b and c");
+      await runWave(WAVE());
+      const wave = await getWave();
+      expect([wave.stage, wave.reason, wave.gates.at(-1)?.baseRed]).toEqual(["blocked", "gates", undefined]);
+      expect(noted("reviewed")).toHaveLength(1);
+    }, 30_000);
   });
 
   test("a failing after_create hook blocks it (infra) and leaves no review folder: waves.retry prepares a fresh one", async () => {
@@ -148,6 +170,17 @@ describe("the wave runner", () => {
     expect(readFileSync(join(slot.slot.dir, "stray.txt"), "utf8")).toBe("x\n");
     expect(git(repo, "log", "--format=%s", "main")).toBe("init");
   });
+
+  test("a wave given one task merges with no review event and no fit-pass slot", async () => {
+    const repo = await eachWave(["a"], "done");
+    waveCommit(repo, "b.txt", "b\n", "feat: add b");
+    await appendWaveEvent(WAVE(), { kind: "stage", stage: "reviewing", reason: null });
+    await runWave(WAVE());
+    const wave = await getWave();
+    expect([wave.stage, wave.reviews]).toEqual(["merged", []]);
+    expect(git(repo, "log", "--format=%s", "main")).toContain("feat: add b");
+    expect((await lookPiSlots()).slots).toHaveLength(1);
+  }, 30_000);
 
 });
 

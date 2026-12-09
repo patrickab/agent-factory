@@ -98,6 +98,7 @@ describe("role children in pi-slots, with the host's fake pi", () => {
     prompt: "review it",
     base: head(),
     diff: { paths: ["a.txt"], patch: "diff --git a/a.txt b/a.txt\n" },
+    changed: ["a.txt"],
     diffName: "round-1",
     log: () => {},
     cancelled: () => false,
@@ -207,6 +208,23 @@ describe("role children in pi-slots, with the host's fake pi", () => {
       });
       expect(run?.edited).toContain("edited.txt");
       expect(git(repo, "rev-parse", "B")).toBe(merged);
+    },
+    HOST_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "runReviewer with the fake pi reviewer (FAKE_VERDICT_wave=unchanged) checks the claim against the changed paths",
+    async () => {
+      const cases = [
+        { changed: ["a.txt", "x.txt"], severity: "minor", checked: true },
+        { changed: ["a.txt"], severity: "major", checked: false },
+      ];
+      for (const { changed, severity, checked } of cases) {
+        const run = await withRoleSlot(slotRequest(), (slot) => runReviewer(reviewerLaunch(slot, { changed, values: { FAKE_VERDICT_wave: "unchanged" } })));
+        expect(run?.findings).toHaveLength(1);
+        expect(run?.findings[0]).toMatchObject({ file: "x.txt", severity, unchanged: true });
+        expect(run?.findings[0].text.includes("checked:")).toBe(checked);
+      }
     },
     HOST_TEST_TIMEOUT_MS,
   );

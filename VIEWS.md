@@ -42,7 +42,9 @@ wave factory/w1  id 3f2a91c0  blocked   1/3 done  $18.40
   next: waves.add, waves.cancel
 ```
 
-A merged wave with a plan shows no findings but two rows: `minors` (fixed, left) and `open points` (of the wave, in the plan).
+A merged wave with a plan shows no findings but two rows: `minors` (the points the plan's minors wave fixed and left; 0 for every other wave) and `open points` (of the wave, in the plan).
+
+A wave blocked by a failed suite (`gates` or `base_red`) shows the suite's output tail and the row `red on base`: the failing files that fail on the wave's base too.
 
 A wave that names goals (`goals` of `waves.start`, `waves.update`) shows them in the row `goals`, on every card of the wave. Grouping by goal is `plans.get` and `plans.report`; a timeline keeps its order.
 

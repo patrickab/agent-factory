@@ -30,15 +30,15 @@ export interface Point {
   wave: string;
   /** The key of the wave's task it came from; null: the wave's own review. */
   task: string | null;
-  /** Why the minors task left it; null otherwise. */
+  /** Why the plan's minors task left it; null otherwise. */
   why: string | null;
 }
 
 /** The counts of a merged wave's points (`points` event, `WaveFold.points`). */
 export interface PointsSummary {
-  /** The findings the minors task was given and did not leave: closed. */
+  /** The plan's minor points the wave's minors task did not leave: closed; 0 for a wave without one. */
   fixed: number;
-  /** The findings the minors task left (open, with `why`). */
+  /** The plan's minor points the wave's minors task left (open, with `why`). */
   left: number;
   /** Every open point of the wave, the left ones included. */
   open: number;
@@ -48,18 +48,13 @@ export interface PointsSummary {
 
 type PointContent = Pick<Point, "task" | "kind" | "file" | "line" | "text">;
 
-/** The key of the wave's task that fixes its minor findings. */
+/** The key of the task of a plan's minors wave that fixes the plan's minor findings. */
 export const MINORS_TASK = "minors";
 const ID_LENGTH = 8;
 
 export function pointId(waveId: string, point: PointContent): string {
   const content = JSON.stringify([waveId, point.task, point.kind, point.file, point.line, point.text]);
   return createHash("sha256").update(content).digest("hex").slice(0, ID_LENGTH);
-}
-
-/** The id of a minor finding: `wavePoints` and the minors task's request share it. */
-export function minorPointId(waveId: string, task: string | null, minor: { file: string; line: number | null; text: string }): string {
-  return pointId(waveId, minorContent(task, minor));
 }
 
 function minorContent(task: string | null, minor: { file: string; line: number | null; text: string }): PointContent {
@@ -76,18 +71,7 @@ export function wavePoints(view: WaveView, events: readonly WaveEvent[]): Point[
     wave: view.tag,
     why,
   });
-  const taskKeys = view.tasks.map((task) => task.key);
-  const minorsIndex = taskKeys.indexOf(MINORS_TASK);
-  const isMinorsDone = view.tasks[minorsIndex]?.state === "done";
-  const leftWhy = new Map(view.notes.filter((note) => note.kind === "left" && note.task === MINORS_TASK).map((note) => [note.point, note.text]));
-  const wasGivenToMinors = (task: string | null) => isMinorsDone && task !== null && taskKeys.indexOf(task) !== -1 && taskKeys.indexOf(task) < minorsIndex;
-
-  const minors = view.minors.map((finding) => {
-    const content = minorContent(finding.task ?? null, finding);
-    const why = leftWhy.get(pointId(view.id, content)) ?? null;
-    const isFixed = why === null && wasGivenToMinors(content.task);
-    return point(content, isFixed ? "closed" : "open", why);
-  });
+  const minors = view.minors.map((finding) => point(minorContent(finding.task ?? null, finding)));
   const notes = view.notes.flatMap((note) =>
     note.kind === "risk" || note.kind === "contract_change" ? [point({ task: note.task, kind: note.kind, file: null, line: null, text: note.text })] : [],
   );
@@ -151,19 +135,45 @@ export async function planPoints(store: string): Promise<Point[]> {
 
 const countOpen = (points: readonly Point[]) => points.filter((point) => point.state === "open").length;
 
-/** Appends the wave's points to its plan's list; for a wave with a plan only. */
+/** Open minor points of `store`; null for a store without a plan record. */
+async function openMinorItems(store: string): Promise<{ brainstorm: Brainstorm; items: PointItem[] } | null> {
+  const storeItems = await storePointItems(store);
+  if (storeItems === null) return null;
+  const openMinors = storeItems.items.filter((item) => item.kind === "minor" && item.state === "open");
+  return { brainstorm: storeItems.brainstorm, items: openMinors };
+}
+
+/** The plan's open minor findings, the ones its minors wave is given. */
+export async function openMinorPoints(store: string): Promise<Point[]> {
+  return (await openMinorItems(store))?.items.map(toPoint) ?? [];
+}
+
+/** A done minors task settles the open minor points of the store's other waves: a `left` one keeps open with its why, every other closes. */
+async function settleMinorPoints(store: string, view: WaveView): Promise<Pick<PointsSummary, "fixed" | "left">> {
+  const isMinorsDone = view.tasks.some((task) => task.key === MINORS_TASK && task.state === "done");
+  if (!isMinorsDone) return { fixed: 0, left: 0 };
+  const leftWhy = new Map(view.notes.filter((note) => note.kind === "left" && note.task === MINORS_TASK).map((note) => [note.point, note.text]));
+  const openMinors = await openMinorItems(store);
+  if (openMinors === null) return { fixed: 0, left: 0 };
+  const { brainstorm, items } = openMinors;
+  const given = items.filter((item) => item.waveId !== view.id);
+  for (const item of given) {
+    const why = leftWhy.get(item.key);
+    const change = why === undefined ? { state: "closed" as const } : { why };
+    await brainstorm.logs.point.edit(item.id, change, "factory", item.seq);
+  }
+  const left = given.filter((item) => leftWhy.has(item.key)).length;
+  return { fixed: given.length - left, left };
+}
+
+/** Appends the wave's points to its plan's list and settles the points its minors task was given; for a wave with a plan only. */
 export async function recordWavePoints(view: WaveView, events: readonly WaveEvent[]): Promise<PointsSummary> {
   const store = view.plan;
   if (store === null) throw new Error(`wave ${view.id} has no plan: its points have no list to go to`);
+  const settled = await settleMinorPoints(store, view);
   const points = wavePoints(view, events);
   await appendPoints(store, points);
-  const minors = points.filter((point) => point.kind === "minor");
-  return {
-    fixed: minors.filter((point) => point.state === "closed").length,
-    left: minors.filter((point) => point.why !== null).length,
-    open: countOpen(points),
-    planOpen: countOpen(await planPoints(store)),
-  };
+  return { ...settled, open: countOpen(points), planOpen: countOpen(await planPoints(store)) };
 }
 
 export function pointRow(point: Point): CardRow {

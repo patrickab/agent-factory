@@ -5,8 +5,13 @@
  *   again. A mark anywhere else (a test's own output) is not read
  * - Every run holds a slot of its pool (`test-slots.ts`, the test queue by default) while its command runs
  */
-import type { CommandResult } from "./run.ts";
-import { INFRA_EXIT, passed } from "./state.ts";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { dropPackageSnapshots, git, taskBase } from "./git.ts";
+import { runAfterCreate } from "./launch.ts";
+import type { CommandResult, CommandRunner } from "./run.ts";
+import { INFRA_EXIT, passed, type Task } from "./state.ts";
 import { type SlotPool, slotPool, withSlot } from "./test-slots.ts";
 
 export interface GateStep {
@@ -85,4 +90,27 @@ export async function runGateStep(argv: readonly string[], run: (env: Record<str
   if (!passed(second)) return { result, flaky: null };
   const names = [...new Set([...failingTests(first.output), ...innerReruns(second.output).flaky])].slice(0, MAX_NAMES);
   return { result, flaky: names.length > 0 ? names : [argv.join(" ")] };
+}
+
+/**
+ * The files among a failed gate's `failing` ones (its trailer, `innerReruns`) that fail on the task's base too: the
+ * gate runs once more, `FACTORY_TESTS` naming them, in a detached worktree of the base (`after_create` run, removed after).
+ */
+export async function failingOnBase(runner: Pick<CommandRunner, "run" | "cleanup">, root: string, task: Pick<Task, "mainBranch" | "baseSha">, argv: string[], output: string, afterCreate: string[][], stop: () => boolean): Promise<string[]> {
+  const { failing } = innerReruns(output);
+  if (failing.length === 0) return [];
+  const base = await taskBase(runner.cleanup, root, task);
+  const path = await mkdtemp(join(tmpdir(), "factory-base-"));
+  try {
+    await git(runner.cleanup, root, ["worktree", "add", "--quiet", "--detach", path, base]);
+    await runAfterCreate(runner.run, path, afterCreate);
+    const env = { FACTORY_BASE: base, FACTORY_TESTS: failing.join(" ") };
+    const { result } = await runGateStep(argv, (slot) => runner.run(argv, { cwd: path, env: { ...slot, ...env } }), stop);
+    const failingThere = innerReruns(result.output).failing;
+    return failing.filter((file) => failingThere.includes(file));
+  } finally {
+    await dropPackageSnapshots(runner.cleanup, path);
+    await runner.cleanup(["git", "worktree", "remove", "--force", "--force", path], { cwd: root });
+    await rm(path, { recursive: true, force: true });
+  }
 }

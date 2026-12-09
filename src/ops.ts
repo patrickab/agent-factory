@@ -4,18 +4,15 @@
  * state, invalid payload, not a worktree) as `{ ok: false }` and never throws for it; showing it is the caller's job.
  */
 import { existsSync, writeFileSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { commitMessageFallback, isConventionalTitle } from "./commitmsg.ts";
 import { loadTaskFiles, type TaskFiles } from "./config.ts";
 import { initDraft } from "./draft.ts";
-import { innerReruns, runGateStep } from "./flaky-rerun.ts";
-import { coderFirstMessage, runAfterCreate } from "./launch.ts";
+import { failingOnBase } from "./flaky-rerun.ts";
+import { coderFirstMessage } from "./launch.ts";
 import { contextPart, recordContext } from "./context-launcher.ts";
 import {
   abortLeftoverRebase,
-  dropPackageSnapshots,
   git,
   LOCKFILES,
   nulList,
@@ -235,36 +232,13 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       const render = wave === null ? { render: { origin: (await sessionTask(deps.sessionId()))?.origin ?? null } } : {};
       return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates, ...render });
     },
-    failingOnBase: async (argv, output) => ((await deps.wave()) === null ? [] : failingOnBase(runner, root, task, argv, output, taskFilesNow.config.hooks.after_create)),
+    failingOnBase: async (argv, output) => ((await deps.wave()) === null ? [] : failingOnBase(runner, root, task, argv, output, taskFilesNow.config.hooks.after_create, () => runner.cancelled)),
     openRebase: () => rebaseInProgress(runner.run, root),
     // A follow-up run on a done task is a commit of its own: the task title already named the first one.
     askCommitMessage: () => !isConventionalTitle(task.title) || session.snapshot?.mergedCommit != null,
     inWave: async () => (await deps.wave()) !== null,
     testFiles: async () => (await deps.wave())?.testFiles ?? [],
   };
-}
-
-/**
- * The files among a failed gate's `failing` ones (its trailer, `innerReruns`) that fail on the task's base too: the
- * gate runs once more, `FACTORY_TESTS` naming them, in a detached worktree of the base (`after_create` run, removed after).
- */
-async function failingOnBase(runner: CommandRunner, root: string, task: Task, argv: string[], output: string, afterCreate: string[][]): Promise<string[]> {
-  const { failing } = innerReruns(output);
-  if (failing.length === 0) return [];
-  const base = await taskBase(runner.cleanup, root, task);
-  const path = await mkdtemp(join(tmpdir(), "factory-base-"));
-  try {
-    await git(runner.cleanup, root, ["worktree", "add", "--quiet", "--detach", path, base]);
-    await runAfterCreate(runner.run, path, afterCreate);
-    const env = { FACTORY_BASE: base, FACTORY_TESTS: failing.join(" ") };
-    const { result } = await runGateStep(argv, (slot) => runner.run(argv, { cwd: path, env: { ...slot, ...env } }), () => runner.cancelled);
-    const failingOnBase = innerReruns(result.output).failing;
-    return failing.filter((file) => failingOnBase.includes(file));
-  } finally {
-    await dropPackageSnapshots(runner.cleanup, path);
-    await runner.cleanup(["git", "worktree", "remove", "--force", "--force", path], { cwd: root });
-    await rm(path, { recursive: true, force: true });
-  }
 }
 
 /**

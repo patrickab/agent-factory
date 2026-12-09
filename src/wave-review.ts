@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { type FactoryConfig } from "./config.ts";
 import { oneLine } from "./core-shared.ts";
 import { git, removeUntracked, stackBase, taskBase, treeDiff, worktreeChanges } from "./git.ts";
-import { failingTests, innerReruns, runGateStep } from "./flaky-rerun.ts";
+import { failingOnBase, failingTests, innerReruns, rerunnable, runGateStep } from "./flaky-rerun.ts";
 import { mergeTask, rebaseWorktree, squashSubjects, type MergedTask, type SquashLanding } from "./merge.ts";
 import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
@@ -13,7 +13,7 @@ import { recordWavePoints } from "./feature-points.ts";
 import { fitFix, reviewFit } from "./review-each.ts";
 import { type CommandResult } from "./run.ts";
 import { CONFLICT_TASKS, INFRA_EXIT, gateData, passed, type GateData } from "./state.ts";
-import { errorText, ifMissing, outputTail } from "./util.ts";
+import { errorText, ifMissing, outputTail, short } from "./util.ts";
 import { waveDir } from "./wave-poke.ts";
 import { testFiles } from "./task-shape.ts";
 import { appendWaveEvents, type NewWaveEvent, type WaveDeclaration, type WaveFold, type WaveMerge, type WaveReason } from "./waves.ts";
@@ -80,10 +80,26 @@ function suiteOutputPath(id: string): string {
   return join(waveDir(id), "suite-output.log");
 }
 
-/** A failed suite blocks the wave; its whole output is kept for the ruling on it. */
-async function suiteFailed(id: string, argv: string[], result: CommandResult, gate: NewWaveEvent[]): Promise<Chooser> {
-  await writeFile(suiteOutputPath(id), result.output);
-  return choice("blocked", gateReason(result), gateDetail(argv, result), gate);
+/**
+ * A failed suite blocks the wave; its whole output is kept for the ruling on it.
+ * - Its trailer's failing files run once more on the wave's base (`taskBase` in `root`, after its rebase); those that
+ *   fail there too go on the gate event as `baseRed`
+ * - All of them red on the base: `base_red`, for the supervisor, not ruled on; else `gates` (or `infra`)
+ * - No rerun after exit `INFRA_EXIT`, a kill or a timeout, nor for an output without the trailer
+ */
+async function suiteFailed(fold: WaveFold, root: string, config: FactoryConfig, argv: string[], result: CommandResult, gate: NewWaveEvent[]): Promise<Chooser> {
+  await writeFile(suiteOutputPath(fold.id), result.output);
+  const task = waveTask(fold);
+  const { failing } = innerReruns(result.output);
+  const baseRed = rerunnable(result) ? await failingOnBase(runner, root, task, argv, result.output, config.hooks.after_create, () => stopping) : [];
+  const detail = gateDetail(argv, result);
+  if (baseRed.length === 0) return choice("blocked", gateReason(result), detail, gate);
+  const marked = gate.map((event) => (event.kind === "gate" ? { ...event, baseRed } : event));
+  if (baseRed.length === failing.length) {
+    const base = await taskBase(runner.cleanup, root, task);
+    return choice("blocked", "base_red", `${detail}; ${baseRed.join(", ")} fail on the base ${short(base)} too: fix them on ${fold.target}, then waves.retry`, marked);
+  }
+  return choice("blocked", gateReason(result), `${detail}; ${baseRed.join(", ")} fail on the base too, not the wave's`, marked);
 }
 
 /** The ruling detail on failed suites: how it failed, the failing tests' names, the file with the whole output. */
@@ -95,10 +111,20 @@ export async function suiteRulingDetail(fold: WaveFold): Promise<string> {
   return [fold.detail ?? "", ...failing, path].join("\n");
 }
 
+const MIN_TASKS_FOR_FIT_PASS = 2;
+
+/** Whether the wave was given enough tasks for a fit pass: the factory's fix and conflict tasks do not count. */
+function isFitPassWanted(fold: WaveFold): boolean {
+  const givenTasks = fold.tasks.length - fold.fixes - fold.conflicts.length;
+  return givenTasks >= MIN_TASKS_FOR_FIT_PASS;
+}
+
 /**
  * `reviewing`: rebase, `merge_gates` (the full suite, once per wave: its tasks ran only what they reach; a failure
- * blocks, `gates`, before any reviewer starts; an orchestrated wave's orchestrator rules on it), reviewer, then the stage the verdict asks for. The gate event names
- * the commit they passed on: the merge runs them again only on another one.
+ * blocks, `gates`, before any reviewer starts; an orchestrated wave's orchestrator rules on it; `base_red` when its
+ * failures are all red on the base too, `suiteFailed`), reviewer (the fit
+ * pass, only for a wave given two or more tasks; with fewer it goes to `merging` with no review event), then the stage
+ * the verdict asks for. The gate event names the commit they passed on: the merge runs them again only on another one.
  */
 export async function review(fold: WaveFold): Promise<Chooser | null> {
   const { id } = fold;
@@ -134,7 +160,7 @@ export async function review(fold: WaveFold): Promise<Chooser | null> {
     }
     const gate = gates.length === 0 ? [] : [gateEvent("review", gates, gated)];
     const failed = gates.find((run) => !run.passed);
-    if (failed) return suiteFailed(id, failed.argv, failed.result, gate);
+    if (failed) return suiteFailed(fold, root, config, failed.argv, failed.result, gate);
     // A gate that rewrote a tracked file passed on a tree the target would never get.
     if (await worktreeChanges(runner.run, root, false)) return choice("blocked", "dirty", await dirtyDetail(root), gate);
     if (gate.length > 0 && (await appendWaveEvents(id, (now) => (now.stage === "reviewing" ? gate : null))) === null) return null;
@@ -151,6 +177,8 @@ export async function review(fold: WaveFold): Promise<Chooser | null> {
       }
       return choice("merged", null);
     }
+    // The reviewer of a wave given one task already judged all of it: the fit pass needs two to fit together.
+    if (!isFitPassWanted(fold)) return choice("merging", null);
     const round = fold.reviews.length + 1;
     log(id, `review round ${round}`);
     // The wave's reviewer session, which judged each task, passes once on how they fit together.
@@ -322,7 +350,7 @@ export async function merge(fold: WaveFold): Promise<Chooser | null> {
     case "conflict":
       return conflicted(fold, "merge", result.files, gate);
     case "gate_failed":
-      return suiteFailed(fold.id, result.gate.argv, result.gate.result, gate);
+      return suiteFailed(fold, root, config, result.gate.argv, result.gate.result, gate);
     case "dirty":
       return choice("blocked", "dirty", await dirtyDetail(root), gate);
     case "failed":
