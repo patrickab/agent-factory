@@ -2,7 +2,7 @@
  * The repository's brainstorm inside a factory session: a Pi session that holds no task and whose origin (session id) is
  * marked by `brainstorm.open` (`brainstormSession` of src/brainstorm.ts, a file under the factory home). Once marked, the session gets
  * the supervisor's brainstorm tools, and each user turn carries the brainstorm's changes since the last one: the owner's
- * and the supervisor's verbatim, the factory's as counts per plan, with the live decisions not yet linked to the turn's new ideas.
+ * and the supervisor's verbatim, the factory's as counts per plan, with the live decisions most related to the turn's new ideas.
  * The seqs read so far live only in the session branch: the `details.logs` of its last `brainstorm-diff` message.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
@@ -23,6 +23,10 @@ const FACTORY_COUNTS_HEADING = "# the factory's writes per plan (read them with 
 
 /** The `by` of actions shown verbatim; every other `by` is the factory's, shown as counts. */
 const VERBATIM_AUTHORS: ReadonlySet<string> = new Set<BrainstormRoleName>(["user", "supervisor"]);
+
+const MAX_RELATED_DECISIONS = 5;
+/** Shorter words ("the", "and", "a") overlap between any two texts. */
+const MIN_TOKEN_LENGTH = 4;
 
 const registered = new WeakSet<ExtensionAPI>();
 
@@ -119,23 +123,32 @@ async function supervisorDiffs(brainstorm: Brainstorm, seen: Record<string, numb
   return { text: parts.join("\n\n"), logs };
 }
 
-/** The decisions that name none of `newIdeas`, listed for the supervisor to link or ask about; "" when none. */
-function unlinkedDecisionsSection(newIdeas: string[], decisions: Item[]): string {
-  const verbatimDecisions = decisions.filter((decision) => VERBATIM_AUTHORS.has(decision.by));
-  const unlinked = verbatimDecisions.filter((decision) => !(decision.from as string[]).some((idea) => newIdeas.includes(idea)));
-  if (newIdeas.length === 0 || unlinked.length === 0) return "";
-  const lines = unlinked.map((decision) => {
+/** The distinct lowercase words of an item's title and text. */
+function tokens(item: Item): Set<string> {
+  const words = `${item.title ?? ""} ${item.text ?? ""}`.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+  return new Set(words.filter((word) => word.length >= MIN_TOKEN_LENGTH));
+}
+
+/** The decisions sharing the most words with `newIdeas` but naming none of them, for the supervisor to link or ask about; "" when none. */
+function relatedDecisionsSection(newIdeas: Item[], decisions: Item[]): string {
+  const newIdeaIds = newIdeas.map((idea) => idea.id);
+  const ideaTokens = new Set(newIdeas.flatMap((idea) => [...tokens(idea)]));
+  const unlinked = decisions.filter((decision) => VERBATIM_AUTHORS.has(decision.by) && !(decision.from as string[]).some((id) => newIdeaIds.includes(id)));
+  const scored = unlinked.map((decision) => ({ decision, overlap: [...tokens(decision)].filter((token) => ideaTokens.has(token)).length }));
+  const related = scored.filter(({ overlap }) => overlap > 0).sort((a, b) => b.overlap - a.overlap).slice(0, MAX_RELATED_DECISIONS);
+  if (related.length === 0) return "";
+  const lines = related.map(({ decision }) => {
     const from = decision.from as string[];
     return `- ${decision.id}: ${decision.title} (from: ${from.length > 0 ? from.join(", ") : "none"})`;
   });
   return [
-    `# decisions that may bear on the new ideas ${newIdeas.join(", ")}`,
+    `# decisions that may bear on the new ideas ${newIdeaIds.join(", ")}`,
     "Link a decision that bears on a new idea by an edit of its `from` with a reason, or ask the owner.",
     ...lines,
   ].join("\n");
 }
 
-/** The marked brainstorm's turn diff for its supervisor, with the live decisions not linked to the turn's new ideas. */
+/** The marked brainstorm's turn diff for its supervisor, with the live decisions most related to the turn's new ideas. */
 export async function brainstormDiffMessage(origin: string, branch: Iterable<BranchEntry>) {
   const mark = brainstormSession(origin);
   if (mark === null) return undefined;
@@ -143,9 +156,8 @@ export async function brainstormDiffMessage(origin: string, branch: Iterable<Bra
   const diff = await supervisorDiffs(brainstorm, seenSeqs(mark.repo, branch));
   if (diff.text === "") return undefined;
   const ideaActionsSince = await brainstorm.logs.idea.since(diff.logs.idea.from_seq);
-  const addedIdeaIds = ideaActionsSince.filter((action) => action.op === "add").map((action) => action.id!);
-  const liveIdeaIds = new Set((await brainstorm.logs.idea.state()).map((idea) => idea.id));
-  const newIdeas = addedIdeaIds.filter((id) => liveIdeaIds.has(id));
-  const section = unlinkedDecisionsSection(newIdeas, await itemsByPriority(brainstorm.logs.decision));
+  const addedIdeaIds = new Set(ideaActionsSince.filter((action) => action.op === "add").map((action) => action.id!));
+  const newIdeas = (await brainstorm.logs.idea.state()).filter((idea) => addedIdeaIds.has(idea.id)) as Item[];
+  const section = relatedDecisionsSection(newIdeas, await itemsByPriority(brainstorm.logs.decision));
   return diffMessage(mark.repo, diff.logs, section === "" ? diff.text : `${diff.text}\n\n${section}`);
 }
