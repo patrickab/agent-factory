@@ -24,7 +24,7 @@ import { isWaveId, liveWaveRunners, lockWave, pokeWave, stopWaveRunners, waveLoc
 import { unlockFile } from "./lock.ts";
 import { cancelScouts } from "./scouts.ts";
 import { recordNeverStart, reproveWave } from "./wave-start.ts";
-import { lookWave } from "./wave-views.ts";
+import { lookWave, recordWaveTotals } from "./wave-views.ts";
 import { undoConflictBranch } from "./wave-fixes.ts";
 
 export type WaveActionName = "waves.add" | "waves.retry" | "waves.cancel" | "waves.remove";
@@ -259,6 +259,7 @@ export const WAVE_HANDLERS = {
       else await recordNeverStart(fold).catch(() => undefined);
     }
     const failures = await cancelWaveWork(id, env);
+    await recordWaveTotals(id);
     if (failures.length > 0) throw new FactoryError("failed", `wave ${short(id)} is cancelled, but cleaning up after it failed (${failures.join("; ")}); cancel its tasks with tasks.cancel, put its branch back by hand`);
     return { wave: (await lookWave(id)).view };
   },

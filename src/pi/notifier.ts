@@ -226,7 +226,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     for (const id of finishedWaves.keys()) if (fileStamp(wavePath(id)) === null) finishedWaves.delete(id);
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
     const before = new Map([...sessionPaths].filter(([id]) => !skip.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
-    const { tasks, waves, peers, plans, others, brainstorm } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
+    const { tasks, waves, ended, peers, plans, others, brainstorm } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
     sessionIds = new Set([...tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
     for (const task of tasks) {
       if (task.sessionPath === null) continue;
@@ -266,7 +266,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
       }
     }
     for (const wave of waves) if (waveFinal(wave.view.stage)) finishedWaves.set(wave.view.id, wave);
-    if (!stopped) options.onWaves?.({ waves: [...waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()], plans, others, brainstorm });
+    if (!stopped) options.onWaves?.({ waves: [...waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()], ended, plans, others, brainstorm });
   };
 
   const look = (): Promise<void> => {

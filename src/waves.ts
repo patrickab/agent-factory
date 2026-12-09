@@ -235,7 +235,12 @@ export type WaveEvent =
   /** The orchestrator's ruling turn on the block of task `key` (null: on the wave's rejection) ended. */
   | { at: string; kind: "ruling"; key: string | null }
   /** A step of its runner ran into a limit (`timedOut`). */
-  | ({ at: string; kind: "timeout" } & Timeout);
+  | ({ at: string; kind: "timeout" } & Timeout)
+  /** What the wave spent and finished, recorded once it reached a final stage (`recordWaveTotals`). */
+  | ({ at: string; kind: "totals" } & WaveTotals);
+
+/** A wave's cost in dollars and its done tasks, kept in its fold for the factory's totals without reading its tasks. */
+export type WaveTotals = { cost: number; tasks: number };
 
 /** The orchestrator's ruling turns at most on one task's blocks, and on one wave's rejections and failed suites together; then the supervisor rules. */
 const ORCHESTRATOR_RULINGS = 2;
@@ -343,6 +348,8 @@ export interface WaveFold extends WaveDeclaration {
   spent: Spent<WaveStage>;
   /** The `timeout` events, oldest first. */
   timeouts: ({ at: string } & Timeout)[];
+  /** Its last `totals` event; absent before it ended. */
+  totals?: WaveTotals;
 }
 
 /** A scout as a view row: `usage.cost` in cents, `context` the tokens its session holds now. */
@@ -539,6 +546,13 @@ async function waveHomesUnder(dir: string): Promise<string[]> {
   if (entries.some((entry) => entry.name === FOLD_FILE)) return [dir];
   const subdirs = entries.filter((entry) => entry.isDirectory()).map((entry) => join(dir, entry.name));
   return (await Promise.all(subdirs.map(waveHomesUnder))).flat();
+}
+
+/** The kept fold of every wave linked from `wavesDir()`: one read of its fold file each, never its log. A dangling link is left out. */
+export async function readWaveFolds(): Promise<WaveFold[]> {
+  const ids = (await ifMissing(readdir(wavesDir()), [])).filter(isWaveId);
+  const stored = await Promise.all(ids.map((id) => ifMissing(readStoredFold(id, waveDir(id)), null)));
+  return stored.flatMap((entry) => (entry === null ? [] : [entry.fold]));
 }
 
 /** The ids of the open waves (and with `recent` those ended within the window) of `repo`, of every repository without one. */
@@ -769,6 +783,11 @@ function applyWaveEvent(fold: WaveFold, declaration: WaveDeclaration, event: Wav
     case "task_review": {
       const { kind: _kind, ...review } = event;
       fold.taskReviews.push({ ...review, findings: review.findings.map((finding) => ({ ...finding })) });
+      break;
+    }
+    case "totals": {
+      const { kind: _kind, at: _at, ...totals } = event;
+      fold.totals = totals;
       break;
     }
     default:

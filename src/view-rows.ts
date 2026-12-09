@@ -15,7 +15,7 @@ import type { PlanView } from "./plan-views.ts";
 import type { ModelRole, Tier } from "./settings.ts";
 import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
 import { cents, kiloTokens } from "./util.ts";
-import { waveFinal, type WaveView } from "./waves.ts";
+import { waveFinal, type WaveTotals, type WaveView } from "./waves.ts";
 
 export type TreeRowKind = "architect" | "milestone" | "wave" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item" | "tasks";
 /** The type column: an agent's role, or the stage of a row that is no single agent. */
@@ -404,8 +404,8 @@ function tasksRow(others: readonly AgentRow[]): TreeRow[] {
   return [{ ...EMPTY_ROW, id: "tasks", kind: "tasks", name: "Tasks", description: `· ${taskAgents.length}`, cost: sumCost(rows.map((row) => row.cost)), open: false, rows }];
 }
 
-/** What `factoryTree` is built from. */
-export type TreeInput = { waves: readonly TreeWave[]; plans: readonly PlanView[]; others: readonly AgentRow[]; brainstorm: BrainstormLook | null };
+/** What `factoryTree` is built from. `ended`: the totals of the ended waves left out of `waves`, counted in the header only. */
+export type TreeInput = { waves: readonly TreeWave[]; ended: readonly WaveTotals[]; plans: readonly PlanView[]; others: readonly AgentRow[]; brainstorm: BrainstormLook | null };
 
 /** `others`: the agents outside the waves and plans (`sessionAgents`). `now`: ISO time, the end of everything still open. */
 export function factoryTree(input: TreeInput, now: string): FactoryTree {
@@ -427,13 +427,14 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
 
   const agents = [...waves.flatMap((wave) => wave.agents), ...plans.flatMap((plan) => plan.agents), ...others];
   const time = wallTime(waves, nowMs);
-  const tasks = waves.reduce((sum, { view }) => sum + view.counts.done, 0);
-  const costs = [...waves.map(({ view }) => view.usage?.cost ?? null), ...plans.map((plan) => plan.usage.cost), ...others.map((agent) => agent.usage?.cost ?? null)];
+  const { ended } = input;
+  const tasks = waves.reduce((sum, { view }) => sum + view.counts.done, 0) + ended.reduce((sum, totals) => sum + totals.tasks, 0);
+  const costs = [...waves.map(({ view }) => view.usage?.cost ?? null), ...ended.map((totals) => totals.cost), ...plans.map((plan) => plan.usage.cost), ...others.map((agent) => agent.usage?.cost ?? null)];
   const cost = sumCost(costs) ?? 0;
-  const finals = waves.filter(({ view }) => waveFinal(view.stage)).length;
+  const finals = waves.filter(({ view }) => waveFinal(view.stage)).length + ended.length;
   const header: TreeHeader = {
     time,
-    count: { done: finals, total: waves.length, of: "waves" },
+    count: { done: finals, total: waves.length + ended.length, of: "waves" },
     cost,
     active: agents.filter((agent) => agent.active).length,
     tasks,

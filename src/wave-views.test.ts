@@ -14,7 +14,7 @@ import { recordScoutState, recordScoutUsage, scoutDir, writeScoutDeclaration, ty
 import { saveSettings } from "./settings.ts";
 import { writeTask } from "./tasks.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, RECENT_WAVES_MS, type WaveView } from "./waves.ts";
 
 useCoreFixture();
 
@@ -293,6 +293,24 @@ describe("waves", () => {
     expect(await list({ open: true, repo })).toEqual(["o/w2", "p/w4"]);
     await expectError(list({ origin: "" }), "invalid");
     await expectError(list({ open: "yes" }), "invalid");
+  });
+
+  test("waves.list {origin}: the tree header totals every wave of the session, those ended before the listing's window from their kept totals", async () => {
+    const repo = await registeredRepo();
+    const [recent, old, otherSession] = [waveId(7, 1), waveId(7, 2), waveId(7, 3)];
+    const longAgo = new Date(Date.now() - 2 * RECENT_WAVES_MS).toISOString();
+    const waves: [string, string, string][] = [[recent, "t/recent", "session-a"], [old, "t/old", "session-a"], [otherSession, "t/other", "session-b"]];
+    for (const [id, tag, origin] of waves) {
+      await createWave({ id, repo, tag, plan: null, title: `feat: ${tag}`, request: "r", branch: `main-${tag}`, target: "main", base: "abc", origin, createdAt: longAgo, overrides: {} });
+    }
+    await appendWaveEvent(recent, { kind: "stage", stage: "merged", reason: null });
+    for (const id of [old, otherSession]) {
+      await appendWaveEvent(id, { at: longAgo, kind: "stage", stage: "cancelled", reason: null });
+      await appendWaveEvent(id, { at: longAgo, kind: "totals", cost: 1.5, tasks: 2 });
+    }
+    const listing = (await callAction("waves.list", { origin: "session-a" }, { cwd: repo })) as Listing;
+    expect(listing.waves.map((wave) => wave.id)).toEqual([recent]);
+    expect(listing.tree.header).toMatchObject({ cost: 1.5, tasks: 2, count: { done: 2, total: 2 } });
   });
 
   test("waves.get answers the wave's contracts and each task's request and files", async () => {

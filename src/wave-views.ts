@@ -15,10 +15,10 @@ import { nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type SessionSummary, type TaskView } from "./core-tasks.ts";
 import { type ModelRole } from "./settings.ts";
 import { type AgentLaunch, isFinal, messageText, minorFindings, type MinorFinding } from "./state.ts";
-import { listTasks, tasksById, type TaskRecord } from "./tasks.ts";
+import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
 import { taskMarkdown, type TaskRole } from "./task-shape.ts";
 import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage, type Usage } from "./util.ts";
-import { milestoneEnded, listWaves, readWave, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type ScoutRow, type WaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveView } from "./waves.ts";
+import { appendWaveEvent, milestoneEnded, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type ScoutRow, type WaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveTotals, type WaveView } from "./waves.ts";
 import { stackOf, stuckKeys, waveCounts, waveTaskState } from "./wave-tasks.ts";
 import { liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-poke.ts";
 import { lastReviewerWrite, reviewerSession } from "./review.ts";
@@ -87,7 +87,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const held = runners.length > 0 || (await lockHeld(waveLockPath(id)));
   const file = await readWave(id);
   const full = file.fold;
-  const { overrides: _overrides, base: _base, contracts: _contracts, conflicts: _conflicts, taskReviews: _taskReviews, fixes: _fixes, reviewBegan: _began, gatedCommit: _gated, started: _started, spent: _spent, ...fold } = full;
+  const { overrides: _overrides, base: _base, contracts: _contracts, conflicts: _conflicts, taskReviews: _taskReviews, fixes: _fixes, reviewBegan: _began, gatedCommit: _gated, started: _started, spent: _spent, totals: _totals, ...fold } = full;
   const { states, views, usages, ownUsages, firstTurns, spents } = await waveTaskViews(full, read);
   const running = runners.length > 0;
   const isWaitingForPiSlot = (await lookPiSlots()).waiting.some((owner) => owner.kind === "wave" && owner.id === id);
@@ -141,6 +141,12 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const began = full.started ? (file.events.find((event) => event.kind === "start")?.at ?? full.createdAt) : null;
   const ended = waveFinal(full.stage) ? full.spent.since : null;
   return { view, events: file.events, orchestratorUsage, orchestrator, agents, began, ended };
+}
+
+/** Records what the ended wave `id` spent and finished (a `totals` event), so the factory's totals read its fold alone. */
+export async function recordWaveTotals(id: string): Promise<void> {
+  const { view } = await lookWave(id);
+  await appendWaveEvent(id, { kind: "totals", cost: view.usage?.cost ?? 0, tasks: view.counts.done });
 }
 
 /** The agents of a wave by `started`: its orchestrator, its reviewer, the coder of each started task, every scout of the wave and its tasks. */
@@ -460,12 +466,12 @@ export async function sessionCost(origin: string): Promise<SessionCost> {
  * waves it declared, a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
  * not even those (the notifier's finished, delivered ones). `peers`: the other sessions' work on the repositories of
  * its own, the tasks in `skip.peers` (final when read before) left out. `plans`: those whose architect had a turn of `origin`.
- * `others`: its agents outside its waves (`sessionAgents`).
+ * `others`: its agents outside its waves (`sessionAgents`). `ended`: the kept totals of its ended waves outside `waves` and `skip.waves`.
  */
 export async function noticeInputs(
   origin: string,
   skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string>; peers?: ReadonlySet<string> } = {},
-): Promise<{ tasks: TaskView[]; waves: WaveLook[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; plans: PlanView[]; others: AgentRow[]; brainstorm: BrainstormLook | null }> {
+): Promise<{ tasks: TaskView[]; waves: WaveLook[]; ended: WaveTotals[]; peers: { tasks: TaskView[]; waves: WaveFile[] }; plans: PlanView[]; others: AgentRow[]; brainstorm: BrainstormLook | null }> {
   const allRecords = await listTasks();
   const all = await listWaves();
   const repos = new Set([...allRecords.filter((record) => record.origin === origin).map((record) => record.repo), ...all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration.repo)]);
@@ -475,7 +481,9 @@ export async function noticeInputs(
   const tasks = await Promise.all(records.map((record) => taskView(record)));
   const waves = await Promise.all(files.map((file) => lookWave(file.declaration.id, all)));
   const peers = { tasks: await Promise.all(peerRecords.map((record) => taskView(record))), waves: all.filter((file) => file.declaration.origin !== origin && repos.has(file.declaration.repo)) };
-  return { tasks, waves, peers, plans: await sessionPlanViews(origin), others: await sessionAgents(origin), brainstorm: await sessionBrainstormLook(origin) };
+  const shownIds = new Set([...all.map((file) => file.declaration.id), ...(skip.waves ?? [])]);
+  const ended = await sessionEndedTotals(origin, shownIds, {});
+  return { tasks, waves, ended, peers, plans: await sessionPlanViews(origin), others: await sessionAgents(origin), brainstorm: await sessionBrainstormLook(origin) };
 }
 
 export const WAVE_VIEW_HANDLERS = {
@@ -522,11 +530,24 @@ export const WAVE_VIEW_HANDLERS = {
     const plans = [...wavePlanViews.filter((view) => view !== null), ...sessionPlans];
     const others = origin === undefined ? [] : await sessionAgents(origin);
     const brainstorm = origin === undefined ? null : await sessionBrainstormLook(origin);
-    const tree = factoryTree({ waves: found, plans, others, brainstorm }, new Date().toISOString());
+    // A session's header totals every wave it ever declared: those outside the listing from their kept totals.
+    const isSessionTotal = origin !== undefined && params.id === undefined && plan === undefined;
+    const ended = isSessionTotal ? await sessionEndedTotals(origin, new Set(files.map((file) => file.declaration.id)), { repo, tag }) : [];
+    const tree = factoryTree({ waves: found, ended, plans, others, brainstorm }, new Date().toISOString());
     return { waves: listed, orchestrators: orchestratorViews(found), plans, tree, agents: agentTable(found, plans, others), brainstorm: brainstorm === null ? null : await brainstormAnswer(brainstorm) };
   },
 
 } satisfies Record<string, Handler>;
+
+/** The kept totals of the ended waves the Pi session `origin` declared, narrowed by `filter`, but those in `shownIds`. */
+async function sessionEndedTotals(origin: string, shownIds: ReadonlySet<string>, filter: { repo?: string; tag?: string }): Promise<WaveTotals[]> {
+  const isChosen = (fold: WaveFold): boolean =>
+    fold.origin === origin &&
+    !shownIds.has(fold.id) &&
+    (filter.repo === undefined || fold.repo === filter.repo) &&
+    (filter.tag === undefined || tagInGroup(fold.tag, filter.tag));
+  return (await readWaveFolds()).filter(isChosen).flatMap((fold) => fold.totals ?? []);
+}
 
 /** The factory plan stores of each brainstorm plan name: its own store in the brainstorm's repository and the `factory_plans` flush recorded. */
 function factoryStoresByPlanName(look: BrainstormLook, planNames: string[]): Map<string, string[]> {
