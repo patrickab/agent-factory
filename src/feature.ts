@@ -109,10 +109,6 @@ export const WAVE_TASK_ITEM: Schema = {
   properties: {
     ...WAVE_TASK_FIELDS,
     ...TASK_BODY_PROPERTIES,
-    files: {
-      ...WAVE_TASK_FIELDS.files,
-      description: `${WAVE_TASK_FIELDS.files.description}, or with a task of an open wave of the same target this wave is not ordered with`,
-    },
     replaces: { ...WAVE_TASK_FIELDS.replaces, description: "waves.add only: the key of a task of the wave not done that this one takes the place of in every after; cancel that task next" },
   },
 };

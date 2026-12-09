@@ -21,7 +21,7 @@ import { wavePlanDocument, rewritePlanReport } from "./wave-plan.ts";
 /**
  * `orchestrating`: one turn of the wave's own orchestrator on its goal, after its coders' open questions. A goal changed after
  * a finished turn is told the goal before and the tasks. It builds once the orchestrator called `orchestration_done` with the wave
- * holding a task or held ones (`held`), stays orchestrating when the goal changed during the turn; else it is blocked
+ * holding a task, stays orchestrating when the goal changed during the turn; else it is blocked
  * (`waves.retry` runs it again).
  */
 export async function orchestrate(fold: WaveFold): Promise<Next> {
@@ -55,7 +55,7 @@ export async function orchestrate(fold: WaveFold): Promise<Next> {
     const orchestrated: NewWaveEvent[] = [{ kind: "orchestrated", summary: run.summary, goal }];
     choose = (now) => {
       if (now.goal !== fold.goal) return choice("orchestrating", null, null, orchestrated)(now);
-      const isEmpty = now.tasks.length === 0 && now.heldBy.length === 0;
+      const isEmpty = now.tasks.length === 0;
       return isEmpty ? blocked("added no task")(now) : choice("building", null, null, orchestrated)(now);
     };
   }
@@ -95,26 +95,9 @@ async function launchWhileOrchestrating(id: string, isOrchestrating: () => boole
   }
 }
 
-/** Each holder as `<tag> (<stage>)` once all are merged, cancelled or removed; null while one is open. */
-async function endedHolders(holderIds: string[]): Promise<string[] | null> {
-  const ended: string[] = [];
-  for (const holderId of holderIds) {
-    try {
-      const { fold } = await readWave(holderId);
-      if (!waveFinal(fold.stage)) return null;
-      ended.push(`${fold.tag} (${fold.stage})`);
-    } catch (error) {
-      if (!(error instanceof FactoryError && error.code === "not_found")) throw error;
-      ended.push(`${short(holderId)} (removed)`);
-    }
-  }
-  return ended;
-}
-
 /**
  * `building`: the next stage once every task finished, else start what can start. A launch that fails blocks the
  * wave; tasks that can never start while nothing else runs make the runner rest (the stage's detail names them, once).
- * Held tasks return the wave to its orchestrator once every wave holding their files ended.
  */
 export async function build(fold: WaveFold): Promise<Next> {
   const { id } = fold;
@@ -124,13 +107,6 @@ export async function build(fold: WaveFold): Promise<Next> {
   const move = async (to: WaveStage, reason: WaveReason | null, detail: string | null = null) => ((await moveStage(fold, "building", choice(to, reason, detail))) === null ? "again" : "rest");
   if (undone !== null) return move("blocked", "conflict", undone);
   if (allCancelled(fold, states)) return move("cancelled", null);
-  if (fold.heldBy.length > 0) {
-    const ended = await endedHolders(fold.heldBy);
-    if (ended !== null) {
-      await move("orchestrating", null, `the waves ${ended.join(", ")} ended: they held files of tasks the orchestrator could not add`);
-      return "again";
-    }
-  }
   // No review may begin while a change can still reach the coders.
   const relayed = await relayUntoldChanges(fold, states);
   if (relayed === true) return "again";

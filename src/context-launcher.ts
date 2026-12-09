@@ -192,7 +192,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       actions: [],
       factoryTools: [
         "scout", "feedback", "contract_write", "map_read", "map_write", "map_retire",
-        "add_task", "change_task", "retry_task", "message_task", "order_wave", "ask_supervisor", "orchestration_done",
+        "add_task", "change_task", "retry_task", "message_task", "ask_supervisor", "orchestration_done",
       ],
       otherTools: READING_AND_BASH_TOOLS,
     },

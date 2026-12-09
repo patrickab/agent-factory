@@ -210,7 +210,7 @@ export const WAVE_HANDLERS = {
     if (view.stage === "blocked") {
       // Blocked at its start: queued again, it starts once its branch can.
       const unfinished = view.tasks.some((task) => task.state !== "done" && task.state !== "cancelled");
-      let to: WaveStage = unfinished || file.fold.heldBy.length > 0 || view.stackedOn.length > 0 ? "building" : "reviewing";
+      let to: WaveStage = unfinished || view.stackedOn.length > 0 ? "building" : "reviewing";
       // An orchestrator that ended without orchestration or without a task: its turn runs again.
       if (file.fold.goal !== undefined && file.fold.orchestration === null) to = "orchestrating";
       if (!file.fold.started) to = "queued";

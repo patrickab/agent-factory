@@ -19,8 +19,8 @@ import { listTasks, type TaskRecord } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { taskMarkdown } from "./task-shape.ts";
 import { errorText, FactoryError, isRecord, short } from "./util.ts";
-import { appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, removeWave, waveFinal, waveTasksMerged, waveClosed, isThinkingLevel, type NewWaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveOverrides, type WaveReason, type WaveStage } from "./waves.ts";
-import { passedReview, stackOf, startableKeys, startsTasks, unreachableKeys, validateTaskSpecs, checkFileOverlaps, fileHolders, type TaskStates } from "./wave-tasks.ts";
+import { appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, removeWave, waveTasksMerged, waveClosed, isThinkingLevel, type NewWaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveOverrides, type WaveReason, type WaveStage } from "./waves.ts";
+import { passedReview, stackOf, startableKeys, startsTasks, unreachableKeys, validateTaskSpecs, checkFileOverlaps, type TaskStates } from "./wave-tasks.ts";
 import { liveWaveRunners, pokeWave, stopWaveRunners, waveDir } from "./wave-poke.ts";
 import { requireGoals } from "./plan-file.ts";
 import { detachOrphanedBranch, findWave, pokeWaveRunner, waveRecords, waveTaskViews, wavesAfter } from "./core-waves.ts";
@@ -338,7 +338,7 @@ export const WAVE_START_HANDLERS = {
       throw new FactoryError("invalid", `waves.start: ${branch} (target and tag) is no valid branch name`);
     }
     const after = resolveAfter(params.after as string[] | undefined, await listWaves(repo), { id: "", tag, target }, "waves.start");
-    checkFileOverlaps(specs, unorderedOpenWaves(await listWaves(repo), { id: "", repo, target, after }));
+    checkFileOverlaps(specs);
     // Last of the checks: freeing changes git state, so a refused start leaves it as it was.
     if (await localBranchExists(repo, branch)) await freeCancelledWavesBranch(repo, branch, target, tag);
     // A queued wave's branch moves to the target's tip when it starts (`startQueuedWave`).
@@ -388,7 +388,6 @@ export const WAVE_START_HANDLERS = {
     // default coder tier; only a task naming its tier can bring a model the wave has not checked.
     const tieredSpecs = validateTaskSpecs(params.tasks, current.tasks).filter((spec) => spec.model !== undefined);
     if (tieredSpecs.length > 0) await requireModels(coderModels(resolveSettings([file.declaration.overrides]), tieredSpecs));
-    const others = unorderedOpenWaves(await listWaves(file.declaration.repo), current);
     let replaced: string[] = [];
     // Checked and appended under the log lock: a runner's stage change after it loses, never the added tasks.
     await appendWaveEvents(id, (fold) => {
@@ -397,7 +396,7 @@ export const WAVE_START_HANDLERS = {
       const replacing = replacements(params.tasks, fold, states);
       // Done and cancelled tasks change no file any more; a replaced one is cancelled below.
       const isOpen = (task: WaveFold["tasks"][number]) => !replacing.has(task.key) && !task.dropped && states.get(task.key) !== "done" && states.get(task.key) !== "cancelled";
-      checkFileOverlaps([...fold.tasks.filter(isOpen), ...tasks], others);
+      checkFileOverlaps([...fold.tasks.filter(isOpen), ...tasks]);
       // The supervisor acts on a wave whose pending tasks can never start: they leave it (count as cancelled).
       // A replaced task that never started is dropped with them; one that started is cancelled after the append.
       replaced = [...replacing.keys()];
@@ -431,22 +430,6 @@ async function undoWaveStart(declaration: WaveDeclaration): Promise<void> {
   await rm(await realpath(waveDir(declaration.id)), { recursive: true, force: true }).catch(() => undefined);
   await removeWave(declaration.id);
   await runCommand(["git", "branch", "-D", declaration.branch], { cwd: declaration.repo });
-}
-
-/** The open waves of the wave's repository and target that neither wait for it nor it for them, transitively. */
-export function unorderedOpenWaves(waves: readonly WaveFile[], wave: { id: string; repo: string; target: string; after: readonly string[] }): WaveFold[] {
-  const open = waves.map((file) => file.fold).filter((fold) => fold.repo === wave.repo && fold.target === wave.target && !waveFinal(fold.stage));
-  const afterOf = (id: string) => (id === wave.id ? wave.after : (open.find((fold) => fold.id === id)?.after ?? []));
-  const waitsFor = (id: string, other: string): boolean => afterOf(id).some((name) => name === other || waitsFor(name, other));
-  return open.filter((fold) => fold.id !== wave.id && !waitsFor(wave.id, fold.id) && !waitsFor(fold.id, wave.id));
-}
-
-/** The open waves not ordered with the wave `id` whose tasks hold a path of `files`. */
-export async function wavesHolding(id: string, files: readonly string[]): Promise<{ id: string; tag: string }[]> {
-  const { fold } = await readWave(id);
-  const others = unorderedOpenWaves(await listWaves(fold.repo), fold);
-  const holders = new Set(fileHolders(files, others));
-  return others.filter((other) => holders.has(other.id)).map((other) => ({ id: other.id, tag: other.tag }));
 }
 
 /**

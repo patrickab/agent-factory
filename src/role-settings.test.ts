@@ -6,7 +6,7 @@ const TODAYS_TOOLS: Record<string, string[]> = {
   reviewer: ["read", "grep", "find", "ls", "bash", "read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict"],
   "task-reviewer": ["read", "grep", "find", "ls", "bash", "read_diff", "submit_verdict"],
   scout: ["read", "grep", "find", "ls", "git", "map_read", "map_write", "map_retire"],
-  orchestrator: ["read", "grep", "find", "ls", "bash", "scout", "feedback", "contract_write", "map_read", "map_write", "map_retire", "add_task", "change_task", "retry_task", "message_task", "order_wave", "ask_supervisor", "orchestration_done"],
+  orchestrator: ["read", "grep", "find", "ls", "bash", "scout", "feedback", "contract_write", "map_read", "map_write", "map_retire", "add_task", "change_task", "retry_task", "message_task", "ask_supervisor", "orchestration_done"],
   architect: ["read", "grep", "find", "ls", "map_read", "contract_write", "architect_done"],
 };
 const EDITING_ROLES = ["coder", "documenter"];

@@ -186,8 +186,6 @@ export type WaveEvent =
   | { at: string; kind: "stage"; stage: WaveStage; reason: WaveReason | null; detail?: string }
   /** A queued wave starts: its branch is on `base`, the target's tip or a stack commit on it (`startQueuedWave`), it builds. */
   | { at: string; kind: "start"; base: string }
-  /** A started wave's branch cut again on `base` before its first task. */
-  | { at: string; kind: "recut"; base: string }
   /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given. */
   | { at: string; kind: "orchestrated"; summary: string; goal: string }
   | ({ kind: "gate"; commit?: string } & WaveGate)
@@ -205,18 +203,15 @@ export type WaveEvent =
   /**
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
    * the wave's title and request; `goal` (without `key`): the new goal of an orchestrated wave, whole. `after` without `key`:
-   * the ids of the waves it waits for from now on (it is queued again); `why`: the orchestrator's reason when it ordered
-   * the wave (`order_wave`). `goals` without `key`: the goal ids the wave serves from now on.
+   * the ids of the waves it waits for from now on (it is queued again). `goals` without `key`: the goal ids the wave serves from now on.
    */
-  | ({ at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; goals?: string[]; after?: string[]; model?: Tier; why?: string } & Partial<StructuredBody>)
+  | ({ at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; goals?: string[]; after?: string[]; model?: Tier } & Partial<StructuredBody>)
   /** The supervisor's word to the wave's orchestrator (`waves.message`): an answer to its question, or unasked. */
   | { at: string; kind: "message"; text: string }
   /** A turn of the orchestrator on the wave was given `count` messages it had not been told, and `contracts` contract events (absent: none). */
   | { at: string; kind: "told"; count: number; contracts?: number }
   /** A turn of the orchestrator launched on `agent`; a rate-limit rerun is the same launch. */
   | { at: string; kind: "orchestrator_launch"; agent: AgentLaunch }
-  /** The orchestrator's `add_task` did not add the task `key`: the open waves `by` (ids) hold its files. */
-  | { at: string; kind: "held"; key: string; by: string[] }
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
   | { at: string; kind: "launch"; key: string }
   | ({ kind: "conflict" } & WaveConflict)
@@ -337,8 +332,6 @@ export interface WaveFold extends WaveDeclaration {
   spent: Spent<WaveStage>;
   /** The `timeout` events, oldest first. */
   timeouts: ({ at: string } & Timeout)[];
-  /** The ids of the waves holding files of tasks the orchestrator could not add (`held`); emptied once it orchestrates or queues again. */
-  heldBy: string[];
 }
 
 /** A scout as a view row: `usage.cost` in cents, `context` the tokens its session holds now. */
@@ -356,8 +349,6 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   reason: WaveReason | null;
   /** Why the wave is at its stage, when its last `stage` event says (`WaveFold.detail`); null otherwise. Added in factory/w2. */
   detail: string | null;
-  /** `WaveFold.heldBy`: it does not review while not empty. */
-  heldBy: string[];
   running: boolean;
   interrupted: boolean;
   /**
@@ -493,7 +484,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
   const queued = after.length > 0 || declaration.proof !== undefined;
   const firstStage: WaveStage = declaration.goal === undefined ? "building" : "orchestrating";
   const stage: WaveStage = queued ? "queued" : firstStage;
-  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, points: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, orchestration: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [], heldBy: [] };
+  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, points: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, orchestration: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
   for (const event of events) {
     switch (event.kind) {
       case "tasks":
@@ -535,7 +526,6 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         else if (!WAVE_STAGES[event.stage].keepsReview) fold.reviewBegan = true;
         // A launch the runner did not record ended with it (failed, stopped): the task is plainly pending again.
         for (const task of fold.tasks) delete task.launching;
-        if (event.stage === "orchestrating" || event.stage === "queued") fold.heldBy = [];
         break;
       case "start":
         fold.spent = closeSpan(fold.spent, fold.stage, event.at);
@@ -544,10 +534,6 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
         fold.stage = firstStage;
         fold.reason = null;
         fold.detail = null;
-        fold.heldBy = [];
-        break;
-      case "recut":
-        fold.base = event.base;
         break;
       case "orchestrated":
         if (event.goal === undefined || event.goal === fold.goal) fold.orchestration = event.summary;
@@ -576,9 +562,6 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
       case "contract":
         // A contract the orchestrator wrote: the wave's tasks work by it from then on.
         if (!(fold.contracts ?? []).includes(event.name)) fold.contracts = [...(fold.contracts ?? []), event.name];
-        break;
-      case "held":
-        fold.heldBy = [...new Set([...fold.heldBy, ...event.by])];
         break;
       case "note":
       case "ruling":
@@ -662,7 +645,6 @@ function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }
       fold.stage = "queued";
       fold.reason = null;
       fold.detail = null;
-      fold.heldBy = [];
     }
     fold.title = event.title ?? fold.title;
     fold.request = event.request ?? fold.request;

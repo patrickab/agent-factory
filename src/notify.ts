@@ -187,12 +187,6 @@ function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskI
       const title = `the reviewer of wave ${view.tag} notes${taskId === null ? "" : ` (reviewing task ${short(taskId)})`}`;
       return [notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "quiet", title, { tag: view.tag, id: short(view.id), text }))];
     }
-    if (entry.kind === "update") {
-      const { key, after, why } = entry as { kind: "update"; key?: string; after?: string[]; why?: string };
-      if (key !== undefined || after === undefined || why === undefined) return [];
-      const title = `the orchestrator queued wave ${view.tag} after ${after.map(short).join(", ") || "none"}`;
-      return [notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "quiet", title, { tag: view.tag, id: short(view.id), text: why }))];
-    }
     if (entry.kind !== "tasks" || (entry as { by?: string }).by !== "reviewer") return [];
     const { tasks } = entry as { kind: "tasks"; tasks: { key: string; title: string }[] };
     const title = `the reviewer of wave ${view.tag} started ${tasks.length === 1 ? "a fix task" : `${tasks.length} fix tasks`}`;

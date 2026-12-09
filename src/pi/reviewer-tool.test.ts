@@ -14,7 +14,7 @@ import { readStore, writeStore } from "../store-test-kit.ts";
 import { pendingNotices } from "../notify.ts";
 import { lockFile, unlockFile } from "../lock.ts";
 import { waveLockPath } from "../wave-poke.ts";
-import { appendWaveEvent, createWave, readWave, type WaveView } from "../waves.ts";
+import { createWave, readWave, type WaveView } from "../waves.ts";
 import defaultExtension, { NOTIFY_TOOL, registerReviewerTools, type ReviewerIds } from "./reviewer-tool.ts";
 
 useCoreFixture();
@@ -261,26 +261,6 @@ describe("reviewer tools", () => {
     return { ids, tools: registered, done };
   }
 
-  test("the orchestrator's add_task records a task whose files an unordered open wave holds, and adds the others", async () => {
-    const { ids: [wave, holder], tools: registered, done } = await orchestratorWorld(["plan-adv", "plan-adv"]);
-    try {
-      await appendWaveEvent(holder, { kind: "tasks", tasks: [{ key: "h", title: "feat: h", request: "r", after: [], files: ["src/x.ts"], id: crypto.randomUUID() }] });
-      const addTask = registered.get("add_task");
-      const held = await call(addTask, { key: "x", title: "feat: x", change: "c", tests: {}, files: ["src/x.ts"] });
-      expect(held.isError).toBeUndefined();
-      const afterHeld = await readWave(wave);
-      expect(afterHeld.fold.tasks.map((task) => task.key)).toEqual([]);
-      expect(afterHeld.events.at(-1)).toMatchObject({ kind: "held", key: "x", by: [holder] });
-      expect(afterHeld.fold.heldBy).toEqual([holder]);
-      expect((await call(addTask, { key: "y", title: "feat: y", change: "c", tests: {}, files: ["src/y.ts"] })).isError).toBeUndefined();
-      const afterAdded = await readWave(wave);
-      expect(afterAdded.fold.tasks.map((task) => task.key)).toEqual(["y"]);
-      expect(afterAdded.events.filter((event) => event.kind === "held")).toHaveLength(1);
-    } finally {
-      await done();
-    }
-  });
-
   test("the orchestrator's add_task adds a structured task and refuses one with a request; change_task replaces only the given field", async () => {
     const { ids: [wave], tools: registered, done } = await orchestratorWorld(["plan-adv"]);
     try {
@@ -301,37 +281,6 @@ describe("reviewer tools", () => {
       expect((await call(changeTask, { key: "a" })).isError).toBe(true);
       expect(await taskA()).toEqual(before);
       expect((await call(changeTask, { key: "zz", change: "x" })).isError).toBe(true);
-    } finally {
-      await done();
-    }
-  });
-
-  test("the orchestrator's order_wave queues a wave of its plan after other waves and refuses one of another plan or with a started task", async () => {
-    const { ids: [wave, holder, sibling, foreign, started, tagged], tools: registered, done } = await orchestratorWorld(["plan-adv", "plan-adv", "plan-adv", "plan-other", "plan-adv", "plan-adv"]);
-    try {
-      await appendWaveEvent(started, { kind: "tasks", tasks: [{ key: "s", title: "feat: s", request: "r", after: [], files: ["src/s.ts"], id: crypto.randomUUID() }] });
-      const taskId = crypto.randomUUID();
-      await appendWaveEvent(started, { kind: "task", key: "s", taskId, sessionId: `session-${taskId}` });
-      const orderWave = registered.get("order_wave");
-      const table: [Record<string, unknown>, string, boolean][] = [
-        [{ after: ["rt/a1"], why: "REASON-1" }, wave, true],
-        [{ wave: sibling.slice(0, 8), after: ["rt/a1"], why: "REASON-2" }, sibling, true],
-        [{ wave: "rt/a5", after: ["rt/a1"], why: "REASON-TAG" }, tagged, true],
-        [{ wave: foreign, after: ["rt/a1"], why: "REASON-3" }, foreign, false],
-        [{ wave: started, after: ["rt/a1"], why: "REASON-4" }, started, false],
-      ];
-      for (const [params, id, isQueued] of table) {
-        const before = (await readWave(id)).events.length;
-        const result = await call(orderWave, params);
-        const { fold, events } = await readWave(id);
-        expect([id, result.isError === true]).toEqual([id, !isQueued]);
-        if (!isQueued) {
-          expect(events).toHaveLength(before);
-          continue;
-        }
-        expect([fold.stage, fold.after]).toEqual(["queued", [holder]]);
-        expect(events.at(-1)).toMatchObject({ kind: "update", why: params.why });
-      }
     } finally {
       await done();
     }

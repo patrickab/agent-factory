@@ -4,7 +4,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { callFactoryTool } from "./factory-tool.ts";
-import { handOver, launchSpec, orderWave } from "./core-plan.ts";
+import { handOver, launchSpec } from "./core-plan.ts";
 import { startPlanStore, caseDir, expectError, fakeRecord, makeRepo, prompts, restingTask, RUN, runnerHolding, TASK_ENTRY, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { writeTask, type TaskRecord } from "./tasks.ts";
 import type { FactoryErrorCode } from "./util.ts";
@@ -388,22 +388,9 @@ describe("waves.update with after", () => {
     await expectError(updateWave({ id: target.id, after: [waiting.tag] }), "invalid");
   });
 
-  test("an order that lets its tasks overlap an open wave's files is refused", async () => {
-    const wave = sharedRepo();
-    const other = await wave({ tasks: [{ ...spec("x"), files: ["src/a.ts"] }] });
-    const queued = await wave({ tasks: [{ ...spec("w"), files: ["src/a.ts"] }], after: [other.id] });
-    const before = await events(queued.id);
-    await expectError(updateWave({ id: queued.id, after: [] }), "refused");
-    expect(await events(queued.id)).toEqual(before);
-  });
-
-  test("orderWave records its reason; a goal with after leaves the wave queued", async () => {
+  test("a goal with after leaves the wave queued", async () => {
     const wave = sharedRepo();
     const other = await wave({ tasks: [spec("x")] });
-    const orchestrated = await wave({ goal: "G0" });
-    expect(await held(orchestrated.id, () => orderWave(orchestrated.id, [other.tag], "REASON-1"))).toBe(true);
-    expect((await events(orchestrated.id)).at(-1)).toMatchObject({ kind: "update", after: [other.id], why: "REASON-1" });
-
     const started = await wave({ goal: "G0" });
     await appendWaveEvent(started.id, { kind: "stage", stage: "building", reason: null });
     const result = await held(started.id, () => updateWave({ id: started.id, goal: "G1", after: [other.tag] }));

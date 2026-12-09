@@ -120,7 +120,7 @@ export function stuckKeys(fold: WaveFold, states: TaskStates): string[] {
 /** Every task, started or pending, is `done` or `cancelled`, and at least one is `done`. */
 export function readyForReview(fold: WaveFold, states: TaskStates): boolean {
   const all = fold.tasks.map((task) => waveTaskState(task, states));
-  return fold.heldBy.length === 0 && all.every((state) => state !== "pending" && isFinal(state)) && all.includes("done");
+  return all.every((state) => state !== "pending" && isFinal(state)) && all.includes("done");
 }
 
 /** The wave has tasks and every one of them is `cancelled`. */
@@ -183,18 +183,11 @@ function sharedPath(a: readonly string[], b: readonly string[]): string | undefi
   return undefined;
 }
 
-/** The ids of the `others` with a task whose `files` share a path with `files`, each once. */
-export function fileHolders(files: readonly string[], others: readonly { id: string; tasks: readonly { files?: readonly string[] }[] }[]): string[] {
-  const holds = (wave: (typeof others)[number]) => wave.tasks.some((task) => task.files !== undefined && sharedPath(files, task.files) !== undefined);
-  return [...new Set(others.filter(holds).map((wave) => wave.id))];
-}
-
 /**
  * Refuses tasks that may change the same file in parallel: two tasks of `tasks` (the whole wave) with overlapping
- * `files` where neither waits for the other through `after`, and a task of `tasks` overlapping one of an `others` wave
- * (open waves this one is not ordered with). Throws a `FactoryError` `refused`.
+ * `files` where neither waits for the other through `after`. Throws a `FactoryError` `refused`.
  */
-export function checkFileOverlaps(tasks: readonly FilesTask[], others: readonly { tag: string; tasks: readonly FilesTask[] }[]): void {
+export function checkFileOverlaps(tasks: readonly FilesTask[]): void {
   const byKey = new Map(tasks.map((task) => [task.key, task]));
   // The graph is acyclic (`checkTaskGraph`), so the walk ends.
   const waitsFor = (key: string, other: string): boolean => (byKey.get(key)?.after ?? []).some((name) => name === other || waitsFor(name, other));
@@ -204,12 +197,6 @@ export function checkFileOverlaps(tasks: readonly FilesTask[], others: readonly 
       const path = other.files === undefined ? undefined : sharedPath(task.files, other.files);
       if (path === undefined || waitsFor(task.key, other.key) || waitsFor(other.key, task.key)) continue;
       throw new FactoryError("refused", `tasks ${task.key} and ${other.key} both change ${path}: let one wait for the other (after) or split the files`);
-    }
-    for (const wave of others) {
-      for (const other of wave.tasks) {
-        const path = other.files === undefined ? undefined : sharedPath(task.files, other.files);
-        if (path !== undefined) throw new FactoryError("refused", `task ${task.key} changes ${path}, as task ${other.key} of the open wave ${wave.tag}: wait for that wave (after) or split the files`);
-      }
     }
   }
 }

@@ -60,7 +60,7 @@ export const PLAN = feature({
           "- `after`: replaces the waves it waits for (`[]`: none); it then starts on the target's tip once they are merged",
           "- A changed goal or order pokes the runner; title, request and goals poke nothing",
           "- Answers `{wave, changed}`",
-          "- Refused: the wave is merged or cancelled; goal for a wave declared with tasks (no orchestrator) or one reviewing, merging, merged or cancelled (declare a new wave); goals for a wave without a plan or ids the plan file lacks; after once a task started or when it makes files overlap with an unordered open wave",
+          "- Refused: the wave is merged or cancelled; goal for a wave declared with tasks (no orchestrator) or one reviewing, merging, merged or cancelled (declare a new wave); goals for a wave without a plan or ids the plan file lacks; after once a task started",
         ].join("\n"),
       },
       {

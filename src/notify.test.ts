@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import type { TaskView } from "./core.ts";
-import { waveCard } from "./cards.ts";
 import { orchestratorQuestionKey, pendingNotices, type NoticeWave } from "./notify.ts";
 import type { WaveView } from "./waves.ts";
 import { SESSION, TASK_ID, WAVE_ID, task as fixtureTask, wave as fixtureWave, waveTask } from "./view-fixtures.ts";
@@ -193,21 +192,6 @@ test("the orchestrator's own question names waves.message and stops needing an a
   const [first] = pendingNotices([], [wave({}, [...base, ask])]);
   expect(first.key).toBe(`wave:${WAVE_ID}:note:2`);
   expect(first.card.rows).toContainEqual({ label: "next", text: "waves.message" });
-});
-
-test("an orchestrator's ordering of a wave is one quiet note with its reason; one without a reason gives none", () => {
-  const after = ["11111111-aaaa-bbbb-cccc-dddddddddddd"];
-  const [ordered] = pendingNotices([], [wave({}, [{ kind: "update", after, why: "WHY-1" } as { kind: string }])]);
-  expect(ordered.key.split(":")[2]).toBe("note");
-  expect(ordered.card.tone).toBe("quiet");
-  expect(ordered.text).toContain("WHY-1");
-  expect(pendingNotices([], [wave({}, [{ kind: "update", after } as { kind: string }])])).toEqual([]);
-});
-
-test("waveCard says which waves the orchestration waits for", () => {
-  const held = waveCard(fixtureWave({ heldBy: ["22222222-aaaa-bbbb-cccc-dddddddddddd"] }), "t").rows?.find((row) => row.label === "orchestration waits");
-  expect(held?.text).toContain("22222222");
-  expect(waveCard(fixtureWave({ heldBy: [] }), "t").rows?.some((row) => row.label === "orchestration waits")).toBe(false);
 });
 
 test("a question passed on stops needing an answer once its task is done or its wave final", () => {

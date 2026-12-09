@@ -10,17 +10,13 @@
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, and `notify_supervisor` (`registerReviewerTools`)
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `scout`, `feedback`, `contract_write`,
- *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `order_wave`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
+ *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each specification's contracts
  */
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { findWave, noteToSupervisor } from "../core-waves.ts";
-import { wavesHolding } from "../wave-start.ts";
-import { orderWave } from "../core-plan.ts";
-import { appendWaveEvents, listWaves, readWave } from "../waves.ts";
-import { validateTaskSpecs } from "../wave-tasks.ts";
 import { waveContractName, writePlanContract, writeWaveContract } from "../core-contracts.ts";
 import { CONTRACT_DIR, contractKind } from "../contracts.ts";
 import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV, type SpecificationContracts } from "../architect.ts";
@@ -36,7 +32,7 @@ import { registerFeedbackTool } from "./feedback-tool.ts";
 import { storePlanRecord } from "../feedback.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
 import { toolError, toolText } from "./tool.ts";
-import { agentChildEnv, agentValue, assignmentStartedAt, isFactoryPi, REVIEW_PLAN_ENV, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
+import { agentValue, assignmentStartedAt, isFactoryPi, REVIEW_PLAN_ENV, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
 import { registerVariants } from "./factory-agent.ts";
 
 export const NOTIFY_TOOL = "notify_supervisor";
@@ -154,7 +150,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     label: "Orchestration done",
     description: [
       "End your orchestrating turn: the wave then builds.",
-      "- Call it exactly once, as your last action; also when add_task held tasks or order_wave queued the wave",
+      "- Call it exactly once, as your last action",
       "- The decisions are stored as a fact of the wave's own contract, read by its coders, its reviewer and the next orchestrating session, and as decisions of the plan's brainstorm, for the owner",
     ].join("\n"),
     promptSnippet: "End the orchestrating turn with a summary and the wave's decisions",
@@ -202,7 +198,6 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       "Add a task to the wave; it starts as soon as the tasks of after are done.",
       "- tests is required: its empty lists mean no test",
       "- Refused like waves.add: a title that is no conventional commit, files overlapping a task of the wave it does not wait for",
-      "- Files an open wave not ordered with this one holds: the task is not added but recorded as held; the wave does not review, and you get a turn on it once those waves are merged or cancelled",
     ].join("\n"),
     promptSnippet: "Add a task to the wave; it starts at once",
     parameters: {
@@ -225,51 +220,8 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     execute: (_toolCallId, params: unknown) => serialized(async () => {
       if (!isRecord(params) || typeof params.change !== "string") return toolError("add_task: a task is written with change and tests, not with request");
       try {
-        const files = isRecord(params) && Array.isArray(params.files) && params.files.every((file) => typeof file === "string") ? (params.files as string[]) : undefined;
-        const holders = files === undefined ? [] : await wavesHolding(ids.wave, files);
-        if (holders.length > 0) {
-          validateTaskSpecs([params], (await readWave(ids.wave)).fold.tasks);
-          const key = String((params as Record<string, unknown>).key);
-          await appendWaveEvents(ids.wave, [{ kind: "held", key, by: holders.map((holder) => holder.id) }]);
-          const tags = holders.map((holder) => holder.tag).join(", ");
-          return toolText(
-            `Task ${key} not added: the open waves ${tags} hold its files. The wave does not review; you get a turn on it once they are merged or cancelled, and write the task then from the code as it is then. Go on with the tasks that can be added and end the turn with ${ORCHESTRATION_DONE_TOOL}; do not wait.`,
-            { held: key, by: holders },
-          );
-        }
         await rulingCall(ids.wave, { action: "waves.add", id: ids.wave, tasks: [params] });
         return toolText("Task added; it starts once what it waits for is done. Go on with the next.");
-      } catch (error) {
-        return failed(error);
-      }
-    }),
-  });
-  pi.registerTool({
-    name: "order_wave",
-    label: "Order wave",
-    description: "Queue a wave of the plan after other waves: it starts on the target's tip once they are merged and gets its orchestrating turn then. The supervisor is told your reason. Refused for a wave with a started task or one of another plan.",
-    promptSnippet: "Queue a wave of the plan after other waves",
-    parameters: {
-      type: "object",
-      required: ["after", "why"],
-      properties: {
-        wave: { type: "string", description: "Tag, id or unique id prefix of a wave of the plan, default the wave of this turn" },
-        after: { type: "array", items: { type: "string" }, description: "Tags or ids of the waves it waits for" },
-        why: { type: "string", description: "Why it waits, for the supervisor" },
-      },
-    } as never,
-    execute: (_toolCallId, params: unknown) => serialized(async () => {
-      const record = isRecord(params) ? params : {};
-      const why = nonEmptyString(record.why);
-      const after = Array.isArray(record.after) && record.after.every((name) => typeof name === "string") ? (record.after as string[]) : undefined;
-      if (why === undefined || after === undefined) return toolError("order_wave: why must not be empty and after must be a list of tags or ids");
-      try {
-        const named = nonEmptyString(record.wave);
-        const newestOfTag = named === undefined ? undefined : (await listWaves()).filter((file) => file.fold.tag === named && file.fold.stage !== "cancelled").at(-1);
-        const wave = newestOfTag ?? (await findWave(named ?? ids.wave));
-        if (wave.declaration.plan !== ids.plan) return toolError(`order_wave: wave ${wave.fold.tag} is not of this plan`);
-        await orderWave(wave.fold.id, after, why, agentChildEnv());
-        return toolText(`Wave ${wave.fold.tag} queued: it starts on the target's tip once those waves are merged and gets its orchestrating turn then. The supervisor is told.`);
       } catch (error) {
         return failed(error);
       }

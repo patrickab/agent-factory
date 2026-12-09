@@ -84,7 +84,6 @@ Characters of `name` + `description` + `JSON.stringify(parameters)` of every too
 | change_task | 2269 |
 | retry_task | 304 |
 | message_task | 411 |
-| order_wave | 600 |
 | ask_supervisor | 365 |
 | orchestration_done | 778 |
 | factory_visibility | 112 |

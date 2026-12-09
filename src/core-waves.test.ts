@@ -224,55 +224,6 @@ describe("waves", () => {
     }
   }, 60_000);
 
-  /** An open wave `hold/h1` of the wave's repository, written directly. */
-  async function holdingWave(wave: WaveView): Promise<string> {
-    const id = waveId(7, 1);
-    await createWave({ id, repo: wave.repo, tag: "hold/h1", plan: null, title: "feat: h", request: "r", branch: "main-hold-h1", target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
-    return id;
-  }
-
-  test("a wave with a held task returns to its orchestrator once the wave holding its files merged", async () => {
-    const wave = await buildingOrchestratedWave();
-    try {
-      const holder = await holdingWave(wave);
-      await appendWaveEvent(wave.id, { kind: "held", key: "x", by: [holder] });
-      await appendWaveEvent(holder, { kind: "stage", stage: "merged", reason: null });
-      await until(() => orchestratorCalls().length === 2, 60_000);
-      const brief = briefOf(orchestratorCalls()[1]?.prompt as string);
-      for (const text of ["hold/h1", "- a "]) expect(brief).toContain(text);
-      const returned = (await readWave(wave.id)).events.find((event) => event.kind === "stage" && event.stage === "orchestrating" && event.detail?.includes("hold/h1"));
-      expect(returned).toBeDefined();
-      await until(async () => (await orchestratingEvents(wave.id)).slice(-2).join() === "orchestrated GOAL-ONE,stage building", 60_000);
-      expect((await getWave(wave.id)).heldBy).toEqual([]);
-    } finally {
-      await endOrchestratedWave(wave.id);
-    }
-  }, 60_000);
-
-  test("a turn that added no task but held one builds, and orchestrates again once its holder is cancelled", async () => {
-    mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_REVIEW_GATE: reviewGate(), FAKE_ORCHESTRATION: "orchestrated" });
-    const repo = await registeredRepo();
-    const { store } = await startPlanStore(repo);
-    const wave = await startWave(repo, undefined, { goal: "GOAL-ONE", plan: store });
-    try {
-      const holder = await holdingWave(wave);
-      await until(() => noted("reviewing").length === 1, 60_000);
-      await appendWaveEvent(wave.id, { kind: "held", key: "x", by: [holder] });
-      releaseOrchestrator();
-      await until(() => orchestratedOn(wave.id, "GOAL-ONE"), 60_000);
-      expect(await getWave(wave.id)).toMatchObject({ stage: "building", heldBy: [holder], tasks: [] });
-      await appendWaveEvent(holder, { kind: "stage", stage: "cancelled", reason: null });
-      const orchestratedAgain = async () => {
-        const events = await orchestratingEvents(wave.id);
-        return events.slice(events.indexOf("orchestrated GOAL-ONE")).includes("stage orchestrating");
-      };
-      await until(orchestratedAgain, 60_000);
-    } finally {
-      await endOrchestratedWave(wave.id);
-    }
-  }, 60_000);
-
   test("turnSubject answers orchestrating for a first and a goal-change turn, ruling for a ruling, relaying for a relay turn, and the task of a coder's question", () => {
     const cases: [string, ReturnType<typeof turnSubject>][] = [
       ["A wave needs orchestrating: its brief is in /orchestrator/brief.md, read it with the read tool.", "orchestrating"],
@@ -596,23 +547,6 @@ describe("waiting on waves and the wave actions", () => {
     if (stage) await appendWaveEvent(WAVE(), { kind: "stage", stage, reason: stage === "blocked" ? "conflict" : null });
     return records;
   }
-
-  test("waves.retry of a blocked wave with held tasks builds, it does not review", async () => {
-    const repo = makeRepo();
-    await writtenWave(repo, ["done"]);
-    const holder = waveId(5, 2);
-    await createWave({ id: holder, repo, tag: "hold/h1", plan: null, title: "feat: h", request: "r", branch: "main-hold-h1", target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
-    await appendWaveEvent(WAVE(), { kind: "orchestrated", summary: "s", goal: "G" });
-    await appendWaveEvent(WAVE(), { kind: "held", key: "x", by: [holder] });
-    await appendWaveEvent(WAVE(), { kind: "stage", stage: "blocked", reason: "infra" });
-    try {
-      const { wave } = (await callAction("waves.retry", { id: WAVE() })) as { wave: WaveView };
-      expect(wave.stage).toBe("building");
-      expect((await readWave(WAVE())).events.some((event) => event.kind === "stage" && event.stage === "reviewing")).toBe(false);
-    } finally {
-      await stopWaveRunners(WAVE());
-    }
-  });
 
   test("waves.retry of a blocked started wave stacked on an unmerged wave builds, it does not review", async () => {
     const repo = makeRepo();

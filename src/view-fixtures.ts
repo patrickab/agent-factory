@@ -97,7 +97,6 @@ export function wave(over: Partial<WaveView> = {}): WaveView {
     gates: [],
     merge: null,
     points: null,
-    heldBy: [],
     minors: [],
     notes: [],
     updates: [],

@@ -2,14 +2,14 @@
  * An adjustable plan: `tasks.update` and `waves.update`, and the wave runner's side of a task's launch (`launchSpec`).
  * - Every change is an `update` event in the wave's log, checked and appended under its log lock
  * - A changed goal returns a started orchestrated wave to `orchestrating`: its orchestrator takes a turn before it reviews
- * - A changed `after` queues a wave none of whose tasks started after other waves (`orderWave`: the orchestrator's, with why)
+ * - A changed `after` queues a wave none of whose tasks started after other waves
  * - A pending task changes whole; a started one only its body, while its wave is orchestrating or building and the task
  *   is neither done, cancelled nor merging: its coder is sent the changed parts of its rendering first, then the body is stored
  */
 import { nonEmpty, type Handler, type Params } from "./core-shared.ts";
 import { findTask, pendingWaveTask, TASK_HANDLERS, taskView } from "./core-tasks.ts";
 import { findWave } from "./core-waves.ts";
-import { goalIds, resolveAfter, unorderedOpenWaves } from "./wave-start.ts";
+import { goalIds, resolveAfter } from "./wave-start.ts";
 import { lookWave } from "./wave-views.ts";
 import { requireModels } from "./models.ts";
 import { requireGoals } from "./plan-file.ts";
@@ -23,7 +23,7 @@ import { messageTask, type RunnerEnv } from "./launch.ts";
 import type { TaskRecord } from "./tasks.ts";
 import { liveWaveRunners, pokeWave } from "./wave-poke.ts";
 import { appendWaveEvents, listWaves, readWave, waveClosed, waveFinal, type FoldedTask, type NewWaveEvent, type WaveView } from "./waves.ts";
-import { checkFileOverlaps, checkTaskGraph, startsTasks } from "./wave-tasks.ts";
+import { checkTaskGraph, startsTasks } from "./wave-tasks.ts";
 
 /**
  * The runner is about to launch the pending task `key`: records a `launch` event and resolves with its spec as folded
@@ -164,7 +164,7 @@ async function changeStartedBody(record: TaskRecord, waveId: string, given: Body
 }
 
 /** `waves.update`: title, request, goal and `after` checked and appended under the log lock as one `update` event. */
-async function updateWave(params: Params, env?: RunnerEnv, why?: string): Promise<{ wave: WaveView; changed: boolean }> {
+async function updateWave(params: Params, env?: RunnerEnv): Promise<{ wave: WaveView; changed: boolean }> {
   const title = textParam("waves.update", params, "title");
   const request = textParam("waves.update", params, "request");
   const goal = textParam("waves.update", params, "goal");
@@ -191,7 +191,6 @@ async function updateWave(params: Params, env?: RunnerEnv, why?: string): Promis
     if (after !== undefined) {
       const startedKeys = await startedTaskKeys(id, fold.tasks);
       if (startedKeys.length > 0) throw new FactoryError("refused", `wave ${short(id)} has started tasks (${startedKeys.join(", ")}): its order cannot change any more`);
-      checkFileOverlaps(fold.tasks.filter((task) => !task.dropped), unorderedOpenWaves(waves, { id, repo, target, after }));
     }
     const event: NewWaveEvent = { kind: "update" };
     if (title !== undefined && title !== fold.title) event.title = title;
@@ -201,7 +200,6 @@ async function updateWave(params: Params, env?: RunnerEnv, why?: string): Promis
     const isOrderChanged = after !== undefined && (after.length !== fold.after.length || after.some((other) => !fold.after.includes(other)));
     if (isOrderChanged) event.after = after;
     if (Object.keys(event).length === 1) return null;
-    if (isOrderChanged && why !== undefined) event.why = why;
     poke = event.goal !== undefined || isOrderChanged;
     // A reordered wave is queued: its first turn after its start gets the goal.
     const returnsToOrchestrator = event.goal !== undefined && !isOrderChanged && fold.started && fold.stage !== "orchestrating";
@@ -223,11 +221,6 @@ async function startedTaskKeys(waveId: string, tasks: readonly FoldedTask[]): Pr
   const keys: string[] = [];
   for (const task of tasks) if (await isTaskStarted(waveId, task)) keys.push(task.key);
   return keys;
-}
-
-/** The orchestrator puts its wave after the waves `names` (tags or ids), for the reason `why`: true when the order changed. */
-export async function orderWave(id: string, names: string[], why: string, env?: RunnerEnv): Promise<boolean> {
-  return (await updateWave({ id, after: names }, env, why)).changed;
 }
 
 /**

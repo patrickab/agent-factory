@@ -2,8 +2,8 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { awaitsWaveRuling, waveTasksMerged, activeStages, orchestratedGoal, appendWaveEvent, appendWaveEvents, createWave, readWave, untoldContractChanges, untoldMessages, type WaveDeclaration, type WaveEvent, type WaveStage } from "./waves.ts";
-import { declaration, held, read, spec, stage, uuid } from "./wave-test-kit.ts";
+import { awaitsWaveRuling, waveTasksMerged, activeStages, orchestratedGoal, appendWaveEvent, appendWaveEvents, createWave, readWave, untoldContractChanges, untoldMessages, type WaveEvent, type WaveStage } from "./waves.ts";
+import { declaration, read, spec, uuid } from "./wave-test-kit.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
 
@@ -154,19 +154,7 @@ test("the active stages of a wave come from its stored stage, its tasks, its sco
   for (const [facts, stages] of cases) expect(activeStages(facts)).toEqual(stages);
 });
 
-describe("held tasks, messages and a changed order", () => {
-
-  test("heldBy collects the holders until the wave orchestrates or queues again", async () => {
-    const twoHeld = [held("a", ["w1"]), held("b", ["w1", "w2"])];
-    const cases: [WaveEvent[], Partial<WaveDeclaration>, string[]][] = [
-      [twoHeld, {}, ["w1", "w2"]],
-      [[...twoHeld, stage("building")], {}, ["w1", "w2"]],
-      [[...twoHeld, stage("building"), stage("orchestrating")], {}, []],
-      [[held("a", ["w1"]), { at: "t2", kind: "update", after: ["w3"] }], {}, []],
-      [[held("a", ["w1"]), { at: "t2", kind: "start", base: "b1" }], { after: ["w0"] }, []],
-    ];
-    for (const [events, overrides, heldBy] of cases) expect((await read(events, overrides)).heldBy).toEqual(heldBy);
-  });
+describe("messages and a changed order", () => {
 
   test("an update with the wave's after queues it again until its start", async () => {
     for (const goal of [undefined, "G"]) {

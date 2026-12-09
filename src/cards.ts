@@ -219,7 +219,6 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
       })),
       ...row("minors", view.points !== null && view.points.fixed + view.points.left > 0 && `fixed ${view.points.fixed}, left ${view.points.left}`),
       ...row("open points", view.points !== null && `${view.points.open} of this wave, ${view.points.planOpen} in the plan: plans.report lists them`),
-      ...row("orchestration waits", view.heldBy.length > 0 && `for the waves ${view.heldBy.map(short).join(", ")}: no review before they are merged or cancelled`),
       next(view.actions),
     ],
     findings: view.points !== null ? [] : [...findingsOf(last?.findings ?? [], view.minors), ...view.notes.map((note) => ({ severity: "minor" as const, text: `${note.kind}: ${note.text} (task ${note.task})` }))],

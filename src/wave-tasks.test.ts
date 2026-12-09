@@ -5,8 +5,8 @@ import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
 import type { TaskRole } from "./task-shape.ts";
 import type { WaveEvent } from "./waves.ts";
-import { allCancelled, passedReview, stackOf, strandedKeys, checkFileOverlaps, fileHolders, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState } from "./wave-tasks.ts";
-import { folded, held, read, spec, stage, states } from "./wave-test-kit.ts";
+import { allCancelled, passedReview, stackOf, strandedKeys, checkFileOverlaps, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState } from "./wave-tasks.ts";
+import { folded, read, spec, states } from "./wave-test-kit.ts";
 import type { State } from "./state.ts";
 import { restoreEnv } from "./core-test-kit.ts";
 
@@ -216,46 +216,22 @@ test("validateTaskSpecs normalises a structured body and refuses change without 
   expect(refusal).toBe("invalid");
 });
 
-test("checkFileOverlaps refuses overlapping files of unordered tasks, in the wave and against an open wave", () => {
+test("checkFileOverlaps refuses overlapping files of unordered tasks of the wave", () => {
   type Task = { key: string; after?: string[]; files?: string[] };
-  const rows: [Task[], Task[], boolean][] = [
-    [[{ key: "a", files: ["src/x.ts"] }, { key: "b", files: ["src/x.ts"] }], [], true],
-    [[{ key: "a", files: ["src/"] }, { key: "b", files: ["src/x.ts"] }], [], true],
-    [[{ key: "a", files: ["src/x.ts"] }, { key: "b", files: ["src/xy.ts"] }], [], false],
-    [[{ key: "a", files: ["src/"] }, { key: "m", after: ["a"] }, { key: "b", after: ["m"], files: ["src/x.ts"] }], [], false],
-    [[{ key: "a", files: ["src/x.ts"] }, { key: "b" }], [], false],
-    [[{ key: "a", files: ["src/x.ts"] }], [{ key: "c", files: ["src/"] }], true],
+  const rows: [Task[], boolean][] = [
+    [[{ key: "a", files: ["src/x.ts"] }, { key: "b", files: ["src/x.ts"] }], true],
+    [[{ key: "a", files: ["src/"] }, { key: "b", files: ["src/x.ts"] }], true],
+    [[{ key: "a", files: ["src/x.ts"] }, { key: "b", files: ["src/xy.ts"] }], false],
+    [[{ key: "a", files: ["src/"] }, { key: "m", after: ["a"] }, { key: "b", after: ["m"], files: ["src/x.ts"] }], false],
+    [[{ key: "a", files: ["src/x.ts"] }, { key: "b" }], false],
   ];
-  const refused = ([tasks, other]: (typeof rows)[number]) => {
+  const refused = ([tasks]: (typeof rows)[number]) => {
     try {
-      checkFileOverlaps(tasks, [{ tag: "other", tasks: other }]);
+      checkFileOverlaps(tasks);
       return false;
     } catch (error) {
       return (error as FactoryError).code === "refused";
     }
   };
-  expect(rows.map(refused)).toEqual(rows.map(([, , expected]) => expected));
-});
-
-describe("held tasks, messages and a changed order", () => {
-
-  test("readyForReview: not while tasks are held", async () => {
-    const done = states({ a: "done" });
-    const base: WaveEvent[] = [{ at: "t1", kind: "tasks", tasks: [spec("a")] }, { at: "t1", kind: "task", key: "a", taskId: "id-a", sessionId: "s-a" }];
-    expect(readyForReview(await read(base), done)).toBe(true);
-    expect(readyForReview(await read([...base, held("b", ["w1"])]), done)).toBe(false);
-    expect(readyForReview(await read([...base, held("b", ["w1"]), stage("orchestrating"), stage("building")]), done)).toBe(true);
-  });
-
-  test("fileHolders: the waves sharing a path, each once", () => {
-    const wave = (id: string, ...files: (string[] | undefined)[]) => ({ id, tasks: files.map((paths) => (paths === undefined ? {} : { files: paths })) });
-    const cases: [string[], ReturnType<typeof wave>[], string[]][] = [
-      [["src/a.ts"], [wave("w1", ["src/a.ts"], ["src/a.ts"])], ["w1"]],
-      [["src/"], [wave("w1", ["src/a.ts"])], ["w1"]],
-      [["src/a.ts"], [wave("w1", ["src/"])], ["w1"]],
-      [["src/a.ts"], [wave("w1", ["src/b.ts"]), wave("w2", undefined)], []],
-      [["src/a.ts", "lib/"], [wave("w1", ["lib/x.ts"]), wave("w2", ["docs/"]), wave("w3", undefined, ["src/a.ts"])], ["w1", "w3"]],
-    ];
-    for (const [files, others, holders] of cases) expect(fileHolders(files, others)).toEqual(holders);
-  });
+  expect(rows.map(refused)).toEqual(rows.map(([, expected]) => expected));
 });

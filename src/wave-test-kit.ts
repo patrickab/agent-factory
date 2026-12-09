@@ -200,5 +200,4 @@ export function folded(tasks: ReturnType<typeof spec>[], started: string[] = [])
   return read(events);
 }
 
-export const held = (key: string, by: string[]): WaveEvent => ({ at: "t1", kind: "held", key, by });
 export const stage = (to: "building" | "orchestrating"): WaveEvent => ({ at: "t2", kind: "stage", stage: to, reason: null });
