@@ -13,7 +13,6 @@ import { failingOnBase } from "./flaky-rerun.ts";
 import { coderFirstMessage } from "./launch.ts";
 import { contextPart, deliveredUses, recordContext } from "./context-launcher.ts";
 import { recordMapUse } from "./map-use.ts";
-import { sessionTask } from "./tasks.ts";
 import {
   abortLeftoverRebase,
   git,
@@ -351,8 +350,7 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
       const firstMessage = await coderFirstMessage(payload, deps.cwd);
       const rolePart = loaded.prompts.coder ? [contextPart("factory_role", ".factory/agents/coder.md", true, loaded.prompts.coder)] : [];
       await recordContext(deps.contextSession(), { type: "parts", parts: [...rolePart, ...firstMessage.parts] });
-      const taskRecord = await sessionTask(deps.sessionId());
-      await recordMapUse(taskRecord?.plan ?? null, deliveredUses(firstMessage.delivered, taskRecord?.role ?? "coder", deps.sessionId()));
+      await recordMapUse(payload.plan ?? null, deliveredUses(firstMessage.delivered, payload.role ?? "coder", deps.sessionId()));
       deps.sendUserMessage(firstMessage.text);
       return { ok: true };
     } finally {

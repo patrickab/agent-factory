@@ -231,6 +231,8 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
     ...(contracts === undefined ? {} : { prefix: contracts.prefix }),
     ...(input.files?.length ? { files: [...input.files] } : {}),
     ...(input.baseSha === undefined ? {} : { baseSha: input.baseSha }),
+    ...(input.plan ? { plan: input.plan } : {}),
+    ...(input.role === undefined ? {} : { role: input.role }),
   };
 
   const id = input.id ?? crypto.randomUUID();

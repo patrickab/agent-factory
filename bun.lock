@@ -5,8 +5,8 @@
     "": {
       "name": "agent-factory",
       "dependencies": {
-        "memory-store": "git+file:///home/noob/git/memory-store",
-        "repo-map": "git+file:///home/noob/git/repo-map",
+        "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425",
+        "repo-map": "github:patrickab/repo-map#fbae91b0cd4913f84104052d59cd06e50b6c3d1b",
       },
       "devDependencies": {
         "@earendil-works/pi-coding-agent": "1.5.2",
@@ -17,7 +17,7 @@
     },
   },
   "overrides": {
-    "memory-store": "git+file:///home/noob/git/memory-store",
+    "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425",
   },
   "packages": {
     "@anthropic-ai/sdk": ["@anthropic-ai/sdk@0.129.0", "", { "dependencies": { "json-schema-to-ts": "^3.1.1", "standardwebhooks": "^1.0.0" }, "peerDependencies": { "zod": "^3.25.0 || ^4.0.0" }, "optionalPeers": ["zod"], "bin": { "anthropic-ai-sdk": "bin/cli" } }, "sha512-MH7LB20kNpGLUpPTe2OG5XvL/KhX8HUO9XyBaFjgFk6TLS4Xjt0VPIuMKywe7POKKPslX+QxSlVok9e+8kG5Nw=="],
@@ -198,7 +198,7 @@
 
     "marked-cjk-friendly": ["marked-cjk-friendly@0.1.2", "", { "peerDependencies": { "marked": ">=15.0.0" } }, "sha512-GUj8HjiEbur9yhgUo52FBgKizggF1QtT6gVdrYdWW6ZB4lVVjgS3EyyXPyfyRD0V4ghGRPlO7MO80rgSWbm0eA=="],
 
-    "memory-store": ["memory-store@git+file:///home/noob/git/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425", { "bin": { "memory-store": "ts/cli/main.ts" } }, "96075ca51a570fd96fd5de7b2967e4ca3a3bc425"],
+    "memory-store": ["memory-store@github:patrickab/memory-store#96075ca", { "bin": { "memory-store": "ts/cli/main.ts" } }, "patrickab-memory-store-96075ca", "sha512-oCpnCmV4AFPCj2rFtYzwor/5sIHcSvS7wov9k26jx7gWEmodBHIYVzpy/691JMpKfJqXgAjRf3cjUGn7uekLrw=="],
 
     "minimatch": ["minimatch@11.0.3", "", { "dependencies": { "@isaacs/nonrecursive-glob-match": "^1.0.3", "brace-expansion": "^5.0.12" } }, "sha512-iny/40PEGkNJQ5/Pv6z3nm6FbRAby32GeZRjCUJk2WnNDbgPSTcdI+DDvLqsgBdD4cD5sMtMheqPPnehCCa8Nw=="],
 
@@ -224,7 +224,7 @@
 
     "quickjs-wasi": ["quickjs-wasi@3.6.2", "", {}, "sha512-FCqGtGOrMgzUiIrMNMA2YnsOxCNwo31dzqXvclXUC6xeT35NJLKXQJsvbeCTjvoFAwZgEAPg8U6+KAPDGXn8Mg=="],
 
-    "repo-map": ["repo-map@git+file:///home/noob/git/repo-map#cb5a5212ea4ee78fd6ea637e93f52ad2c94a6856", { "dependencies": { "memory-store": "git+file:///home/noob/git/memory-store" } }, "cb5a5212ea4ee78fd6ea637e93f52ad2c94a6856"],
+    "repo-map": ["repo-map@github:patrickab/repo-map#fbae91b", { "dependencies": { "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425" }, "bin": { "repo-map": "ts/cli.ts" } }, "patrickab-repo-map-fbae91b", "sha512-9TEbEoXLKEwg5jKx/t7giEiRyixKQzTSs2g0QVYpJ3VpBJsbdRPvJyM6PbeWxewjsvSwXHb9qMsskgSV8Nmx3Q=="],
 
     "retry": ["retry@0.12.0", "", {}, "sha512-9LkiTwjUh6rT555DtE9rTX+BKByPfrMzEAtnlEtdEwr3Nkffwiihqe2bWADg+OQRjt9gl6ICdmB/ZFDCGAtSow=="],
 

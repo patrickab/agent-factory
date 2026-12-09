@@ -38,12 +38,16 @@ const mapUseRecord = record("map-use", {
 
 const mapUseLog = (plan: string) => new Log(mapUseRecord, join(memoryStoreRoot(), plan, "run", "map-use.jsonl"), {});
 
-/** Append `uses` to `plan`'s log; nothing without a plan or its store folder. */
+/** Append `uses` to `plan`'s log, one append per role; nothing without a plan or its store folder. */
 export async function recordMapUse(plan: string | null, uses: readonly MapUse[]): Promise<void> {
   if (plan === null || uses.length === 0 || !existsSync(join(memoryStoreRoot(), plan))) return;
   const log = mapUseLog(plan);
   await mkdir(dirname(log.file), { recursive: true });
-  for (const { role, ...fields } of uses) await log.add(fields, role);
+  const usesByRole = Map.groupBy(uses, (use) => use.role);
+  for (const [role, roleUses] of usesByRole) {
+    const changes = roleUses.map(({ role: _role, ...fields }) => ({ op: "add" as const, data: fields }));
+    await log.appendWith(() => changes, role);
+  }
 }
 
 /** The uses of `plan`, oldest first. */

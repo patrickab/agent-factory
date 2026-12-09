@@ -248,7 +248,7 @@ The supervisor's loop:
   reads (`status`, `diff`, `log`, `show`, `blame`, `grep`, `ls-files`, `rev-parse`, `branch --list`, `worktree list`, ...),
   package installs and `sudo`, also inside `&&`, pipes, `$(...)`, `bash -c`, `xargs` and `find -exec`; reads, searches,
   tests and type checks run (their caches may be written). Their prompt says the shell is for reading and checking.
-  Every agent's failed tool calls are logged (`src/tool-failures.ts`: the plan's `run/tool-failures.jsonl`, else the factory home's) and `plans.report` lists them per role (`toolFailures`). Notices arrive
+  Every agent's failed tool calls (not a bash command's non-zero exit: that is its result) are logged (`src/tool-failures.ts`: the plan's `run/tool-failures.jsonl`, else the factory home's) and `plans.report` lists them per role (`toolFailures`). Notices arrive
   in the origin session as `factory-notice` messages with `details {key, card}`. Commands: `/factory init` (a draft
   `factory.yaml`), `/factory models [add|remove|set ...]`, `/factory waves` (the widget's rows: all open, all closed, the default), `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | architect <plan store>`, and in a
   task's session `/factory start|approve|retry|cancel`
@@ -387,6 +387,7 @@ pi install "$PWD"                  # Pi loads the extension from this clone
 ```
 
 - One copy: the CLI, the runners and the Pi extension all run from the clone. Update with `git pull`; a running session's `factory` tool uses the update at its next call, its notices, widget and tool schema after a reload
+- `memory-store` and `repo-map` come from GitHub pinned by commit (`github:patrickab/<repo>#<sha>`, in `dependencies` and memory-store also in `overrides`): to update a pin, set the new sha in `package.json` and run `bun install`, which rewrites `bun.lock`
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run` (each runner in
   a user scope of its own), `memory-store` (agents read contracts with it from their shell)
 - Linux only (`flock`, `/proc`)

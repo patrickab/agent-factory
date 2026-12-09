@@ -23,10 +23,10 @@
     "extensions": ["./src/pi/index.ts"]
   },
   "overrides": {
-    "memory-store": "git+file:///home/noob/git/memory-store"
+    "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425"
   },
   "dependencies": {
-    "memory-store": "git+file:///home/noob/git/memory-store",
-    "repo-map": "git+file:///home/noob/git/repo-map"
+    "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425",
+    "repo-map": "github:patrickab/repo-map#fbae91b0cd4913f84104052d59cd06e50b6c3d1b"
   }
 }

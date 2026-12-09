@@ -46,7 +46,7 @@ export const WAVES = feature({
         },
         overrides: { type: "object", properties: schemaOf("wave") },
       },
-      ["repo", "tag", "title", "request"],
+      ["repo", "tag", "title"],
       true,
       (_params, result: { wave: WaveView }) => waveCard(result.wave, `${result.wave.stage === "queued" ? "declared" : "started"} wave ${result.wave.tag}`),
     )),

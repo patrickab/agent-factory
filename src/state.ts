@@ -10,7 +10,7 @@ import type { StaleReason } from "repo-map";
 import type { CommitMessage } from "./commitmsg.ts";
 import type { MapGaps } from "./map-gaps.ts";
 import type { Tier } from "./settings.ts";
-import type { TaskLane } from "./task-shape.ts";
+import type { TaskLane, TaskRole } from "./task-shape.ts";
 import type { CommandResult, Timeout } from "./run.ts";
 import type { Usage } from "./util.ts";
 import type { ThinkingLevel } from "./waves.ts";
@@ -76,6 +76,10 @@ export interface StartPayload {
   files?: string[];
   /** The commit the task's change is taken against, when not HEAD at start (a conflict task's target tip). */
   baseSha?: string;
+  /** Only in the payload: the memory-store plan the coder's map uses are recorded in; none for a standalone task. */
+  plan?: string;
+  /** Only in the payload: the task's role, default coder. */
+  role?: TaskRole;
 }
 
 export interface Task extends StartPayload {
@@ -515,6 +519,6 @@ export function rejectingLines(findings: readonly Finding[]): string {
 export function parseStartPayload(text: string): StartPayload {
   const raw = JSON.parse(text) as Partial<StartPayload> | null;
   if (typeof raw?.request !== "string" || raw.request.trim() === "" || typeof raw.title !== "string" || raw.title.trim() === "" || !raw.settings || !raw.agents) throw new Error("the payload needs a request, a title, settings and agents");
-  const { request, title, settings, agents, prefix, files, baseSha } = raw;
-  return { request, title, settings, agents, ...(prefix?.trim() ? { prefix } : {}), ...(files?.length ? { files } : {}), ...(baseSha ? { baseSha } : {}) };
+  const { request, title, settings, agents, prefix, files, baseSha, plan, role } = raw;
+  return { request, title, settings, agents, ...(prefix?.trim() ? { prefix } : {}), ...(files?.length ? { files } : {}), ...(baseSha ? { baseSha } : {}), ...(plan ? { plan } : {}), ...(role ? { role } : {}) };
 }

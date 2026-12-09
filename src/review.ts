@@ -250,12 +250,16 @@ async function waitUnlessCancelled(ms: number, cancelled: () => boolean): Promis
   return !cancelled();
 }
 
-/** A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing). */
+/**
+ * A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).
+ * `isSystemPromptWritten`: the run (or a rate-limited run before it) wrote the system prompt file, so the child got it.
+ */
 export interface RoleRun {
   events: PiEvent[];
   end: RunEnd;
   durationMs: number;
   edited: string[];
+  isSystemPromptWritten: boolean;
 }
 
 export interface RoleSlotRequest {
@@ -294,10 +298,12 @@ export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSl
  * - Null: cancelled between runs
  */
 export async function runRoleChild(role: "reviewer" | "orchestrator" | "architect" | "scout", input: RoleLaunch): Promise<RoleRun | null> {
+  let isSystemPromptWritten = false;
   for (let retry = 0; ; retry++) {
     const run = await runRoleChildOnce(role, input);
+    isSystemPromptWritten ||= run.isSystemPromptWritten;
     const error = rateLimitError(run.events);
-    if (error === null || retry === RATE_LIMIT_RETRIES) return run;
+    if (error === null || retry === RATE_LIMIT_RETRIES) return { ...run, isSystemPromptWritten };
     const waitMs = (Number(process.env.FACTORY_RATE_LIMIT_WAIT_MS) || FIRST_RATE_LIMIT_WAIT_MS) * 2 ** retry;
     input.log(`the ${role} hit a rate limit (${error}): retry ${retry + 1} of ${RATE_LIMIT_RETRIES} in ${Math.round(waitMs / 1000)}s`);
     if (!(await waitUnlessCancelled(waitMs, input.cancelled))) return null;
@@ -339,7 +345,7 @@ async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "architect" 
     for (const args of [["checkout", "--quiet", "--force", "--detach", start.head], ["clean", "-fdq"], ["read-tree", "--reset", "-u", "HEAD", start.tree], ["reset", "--quiet"]]) await git(runCommand, folder, args);
     input.log(`the ${role} changed its worktree (${edited.join(", ")}): put back, its run is void`);
   }
-  return { events, end, durationMs, edited };
+  return { events, end, durationMs, edited, isSystemPromptWritten: isFileDue };
 }
 
 /** A run's recorded parts: the system prompt as sent (broken down when composed in this run), then its volatile parts. */

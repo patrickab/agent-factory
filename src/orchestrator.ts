@@ -260,14 +260,16 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     const run = await withRoleSlot(slotRequest, async (slot, folder) => {
       const map = await goalMap(folder, fold.goal ?? "", fold.base);
       const turnPrompt = await turn.prompt(folder, map);
-      // Only an orchestrating turn's brief holds the goal pages; the root page (first) is in every turn's system prompt.
-      const delivered = turn.kind === "orchestrate" ? map.delivered : map.delivered.slice(0, 1);
-      await recordMapUse(fold.plan, deliveredUses(delivered, "orchestrator", sessionId));
       const prompt = [turnPrompt.text, ...messageSection, ...contractSection].join("\n");
       const values = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: folder, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
       const systemMap = { rootPage: map.inputs.rootPage, moduleMap: map.inputs.moduleMap };
       const launch = { slot, systemMap, dir, sessionId, agentRole: "orchestrator" as const, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
-      return await runRoleChild("orchestrator", launch);
+      const run = await runRoleChild("orchestrator", launch);
+      // The root page (first) goes in the system prompt, sent only when its file is written; only an orchestrating turn's brief holds the goal pages.
+      const rootPages = run?.isSystemPromptWritten ? map.delivered.slice(0, 1) : [];
+      const briefPages = turn.kind === "orchestrate" ? map.delivered.slice(1) : [];
+      await recordMapUse(fold.plan, deliveredUses([...rootPages, ...briefPages], "orchestrator", sessionId));
+      return run;
     });
     if (run === null || run.end.kind === "cancelled" || deps.cancelled()) return null;
     const isSettled = run.end.kind === "settled";
