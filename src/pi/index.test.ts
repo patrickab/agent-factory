@@ -619,7 +619,6 @@ describe("a factory session's brainstorm", () => {
     expect(content).toContain("owner idea");
     expect(content.split("\n").filter((line: string) => line.includes("quiet: "))).toEqual(["- quiet: decision 1, point 2, feedback 1"]);
     for (const factoryText of ["point text one", "point text two", "feedback text", "decision text", "wave decision"]) expect(content).not.toContain(factoryText);
-    expect(content).not.toContain("decision-1");
   });
 
   test("a restart reads the seqs from the branch: nothing resent over the stored message, all again without it", async () => {

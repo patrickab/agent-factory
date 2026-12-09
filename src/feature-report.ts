@@ -312,7 +312,10 @@ export async function planSummary(store: string): Promise<string> {
       const lines = waves.flatMap((wave, index) => (servedGoals(wave.declaration.goals, file).includes(goal.id) ? linesOf(index) : []));
       return lines.length === 0 ? [] : [`- ${goal.id}: ${goal.title}`, ...lines.map((line) => `  - ${line}`)];
     });
-    return [`## ${title}`, "", ...(goalBlocks.length === 0 ? ["- none"] : goalBlocks), ""];
+    const unservedLines = waves.flatMap((wave, index) => (goals.some((goal) => servedGoals(wave.declaration.goals, file).includes(goal.id)) ? [] : linesOf(index)));
+    const unservedBlock = unservedLines.length === 0 ? [] : ["- waves serving no goal of the plan file", ...unservedLines.map((line) => `  - ${line}`)];
+    const blocks = [...goalBlocks, ...unservedBlock];
+    return [`## ${title}`, "", ...(blocks.length === 0 ? ["- none"] : blocks), ""];
   };
   const closingSections = [
     ...closingSection("Deviations from the specification", (index) => closings[index]!.deviations),
