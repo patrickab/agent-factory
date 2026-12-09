@@ -3,7 +3,7 @@
  * Appends `declared`, `landed` (the central branch is merged into the target) and one `minors_declared` per minors wave.
  * A store that already has `run/plan-state.json` is skipped. Run once at the deploy (`bun scripts/migrate-plan-log.ts`), then delete this script.
  * Run `scripts/migrate-wave-state.ts` first: minors waves are found through the waves' `fold.json`. Throws before touching a store
- * when a wave linked from `wavesDir()` has none.
+ * when a wave linked from `wavesDir()` has none (a dangling link is skipped). A store that has both `run/plan.md` and a plan log is reported, not touched.
  */
 import { existsSync, readdirSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
@@ -54,7 +54,7 @@ async function migrate(store: string, text: string): Promise<string> {
   return `wrote ${wrote.join(", ")}`;
 }
 
-const waveIdsWithoutFold = (existsSync(wavesDir()) ? readdirSync(wavesDir()) : []).filter((id) => isWaveId(id) && !existsSync(join(waveDir(id), "fold.json")));
+const waveIdsWithoutFold = (existsSync(wavesDir()) ? readdirSync(wavesDir()) : []).filter((id) => isWaveId(id) && existsSync(waveDir(id)) && !existsSync(join(waveDir(id), "fold.json")));
 if (waveIdsWithoutFold.length > 0) {
   throw new Error(`${waveIdsWithoutFold.length} waves have no fold.json (first: ${waveIdsWithoutFold[0]}): run scripts/migrate-wave-state.ts first`);
 }
@@ -65,7 +65,11 @@ for (const repoDir of readdirSync(root, { withFileTypes: true }).filter((entry) 
   for (const planDir of readdirSync(join(root, repoDir.name), { withFileTypes: true }).filter((entry) => entry.isDirectory())) {
     const store = `${repoDir.name}/${planDir.name}`;
     const text = await ifMissing(readFile(join(root, store, "run", "plan.md"), "utf8"), undefined);
-    if (text === undefined || (await readPlanState(store)) !== null) continue;
+    if (text === undefined) continue;
+    if ((await readPlanState(store)) !== null) {
+      console.log(`${store}: has both run/plan.md and a plan log (an earlier run failed midway?): repair by hand`);
+      continue;
+    }
     console.log(`${store}: ${await migrate(store, text)}`);
     total++;
   }

@@ -1,10 +1,13 @@
 /**
  * The core's contract actions (`contracts.apply`) and the check of `waves.start`'s `contracts`.
- * - `contracts.apply`: one memory-store op on one fact, under the contracts lock; a contract the store lacks is created. An orchestrated wave listing the
- *   contract has its orchestrator told (`orchestrators`), who passes it on to the coders it affects. In a wave declared
- *   with tasks a running task gets the follow-up at once, another started one on its record for its next turn; its stamp
- *   is stored either way, so `contractCheck` says it once. An orchestrator's write (`writeWaveContract`) carries its wave as `orchestrator`,
- *   so the change reaches every other orchestrator whose wave lists the contract and never the writer. The answer and the wave's event name the changed parts (`contractChanges`). Pending tasks read the contract at their launch
+ * - `contracts.apply`: one memory-store op on one fact, under the contracts lock; a contract the store lacks is created
+ * - An orchestrated wave listing the contract has its orchestrator told (`orchestrators`), who passes it on to the
+ *   coders it affects
+ * - In a wave declared with tasks a running task gets the follow-up at once, another started one on its record for its
+ *   next turn; its stamp is stored either way, so `contractCheck` says it once
+ * - An orchestrator's write (`writeWaveContract`) carries its wave as `orchestrator`, so the change reaches every other
+ *   orchestrator whose wave lists the contract and never the writer
+ * - The answer and the wave's event name the changed parts (`contractChanges`); pending tasks read the contract at their launch
  */
 import { contractKind, type ContractChange, contractNote, CONTRACT_DIR, contractChanges, isContractName, readContract, reportContractChange, stampOf, WAVE_CONTRACT_PREFIX, withContractsLock } from "./contracts.ts";
 import { apply, facts } from "./store.ts";

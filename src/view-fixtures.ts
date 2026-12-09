@@ -19,7 +19,7 @@ export function task(over: Partial<TaskView> = {}): TaskView {
     title: "feat(waves): declare a wave",
     createdAt: "2025-01-02T10:07:16.000Z",
     tag: "factory/w1",
-    plan: "agent-factory/waves run/plan.md",
+    plan: "agent-factory/waves",
     wave: null,
     contextHandles: { coder: `coder:${TASK_ID}`, reviewer: `reviewer:${TASK_ID}` },
     origin: null,

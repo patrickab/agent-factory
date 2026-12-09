@@ -21,7 +21,8 @@ export const CONTRACTS = feature({
           "  - Orchestrated wave: its orchestrator gets the change at its next turn (a building wave is poked); coders are not told directly",
           "  - Wave declared with tasks: running tasks get a follow-up, other started ones keep it for their next turn, pending ones read it at launch, done ones are reported",
           "- Answers `{store, name, changed, changes, notified, kept, done, orchestrators: {wave, tag}[]}`; nothing changed: empty lists; a change that only adds reports no done task",
-          "- A contract the store does not hold is created: write_doc makes the one document, any other op a directory of facts\n- Refused: an op other than write_doc on a one-document contract; an invalid op or path",
+          "- A contract the store does not hold is created: write_doc makes the one document, any other op a directory of facts",
+          "- Refused: an op other than write_doc on a one-document contract; an invalid op or path",
         ].join("\n"),
       },
       {

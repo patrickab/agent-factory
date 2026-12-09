@@ -466,7 +466,6 @@ export async function appendWaveEvents(id: string, events: NewWaveEvent[] | ((fo
     if ((await ifMissing(stat(wavePath(id)), null)) === null) throw new FactoryError("not_found", `no wave ${id}`);
     const log = waveLog(id);
     const stored = await readStoredFold(id, waveDir(id));
-    const wasFinal = waveFinal(stored.fold.stage);
     // Actions after the fold's seq were logged by an append that crashed before it wrote the fold file.
     const current = foldActions(stored, await log.since(stored.seq));
     const chosen = typeof events === "function" ? await events(current.fold) : events;
@@ -478,7 +477,9 @@ export async function appendWaveEvents(id: string, events: NewWaveEvent[] | ((fo
       applyWaveEvent(current.fold, current.declaration, event);
     }
     await writeAtomic(join(waveDir(id), FOLD_FILE), JSON.stringify(current));
-    if (waveFinal(current.fold.stage) !== wasFinal) await indexWave(current.fold);
+    // Judged against the index entry, not the stored fold: a crash between the fold file and the index leaves them apart.
+    const isOpenInIndex = (await readIndex(indexPath(current.fold.repo)))[id] === null;
+    if (waveFinal(current.fold.stage) === isOpenInIndex) await indexWave(current.fold);
     return written;
   });
 }

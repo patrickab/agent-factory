@@ -143,7 +143,16 @@ async function measureFactoryTool(): Promise<RoleReport[]> {
 const total = (report: RoleReport) => report.tools.reduce((sum, tool) => sum + (tool.chars ?? 0), 0);
 
 function render(reports: RoleReport[]): string {
-  const lines = ["## Totals", "", "| role | tools | chars |", "| --- | --- | --- |"];
+  const lines = [
+    "# Tool sizes",
+    "",
+    "Characters of `name` + `description` + `JSON.stringify(parameters)` of every tool the factory registers, per role; regenerate with `bun scripts/tool-sizes.ts`.",
+    "",
+    "## Totals",
+    "",
+    "| role | tools | chars |",
+    "| --- | --- | --- |",
+  ];
   for (const report of reports) lines.push(`| ${report.role} | ${report.tools.filter((tool) => tool.chars !== null).length} | ${total(report)} |`);
   for (const report of reports) {
     lines.push("", `## ${report.role}`, "", "| tool | chars |", "| --- | --- |");
