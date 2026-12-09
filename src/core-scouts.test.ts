@@ -2,12 +2,12 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction, type TaskView } from "./core.ts";
-import { caseDir, expectError, fakeRecord, git, ID_1, ID_2, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { caseDir, fakeRecord, git, ID_1, ID_2, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { scoutTier, sendScout, waitForScout } from "./core-scouts.ts";
 import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutCallerKind, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
 import type { Tier } from "./settings.ts";
 import { FactoryError } from "./util.ts";
-import { readStore } from "./store-test-kit.ts";
+import { readPage } from "repo-map";
 import { acquireSlot, type SlotLease, type SlotOwner } from "./pi-slots.ts";
 import { createWave } from "./waves.ts";
 import type { AgentLaunch } from "./state.ts";
@@ -25,7 +25,7 @@ useCoreFixture();
 const MAP_STORE = "repo";
 const PLAN = "repo/one";
 const OTHER_PLAN = "repo/two";
-const WRITES = ["map/a/b"];
+const WRITES = ["src"];
 const storeRoot = () => join(caseDir, "stores");
 
 const scoutPlan = (plan: object) => (process.env.FAKE_SCOUT = JSON.stringify(plan));
@@ -50,7 +50,7 @@ describe("scouts.start", () => {
     const repo = makeRepo();
     await callAction("repos.add", { repo });
     await callAction("settings.set", { repo, settings: { models: { small: "a/b" } } });
-    const result = (await callAction("scouts.start", { concern: "how a.txt is made", questions: ["who writes it?"], writes: ["map/a/b"], wait: true }, { cwd: repo, origin: "session-1" })) as {
+    const result = (await callAction("scouts.start", { concern: "how a.txt is made", questions: ["who writes it?"], writes: ["src"], wait: true }, { cwd: repo, origin: "session-1" })) as {
       scout: ScoutView;
       timedOut: boolean;
     };
@@ -63,7 +63,7 @@ describe("scouts.start", () => {
     const repo = makeRepo();
     await callAction("repos.add", { repo });
     await callAction("settings.set", { repo, settings: { models: { mini: "a/b" } } });
-    const result = (await callAction("scouts.start", { concern: "why the cache misses", questions: ["how big is the map?"], tier: "mini", writes: ["map/a/b"], wait: true }, { cwd: repo, origin: "session-1" })) as { scout: ScoutView };
+    const result = (await callAction("scouts.start", { concern: "why the cache misses", questions: ["how big is the map?"], tier: "mini", writes: ["src"], wait: true }, { cwd: repo, origin: "session-1" })) as { scout: ScoutView };
     expect(result.scout).toMatchObject({ state: "done", agent: { tier: "mini", model: "a/b" } });
     expect(result.scout.usage?.cost).toBeGreaterThan(0);
     const [message] = noted<string>("prompt");
@@ -74,7 +74,7 @@ describe("scouts.start", () => {
   test("the scout's first prompt holds its role text, then its concern, then its questions", async () => {
     const repo = makeRepo();
     await callAction("repos.add", { repo });
-    await callAction("scouts.start", { concern: "CONCERN-X", questions: ["QUESTION-Y"], writes: ["map/a/b"], wait: true }, { cwd: repo, origin: "session-1" });
+    await callAction("scouts.start", { concern: "CONCERN-X", questions: ["QUESTION-Y"], writes: ["src"], wait: true }, { cwd: repo, origin: "session-1" });
     const [prompt] = noted<string>("prompt");
     const roleAt = prompt.indexOf(PROMPT_SCOUT.slice(0, 40));
     expect(roleAt).toBeGreaterThanOrEqual(0);
@@ -96,7 +96,7 @@ describe("scouts.start", () => {
       const lease = orchestratedWave === undefined ? undefined : await leaseSlot(repo, { kind: "wave", id: orchestratedWave });
       try {
         const cwd = lease?.slot.dir ?? repo;
-        const result = (await callAction("scouts.start", { concern: `c ${expected.tier}`, questions: [], writes: ["map/a/b"], wait: true, ...extra }, { cwd, origin: "session-1" })) as { scout: ScoutView };
+        const result = (await callAction("scouts.start", { concern: `c ${expected.tier}`, questions: [], writes: ["src"], wait: true, ...extra }, { cwd, origin: "session-1" })) as { scout: ScoutView };
         expect(result.scout.agent).toEqual(expected);
       } finally {
         await lease?.release();
@@ -121,21 +121,14 @@ describe("scouts.start", () => {
     }
   });
 
-  test("a scout without writes, or with a path that is not map/<area>/<subject>, is refused", async () => {
+  test("a scout writes only the overviews of its writes, as itself, at its HEAD", async () => {
     const repo = makeRepo();
-    for (const params of [{ concern: "a" }, { concern: "a", writes: ["map/a"] }]) await expectError(callAction("scouts.start", params, { cwd: repo }), "invalid");
-    expect(await scoutDirs()).toEqual([]);
-  });
-
-  test("a scout writes only its paths of the repository's map, stamped with its HEAD", async () => {
-    const repo = makeRepo();
-    scoutPlan({ writes: [{ path: "map/a/b", description: "b", text: "a.txt:1 holds a", files: ["a.txt"] }, { path: "map/a/c", description: "c", text: "a.txt:1 holds c", files: ["a.txt"] }] });
-    const { scout } = (await callAction("scouts.start", { concern: "a", writes: ["map/a/b"], wait: true }, { cwd: repo, origin: "s" })) as { scout: ScoutView };
-    const head = git(repo, "rev-parse", "HEAD");
-    const memories = readStore(storeRoot(), MAP_STORE).memories;
-    expect(memories["map/a/b"]).toEqual([`a.txt:1 holds a\nfiles: a.txt\n(explored at ${head})`]);
-    expect(memories["map/a/c"] ?? []).toEqual([]);
-    expect(scout.written).toEqual(["map/a/b"]);
+    scoutPlan({ writes: [{ directory: ".", text: "ROOT-OVERVIEW" }, { directory: "src", text: "SRC-OVERVIEW" }] });
+    const { scout } = (await callAction("scouts.start", { concern: "a", writes: ["./"], wait: true }, { cwd: repo, origin: "s" })) as { scout: ScoutView };
+    const page = await readPage(repo, "", { store: MAP_STORE });
+    expect(page.overview).toMatchObject({ text: "ROOT-OVERVIEW", author: { role: "scout", id: scout.id }, stale: [] });
+    expect(scout.writes).toEqual([""]);
+    expect(scout.written).toEqual([""]);
   });
 
   test("a scout sees its caller's folder with uncommitted and new files, and leaves that folder and the repository as they were", async () => {
@@ -222,12 +215,12 @@ describe("shared scouts of a repository", () => {
     const repo = makeRepo();
     const [first, second] = await tasksOfPlans(repo, [PLAN, OTHER_PLAN]);
     scoutPlan({ hold: true });
-    const own = await start({ concern: "How  the map\nis written", questions: ["where?"], writes: ["map/a/b"] }, first);
+    const own = await start({ concern: "How  the map\nis written", questions: ["where?"], writes: ["src"] }, first);
     expect(own.joined).toBe(false);
     await until(async () => (await scoutView(await dirOf(own.scout.id))).state === "running");
 
     const joined = await start({ concern: "how the map is written", questions: ["when?"], writes: ["map/a/c"] }, second);
-    expect(joined).toMatchObject({ joined: true, scout: { id: own.scout.id, caller: { kind: "task", id: ID_1 }, questions: ["where?"], writes: ["map/a/b"] } });
+    expect(joined).toMatchObject({ joined: true, scout: { id: own.scout.id, caller: { kind: "task", id: ID_1 }, questions: ["where?"], writes: ["src"] } });
     const session = await start({ concern: "how the map is written", writes: WRITES }, repo, "session-1");
     expect(session).toMatchObject({ joined: true, scout: { id: own.scout.id } });
     expect(await scoutDirs()).toHaveLength(1);
@@ -282,10 +275,10 @@ describe("shared scouts of a repository", () => {
   test("sendScout and waitForScout run a scout for a caller inside the factory", async () => {
     const repo = makeRepo();
     const caller = { kind: "plan" as const, id: PLAN };
-    const sent = await sendScout({ caller, plan: PLAN, wave: null, dir: repo, concern: "a", questions: [], writes: ["map/a/b"] });
+    const sent = await sendScout({ caller, plan: PLAN, wave: null, dir: repo, concern: "a", questions: [], writes: ["src"] });
     const { scout, timedOut } = await waitForScout(sent.dir);
     expect(timedOut).toBe(false);
-    expect(scout).toMatchObject({ state: "done", caller, plan: PLAN, writes: ["map/a/b"], mapStore: MAP_STORE });
+    expect(scout).toMatchObject({ state: "done", caller, plan: PLAN, writes: ["src"], mapStore: MAP_STORE });
   });
 });
 
@@ -299,7 +292,7 @@ describe("scout records", () => {
     questions: [],
     mapStore: "map",
     plan: null,
-    writes: ["map/a/b"],
+    writes: ["src"],
     commit: "c",
     agent: { tier: "small", model: "a/b", thinking: null },
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -308,7 +301,7 @@ describe("scout records", () => {
 
   test.each([
     ["nulls", declaration({})],
-    ["set values", declaration({ caller: { kind: "plan", id: "repo/one" }, plan: "repo/one", agent: { tier: "big", model: "p/m", thinking: null }, questions: ["why?", "how?"], writes: ["map/a/b", "map/c/d"] })],
+    ["set values", declaration({ caller: { kind: "plan", id: "repo/one" }, plan: "repo/one", agent: { tier: "big", model: "p/m", thinking: null }, questions: ["why?", "how?"], writes: ["src", "src/pi"] })],
   ])("a declaration with %s reads back the same, queued", async (_name, written) => {
     const dir = scoutDir(written.caller, written.id);
     await writeScoutDeclaration(dir, written);

@@ -53,6 +53,8 @@ The orchestrator's question is a notice naming `waves.message`; a message its or
 
 A merged wave's notice is one line without a turn; a plan wave's milestone-ending merge does not wake the supervisor, a plan-less milestone's merge does, without listing the milestone's waves. A wave's card lists its own tasks, each with its commit once merged. The landing of a plan wakes it with the plan card.
 
+`plans.report`'s card has a row `map` when the plan's map-use log has lines: the overviews delivered and how many were current, the directories cited in decisions, the confirms, replacements and refused writes, and per wave its orchestrator's reads before its first task. A scout's card lists in `written` the directories whose overview it wrote, until its report arrives.
+
 The architect's notice goes to the session that caused its turn: a turn that ended `done` is quiet, one row per specification with the contracts it provides and consumes; a turn that `failed` or was `interrupted` is an attention notice with the error and a `next` row naming a write of the plan record or a specification to retry.
 
 ## The card

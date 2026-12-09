@@ -1,73 +1,107 @@
-/** The map tools (`map-tools.ts`) registered on a stand-in Pi, against the memory-store library under the case's root. */
-import { beforeEach, describe, expect, test } from "bun:test";
+/** The map tools (`map-tools.ts`) registered on a stand-in Pi, against a real git repo and memory-store under the case's root. */
+import { beforeEach, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { headCommit, readMap } from "repo-map";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { headCommit, readPage } from "repo-map";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { caseDir, git, makeRepo, useCoreFixture } from "../core-test-kit.ts";
-import { readStore, writeStore } from "../store-test-kit.ts";
-import { facts } from "../store.ts";
-import { registerMapTools, type MapToolContext, type MapToolName } from "./map-tools.ts";
+import { snapshotCommit } from "../git.ts";
+import { readMapUse } from "../map-use.ts";
+import { runCommand } from "../run.ts";
+import { writtenLog } from "../scouts.ts";
+import { mapToolContext, registerMapTools, type MapAgent, type MapToolContext } from "./map-tools.ts";
 
 useCoreFixture();
 
-const STORE = "repo";
+const PLAN = "repo/plan";
 const storeRoot = () => join(caseDir, "stores");
+const CODER: MapAgent = { role: "coder", author: { role: "coder", id: "task-1" }, plan: PLAN, session: "session-1" };
 
-type Result = { isError?: boolean; content: { text: string }[] };
-type Tool = { execute: (id: string, params: unknown, signal?: AbortSignal, onUpdate?: undefined, ctx?: ExtensionContext) => Promise<Result> };
+type Result = { isError?: boolean; content: { text: string }[]; details?: { version?: string } };
+type Tool = { execute: (id: string, params: unknown) => Promise<Result> };
 
-function tools(names: readonly MapToolName[], context: MapToolContext): Map<string, Tool> {
+/** `map_read` and `map_write` over `context`. */
+function mapTools(context: MapToolContext): { read: (params: unknown) => Promise<Result>; write: (params: unknown) => Promise<Result> } {
   const registered = new Map<string, Tool>();
   const pi = { registerTool: (tool: Tool & { name: string }) => registered.set(tool.name, tool) };
-  registerMapTools(pi as unknown as ExtensionAPI, names, async () => context);
-  return registered;
+  registerMapTools(pi as unknown as ExtensionAPI, ["map_read", "map_write"], async () => context);
+  return { read: (params) => registered.get("map_read")!.execute("call", params), write: (params) => registered.get("map_write")!.execute("call", params) };
+}
+
+/** A repository with `src/a.ts`; the plan's store folder exists, so map-use lines are recorded. */
+function repoWithSource(): string {
+  const repo = makeRepo();
+  mkdirSync(join(repo, "src"));
+  writeFileSync(join(repo, "src/a.ts"), "/** A-HEADER */\nexport const a = 1;\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "src");
+  mkdirSync(join(storeRoot(), PLAN), { recursive: true });
+  return repo;
 }
 
 beforeEach(() => {
-  Object.assign(process.env, { MEMORY_STORE_ROOT: storeRoot() });
+  process.env.MEMORY_STORE_ROOT = storeRoot();
 });
 
-describe("map tools", () => {
-  test("write only the context's paths and read the listing and the facts", async () => {
-    const repo = makeRepo();
-    const commit = await headCommit(repo);
-    writeStore(storeRoot(), STORE, { memories: { "map/a/c": ["kept\n(explored at c0)"] }, docs: {}, dirs: ["map"], descriptions: { "map/a/c": "c" } });
-    const registered = tools(["map_read", "map_write", "map_retire"], { store: STORE, cwd: repo, commit, by: "coder", writes: ["map/a/b"] });
-    expect([...registered.keys()].sort()).toEqual(["map_read", "map_retire", "map_write"]);
-    const call = (name: string, params: unknown) => registered.get(name)!.execute("call", params);
+test("map_read answers the page with the overview's version; a write on an old base is refused with the newer one", async () => {
+  const repo = repoWithSource();
+  const tools = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
 
-    expect((await call("map_write", { path: "map/a/b", text: "fact", files: ["a.txt"], description: "b" })).isError).toBeUndefined();
-    const before = readStore(storeRoot(), STORE);
-    expect(before.memories["map/a/b"]).toEqual([`fact\nfiles: a.txt\n(explored at ${commit})`]);
-    expect((await call("map_write", { path: "map/a/c", text: "other", files: ["a.txt"] })).isError).toBe(true);
-    expect((await call("map_retire", { path: "map/a/c" })).isError).toBe(true);
-    expect(readStore(storeRoot(), STORE)).toEqual(before);
+  const first = await tools.write({ directory: "src/", text: "FIRST" });
+  expect(first.isError).toBeUndefined();
+  const firstVersion = first.details!.version!;
+  const page = (await tools.read({ directory: "src" })).content[0].text;
+  expect(page).toContain(firstVersion);
+  expect(page).toContain("FIRST");
+  expect(page).toContain("A-HEADER");
 
-    const listing = (await call("map_read", {})).content[0].text;
-    expect(listing).toContain("map/a/b");
-    expect(listing).toContain("map/a/c");
-    expect((await call("map_read", { paths: ["map/a/b"] })).content[0].text).toContain(`[${(await facts(STORE, "map/a/b"))[0].id}]`);
-    expect((await call("map_read", { paths: ["map/a/missing"] })).content[0].text).toContain("map/a/missing");
-  });
+  const second = await tools.write({ directory: "src", base: firstVersion, text: "SECOND" });
+  const refused = await tools.write({ directory: "src", base: firstVersion, text: "THIRD" });
+  expect(refused.isError).toBe(true);
+  expect(refused.content[0].text).toContain("SECOND");
+  expect(refused.content[0].text).toContain(second.details!.version!);
+  const overview = (await readPage(repo, "src", { store: "repo" })).overview;
+  expect(overview).toMatchObject({ text: "SECOND", version: second.details!.version });
 
-  test("map_write stores the files a fact is about and refuses one not in the tree", async () => {
-    const repo = makeRepo();
-    mkdirSync(join(repo, "src"));
-    writeFileSync(join(repo, "src/a.ts"), "export const a = 1;\n");
-    git(repo, "add", "-A");
-    git(repo, "commit", "--quiet", "-m", "files");
-    const registered = tools(["map_read", "map_write"], { store: STORE, cwd: repo, commit: await headCommit(repo), by: "coder" });
-    const call = (name: string, params: unknown) => registered.get(name)!.execute("call", params);
+  const uses = (await readMapUse(PLAN)).map(({ at: _at, ...use }) => use);
+  expect(uses).toEqual([
+    { kind: "write", role: "coder", session: "session-1", author: "task-1", directory: "src", outcome: "replace" },
+    { kind: "read", role: "coder", session: "session-1", directory: "src", overview: "current" },
+    { kind: "write", role: "coder", session: "session-1", author: "task-1", directory: "src", outcome: "replace" },
+    { kind: "write", role: "coder", session: "session-1", author: "task-1", directory: "src", outcome: "refused" },
+  ]);
+});
 
-    expect((await call("map_write", { path: "map/a/b", text: "a is one", files: ["src/a.ts"], description: "b" })).isError).toBeUndefined();
-    const [fact] = (await readMap(STORE, repo))[0].facts;
-    expect(fact.files).toContain("src/a.ts");
-    expect(fact.stale).toBe(false);
-    expect((await call("map_read", { paths: ["map/a/b"] })).content[0].text).toContain("src/a.ts");
+test("a coder's overview of its uncommitted change is current once the same content is committed", async () => {
+  const repo = repoWithSource();
+  writeFileSync(join(repo, "src/b.ts"), "/** B-HEADER */\nexport const b = 2;\n");
+  const snapshot = await snapshotCommit(runCommand, repo, "snapshot");
+  const tools = mapTools(await mapToolContext(repo, snapshot, CODER));
 
-    const before = readStore(storeRoot(), STORE);
-    expect((await call("map_write", { path: "map/a/b", text: "gone", files: ["src/missing.ts"] })).isError).toBe(true);
-    expect(readStore(storeRoot(), STORE)).toEqual(before);
-  });
+  expect((await tools.write({ directory: "src", text: "A AND B" })).isError).toBeUndefined();
+  const staleAtHead = (await readPage(repo, "src", { store: "repo" })).overview!;
+  expect(staleAtHead.stale).toEqual([{ kind: "file_removed", path: "src/b.ts" }]);
+
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "b");
+  expect((await readPage(repo, "src", { store: "repo" })).overview!.stale).toEqual([]);
+});
+
+test("a scout's write outside its writes is refused and writes nothing; an accepted one lands in its written log", async () => {
+  const repo = repoWithSource();
+  const scoutDir = join(caseDir, "scout");
+  mkdirSync(scoutDir);
+  const scout: MapAgent = { role: "scout", author: { role: "scout", id: "scout-1" }, plan: PLAN, session: "" };
+  const tools = mapTools({ ...(await mapToolContext(repo, await headCommit(repo), scout)), writes: ["src"], scoutDir });
+
+  const outside = await tools.write({ directory: "", text: "ROOT" });
+  expect(outside.isError).toBe(true);
+  expect((await readPage(repo, "", { store: "repo" })).overview).toBeNull();
+  expect((await tools.write({ directory: "./src", text: "SRC" })).isError).toBeUndefined();
+
+  expect((await writtenLog(scoutDir).state()).map((item) => item.path)).toEqual(["src"]);
+  expect((await readMapUse(PLAN)).map((use) => use.kind === "write" && [use.role, use.author, use.directory, use.outcome])).toEqual([
+    ["scout", "scout-1", "", "refused"],
+    ["scout", "scout-1", "src", "replace"],
+  ]);
 });

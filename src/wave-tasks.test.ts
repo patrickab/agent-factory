@@ -204,7 +204,7 @@ test("validateTaskSpecs keeps a task role when given and refuses an unknown one"
 
 test("validateTaskSpecs normalises a structured body and refuses change without tests", () => {
   const [entry] = validateTaskSpecs([{ key: "a", title: "feat: Task a", change: "do a", tests: [] }]);
-  expect(entry).toMatchObject({ change: "do a", contracts: [], facts: [], tests: [] });
+  expect(entry).toMatchObject({ change: "do a", contracts: [], tests: [] });
   expect("request" in entry!).toBe(false);
   const refusal = (() => {
     try {

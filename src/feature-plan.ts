@@ -18,7 +18,7 @@ export const PLAN = feature({
         help: [
           "- Name the task by `id` (a pending task's declared id too; waves.get shows it) or by `wave` and `key`, exactly one way",
           "- Give at least one of title, after, model or a body field; each given field replaces that field whole",
-          "- Body: `request` for a text task; `change`, `contracts`, `facts`, `tests` for a structured one; a field of the other kind is invalid",
+          "- Body: `request` for a text task; `change`, `contracts`, `tests` for a structured one; a field of the other kind is invalid",
           "- `after`: keys of the same wave; a cycle is invalid. `model`: a tier, checked against the wave's overrides",
           "- Pending task: one `update` event, the wave runner poked (a new `after` may let it start)",
           "- Started task: only body fields, while its wave is orchestrating or building and the task is not done, cancelled or merging; its coder is sent the changed parts of its text, old and new. The orchestrator is not told",

@@ -16,7 +16,8 @@ import { git } from "./git.ts";
 import { planRecordOf } from "./feature-plans.ts";
 import { readPlanState } from "./plan-state.ts";
 import { lockFile, startRunner } from "./lock.ts";
-import { compose, moduleMapInputs } from "./context-launcher.ts";
+import { compose, deliveredUses, goalMap } from "./context-launcher.ts";
+import { recordMapUse } from "./map-use.ts";
 import { Log, record } from "memory-store";
 import type { AgentLaunch } from "./state.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
@@ -94,10 +95,13 @@ async function contractsSection(store: string): Promise<string[]> {
   return texts.flat();
 }
 
-async function architectBrief(input: ArchitectInput, worktree: string): Promise<ComposedPrompt> {
+/** The architect's brief in `worktree`; the overviews its map holds are recorded for the session `sessionId`. */
+async function architectBrief(input: ArchitectInput, worktree: string, sessionId: string): Promise<ComposedPrompt> {
+  const map = await goalMap(worktree, input.planDocument);
+  await recordMapUse(input.plan, deliveredUses(map.delivered, "architect", sessionId));
   const context = await compose("architect", {
     root: worktree,
-    ...(await moduleMapInputs(worktree, { named: [] })),
+    ...map.inputs,
     planDocument: input.planDocument,
     planContracts: (await contractsSection(input.plan)).join("\n").trim(),
     header: `# Architecting the plan ${input.plan}\n\nThe code is in ${worktree} (the plan's central branch, read only).`,
@@ -132,10 +136,11 @@ async function architectTurnResult(input: ArchitectInput, turn: string, log: (te
   const slotRequest = { repo: input.repo, checkout: { commit: tip }, owner: { kind: "plan" as const, id: input.plan }, child: false, cancelled: () => false };
   const run = await withRoleSlot(slotRequest, async (slot) => {
     const briefFile = join(dir, "brief.md");
-    const brief = await architectBrief(input, slot.dir);
+    const sessionId = crypto.randomUUID();
+    const brief = await architectBrief(input, slot.dir, sessionId);
     await writeFile(briefFile, brief.text);
     const prompt = `The plan needs your architecture: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { slot, dir, sessionId: crypto.randomUUID(), agentRole: "architect" as const, agent, rolePrompt: undefined, prompt, promptParts: brief.parts, values, log, cancelled: () => false };
+    const launch = { slot, dir, sessionId, agentRole: "architect" as const, agent, rolePrompt: undefined, prompt, promptParts: brief.parts, values, log, cancelled: () => false };
     await appendArchitectEvent(input.plan, { kind: "launch", id: turn, agent });
     return await runRoleChild("architect", launch);
   });

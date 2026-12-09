@@ -293,8 +293,8 @@ export function startNotifier(options: NotifierOptions): Notifier {
   }
 
   watchDir(tasksDir(), relevant);
-  // A wave's log lies in its home, out of this watch's reach: its appends are heard through `<id>.log.lock` here,
-  // which each append takes and removes (`appendWaveEvents`).
+  // A wave's log lies in its home, out of this watch's reach: its appends are heard through `<id>.changed` here,
+  // which each append rewrites (`appendWaveEvents`).
   watchDir(wavesDir(), relevant);
   watchDir(join(scoutsDir(), callerKey(scoutCaller)), relevant);
   watchDir(proofsDir(), relevant);

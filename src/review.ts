@@ -16,7 +16,7 @@ import { randomUUID } from "node:crypto";
 import { access, mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, nulList, primaryCheckout, snapshotCommit, snapshotTree, type TaskDiff } from "./git.ts";
-import { compose, contextPart, moduleMapInputs, recordContext, type ContextPartRecord } from "./context-launcher.ts";
+import { compose, contextPart, recordContext, taskMap, type ContextInput, type ContextPartRecord } from "./context-launcher.ts";
 import { startAgent, type AgentRun, type Assignment, type PiEvent, type RunEnd } from "./pi-slot-host.ts";
 import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slots.ts";
 import type { SlotCheckout } from "./pi-slots-folder.ts";
@@ -207,8 +207,8 @@ export interface RoleLaunch {
   agent: AgentLaunch;
   /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
-  /** The module map part ending the system prompt: the listing stale-marked against `commit`, the `named` files whole; absent: no map. */
-  map?: { commit: string; named: readonly string[]; area?: readonly string[] };
+  /** The map parts of the system prompt (`goalMap`'s), used when its file is written; absent: no map. */
+  systemMap?: Partial<Record<ContextInput, string>>;
   prompt: string;
   /** The volatile parts composed for this run: of the prompt itself or of the brief it points to; absent: a plain prompt. */
   promptParts?: readonly ContextPartRecord[];
@@ -319,8 +319,7 @@ async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "architect" 
   const sessionFile = await reviewerSession(input.dir, input.sessionId);
   const isFileMissing = await access(systemPromptFile).then(() => false, () => true);
   const isFileDue = sessionFile === null || isFileMissing;
-  const map = isFileDue && input.map ? await moduleMapInputs(folder, { named: input.map.named, area: input.map.area, tip: input.map.commit }) : undefined;
-  const context = await compose(role, { root: folder, rolePrompt: input.rolePrompt, ...map });
+  const context = await compose(role, { root: folder, rolePrompt: input.rolePrompt, ...(isFileDue ? input.systemMap : undefined) });
   if (isFileDue) await writeFile(systemPromptFile, context.system);
   const systemPrompt = await readFile(systemPromptFile, "utf8");
   const session = { dir: input.dir, id: input.sessionId };
@@ -480,15 +479,17 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
   // The request goes into a file: as an argument a long one would exceed the argv limit.
   const requestFile = join(reviewsDir, `round-${round}.request.md`);
   await writeFile(requestFile, reviewRequest(input.task, input.followUps));
+  const reviewed = await snapshotCommit(input.exec, input.root, "chore: the reviewed state");
+  const map = await taskMap(input.root, input.diff.paths, reviewed);
   const { first: prompt, parts } = await compose("task-reviewer", {
     root: input.root,
+    ...map.inputs,
     instruction:
       `Review the change of a task. The task is in ${requestFile}: read it with the read tool; read_diff shows its diff. Its worktree is the current directory. ` +
       `Look at the surrounding code where the diff alone is not enough, then finish with ${VERDICT_TOOL}. ` +
       `Follow-up messages from the user in the task file are part of the task: a change one of them asks for is on-request.`,
     gates: gatesSection(input.gates).join("\n").trim(),
   });
-  const reviewed = await snapshotCommit(input.exec, input.root, "chore: the reviewed state");
   const repo = (await primaryCheckout(input.exec, input.root)).primary;
   const owner = await taskOwner(input.root);
   const slotRequest = { repo, checkout: { commit: reviewed }, owner, child: true, cancelled: input.cancelled };

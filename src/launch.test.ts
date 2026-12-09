@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { caseDir, git, makeRepo, runnerEnded, until, useCoreFixture } from "./core-test-kit.ts";
 import { CODER_REQUEST_LINE } from "./prompts.ts";
 import { coderFirstMessage, deleteTask, launchTask, stackCommit, taskInboxPath } from "./launch.ts";
-import { writeStore } from "./store-test-kit.ts";
 import { runCommand } from "./run.ts";
 import { listTasks } from "./tasks.ts";
 
@@ -152,23 +151,13 @@ describe("deleteTask", () => {
 describe("coderFirstMessage", () => {
   const TASK_END = `## Your task\n\nREQUEST\n\n${CODER_REQUEST_LINE}`;
 
-  test("holds the listing of every map file and the named files whole, before the contracts and the task", async () => {
-    process.env.MEMORY_STORE_ROOT = join(caseDir, "stores");
+  test("holds the module map before the contracts and the task", async () => {
     const repo = makeRepo();
-    const head = git(repo, "rev-parse", "HEAD");
-    writeStore(join(caseDir, "stores"), basename(repo), {
-      memories: { "map/area/a": [`A-CURRENT\n(explored at ${head})`], "map/area/b": [`B-CURRENT\n(explored at ${head})`] },
-      docs: {},
-      dirs: ["map"],
-      descriptions: { "map/area/a": "A", "map/area/b": "B" },
-    });
-    const payload = { request: "REQUEST", title: "t", settings: {} as never, agents: {} as never, prefix: "CONTRACTS", facts: ["map/area/a"] };
+    const payload = { request: "REQUEST", title: "t", settings: {} as never, agents: {} as never, prefix: "CONTRACTS" };
 
     const message = (await coderFirstMessage(payload, repo)).text;
-    expect(message).toContain("- map/area/b — B · 1 facts");
-    expect(message).toContain("A-CURRENT");
-    expect(message).not.toContain("B-CURRENT");
-    expect(message.indexOf("A-CURRENT")).toBeLessThan(message.indexOf("\n\nCONTRACTS\n\n## Your task"));
+    expect(message.indexOf("## The module map")).toBeLessThan(message.indexOf("- a.txt"));
+    expect(message.indexOf("- a.txt")).toBeLessThan(message.indexOf("\n\nCONTRACTS\n\n## Your task"));
     expect(message.endsWith(TASK_END)).toBe(true);
   });
 });

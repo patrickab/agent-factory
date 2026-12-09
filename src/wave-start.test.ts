@@ -180,7 +180,7 @@ describe("waves", () => {
   test("a structured task's coder starts with its rendering, and waves.get answers the same text", async () => {
     const repo = await registeredRepo();
     const unitTest = { file: "src/a.test.ts", kind: "lasting", proves: "a answers when it runs" };
-    const structured = { key: "a", title: "feat: Task a", change: "Build the a module", contracts: [{ name: "api", fact: "shape" }], facts: ["map/a"], files: ["src/a.ts"], tests: [unitTest] };
+    const structured = { key: "a", title: "feat: Task a", change: "Build the a module", contracts: [{ name: "api", fact: "shape" }], files: ["src/a.ts"], tests: [unitTest] };
     const started = await startWave(repo, [structured]);
     await until(async () => taskOf(await getWave(started.id), "a").taskId !== null);
     const task = taskOf(await getWave(started.id), "a") as WaveView["tasks"][number] & Record<string, unknown>;

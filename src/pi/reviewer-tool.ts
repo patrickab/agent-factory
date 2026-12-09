@@ -10,7 +10,7 @@
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, and `notify_supervisor` (`registerReviewerTools`)
  * - `bash` refuses a command that writes (`read-only-bash.ts`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `scout`, `feedback`, `contract_write`,
- *   `map_read`, `map_write`, `map_retire` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
+ *   `map_read`, `map_write` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each specification's contracts
  */
@@ -22,6 +22,7 @@ import { CONTRACT_DIR, contractKind, decisionsFactText, type WaveDecision } from
 import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV, type SpecificationContracts } from "../architect.ts";
 import { facts } from "../store.ts";
 import { mapToolContext, registerMapTools } from "./map-tools.ts";
+import { headCommit } from "repo-map";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
 import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
 import { WAVE_TASK_FIELDS } from "../feature.ts";
@@ -185,7 +186,11 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     }),
   });
   registerContractWriteTool(pi, serialized, (name, op) => writeWaveContract(ids.wave, ids.plan, name, op));
-  registerMapTools(pi, ["map_read", "map_write", "map_retire"], async () => mapToolContext(requiredValue(ORCHESTRATOR_WORKTREE_ENV, "orchestrator"), "orchestrator"));
+  registerMapTools(pi, ["map_read", "map_write"], async (ctx) => {
+    const worktree = requiredValue(ORCHESTRATOR_WORKTREE_ENV, "orchestrator");
+    const agent = { role: "orchestrator" as const, author: { role: "orchestrator", id: ids.wave }, plan: ids.plan, session: ctx.sessionManager.getSessionId() };
+    return mapToolContext(worktree, await headCommit(worktree), agent);
+  });
   pi.registerTool({
     name: "add_task",
     label: "Add task",
@@ -203,7 +208,6 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
         title: WAVE_TASK_FIELDS.title,
         change: TASK_BODY_PROPERTIES.change,
         contracts: TASK_BODY_PROPERTIES.contracts,
-        facts: TASK_BODY_PROPERTIES.facts,
         tests: TASK_BODY_PROPERTIES.tests,
         files: WAVE_TASK_FIELDS.files,
         after: WAVE_TASK_FIELDS.after,
@@ -234,7 +238,6 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
         key: { type: "string", description: "The task's key" },
         change: TASK_BODY_PROPERTIES.change,
         contracts: TASK_BODY_PROPERTIES.contracts,
-        facts: TASK_BODY_PROPERTIES.facts,
         tests: TASK_BODY_PROPERTIES.tests,
       },
     } as never,
@@ -373,7 +376,10 @@ const parameters = {
 /** The architect's tools; a successful `architect_done` ends its turn with its decisions and specifications as details. */
 function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
   const serialized = inBlockOrder();
-  registerMapTools(pi, ["map_read"], () => mapToolContext(process.cwd(), "architect"));
+  registerMapTools(pi, ["map_read"], async (ctx) => {
+    const agent = { role: "architect" as const, author: { role: "architect", id: store() }, plan: store(), session: ctx.sessionManager.getSessionId() };
+    return mapToolContext(process.cwd(), await headCommit(process.cwd()), agent);
+  });
   registerContractWriteTool(pi, serialized, (name, op) => writePlanContract(store(), name, op));
   const names = { type: "array", items: { type: "string" } };
   pi.registerTool({

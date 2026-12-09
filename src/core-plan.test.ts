@@ -17,7 +17,7 @@ const spec = (key: string, after: string[] = []) => ({ key, title: `feat: Task $
 const taskOf = (wave: WaveView, key: string) => wave.tasks.find((task) => task.key === key);
 type Updated = { wave: WaveView; key: string; changed: boolean; told: boolean; request?: string };
 const unitTest = (file: string) => ({ file, kind: "lasting" as const, proves: "a answers when it runs" });
-const structured = (key: string) => ({ key, title: `feat: Task ${key}`, change: `CHANGE-${key}`, contracts: [{ name: "api" }], facts: ["map/a"], tests: [unitTest("src/old.test.ts")], after: [], id: crypto.randomUUID() });
+const structured = (key: string) => ({ key, title: `feat: Task ${key}`, change: `CHANGE-${key}`, contracts: [{ name: "api" }], tests: [unitTest("src/old.test.ts")], after: [], id: crypto.randomUUID() });
 const renderingOf = async (id: string, key: string) => ((await callAction("waves.get", { id })) as { wave: { tasks: { key: string; request: string }[] } }).wave.tasks.find((task) => task.key === key)?.request;
 const update = async (params: Record<string, unknown>) => (await callAction("tasks.update", params)) as Updated;
 

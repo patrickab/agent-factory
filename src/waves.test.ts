@@ -1,8 +1,9 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Log, record } from "memory-store";
 import { awaitsWaveRuling, waveTasksMerged, activeStages, orchestratedGoal, appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, untoldContractChanges, untoldMessages, RECENT_WAVES_MS, type WaveEvent, type WaveFilter, type WaveStage } from "./waves.ts";
 import { declaration, read, spec, uuid } from "./wave-test-kit.ts";
 import { waveDir, wavePath } from "./wave-poke.ts";
@@ -68,20 +69,27 @@ describe("wave records", () => {
     for (const [filter, ids] of cases) expect([filter, (await listWaves(filter)).map((wave) => wave.declaration.id)]).toEqual([filter, ids]);
   });
 
-  test("a corrupt fold file throws naming the wave", async () => {
+  test("concurrent compare-and-appends of two processes each decide from the fold with every earlier append in it", async () => {
     await createWave(declaration(ONE));
-    writeFileSync(join(waveDir(ONE), "fold.json"), "{");
-    await expect(readWave(ONE)).rejects.toThrow(ONE);
+    const appendsPerProcess = 10;
+    const script = `import { appendWaveEvents } from ${JSON.stringify(join(import.meta.dir, "waves.ts"))};
+import { spec } from ${JSON.stringify(join(import.meta.dir, "wave-test-kit.ts"))};
+for (let i = 0; i < ${appendsPerProcess}; i++) await appendWaveEvents(${JSON.stringify(ONE)}, (fold) => [{ kind: "tasks", tasks: [spec("k" + fold.tasks.length)] }]);`;
+    const run = () => promisify(execFile)(process.execPath, ["-e", script], { env: { ...process.env }, encoding: "utf8" });
+    await Promise.all([run(), run()]);
+    const wave = await readWave(ONE);
+    const keysInLogOrder = wave.events.flatMap((event) => (event.kind === "tasks" ? event.tasks.map((task) => task.key) : []));
+    const expectedKeys = Array.from({ length: 2 * appendsPerProcess }, (_, index) => `k${index}`);
+    expect([keysInLogOrder, wave.fold.tasks.map((task) => task.key)]).toEqual([expectedKeys, expectedKeys]);
   });
 
-  test("an event logged without its fold write (a crash) is folded in by the next append", async () => {
+  test("a wave read back after its kept fold was removed folds the same state; no fold.json is written", async () => {
     await createWave(declaration(ONE));
-    const log = new Log(record("wave", { describe: "a wave log", fields: {} }), wavePath(ONE), {});
-    await log.event({ at: "t1", kind: "tasks", tasks: [spec("a")] }, "factory");
-    expect((await readWave(ONE)).events).toEqual([]);
-    await appendWaveEvent(ONE, { at: "t2", kind: "stage", stage: "reviewing", reason: null });
-    const wave = await readWave(ONE);
-    expect([wave.events.length, wave.fold.tasks.map((task) => task.key), wave.fold.stage]).toEqual([2, ["a"], "reviewing"]);
+    await appendWaveEvents(ONE, [{ kind: "tasks", tasks: [spec("a")] }, { kind: "stage", stage: "reviewing", reason: null }]);
+    const before = await readWave(ONE);
+    rmSync(join(waveDir(ONE), "wave.fold"));
+    expect(await readWave(ONE)).toEqual(before);
+    expect(existsSync(join(waveDir(ONE), "fold.json"))).toBe(false);
   });
 
 });
@@ -172,14 +180,14 @@ describe("foldWave", () => {
 
 test("an update event sets the given body fields of a structured task and names them", async () => {
   const unitTest = { file: "src/a.test.ts", kind: "lasting" as const, proves: "a works" };
-  const declared = { key: "a", title: "Task a", change: "do a", contracts: [{ name: "core" }], facts: ["map/a"], tests: [], after: [], id: "id-a" };
+  const declared = { key: "a", title: "Task a", change: "do a", contracts: [{ name: "core" }], tests: [], after: [], id: "id-a" };
   const tests = [unitTest];
   const fold = await read([
     { at: "t1", kind: "tasks", tasks: [declared] },
-    { at: "t2", kind: "update", key: "a", tests, facts: ["map/b"] },
+    { at: "t2", kind: "update", key: "a", tests, contracts: [{ name: "api" }] },
   ]);
-  expect(fold.tasks[0]).toMatchObject({ change: "do a", contracts: [{ name: "core" }], facts: ["map/b"], tests });
-  expect(fold.updates.at(-1)?.fields.toSorted()).toEqual(["facts", "tests"]);
+  expect(fold.tasks[0]).toMatchObject({ change: "do a", contracts: [{ name: "api" }], tests });
+  expect(fold.updates.at(-1)?.fields.toSorted()).toEqual(["contracts", "tests"]);
 });
 
 test("the active stages of a wave come from its stored stage, its tasks, its scouts and its orchestrator, several at once", () => {

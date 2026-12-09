@@ -665,7 +665,7 @@ describe("waiting on waves and the wave actions", () => {
     const [structured, text] = await writtenWave("/r", ["running", "running"]);
     const unitTest = { file: "src/a.test.ts", kind: "lasting" as const, proves: "a works" };
     const tests = [{ ...unitTest, file: "src/b.test.ts", kind: "acceptance" as const }, unitTest, unitTest];
-    const body = { change: "c", contracts: [], facts: [] };
+    const body = { change: "c", contracts: [] };
     await appendWaveEvent(WAVE(), { kind: "update", key: "a", ...body, tests });
     const testFilesOf = async (record: TaskRecord) => (await sessionWave(record.sessionId))?.testFiles;
     expect(await testFilesOf(structured)).toEqual(["src/b.test.ts", "src/a.test.ts"]);

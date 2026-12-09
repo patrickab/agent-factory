@@ -79,6 +79,7 @@ function fakeSteps(overrides: Partial<PipelineSteps> = {}): PipelineSteps & { ca
     askCommitMessage: () => false,
     inWave: async () => false,
     testFiles: async () => [],
+    mapGaps: async () => ({ headerless: [], staleOverviews: [] }),
     ...overrides,
   };
 }
@@ -197,6 +198,27 @@ describe("runRound", () => {
     expect([feedback.includes("src/b.test.ts"), feedback.includes("src/a.test.ts")]).toEqual([true, false]);
     expect(result.continue).toBe(true);
     expect(lastState(result.entries)?.state).not.toBe("reviewing");
+  });
+
+  const gaps = { headerless: ["src/a.ts"], staleOverviews: [{ directory: "src", reasons: [{ kind: "file_added" as const, path: "src/a.ts" }] }] };
+  const mapCases = [
+    { name: "a round with map gaps returns the task with trigger map", found: gaps, mapReturned: undefined, returned: true },
+    { name: "a later round with gaps again passes on to review", found: gaps, mapReturned: true as const, returned: false },
+    { name: "a round without gaps passes on", found: { headerless: [], staleOverviews: [] }, mapReturned: undefined, returned: false },
+  ];
+  test.each(mapCases)("$name", async ({ found, mapReturned, returned }) => {
+    const steps = fakeSteps({ mapGaps: async () => found });
+    const result = await runRound({ ...snapshotOf(), mapReturned }, steps);
+    if (!returned) {
+      expect(steps.calls).toContain("review");
+      expect(lastState(result.entries)).toMatchObject({ state: "merging", reason: "passed" });
+      return;
+    }
+    expect(steps.calls).not.toContain("review");
+    expect(result.entries.at(-2)).toMatchObject({ customType: "factory-round", data: { round: 2, trigger: "map" } });
+    const feedback = (result.entries.at(-1) as { content: string }).content;
+    expect([feedback.includes("src/a.ts"), feedback.includes("map_write")]).toEqual([true, true]);
+    expect(result.continue).toBe(true);
   });
 
   test("blocker and major findings go back to the coder, minor ones do not stop the merge", async () => {

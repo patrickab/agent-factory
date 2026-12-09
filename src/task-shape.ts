@@ -1,5 +1,5 @@
 /**
- * The body of a wave's task: one text, or the fields `change`, `contracts`, `facts`, `tests`. No I/O.
+ * The body of a wave's task: one text, or the fields `change`, `contracts`, `tests`. No I/O.
  *
  * - Provides the types, `TEST_KINDS` (the one home of the test kinds) and `checkTaskBody`, the one validator of a body
  * - Provides `testFiles`, the one reader of the test files a task names
@@ -25,7 +25,6 @@ export type TextBody = { request: string };
 export type StructuredBody = {
   change: string;
   contracts: ContractRef[];
-  facts: string[];
   tests: TaskTest[];
 };
 export type TaskBody = TextBody | StructuredBody;
@@ -37,7 +36,7 @@ export function testFiles(task: TaskBody, kinds: readonly TestKind[] = TEST_KIND
   return [...new Set(files)];
 }
 
-const STRUCTURED_ONLY_FIELDS = ["contracts", "facts", "tests"] as const;
+const STRUCTURED_ONLY_FIELDS = ["contracts", "tests"] as const;
 
 function invalid(message: string): FactoryError {
   return new FactoryError("invalid", message);
@@ -88,9 +87,8 @@ export function checkTaskBody(raw: Record<string, unknown>, where: string): Task
   const contracts = optionalList(raw.contracts, `${where}.contracts`).map((ref, index) =>
     checkContractRef(ref, `${where}.contracts[${index}]`),
   );
-  const facts = optionalList(raw.facts, `${where}.facts`).map((path, index) => nonEmptyString(path, `${where}.facts[${index}]`));
   const tests = checkTests(raw.tests, `${where}.tests`);
-  return { change, contracts, facts, tests };
+  return { change, contracts, tests };
 }
 
 function section(heading: string, lines: string[]): string[] {
@@ -109,7 +107,6 @@ export function taskMarkdown(task: TaskBody & { files?: readonly string[] }): st
   const blocks = [
     task.change,
     ...section("Contracts", contractLines),
-    ...section("Map facts", task.facts.map((path) => `- ${path}`)),
     ...section("Files", (task.files ?? []).map((path) => `- ${path}`)),
     ...section("Tests", testLines(task.tests)),
   ];
@@ -133,7 +130,7 @@ export const TASK_BODY_PROPERTIES: Record<string, Record<string, unknown>> = {
   change: {
     type: "string",
     description:
-      "The one prose field: the outcome (what must hold afterwards, and why) and the place (files, section or function). Not how to edit: no steps, no code. Nothing another field holds: no file list, no contract text, no map fact, no test, no 'done' section",
+      "The one prose field: the outcome (what must hold afterwards, and why) and the place (files, section or function). Not how to edit: no steps, no code. Nothing another field holds: no file list, no contract text, no test, no 'done' section",
   },
   contracts: {
     type: "array",
@@ -143,11 +140,6 @@ export const TASK_BODY_PROPERTIES: Record<string, Record<string, unknown>> = {
       properties: { name: { type: "string", minLength: 1 }, fact: { type: "string", minLength: 1 } },
       required: ["name"],
     },
-  },
-  facts: {
-    type: "array",
-    description: "Map paths the coder must know (`map/<area>/<subject>`, e.g. `map/waves/task-storage`)",
-    items: { type: "string", minLength: 1 },
   },
   tests: {
     type: "array",

@@ -5,12 +5,15 @@
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { repoStoreName } from "repo-map";
 import { commitMessageFallback, isConventionalTitle } from "./commitmsg.ts";
 import { loadTaskFiles, type TaskFiles } from "./config.ts";
 import { initDraft } from "./draft.ts";
 import { failingOnBase } from "./flaky-rerun.ts";
 import { coderFirstMessage } from "./launch.ts";
-import { contextPart, recordContext } from "./context-launcher.ts";
+import { contextPart, deliveredUses, recordContext } from "./context-launcher.ts";
+import { recordMapUse } from "./map-use.ts";
+import { sessionTask } from "./tasks.ts";
 import {
   abortLeftoverRebase,
   git,
@@ -18,12 +21,14 @@ import {
   nulList,
   primaryCheckout,
   rebaseInProgress,
+  snapshotCommit,
   snapshotTree,
   stackBase,
   taskBase,
   taskGit,
   treeDiff,
 } from "./git.ts";
+import { mapGaps } from "./map-gaps.ts";
 import { mergeTask, prepareTaskBranch, rebaseWorktree } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
 import { runReview, taskReviewsDir } from "./review.ts";
@@ -239,6 +244,10 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
     askCommitMessage: () => !isConventionalTitle(task.title) || session.snapshot?.mergedCommit != null,
     inWave: async () => (await deps.wave()) !== null,
     testFiles: async () => (await deps.wave())?.testFiles ?? [],
+    mapGaps: async (paths) => {
+      const commit = await snapshotCommit(runner.run, root, "factory: map gaps");
+      return mapGaps(root, paths, { store: await repoStoreName(root), commit });
+    },
   };
 }
 
@@ -342,6 +351,8 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
       const firstMessage = await coderFirstMessage(payload, deps.cwd);
       const rolePart = loaded.prompts.coder ? [contextPart("factory_role", ".factory/agents/coder.md", true, loaded.prompts.coder)] : [];
       await recordContext(deps.contextSession(), { type: "parts", parts: [...rolePart, ...firstMessage.parts] });
+      const taskRecord = await sessionTask(deps.sessionId());
+      await recordMapUse(taskRecord?.plan ?? null, deliveredUses(firstMessage.delivered, taskRecord?.role ?? "coder", deps.sessionId()));
       deps.sendUserMessage(firstMessage.text);
       return { ok: true };
     } finally {

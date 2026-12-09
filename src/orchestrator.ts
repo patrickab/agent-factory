@@ -1,7 +1,7 @@
 /**
  * A wave's orchestrator: turns the wave's goal into its contracts and tasks. One Pi session per orchestrated wave, stored in the
- * wave's own directory (`orchestratorHome`), with the map at the wave's base ending its system prompt (the module map, the
- * listing of every map file); resumed for every turn on that wave. The
+ * wave's own directory (`orchestratorHome`), with the map of its goal ending its system prompt (`goalMap`: the root's page
+ * and the module map; the pages the goal names go into the brief); resumed for every turn on that wave. The
  * wave's runner calls its turns one after another; the sessions of a plan's waves run side by side, each turn in a pi-slot
  * of its own at the wave branch's tip as the turn starts (detached), released at the turn's end.
  * - Launched like the reviewer (`withRoleSlot`, `runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
@@ -28,7 +28,8 @@ import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from 
 import type { PiEvent } from "./pi-slot-host.ts";
 import { git } from "./git.ts";
 import { runCommand } from "./run.ts";
-import { compose } from "./context-launcher.ts";
+import { compose, deliveredUses, goalMap, type MapContext } from "./context-launcher.ts";
+import { recordMapUse } from "./map-use.ts";
 import { ls } from "./store.ts";
 import { planScouts, type PlanScout } from "./scouts.ts";
 import { waveContractName } from "./core-contracts.ts";
@@ -171,7 +172,7 @@ export async function scoutsSection(store: string): Promise<string[]> {
 }
 
 /** The turn's brief, the documents the session starts from (the header says which). */
-async function orchestratingBrief(fold: WaveFold & { plan: string }, folder: string, planDocument: string | null, situation: OrchestratingSituation): Promise<ComposedPrompt> {
+async function orchestratingBrief(fold: WaveFold & { plan: string }, folder: string, goalPages: string | undefined, planDocument: string | null, situation: OrchestratingSituation): Promise<ComposedPrompt> {
   const { before, tasks } = situation;
   const isGoalChanged = before !== null && before !== fold.goal;
   const isTasksShown = before !== null || tasks.length > 0;
@@ -186,7 +187,7 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, folder: str
   const header = [
     `# Wave ${fold.tag}: ${fold.title}`,
     "",
-    `The code is in ${folder} (the wave's branch, read only). The memory store ${fold.plan} is the plan's (contracts, run/); the map is the repository's, read it with map_read.`,
+    `The code is in ${folder} (the wave's branch, read only). The memory store ${fold.plan} is the plan's (contracts, run/); the map is the repository's: its root page and tree are in your system prompt, the pages your goal names follow the goal, map_read reads any other directory's page.`,
     ...(await waveContractLines(fold)),
     ...(await stackLines(fold)),
   ];
@@ -198,6 +199,7 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, folder: str
     ownContracts: lines(await contractsSection(fold)),
     header: lines(header),
     goal: fold.goal,
+    pages: goalPages,
     specifications: specifications.length === 0 ? undefined : `The wave serves the specifications: ${specifications.join(", ")}`,
     why: fold.detail ?? undefined,
     goalBefore: isGoalChanged ? before : undefined,
@@ -237,9 +239,9 @@ async function orchestratorAgent(repo: string, thinking: ThinkingLevel): Promise
 
 /**
  * One turn of the wave's orchestrator in its session, in a pi-slot at the wave branch's tip; `prompt` gets the session's
- * folder; `questionTask`: the task whose coder's question it answers. Null when cut short; `events` empty unless it settled.
+ * folder and the map of the goal at the wave's base; `questionTask`: the task whose coder's question it answers. Null when cut short; `events` empty unless it settled.
  */
-async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind: TurnKind; prompt: (folder: string) => Promise<{ text: string; parts?: ComposedPrompt["parts"] }>; questionTask: string | null }, deps: TurnDeps): Promise<{ events: PiEvent[]; edited: string[]; isSettled: boolean } | null> {
+async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind: TurnKind; prompt: (folder: string, map: MapContext) => Promise<{ text: string; parts?: ComposedPrompt["parts"] }>; questionTask: string | null }, deps: TurnDeps): Promise<{ events: PiEvent[]; edited: string[]; isSettled: boolean } | null> {
   const { dir, sessionId } = orchestratorHome(fold.id);
   await mkdir(dir, { recursive: true });
   return await withLock(join(dir, ORCHESTRATOR_TURN_LOCK), `the orchestrator of wave ${fold.tag} is busy`, Number.POSITIVE_INFINITY, async () => {
@@ -256,10 +258,15 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     const tip = await git(runCommand, fold.repo, ["rev-parse", `refs/heads/${fold.branch}`]);
     const slotRequest = { repo: fold.repo, checkout: { commit: tip }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: sessionId }, cancelled: deps.cancelled };
     const run = await withRoleSlot(slotRequest, async (slot, folder) => {
-      const turnPrompt = await turn.prompt(folder);
+      const map = await goalMap(folder, fold.goal ?? "", fold.base);
+      const turnPrompt = await turn.prompt(folder, map);
+      // Only an orchestrating turn's brief holds the goal pages; the root page (first) is in every turn's system prompt.
+      const delivered = turn.kind === "orchestrate" ? map.delivered : map.delivered.slice(0, 1);
+      await recordMapUse(fold.plan, deliveredUses(delivered, "orchestrator", sessionId));
       const prompt = [turnPrompt.text, ...messageSection, ...contractSection].join("\n");
       const values = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: folder, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
-      const launch = { slot, map: { commit: fold.base, named: [] }, dir, sessionId, agentRole: "orchestrator" as const, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
+      const systemMap = { rootPage: map.inputs.rootPage, moduleMap: map.inputs.moduleMap };
+      const launch = { slot, systemMap, dir, sessionId, agentRole: "orchestrator" as const, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
       return await runRoleChild("orchestrator", launch);
     });
     if (run === null || run.end.kind === "cancelled" || deps.cancelled()) return null;
@@ -278,8 +285,8 @@ export async function runOrchestrator(fold: WaveFold & { plan: string }, planDoc
   const isGoalChanged = situation.before !== null && situation.before !== fold.goal;
   const opening = !isGoalChanged ? "A wave needs orchestrating" : `The goal of wave ${fold.tag} changed`;
   // The brief names the turn's folder, known once its slot is.
-  const prompt = async (folder: string) => {
-    const brief = await orchestratingBrief(fold, folder, planDocument, situation);
+  const prompt = async (folder: string, map: MapContext) => {
+    const brief = await orchestratingBrief(fold, folder, map.inputs.pages, planDocument, situation);
     await writeFile(briefFile, brief.text);
     return { text: `${opening}: its brief is in ${briefFile}, read it with the read tool.`, parts: brief.parts };
   };

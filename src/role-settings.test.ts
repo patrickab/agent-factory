@@ -5,8 +5,8 @@ import { LENS_READING_TOOLS } from "./context-launcher.ts";
 const TODAYS_TOOLS: Record<string, string[]> = {
   reviewer: ["read", "grep", "find", "ls", "bash", "read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict"],
   "task-reviewer": ["read", "grep", "find", "ls", "bash", "read_diff", "submit_verdict"],
-  scout: ["read", "grep", "find", "ls", "bash", "git", "map_read", "map_write", "map_retire"],
-  orchestrator: ["read", "grep", "find", "ls", "bash", "scout", "feedback", "contract_write", "map_read", "map_write", "map_retire", "add_task", "change_task", "retry_task", "message_task", "ask_supervisor", "orchestration_done"],
+  scout: ["read", "grep", "find", "ls", "bash", "git", "map_read", "map_write"],
+  orchestrator: ["read", "grep", "find", "ls", "bash", "scout", "feedback", "contract_write", "map_read", "map_write", "add_task", "change_task", "retry_task", "message_task", "ask_supervisor", "orchestration_done"],
   architect: ["read", "grep", "find", "ls", "bash", "map_read", "contract_write", "architect_done"],
 };
 const EDITING_ROLES = ["coder", "documenter"];

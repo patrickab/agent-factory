@@ -11,7 +11,7 @@ import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { hookTimeoutMs, parseFactoryYaml } from "./config.ts";
 import { contractsForLaunch } from "./contracts.ts";
-import { compose, moduleMapInputs, type ContextPartRecord, type MapInputs } from "./context-launcher.ts";
+import { compose, taskMap, type ContextPartRecord, type DeliveredOverview } from "./context-launcher.ts";
 import type { ContractRef, TaskLane, TaskRole } from "./task-shape.ts";
 import type { ThinkingLevel } from "./waves.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "./git.ts";
@@ -24,7 +24,7 @@ import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
 import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type TaskRecord } from "./tasks.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { TASK_WAVE_ENV, waveDir } from "./wave-poke.ts";
-import { errorText, FactoryError, isBusy, outputTail, short } from "./util.ts";
+import { FactoryError, isBusy, outputTail, short } from "./util.ts";
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory, and a runner would not start.
 const RUNNER_PATH = join(import.meta.dirname, "runner.ts");
@@ -48,9 +48,8 @@ export async function requireTarget(repo: string, branch: string): Promise<void>
   }
 }
 
-/** The prompt that starts a task in its session; `prefix` (its contracts) and `facts` go into the coder's first message only. */
-function startCommand(title: string, request: string, settings: Settings, agents: TaskAgents, prefix?: string, facts?: readonly string[], baseSha?: string): string {
-  const payload: StartPayload = { request, title, settings, agents, ...(prefix === undefined ? {} : { prefix }), ...(facts?.length ? { facts: [...facts] } : {}), ...(baseSha === undefined ? {} : { baseSha }) };
+/** The prompt that starts a task in its session; `prefix` (its contracts) and `files` go into the coder's first message only. */
+function startCommand(payload: StartPayload): string {
   return `/factory start ${JSON.stringify(payload)}`;
 }
 
@@ -124,22 +123,13 @@ export async function runAfterCreate(exec: Exec, worktree: string, hooks?: strin
 }
 
 /**
- * The coder's first message (`context-launcher.ts`): the module map part, its contracts, the request under `## Your task`.
- * Built in the coder's session, so the map never goes into the task record.
+ * The coder's first message (`context-launcher.ts`): the map of the task's files, its contracts, the request under
+ * `## Your task`, and the overviews it delivered. Built in the coder's session, so the map never goes into the task record.
  */
-export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<{ text: string; parts: ContextPartRecord[] }> {
-  const map = await coderMap(payload.facts ?? [], cwd);
-  const composed = await compose("coder", { root: cwd, lane: payload.settings.lane, ...map, contracts: payload.prefix, request: payload.request });
-  return { text: composed.first, parts: composed.parts.filter((part) => !part.stable) };
-}
-
-/** The map's listing and the task's named files; an unreadable map (no memory-store) must not fail the start: that would block the whole wave. */
-async function coderMap(facts: readonly string[], cwd: string): Promise<MapInputs> {
-  try {
-    return await moduleMapInputs(cwd, { named: facts });
-  } catch (error) {
-    return { moduleMap: "", mapListing: `The map could not be read (${errorText(error)}): read it with map_read.`, mapFiles: "", staleArea: "" };
-  }
+export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<{ text: string; parts: ContextPartRecord[]; delivered: DeliveredOverview[] }> {
+  const map = await taskMap(cwd, payload.files ?? []);
+  const composed = await compose("coder", { root: cwd, lane: payload.settings.lane, ...map.inputs, contracts: payload.prefix, request: payload.request });
+  return { text: composed.first, parts: composed.parts.filter((part) => !part.stable), delivered: map.delivered };
 }
 
 /** Start of every stack commit's subject. */
@@ -193,7 +183,9 @@ export interface LaunchInput {
   /** The wave's contracts (in the memory-store `plan`): read now, listed in the coder's first message, stamped on the record. */
   contracts?: readonly string[];
   /** A structured task's references: their texts go into the coder's first message, read now. */
-  references?: { contracts: readonly ContractRef[]; facts: readonly string[] };
+  references?: { contracts: readonly ContractRef[] };
+  /** A wave task's files: the coder's first message maps their directories. */
+  files?: readonly string[];
   /**
    * Checked once the task's branch on the target `branch` exists, right before the record
    * is written; a throw undoes the start. `tasks.start` checks there again that no open wave owns the branch (a `waves.start` racing it).
@@ -231,6 +223,16 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   const hasContracts = contractNames.length > 0 || contractRefs.length > 0;
   const contracts = hasContracts && input.plan ? await contractsForLaunch(input.plan, contractNames, contractRefs) : undefined;
 
+  const startPayload: StartPayload = {
+    request: input.request,
+    title: input.title,
+    settings,
+    agents,
+    ...(contracts === undefined ? {} : { prefix: contracts.prefix }),
+    ...(input.files?.length ? { files: [...input.files] } : {}),
+    ...(input.baseSha === undefined ? {} : { baseSha: input.baseSha }),
+  };
+
   const id = input.id ?? crypto.randomUUID();
   const name = `${slug(input.title)}-${id.slice(0, 8)}`;
   const aborted = () => input.signal?.aborted === true;
@@ -251,7 +253,7 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
       plan: input.plan ?? null,
       wave: input.wave ?? null,
       origin: input.origin ?? null,
-      start: startCommand(input.title, input.request, settings, agents, contracts?.prefix, input.references?.facts, input.baseSha),
+      start: startCommand(startPayload),
       ...(contracts === undefined ? {} : { contracts: contracts.stamps }),
       ...(input.role === undefined ? {} : { role: input.role }),
       ...(input.from === undefined || input.from.length === 0 ? {} : { from: [...input.from] }),

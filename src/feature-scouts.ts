@@ -33,13 +33,13 @@ export const SCOUTS = feature({
   actions: {
     "scouts.start": spec(
       { summary: "Send a read-only scout that answers a concern from the repository's map", help: [
-        "- A read-only pi child in the caller's working directory (or `repo`) on the scout role's tier (small by default): answers from the repository's map, explores where the map is not current, writes what it learns only to `writes`",
+        "- A read-only pi child in the caller's working directory (or `repo`) on the scout role's tier (small by default): answers from the repository's map, explores where the map is not current, may write only the overviews of `writes`",
         "- Its report has the sections MISSING, DECISIONS, KEY FACTS, FILES, MEMORY",
         "- At most four scouts of one caller run at once; more queue",
         "- A concern a scout of the same repository is already working on is joined, whoever started it: the answer is that scout, and your `questions` are not asked",
         "- `wait: true`: answers once the scout reported, after 15 minutes at the latest with what it wrote so far; else answers at once and the scout reports back when done",
-        "- Answers `{scout, timedOut, joined}`: `scout` with id, state, report (once done), written map paths and `contextHandle`",
-        "- Refused: invalid without `writes` or with a path that is no map path (the error lists the map's files), or for an empty concern; refused when a factory agent gives `tier`, when a scout starts a scout, or when the directory has no commit",
+        "- Answers `{scout, timedOut, joined}`: `scout` with id, state, report (once done), the directories it wrote and `contextHandle`",
+        "- Refused: invalid for an empty concern; refused when a factory agent gives `tier`, when a scout starts a scout, or when the directory has no commit",
       ].join("\n") },
       {
         concern: { type: "string", description: "What the scout finds out" },
@@ -48,7 +48,7 @@ export const SCOUTS = feature({
         writes: {
           type: "array",
           items: { type: "string" },
-          description: "Map paths map/<area>/<subject> the scout may write: the existing file on the subject, else a new one",
+          description: 'Directories whose overview the scout may write (repository-relative, "" the root); default none',
         },
         repo: { type: "string", description: "The directory the scout explores. Default: the current directory" },
         tier: {
@@ -63,7 +63,7 @@ export const SCOUTS = feature({
     ),
     "scouts.get": spec(
       { summary: "One scout with its state and report", help: [
-        "- Answers `{scout}`: caller, concern, questions, state, usage, report (once done), the map paths it wrote, `contextHandle` for contexts.get",
+        "- Answers `{scout}`: caller, concern, questions, state, usage, report (once done), the directories whose overview it wrote, `contextHandle` for contexts.get",
       ].join("\n") },
       { id: { type: "string", description: "The scout's id or a unique prefix of it" } },
       ["id"],

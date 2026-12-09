@@ -18,6 +18,7 @@ import { orchestratorHome } from "./orchestrator.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { writeTask } from "./tasks.ts";
 import { recordToolFailures } from "./tool-failures.ts";
+import { recordMapUse, type MapUse } from "./map-use.ts";
 import { appendWaveEvent, createWave } from "./waves.ts";
 import { appendArchitectEvent } from "./architect.ts";
 import { scoutDir, writeScoutDeclaration } from "./scouts.ts";
@@ -213,6 +214,33 @@ test("plans.report and run/report.md carry the plan's stage from its plan log: o
     expect(document).toContain(text);
     expect(document).toContain(minorsWave.slice(0, 8));
   }
+});
+
+test("plans.report and run/report.md answer the plan's map use: log counts, cited pages and orchestrator reads before its first task; no map without a map-use line", async () => {
+  const { store, orchestrated } = await planWithTwoWaves();
+  mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
+  expect("map" in ((await callAction("plans.report", { plan: store })) as object)).toBe(false);
+
+  const page = (kind: "delivered" | "read", directory: string, overview: "current" | "stale" | "none"): MapUse => ({ kind, role: "coder", session: "s", directory, overview });
+  const write = (outcome: "confirm" | "replace" | "refused"): MapUse => ({ kind: "write", role: "coder", session: "s", author: "t", directory: "src", outcome });
+  // The root's path plus `/` is in every decision naming a directory: it must never count as cited.
+  const uses = [page("delivered", "", "current"), page("delivered", "src", "current"), page("delivered", "src/pi", "stale"), page("delivered", "scripts", "none"), page("read", "docs", "stale"), write("confirm"), write("replace"), write("replace"), write("refused")];
+  await recordMapUse(store, uses);
+  const decisionsFact = { op: "add", path: "decisions", description: "d", text: decisionsFactText([{ decision: "keep docs/ apart", reason: "why" }]) };
+  await writePlanContract(store, waveContractName("plan/w1"), decisionsFact);
+  const home = orchestratorHome(orchestrated);
+  const read = (path: string) => ({ type: "toolCall", name: "read", arguments: { path } });
+  const calls = [read(join(home.dir, "brief.md")), read("src/a.ts"), read("src/b.ts"), { type: "toolCall", name: "add_task", arguments: { key: "k", title: "t" } }, read("src/c.ts")];
+  const timestamp = new Date().toISOString();
+  const session = [
+    { type: "message", timestamp, message: { role: "user", content: [{ type: "text", text: "orchestrate" }] } },
+    { type: "message", timestamp, message: { role: "assistant", content: calls, usage: { input: 1, output: 1, cost: { total: 0 } } } },
+  ];
+  writeFileSync(join(home.dir, `0_${home.sessionId}.jsonl`), session.map((entry) => JSON.stringify(entry)).join("\n"));
+
+  const { map } = (await callAction("plans.report", { plan: store })) as { map: unknown };
+  expect(map).toEqual({ pagesDelivered: 3, pagesCurrent: 2, confirms: 1, replacements: 2, refusedWrites: 1, pagesCited: 1, orchestratorReadsBeforeFirstTask: [{ wave: "plan/w1", reads: 2 }] });
+  expect(readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8")).toContain("## Map");
 });
 
 test("planCard builds the cards-plan shape: landing, a specification per specification of the plan with its tasks' commits and squashed landing, minors and non-empty summary sections, naming no wave", async () => {

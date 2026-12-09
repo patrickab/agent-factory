@@ -13,6 +13,7 @@ import { protectedPaths, type FactoryConfig } from "./config.ts";
 import { runGateStep } from "./flaky-rerun.ts";
 import { slotPool } from "./test-slots.ts";
 import type { TaskDiff } from "./git.ts";
+import type { MapGaps } from "./map-gaps.ts";
 import type { MergeOutcome } from "./merge.ts";
 import type { CommandResult } from "./run.ts";
 import {
@@ -25,6 +26,7 @@ import {
   type GateData,
   INFRA_EXIT,
   passed,
+  mapGapsFeedback,
   missingTestsFeedback,
   protectedFeedback,
   reviewFeedback,
@@ -65,6 +67,8 @@ export interface PipelineSteps {
   inWave(): Promise<boolean>;
   /** The test files the task's wave names for it now; none outside a wave. */
   testFiles(): Promise<string[]>;
+  /** The map gaps the changed `paths` leave in the task's worktree as it is now. */
+  mapGaps(paths: string[]): Promise<MapGaps>;
 }
 
 /** The reason of a task whose merge gate failed on tests that fail on its base too (`failingOnBase`). */
@@ -157,7 +161,7 @@ export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps:
   }
 }
 
-/** Everything after a coder turn: hooks, gates, protected paths, named test files, review, then `merging` or the wait for approve. */
+/** Everything after a coder turn: hooks, gates, protected paths, named test files, map gaps, review, then `merging` or the wait for approve. */
 export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promise<RoundResult> {
   const { round, task } = snapshot;
   const drafts: Draft[] = [];
@@ -203,6 +207,13 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     if (snapshot.mergedCommit === null) {
       const missing = (await steps.testFiles()).filter((file) => !diff.paths.includes(file));
       if (missing.length > 0) return problem("tests", missingTestsFeedback(round, missing));
+      // Asked once per task: a refused write or a file that cannot take a header must not burn its rounds.
+      if (!snapshot.mapReturned) {
+        steps.status(`round ${round}: map`);
+        const gaps = await steps.mapGaps(diff.paths);
+        const hasGaps = gaps.headerless.length > 0 || gaps.staleOverviews.length > 0;
+        if (hasGaps) return problem("map", mapGapsFeedback(round, gaps));
+      }
     }
 
     const byWave = await steps.inWave();

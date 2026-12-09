@@ -1,7 +1,7 @@
 /** Contracts (`contracts.ts`, `core-contracts.ts`): `waves.start` contracts, the launch prefix, `contracts.apply`, the runner's check, over the memory-store library under the case's root. */
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { contractChanges, contractCheck, contractKind, contractsForLaunch, contractsPrefix, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
 import { waveContracts, writeWaveContract } from "./core-contracts.ts";
 import { callAction } from "./core.ts";
@@ -93,18 +93,15 @@ describe("the launch prefix", () => {
     expect(whole.prefix).toContain("400 and 404");
   });
 
-  test("a structured wave task's start payload holds its referenced contract fact, the read command of the other contract and its map paths", async () => {
+  test("a structured wave task's start payload holds its referenced contract fact, and the read command of the other contract", async () => {
     const repo = await registeredRepo();
-    writeStore(storeRoot, basename(repo), { memories: { "map/waves/x": ["MAP-FACT-TEXT"] }, docs: {}, dirs: ["map"], descriptions: { "map/waves/x": "x" } });
-    const task = { key: "a", title: "feat: Task a", change: "Build a", contracts: [{ name: "api", fact: "answer" }], facts: ["map/waves/x"], tests: [] };
+    const task = { key: "a", title: "feat: Task a", change: "Build a", contracts: [{ name: "api", fact: "answer" }], tests: [] };
     const started = (await callAction("waves.start", { tag: "team/w1", title: "feat: Wave", request: "r", plan: STORE, contracts: ["one", "api"], tasks: [task] }, { cwd: repo, origin: "session-0" })) as { wave: WaveView };
     const taskId = async () => ((await callAction("waves.get", { id: started.wave.id })) as { wave: WaveView }).wave.tasks[0].taskId;
     await until(async () => (await taskId()) !== null, 20_000);
     const record = await readTask((await taskId()) as string);
-    const { prefix, facts } = JSON.parse(record.start.slice("/factory start ".length)) as { prefix: string; facts: string[] };
+    const { prefix } = JSON.parse(record.start.slice("/factory start ".length)) as { prefix: string };
     expect(prefix).toContain("{ok}");
-    expect(prefix).not.toContain("MAP-FACT-TEXT");
-    expect(facts).toEqual(["map/waves/x"]);
     expect(prefix).toContain(`memory-store read ${STORE} run/contract/one.md`);
     expect(Object.keys(record.contracts ?? {}).sort()).toEqual(["api", "core", "one"]);
   }, 30_000);

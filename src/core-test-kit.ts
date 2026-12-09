@@ -130,7 +130,7 @@ const playScout = async (prompt, values, session) => {
   const plan = JSON.parse(values.FAKE_SCOUT ?? "{}");
   note("prompt", prompt);
   for (const write of plan.writes ?? []) {
-    await map_write.execute("call", write);
+    await map_write.execute("call", write, undefined, undefined, { sessionManager: { getSessionId: () => session.id } });
     message("", plan.cost ?? 0.25);
   }
   if (plan.hold) {

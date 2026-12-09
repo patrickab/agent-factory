@@ -17,7 +17,7 @@ import { registerFeedbackTool } from "./feedback-tool.ts";
 import { retitleSessionTask, sessionWave } from "../core.ts";
 import { handOver } from "../core-plan.ts";
 import { DONE_REFUSAL, refusesDone } from "../launch.ts";
-import { snapshotTree } from "../git.ts";
+import { snapshotCommit, snapshotTree } from "../git.ts";
 import { modelsCommand } from "../models.ts";
 import { defaultsCommand } from "./defaults-command.ts";
 import { isConventionalTitle, parseCommitMessage } from "../commitmsg.ts";
@@ -47,7 +47,7 @@ import {
   type RunOpening,
 } from "../ops.ts";
 import { applyEntry, followUpMessages, messageText, rebuild, isResting, stateDraft, type Draft, type State } from "../state.ts";
-import { recordTimeoutsIn } from "../run.ts";
+import { recordTimeoutsIn, runCommand } from "../run.ts";
 import { startNotifier, type Notifier } from "./notifier.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
 import { mapToolContext, registerMapTools } from "./map-tools.ts";
@@ -134,7 +134,15 @@ export default function (pi: ExtensionAPI) {
         return record === undefined ? null : { task: record.id, wave: record.wave, plan: record.plan };
       },
     });
-    registerMapTools(pi, ["map_read", "map_write"], (ctx) => mapToolContext(ctx.cwd, "coder"));
+    // At a snapshot of the working tree: a coder never commits, and an overview written against it is current once
+    // the same content merges.
+    registerMapTools(pi, ["map_read", "map_write"], async (ctx) => {
+      const record = await sessionRecord(ctx);
+      if (record === undefined) throw new Error("the map tools run only in a task's session");
+      const role = record.role ?? "coder";
+      const commit = await snapshotCommit(runCommand, ctx.cwd, `chore: the working tree of task ${record.id}`);
+      return mapToolContext(ctx.cwd, commit, { role, author: { role, id: record.id }, plan: record.plan, session: ctx.sessionManager.getSessionId() });
+    });
     // A terminating call, so the turn ends with the question. Pi ends a turn early only when every call of the batch
     // terminates, and runs a queued message anyway: the call is refused next to another tool call or while a message
     // is queued, so an accepted question always ends the turn.

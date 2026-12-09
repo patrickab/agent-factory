@@ -3,21 +3,22 @@
  * - One log of the record primitive (`memory-store`'s log) per wave, `wave.jsonl` in its home (`waveHome`), read through
  *   the link `wavesDir()/<id>` (`wavePath`): only `event` actions, seq 1 the declaration, every later one a wave event.
  *   (`<id>.log` beside the link is the runner's output, not this log.)
- * - The state is the kept fold `fold.json` beside the log (`{ seq, declaration, fold }`): every append folds only its
- *   new events onto it, readers never fold. Log actions after its `seq` (a crash between the two writes) are folded in
- *   by the next append. The task states join it in the views
- * - Per repository an index of its waves, `wavesDir()/index/<repo>.json`: open ones null, ended ones when they ended,
- *   kept `RECENT_WAVES_MS`; `listWaves` reads it instead of every wave ever written
- * - Invariant 8, a wave never waits silently: a `stage` event may carry `detail`, one sentence on why
- * - Every append holds `<id>.log.lock` from the read to the writes: appends never interleave, and `appendWaveEvents` is
- *   a compare-and-append. The index's own lock is taken inside it, never the other way round. A line cut short by a
+ * - The state is the log's kept fold (`WAVE_FOLD`: `{ declaration, fold }`), which memory-store writes beside the log
+ *   under the log's own lock and rebuilds when it lags the log: readers never fold. The task states join it in the views
+ * - `appendWaveEvents` is a compare-and-append (`Log.appendWith`): appends never interleave, and a line cut short by a
  *   crash is skipped by the primitive's reads
+ * - Per repository an index of its waves, `wavesDir()/index/<repo>.json`: open ones null, ended ones when they ended,
+ *   kept `RECENT_WAVES_MS`; `listWaves` reads it instead of every wave ever written. Updated after an append, under its
+ *   own lock, never under the log's
+ * - Every append rewrites the empty marker `wavesDir()/<id>.changed` (`waveChangedPath`): the notifier watches
+ *   `wavesDir()`, while the log lies in the wave's home
+ * - Invariant 8, a wave never waits silently: a `stage` event may carry `detail`, one sentence on why
  */
 import type { ScoutState } from "./scouts.ts";
 import type { ContractChange } from "./contracts.ts";
 import type { FactoryCard } from "./cards.ts";
 import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
-import { Log, record } from "memory-store";
+import { Log, record, type Fold } from "memory-store";
 import { basename, dirname, join } from "node:path";
 import type { Tier, StoredSettings } from "./settings.ts";
 import { closeSpan, isFinal, type AgentLaunch, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
@@ -28,12 +29,12 @@ import { type StructuredBody, type TaskBody, type TaskRole } from "./task-shape.
 import { errorText, FactoryError, ifMissing, writeAtomic, type Usage } from "./util.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { tagInGroup } from "./tasks.ts";
-import { isWaveId, waveDir, waveHome, waveLockPath, waveLogLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
+import { isWaveId, waveChangedPath, waveDir, waveHome, waveLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
 import type { FeedbackEntry } from "./feedback.ts";
 import type { PointsSummary } from "./feature-points.ts";
 
-/** How long an append waits for the log lock before the wave counts as busy. */
-const LOG_LOCK_WAIT_MS = 10_000;
+/** How long an index update waits for the index lock before the index counts as busy. */
+const INDEX_LOCK_WAIT_MS = 10_000;
 
 export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | "merging" | "merged" | "blocked" | "cancelled";
 export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed" | "rejected" | "base_red";
@@ -416,12 +417,31 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
 /** How long an ended wave stays in the default listing and in its repository's index. */
 export const RECENT_WAVES_MS = 24 * 60 * 60 * 1000;
 
-const FOLD_FILE = "fold.json";
+const LOG_FILE = "wave.jsonl";
+/** Where memory-store keeps the log's fold: `<base>.fold` beside `wave.jsonl`. */
+const KEPT_FOLD_FILE = "wave.fold";
 
 const WAVE_RECORD = record("wave", { describe: "A wave's declaration and the events its state folds from", fields: {} });
 
-/** The kept state of a wave: `fold` is the declaration with every log action up to `seq` folded in. */
-type StoredFold = { seq: number; declaration: WaveDeclaration; fold: WaveFold };
+/** The kept state of a wave: null before its declaration (seq 1). */
+type WaveState = { declaration: WaveDeclaration; fold: WaveFold } | null;
+
+const WAVE_FOLD: Fold<WaveState> = {
+  // A new version whenever `applyWaveEvent` or `WaveFold` changes: memory-store then replays each wave once.
+  version: "1",
+  initial: null,
+  // Steps in place: memory-store hands each fold a state of its own, parsed from its file or replayed from `initial`.
+  step(state, action) {
+    if (state === null) {
+      // SAFETY: seq 1 of a wave log is the declaration createWave wrote.
+      const declaration = action.data as unknown as WaveDeclaration;
+      return { declaration, fold: initialFold(declaration) };
+    }
+    // SAFETY: every later action is a wave event appendWaveEvents wrote.
+    applyWaveEvent(state.fold, state.declaration, action.data as unknown as WaveEvent);
+    return state;
+  },
+};
 
 /**
  * Which waves `listWaves` reads.
@@ -431,11 +451,13 @@ type StoredFold = { seq: number; declaration: WaveDeclaration; fold: WaveFold };
  */
 export type WaveFilter = { repo?: string; plan?: string; ids?: string[]; tag?: string; scope?: "open" | "recent" | "all" };
 
-function logAt(path: string): Log {
-  return new Log(WAVE_RECORD, path, {});
+type WaveLog = Log<Record<string, never>, WaveState>;
+
+function logAt(path: string): WaveLog {
+  return new Log(WAVE_RECORD, path, {}, { fold: WAVE_FOLD });
 }
 
-function waveLog(id: string): Log {
+function waveLog(id: string): WaveLog {
   return logAt(wavePath(id));
 }
 
@@ -443,59 +465,66 @@ function indexPath(repo: string): string {
   return join(wavesDir(), "index", `${encodeURIComponent(repo)}.json`);
 }
 
-/** Makes a new wave's home with its log holding its declaration, its fold file and index entry, then links it from `wavesDir()`. Throws when the wave exists. */
+/** `state` of a declared wave; a log without its declaration throws. */
+function declaredState(state: WaveState | undefined, id: string): NonNullable<WaveState> {
+  if (state == null) throw new Error(`wave ${id}: the declaration is missing or corrupt`);
+  return state;
+}
+
+async function keptState(log: WaveLog, id: string): Promise<NonNullable<WaveState> & { seq: number }> {
+  const { seq, state } = await log.folded();
+  return { seq, ...declaredState(state, id) };
+}
+
+/** Makes a new wave's home with its log holding its declaration and its index entry, then links it from `wavesDir()`. Throws when the wave exists. */
 export async function createWave(declaration: WaveDeclaration): Promise<void> {
   if (!isWaveId(declaration.id)) throw new Error(`${declaration.id} is not a wave id`);
   const home = waveHome(declaration);
   await mkdir(home, { recursive: true });
   // Exclusive create: an existing wave throws; the link comes last, it makes the wave visible.
-  await writeFile(join(home, "wave.jsonl"), "", { encoding: "utf8", flag: "wx" });
-  const { seq } = await logAt(join(home, "wave.jsonl")).event({ ...declaration }, "factory");
-  await storeWaveState(home, { seq, declaration, fold: initialFold(declaration) });
+  await writeFile(join(home, LOG_FILE), "", { encoding: "utf8", flag: "wx" });
+  const log = logAt(join(home, LOG_FILE));
+  await log.event({ ...declaration }, "factory");
+  await syncIndex(declaration.id, log);
   await mkdir(wavesDir(), { recursive: true });
   await symlink(home, waveDir(declaration.id));
 }
 
-/** Appends one event to an existing wave under its log lock. Returns the event as written. */
+/** Appends one event to an existing wave. Returns the event as written. */
 export async function appendWaveEvent(id: string, event: NewWaveEvent): Promise<WaveEvent> {
   const [written] = (await appendWaveEvents(id, [event])) ?? [];
   return written;
 }
 
 /**
- * Appends events to an existing wave in one write, under its log lock, and folds them onto its fold file. `events` may
- * be a function of the wave's fold read under that lock (a compare-and-append): it returns the events, or null to
- * append nothing; it may throw. Returns the events as written, null when the function returned null.
+ * Appends events to an existing wave in one write under its log's lock. `events` may be a function of the wave's fold
+ * read under that lock (a compare-and-append): it returns the events, or null to append nothing; it may throw, and it
+ * never appends to the same wave (it would wait on the lock it runs inside). Returns the events as written, null when
+ * the function returned null.
  */
 export async function appendWaveEvents(id: string, events: NewWaveEvent[] | ((fold: WaveFold) => NewWaveEvent[] | null | Promise<NewWaveEvent[] | null>)): Promise<WaveEvent[] | null> {
   if (!isWaveId(id)) throw new FactoryError("not_found", `${id} is not a wave id`);
-  return withLock(waveLogLockPath(id), `wave ${id.slice(0, 8)} is busy: another process writes its log, try again`, LOG_LOCK_WAIT_MS, async () => {
-    if ((await ifMissing(stat(wavePath(id)), null)) === null) throw new FactoryError("not_found", `no wave ${id}`);
-    const log = waveLog(id);
-    const stored = await readStoredFold(id, waveDir(id));
-    // Actions after the fold's seq were logged by an append that crashed before it wrote the fold file.
-    const current = foldActions(stored, await log.since(stored.seq));
-    const chosen = typeof events === "function" ? await events(current.fold) : events;
+  if ((await ifMissing(stat(wavePath(id)), null)) === null) throw new FactoryError("not_found", `no wave ${id}`);
+  const log = waveLog(id);
+  const appended = await log.appendWith(async (view) => {
+    const chosen = typeof events === "function" ? await events(declaredState(view.fold, id).fold) : events;
     if (chosen === null) return null;
     const at = new Date().toISOString();
-    const written = chosen.map((event) => ({ ...event, at: event.at ?? at }) as WaveEvent);
-    for (const event of written) {
-      current.seq = (await log.event({ ...event }, "factory")).seq;
-      applyWaveEvent(current.fold, current.declaration, event);
-    }
-    await writeAtomic(join(waveDir(id), FOLD_FILE), JSON.stringify(current));
-    // Judged against the index entry, not the stored fold: a crash between the fold file and the index leaves them apart.
-    const isOpenInIndex = (await readIndex(indexPath(current.fold.repo)))[id] === null;
-    if (waveFinal(current.fold.stage) === isOpenInIndex) await indexWave(current.fold);
-    return written;
-  });
+    return chosen.map((event) => ({ op: "event", data: { ...event, at: event.at ?? at } }));
+  }, "factory");
+  if (appended === null) return null;
+  await writeFile(waveChangedPath(id), "", "utf8");
+  await syncIndex(id, log);
+  // SAFETY: the actions are the events just built from `chosen`.
+  return appended.map((action) => action.data as unknown as WaveEvent);
 }
 
-/** The wave's file. A missing wave is a `not_found` `FactoryError`; an unreadable or corrupt fold file an `Error` naming it. */
+/** The wave's file. A missing wave is a `not_found` `FactoryError`; a log without its declaration an `Error` naming it. */
 export async function readWave(id: string): Promise<WaveFile> {
   if (!isWaveId(id)) throw new FactoryError("not_found", `${id} is not a wave id`);
   if ((await ifMissing(stat(wavePath(id)), null)) === null) throw new FactoryError("not_found", `no wave ${id}`);
-  return waveFileOf(await readStoredFold(id, waveDir(id)), waveDir(id));
+  const log = waveLog(id);
+  return waveFileOf(await keptState(log, id), log);
 }
 
 /** The waves `filter` chooses (`WaveFilter`), oldest first. A wave whose link dangles is left out. */
@@ -533,26 +562,29 @@ async function readLinkedWaves(ids: readonly string[]): Promise<WaveFile[]> {
 async function planWaves(store: string): Promise<WaveFile[]> {
   const waves: WaveFile[] = [];
   for (const home of await waveHomesUnder(join(memoryStoreRoot(), store, "run", "waves"))) {
-    const stored = await readStoredFold(basename(home), home);
-    const isLinked = (await ifMissing(stat(waveDir(stored.declaration.id)), null)) !== null;
-    if (isLinked) waves.push(await waveFileOf(stored, home));
+    const log = logAt(join(home, LOG_FILE));
+    const state = await keptState(log, basename(home));
+    const isLinked = (await ifMissing(stat(waveDir(state.declaration.id)), null)) !== null;
+    if (isLinked) waves.push(await waveFileOf(state, log));
   }
   return waves;
 }
 
-/** The wave homes in `dir` and below: the directories holding a fold file (nested by the waves' tags). */
+/** The wave homes in `dir` and below: the directories holding a wave log (nested by the waves' tags). */
 async function waveHomesUnder(dir: string): Promise<string[]> {
   const entries = await ifMissing(readdir(dir, { withFileTypes: true }), []);
-  if (entries.some((entry) => entry.name === FOLD_FILE)) return [dir];
+  if (entries.some((entry) => entry.name === LOG_FILE)) return [dir];
   const subdirs = entries.filter((entry) => entry.isDirectory()).map((entry) => join(dir, entry.name));
   return (await Promise.all(subdirs.map(waveHomesUnder))).flat();
 }
 
-/** The kept fold of every wave linked from `wavesDir()`: one read of its fold file each, never its log. A dangling link is left out. */
+/** The kept fold of every wave linked from `wavesDir()`: one read of its kept fold each while current. A dangling link is left out. */
 export async function readWaveFolds(): Promise<WaveFold[]> {
   const ids = (await ifMissing(readdir(wavesDir()), [])).filter(isWaveId);
-  const stored = await Promise.all(ids.map((id) => ifMissing(readStoredFold(id, waveDir(id)), null)));
-  return stored.flatMap((entry) => (entry === null ? [] : [entry.fold]));
+  const folds = await Promise.all(
+    ids.map(async (id) => ((await ifMissing(stat(wavePath(id)), null)) === null ? [] : [(await keptState(waveLog(id), id)).fold])),
+  );
+  return folds.flat();
 }
 
 /** The ids of the open waves (and with `recent` those ended within the window) of `repo`, of every repository without one. */
@@ -583,89 +615,67 @@ async function readIndex(path: string): Promise<Record<string, string | null>> {
 }
 
 /**
- * Changes a repository's index under its own lock, dropping the entries ended before the window. Taken inside a wave's
- * log lock, never the other way round.
+ * Changes a repository's index under its own lock, dropping the entries ended before the window. Never taken under a
+ * wave log's lock.
  */
-async function updateIndex(path: string, change: (entries: Record<string, string | null>) => void): Promise<void> {
+async function updateIndex(path: string, change: (entries: Record<string, string | null>) => void | Promise<void>): Promise<void> {
   await mkdir(dirname(path), { recursive: true });
-  await withLock(`${path}.lock`, `the wave index ${path} is busy, try again`, LOG_LOCK_WAIT_MS, async () => {
+  await withLock(`${path}.lock`, `the wave index ${path} is busy, try again`, INDEX_LOCK_WAIT_MS, async () => {
     const entries = await readIndex(path);
-    change(entries);
+    await change(entries);
     const now = Date.now();
     const kept = Object.entries(entries).filter(([, endedAt]) => !hasEndedBeforeWindow(endedAt, now));
     await writeAtomic(path, JSON.stringify(Object.fromEntries(kept)));
   });
 }
 
-/** Sets the wave's index entry: null while open, else when its final stage began. */
-async function indexWave(fold: WaveFold): Promise<void> {
-  const endedAt = waveFinal(fold.stage) ? fold.spent.since : null;
-  await updateIndex(indexPath(fold.repo), (entries) => {
-    entries[fold.id] = endedAt;
+/** Sets the wave's index entry from its newest fold, when the index disagrees: null while open, else when its final stage began. */
+async function syncIndex(id: string, log: WaveLog): Promise<void> {
+  const { fold } = await keptState(log, id);
+  const isOpenInIndex = (await readIndex(indexPath(fold.repo)))[id] === null;
+  if (waveFinal(fold.stage) !== isOpenInIndex) return;
+  await updateIndex(indexPath(fold.repo), async (entries) => {
+    // Read again under the index's lock: of two appends racing here, the later one writes the newest fold's entry.
+    const newest = (await keptState(log, id)).fold;
+    entries[id] = waveFinal(newest.stage) ? newest.spent.since : null;
   });
 }
 
-/** Writes the fold file into the wave's home `dir`, then the wave's index entry. */
-async function storeWaveState(dir: string, stored: StoredFold): Promise<void> {
-  await writeAtomic(join(dir, FOLD_FILE), JSON.stringify(stored));
-  await indexWave(stored.fold);
-}
-
-async function readStoredFold(id: string, dir: string): Promise<StoredFold> {
-  const path = join(dir, FOLD_FILE);
-  const text = await readFile(path, "utf8");
-  try {
-    return JSON.parse(text) as StoredFold;
-  } catch (error) {
-    throw new Error(`wave ${id}: its fold file ${path} is corrupt: ${errorText(error)}`);
-  }
-}
-
 /** The wave's file from its kept fold: the log's events up to the fold's seq, the declaration (seq 1) left out. */
-async function waveFileOf(stored: StoredFold, dir: string): Promise<WaveFile> {
-  const actions = await logAt(join(dir, "wave.jsonl")).since(1);
-  const events = actions.filter((action) => action.seq <= stored.seq).map((action) => action.data as WaveEvent);
-  return { declaration: stored.declaration, fold: stored.fold, events };
+async function waveFileOf(state: NonNullable<WaveState> & { seq: number }, log: WaveLog): Promise<WaveFile> {
+  const actions = await log.since(1);
+  // SAFETY: every action after seq 1 is a wave event appendWaveEvents wrote.
+  const events = actions.filter((action) => action.seq <= state.seq).map((action) => action.data as unknown as WaveEvent);
+  return { declaration: state.declaration, fold: state.fold, events };
 }
 
-/** Removes the wave's link, its index entry, its runner log, its locks and its poke marker. Its home, tasks and branch stay. */
+/** Removes the wave's link, its index entry, its runner log, its lock, its change and poke markers. Its home, tasks and branch stay. */
 export async function removeWave(id: string): Promise<void> {
   if (!isWaveId(id)) return;
   // Every index: a wave whose home is gone no longer tells its repository.
   for (const name of await ifMissing(readdir(join(wavesDir(), "index")), [])) {
     if (!name.endsWith(".json")) continue;
     const path = join(wavesDir(), "index", name);
-    if (id in (await readIndex(path))) await updateIndex(path, (entries) => delete entries[id]);
+    if (id in (await readIndex(path))) await updateIndex(path, (entries) => {
+      delete entries[id];
+    });
   }
-  for (const path of [waveDir(id), waveLogPath(id), waveLockPath(id), waveLogLockPath(id), wavePokePath(id)]) await rm(path, { recursive: true, force: true });
+  for (const path of [waveDir(id), waveLogPath(id), waveLockPath(id), waveChangedPath(id), wavePokePath(id)]) await rm(path, { recursive: true, force: true });
 }
 
 /**
- * Replays the wave's whole log under its log lock and writes its fold file and index entry: the one full replay, for
- * `scripts/migrate-wave-state.ts`. Returns the fold.
+ * Replays the wave's whole log into its kept fold and index entry, for a script that rewrote the log underneath while
+ * nothing appends to it (`scripts/migrate-wave-specifications.ts`). Returns the fold.
  */
 export async function rebuildWaveState(id: string): Promise<WaveFold> {
-  return withLock(waveLogLockPath(id), `wave ${id.slice(0, 8)} is busy: another process writes its log, try again`, LOG_LOCK_WAIT_MS, async () => {
-    const actions = await waveLog(id).since(0);
-    if (actions[0]?.seq !== 1) throw new Error(`${wavePath(id)}: the declaration is missing or corrupt`);
-    // SAFETY: seq 1 of a wave log is the declaration createWave wrote.
-    const declaration = actions[0].data as unknown as WaveDeclaration;
-    const stored = foldActions({ seq: 1, declaration, fold: initialFold(declaration) }, actions.slice(1));
-    await storeWaveState(waveDir(id), stored);
-    return stored.fold;
-  });
+  await rm(join(waveDir(id), KEPT_FOLD_FILE), { force: true });
+  const log = waveLog(id);
+  const { fold } = await keptState(log, id);
+  await syncIndex(id, log);
+  return fold;
 }
 
 // ---- the fold ----
-
-/** `stored` with `actions` (the log's actions after its seq, each one event) folded in. */
-function foldActions(stored: StoredFold, actions: readonly { seq: number; data?: unknown }[]): StoredFold {
-  for (const action of actions) {
-    applyWaveEvent(stored.fold, stored.declaration, action.data as WaveEvent);
-    stored.seq = action.seq;
-  }
-  return stored;
-}
 
 /** A declared wave's state: `building` (`orchestrating` with a goal), `queued` with `after`. */
 function initialFold(declaration: WaveDeclaration): WaveFold {
@@ -859,7 +869,7 @@ function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }
       task.title = event.title;
       fields.push("title");
     }
-    for (const field of ["request", "change", "contracts", "facts", "tests"] as const) {
+    for (const field of ["request", "change", "contracts", "tests"] as const) {
       if (event[field] === undefined) continue;
       Object.assign(task, { [field]: event[field] });
       fields.push(field);

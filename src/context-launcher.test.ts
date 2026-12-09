@@ -2,11 +2,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
-import { compose, contextPart, moduleMapInputs, readAgentContexts, recordContext } from "./context-launcher.ts";
+import { join } from "node:path";
+import { repoStoreName, writeOverview } from "repo-map";
+import { compose, contextPart, goalMap, readAgentContexts, recordContext, taskMap } from "./context-launcher.ts";
 import { PROMPT_ORCHESTRATOR, SCOUT_BRIEF_INSTRUCTION } from "./prompts.ts";
-import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
-import { writeStore } from "./store-test-kit.ts";
+import { git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 
 useCoreFixture();
 
@@ -23,9 +23,9 @@ function writeRoot(files: Record<string, string>): void {
   }
 }
 
-test("the module map part: tasks' first message, the end of orchestrator and wave reviewer system prompts, none for the task reviewer", async () => {
+test("the map parts: the first message of tasks and reviewers, the end of the orchestrator's system prompt", async () => {
   writeRoot({ ".docs/module-map.md": "DOCS-FILE", "AGENTS.md": "AGENTS-RULES" });
-  const inputs = { root, moduleMap: "MODULE-MAP", mapListing: "LISTING", mapFiles: "MAP-FILES", contracts: "CONTRACTS", request: "REQUEST" };
+  const inputs = { root, moduleMap: "MODULE-MAP", overviews: "OVERVIEWS", rootPage: "ROOT-PAGE", contracts: "CONTRACTS", request: "REQUEST" };
   const inOrder = (text: string, parts: string[]): void => {
     const positions = parts.map((part) => text.indexOf(part));
     expect(positions.every((position) => position >= 0)).toBe(true);
@@ -33,20 +33,20 @@ test("the module map part: tasks' first message, the end of orchestrator and wav
   };
   for (const lane of ["standard", "fast"] as const) {
     const { first } = await compose("coder", { ...inputs, lane });
-    inOrder(first, ["## The module map\n\nMODULE-MAP", "LISTING", "## The map files of your work\n\nMAP-FILES", "CONTRACTS", "## Your task\n\nREQUEST"]);
+    inOrder(first, ["## The module map\n\nMODULE-MAP", "OVERVIEWS", "CONTRACTS", "## Your task\n\nREQUEST"]);
   }
-  for (const role of ["orchestrator", "reviewer"] as const) {
-    const { system } = await compose(role, inputs);
-    inOrder(system, ["AGENTS-RULES", "## The module map\n\nMODULE-MAP", "LISTING", "MAP-FILES"]);
-    expect(system.endsWith("MAP-FILES")).toBe(true);
+  const orchestrator = await compose("orchestrator", inputs);
+  inOrder(orchestrator.system, ["AGENTS-RULES", "ROOT-PAGE", "## The module map\n\nMODULE-MAP"]);
+  expect(orchestrator.system.endsWith("MODULE-MAP")).toBe(true);
+  for (const role of ["reviewer", "reviewer-fit", "task-reviewer"] as const) {
+    const { system, first } = await compose(role, inputs);
+    expect(system).not.toContain("MODULE-MAP");
+    inOrder(first, ["MODULE-MAP", "OVERVIEWS"]);
   }
-  const { system } = await compose("task-reviewer", inputs);
-  expect(system).not.toContain("MODULE-MAP");
   for (const role of ["coder", "orchestrator", "reviewer", "task-reviewer"] as const) {
     const { system: roleSystem, first } = await compose(role, inputs);
     expect(roleSystem + first).not.toContain("DOCS-FILE");
   }
-  expect(system).not.toContain("LISTING");
 });
 
 test("a task's context without map inputs, contracts or rules files: the request under its heading", async () => {
@@ -59,12 +59,12 @@ test("compose's parts: stable ones join to system, volatile ones to first, named
   writeRoot({ "AGENTS.md": "AGENTS-RULES" });
   const joined = (parts: { text: string }[]): string => parts.map((part) => part.text).join("\n\n");
   for (const role of ["orchestrator", "scout"] as const) {
-    const context = await compose(role, { root, rolePrompt: "ROLE", moduleMap: "", mapListing: "LISTING", concern: "CONCERN", tasks: "", header: "HEADER" });
+    const context = await compose(role, { root, rolePrompt: "ROLE", moduleMap: "", concern: "CONCERN", tasks: "", header: "HEADER" });
     expect(joined(context.parts.filter((part) => part.stable))).toBe(context.system);
     expect(joined(context.parts.filter((part) => !part.stable))).toBe(context.first);
     expect(context.parts.some((part) => part.name === "moduleMap" || part.name === "tasks")).toBe(false);
     expect(context.parts.find((part) => part.name === "AGENTS.md")?.source).toBe(join(root, "AGENTS.md"));
-    expect(context.parts.find((part) => part.name === "mapListing")?.source).toBe("input");
+    expect(context.parts.find((part) => part.name === (role === "scout" ? "concern" : "header"))?.source).toBe("input");
     for (const part of context.parts) expect(part.tokens).toBe(Math.ceil(part.chars / 4));
   }
   const orchestrator = await compose("orchestrator", { root, rolePrompt: "ROLE" });
@@ -87,78 +87,103 @@ test("readAgentContexts folds launches, their parts and first answers; a missing
   expect(await readAgentContexts({ dir: root, id: "none" })).toEqual([]);
 });
 
-const storeRoot = () => join(caseDir, "stores");
-const stamped = (text: string, file: string, commit: string) => `${text}\nfiles: ${file}\n(explored at ${commit})`;
+const AUTHOR = { role: "coder", id: "task-1" };
 
-/** A repository with tracked `a.ts` and `b.ts`, its store under the case's root. */
-function mapRepo(): string {
-  process.env.MEMORY_STORE_ROOT = storeRoot();
-  const repo = makeRepo();
-  writeFileSync(join(repo, "a.ts"), "/** A-DESCRIPTION */\na\n");
-  writeFileSync(join(repo, "b.ts"), "b\n");
+function commitFiles(repo: string, files: Record<string, string>): void {
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(join(repo, path, ".."), { recursive: true });
+    writeFileSync(join(repo, path), text);
+  }
   git(repo, "add", "-A");
   git(repo, "commit", "--quiet", "-m", "files");
+}
+
+/**
+ * `src/a.ts`, `src/pi/b.ts` and `lib/c.ts` with headers; overviews of the root, `src` and `src/pi`, none of `lib`;
+ * `src/extra.ts` committed after them makes the overview of `src` stale.
+ */
+async function mapRepo(): Promise<string> {
+  const repo = makeRepo();
+  commitFiles(repo, { "src/a.ts": "/** A-HEADER */\n", "src/pi/b.ts": "/** B-HEADER */\n", "lib/c.ts": "/** C-HEADER */\n" });
+  const store = await repoStoreName(repo);
+  for (const [directory, text] of [["src/pi", "PI-OVERVIEW"], ["src", "SRC-OVERVIEW"], ["", "ROOT-OVERVIEW"]] as const) {
+    await writeOverview({ store, repositoryDir: repo, directory, base: null, author: AUTHOR, text });
+  }
+  commitFiles(repo, { "src/extra.ts": "/** EXTRA-HEADER */\n" });
   return repo;
 }
 
-test("moduleMapInputs: the module map, the listing by last change and the named files whole", async () => {
-  const repo = mapRepo();
-  const head = git(repo, "rev-parse", "HEAD");
-  writeStore(storeRoot(), basename(repo), {
-    memories: { "map/x/old": [stamped("OLD-FACT", "a.ts", head)], "map/x/new": [stamped("NEW-FACT", "b.ts", head)] },
-    docs: {},
-    dirs: ["map"],
-    descriptions: { "map/x/old": "old", "map/x/new": "new" },
-    updated: { "map/x/old": "2001-01-01T00:00:00Z", "map/x/new": "2000-01-01T00:00:00Z" },
-  });
+test("taskMap: the narrow module map, the overviews of the task's directories and their ancestors root first, a new folder's file maps to its parent", async () => {
+  const repo = await mapRepo();
 
-  const inputs = await moduleMapInputs(repo, { named: ["map/x/old", "map/x/missing"] });
+  const filesTask = await taskMap(repo, ["src/pi/b.ts"]);
+  const moduleMap = filesTask.inputs.moduleMap ?? "";
+  expect(moduleMap).toContain("b.ts — B-HEADER");
+  expect(moduleMap).not.toContain("c.ts");
+  expect(moduleMap).not.toContain("a.ts");
+  const overviews = filesTask.inputs.overviews ?? "";
+  const order = ["ROOT-OVERVIEW", "SRC-OVERVIEW", "PI-OVERVIEW"].map((text) => overviews.indexOf(text));
+  expect(order.every((index) => index >= 0)).toBe(true);
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(overviews).not.toContain("B-HEADER");
+  expect(filesTask.delivered).toEqual([
+    { directory: "", overview: "current" },
+    { directory: "src", overview: "stale" },
+    { directory: "src/pi", overview: "current" },
+  ]);
 
-  expect(inputs.moduleMap).toContain("a.ts — A-DESCRIPTION");
-  expect(inputs.moduleMap).toContain("- b.ts\n");
-  expect(inputs.mapListing.indexOf("map/x/new")).toBeLessThan(inputs.mapListing.indexOf("map/x/old"));
-  expect(inputs.mapFiles).toContain("OLD-FACT");
-  expect(inputs.mapFiles).not.toContain("NEW-FACT");
-  expect(inputs.mapFiles).toContain("### map/x/missing (missing from the map)");
-  expect(inputs.staleArea).toBe("");
+  const newFolderTask = await taskMap(repo, ["src/fresh/x.ts", "lib/"]);
+  expect(newFolderTask.delivered).toEqual([
+    { directory: "", overview: "current" },
+    { directory: "lib", overview: "none" },
+    { directory: "src", overview: "stale" },
+  ]);
+  expect(newFolderTask.inputs.moduleMap).toContain("c.ts — C-HEADER");
+
+  const rootTask = await taskMap(repo, []);
+  expect(rootTask.delivered).toEqual([{ directory: "", overview: "current" }]);
+  expect(rootTask.inputs.moduleMap).toContain("- src/");
+  expect(rootTask.inputs.moduleMap).not.toContain("a.ts");
 });
 
-test("moduleMapInputs with an area: its stale facts with their changed files, nothing current or outside it", async () => {
-  process.env.MEMORY_STORE_ROOT = storeRoot();
+test("goalMap: the root page, the whole module map and the pages of the directories the goal names in order, each once", async () => {
+  const repo = await mapRepo();
+  const goal = `Change src/pi/b.ts and lib/, see ./src. and src/pi: not ${join(repo, "lib")}, /etc/passwd or ~/src/x.`;
+
+  const map = await goalMap(repo, goal);
+
+  expect(map.inputs.rootPage).toContain("ROOT-OVERVIEW");
+  expect(map.inputs.moduleMap).toContain("b.ts — B-HEADER");
+  expect(map.inputs.moduleMap).toContain("c.ts — C-HEADER");
+  expect(map.delivered).toEqual([
+    { directory: "", overview: "current" },
+    { directory: "src/pi", overview: "current" },
+    { directory: "lib", overview: "none" },
+    { directory: "src", overview: "stale" },
+  ]);
+  const pages = map.inputs.pages ?? "";
+  expect(pages.indexOf("# src/pi/")).toBeLessThan(pages.indexOf("# lib/"));
+  expect(pages).toContain("SRC-OVERVIEW");
+});
+
+test("goalMap: a module map over the line budget is cut to the deepest level that fits", async () => {
   const repo = makeRepo();
-  mkdirSync(join(repo, "src"));
-  writeFileSync(join(repo, "src/a.ts"), "a\n");
-  writeFileSync(join(repo, "src/b.ts"), "b\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "--quiet", "-m", "files");
-  const first = git(repo, "rev-parse", "HEAD");
-  writeFileSync(join(repo, "src/a.ts"), "changed\n");
-  git(repo, "commit", "--quiet", "-am", "change a");
-  const head = git(repo, "rev-parse", "HEAD");
-  writeStore(storeRoot(), basename(repo), {
-    memories: { "map/x/y": [stamped("A-FACT", "src/a.ts", first), stamped("C-FACT", "src/b.ts", first)], "map/z/w": [stamped("B-FACT", "src/b.ts", head)] },
-    docs: {},
-    dirs: ["map"],
-    descriptions: { "map/x/y": "y", "map/z/w": "w" },
-  });
+  const manyFiles = Object.fromEntries(Array.from({ length: 310 }, (_, index) => [`deep/many/file-${index}.ts`, "x\n"]));
+  commitFiles(repo, manyFiles);
 
-  const { staleArea } = await moduleMapInputs(repo, { named: [], area: ["map/x/y"] });
+  const { moduleMap } = (await goalMap(repo, "")).inputs;
 
-  expect(staleArea.split("\n")).toHaveLength(1);
-  expect(staleArea).toMatch(/^- map\/x\/y \[\w+\]: changed src\/a\.ts$/);
-  expect(staleArea).not.toContain("src/b.ts");
-  expect(staleArea).not.toContain("map/z/w");
-  expect((await moduleMapInputs(repo, { named: [] })).staleArea).toBe("");
+  expect(moduleMap).toContain("- deep/");
+  expect(moduleMap).toContain("  - many/");
+  expect(moduleMap).not.toContain("file-0.ts");
 });
 
-test("the stale area part: after the map files in the orchestrator's system, after the listing in the scout's first, absent for coder and reviewer", async () => {
-  const inputs = { root, mapListing: "LISTING", mapFiles: "MAP-FILES", staleArea: "STALE-AREA" };
-  const orchestrator = await compose("orchestrator", inputs);
-  expect(orchestrator.system.indexOf("STALE-AREA")).toBeGreaterThan(orchestrator.system.indexOf("MAP-FILES"));
-  const scout = await compose("scout", inputs);
-  expect(scout.first.indexOf("STALE-AREA")).toBeGreaterThan(scout.first.indexOf("LISTING"));
-  for (const role of ["coder", "reviewer"] as const) {
-    const { system, first } = await compose(role, inputs);
-    expect(system + first).not.toContain("STALE-AREA");
-  }
+test("a map that cannot be read names the error and delivers nothing", async () => {
+  const notARepo = join(root, "plain");
+  mkdirSync(notARepo);
+
+  const map = await taskMap(notARepo, ["a.ts"]);
+
+  expect(map.inputs.moduleMap).toContain("map_read");
+  expect(map.delivered).toEqual([]);
 });

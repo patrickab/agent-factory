@@ -68,7 +68,7 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
   const isBodyGiven = Object.keys(givenBody).length > 0;
   const after = params.after === undefined ? undefined : [...new Set(params.after as string[])];
   const model = params.model as Tier | undefined;
-  if (title === undefined && !isBodyGiven && after === undefined && model === undefined) throw new FactoryError("invalid", "tasks.update needs title, after, model or a body field (request, change, contracts, facts, tests)");
+  if (title === undefined && !isBodyGiven && after === undefined && model === undefined) throw new FactoryError("invalid", "tasks.update needs title, after, model or a body field (request, change, contracts, tests)");
 
   // A pending task has only its declared id in its wave's log; a started one has its record.
   const named = isNamedByKey ? await findWave(waveWanted) : undefined;
@@ -118,7 +118,7 @@ async function updateTask(params: Params, env?: RunnerEnv): Promise<unknown> {
 /** The body fields `tasks.update` takes, as given: `request` for a text task, the others for a structured one. */
 type BodyFields = Partial<TextBody & StructuredBody>;
 const TEXT_FIELDS = ["request"] as const;
-const STRUCTURED_FIELDS = ["change", "contracts", "facts", "tests"] as const;
+const STRUCTURED_FIELDS = ["change", "contracts", "tests"] as const;
 
 /** The fields of `given` that change `task`'s body, checked whole by `checkTaskBody`; a field of the other kind is `invalid`. */
 function changedBody(task: FoldedTask, given: BodyFields): BodyFields {

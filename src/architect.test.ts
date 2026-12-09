@@ -22,7 +22,6 @@ type Plan = { repo: string; store: string };
 type Execute = (id: string, params: unknown) => Promise<{ isError?: boolean; terminate?: boolean; details?: unknown }>;
 
 const storeRoot = () => join(caseDir, "stores");
-const READING_FILE = "map/area/topic";
 const DONE = {
   decisions: [{ decision: "m1/a owns the api", reason: "it builds the server" }],
   specifications: [
@@ -31,16 +30,13 @@ const DONE = {
   ],
 };
 
-/** A started plan with the map fact `map/area/topic` and contract `core`. */
+/** A started plan with contract `core`. */
 async function plannedPlan(): Promise<Plan> {
   mkdirSync(storeRoot(), { recursive: true });
   Object.assign(process.env, { MEMORY_STORE_ROOT: storeRoot() });
   const repo = makeRepo(true, "repo");
   await callAction("repos.add", {}, { cwd: repo });
   const { plan: store } = await startPlanStore(repo);
-  const mapStore = basename(repo);
-  const mapData = readStore(storeRoot(), mapStore);
-  writeStore(storeRoot(), mapStore, { ...mapData, dirs: ["map"], descriptions: { [READING_FILE]: "Topic" }, memories: { ...mapData.memories, [READING_FILE]: [`The topic fact\nfiles: a.txt\n(explored at ${git(repo, "rev-parse", "HEAD")})`] } });
   const planData = readStore(storeRoot(), store);
   writeStore(storeRoot(), store, { ...planData, memories: { ...planData.memories, "run/contract/core/rules": ["core rules hold"] } });
   return { repo, store };
@@ -96,7 +92,7 @@ describe("runArchitect", () => {
     expect(readStore(storeRoot(), plan.store).memories["run/contract/api/shape"]).toBeDefined();
 
     const brief = readFileSync(join(architectDir(plan.store), turn.id, "brief.md"), "utf8");
-    for (const part of ["THE PLAN DOCUMENT", READING_FILE, "core rules hold"]) expect(brief).toContain(part);
+    for (const part of ["THE PLAN DOCUMENT", "- a.txt", "core rules hold"]) expect(brief).toContain(part);
     expect(brief).not.toContain("## The reading lists of the waves not started");
     const architectOrder = ["## The module map", "## The plan\n", "## The plan's contracts", "# Architecting the plan", "The code is in"].map((part) => brief.indexOf(part));
     expect(architectOrder.every((index, at) => index >= 0 && (at === 0 || index > architectOrder[at - 1]!))).toBe(true);

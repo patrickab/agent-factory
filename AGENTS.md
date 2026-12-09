@@ -104,8 +104,6 @@ nobody relies on is deleted, not adapted. The kits fake `pi`, git remotes and ti
 a model or the network.
 
 ## Working on this repository
-- The `factory` command on this machine runs from the checkout `~/git/agent-factory`. Work in a worktree on a
-  development branch; merge into the default branch only while no wave of any repository is running
 - A new feature is one module (`src/feature-<name>.ts`) and one line in `src/features.ts`; its actions, renderers and
   notices register from there. One registration serves the CLI and the Pi tool. A new action or field
   updates its spec (summary and params); `README.md` and `VIEWS.md` change only when a concept changes
@@ -128,8 +126,6 @@ a model or the network.
     tests, never by a core module, the CLI or the Pi plugin
 - Run a single test file with `env bun test <file>`: an output filter on some machines rewrites plain `bun test` output
   to a wrong summary
-- A process that imports the core by path (gigachad-bot's pi-host) keeps the modules it loaded: after a merge into the
-  default branch restart it, or it mixes old and new modules ("Export named ... not found"). The `factory` tool of a running Pi session needs neither a reload nor a restart: each call runs the checkout's CLI
 - Every enumeration has one home; everything else reads it. A new member is added there and nowhere else:
   - task states, resting and final states, session entries: `State`, `RESTING_STATES`, `FINAL_STATES`, `EntryData`
     in `src/state.ts`

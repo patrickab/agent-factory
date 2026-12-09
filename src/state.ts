@@ -6,7 +6,9 @@
  * - Provides the reducer that rebuilds a task from those entries (`rebuild`), the same one that tracks it live (`applyEntry`)
  * - Provides the round budget, the `/factory start` payload check and the feedback texts the coder reads
  */
+import type { StaleReason } from "repo-map";
 import type { CommitMessage } from "./commitmsg.ts";
+import type { MapGaps } from "./map-gaps.ts";
 import type { Tier } from "./settings.ts";
 import type { TaskLane } from "./task-shape.ts";
 import type { CommandResult, Timeout } from "./run.ts";
@@ -34,7 +36,7 @@ export const isResting = (state: State): boolean => STATES[state].rests;
 export const isFactoryTurn = (state: State): boolean => STATES[state].factoryTurn === true;
 export const isFinal = (state: State): boolean => STATES[state].final === true;
 export type GatePhase = "gates" | "merge_gates" | "after_merge";
-export type Trigger = "start" | "gates" | "review" | "protected" | "message" | "retry" | "conflict" | "tests";
+export type Trigger = "start" | "gates" | "review" | "protected" | "message" | "retry" | "conflict" | "tests" | "map";
 export type Severity = "blocker" | "major" | "minor";
 export type ReviewStatus = "ok" | "malformed" | "aborted" | "failed" | "no_diff";
 
@@ -70,8 +72,8 @@ export interface StartPayload {
   agents: TaskAgents;
   /** Only in the payload, never recorded: a wave task's contracts part, before the map in the coder's first message. */
   prefix?: string;
-  /** Only in the payload: the task's named map paths, shown whole when the map is too long to render. */
-  facts?: string[];
+  /** Only in the payload: the wave task's files, whose directories the coder's first message maps. */
+  files?: string[];
   /** The commit the task's change is taken against, when not HEAD at start (a conflict task's target tip). */
   baseSha?: string;
 }
@@ -195,7 +197,7 @@ export function spentUntil(snapshot: Snapshot, interrupted: boolean, now: string
 }
 
 /** The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise it with every change of Snapshot or of the summary. */
-export const SNAPSHOT_VERSION = 8;
+export const SNAPSHOT_VERSION = 9;
 
 /** What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. */
 export interface Snapshot {
@@ -240,6 +242,8 @@ export interface Snapshot {
   notes?: NoteData[];
   /** The limits its steps ran into (`factory-timeout`), oldest first; absent before the first. */
   timeouts?: Timeout[];
+  /** Set once a round of the task had trigger `map`: its map gaps are asked for once. */
+  mapReturned?: true;
 }
 
 export const FEEDBACK_TYPE = "factory-feedback";
@@ -311,7 +315,8 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
     const isConflict = trigger === "conflict";
     const opensRun = RUN_TRIGGERS.includes(trigger) || (isConflict && snapshot.state !== "running" && snapshot.state !== "merging");
     const runFirstRound = opensRun ? round : snapshot.runFirstRound;
-    return { ...snapshot, round, runFirstRound: isConflict ? runFirstRound + 1 : runFirstRound, conflictRounds: isConflict ? snapshot.conflictRounds + 1 : 0, failure: null };
+    const mapReturned = trigger === "map" ? { mapReturned: true as const } : {};
+    return { ...snapshot, round, runFirstRound: isConflict ? runFirstRound + 1 : runFirstRound, conflictRounds: isConflict ? snapshot.conflictRounds + 1 : 0, failure: null, ...mapReturned };
   },
   "factory-gate": (snapshot, gate) => {
     if (!snapshot) return undefined;
@@ -463,6 +468,23 @@ export function missingTestsFeedback(round: number, files: string[]): string {
   return `Round ${round}: the task names test files that are not in the change:\n${list}\nWrite each test in exactly that file. If a file's name is wrong, ask the supervisor instead.`;
 }
 
+/** The map gaps of the change (`mapGaps`): the files to give a header comment and the overviews to confirm or replace. */
+export function mapGapsFeedback(round: number, { headerless, staleOverviews }: MapGaps): string {
+  const parts = [`Round ${round}: the change leaves gaps in the repository's map.`];
+  if (headerless.length > 0) {
+    const files = headerless.map((path) => `- ${path}`).join("\n");
+    parts.push(`Code files without a header comment; give each one that says what the file does, its traps and invariants:\n${files}`);
+  }
+  if (staleOverviews.length > 0) {
+    const directoryName = (directory: string) => (directory === "" ? "the root" : directory);
+    const reasonText = (reason: StaleReason) => `${reason.kind} ${reason.path}`;
+    const overviews = staleOverviews.map(({ directory, reasons }) => `- ${directoryName(directory)}: ${reasons.map(reasonText).join(", ")}`).join("\n");
+    parts.push(`Directory overviews your change made stale; read each with map_read, then map_write it: without text to confirm it, with text when it no longer holds:\n${overviews}`);
+  }
+  parts.push("Then stop.");
+  return parts.join("\n\n");
+}
+
 /**
  * The task branch does not rebase cleanly onto `branch`: the conflicting files and how to resolve them. `leftOpen`: a
  * rebase is still in progress in the task worktree, the coder finishes it.
@@ -493,6 +515,6 @@ export function rejectingLines(findings: readonly Finding[]): string {
 export function parseStartPayload(text: string): StartPayload {
   const raw = JSON.parse(text) as Partial<StartPayload> | null;
   if (typeof raw?.request !== "string" || raw.request.trim() === "" || typeof raw.title !== "string" || raw.title.trim() === "" || !raw.settings || !raw.agents) throw new Error("the payload needs a request, a title, settings and agents");
-  const { request, title, settings, agents, prefix, facts, baseSha } = raw;
-  return { request, title, settings, agents, ...(prefix?.trim() ? { prefix } : {}), ...(facts?.length ? { facts } : {}), ...(baseSha ? { baseSha } : {}) };
+  const { request, title, settings, agents, prefix, files, baseSha } = raw;
+  return { request, title, settings, agents, ...(prefix?.trim() ? { prefix } : {}), ...(files?.length ? { files } : {}), ...(baseSha ? { baseSha } : {}) };
 }

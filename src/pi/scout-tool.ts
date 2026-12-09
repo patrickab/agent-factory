@@ -24,7 +24,7 @@ export const SCOUT_TOOL_NAME = "scout";
 export const SCOUT_REPORT_TYPE = "factory-scout";
 
 export const SCOUT_TOOL_DESCRIPTION = [
-  "Send a read-only scout into your working directory: it answers a concern (and questions) from the repository's map, explores where the map is not current, writes what it learns to the map paths you give it (writes) and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY.",
+  "Send a read-only scout into your working directory: it answers a concern (and questions) from the repository's map, explores where the map is not current, may write the overviews of the directories you give it (writes) and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY.",
   "- wait: true returns the report, after 15 minutes at the latest with what it wrote so far; wait: false returns its id at once and the report follows: to a coder as a message before its turn ends, to a supervisor as a factory report",
   "- At most four of yours run at once, more queue",
   "- A concern a scout of the same repository is working on is joined, whoever started it: you get that scout's report",
@@ -43,7 +43,7 @@ export interface ScoutToolOptions {
 }
 
 export interface ScoutTracker {
-  /** One scout call, `{concern, questions?, writes, wait?, repo?}`: the answer as text and the full view. */
+  /** One scout call, `{concern, questions?, writes?, wait?, repo?}`: the answer as text and the full view. */
   call(params: unknown, signal: AbortSignal | undefined, ctx: ExtensionContext): Promise<{ text: string; result: { scout: ScoutView; timedOut: boolean; joined: boolean } }>;
   /** Waits until every scout owed to the coder ended (or `stop` says so) and answers their reports, each once. */
   held(stop: () => boolean): Promise<ScoutReportDraft[]>;
@@ -143,7 +143,7 @@ export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, isRev
       ? { description: SCOUT_TOOL_DESCRIPTION, promptSnippet: "Ask a read-only scout about the code; wait for its report or let it follow", properties, params: async (params: unknown) => params, late: undefined }
       : {
           description:
-            "Send a read-only scout into the work under review: it answers a concern (and questions) from the repository's map, explores where the map is not current, writes what it learns to the map paths you give it (writes) and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY. The call waits for the report, 15 minutes at the latest.",
+            "Send a read-only scout into the work under review: it answers a concern (and questions) from the repository's map, explores where the map is not current, may write the overviews of the directories you give it (writes) and reports MISSING / DECISIONS / KEY FACTS / FILES / MEMORY. The call waits for the report, 15 minutes at the latest.",
           promptSnippet: "Ask a read-only scout about the code and wait for its report",
           properties: reviewProperties,
           params: async (params: unknown) => ({ ...(isRecord(params) ? params : {}), wait: true }),

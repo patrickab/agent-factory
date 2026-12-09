@@ -3,6 +3,7 @@
  * written into the core fixture. None ends the review.
  */
 import { basename, join } from "node:path";
+import { readPage } from "repo-map";
 import { openBrainstorm } from "../brainstorm.ts";
 import { FACTORY_TOOLS } from "../role-settings.ts";
 import { describe, expect, test } from "bun:test";
@@ -107,19 +108,14 @@ describe("reviewer tools", () => {
     }
   }
 
-  test("the orchestrator's map_write adds a fact to the repository's map with the worktree's commit and refuses a path outside it", async () => {
+  test("the orchestrator's map_write writes an overview as its wave at the worktree's HEAD", async () => {
     const root = join(caseDir, "map-stores");
     const repo = makeRepo();
-    const mapStore = basename(repo);
-    writeStore(root, mapStore, { memories: {}, docs: {}, dirs: ["map"] });
-    const commit = (await Bun.$`git -C ${repo} rev-parse HEAD`.text()).trim();
-    const storeEnv = { MEMORY_STORE_ROOT: root };
-    await withExtension({ ...storeEnv, FACTORY_ORCHESTRATOR_PLAN: "plan-map", FACTORY_ORCHESTRATOR_WAVE: crypto.randomUUID(), FACTORY_ORCHESTRATOR_WORKTREE: repo }, async (registered) => {
-      const mapWrite = registered.get("map_write");
-      const added = await call(mapWrite, { path: "map/waves/log", description: "who writes a wave", text: "only waves.ts writes it (src/waves.ts:1)", files: ["a.txt"] });
-      expect(added.isError).toBeUndefined();
-      expect(readStore(root, mapStore).memories["map/waves/log"]).toEqual([`only waves.ts writes it (src/waves.ts:1)\nfiles: a.txt\n(explored at ${commit})`]);
-      expect((await call(mapWrite, { path: "../run/contract/core.md", description: "d", text: "t" })).isError).toBe(true);
+    const wave = crypto.randomUUID();
+    await withExtension({ MEMORY_STORE_ROOT: root, FACTORY_ORCHESTRATOR_PLAN: "plan-map", FACTORY_ORCHESTRATOR_WAVE: wave, FACTORY_ORCHESTRATOR_WORKTREE: repo }, async (registered) => {
+      expect((await call(registered.get("map_write"), { directory: "", text: "THE ROOT" })).isError).toBeUndefined();
+      const { overview } = await readPage(repo, "", { store: basename(repo) });
+      expect(overview).toMatchObject({ text: "THE ROOT", author: { role: "orchestrator", id: wave }, stale: [] });
     });
   });
 
@@ -266,12 +262,12 @@ describe("reviewer tools", () => {
     const { ids: [wave], tools: registered, done } = await orchestratorWorld(["plan-adv"]);
     try {
       const unitTest = { file: "src/a.test.ts", kind: "lasting", proves: "a works" };
-      const added = { key: "a", title: "feat: a", change: "CHANGE-A", files: ["src/a.ts"], tests: [unitTest], contracts: [{ name: "shared" }], facts: ["map/a"] };
+      const added = { key: "a", title: "feat: a", change: "CHANGE-A", files: ["src/a.ts"], tests: [unitTest], contracts: [{ name: "shared" }] };
       const addTask = registered.get("add_task");
       expect((await call(addTask, added)).isError).toBeUndefined();
       expect((await call(addTask, { key: "b", title: "feat: b", request: "r", files: ["src/b.ts"], tests: {} })).isError).toBe(true);
       const taskA = async () => (await readWave(wave)).fold.tasks.find((task) => task.key === "a") as Record<string, unknown> | undefined;
-      expect(await taskA()).toMatchObject({ change: "CHANGE-A", tests: [unitTest], contracts: [{ name: "shared" }], facts: ["map/a"] });
+      expect(await taskA()).toMatchObject({ change: "CHANGE-A", tests: [unitTest], contracts: [{ name: "shared" }] });
       expect((await readWave(wave)).fold.tasks.map((task) => task.key)).toEqual(["a"]);
 
       const changeTask = registered.get("change_task");

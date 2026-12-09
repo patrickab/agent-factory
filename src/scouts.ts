@@ -21,6 +21,13 @@ import { THINKING_LEVELS } from "./waves.ts";
 import { addUsage, cents, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage, type Usage } from "./util.ts";
 
 export const SCOUT_LIMIT = 4;
+
+/** `path` as repo-map's DirectoryPath: no leading `./`, no trailing `/`; `.` is the root (""). */
+export function directoryPath(path: string): string {
+  const directory = path.trim().replace(/^(\.\/)+/, "").replace(/\/+$/, "");
+  return directory === "." ? "" : directory;
+}
+
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory.
 export const SCOUT_RUNNER_PATH = join(import.meta.dirname, "scout-runner.ts");
 /** Set on a scout's runner and child: a scout starts no scout. */
@@ -55,9 +62,9 @@ export interface ScoutDeclaration {
   mapStore: string;
   /** The caller's plan store, null for a caller without a plan. */
   plan: string | null;
-  /** The map paths it may write (`mapPath`), at least one. */
+  /** The directories (`directoryPath`) whose overview it may write; scouts stored before hold map paths. */
   writes: string[];
-  /** `HEAD` of `cwd` when the scout started: the stamp of its facts. */
+  /** `HEAD` of `cwd` when the scout started: the tree its map tools read pages at and check writes against. */
   commit: string;
   agent: AgentLaunch;
   createdAt: string;
@@ -75,7 +82,7 @@ export interface ScoutView extends Omit<ScoutDeclaration, "cwd"> {
   /** The report, null before the scout is done. */
   report: string | null;
   reportPath: string | null;
-  /** The map paths it wrote so far, in order, each once. */
+  /** The directories whose overview it wrote so far, in order, each once. */
   written: string[];
   /** Its `contexts.get` handle. */
   contextHandle: string;
@@ -241,16 +248,16 @@ export async function readScout(dir: string): Promise<{ declaration: ScoutDeclar
 }
 
 const written = record("written", {
-  describe: "A map write of the scout",
-  fields: { op: choice(["add", "update"] as const, { editable: false }), path: line({ editable: false }) },
+  describe: "An overview the scout wrote",
+  fields: { path: line({ editable: false }) },
 });
 
-/** The log of the scout's map writes, one item per `map_write`. */
+/** The log of the scout's overview writes, one item per accepted `map_write`, `path` its directory. */
 export function writtenLog(dir: string): Log<typeof written.fields> {
   return new Log(written, join(dir, "written.jsonl"), {});
 }
 
-/** The paths the scout wrote, in add order, each once. */
+/** The directories the scout wrote, in add order, each once. */
 async function writtenPaths(dir: string): Promise<string[]> {
   const items = await writtenLog(dir).state();
   return [...new Set(items.map((item) => item.path))];

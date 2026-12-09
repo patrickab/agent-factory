@@ -8,13 +8,15 @@ import { card, cardTask, type CardCommit, type CardSection, type CardSpecificati
 import type { Handler } from "./core-shared.ts";
 import { TASK_HANDLERS, type TimelineEntry } from "./core-tasks.ts";
 import { waveTaskViews } from "./core-waves.ts";
-import { lookWave, readScouts, type AgentRow } from "./wave-views.ts";
+import { lookWave, readScouts, type AgentRow, type WaveLook } from "./wave-views.ts";
 import { planView } from "./plan-views.ts";
 import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem, type SessionRole } from "./cold-resumes.ts";
 import { feature, spec, type Handlers } from "./feature.ts";
 import { planNameOf, planSpecifications, planStageFields, planStageText, planWaves, servedSpecifications, specificationMarkdown, specificationRow, specificationState, type PlanSpecification, type PlanStageFields, type SpecificationState } from "./feature-plans.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
 import { waveFeedback } from "./feedback.ts";
+import { readMapUse, type MapUseEntry } from "./map-use.ts";
+import { orchestratorHome } from "./orchestrator.ts";
 import { CONTRACT_DIR, decisionsOfFact } from "./contracts.ts";
 import { waveContractName } from "./core-contracts.ts";
 import { withLock } from "./lock.ts";
@@ -70,9 +72,19 @@ function distinctLaunches(launches: readonly AgentLaunch[]): AgentLaunch[] {
   return launches.filter((launch, index) => launches.findIndex((earlier) => isSame(earlier, launch)) === index);
 }
 
+/** The `read` calls of the wave's orchestrator before its first `add_task` (all without one), its brief left out; null without a session. */
+function readsBeforeFirstTask(waveId: string, orchestrator: WaveLook["orchestrator"]): number | null {
+  if (orchestrator === null) return null;
+  const brief = join(orchestratorHome(waveId).dir, "brief.md");
+  const calls = orchestrator.turns.flatMap((turn) => turn.calls);
+  const firstTask = calls.findIndex((call) => call.name === "add_task");
+  const callsBefore = firstTask === -1 ? calls : calls.slice(0, firstTask);
+  return callsBefore.filter((call) => call.name === "read" && call.arguments.path !== brief).length;
+}
+
 /** The numbers of `wave` and its agents; `all` and `records` are a listing's shared reads. */
-async function waveReport({ declaration, fold }: WaveFile, all: readonly WaveFile[], records: ReadonlyMap<string, TaskRecord>): Promise<{ report: WaveReport; agents: AgentRow[]; window: WaveWindow }> {
-  const { view, events, orchestratorUsage, agents, began, ended } = await lookWave(declaration.id, all, { records });
+async function waveReport({ declaration, fold }: WaveFile, all: readonly WaveFile[], records: ReadonlyMap<string, TaskRecord>): Promise<{ report: WaveReport; agents: AgentRow[]; window: WaveWindow; orchestratorReads: number | null }> {
+  const { view, events, orchestratorUsage, orchestrator, agents, began, ended } = await lookWave(declaration.id, all, { records });
   const { views, usages, spents } = await waveTaskViews(fold, { records });
   type Review = { round: number; verdict: string; findings: { file: string }[] };
   const cited = (review: Review, task: string | null) => ({ task, round: review.round, files: [...new Set(review.findings.map((finding) => finding.file))] });
@@ -103,7 +115,7 @@ async function waveReport({ declaration, fold }: WaveFile, all: readonly WaveFil
     flaky,
     tasks,
   };
-  return { report, agents, window: { began, ended } };
+  return { report, agents, window: { began, ended }, orchestratorReads: readsBeforeFirstTask(declaration.id, orchestrator) };
 }
 
 /** When a wave ran: null before it started, `ended` null until it ends. */
@@ -165,6 +177,53 @@ function coldResumeText(summary: ColdResumeSummary): string {
   return summary.length === 0 ? "none" : summary.map(({ role, count, extraCost }) => `${role} ${count} $${extraCost}`).join(", ");
 }
 
+/** The plan's use of the repository map (contract plans-report). */
+type MapReport = {
+  pagesDelivered: number;
+  pagesCurrent: number;
+  confirms: number;
+  replacements: number;
+  refusedWrites: number;
+  pagesCited: number;
+  orchestratorReadsBeforeFirstTask: { wave: string; reads: number }[];
+};
+
+/** The map-use log of the plan, failing with the file it could not read. */
+async function readPlanMapUse(store: string): Promise<MapUseEntry[]> {
+  try {
+    return await readMapUse(store);
+  } catch (error) {
+    throw new FactoryError("failed", `${join(memoryStoreRoot(), store, "run", "map-use.jsonl")} is unreadable: ${errorText(error)}`);
+  }
+}
+
+/** The plan's map section from its map-use log and its waves' decisions; undefined without any map-use line. */
+async function mapReport(store: string, waves: readonly { wave: WaveFile; orchestratorReads: number | null }[]): Promise<MapReport | undefined> {
+  const uses = await readPlanMapUse(store);
+  if (uses.length === 0) return undefined;
+  const outcomes = uses.flatMap((use) => (use.kind === "write" ? [use.outcome] : []));
+  const pageUses = uses.flatMap((use) => (use.kind === "write" ? [] : [use]));
+  const pagesDelivered = pageUses.filter((use) => use.kind === "delivered" && use.overview !== "none");
+  const decisions = (await Promise.all(waves.map(({ wave }) => waveDecisions(store, wave)))).flat();
+  const pageDirectories = new Set(pageUses.map((use) => use.directory).filter((directory) => directory !== ""));
+  const isCited = (directory: string) => decisions.some((decision) => decision.includes(`${directory}/`));
+  return {
+    pagesDelivered: pagesDelivered.length,
+    pagesCurrent: pagesDelivered.filter((use) => use.overview === "current").length,
+    confirms: outcomes.filter((outcome) => outcome === "confirm").length,
+    replacements: outcomes.filter((outcome) => outcome === "replace").length,
+    refusedWrites: outcomes.filter((outcome) => outcome === "refused").length,
+    pagesCited: [...pageDirectories].filter(isCited).length,
+    orchestratorReadsBeforeFirstTask: waves.flatMap(({ wave, orchestratorReads }) => (orchestratorReads === null ? [] : [{ wave: wave.declaration.tag, reads: orchestratorReads }])),
+  };
+}
+
+function mapText(map: MapReport): string {
+  const reads = map.orchestratorReadsBeforeFirstTask.map(({ wave, reads }) => `${wave} ${reads}`).join(", ") || "none";
+  const writes = `${map.confirms} confirms, ${map.replacements} replacements, ${map.refusedWrites} refused`;
+  return `${map.pagesDelivered} pages delivered (${map.pagesCurrent} current), ${map.pagesCited} cited, writes: ${writes}; orchestrator reads before its first task: ${reads}`;
+}
+
 /** Read-only numbers of every wave and task of the plan, from what `waves.get` and `tasks.get` compute. */
 const reportPlan: Handler = async (params) => {
   const { plan, waves } = await planWaves("plans.report", params);
@@ -177,17 +236,19 @@ const reportPlan: Handler = async (params) => {
   };
   const waveAgents: AgentRow[] = [];
   const waveWindows: WaveWindow[] = [];
-  const waveReports = await Promise.all(
+  const waveResults = await Promise.all(
     waves.map(async (wave) => {
-      const { report, agents, window } = await waveReport(wave, waves, records);
+      const { report, agents, window, orchestratorReads } = await waveReport(wave, waves, records);
       waveAgents.push(...agents);
       waveWindows.push(window);
       const taskIds = new Map(wave.fold.tasks.map((task) => [task.key, task.taskId]));
       const tasks = await Promise.all(report.tasks.map(async (task) => ({ ...task, questions: await questionsOf(taskIds.get(task.key) ?? null) })));
       const feedback = (await waveFeedback(wave.declaration.plan, wave.declaration.id)).length;
-      return { ...report, specifications: servedSpecifications(wave.declaration.specifications, specifications), feedback, tasks };
+      return { wave, orchestratorReads, report: { ...report, specifications: servedSpecifications(wave.declaration.specifications, specifications), feedback, tasks } };
     }),
   );
+  const waveReports = waveResults.map((result) => result.report);
+  const map = await mapReport(plan.plan, waveResults);
   // Each wave's cost holds its own orchestrator session; `orchestrator` names their sum.
   const orchestrator = cents(waveReports.reduce((sum, wave) => sum + wave.orchestrator.cost, 0));
   const points = await planPoints(plan.plan);
@@ -211,6 +272,7 @@ const reportPlan: Handler = async (params) => {
     specifications: specifications.map((specification) => ({ id: specification.id, title: specification.title, ...specificationState(specification, waveReports) })),
     waves: waveReports,
     points: { open, closed: points.length - open.length },
+    ...(map === undefined ? {} : { map }),
   };
 };
 
@@ -237,8 +299,23 @@ function waveReportMarkdown(wave: WaveReport): string[] {
   ];
 }
 
-/** The plan's report document: its stage, minors waves, cold resumes and tool failures, per wave its orchestrator, cost, review outcome and tasks. */
-function planReportMarkdown(plan: PlanState, waves: readonly WaveReport[], coldResumes: ColdResumeSummary, toolFailures: ToolFailureSummary): string {
+function mapMarkdown(map: MapReport | undefined): string[] {
+  if (map === undefined) return [];
+  const readLines = map.orchestratorReadsBeforeFirstTask.map(({ wave, reads }) => `  - ${wave}: ${reads}`);
+  return [
+    "## Map",
+    "",
+    `- pages delivered: ${map.pagesDelivered}, current: ${map.pagesCurrent}`,
+    `- writes: ${map.confirms} confirms, ${map.replacements} replacements, ${map.refusedWrites} refused`,
+    `- pages cited in decisions: ${map.pagesCited}`,
+    `- orchestrator reads before its first task:${readLines.length === 0 ? " none" : ""}`,
+    ...readLines,
+    "",
+  ];
+}
+
+/** The plan's report document: its stage, minors waves, cold resumes, tool failures and map use, per wave its orchestrator, cost, review outcome and tasks. */
+function planReportMarkdown(plan: PlanState, waves: readonly WaveReport[], coldResumes: ColdResumeSummary, toolFailures: ToolFailureSummary, map: MapReport | undefined): string {
   const minorsWaves = plan.minorsWaves.length === 0 ? "none" : plan.minorsWaves.map(short).join(", ");
   const header = [
     `# Report of plan ${plan.plan}`,
@@ -249,7 +326,7 @@ function planReportMarkdown(plan: PlanState, waves: readonly WaveReport[], coldR
     `- tool failures: ${toolFailureText(toolFailures)}`,
     "",
   ];
-  return [...header, ...toolFailureMarkdown(toolFailures), ...waves.flatMap(waveReportMarkdown)].join("\n").trimEnd() + "\n";
+  return [...header, ...toolFailureMarkdown(toolFailures), ...mapMarkdown(map), ...waves.flatMap(waveReportMarkdown)].join("\n").trimEnd() + "\n";
 }
 
 /** Rewrites `run/report.md` of the plan's store from its plan state and the state of its waves; nothing for a store that is no plan. */
@@ -265,7 +342,8 @@ export async function writePlanReport(store: string): Promise<void> {
     const waves = await Promise.all(planWaveFiles.map((wave) => waveReport(wave, planWaveFiles, records)));
     const toolFailures = await toolFailureSummary(store, waves.map((wave) => wave.window));
     const reports = waves.map((wave) => wave.report);
-    await writeAtomic(join(memoryStoreRoot(), store, "run", "report.md"), planReportMarkdown(plan, reports, coldResumes, toolFailures));
+    const map = await mapReport(store, planWaveFiles.map((wave, index) => ({ wave, orchestratorReads: waves[index]!.orchestratorReads })));
+    await writeAtomic(join(memoryStoreRoot(), store, "run", "report.md"), planReportMarkdown(plan, reports, coldResumes, toolFailures, map));
   });
 }
 
@@ -431,6 +509,7 @@ export const REPORT = feature({
           "- `waves[]`: id, tag, stage, orchestrator {output, cost, launches}, reviewer {launches}, scouts {id, concern, agent}[], cost, timeMs per stage, reviews, rejections with cited files, timeouts, flaky, specifications, feedback count",
           "- `waves[].tasks[]`: key, state (pending before it started), cost, rounds, timeMs, timeouts, flaky, questions, agents (coder and reviewer launches)",
           "- `points {open, closed}`: the open points with kind, place, wave and task; the count of closed ones",
+          "- `map {pagesDelivered, pagesCurrent, confirms, replacements, refusedWrites, pagesCited, orchestratorReadsBeforeFirstTask {wave, reads}[]}`: the plan's use of the repository map, absent without any: delivered pages with an overview and how many were current, map_write outcomes, directories delivered or read that a wave decision names as `<directory>/`, per wave with an orchestrator its `read` calls before its first add_task (its brief left out)",
         ].join("\n"),
       },
       { plan: { type: "string", description: "The plan's store, as plans.get names it" } },
@@ -447,6 +526,7 @@ export const REPORT = feature({
           coldResumes: ColdResumeSummary;
           toolFailures: ToolFailureSummary;
           specifications: ({ id: string; title: string } & SpecificationState)[];
+          map?: MapReport;
           waves: { tag: string; cost: number; specifications: string[]; tasks: unknown[] }[];
           points: { open: Point[]; closed: number };
         },
@@ -459,6 +539,7 @@ export const REPORT = feature({
             { label: "cache", text: cacheText(report.cache) },
             { label: "cold resumes", text: coldResumeText(report.coldResumes) },
             { label: "tool failures", text: toolFailureText(report.toolFailures) },
+            ...(report.map === undefined ? [] : [{ label: "map", text: mapText(report.map) }]),
             ...report.specifications.map((specification) => specificationRow(specification)),
             ...report.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` })),
             ...report.points.open.map(pointRow),

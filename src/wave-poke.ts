@@ -1,7 +1,7 @@
 /**
  * Where a wave's files lie, and the poke that makes its runner look at it again.
  * - A wave's home holds what stays after a removal: `wave.jsonl`, `reviews/`, `sessions/`; `wavesDir()` holds what
- *   runs: the link to the home, the runner's log, lock, log lock and poke marker
+ *   runs: the link to the home, the runner's log, lock, the change marker and the poke marker
  * - `pokeWave` writes the marker first: a live runner that holds the lock sees it and looks again before it ends
  * - Imports nothing outside node built-ins and the plain plugin modules: a task's runner pokes its wave when it ends
  */
@@ -56,9 +56,9 @@ export function waveLockPath(id: string): string {
   return join(wavesDir(), `${id}.lock`);
 }
 
-/** Held around one read-check-append of the wave's log (`appendWaveEvents`): appends never interleave. */
-export function waveLogLockPath(id: string): string {
-  return join(wavesDir(), `${id}.log.lock`);
+/** Rewritten empty after every append to the wave's log (`appendWaveEvents`): a watch of `wavesDir()` hears it. */
+export function waveChangedPath(id: string): string {
+  return join(wavesDir(), `${id}.changed`);
 }
 
 /** The poke marker: present while a poke has not been looked at yet. */

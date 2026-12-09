@@ -2,19 +2,22 @@
  * The one home of every role's initial context: the ordered parts of its system prompt and of its first message.
  * - A launcher gathers inputs (data, or a section body rendered from data) and calls `compose`; the order of the parts
  *   and their headings live in `CONTEXTS`
- * - The map parts come from the `repo-map` package: `moduleMapInputs` composes them for a directory
+ * - The map parts come from the `repo-map` package: `taskMap` (a task's directories and their parents' overviews) or
+ *   `goalMap` (the root page, a bounded module map and the pages a goal names); a map that cannot be read never fails a launch
  * - Imports only `node:`, plain modules and packages: the scout runner and the coder's Pi load it
  * - Each role's declaration also holds its tools and `factory` actions (`roleTools`); role-settings and core only as types
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { appendFile, mkdir, readdir } from "node:fs/promises";
-import { basename, join } from "node:path";
+import { basename, join, posix } from "node:path";
 import * as prompts from "./prompts.ts";
 import type { AgentRole } from "./role-settings.ts";
 import type { TaskLane } from "./task-shape.ts";
 import type { ActionName } from "./core.ts";
-import { readJsonl } from "./util.ts";
-import { mapFacts, mapListing, mapPathOrNull, readMap, readModuleMap, repoStoreName, staleFacts, type MapFile } from "repo-map";
+import { errorText, readJsonl } from "./util.ts";
+import { headCommit, readModuleMap, renderPage, repoStoreName, type DirectoryPath, type Page } from "repo-map";
+import { pageOrNull } from "./map-gaps.ts";
+import { overviewState, type MapUse, type OverviewState } from "./map-use.ts";
 import {
   CODER_REQUEST_LINE,
   PROMPT_AGENT_COMMUNICATION,
@@ -25,12 +28,10 @@ import {
   PROMPT_DOCUMENTATION,
   PROMPT_DOCUMENTER,
   PROMPT_FAST_LANE,
-  PROMPT_MAP_LISTING,
   PROMPT_ORCHESTRATOR,
   PROMPT_READ_ONLY_SHELL,
   PROMPT_REVIEWER,
   PROMPT_SCOUT,
-  PROMPT_STALE_AREA,
   PROMPT_TASKS,
   SCOUT_BRIEF_INSTRUCTION,
 } from "./prompts.ts";
@@ -72,9 +73,9 @@ export type ContextInput =
   | "gates"
   | "flaky"
   | "moduleMap"
-  | "mapListing"
-  | "mapFiles"
-  | "staleArea"
+  | "overviews"
+  | "rootPage"
+  | "pages"
   | "paths"
   | "concern"
   | "questions";
@@ -105,15 +106,13 @@ export interface RoleTools {
 
 const REPOSITORY_RULES: ContextPart = { file: ["AGENTS.md", "CLAUDE.md"], heading: "## The repository's rules ({file})" };
 const MODULE_MAP: ContextPart = { input: "moduleMap", heading: "## The module map" };
-const MAP_LISTING: ContextPart = { input: "mapListing", heading: PROMPT_MAP_LISTING };
-const MAP_FILES: ContextPart = { input: "mapFiles", heading: "## The map files of your work" };
-const STALE_AREA: ContextPart = { input: "staleArea", heading: PROMPT_STALE_AREA };
-const MODULE_MAP_PART: readonly ContextPart[] = [MODULE_MAP, MAP_LISTING, MAP_FILES];
+const OVERVIEWS: ContextPart = { input: "overviews", heading: "## The overviews of your directories and their parents" };
+const ROOT_PAGE: ContextPart = { input: "rootPage", heading: "## The map's root page" };
+const GOAL_PAGES: ContextPart = { input: "pages", heading: "## The map pages of the directories named" };
 const ROLE_PROMPT: ContextPart = { input: "rolePrompt" };
 
-const TASK_FIRST: readonly ContextPart[] = [...MODULE_MAP_PART, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
-const TASK_REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_REVIEWER, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES];
-const REVIEWER_SYSTEM: readonly ContextPart[] = [...TASK_REVIEWER_SYSTEM, ...MODULE_MAP_PART];
+const TASK_FIRST: readonly ContextPart[] = [MODULE_MAP, OVERVIEWS, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
+const REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_REVIEWER, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES];
 
 export const LENS_READING_TOOLS = ["symbol_search", "module_report", "read_symbol", "read_enclosing", "project_report"] as const;
 // `bash` is behind the read-only guard of these roles (`pi/read-only-bash.ts`)
@@ -147,6 +146,8 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
   reviewer: {
     system: REVIEWER_SYSTEM,
     first: [
+      MODULE_MAP,
+      OVERVIEWS,
       { input: "contracts" },
       { input: "request", heading: "## The task's request" },
       { input: "followUps", heading: "## The supervisor's messages to the task (part of the task: they win over the request where they differ)" },
@@ -159,6 +160,8 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
   "reviewer-fit": {
     system: REVIEWER_SYSTEM,
     first: [
+      MODULE_MAP,
+      OVERVIEWS,
       { input: "contracts" },
       { input: "goal", heading: "## The wave's goal" },
       { input: "request", heading: "## The wave's request" },
@@ -170,18 +173,19 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
     tools: REVIEWER_TOOLS,
   },
   "task-reviewer": {
-    system: TASK_REVIEWER_SYSTEM,
-    first: [{ input: "instruction" }, { input: "gates" }],
+    system: REVIEWER_SYSTEM,
+    first: [MODULE_MAP, OVERVIEWS, { input: "instruction" }, { input: "gates" }],
     tools: { actions: [], factoryTools: ["read_diff", "submit_verdict"], otherTools: READING_AND_BASH_TOOLS },
   },
   orchestrator: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ...MODULE_MAP_PART, STALE_AREA],
+    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ROOT_PAGE, MODULE_MAP],
     first: [
       { input: "planDocument", heading: "## The plan" },
       { input: "earlierContracts", heading: "## The contracts of the waves you come after" },
       { input: "ownContracts", heading: "## Your contracts" },
       { input: "header" },
       { input: "goal", heading: "## Goal" },
+      GOAL_PAGES,
       { input: "specifications" },
       { input: "why", heading: "## Why you get this turn" },
       { input: "goalBefore", heading: "## The goal before (your last finished turn was given it)" },
@@ -193,7 +197,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
     tools: {
       actions: [],
       factoryTools: [
-        "scout", "feedback", "contract_write", "map_read", "map_write", "map_retire",
+        "scout", "feedback", "contract_write", "map_read", "map_write",
         "add_task", "change_task", "retry_task", "message_task", "ask_supervisor", "orchestration_done",
       ],
       otherTools: READING_AND_BASH_TOOLS,
@@ -202,8 +206,9 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
   architect: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_ARCHITECT, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES],
     first: [
+      ROOT_PAGE,
       MODULE_MAP,
-      MAP_LISTING,
+      GOAL_PAGES,
       { input: "planDocument", heading: "## The plan" },
       { input: "planContracts", heading: "## The plan's contracts" },
       { input: "header" },
@@ -216,14 +221,13 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
     first: [
       PROMPT_SCOUT,
       MODULE_MAP,
-      MAP_LISTING,
-      STALE_AREA,
+      OVERVIEWS,
       { input: "paths" },
       { input: "concern", heading: "## Concern" },
       { input: "questions", heading: "## Questions" },
       SCOUT_BRIEF_INSTRUCTION,
     ],
-    tools: { actions: [], factoryTools: ["git", "map_read", "map_write", "map_retire"], otherTools: READING_AND_BASH_TOOLS },
+    tools: { actions: [], factoryTools: ["git", "map_read", "map_write"], otherTools: READING_AND_BASH_TOOLS },
   },
 };
 
@@ -382,37 +386,110 @@ export async function readDirContexts(dir: string): Promise<AgentContext[]> {
   return perSession.flat().sort((left, right) => left.at.localeCompare(right.at));
 }
 
-/** The map parts of a module map context; `staleArea` is "" without an area. */
-export type MapInputs = { moduleMap: string; mapListing: string; mapFiles: string; staleArea: string };
+export type DeliveredOverview = { directory: string; overview: OverviewState };
+/** The map parts of a launch context and the overviews they hold. */
+export type MapContext = { inputs: Partial<Record<ContextInput, string>>; delivered: DeliveredOverview[] };
 
-/** The `named` files of `files` whole, in the order of `named`, a path that is no map file named as missing; "" for none. */
-function namedFilesWhole(files: readonly MapFile[], named: readonly string[]): string {
-  const parts = named.map((path) => {
-    const file = files.find((candidate) => candidate.path === (mapPathOrNull(path) ?? path));
-    return file === undefined ? `### ${path} (missing from the map)` : mapFacts([file]);
-  });
-  return parts.join("\n\n");
+/** The most lines of the module map `goalMap` gives; a longer one is cut by depth. */
+const MAP_TREE_LINE_BUDGET = 300;
+const ROOT_DIRECTORY: DirectoryPath = "";
+const MODULE_MAP_INDENT = "  ";
+
+/** The `delivered` lines of a launch context's map, for `recordMapUse`. */
+export function deliveredUses(delivered: readonly DeliveredOverview[], role: AgentRole, session: string): MapUse[] {
+  return delivered.map((overview) => ({ kind: "delivered", role, session, ...overview }));
 }
 
-/** The map of `dir`'s repository, stale-marked against `tip` (default HEAD of `dir`). */
-async function mapFilesOf(dir: string, tip: string | undefined): Promise<MapFile[]> {
-  return readMap(await repoStoreName(dir), dir, { tip });
-}
-
-/** The stale facts of the map files `area` (contract map-composition: stale-area); "" when none. */
-function staleAreaOf(files: readonly MapFile[], area: readonly string[]): string {
-  const areaPaths = new Set(area.map((path) => mapPathOrNull(path) ?? path));
-  const areaFiles = files.filter((file) => areaPaths.has(file.path));
-  return staleFacts(areaFiles).map((fact) => `- ${fact.path} [${fact.id}]: ${fact.reason}`).join("\n");
-}
-
-/** The module map, the map's listing, the `named` files whole and what is stale in `area` of `dir`'s repository (contract map-composition: inputs). */
-export async function moduleMapInputs(dir: string, map: { named: readonly string[]; area?: readonly string[]; tip?: string }): Promise<MapInputs> {
-  const files = await mapFilesOf(dir, map.tip);
-  return {
-    moduleMap: await readModuleMap(dir),
-    mapListing: mapListing(files) || "(empty)",
-    mapFiles: namedFilesWhole(files, map.named),
-    staleArea: map.area === undefined ? "" : staleAreaOf(files, map.area),
+/** Reads `dir`'s pages at one commit, each directory once; null for a directory that is none of the tree. */
+async function pageReader(dir: string, commit: string | undefined): Promise<(directory: DirectoryPath) => Promise<Page | null>> {
+  const options = { store: await repoStoreName(dir), commit: commit ?? (await headCommit(dir)) };
+  const pages = new Map<DirectoryPath, Promise<Page | null>>();
+  return (directory) => {
+    if (!pages.has(directory)) pages.set(directory, pageOrNull(dir, directory, options));
+    return pages.get(directory) as Promise<Page | null>;
   };
+}
+
+const parentOf = (path: string): DirectoryPath => (path.includes("/") ? posix.dirname(path) : ROOT_DIRECTORY);
+
+const deliveredOf = (page: Page): DeliveredOverview => ({ directory: page.directory, overview: overviewState(page.overview) });
+
+/** The map parts of a launch whose map cannot be read: the error, and where the agent reads the map. */
+function unreadableMap(error: unknown): MapContext {
+  return { inputs: { moduleMap: `The map could not be read (${errorText(error)}): read it with map_read.` }, delivered: [] };
+}
+
+/** `directory` and every ancestor up to the root. */
+function withAncestors(directory: DirectoryPath): DirectoryPath[] {
+  const directories = [directory];
+  for (let current = directory; current !== ROOT_DIRECTORY; current = parentOf(current)) directories.push(parentOf(current));
+  return directories;
+}
+
+/**
+ * The map of a task's `paths` (repository-relative files or directories; none = the root): the module map of their
+ * directories, then the overviews of those directories and every ancestor, root first.
+ * - A path's directory: itself when it ends in `/` or is a directory, else its dirname; then its nearest ancestor that
+ *   is a directory of the tree, so a folder the task creates counts as its existing parent
+ */
+export async function taskMap(dir: string, paths: readonly string[], commit?: string): Promise<MapContext> {
+  try {
+    const page = await pageReader(dir, commit);
+    const nearestTreeDirectory = async (path: string): Promise<DirectoryPath> => {
+      const trimmed = path.replace(/^\.\//, "").replace(/\/+$/, "");
+      const isDirectory = path.endsWith("/") || statSync(join(dir, trimmed), { throwIfNoEntry: false })?.isDirectory() === true;
+      let directory = isDirectory ? trimmed : parentOf(trimmed);
+      while ((await page(directory)) === null) directory = parentOf(directory);
+      return directory;
+    };
+    const taskDirectories = paths.length === 0 ? [ROOT_DIRECTORY] : [...new Set(await Promise.all(paths.map(nearestTreeDirectory)))];
+    const overviewDirectories = [...new Set(taskDirectories.flatMap(withAncestors))].sort();
+    const overviewPages = (await Promise.all(overviewDirectories.map(page))) as Page[];
+    const overviews = overviewPages.map((overviewPage) => renderPage({ ...overviewPage, files: [], children: [] }));
+    const moduleMap = await readModuleMap(dir, { directories: taskDirectories });
+    return { inputs: { moduleMap, overviews: overviews.join("\n") }, delivered: overviewPages.map(deliveredOf) };
+  } catch (error) {
+    return unreadableMap(error);
+  }
+}
+
+/** The depth of a module map line: its folders above. */
+const lineDepth = (line: string): number => (line.length - line.trimStart().length) / MODULE_MAP_INDENT.length;
+
+/** The module map within `MAP_TREE_LINE_BUDGET` lines: whole when it fits, else to the deepest level whose lines fit. */
+function boundedModuleMap(moduleMap: string): string {
+  const lines = moduleMap.split("\n").filter((line) => line !== "");
+  if (lines.length <= MAP_TREE_LINE_BUDGET) return moduleMap;
+  const linesDownTo = (depth: number) => lines.filter((line) => lineDepth(line) <= depth);
+  let depth = 0;
+  while (linesDownTo(depth + 1).length <= MAP_TREE_LINE_BUDGET) depth++;
+  return linesDownTo(depth).map((line) => `${line}\n`).join("");
+}
+
+/** The path-like tokens of `goal` (a run of path characters holding a `/`), cleaned of a leading `./` and trailing punctuation. */
+function goalPathTokens(goal: string): string[] {
+  const tokens = goal.match(/[A-Za-z0-9._/-]+/g) ?? [];
+  return tokens.filter((token) => token.includes("/")).map((token) => token.replace(/^\.\//, "").replace(/[/.,:]+$/, ""));
+}
+
+/**
+ * The map of a goal: the root's page, the module map within `MAP_TREE_LINE_BUDGET` lines and the page of each
+ * directory the goal names (a path token that is one, else its dirname when that is one), in order of first mention.
+ */
+export async function goalMap(dir: string, goal: string, commit?: string): Promise<MapContext> {
+  try {
+    const page = await pageReader(dir, commit);
+    const rootPage = (await page(ROOT_DIRECTORY)) as Page;
+    const namedPages: Page[] = [];
+    for (const token of goalPathTokens(goal)) {
+      const named = (await page(token)) ?? (await page(parentOf(token)));
+      const isNew = named !== null && named.directory !== ROOT_DIRECTORY && !namedPages.includes(named);
+      if (isNew) namedPages.push(named);
+    }
+    const moduleMap = boundedModuleMap(await readModuleMap(dir));
+    const pages = namedPages.map(renderPage).join("\n");
+    return { inputs: { rootPage: renderPage(rootPage), moduleMap, pages }, delivered: [rootPage, ...namedPages].map(deliveredOf) };
+  } catch (error) {
+    return unreadableMap(error);
+  }
 }

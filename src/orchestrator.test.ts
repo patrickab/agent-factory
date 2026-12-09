@@ -1,7 +1,7 @@
 /** The orchestrator's turns (`orchestrator.ts`) with the kit's fake `pi` as the child: the messages they are given and the brief. */
 import { beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_TURN_LOCK, orchestrationClosing, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
 import { lookPiSlots } from "./pi-slots.ts";
@@ -168,18 +168,11 @@ test("a wave's orchestrating turn does not wait for another wave's running turn"
   expect(await orchestrate(b.id, b.repo)).toMatchObject({ closing: { summary: "orchestrated" } });
 }, 30_000);
 
-/** Puts `memories` (paths `map/<area>/<subject>`) into the map of the repository `repo`. */
-function writeMap(repo: string, memories: Record<string, string[]>) {
-  writeStore(join(caseDir, "stores"), basename(repo), { memories, docs: {}, dirs: ["map"], descriptions: Object.fromEntries(Object.keys(memories).map((path) => [path, "a map file"])) });
-}
-
 test("the brief holds the plan document, the listed contracts' facts, the other contracts and the plan's scouts", async () => {
   const store = `plan-${crypto.randomUUID()}`;
   const { id, repo } = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], changes: [], done: [] }], store);
-  const head = git(repo, "rev-parse", "HEAD");
   writeStore(join(caseDir, "stores"), store, { memories: { "run/contract/api/f": ["FACT-TEXT"] }, docs: { "run/contract/OTHER-CONTRACT.md": "other" } });
-  writeMap(repo, { "map/area/a": [`src/a.ts:1 holds a\n(explored at ${head})`] });
-  const sent = await sendScout({ caller: { kind: "plan", id: store }, plan: store, wave: null, dir: repo, concern: "CONCERN-X", questions: [], writes: ["map/a/b"] });
+  const sent = await sendScout({ caller: { kind: "plan", id: store }, plan: store, wave: null, dir: repo, concern: "CONCERN-X", questions: [], writes: [] });
   await waitForScout(sent.dir);
   const [finished] = await planScouts(store);
   await orchestrate(id, repo, {}, "PLAN-DOC");
@@ -187,50 +180,26 @@ test("the brief holds the plan document, the listed contracts' facts, the other 
   for (const text of ["PLAN-DOC", "FACT-TEXT", "OTHER-CONTRACT", "wave-plan-w1", "CONCERN-X", finished.reportPath as string]) expect(brief).toContain(text);
 }, 30_000);
 
-/** A wave of a plan whose repository's map holds `map/area/listed` (a current and a stale fact) and `map/area/other`. */
-async function mappedWave(): Promise<{ id: string; repo: string }> {
-  const store = `plan-${crypto.randomUUID()}`;
-  const { id, repo } = await orchestrateableWave("GOAL", [], store);
-  writeFileSync(join(repo, "cited.txt"), "before\n");
-  git(repo, "add", "cited.txt");
-  git(repo, "commit", "--quiet", "-m", "cite");
-  const explored = git(repo, "rev-parse", "HEAD");
-  writeFileSync(join(repo, "cited.txt"), "after\n");
-  git(repo, "commit", "--quiet", "-am", "change cited");
-  // Seeded ids count from the newest: the current fact is f0, the stale one f1.
-  const listed = [`STALE-FACT at cited.txt:1\nfiles: cited.txt\n(explored at ${explored})`, `CURRENT-FACT at cited.txt:1\nfiles: cited.txt\n(explored at ${git(repo, "rev-parse", "HEAD")})`];
-  writeMap(repo, { "map/area/listed": listed, "map/area/other": [`FACT-OTHER\n(explored at ${explored})`] });
-  return { id, repo };
-}
-
 /** The system prompt file of the orchestrator of wave `id`. */
 const systemPromptFile = (id: string): string => join(orchestratorHome(id).dir, "system-prompt.md");
 
-test("the system prompt ends with the map's listing, stale-marked, after the repository's rules; the brief holds no map", async () => {
-  const listed = await mappedWave();
-  const { fold } = await readWave(listed.id);
-  // The map in the system prompt is stale-marked at the wave's base: a wave declared after the fact commits.
-  const id = crypto.randomUUID();
-  const repo = listed.repo;
-  await createWave({ ...fold, id, plan: fold.plan as string, base: git(repo, "rev-parse", "HEAD"), origin: null, createdAt: new Date().toISOString(), overrides: {} });
+test("the system prompt ends with the module map, after the repository's rules; the brief holds no map", async () => {
+  const { id, repo } = await orchestrateableWave("GOAL", [], `plan-${crypto.randomUUID()}`);
+  const { fold } = await readWave(id);
   writeFileSync(join(repo, "AGENTS.md"), "REPO-RULES\n");
   git(repo, "add", "AGENTS.md");
   git(repo, "commit", "--quiet", "-m", "rules");
   git(repo, "branch", "--force", fold.branch, "HEAD");
   await orchestrate(id, repo);
   const systemPrompt = readFileSync(systemPromptFile(id), "utf8");
-  const listedLine = systemPrompt.split("\n").find((line) => line.startsWith("- map/area/listed"));
-  expect(listedLine).toContain("[stale: 1 of 2]");
   expect(systemPrompt.indexOf("REPO-RULES")).toBeGreaterThan(-1);
-  expect(systemPrompt.indexOf("- map/area/listed")).toBeGreaterThan(systemPrompt.indexOf("REPO-RULES"));
-  const brief = briefOf(id);
-  expect([brief.includes("## The map"), brief.includes("-FACT at")]).toEqual([false, false]);
+  expect(systemPrompt.indexOf("## The module map")).toBeGreaterThan(systemPrompt.indexOf("REPO-RULES"));
+  expect(briefOf(id)).not.toContain("## The module map");
 }, 30_000);
 
 test("two waves of one repository from the same base run in its pi-slot with byte-identical system prompt files", async () => {
   const first = await orchestrateableWave("GOAL", []);
   const { fold } = await readWave(first.id);
-  writeMap(first.repo, { "map/area/a": [`MAP-FACT at src/a.ts:1\n(explored at ${fold.base})`] });
   const secondId = crypto.randomUUID();
   await createWave({ ...fold, id: secondId, tag: "plan/w2", plan: fold.plan as string, origin: null, createdAt: new Date().toISOString(), overrides: {} });
   const files: string[] = [];
@@ -243,7 +212,7 @@ test("two waves of one repository from the same base run in its pi-slot with byt
     expect((await lookPiSlots()).slots.map((entry) => entry.slot.dir)).toEqual([readlinkSync(header.cwd)]);
     expect(files.at(-1)?.startsWith(dir)).toBe(true);
   }
-  expect(readFileSync(files[0], "utf8")).toContain("- map/area/a");
+  expect(readFileSync(files[0], "utf8")).toContain("## The module map");
   expect(readFileSync(files[0], "utf8")).toBe(readFileSync(files[1], "utf8"));
 }, 30_000);
 

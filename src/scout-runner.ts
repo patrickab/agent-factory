@@ -7,7 +7,8 @@
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { compose, moduleMapInputs } from "./context-launcher.ts";
+import { compose, deliveredUses, taskMap, type DeliveredOverview } from "./context-launcher.ts";
+import { recordMapUse } from "./map-use.ts";
 import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "./review.ts";
 import {
   callerKey,
@@ -34,13 +35,17 @@ import { errorText } from "./util.ts";
 
 const POLL_MS = 1_000;
 
-/** The scout's brief: the declaration's parts, filled with the map's listing, its paths, concern and numbered questions. */
-export async function scoutBrief(declaration: ScoutDeclaration, root: string): Promise<ComposedPrompt> {
+/**
+ * The scout's brief: the declaration's parts, filled with the map of the directories it may write (module map and
+ * overviews at its declaration's commit), concern and numbered questions; and the overviews it delivered.
+ */
+export async function scoutBrief(declaration: ScoutDeclaration, root: string): Promise<ComposedPrompt & { delivered: DeliveredOverview[] }> {
   const questions = declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n");
-  const paths = `You write only to: ${declaration.writes.join(", ")}. Your folder holds your caller's folder as it is: commit ${declaration.commit} plus its uncommitted and new files; that commit is stamped on your facts for you.`;
-  const { moduleMap, mapListing, staleArea } = await moduleMapInputs(root, { named: [], area: declaration.writes });
-  const inputs = { moduleMap, mapListing, staleArea, paths, concern: declaration.concern, questions };
-  return composedPrompt(await compose("scout", { root, ...inputs }));
+  const writable = declaration.writes.length === 0 ? "You write no overview." : `You write only the overviews of: ${declaration.writes.map((directory) => directory || "(the root)").join(", ")}.`;
+  const paths = `${writable} Your folder holds your caller's folder as it is: commit ${declaration.commit} plus its uncommitted and new files; your map tools read and write the map at that commit.`;
+  const map = await taskMap(root, declaration.writes, declaration.commit);
+  const inputs = { ...map.inputs, paths, concern: declaration.concern, questions };
+  return { ...composedPrompt(await compose("scout", { root, ...inputs })), delivered: map.delivered };
 }
 
 async function finalState(dir: string): Promise<boolean> {
@@ -74,11 +79,13 @@ async function main(dir: string): Promise<void> {
     { repo: declaration.repo, checkout: { commit: snapshot }, owner: { kind: "scout", id: declaration.id }, child: declaration.caller.kind !== "session", cancelled: () => isStopping },
     async (slot) => {
       const brief = await scoutBrief(declaration, slot.dir);
+      const sessionId = crypto.randomUUID();
       await writeFile(join(dir, "prompt.md"), brief.text);
+      await recordMapUse(declaration.plan, deliveredUses(brief.delivered, "scout", sessionId));
       return runRoleChild("scout", {
         slot,
         dir: join(dir, "session"),
-        sessionId: crypto.randomUUID(),
+        sessionId,
         agentRole: "scout",
         agent: declaration.agent,
         rolePrompt: undefined,

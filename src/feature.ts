@@ -85,7 +85,7 @@ export const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
   thinking: "The thinking level: low, medium or high",
   tier: "The agent's model tier: mini for plain lookups or local edits, small when it needs judgement, big or huge for hard work; allowed tiers depend on the action",
   force: "Also drop commits its target branch lacks and uncommitted changes",
-  tasks: "Wave tasks: key unique in the wave (A-Z a-z 0-9 . _ -), title, a body (request, or change with tests and contracts, facts), after: keys it waits for, model, role, files",
+  tasks: "Wave tasks: key unique in the wave (A-Z a-z 0-9 . _ -), title, a body (request, or change with tests and contracts), after: keys it waits for, model, role, files",
   goal: "An orchestrated wave's requirements and constraints, whole: no steps, order or split",
   specifications: "Ids of the plan's specifications a wave serves",
   contracts: "Contracts of the plan: names for a wave (run/contract/<name>/ or run/contract/<name>.md), {name, fact?} for a task, fact = the path of one fact inside it",

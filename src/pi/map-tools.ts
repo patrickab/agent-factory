@@ -1,25 +1,39 @@
 /**
- * The map tools of every agent over the `repo-map` package: `map_read`, `map_write`, and `map_retire`.
- * - The store and the commit come from the caller's context, never from the model; the write rules are the package's
- * - A scout's writes (`scoutDir` in the context) are appended to its written log
- * - With `writes` in the context the writing tools refuse every other path; nothing is written
+ * The map tools of every agent over the `repo-map` package's directory pages: `map_read` and `map_write`.
+ * - The store, the commit and the author come from the caller's context, never from the model; the write rules are the package's
+ * - Every call leaves its line in the plan's map-use log (`map-use.ts`), also a refused write
+ * - A scout's accepted writes (`scoutDir` in the context) are appended to its written log
+ * - With `writes` in the context `map_write` refuses every other directory; nothing is written
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { headCommit, mapFactsOf, mapListing, mapPath, mapRetire, mapWrite, readMap, repoStoreName } from "repo-map";
-import { writtenLog } from "../scouts.ts";
+import { readPage, renderPage, repoStoreName, writeOverview, type Author, type Overview, type WriteResult } from "repo-map";
+import { overviewState, recordMapUse, type MapUse } from "../map-use.ts";
+import type { AgentRole } from "../role-settings.ts";
+import { directoryPath, writtenLog } from "../scouts.ts";
 import { toolError, toolText } from "./tool.ts";
 
-export const MAP_TOOLS = ["map_read", "map_write", "map_retire"] as const;
+export const MAP_TOOLS = ["map_read", "map_write"] as const;
 export type MapToolName = (typeof MAP_TOOLS)[number];
-/**
- * The map's store, a checkout of its repository and that checkout's HEAD; `by`: the writing role; `writes`: the only
- * paths the tools may write (a scout's); `scoutDir`: where its writes are recorded.
- */
-export type MapToolContext = { store: string; cwd: string; commit: string; by: string; writes?: readonly string[]; scoutDir?: string };
 
-/** The map context of the repository `cwd` is a checkout of, written by the role `by`. */
-export async function mapToolContext(cwd: string, by: string): Promise<MapToolContext> {
-  return { store: await repoStoreName(cwd), cwd, commit: await headCommit(cwd), by };
+/** Who calls the map tools: its role, the author its writes name, its plan (null: none) and pi session. */
+export type MapAgent = { role: AgentRole; author: Author; plan: string | null; session: string };
+
+/**
+ * The map's store, a checkout of its repository and the commit pages are read at and writes checked against;
+ * `writes`: the only directories `map_write` may write (a scout's); `scoutDir`: where its writes are recorded.
+ */
+export type MapToolContext = MapAgent & { store: string; cwd: string; commit: string; writes?: readonly string[]; scoutDir?: string };
+
+/** The map context of the repository `cwd` is a checkout of, at `commit`. */
+export async function mapToolContext(cwd: string, commit: string, agent: MapAgent): Promise<MapToolContext> {
+  return { store: await repoStoreName(cwd), cwd, commit, ...agent };
+}
+
+const directoryName = (directory: string) => (directory === "" ? "the root" : directory);
+
+/** `overview` as `renderPage` shows it, without files and child directories. */
+function renderOverview(directory: string, commit: string, overview: Overview): string {
+  return renderPage({ directory, commit, overview, files: [], children: [] });
 }
 
 type MapToolResult = ReturnType<typeof toolText>;
@@ -28,89 +42,85 @@ type MapTool = {
   description: string;
   promptSnippet: string;
   parameters: { type: "object"; required: string[]; properties: Record<string, unknown> };
-  /** The paths the call writes, checked against the context's `writes`. */
-  writes: (params: Record<string, string>) => string[];
-  run: (params: Record<string, unknown>, context: MapToolContext) => Promise<MapToolResult>;
+  run: (params: Record<string, string | undefined>, context: MapToolContext) => Promise<MapToolResult>;
 };
 
-const PATH_HINT = "map/<area>/<subject>, e.g. map/scouts/joining";
+const DIRECTORY_HINT = 'repository-relative, e.g. "src/pi"; "" is the root';
+
+async function readDirectoryPage(params: Record<string, string | undefined>, context: MapToolContext): Promise<MapToolResult> {
+  const { store, cwd, commit, role, session, plan } = context;
+  const directory = directoryPath(params.directory ?? "");
+  const page = await readPage(cwd, directory, { store, commit });
+  await recordMapUse(plan, [{ kind: "read", role, session, directory, overview: overviewState(page.overview) }]);
+  return toolText(renderPage(page));
+}
+
+async function writeDirectoryOverview(params: Record<string, string | undefined>, context: MapToolContext): Promise<MapToolResult> {
+  const { store, cwd, commit, role, session, plan, author, writes, scoutDir } = context;
+  const directory = directoryPath(params.directory ?? "");
+  const recordWrite = (outcome: Extract<MapUse, { kind: "write" }>["outcome"]) =>
+    recordMapUse(plan, [{ kind: "write", role, session, author: author.id, directory, outcome }]);
+  if (writes !== undefined && !writes.includes(directory)) {
+    await recordWrite("refused");
+    const allowed = writes.length === 0 ? "no directory" : writes.map(directoryName).join(", ");
+    return toolError(`map_write: you may write only ${allowed}; not ${directoryName(directory)}. Nothing was written`);
+  }
+  let written: WriteResult;
+  try {
+    written = await writeOverview({ store, repositoryDir: cwd, directory, base: params.base ?? null, author, text: params.text, commit });
+  } catch (error) {
+    await recordWrite("refused");
+    throw error;
+  }
+  if (!written.ok) {
+    await recordWrite("refused");
+    return toolError(`map_write: the overview of ${directoryName(directory)} changed since version ${params.base ?? "(none)"}; nothing was written. The newer overview:\n\n${renderOverview(directory, commit, written.current)}`);
+  }
+  const isReplace = params.text !== undefined;
+  await recordWrite(isReplace ? "replace" : "confirm");
+  if (scoutDir !== undefined) await writtenLog(scoutDir).add({ path: directory }, author.id);
+  return toolText(`${directoryName(directory)}: ${isReplace ? "replaced" : "confirmed"}, version ${written.overview.version}`, { directory, version: written.overview.version });
+}
 
 const TOOLS: Record<MapToolName, MapTool> = {
   map_read: {
     label: "Map read",
     description:
-      "Read the repository's map. Without paths: the listing of its files (path, description, fact count, stale mark). With paths: those files whole, every fact with its id and, when stale, the changed files it lists (a fact names the files it rests on, never line numbers).",
-    promptSnippet: "Read the repository's map: its listing, or files with their facts and ids",
-    parameters: { type: "object", required: [], properties: { paths: { type: "array", items: { type: "string" }, description: `Files to read whole (${PATH_HINT}); omit for the listing` } } },
-    writes: () => [],
-    async run(params, { store, cwd }) {
-      const paths = params.paths as string[] | undefined;
-      if (paths === undefined || paths.length === 0) return toolText(mapListing(await readMap(store, cwd)) || "(the map has no files yet)");
-      return toolText(await mapFactsOf(store, cwd, paths));
-    },
+      "Read a directory's page of the repository's map: its overview (version, author, stale reasons, text), its files with their header comments and its child directories with their overview's first line.",
+    promptSnippet: "Read a directory's page of the repository's map",
+    parameters: { type: "object", required: [], properties: { directory: { type: "string", description: `The directory (${DIRECTORY_HINT}); default the root` } } },
+    run: readDirectoryPage,
   },
   map_write: {
     label: "Map write",
     description:
-      "Write a fact to the repository's map: what the code does not say itself (why, traps, owners, invariants), one short paragraph of at most 800 characters.\n- `files`: the repository files it rests on; it turns stale when one changes\n- Name files, never line numbers: lines go stale at every edit, `files` marks the fact stale instead\n- Not what one read of a file shows, nor a repeat of the module map (file header comments) or the architecture docs\n- Without `id`: adds a fact to the file; a new file needs `description`\n- With `id`: replaces that fact\n- The commit you explored at is stamped for you\n- A caller limited to its own paths (a scout's `writes`) is refused any other path; nothing is written",
-    promptSnippet: "Add a fact to a map file, or replace one by its id",
+      "Write a directory's overview in the repository's map: what the directory is for, how its files and child directories connect, what holds across them; markdown, at most 4,000 characters.\n- `base`: the overview's version you read (map_read or your context shows it); omit when the page had no overview\n- Without `text`: confirms the current text as still true\n- Refused when the overview changed since `base`: the answer holds the newer one; nothing is written\n- A caller limited to its own directories (a scout's `writes`) is refused any other; nothing is written",
+    promptSnippet: "Write or confirm a directory's overview in the repository's map",
     parameters: {
       type: "object",
-      required: ["path", "text", "files"],
+      required: ["directory"],
       properties: {
-        path: { type: "string", description: `The file on the subject (${PATH_HINT}): the existing one, else a new one` },
-        text: { type: "string", description: "The fact: why, traps, owners, invariants; at most 800 characters; no line numbers, name files instead" },
-        files: { type: "array", items: { type: "string" }, description: "The repository files the fact rests on, relative to the repository root, never line numbers; it turns stale when one changes" },
-        description: { type: "string", description: "One line: what the file covers; required for a new file, replaces the file's" },
-        id: { type: "string", description: "The id of the fact to replace (map_read shows it); omit to add" },
+        directory: { type: "string", description: `The directory (${DIRECTORY_HINT})` },
+        base: { type: "string", description: "The overview version you read; omit when it had none" },
+        text: { type: "string", description: "The new overview; omit to confirm the current one" },
       },
     },
-    writes: (params) => [params.path],
-    async run(params, { store, cwd, commit, by, scoutDir }) {
-      const { path, text, files, description, id } = params as { path: string; text: string; files: string[]; description?: string; id?: string };
-      const written = await mapWrite({ store, repositoryDir: cwd, commit, path, text, files, description, id });
-      if (scoutDir !== undefined) await writtenLog(scoutDir).add({ op: written.op, path: written.path }, by);
-      return toolText(`${written.op === "add" ? "added a fact to" : "replaced the fact in"} ${written.path}`, written);
-    },
-  },
-  map_retire: {
-    label: "Map retire",
-    description: "Retire a fact of a map file that no longer holds (facts name files, never line numbers), by its id; without `id` every fact of the file. A caller limited to its own paths is refused any other.",
-    promptSnippet: "Retire a map fact that no longer holds",
-    parameters: {
-      type: "object",
-      required: ["path"],
-      properties: { path: { type: "string", description: `The file (${PATH_HINT})` }, id: { type: "string", description: "The fact's id; omit to retire the whole file" } },
-    },
-    writes: (params) => [params.path],
-    async run(params, { store }) {
-      const retired = await mapRetire(store, params.path as string, params.id as string | undefined);
-      return toolText(`retired ${retired.retired} facts of ${retired.path}`, retired);
-    },
+    run: writeDirectoryOverview,
   },
 };
-
-/** The paths of `paths` outside the context's `writes`; none when it has no `writes`. */
-function forbiddenPaths(paths: readonly string[], writes: readonly string[] | undefined): string[] {
-  if (writes === undefined) return [];
-  return paths.filter((path) => !writes.includes(mapPath(path)));
-}
 
 /** Registers the map tools `names`; `context` is asked at every call. */
 export function registerMapTools(pi: ExtensionAPI, names: readonly MapToolName[], context: (ctx: ExtensionContext) => Promise<MapToolContext>): void {
   for (const name of names) {
-    const { writes, run, ...definition } = TOOLS[name];
+    const { run, ...definition } = TOOLS[name];
     pi.registerTool({
       name,
       ...definition,
       async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
         try {
-          const toolContext = await context(ctx);
-          const outside = forbiddenPaths(writes(params as Record<string, string>), toolContext.writes);
-          if (outside.length > 0) return toolError(`${name}: you may write only ${toolContext.writes?.join(", ")}; not ${outside.join(", ")}. Nothing was written`);
-          return await run(params as Record<string, unknown>, toolContext);
+          return await run(params as Record<string, string | undefined>, await context(ctx));
         } catch (error) {
-          return toolError(`${name}: ${error instanceof Error ? error.message : String(error)}. Read the file again (map_read) before the next write`);
+          return toolError(`${name}: ${error instanceof Error ? error.message : String(error)}`);
         }
       },
     });

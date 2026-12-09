@@ -245,7 +245,7 @@ describe("the merge takes the review folder as it is (invariant 2)", () => {
     const repo = await waveRepo();
     const proof = { file: "proof.test.ts", kind: "acceptance" as const, proves: "the task is done" };
     const tests = [proof];
-    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "p", title: "feat: Prove", change: "prove", contracts: [], facts: [], tests, after: [], id: crypto.randomUUID() }] });
+    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "p", title: "feat: Prove", change: "prove", contracts: [], tests, after: [], id: crypto.randomUUID() }] });
     const work = join(caseDir, "work-tests");
     git(repo, "worktree", "add", "--quiet", work, BRANCH);
     commit(work, "proof.test.ts", "proof\n", "test: add proof");
