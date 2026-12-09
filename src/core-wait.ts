@@ -10,7 +10,7 @@ import { findTask, needsAttention, rests, tasksIn, taskView, type TaskView } fro
 import { findProof, proofNeedsAttention, proofRests, proofView, type ProofView } from "./gates-prove.ts";
 import { findWave, isRedOnBase } from "./core-waves.ts";
 import { lookWave, type WaveLook } from "./wave-views.ts";
-import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
+import { listTasks, tasksById, type TaskRecord } from "./tasks.ts";
 import { listWaves, readWave, waveRests, type WaveFile, type WaveView } from "./waves.ts";
 import { FactoryError } from "./util.ts";
 
@@ -100,7 +100,7 @@ export const WAIT_HANDLERS = {
     }
     const group = tag as string;
     return waitForTasks(
-      async () => ({ records: await tasksIn(undefined, group), waves: (await listWaves()).filter((file) => tagInGroup(file.declaration.tag, group)) }),
+      async () => ({ records: await tasksIn(undefined, group), waves: await listWaves({ tag: group }) }),
       timeoutMs,
       signal,
     );

@@ -19,7 +19,7 @@ import { cancelScouts, readScout, scoutDirs, scoutLockPath, scoutSnapshotRef, FI
 import { loadSettings, resolveSettings, roleTier, type Tier } from "./settings.ts";
 import { readTask } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
-import { listWaves } from "./waves.ts";
+import { readWave, type WaveFile } from "./waves.ts";
 
 export { cancelScouts };
 
@@ -39,11 +39,18 @@ function inside(dir: string, root: string): boolean {
   return dir === real || dir.startsWith(real + sep);
 }
 
+async function waveOrUndefined(id: string): Promise<WaveFile | undefined> {
+  return readWave(id).catch((error: unknown) => {
+    if (error instanceof FactoryError && error.code === "not_found") return undefined;
+    throw error;
+  });
+}
+
 /** The caller of a scout started in `dir`, the store of its plan and the wave whose models it runs on. */
 async function callerOf(dir: string, origin: string | undefined): Promise<{ caller: ScoutCaller; plan: string | null; wave: string | null }> {
   const owner = (await lookPiSlots()).slots.find(({ slot }) => inside(dir, slot.dir))?.owner;
   if (owner?.kind === "wave") {
-    const wave = (await listWaves()).find((file) => file.declaration.id === owner.id);
+    const wave = await waveOrUndefined(owner.id);
     return { caller: { kind: "wave", id: owner.id }, plan: wave?.declaration.plan ?? null, wave: owner.id };
   }
   if (owner?.kind === "plan") return { caller: { kind: "plan", id: owner.id }, plan: owner.id, wave: null };
@@ -65,7 +72,7 @@ export function scoutTier(caller: ScoutCallerKind, tier: unknown): Tier | undefi
 }
 
 async function scoutAgent(repo: string, waveId: string | null, tier: Tier | undefined): Promise<AgentLaunch> {
-  const wave = waveId === null ? undefined : (await listWaves()).find((file) => file.declaration.id === waveId);
+  const wave = waveId === null ? undefined : await waveOrUndefined(waveId);
   const settings = resolveSettings([wave?.declaration.overrides ?? (await loadSettings(repo))]);
   // DECISION GATE: Scout model: factory, the supervisor's tier, else the calling wave's overrides, else the repo's `scout` role tier
   const launchTier = tier ?? roleTier(settings, "scout");

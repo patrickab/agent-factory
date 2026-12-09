@@ -2,13 +2,16 @@
  * One-time: gives every plan store with a `run/plan.md` its plan log and fold (`src/plan-state.ts`), then removes `run/plan.md`.
  * Appends `declared`, `landed` (the central branch is merged into the target) and one `minors_declared` per minors wave.
  * A store that already has `run/plan-state.json` is skipped. Run once at the deploy (`bun scripts/migrate-plan-log.ts`), then delete this script.
+ * Run `scripts/migrate-wave-state.ts` first: minors waves are found through the waves' `fold.json`. Throws before touching a store
+ * when a wave linked from `wavesDir()` has none.
  */
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { appendPlanEvent, readPlanState } from "../src/plan-state.ts";
 import { memoryStoreRoot } from "../src/store.ts";
 import { ifMissing } from "../src/util.ts";
+import { isWaveId, waveDir, wavesDir } from "../src/wave-poke.ts";
 import { listWaves } from "../src/waves.ts";
 
 /** The old `run/plan.md`: `key: value` lines. */
@@ -44,11 +47,16 @@ async function migrate(store: string, text: string): Promise<string> {
   } else {
     wrote.push("no landed (branch not merged, or branch/repository missing)");
   }
-  const minorsWaves = (await listWaves(repository)).filter((wave) => wave.declaration.plan === store && wave.declaration.tag === `${name}/minors`);
+  const minorsWaves = (await listWaves({ plan: store })).filter((wave) => wave.declaration.tag === `${name}/minors`);
   for (const wave of minorsWaves) await appendPlanEvent(store, { kind: "minors_declared", wave: wave.declaration.id });
   if (minorsWaves.length > 0) wrote.push(`${minorsWaves.length} minors_declared`);
   await rm(join(memoryStoreRoot(), store, "run", "plan.md"));
   return `wrote ${wrote.join(", ")}`;
+}
+
+const waveIdsWithoutFold = (existsSync(wavesDir()) ? readdirSync(wavesDir()) : []).filter((id) => isWaveId(id) && !existsSync(join(waveDir(id), "fold.json")));
+if (waveIdsWithoutFold.length > 0) {
+  throw new Error(`${waveIdsWithoutFold.length} waves have no fold.json (first: ${waveIdsWithoutFold[0]}): run scripts/migrate-wave-state.ts first`);
 }
 
 let total = 0;

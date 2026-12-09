@@ -144,7 +144,7 @@ describe("approval with the architect", () => {
     for (const title of titles) await brainstorm.logs.specification.add(specification(title), "user");
     const plan = await brainstorm.logs.plan.add({ plan_name: "p", approved: "no", architect }, "user");
     const approve = () => callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } });
-    const waves = async () => (await listWaves(repo)).map((wave) => wave.declaration);
+    const waves = async () => (await listWaves({ repo })).map((wave) => wave.declaration);
     return { repo, store: `${basename(repo)}/p`, approve, waves };
   }
 

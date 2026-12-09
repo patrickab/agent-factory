@@ -15,7 +15,7 @@ import { nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type SessionSummary, type TaskView } from "./core-tasks.ts";
 import { type ModelRole } from "./settings.ts";
 import { type AgentLaunch, isFinal, messageText, minorFindings, type MinorFinding } from "./state.ts";
-import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
+import { listTasks, tasksById, type TaskRecord } from "./tasks.ts";
 import { taskMarkdown, type TaskRole } from "./task-shape.ts";
 import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage, type Usage } from "./util.ts";
 import { milestoneEnded, listWaves, readWave, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type ScoutRow, type WaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveView } from "./waves.ts";
@@ -441,7 +441,7 @@ export interface SessionCost {
 
 /** What the factory spent for the Pi session `origin`: every wave, task, plan and scout it started. */
 export async function sessionCost(origin: string): Promise<SessionCost> {
-  const all = await listWaves();
+  const all = await listWaves({ scope: "all" });
   const files = all.filter((file) => file.declaration.origin === origin);
   const records = (await listTasks()).filter((record) => record.origin === origin && record.wave === null);
   const [waves, tasks, plans, scouts] = await Promise.all([
@@ -502,14 +502,13 @@ export const WAVE_VIEW_HANDLERS = {
     const repo = params.repo === undefined ? undefined : await primaryOf(params.repo as string, cwd);
     const origin = params.origin === undefined ? undefined : nonEmpty(params.origin)?.trim();
     if (params.origin !== undefined && origin === undefined) throw new FactoryError("invalid", "waves.list: origin must be a non-empty session id");
-    const all = await listWaves();
-    const files = all.filter(
-      (file) =>
-        (repo === undefined || file.declaration.repo === repo) &&
-        (tag === undefined || tagInGroup(file.declaration.tag, tag)) &&
-        (origin === undefined || file.declaration.origin === origin) &&
-        (params.open !== true || !waveFinal(file.fold.stage)),
-    );
+    const plan = nonEmpty(params.plan);
+    const scope = params.all === true ? "all" : params.open === true ? "open" : "recent";
+    const chosen = params.id !== undefined ? [await findWave(params.id)] : await listWaves({ repo, tag, plan, scope });
+    const files = chosen.filter((file) => (origin === undefined || file.declaration.origin === origin) && (params.open !== true || !waveFinal(file.fold.stage)));
+    // Every open wave, for the waves after each listed one (`removalBlockers`, `afterLook`): a targeted or tag-narrowed answer misses them.
+    const isNarrowed = params.id !== undefined || plan !== undefined || tag !== undefined;
+    const all = isNarrowed ? await listWaves() : chosen;
     // One read of the task records for every wave, not one per wave and task.
     const read: ListingReads = { records: await tasksById() };
     // A wave removed since the listing is left out.

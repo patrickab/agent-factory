@@ -168,7 +168,7 @@ async function startProof(repo: string, branch: string, commit: string, origin: 
 export async function baseProof(repo: string, branch: string, commit: string, origin: string | null, env: RunnerEnv): Promise<string | null> {
   const { config } = await loadTaskFiles(runCommand, repo, commit);
   if (config.merge_gates.length === 0) return null;
-  if ((await listWaves(repo)).some((wave) => wave.fold.merge?.to === commit)) return null;
+  if ((await listWaves({ repo })).some((wave) => wave.fold.merge?.to === commit)) return null;
   for (const id of await proofIds()) {
     const view = await proofView(id).catch(() => undefined);
     if (view?.repo === repo && view.commit === commit && view.state !== "failing" && !view.interrupted) return id;
@@ -267,7 +267,7 @@ export async function runProof(id: string): Promise<void> {
   if (stopping) return log(id, "stopped: no end is recorded");
   await proofLog(id).event({ ...end, steps }, "factory");
   log(id, end.state);
-  const waves = await listWaves(declaration.repo);
+  const waves = await listWaves({ repo: declaration.repo });
   for (const wave of waves) {
     if (!waveFinal(wave.fold.stage) && wave.fold.proof === id) await pokeFromProof(id, wave.fold.id);
   }

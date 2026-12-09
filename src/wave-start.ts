@@ -35,7 +35,7 @@ export function waveBranchName(target: string, tag: string): string {
 /** Free an existing wave branch that only cancelled waves name, so `waves.start` may declare its tag again.
  *  An empty branch is deleted; one with commits the target lacks is renamed after the newest of those waves. */
 async function freeCancelledWavesBranch(repo: string, branch: string, target: string, tag: string): Promise<void> {
-  const holders = (await listWaves(repo)).filter(({ fold }) => fold.branch === branch);
+  const holders = (await listWaves({ repo, scope: "all" })).filter(({ fold }) => fold.branch === branch);
   if (holders.length === 0 || holders.some(({ fold }) => fold.stage !== "cancelled")) {
     throw new FactoryError("refused", `${repo}: the wave branch ${branch} exists already (another wave of tag ${tag} on ${target}?)`);
   }
@@ -201,7 +201,7 @@ async function waveStackCommit(repo: string, target: string, ids: readonly strin
  */
 export async function pokeQueuedAfter(id: string, env?: RunnerEnv): Promise<string[]> {
   const failures: string[] = [];
-  for (const fold of wavesAfter(id, await listWaves())) {
+  for (const fold of wavesAfter(id, await listWaves({ scope: "open" }))) {
     await pokeWave(fold.id, env).catch((error: unknown) => failures.push(`wave ${short(fold.id)}: ${oneLine(errorText(error))}`));
   }
   return failures;
@@ -360,7 +360,7 @@ export const WAVE_START_HANDLERS = {
     if ((await runCommand(["git", "check-ref-format", "--branch", branch], { cwd: repo })).exitCode !== 0) {
       throw new FactoryError("invalid", `waves.start: ${branch} (target and tag) is no valid branch name`);
     }
-    const after = resolveAfter(params.after as string[] | undefined, await listWaves(repo), { id: "", tag, target }, "waves.start");
+    const after = resolveAfter(params.after as string[] | undefined, await listWaves({ repo }), { id: "", tag, target }, "waves.start");
     checkFileOverlaps(specs);
     // Last of the checks: freeing changes git state, so a refused start leaves it as it was.
     if (await localBranchExists(repo, branch)) await freeCancelledWavesBranch(repo, branch, target, tag);

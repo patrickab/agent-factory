@@ -56,7 +56,7 @@ describe("waves", () => {
     ];
     for (const [extra, code] of refused) {
       await expectError(startWave(repo, [spec("a")], { tag: "factory/refused", ...extra }), code);
-      expect((await listWaves(repo)).some((wave) => wave.declaration.tag === "factory/refused")).toBe(false);
+      expect((await listWaves({ repo })).some((wave) => wave.declaration.tag === "factory/refused")).toBe(false);
     }
     const wave = await startWave(repo, [spec("a")], { plan, goals: ["a", "b", "a"] });
     expect((await getWave(wave.id)).goals).toEqual(["a", "b"]);

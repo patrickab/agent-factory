@@ -1,11 +1,12 @@
 /** Contracts (`contracts.ts`, `core-contracts.ts`): `waves.start` contracts, the launch prefix, `contracts.apply`, the runner's check, over the memory-store library under the case's root. */
 import { beforeEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { contractChanges, contractCheck, contractsForLaunch, contractsPrefix, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
+import { contractChanges, contractCheck, contractKind, contractsForLaunch, contractsPrefix, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
 import { waveContracts, writeWaveContract } from "./core-contracts.ts";
 import { callAction } from "./core.ts";
 import { caseDir, expectError, fakeRecord, git, makeRepo, prompts, RUN, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { read } from "./store.ts";
 import { readStore, writeStore } from "./store-test-kit.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
 import { appendWaveEvent, createWave, readWave, untoldContractChanges, type WaveView } from "./waves.ts";
@@ -30,6 +31,33 @@ async function registeredRepo(): Promise<string> {
   await callAction("repos.add", {}, { cwd: repo });
   return repo;
 }
+
+describe("reading a contract", () => {
+  const cases = [
+    { name: "api", kind: "facts", paths: ["run/contract/api/answer", "run/contract/api/errors/codes"] },
+    { name: "one", kind: "document", paths: ["run/contract/one.md"] },
+    { name: "gone", kind: null, paths: [] },
+  ] as const;
+
+  test.each(cases)("$name reads as memory-store renders it, with and without ids", async ({ name, kind, paths }) => {
+    expect(await contractKind(STORE, name)).toBe(kind);
+    for (const withIds of [false, true]) {
+      const rendered = await read(STORE, paths, withIds);
+      expect(await readContract(STORE, name, withIds)).toEqual(new Map(paths.map((path, index) => [path, rendered[index]!])));
+    }
+  });
+
+  test("a fact file holding invalid JSON throws, naming store, contract and path", async () => {
+    const brokenDir = join(storeRoot, STORE, "run/contract/broken");
+    mkdirSync(brokenDir, { recursive: true });
+    writeFileSync(join(brokenDir, "fact.json"), "{ not json");
+    const message = await readContract(STORE, "broken").then(
+      () => "",
+      (error: Error) => error.message,
+    );
+    for (const part of [STORE, "broken", "run/contract/broken/fact"]) expect(message).toContain(part);
+  });
+});
 
 describe("waves.start contracts", () => {
   const start = (repo: string, extra: Record<string, unknown>) =>

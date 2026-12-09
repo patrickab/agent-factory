@@ -40,11 +40,11 @@ async function storeOp(store: string, name: string, raw: unknown): Promise<Param
   if (!isRecord(raw) || typeof raw.op !== "string" || !OPS.includes(raw.op)) throw new FactoryError("invalid", `contracts.apply: op must be an object whose op is one of ${OPS.join(", ")}`);
   const existing = await contractKind(store, name);
   // A new contract is the one document (`write_doc`) or a directory of facts.
-  const kind = existing ?? (raw.op === "write_doc" ? "doc" : "dir");
+  const kind = existing ?? (raw.op === "write_doc" ? "document" : "facts");
   const dir = `${CONTRACT_DIR}/${name}/`;
   const given = raw.path === undefined ? undefined : nonEmpty(raw.path);
   if (raw.path !== undefined && given === undefined) throw new FactoryError("invalid", "contracts.apply: op.path must be a non-empty string");
-  if (kind === "doc") {
+  if (kind === "document") {
     const document = `${CONTRACT_DIR}/${name}.md`;
     if (raw.op !== "write_doc") throw new FactoryError("refused", `contracts.apply: the contract ${name} is one document, only write_doc changes it`);
     if (given !== undefined && given !== `${name}.md` && given !== document) throw new FactoryError("invalid", `contracts.apply: the contract ${name} is the one document ${document}`);

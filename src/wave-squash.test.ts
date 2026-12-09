@@ -12,7 +12,7 @@ import { runWave } from "./wave-runner.ts";
 import { waveCommitsRef } from "./wave-review.ts";
 import { writeTask } from "./tasks.ts";
 import { BRANCH, caseDir, commit, getWave, waveHeldSlots, setState, TAG, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
-import { appendWaveEvent, readWave } from "./waves.ts";
+import { appendWaveEvent, readWave, rebuildWaveState } from "./waves.ts";
 
 const test = useWaveFixture();
 
@@ -29,12 +29,13 @@ const REF = () => waveCommitsRef({ id: WAVE(), tag: TAG });
 const kinds = async () => (await readWave(WAVE())).events.map((event) => ("stage" in event ? event.stage : event.kind));
 const branchExists = (repo: string) => gitOk(repo, "rev-parse", "--verify", "--quiet", `refs/heads/${BRANCH}`);
 
-/** Cuts the wave's log back to before its `merge` event: as if its runner died after the target moved. */
-function forgetLanding(): void {
+/** Cuts the wave's log and kept state back to before its `merge` event: as if its runner died after the target moved. */
+async function forgetLanding(): Promise<void> {
   const lines = readFileSync(wavePath(WAVE()), "utf8").split("\n").filter(Boolean);
   const at = lines.findIndex((line) => (JSON.parse(line) as { data?: { kind?: string } }).data?.kind === "merge");
   expect(at).toBeGreaterThan(0);
   writeFileSync(wavePath(WAVE()), `${lines.slice(0, at).join("\n")}\n`);
+  await rebuildWaveState(WAVE());
 }
 
 /** What a landed squash wave of `subjects` on `from` must look like: one commit, the ref, no branch, one merge event. */
@@ -57,7 +58,7 @@ describe("a squash wave", () => {
     const init = git(repo, "rev-parse", "main");
     expect(await runWave(WAVE())).toBe(0);
     const landed = git(repo, "rev-parse", "main");
-    forgetLanding();
+    await forgetLanding();
     git(repo, "branch", BRANCH, REF());
     expect(await runWave(WAVE())).toBe(0);
     expect(git(repo, "rev-parse", "main")).toBe(landed);
@@ -69,7 +70,7 @@ describe("a squash wave", () => {
     const init = git(repo, "rev-parse", "main");
     expect(await runWave(WAVE())).toBe(0);
     const landed = git(repo, "rev-parse", "main");
-    forgetLanding();
+    await forgetLanding();
     expect(await runWave(WAVE())).toBe(0);
     expect(git(repo, "rev-parse", "main")).toBe(landed);
     await expectLanded(repo, init, ["feat: add b", "feat: add c"]);

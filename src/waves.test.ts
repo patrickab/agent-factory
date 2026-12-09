@@ -1,15 +1,17 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { appendFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { awaitsWaveRuling, waveTasksMerged, activeStages, orchestratedGoal, appendWaveEvent, appendWaveEvents, createWave, readWave, untoldContractChanges, untoldMessages, type WaveEvent, type WaveStage } from "./waves.ts";
+import { Log, record } from "memory-store";
+import { awaitsWaveRuling, waveTasksMerged, activeStages, orchestratedGoal, appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, untoldContractChanges, untoldMessages, RECENT_WAVES_MS, type WaveEvent, type WaveFilter, type WaveStage } from "./waves.ts";
 import { declaration, read, spec, uuid } from "./wave-test-kit.ts";
-import { wavePath } from "./wave-poke.ts";
+import { waveDir, wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "factory-waves-test-")));
 const savedEnv = { ...process.env };
 process.env.PI_CODING_AGENT_DIR = join(scratch, "agent");
+process.env.MEMORY_STORE_ROOT = join(scratch, "stores");
 
 afterAll(() => {
   restoreEnv(savedEnv);
@@ -18,6 +20,7 @@ afterAll(() => {
 
 beforeEach(() => {
   rmSync(join(scratch, "agent"), { recursive: true, force: true });
+  rmSync(join(scratch, "stores"), { recursive: true, force: true });
 });
 
 const ONE = uuid(1);
@@ -40,6 +43,45 @@ describe("wave records", () => {
     expect((await readWave(ONE)).events).toEqual([]);
     await appendWaveEvent(ONE, { at: "t2", kind: "stage", stage: "blocked", reason: "infra" });
     expect((await readWave(ONE)).events).toEqual([{ at: "t2", kind: "stage", stage: "blocked", reason: "infra" }]);
+  });
+
+  test("listWaves answers by scope, plan and ids whatever the scope, narrowed by repo and tag", async () => {
+    const [open, recent, old] = [uuid(11), uuid(12), uuid(13)];
+    const plan = "repo-dir/plan-a";
+    mkdirSync(join(scratch, "stores", plan, "run"), { recursive: true });
+    const longAgo = new Date(Date.now() - 2 * RECENT_WAVES_MS).toISOString();
+    await createWave(declaration(open, { repo: "/r1", tag: "x/open", plan, createdAt: "2026-01-01T00:00:01.000Z" }));
+    await createWave(declaration(recent, { repo: "/r1", tag: "y/recent", plan: null, createdAt: "2026-01-01T00:00:02.000Z" }));
+    await createWave(declaration(old, { repo: "/r2", tag: "x/old", plan, createdAt: "2026-01-01T00:00:03.000Z" }));
+    await appendWaveEvent(recent, { kind: "stage", stage: "merged", reason: null });
+    await appendWaveEvent(old, { at: longAgo, kind: "stage", stage: "cancelled", reason: null });
+    const cases: [WaveFilter, string[]][] = [
+      [{ scope: "open" }, [open]],
+      [{}, [open, recent]],
+      [{ scope: "all" }, [open, recent, old]],
+      [{ plan, scope: "open" }, [open, old]],
+      [{ ids: [old, uuid(99)], scope: "open" }, [old]],
+      [{ repo: "/r1" }, [open, recent]],
+      [{ repo: "/r2", scope: "all" }, [old]],
+      [{ tag: "x", scope: "all" }, [open, old]],
+    ];
+    for (const [filter, ids] of cases) expect([filter, (await listWaves(filter)).map((wave) => wave.declaration.id)]).toEqual([filter, ids]);
+  });
+
+  test("a corrupt fold file throws naming the wave", async () => {
+    await createWave(declaration(ONE));
+    writeFileSync(join(waveDir(ONE), "fold.json"), "{");
+    await expect(readWave(ONE)).rejects.toThrow(ONE);
+  });
+
+  test("an event logged without its fold write (a crash) is folded in by the next append", async () => {
+    await createWave(declaration(ONE));
+    const log = new Log(record("wave", { describe: "a wave log", fields: {} }), wavePath(ONE), {});
+    await log.event({ at: "t1", kind: "tasks", tasks: [spec("a")] }, "factory");
+    expect((await readWave(ONE)).events).toEqual([]);
+    await appendWaveEvent(ONE, { at: "t2", kind: "stage", stage: "reviewing", reason: null });
+    const wave = await readWave(ONE);
+    expect([wave.events.length, wave.fold.tasks.map((task) => task.key), wave.fold.stage]).toEqual([2, ["a"], "reviewing"]);
   });
 
 });

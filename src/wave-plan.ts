@@ -80,7 +80,7 @@ export async function wavePlanDocument(fold: WaveFold): Promise<string | null> {
   }
 }
 
-/** Rewrites the report of the wave's plan, if it has one; a failure is only logged, the next step writes it again. */
+/** Rewrites the report of the wave's plan, if it has one; a failure is only logged: it must not fail the runner's step. */
 export async function rewritePlanReport(id: string): Promise<void> {
   try {
     const { fold } = await readWave(id);

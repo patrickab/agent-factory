@@ -2,25 +2,32 @@
  * A wave's record on disk and the fold from its events to its state. Pure: nothing here starts a process.
  * - One log of the record primitive (`memory-store`'s log) per wave, `wave.jsonl` in its home (`waveHome`), read through
  *   the link `wavesDir()/<id>` (`wavePath`): only `event` actions, seq 1 the declaration, every later one a wave event.
- *   The state is only ever `foldWave` of the events plus the tasks' states. (`<id>.log` beside the link is the
- *   runner's output, not this log.)
+ *   (`<id>.log` beside the link is the runner's output, not this log.)
+ * - The state is the kept fold `fold.json` beside the log (`{ seq, declaration, fold }`): every append folds only its
+ *   new events onto it, readers never fold. Log actions after its `seq` (a crash between the two writes) are folded in
+ *   by the next append. The task states join it in the views
+ * - Per repository an index of its waves, `wavesDir()/index/<repo>.json`: open ones null, ended ones when they ended,
+ *   kept `RECENT_WAVES_MS`; `listWaves` reads it instead of every wave ever written
  * - Invariant 8, a wave never waits silently: a `stage` event may carry `detail`, one sentence on why
- * - Every append holds `<id>.log.lock` from the read to the write: appends never interleave, and `appendWaveEvents` is a
- *   compare-and-append. A line cut short by a crash is skipped by the primitive's reads
+ * - Every append holds `<id>.log.lock` from the read to the writes: appends never interleave, and `appendWaveEvents` is
+ *   a compare-and-append. The index's own lock is taken inside it, never the other way round. A line cut short by a
+ *   crash is skipped by the primitive's reads
  */
 import type { ScoutState } from "./scouts.ts";
 import type { ContractChange } from "./contracts.ts";
 import type { FactoryCard } from "./cards.ts";
-import { mkdir, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { Log, record } from "memory-store";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import type { Tier, StoredSettings } from "./settings.ts";
 import { closeSpan, isFinal, type AgentLaunch, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
 import type { SlotWait } from "./pi-slots.ts";
 import { withLock } from "./lock.ts";
 import type { Timeout } from "./run.ts";
 import { type StructuredBody, type TaskBody, type TaskRole } from "./task-shape.ts";
-import { FactoryError, ifMissing, type Usage } from "./util.ts";
+import { errorText, FactoryError, ifMissing, writeAtomic, type Usage } from "./util.ts";
+import { memoryStoreRoot } from "./store.ts";
+import { tagInGroup } from "./tasks.ts";
 import { isWaveId, waveDir, waveHome, waveLockPath, waveLogLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
 import type { FeedbackEntry } from "./feedback.ts";
 import type { PointsSummary } from "./feature-points.ts";
@@ -399,7 +406,23 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
 
 // ---- the file ----
 
+/** How long an ended wave stays in the default listing and in its repository's index. */
+export const RECENT_WAVES_MS = 24 * 60 * 60 * 1000;
+
+const FOLD_FILE = "fold.json";
+
 const WAVE_RECORD = record("wave", { describe: "A wave's declaration and the events its state folds from", fields: {} });
+
+/** The kept state of a wave: `fold` is the declaration with every log action up to `seq` folded in. */
+type StoredFold = { seq: number; declaration: WaveDeclaration; fold: WaveFold };
+
+/**
+ * Which waves `listWaves` reads.
+ * - `scope`: `open` the index's open waves, `recent` (default) those and the ones ended within `RECENT_WAVES_MS`,
+ *   `all` every wave linked from `wavesDir()`
+ * - `plan`, `ids`: those waves whatever `scope` says; `repo`, `tag` (and `plan`, `ids` when both are given) narrow
+ */
+export type WaveFilter = { repo?: string; plan?: string; ids?: string[]; tag?: string; scope?: "open" | "recent" | "all" };
 
 function logAt(path: string): Log {
   return new Log(WAVE_RECORD, path, {});
@@ -409,14 +432,19 @@ function waveLog(id: string): Log {
   return logAt(wavePath(id));
 }
 
-/** Makes a new wave's home with its log holding its declaration, then links it from `wavesDir()`. Throws when the wave exists. */
+function indexPath(repo: string): string {
+  return join(wavesDir(), "index", `${encodeURIComponent(repo)}.json`);
+}
+
+/** Makes a new wave's home with its log holding its declaration, its fold file and index entry, then links it from `wavesDir()`. Throws when the wave exists. */
 export async function createWave(declaration: WaveDeclaration): Promise<void> {
   if (!isWaveId(declaration.id)) throw new Error(`${declaration.id} is not a wave id`);
   const home = waveHome(declaration);
   await mkdir(home, { recursive: true });
-  // Exclusive create: an existing wave throws; the declaration is appended before the link makes the wave visible.
+  // Exclusive create: an existing wave throws; the link comes last, it makes the wave visible.
   await writeFile(join(home, "wave.jsonl"), "", { encoding: "utf8", flag: "wx" });
-  await logAt(join(home, "wave.jsonl")).event({ ...declaration }, "factory");
+  const { seq } = await logAt(join(home, "wave.jsonl")).event({ ...declaration }, "factory");
+  await storeWaveState(home, { seq, declaration, fold: initialFold(declaration) });
   await mkdir(wavesDir(), { recursive: true });
   await symlink(home, waveDir(declaration.id));
 }
@@ -428,176 +456,323 @@ export async function appendWaveEvent(id: string, event: NewWaveEvent): Promise<
 }
 
 /**
- * Appends events to an existing wave in one write, under its log lock. `events` may be a function of the wave's fold
- * read under that lock (a compare-and-append): it returns the events, or null to append nothing; it may throw. Returns
- * the events as written, null when the function returned null.
+ * Appends events to an existing wave in one write, under its log lock, and folds them onto its fold file. `events` may
+ * be a function of the wave's fold read under that lock (a compare-and-append): it returns the events, or null to
+ * append nothing; it may throw. Returns the events as written, null when the function returned null.
  */
 export async function appendWaveEvents(id: string, events: NewWaveEvent[] | ((fold: WaveFold) => NewWaveEvent[] | null | Promise<NewWaveEvent[] | null>)): Promise<WaveEvent[] | null> {
   if (!isWaveId(id)) throw new FactoryError("not_found", `${id} is not a wave id`);
   return withLock(waveLogLockPath(id), `wave ${id.slice(0, 8)} is busy: another process writes its log, try again`, LOG_LOCK_WAIT_MS, async () => {
-    let chosen: NewWaveEvent[] | null;
-    if (typeof events === "function") {
-      chosen = await events((await readWave(id)).fold);
-      if (chosen === null) return null;
-    } else {
-      chosen = events;
-    }
-    const at = new Date().toISOString();
-    const written = chosen.map((event) => ({ ...event, at: event.at ?? at }) as WaveEvent);
     if ((await ifMissing(stat(wavePath(id)), null)) === null) throw new FactoryError("not_found", `no wave ${id}`);
     const log = waveLog(id);
-    for (const event of written) await log.event({ ...event }, "factory");
+    const stored = await readStoredFold(id, waveDir(id));
+    const wasFinal = waveFinal(stored.fold.stage);
+    // Actions after the fold's seq were logged by an append that crashed before it wrote the fold file.
+    const current = foldActions(stored, await log.since(stored.seq));
+    const chosen = typeof events === "function" ? await events(current.fold) : events;
+    if (chosen === null) return null;
+    const at = new Date().toISOString();
+    const written = chosen.map((event) => ({ ...event, at: event.at ?? at }) as WaveEvent);
+    for (const event of written) {
+      current.seq = (await log.event({ ...event }, "factory")).seq;
+      applyWaveEvent(current.fold, current.declaration, event);
+    }
+    await writeAtomic(join(waveDir(id), FOLD_FILE), JSON.stringify(current));
+    if (waveFinal(current.fold.stage) !== wasFinal) await indexWave(current.fold);
     return written;
   });
 }
 
-/** The wave's file. A missing wave is a `not_found` `FactoryError`; an invalid file an `Error` naming it. */
+/** The wave's file. A missing wave is a `not_found` `FactoryError`; an unreadable or corrupt fold file an `Error` naming it. */
 export async function readWave(id: string): Promise<WaveFile> {
-  const path = wavePath(id);
   if (!isWaveId(id)) throw new FactoryError("not_found", `${id} is not a wave id`);
-  if ((await ifMissing(stat(path), null)) === null) throw new FactoryError("not_found", `no wave ${id}`);
-  const actions = await waveLog(id).since(0);
-  if (actions[0]?.seq !== 1) throw new Error(`${path}: the declaration is missing or corrupt`);
-  // The one narrowing point: seq 1 holds the declaration, every later action one event, as the writers below put them.
-  const [declaration, ...events] = actions.map((action) => action.data) as [WaveDeclaration, ...WaveEvent[]];
-  return { declaration, events, fold: foldWave(declaration, events) };
+  if ((await ifMissing(stat(wavePath(id)), null)) === null) throw new FactoryError("not_found", `no wave ${id}`);
+  return waveFileOf(await readStoredFold(id, waveDir(id)), waveDir(id));
 }
 
-/** Every wave, oldest first; only those of `repo` when given. Entries that are no valid wave (a home deleted by hand) are skipped. */
-export async function listWaves(repo?: string): Promise<WaveFile[]> {
+/** The waves `filter` chooses (`WaveFilter`), oldest first. A wave whose link dangles is left out. */
+export async function listWaves(filter: WaveFilter = {}): Promise<WaveFile[]> {
+  const chosen = await chosenWaves(filter);
+  const isWanted = ({ declaration }: WaveFile): boolean =>
+    (filter.repo === undefined || declaration.repo === filter.repo) &&
+    (filter.tag === undefined || tagInGroup(declaration.tag, filter.tag)) &&
+    (filter.plan === undefined || declaration.plan === filter.plan) &&
+    (filter.ids === undefined || filter.ids.includes(declaration.id));
+  return chosen.filter(isWanted).sort((a, b) => a.declaration.createdAt.localeCompare(b.declaration.createdAt));
+}
+
+async function chosenWaves(filter: WaveFilter): Promise<WaveFile[]> {
+  if (filter.ids !== undefined) return readLinkedWaves(filter.ids);
+  if (filter.plan !== undefined) return planWaves(filter.plan);
+  const scope = filter.scope ?? "recent";
+  if (scope === "all") return readLinkedWaves((await ifMissing(readdir(wavesDir()), [])).filter(isWaveId));
+  return readLinkedWaves(await indexedWaveIds(filter.repo, scope));
+}
+
+async function readLinkedWaves(ids: readonly string[]): Promise<WaveFile[]> {
   const waves: WaveFile[] = [];
-  for (const name of await ifMissing(readdir(wavesDir()), [])) {
-    if (!isWaveId(name)) continue;
-    const wave = await readWave(name).catch(() => undefined);
-    if (wave !== undefined && (repo === undefined || wave.declaration.repo === repo)) waves.push(wave);
+  for (const id of ids) {
+    const wave = await readWave(id).catch((error: unknown) => {
+      if (error instanceof FactoryError && error.code === "not_found") return undefined;
+      throw error;
+    });
+    if (wave !== undefined) waves.push(wave);
   }
-  return waves.sort((a, b) => a.declaration.createdAt.localeCompare(b.declaration.createdAt));
+  return waves;
 }
 
-/** Removes the wave's link, its runner log, its locks and its poke marker. Its home, tasks and branch stay. */
+/** The waves whose home lies in the plan store `store` and that are still linked from `wavesDir()`. */
+async function planWaves(store: string): Promise<WaveFile[]> {
+  const waves: WaveFile[] = [];
+  for (const home of await waveHomesUnder(join(memoryStoreRoot(), store, "run", "waves"))) {
+    const stored = await readStoredFold(basename(home), home);
+    const isLinked = (await ifMissing(stat(waveDir(stored.declaration.id)), null)) !== null;
+    if (isLinked) waves.push(await waveFileOf(stored, home));
+  }
+  return waves;
+}
+
+/** The wave homes in `dir` and below: the directories holding a fold file (nested by the waves' tags). */
+async function waveHomesUnder(dir: string): Promise<string[]> {
+  const entries = await ifMissing(readdir(dir, { withFileTypes: true }), []);
+  if (entries.some((entry) => entry.name === FOLD_FILE)) return [dir];
+  const subdirs = entries.filter((entry) => entry.isDirectory()).map((entry) => join(dir, entry.name));
+  return (await Promise.all(subdirs.map(waveHomesUnder))).flat();
+}
+
+/** The ids of the open waves (and with `recent` those ended within the window) of `repo`, of every repository without one. */
+async function indexedWaveIds(repo: string | undefined, scope: "open" | "recent"): Promise<string[]> {
+  const indexFiles = repo !== undefined ? [indexPath(repo)] : (await ifMissing(readdir(join(wavesDir(), "index")), [])).filter((name) => name.endsWith(".json")).map((name) => join(wavesDir(), "index", name));
+  const ids: string[] = [];
+  const now = Date.now();
+  for (const path of indexFiles) {
+    for (const [id, endedAt] of Object.entries(await readIndex(path))) {
+      const isChosen = scope === "open" ? endedAt === null : !hasEndedBeforeWindow(endedAt, now);
+      if (isChosen) ids.push(id);
+    }
+  }
+  return ids;
+}
+
+function hasEndedBeforeWindow(endedAt: string | null, now: number): boolean {
+  return endedAt !== null && Date.parse(endedAt) < now - RECENT_WAVES_MS;
+}
+
+async function readIndex(path: string): Promise<Record<string, string | null>> {
+  const text = await ifMissing(readFile(path, "utf8"), "{}");
+  try {
+    return JSON.parse(text) as Record<string, string | null>;
+  } catch (error) {
+    throw new Error(`the wave index ${path} is corrupt: ${errorText(error)}`);
+  }
+}
+
+/**
+ * Changes a repository's index under its own lock, dropping the entries ended before the window. Taken inside a wave's
+ * log lock, never the other way round.
+ */
+async function updateIndex(path: string, change: (entries: Record<string, string | null>) => void): Promise<void> {
+  await mkdir(dirname(path), { recursive: true });
+  await withLock(`${path}.lock`, `the wave index ${path} is busy, try again`, LOG_LOCK_WAIT_MS, async () => {
+    const entries = await readIndex(path);
+    change(entries);
+    const now = Date.now();
+    const kept = Object.entries(entries).filter(([, endedAt]) => !hasEndedBeforeWindow(endedAt, now));
+    await writeAtomic(path, JSON.stringify(Object.fromEntries(kept)));
+  });
+}
+
+/** Sets the wave's index entry: null while open, else when its final stage began. */
+async function indexWave(fold: WaveFold): Promise<void> {
+  const endedAt = waveFinal(fold.stage) ? fold.spent.since : null;
+  await updateIndex(indexPath(fold.repo), (entries) => {
+    entries[fold.id] = endedAt;
+  });
+}
+
+/** Writes the fold file into the wave's home `dir`, then the wave's index entry. */
+async function storeWaveState(dir: string, stored: StoredFold): Promise<void> {
+  await writeAtomic(join(dir, FOLD_FILE), JSON.stringify(stored));
+  await indexWave(stored.fold);
+}
+
+async function readStoredFold(id: string, dir: string): Promise<StoredFold> {
+  const path = join(dir, FOLD_FILE);
+  const text = await readFile(path, "utf8");
+  try {
+    return JSON.parse(text) as StoredFold;
+  } catch (error) {
+    throw new Error(`wave ${id}: its fold file ${path} is corrupt: ${errorText(error)}`);
+  }
+}
+
+/** The wave's file from its kept fold: the log's events up to the fold's seq, the declaration (seq 1) left out. */
+async function waveFileOf(stored: StoredFold, dir: string): Promise<WaveFile> {
+  const actions = await logAt(join(dir, "wave.jsonl")).since(1);
+  const events = actions.filter((action) => action.seq <= stored.seq).map((action) => action.data as WaveEvent);
+  return { declaration: stored.declaration, fold: stored.fold, events };
+}
+
+/** Removes the wave's link, its index entry, its runner log, its locks and its poke marker. Its home, tasks and branch stay. */
 export async function removeWave(id: string): Promise<void> {
   if (!isWaveId(id)) return;
+  // Every index: a wave whose home is gone no longer tells its repository.
+  for (const name of await ifMissing(readdir(join(wavesDir(), "index")), [])) {
+    if (!name.endsWith(".json")) continue;
+    const path = join(wavesDir(), "index", name);
+    if (id in (await readIndex(path))) await updateIndex(path, (entries) => delete entries[id]);
+  }
   for (const path of [waveDir(id), waveLogPath(id), waveLockPath(id), waveLogLockPath(id), wavePokePath(id)]) await rm(path, { recursive: true, force: true });
+}
+
+/**
+ * Replays the wave's whole log under its log lock and writes its fold file and index entry: the one full replay, for
+ * `scripts/migrate-wave-state.ts`. Returns the fold.
+ */
+export async function rebuildWaveState(id: string): Promise<WaveFold> {
+  return withLock(waveLogLockPath(id), `wave ${id.slice(0, 8)} is busy: another process writes its log, try again`, LOG_LOCK_WAIT_MS, async () => {
+    const actions = await waveLog(id).since(0);
+    if (actions[0]?.seq !== 1) throw new Error(`${wavePath(id)}: the declaration is missing or corrupt`);
+    // SAFETY: seq 1 of a wave log is the declaration createWave wrote.
+    const declaration = actions[0].data as unknown as WaveDeclaration;
+    const stored = foldActions({ seq: 1, declaration, fold: initialFold(declaration) }, actions.slice(1));
+    await storeWaveState(waveDir(id), stored);
+    return stored.fold;
+  });
 }
 
 // ---- the fold ----
 
-/** The wave's state from its declaration and events: a declared wave is `building` (`orchestrating` with a goal), `queued` with `after`. */
-function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): WaveFold {
+/** `stored` with `actions` (the log's actions after its seq, each one event) folded in. */
+function foldActions(stored: StoredFold, actions: readonly { seq: number; data?: unknown }[]): StoredFold {
+  for (const action of actions) {
+    applyWaveEvent(stored.fold, stored.declaration, action.data as WaveEvent);
+    stored.seq = action.seq;
+  }
+  return stored;
+}
+
+/** A declared wave's state: `building` (`orchestrating` with a goal), `queued` with `after`. */
+function initialFold(declaration: WaveDeclaration): WaveFold {
   const after = declaration.after ?? [];
   const queued = after.length > 0;
-  const firstStage: WaveStage = declaration.goal === undefined ? "building" : "orchestrating";
-  const stage: WaveStage = queued ? "queued" : firstStage;
-  const fold: WaveFold = { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, points: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, orchestration: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
-  for (const event of events) {
-    switch (event.kind) {
-      case "tasks":
-        for (const key of event.dropped ?? []) {
-          const task = fold.tasks.find((candidate) => candidate.key === key);
-          if (task !== undefined && task.taskId === null) task.dropped = true;
-        }
-        for (const spec of event.tasks) {
-          // Validation keeps keys unique; a repeated key in a hand-edited log keeps its first declaration.
-          if (fold.tasks.some((task) => task.key === spec.key)) continue;
-          const { key, title, after, model, role, files, id, ...body } = spec;
-          fold.tasks.push({ key, title, ...body, after: [...after], ...(model === undefined ? {} : { model }), ...(role === undefined ? {} : { role }), ...(files === undefined ? {} : { files }), taskId: null, sessionId: null, id });
-        }
-        if (event.by === "reviewer") fold.fixes += event.tasks.length;
-        break;
-      case "task": {
-        const task = fold.tasks.find((candidate) => candidate.key === event.key);
-        if (task) {
-          task.taskId = event.taskId;
-          task.sessionId = event.sessionId;
-          delete task.launching;
-        }
-        break;
+  const stage: WaveStage = queued ? "queued" : firstStage(declaration);
+  return { ...declaration, after: [...after], started: !queued, stage, reason: null, detail: null, tasks: [], reviews: [], gates: [], merge: null, points: null, updates: [], conflicts: [], taskReviews: [], fixes: 0, orchestration: null, reviewBegan: false, gatedCommit: null, spent: { since: declaration.createdAt, ms: {} }, timeouts: [] };
+}
+
+/** The stage a wave starts in: `orchestrating` when declared with a goal. */
+function firstStage(declaration: WaveDeclaration): WaveStage {
+  return declaration.goal === undefined ? "building" : "orchestrating";
+}
+
+/** Applies one event to `fold` in place. */
+function applyWaveEvent(fold: WaveFold, declaration: WaveDeclaration, event: WaveEvent): void {
+  switch (event.kind) {
+    case "tasks":
+      for (const key of event.dropped ?? []) {
+        const task = fold.tasks.find((candidate) => candidate.key === key);
+        if (task !== undefined && task.taskId === null) task.dropped = true;
       }
-      case "launch": {
-        const task = fold.tasks.find((candidate) => candidate.key === event.key);
-        if (task !== undefined && task.taskId === null) task.launching = true;
-        break;
+      for (const spec of event.tasks) {
+        // Validation keeps keys unique; a repeated key in a hand-edited log keeps its first declaration.
+        if (fold.tasks.some((task) => task.key === spec.key)) continue;
+        const { key, title, after, model, role, files, id, ...body } = spec;
+        fold.tasks.push({ key, title, ...body, after: [...after], ...(model === undefined ? {} : { model }), ...(role === undefined ? {} : { role }), ...(files === undefined ? {} : { files }), taskId: null, sessionId: null, id });
       }
-      case "update":
-        foldUpdate(fold, event);
-        break;
-      case "stage":
-        fold.spent = closeSpan(fold.spent, fold.stage, event.at);
-        fold.stage = event.stage;
-        fold.reason = event.stage === "blocked" ? event.reason : null;
-        fold.detail = event.detail ?? null;
-        if (event.stage === "building" || event.stage === "orchestrating") fold.reviewBegan = false;
-        else if (!WAVE_STAGES[event.stage].keepsReview) fold.reviewBegan = true;
-        // A launch the runner did not record ended with it (failed, stopped): the task is plainly pending again.
-        for (const task of fold.tasks) delete task.launching;
-        break;
-      case "start":
-        fold.spent = closeSpan(fold.spent, fold.stage, event.at);
-        fold.started = true;
-        fold.base = event.base;
-        fold.stage = firstStage;
-        fold.reason = null;
-        fold.detail = null;
-        break;
-      case "proof":
-        fold.base = event.base;
-        if (event.proof === undefined) delete fold.proof;
-        else fold.proof = event.proof;
-        break;
-      case "orchestrated":
-        if (event.goal === undefined || event.goal === fold.goal) fold.orchestration = event.summary;
-        break;
-      case "gate": {
-        const { kind: _kind, commit, ...gate } = event;
-        fold.gates.push(gate);
-        if (gate.phase === "review" && gate.passed && commit !== undefined) fold.gatedCommit = commit;
-        break;
+      if (event.by === "reviewer") fold.fixes += event.tasks.length;
+      break;
+    case "task": {
+      const task = fold.tasks.find((candidate) => candidate.key === event.key);
+      if (task) {
+        task.taskId = event.taskId;
+        task.sessionId = event.sessionId;
+        delete task.launching;
       }
-      case "review": {
-        const { kind: _kind, ...review } = event;
-        fold.reviews.push({ ...review, findings: review.findings.map((finding) => ({ ...finding })) });
-        break;
-      }
-      case "merge": {
-        const { kind: _kind, ...merge } = event;
-        fold.merge = merge;
-        break;
-      }
-      case "points": {
-        const { kind: _kind, at: _at, ...points } = event;
-        fold.points = points;
-        break;
-      }
-      case "contract":
-        // A contract the orchestrator wrote: the wave's tasks work by it from then on.
-        if (!(fold.contracts ?? []).includes(event.name)) fold.contracts = [...(fold.contracts ?? []), event.name];
-        break;
-      case "note":
-      case "ruling":
-      case "message":
-      case "told":
-      case "orchestrator_launch":
-        break;
-      case "conflict": {
-        const { kind: _kind, ...conflict } = event;
-        fold.conflicts.push({ ...conflict, files: [...conflict.files] });
-        break;
-      }
-      case "timeout": {
-        const { kind: _kind, ...timeout } = event;
-        fold.timeouts.push(timeout);
-        break;
-      }
-      case "task_review": {
-        const { kind: _kind, ...review } = event;
-        fold.taskReviews.push({ ...review, findings: review.findings.map((finding) => ({ ...finding })) });
-        break;
-      }
-      default:
-        throw new Error(`kind ${JSON.stringify((event as { kind: unknown }).kind)} is no wave event`);
+      break;
     }
+    case "launch": {
+      const task = fold.tasks.find((candidate) => candidate.key === event.key);
+      if (task !== undefined && task.taskId === null) task.launching = true;
+      break;
+    }
+    case "update":
+      foldUpdate(fold, event);
+      break;
+    case "stage":
+      fold.spent = closeSpan(fold.spent, fold.stage, event.at);
+      fold.stage = event.stage;
+      fold.reason = event.stage === "blocked" ? event.reason : null;
+      fold.detail = event.detail ?? null;
+      if (event.stage === "building" || event.stage === "orchestrating") fold.reviewBegan = false;
+      else if (!WAVE_STAGES[event.stage].keepsReview) fold.reviewBegan = true;
+      // A launch the runner did not record ended with it (failed, stopped): the task is plainly pending again.
+      for (const task of fold.tasks) delete task.launching;
+      break;
+    case "start":
+      fold.spent = closeSpan(fold.spent, fold.stage, event.at);
+      fold.started = true;
+      fold.base = event.base;
+      fold.stage = firstStage(declaration);
+      fold.reason = null;
+      fold.detail = null;
+      break;
+    case "proof":
+      fold.base = event.base;
+      if (event.proof === undefined) delete fold.proof;
+      else fold.proof = event.proof;
+      break;
+    case "orchestrated":
+      if (event.goal === undefined || event.goal === fold.goal) fold.orchestration = event.summary;
+      break;
+    case "gate": {
+      const { kind: _kind, commit, ...gate } = event;
+      fold.gates.push(gate);
+      if (gate.phase === "review" && gate.passed && commit !== undefined) fold.gatedCommit = commit;
+      break;
+    }
+    case "review": {
+      const { kind: _kind, ...review } = event;
+      fold.reviews.push({ ...review, findings: review.findings.map((finding) => ({ ...finding })) });
+      break;
+    }
+    case "merge": {
+      const { kind: _kind, ...merge } = event;
+      fold.merge = merge;
+      break;
+    }
+    case "points": {
+      const { kind: _kind, at: _at, ...points } = event;
+      fold.points = points;
+      break;
+    }
+    case "contract":
+      // A contract the orchestrator wrote: the wave's tasks work by it from then on.
+      if (!(fold.contracts ?? []).includes(event.name)) fold.contracts = [...(fold.contracts ?? []), event.name];
+      break;
+    case "note":
+    case "ruling":
+    case "message":
+    case "told":
+    case "orchestrator_launch":
+      break;
+    case "conflict": {
+      const { kind: _kind, ...conflict } = event;
+      fold.conflicts.push({ ...conflict, files: [...conflict.files] });
+      break;
+    }
+    case "timeout": {
+      const { kind: _kind, ...timeout } = event;
+      fold.timeouts.push(timeout);
+      break;
+    }
+    case "task_review": {
+      const { kind: _kind, ...review } = event;
+      fold.taskReviews.push({ ...review, findings: review.findings.map((finding) => ({ ...finding })) });
+      break;
+    }
+    default:
+      throw new Error(`kind ${JSON.stringify((event as { kind: unknown }).kind)} is no wave event`);
   }
-  return fold;
 }
 
 /** The goal the orchestrator's last finished turn was given, null before any. */

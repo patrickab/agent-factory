@@ -16,7 +16,7 @@ import { tasksById, type TaskRecord } from "./tasks.ts";
 import { appendWaveEvents, awaitsRuling, isRoundsBlock, orchestratedGoal, readWave, listWaves, waveFinal, untoldContractChanges, untoldMessages, type NewWaveEvent, type WaveFold, type WaveReason, type WaveStage } from "./waves.ts";
 import { allCancelled, readyForReview, stackOf, strandedKeys, stuckKeys, type TaskStates, waveTaskState } from "./wave-tasks.ts";
 import { MARKER_POLL_MS, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, reviewEachDeps } from "./wave-process.ts";
-import { wavePlanDocument, rewritePlanReport } from "./wave-plan.ts";
+import { wavePlanDocument } from "./wave-plan.ts";
 
 /**
  * `orchestrating`: one turn of the wave's own orchestrator on its goal, after its coders' open questions. A goal changed after
@@ -68,7 +68,7 @@ async function orchestratingSituation(fold: WaveFold): Promise<OrchestratingSitu
   const before = orchestratedGoal(await readWave(fold.id));
   const { states } = await waveTaskViews(fold);
   const tasks = fold.tasks.map((task) => ({ key: task.key, title: task.title, state: waveTaskState(task, states) }));
-  const openWaves = (await listWaves(fold.repo)).filter((wave) => wave.fold.target === fold.target && !waveFinal(wave.fold.stage));
+  const openWaves = (await listWaves({ repo: fold.repo, scope: "open" })).filter((wave) => wave.fold.target === fold.target && !waveFinal(wave.fold.stage));
   const running = await Promise.all(
     openWaves.map(async (wave) => {
       const { states: waveStates } = await waveTaskViews(wave.fold);
@@ -90,7 +90,6 @@ async function launchWhileOrchestrating(id: string, isOrchestrating: () => boole
     } catch (error) {
       log(id, `starting an orchestrated task: ${errorText(error)}`);
     }
-    await rewritePlanReport(id);
     while (isOrchestrating() && !stopping && !existsSync(wavePokePath(id))) await Bun.sleep(MARKER_POLL_MS);
   }
 }

@@ -4,7 +4,7 @@
  * - A stage change is a compare-and-append on the log (`waves.ts`), then a poke; `WaveView.actions` holds the same
  *   predicates
  */
-import { realpath } from "node:fs/promises";
+import { readdir, realpath } from "node:fs/promises";
 import type { FactoryCard } from "./cards.ts";
 import { withContractsLock } from "./contracts.ts";
 import { byId, oneLine, type Handler } from "./core-shared.ts";
@@ -17,10 +17,10 @@ import { BASE_RED } from "./pipeline.ts";
 import { isFinal, type Spent, type State } from "./state.ts";
 import { listTasks, sessionTask, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
 import { testFiles } from "./task-shape.ts";
-import { errorText, FactoryError, isBusy, short, type Usage } from "./util.ts";
+import { errorText, FactoryError, ifMissing, isBusy, short, type Usage } from "./util.ts";
 import { appendWaveEvents, listWaves, readWave, removeWave, waveFinal, type NewWaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveStage, type WaveView } from "./waves.ts";
 import { type TaskStates } from "./wave-tasks.ts";
-import { liveWaveRunners, lockWave, pokeWave, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
+import { isWaveId, liveWaveRunners, lockWave, pokeWave, stopWaveRunners, waveLockPath, wavesDir } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
 import { cancelScouts } from "./scouts.ts";
 import { recordNeverStart, reproveWave } from "./wave-start.ts";
@@ -105,7 +105,8 @@ export async function retitleSessionTask(sessionId: string, title: string): Prom
 
 /** The wave whose id is `id` or starts with it. */
 export async function findWave(id: unknown): Promise<WaveFile> {
-  return byId(await listWaves(), (wave) => wave.declaration.id, id, "wave");
+  const linkedIds = (await ifMissing(readdir(wavesDir()), [])).filter(isWaveId);
+  return readWave(byId(linkedIds, (linkedId) => linkedId, id, "wave"));
 }
 
 /** Pokes the wave's runner (`wave-poke.ts`); a runner that cannot start is `failed`. */
@@ -253,7 +254,7 @@ export const WAVE_HANDLERS = {
     await stopWaveRunners(id);
     // The waves not started that wait for it can never start: each records why (once). A started one is stacked on
     // it: a poke lets its runner see that.
-    for (const fold of wavesAfter(id, await listWaves())) {
+    for (const fold of wavesAfter(id, await listWaves({ scope: "open" }))) {
       if (fold.started) await pokeWave(fold.id, env).catch(() => undefined);
       else await recordNeverStart(fold).catch(() => undefined);
     }
@@ -277,7 +278,7 @@ export const WAVE_HANDLERS = {
       if ((await liveWaveRunners(id)).length > 0) throw new FactoryError("refused", `wave ${shown} has a runner, cancel it first`);
       const removed = (await readWave(id)).fold;
       const { stage, branch, started, target } = removed;
-      const blockers = removalBlockers(removed, await listWaves());
+      const blockers = removalBlockers(removed, await listWaves({ scope: "open" }));
       if (blockers.length > 0) {
         const names = blockers.map((fold) => `${fold.tag} (${short(fold.id)}, ${fold.stage}, ${fold.started ? "started on its change" : "not started"})`).join(", ");
         const one = blockers.length === 1;
@@ -311,7 +312,7 @@ export const WAVE_HANDLERS = {
       // stay under their ref, which the factory never deletes), or an empty one of a wave that never started. Any other
       // branch may hold work nobody merged.
       const empty = async () => (await runCommand(["git", "merge-base", "--is-ancestor", branch, target], { cwd: repo })).exitCode === 0;
-      const isHeldByOpenWave = (await listWaves(repo)).some(({ fold }) => fold.id !== id && fold.branch === branch && fold.stage !== "merged" && fold.stage !== "cancelled");
+      const isHeldByOpenWave = (await listWaves({ repo, scope: "open" })).some(({ fold }) => fold.id !== id && fold.branch === branch && fold.stage !== "merged" && fold.stage !== "cancelled");
       if (!isHeldByOpenWave && (await localBranchExists(repo, branch)) && (stage === "merged" || (!started && (await empty())))) {
         const deleted = await runCommand(["git", "branch", "-D", branch], { cwd: repo });
         if (deleted.exitCode !== 0) throw new FactoryError("failed", `wave ${shown}: deleting its branch ${branch} failed: ${oneLine(deleted.output)}`);

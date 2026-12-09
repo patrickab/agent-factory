@@ -14,10 +14,12 @@
  * - Imports only Bun, `node:` and plain plugin modules: the task runner loads it
  */
 import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { factoryHome } from "./settings.ts";
-import { ls, read } from "./store.ts";
+import { facts, ls, memoryStoreRoot } from "./store.ts";
 import { withLock } from "./lock.ts";
+import { errorText } from "./util.ts";
 import { lastFactoryState } from "./runner.ts";
 import { listTasks, readTask, tasksById, writeTask, type ContractStamp, type TaskRecord } from "./tasks.ts";
 import type { ContractRef } from "./task-shape.ts";
@@ -64,12 +66,32 @@ function contractDocument(name: string): string {
 }
 
 /** Whether the contract `name` is a directory of facts, one document, or does not exist (null). */
-export async function contractKind(store: string, name: string): Promise<"dir" | "doc" | null> {
-  if ((await ls(store, contractDir(name))) !== null) return "dir";
-  return (await read(store, [contractDocument(name)]))[0] === null ? null : "doc";
+export async function contractKind(store: string, name: string): Promise<"facts" | "document" | null> {
+  if ((await ls(store, contractDir(name))) !== null) return "facts";
+  return (await readDocument(store, contractDocument(name))) === null ? null : "document";
 }
 
-/** The facts of the contract `name` (path -> text), read in one call; an empty map when it does not exist. */
+/** The text of the document `path` in `store`, read from its file since memory-store exports no document read; null when missing. */
+async function readDocument(store: string, path: string): Promise<string | null> {
+  try {
+    return await readFile(join(memoryStoreRoot(), store, path), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+/**
+ * The text of a contract's fact `path` as memory-store's read renders it, since task records stamp it (`stampOf`):
+ * a document's text, or a memory's facts newest first as `- <text>` (`- [<id>] <text>` with `withIds`).
+ */
+async function readFactText(store: string, path: string, withIds: boolean): Promise<string | null> {
+  if (path.endsWith(".md")) return (await readDocument(store, path))?.trim() ?? null;
+  const lines = (await facts(store, path)).map((fact) => (withIds ? `- [${fact.id}] ${fact.text}` : `- ${fact.text}`));
+  return lines.length === 0 ? "(no facts)" : lines.join("\n").trim();
+}
+
+/** The facts of the contract `name` (path -> text); an empty map when it does not exist, an error when it cannot be read. */
 export async function readContract(store: string, name: string, withIds = false): Promise<ContractFacts> {
   const paths: string[] = [];
   const walk = async (dir: string): Promise<boolean> => {
@@ -79,9 +101,18 @@ export async function readContract(store: string, name: string, withIds = false)
     for (const sub of listed.dirs) await walk(sub);
     return true;
   };
-  if (!(await walk(contractDir(name)))) paths.push(contractDocument(name));
-  const texts = await read(store, paths, withIds);
-  return new Map(paths.flatMap((path, index) => (texts[index] === null ? [] : [[path, texts[index] as string] as const])));
+  const contract = new Map<string, string>();
+  let path = contractDir(name);
+  try {
+    if (!(await walk(path))) paths.push(contractDocument(name));
+    for (path of paths) {
+      const text = await readFactText(store, path, withIds);
+      if (text !== null) contract.set(path, text);
+    }
+  } catch (error) {
+    throw new Error(`memory-store ${store}: contract ${name} cannot be read at ${path}: ${errorText(error)}`);
+  }
+  return contract;
 }
 
 function sha256(text: string): string {

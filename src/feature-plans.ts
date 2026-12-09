@@ -8,7 +8,7 @@ import { loadTaskFiles } from "./config.ts";
 import { nonEmpty, type CallContext, type Handler } from "./core-shared.ts";
 import { findBrainstorm, type Brainstorm } from "./brainstorm.ts";
 import { startApprovedPlan } from "./feature-brainstorm.ts";
-import { planCard } from "./feature-report.ts";
+import { planCard, writePlanReport } from "./feature-report.ts";
 import type { Item } from "memory-store";
 import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
@@ -77,11 +77,15 @@ export async function createPlanStore(repo: string, name: string, brainstorm: st
  */
 const finishPlan: Handler = async (params, context) => {
   const store = nonEmpty(params.plan);
-  const plan = store === undefined ? null : await readPlanState(store);
-  if (plan === null) throw new FactoryError("not_found", `plans.finish: ${store ?? "(none)"} is no plan store; give the plan store <repo dir>/<plan name>`);
+  if (store === undefined) throw new FactoryError("not_found", "plans.finish: (none) is no plan store; give the plan store <repo dir>/<plan name>");
   // Waves of one plan ending together each call plans.finish from their own runner: one landing at a time, across processes.
-  const lock = join(factoryHome(), "locks", `plan-${plan.store.replaceAll("/", "-")}`);
-  return withLock(lock, `plan ${plan.store} is being landed`, Infinity, () => landPlan(plan, context));
+  const lock = join(factoryHome(), "locks", `plan-${store.replaceAll("/", "-")}`);
+  return withLock(lock, `plan ${store} is being landed`, Infinity, async () => {
+    // Read under the lock: a landing that held it before changed the plan.
+    const plan = await readPlanState(store);
+    if (plan === null) throw new FactoryError("not_found", `plans.finish: ${store} is no plan store; give the plan store <repo dir>/<plan name>`);
+    return landPlan(plan, context);
+  });
 };
 
 async function isTipOnTarget({ repo, target }: PlanState, tip: string): Promise<boolean> {
@@ -90,7 +94,7 @@ async function isTipOnTarget({ repo, target }: PlanState, tip: string): Promise<
 
 /** The waves of the plan, oldest first. */
 export async function wavesOfPlan(plan: PlanState): Promise<WaveFile[]> {
-  return (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === plan.store);
+  return listWaves({ plan: plan.store });
 }
 
 /** Whether the plan landed and no wave was declared since, which would reopen it; false for a store without a plan. */
@@ -116,7 +120,10 @@ async function landPlan(plan: PlanState, context: CallContext) {
   const tip = await centralTip();
   if (await isTipOnTarget(plan, tip)) {
     // A wave declared after the landing that brought no commit (cancelled) leaves the tip landed: the plan is landed again.
-    if (!(await isPlanLanded(plan.store))) await appendPlanEvent(plan.store, { kind: "landed", target, commit: tip });
+    // Judged from the waves checked above: a wave declared since is still open, the landing must not cover it.
+    const landedAt = plan.landed?.at;
+    const isLandedAlready = landedAt !== undefined && waves.every((wave) => wave.declaration.createdAt <= landedAt);
+    if (!isLandedAlready) await appendPlanEvent(plan.store, { kind: "landed", target, commit: tip });
     return { store: plan.store, branch: plan.branch, target, commit: tip, stashConflicts: [], alreadyLanded: true };
   }
   const proofId = await baseProof(plan.repo, plan.branch, tip, origin ?? null, env ?? process.env);
@@ -163,15 +170,20 @@ export function lastEndedWave(waves: WaveFile[]): WaveFile | undefined {
 }
 
 /**
- * After a fresh landing: the plan's card reaches the supervisor as a note on its last ended wave, then the approval
- * runs again, so specifications of other repositories that waited on this store get their wave.
+ * After a fresh landing: the plan's report is rewritten, the plan's card reaches the supervisor as a note on its last
+ * ended wave, then the approval runs again, so specifications of other repositories that waited on this store get their wave.
  */
 async function reportLanding(plan: PlanState, waves: WaveFile[], landed: { target: string; commit: string }, { env, origin }: CallContext): Promise<void> {
   const wave = lastEndedWave(waves);
   const landing = `plan ${plan.store} landed on ${landed.target} at ${landed.commit}`;
+  // The plan landed already: a report that cannot be written is told in the note, it does not fail the landing.
+  const reportFailure = await writePlanReport(plan.store).then(
+    () => "",
+    (error: unknown) => `; writing its report failed: ${errorText(error)}`,
+  );
   if (wave !== undefined) {
     const landingCard = await planCard(plan.store).catch((error: unknown) => card("plan", "quiet", landing, { text: `summary failed: ${errorText(error)}` }));
-    await noteToSupervisor(wave.declaration.id, landing, null, "plan", landingCard);
+    await noteToSupervisor(wave.declaration.id, `${landing}${reportFailure}`, null, "plan", landingCard);
   }
   try {
     await startApprovedPlan(plan.brainstorm, planNameOf(plan.store), { origin, env });

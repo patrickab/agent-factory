@@ -109,7 +109,7 @@ async function storePointItems(store: string): Promise<{ brainstorm: Brainstorm;
   const planRecord = await storePlanRecord(store);
   if (planRecord === null) return null;
   const planId = planRecord.record.id;
-  const waveIds = new Set((await listWaves()).filter((wave) => wave.declaration.plan === store).map((wave) => wave.declaration.id));
+  const waveIds = new Set((await listWaves({ plan: store })).map((wave) => wave.declaration.id));
   const items = await planRecord.brainstorm.logs.point.query((item) => item.from.includes(planId) && waveIds.has(item.waveId));
   return { brainstorm: planRecord.brainstorm, planId, items };
 }

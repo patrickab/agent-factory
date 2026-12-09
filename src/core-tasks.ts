@@ -554,8 +554,7 @@ export async function droppedWork(record: TaskRecord, force: boolean, landed = f
  * would neither wait for it nor watch it, and its gates and reviewer would see a change none of its tasks made.
  */
 async function requireNoOpenWaveBranch(repo: string, target: string): Promise<void> {
-  for (const file of await listWaves()) {
-    if (file.declaration.repo !== repo) continue;
+  for (const file of await listWaves({ repo, scope: "open" })) {
     const { stage, id, branch } = file.fold;
     if (branch !== target) continue;
     if (waveFinal(stage)) continue;

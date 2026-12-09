@@ -3,7 +3,7 @@
  * `wave-test-kit.ts`.
  */
 import { describe, expect } from "bun:test";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { loadDefaults } from "./settings.ts";
 import { basename, join } from "node:path";
 import { openBrainstorm } from "./brainstorm.ts";
@@ -22,17 +22,29 @@ import { memoryStoreRoot } from "./store.ts";
 const test = useWaveFixture();
 
 describe("the wave runner", () => {
-
-  test("a runner of a plan's wave leaves the plan's report holding the wave at its stage", async () => {
+  /** A wave of a declared plan whose tasks rest in `state`, and the path of the plan's report. */
+  async function planWave(state: string): Promise<string> {
     const store = `report-${crypto.randomUUID()}`;
-    const repo = await waveRepo(undefined, "cancelled", {}, store);
+    // The store exists before the wave is declared, so the wave's home lies in it.
+    mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
+    const repo = await waveRepo(undefined, state, {}, store);
     await appendPlanEvent(store, { kind: "declared", repo, name: store, branch: "plan", worktree: repo, target: "main", brainstorm: repo, origin: null });
-    await runWave(WAVE());
-    const report = readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8");
-    expect(report).toContain((await getWave()).tag);
-    expect(report).toContain(`: cancelled`);
-  });
+    return join(memoryStoreRoot(), store, "run", "report.md");
+  }
 
+  test("a runner that merges a plan's wave leaves the plan's report holding the wave as merged", async () => {
+    const reportPath = await planWave("done");
+    await runWave(WAVE());
+    const wave = await getWave();
+    expect(wave.stage).toBe("merged");
+    expect(readFileSync(reportPath, "utf8")).toContain(`${wave.tag} (${wave.id.slice(0, 8)}): merged`);
+  }, 30_000);
+
+  test("a runner step that does not merge writes no report", async () => {
+    const reportPath = await planWave("cancelled");
+    await runWave(WAVE());
+    expect(existsSync(reportPath)).toBe(false);
+  });
 });
 
 describe("landFinishedPlan and the plan's minor findings", () => {
@@ -55,12 +67,12 @@ describe("landFinishedPlan and the plan's minor findings", () => {
     const store = `${basename(repo)}/p`;
     const plan = (await readPlanState(store))!;
     commit(plan.worktree, "landed.txt", "landed\n", "feat: a");
-    const [wave] = await listWaves(repo);
+    const [wave] = await listWaves({ repo });
     await appendWaveEvent(wave.declaration.id, { kind: "stage", stage: "merged", reason: null });
     await appendPoints(store, [minor(wave.declaration.id, "m1"), minor(wave.declaration.id, "m2")]);
     return { repo, store, waveId: wave.declaration.id };
   }
-  const minorsWaves = async (repo: string) => (await listWaves(repo)).filter((wave) => wave.declaration.tag === "p/minors");
+  const minorsWaves = async (repo: string) => (await listWaves({ repo })).filter((wave) => wave.declaration.tag === "p/minors");
   const land = async (waveId: string) => landFinishedPlan((await readWave(waveId)).fold);
 
   test("an ended plan with open minor points gets one minors wave and lands once it is final", async () => {

@@ -754,7 +754,9 @@ describe("waiting on waves and the wave actions", () => {
     expect(await callAction("waves.remove", { id: WAVE(), force: true })).toEqual({ removed: WAVE() });
     expect([hasBranch(a), hasBranch(b), await listTasks(), await listWaves()]).toEqual([false, false, [], []]);
     expect(git(repo, "branch", "--list", "main-factory-w1")).toBe("");
-    expect(readdirSync(join(caseDir, "agent", "factory", "waves"))).toEqual([]);
+    // The repositories' index stays; the removed wave has no entry in it.
+    expect(readdirSync(join(caseDir, "agent", "factory", "waves"))).toEqual(["index"]);
+    expect(await listWaves({ scope: "all" })).toEqual([]);
   });
 
   test("waves.remove detaches the wave branch in a pi-slot whose holder died, then deletes the branch", async () => {

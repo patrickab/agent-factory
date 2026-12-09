@@ -80,7 +80,7 @@ async function approvalRepo(name: string): Promise<string> {
 }
 
 const specification = (planName: string, title: string, extra: Record<string, unknown> = {}) => ({ plan_name: planName, title, today: [], requirements: [`REQ ${title}`], constraints: [], ...extra });
-const planWaves = async (repo: string, store: string) => (await listWaves(repo)).filter((wave) => wave.declaration.plan === store).map((wave) => wave.declaration);
+const planWaves = async (repo: string, store: string) => (await listWaves({ repo })).filter((wave) => wave.declaration.plan === store).map((wave) => wave.declaration);
 
 test("approving a plan through brainstorm.call creates its store and declares a wave per specification, once", async () => {
   const repo = await approvalRepo("approved");
@@ -158,13 +158,13 @@ test("approval refuses a plan with an unconventional title or an open question, 
     expect(refusal.message).toContain(setup.reason);
     expect((await brainstorm.logs.plan.state())[0].approved).toBe("yes");
     expect(existsSync(join(memoryStoreRoot(), `${basename(repo)}/p`))).toBe(false);
-    expect(await listWaves(repo)).toEqual([]);
+    expect(await listWaves({ repo })).toEqual([]);
     if (!setup.isQuestionOpen) continue;
 
     await brainstorm.logs.decision.add({ title: "d", text: "t", from: ["question-1"] }, "user");
     const approved = (await brainstorm.logs.plan.state())[0];
     await callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: approved.id, based_on_seq: approved.seq, data: { approved: "yes" } });
-    expect(await listWaves(repo)).toHaveLength(1);
+    expect(await listWaves({ repo })).toHaveLength(1);
   }
 });
 

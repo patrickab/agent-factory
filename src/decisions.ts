@@ -80,7 +80,7 @@ export async function orchestratorQuestionCause(id: unknown): Promise<Cause> {
 /** The latest rejection or block among the waves of `store` that list the contract `name`. */
 export async function contractCause(store: unknown, name: unknown): Promise<Cause> {
   let latest: { at: string; key: string } | undefined;
-  for (const file of await listWaves()) {
+  for (const file of await listWaves({ plan: String(store) })) {
     const fold = file.fold;
     if (fold.plan !== store || !(fold.contracts ?? []).includes(String(name))) continue;
     if (fold.stage !== "blocked") continue;

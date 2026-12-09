@@ -93,6 +93,7 @@ async function step(id: string): Promise<Next> {
   if (fold.stage === "building") return build(fold);
   const choose = fold.stage === "reviewing" ? await whileAt(id, "reviewing", () => review(fold)) : await merge(fold);
   const chosen = await moveStage(fold, fold.stage, choose);
+  if (chosen?.to === "merged") await rewritePlanReport(id);
   // The review folder is released unless the wave goes on to merge, also when the runner is stopping.
   if (chosen?.to !== "merging") await releaseReviewSlot();
   return "again";
@@ -141,7 +142,6 @@ async function drive(id: string): Promise<void> {
       if (error instanceof FactoryError && error.code === "not_found") return;
       next = "wait";
     }
-    await rewritePlanReport(id);
     if (next === "rest") return;
     if (next === "wait") await waitForPoke(id);
   }

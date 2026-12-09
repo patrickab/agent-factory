@@ -1,7 +1,7 @@
 /**
  * A plan's numbers per wave and task, and its agents' failed tool calls: `waveReport` builds a wave's once for the action
- * `plans.report` and for the document `run/report.md` of the plan's store, which `writePlanReport` rewrites from state
- * (the wave runner calls it).
+ * `plans.report` and for the document `run/report.md` of the plan's store, which `writePlanReport` rewrites from state.
+ * It is written when a wave of the plan merges (the wave runner), when the plan lands and when `plans.report` is called.
  */
 import { join } from "node:path";
 import { card, cardTask, type CardCommit, type CardSection, type CardSpecification, type CardTask, type FactoryCard } from "./cards.ts";
@@ -170,7 +170,6 @@ function coldResumeText(summary: ColdResumeSummary): string {
 const reportPlan: Handler = async (params) => {
   const { plan, waves } = await planWaves("plans.report", params);
   const file = await readPlanFile(plan.store);
-  const all = await listWaves();
   const records = await tasksById();
   const questionsOf = async (taskId: string | null) => {
     if (taskId === null || !records.has(taskId)) return 0;
@@ -181,7 +180,7 @@ const reportPlan: Handler = async (params) => {
   const waveWindows: WaveWindow[] = [];
   const waveReports = await Promise.all(
     waves.map(async (wave) => {
-      const { report, agents, window } = await waveReport(wave, all, records);
+      const { report, agents, window } = await waveReport(wave, waves, records);
       waveAgents.push(...agents);
       waveWindows.push(window);
       const taskIds = new Map(wave.fold.tasks.map((task) => [task.key, task.taskId]));
@@ -199,6 +198,7 @@ const reportPlan: Handler = async (params) => {
   const planCost = planAgents?.usage.cost ?? 0;
   const architectCost = planAgents?.architect?.usage?.cost ?? 0;
   const launchesOf = (log: readonly ArchitectEvent[]) => distinctLaunches(log.flatMap((event) => (event.kind === "launch" ? [event.agent] : [])));
+  await writePlanReport(plan.store);
   return {
     store: plan.store,
     ...planStageFields(plan),
@@ -259,12 +259,11 @@ export async function writePlanReport(store: string): Promise<void> {
   if (plan === null) return;
   const lock = join(factoryHome(), "locks", `${encodeURIComponent(store)}.report`);
   await withLock(lock, `the report of ${store} is being written`, Infinity, async () => {
-    const all = await listWaves();
+    const planWaveFiles = await listWaves({ plan: store });
     const records = await tasksById();
-    const planWaveFiles = all.filter((wave) => wave.declaration.plan === store);
     await recordColdResumes(store, planWaveFiles, records);
     const coldResumes = coldResumeSummary(await readColdResumes(store));
-    const waves = await Promise.all(planWaveFiles.map((wave) => waveReport(wave, all, records)));
+    const waves = await Promise.all(planWaveFiles.map((wave) => waveReport(wave, planWaveFiles, records)));
     const toolFailures = await toolFailureSummary(store, waves.map((wave) => wave.window));
     const reports = waves.map((wave) => wave.report);
     await writeAtomic(join(memoryStoreRoot(), store, "run", "report.md"), planReportMarkdown(plan, reports, coldResumes, toolFailures));
@@ -378,11 +377,10 @@ export async function planCard(store: string): Promise<FactoryCard> {
   if (plan === null) throw new FactoryError("not_found", `${store} has no plan`);
   const { landed } = plan;
   if (landed === null) throw new FactoryError("refused", `plan ${store} has not landed`);
-  const all = await listWaves();
+  const waves = await listWaves({ plan: store });
   const records = await tasksById();
-  const waves = all.filter((wave) => wave.declaration.plan === store);
   const file = await readPlanFile(store);
-  const reports = await Promise.all(waves.map((wave) => waveReport(wave, all, records)));
+  const reports = await Promise.all(waves.map((wave) => waveReport(wave, waves, records)));
   const landedWaves = await Promise.all(
     waves.map(async (wave, index): Promise<LandedWave> => {
       const { report } = reports[index]!;

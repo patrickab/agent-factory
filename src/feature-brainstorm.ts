@@ -156,8 +156,7 @@ async function writePlanStores(brainstorm: Brainstorm, planName: string, approve
 /** The waves of `store` in `repo` by the specification ids their goals list, in any stage. */
 async function storeWaves(repo: string, store: string): Promise<Map<string, WaveFold>> {
   const waves = new Map<string, WaveFold>();
-  for (const { declaration, fold } of await listWaves(repo)) {
-    if (declaration.plan !== store) continue;
+  for (const { declaration, fold } of await listWaves({ repo, plan: store })) {
     for (const id of declaration.goals ?? []) waves.set(id, fold);
   }
   return waves;

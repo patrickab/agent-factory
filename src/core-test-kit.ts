@@ -412,7 +412,7 @@ export function useCoreFixture(): void {
 
   afterEach(async () => {
     // Wave runners first: they would start tasks while the tasks' runners stop.
-    for (const wave of await listWaves()) await stopWaveRunners(wave.declaration.id);
+    for (const wave of await listWaves({ scope: "all" })) await stopWaveRunners(wave.declaration.id);
     for (const record of await listTasks()) await stopRunners(record);
     await stopPiSlotHosts();
     restoreEnv(savedEnv);

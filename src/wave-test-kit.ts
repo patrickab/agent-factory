@@ -30,7 +30,7 @@ export function useWaveFixture(): ReturnType<typeof caseTests> {
   writeFakePi(join(scratch, "bin"));
   afterEach(async () => {
     // Every runner a test started, before the home goes: wave runners first, they would start tasks.
-    for (const wave of await listWaves()) await stopWaveRunners(wave.declaration.id);
+    for (const wave of await listWaves({ scope: "all" })) await stopWaveRunners(wave.declaration.id);
     for (const record of await listTasks()) await stopRunners(record);
     await stopPiSlotHosts();
     restoreEnv(savedEnv);

@@ -179,7 +179,7 @@ async function updateWave(params: Params, env?: RunnerEnv): Promise<{ wave: Wave
     if (goals.length > 0) await requireGoals("waves.update", plan, goals);
   }
   const { id, tag, target, repo } = file.declaration;
-  const waves = names === undefined ? [] : await listWaves(repo);
+  const waves = names === undefined ? [] : await listWaves({ repo });
   const after = names === undefined ? undefined : resolveAfter(names, waves, { id, tag, target }, "waves.update");
   let poke = false;
   const appended = await appendWaveEvents(id, async (fold) => {

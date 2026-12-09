@@ -1,10 +1,19 @@
 /**
  * The memory store: the one place that calls the `memory-store` library in-process.
- * - `apply` and `create` throw `failed` naming each failed op; `read`, `facts` and `ls` say "not there" with null or none
+ * - `apply` and `create` throw `failed` naming each failed op; `read` gives null for a path not found
+ * - `facts` and `ls` say "not there" only for a missing store, path or (`ls`) undeclared directory; any other
+ *   `MemoryStoreError` (a corrupt file) propagates
  * - Imports only Bun, `node:`, plain plugin modules and the `memory-store` package: the task runner and the scout's Pi child load it
  */
 import { applyMemoryOps, createMemoryStore, defaultRoot, listMemories, MemoryStoreError, readMemories, readMemory, renderList, type MemoryOpResult } from "memory-store";
 import { FactoryError } from "./util.ts";
+
+const NOT_THERE_CODES: readonly string[] = ["not_found", "memory_store_missing"];
+const NOT_LISTED_CODES: readonly string[] = [...NOT_THERE_CODES, "undeclared_directory"];
+
+function isMemoryStoreErrorOf(error: unknown, codes: readonly string[]): boolean {
+  return error instanceof MemoryStoreError && codes.includes(error.code);
+}
 
 /** Where memory-store keeps its stores: `MEMORY_STORE_ROOT`, else `~/.pi/memory_store`. */
 export function memoryStoreRoot(): string {
@@ -60,7 +69,7 @@ export async function facts(store: string, path: string): Promise<{ id: string; 
     const memory = await readMemory(store, path);
     return memory.facts.map((fact) => ({ id: fact.id, text: fact.text }));
   } catch (error) {
-    if (error instanceof MemoryStoreError) return [];
+    if (isMemoryStoreErrorOf(error, NOT_THERE_CODES)) return [];
     throw error;
   }
 }
@@ -75,7 +84,7 @@ export async function ls(store: string, dir?: string): Promise<{ text: string; d
     const names = [...listing.memories.map((memory) => memory.path), ...listing.documents.map((document) => document.path)];
     return { text: renderList(listing), dirs: listing.directories, facts: names, stores: listing.memoryStores };
   } catch (error) {
-    if (error instanceof MemoryStoreError) return null;
+    if (isMemoryStoreErrorOf(error, NOT_LISTED_CODES)) return null;
     throw error;
   }
 }
