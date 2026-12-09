@@ -7,14 +7,15 @@
 import { architectLockPath, architectPending, runArchitect } from "./architect.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { startApprovedPlan } from "./feature-brainstorm.ts";
-import { planNameOf, readPlan } from "./feature-plans.ts";
+import { planNameOf } from "./feature-plans.ts";
+import { readPlanState } from "./plan-state.ts";
 import { unlockFile } from "./lock.ts";
 import { errorText } from "./util.ts";
 
 async function architect(store: string, origin: string | null): Promise<void> {
   if (!(await architectPending(store))) return;
-  const plan = await readPlan(store);
-  if (plan === undefined) throw new Error(`the store ${store} has no plan record`);
+  const plan = await readPlanState(store);
+  if (plan === null) throw new Error(`the store ${store} has no plan record`);
   const { card } = await callFactoryTool({ action: "plans.get", plan: store }, "supervisor", { origin: origin ?? undefined });
   const input = { store, repo: plan.repo, branch: plan.branch, planDocument: card.text as string, origin };
   const error = await runArchitect(input, (text) => console.error(text));

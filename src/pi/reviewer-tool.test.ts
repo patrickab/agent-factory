@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { approvedPlanStore, assignAgentValues, caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
-import type { Plan } from "../feature-plans.ts";
+import type { PlanState } from "../plan-state.ts";
 import { readStore, writeStore } from "../store-test-kit.ts";
 import { decisionsOfFact } from "../contracts.ts";
 import { pendingNotices } from "../notify.ts";
@@ -125,7 +125,7 @@ describe("reviewer tools", () => {
 
   /** Runs `body` with the orchestrator's tools of a new wave tagged `team/w@1` of the plan `plan-adv`, the store behind the fake `memory-store`. */
   /** An orchestrated wave of `plan` (its store under the fixture's root), or of a bare store "plan-adv" without a plan record. */
-  async function withOrchestratedWave(body: (tools: Map<string, { execute: Execute }>, root: string, id: string) => Promise<void>, plan?: Plan): Promise<void> {
+  async function withOrchestratedWave(body: (tools: Map<string, { execute: Execute }>, root: string, id: string) => Promise<void>, plan?: PlanState): Promise<void> {
     const root = plan === undefined ? join(caseDir, "adv-stores") : process.env.MEMORY_STORE_ROOT!;
     const store = plan?.store ?? "plan-adv";
     if (plan === undefined) writeStore(root, store, { memories: {}, docs: {}, dirs: ["run"] });

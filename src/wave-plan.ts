@@ -1,15 +1,14 @@
 /** The wave's part in its plan: landing a finished plan, the plan report. */
-import { FAILED_PROOF_ERROR_PREFIX, planNameOf, readPlan } from "./feature-plans.ts";
+import { lastEndedWave, planNameOf, wavesOfPlan } from "./feature-plans.ts";
+import { appendPlanEvent, readPlanState, type PlanState } from "./plan-state.ts";
 import { writePlanReport } from "./feature-report.ts";
 import { noteToSupervisor } from "./core-waves.ts";
 import { MINORS_TASK, openMinorPoints } from "./feature-points.ts";
-import { withLock } from "./lock.ts";
-import { factoryHome, loadSettings, resolveSettings } from "./settings.ts";
+import { loadSettings, resolveSettings } from "./settings.ts";
 import { WAVE_START_HANDLERS } from "./wave-start.ts";
-import { join } from "node:path";
 import { callFactoryTool } from "./factory-tool.ts";
 import { errorText, FactoryError } from "./util.ts";
-import { readWave, listWaves, waveFinal, type WaveFold } from "./waves.ts";
+import { readWave, waveFinal, type WaveFold } from "./waves.ts";
 import { log } from "./wave-process.ts";
 
 /**
@@ -19,20 +18,17 @@ import { log } from "./wave-process.ts";
  * Before landing, the plan's open minor findings get one minors wave; the plan lands once it is final.
  */
 export async function landFinishedPlan(fold: WaveFold): Promise<void> {
-  // A plan store without `run/plan.md` (a bare contracts store) has nothing to land.
-  const plan = fold.plan === null ? undefined : await readPlan(fold.plan);
-  if (plan === undefined) return;
-  const waves = (await listWaves(fold.repo)).filter((wave) => wave.declaration.plan === fold.plan);
+  // A store without a plan log (a bare contracts store) has nothing to land.
+  const plan = fold.plan === null ? null : await readPlanState(fold.plan);
+  if (plan === null) return;
+  const waves = await wavesOfPlan(plan);
   const isPlanEnded = waves.every((wave) => waveFinal(wave.fold.stage)) && waves.some((wave) => wave.fold.stage === "merged");
-  // Once per plan end: a landing note newer than the last wave's end means it ran; an older one belongs to an earlier end.
-  const events = waves.flatMap((wave) => wave.events);
-  const endedAt = events.filter((event) => event.kind === "stage" && waveFinal(event.stage)).reduce((latest, event) => (event.at > latest ? event.at : latest), "");
-  // A failed proof is re-proven and the plan lands by itself once it passes, so its note must not end the landing.
-  const isLandingNoted = events.some(
-    (event) => event.kind === "note" && (event.by === "plan" || (event.by === "plan_failed" && !event.text.includes(FAILED_PROOF_ERROR_PREFIX))) && event.at >= endedAt,
-  );
-  if (!isPlanEnded || isLandingNoted) return;
-  if (await declaresMinorsWave(fold, plan.store)) return;
+  if (!isPlanEnded) return;
+  // Once per plan end: a landing or failed landing since the last wave ended means it ran; an older one belongs to an earlier end.
+  const endedAt = lastEndedWave(waves)!.fold.spent.since;
+  const isEndHandled = [plan.landed?.at, plan.landingFailure?.at].some((at) => at !== undefined && at >= endedAt);
+  if (isEndHandled) return;
+  if (await declaresMinorsWave(fold, plan)) return;
   try {
     await callFactoryTool({ action: "plans.finish", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
   } catch (error) {
@@ -42,36 +38,35 @@ export async function landFinishedPlan(fold: WaveFold): Promise<void> {
 
 /**
  * Declares the plan's minors wave (tag `<plan name>/minors`) when `fixMinors` is on, open minor points exist and the
- * store has no such wave yet; answers whether it did. A failed declaration is noted and the plan lands without it.
+ * plan has none yet, recorded in the plan log in the same locked step. Answers whether the plan has a minors wave now
+ * that `plan` did not list. A failed declaration is noted and the plan lands without it.
  */
-async function declaresMinorsWave(fold: WaveFold, store: string): Promise<boolean> {
-  const planName = planNameOf(store);
-  const tag = `${planName}/minors`;
-  const lock = join(factoryHome(), "locks", `minors-${encodeURIComponent(store)}`);
-  return withLock(lock, `the minors wave of ${planName} is being declared`, Infinity, async () => {
-    const isDeclared = (await listWaves()).some((wave) => wave.declaration.plan === store && wave.declaration.tag === tag);
-    if (isDeclared || !resolveSettings([await loadSettings(fold.repo)]).fixMinors) return false;
-    const minors = await openMinorPoints(store);
-    if (minors.length === 0) return false;
+async function declaresMinorsWave(fold: WaveFold, plan: PlanState): Promise<boolean> {
+  const planName = planNameOf(plan.store);
+  const after = await appendPlanEvent(plan.store, async (current) => {
+    if (current === null || current.minorsWaves.length > 0 || !resolveSettings([await loadSettings(fold.repo)]).fixMinors) return null;
+    const minors = await openMinorPoints(plan.store);
+    if (minors.length === 0) return null;
     const list = minors.map((point) => `- [${point.id}] ${point.file ?? ""}${point.line === null ? "" : `:${point.line}`}: ${point.text} (wave ${point.wave})`).join("\n");
     const taskRequest = `The plan's reviews kept these minor findings. Fix the valid ones. For each one you do not fix, call \`factory_note\` with \`kind: "left"\`, its id (in brackets) as \`point\` and why as \`text\`.\n\n${list}`;
     const title = `fix: the minor findings of plan ${planName}`;
     const params = {
       repo: fold.repo,
-      tag,
+      tag: `${planName}/minors`,
       title,
       request: "Fix of minor findings: reject only for a blocker or major finding.",
-      plan: store,
+      plan: plan.store,
       tasks: [{ key: MINORS_TASK, title, request: taskRequest, model: "small" }],
     };
     try {
-      await WAVE_START_HANDLERS["waves.start"](params, { cwd: undefined, signal: undefined, env: process.env, origin: fold.origin ?? undefined });
-      return true;
+      const declared = (await WAVE_START_HANDLERS["waves.start"](params, { cwd: undefined, signal: undefined, env: process.env, origin: fold.origin ?? undefined })) as { wave: { id: string } };
+      return { kind: "minors_declared", wave: declared.wave.id };
     } catch (error) {
       await noteToSupervisor(fold.id, `the minors wave of plan ${planName} was not declared: ${errorText(error)}`, null, "plan_failed");
-      return false;
+      return null;
     }
   });
+  return (after?.minorsWaves.length ?? 0) > plan.minorsWaves.length;
 }
 
 /** The wave's plan as one document (`plans.get`'s card text); null for a store without a plan record. */

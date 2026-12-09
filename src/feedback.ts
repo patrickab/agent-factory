@@ -1,7 +1,7 @@
 /**
  * Feedback the agents give about the factory's work (`pi/feedback-tool.ts`): one brainstorm `feedback` record per entry,
  * `from` the plan record of the task's (for the wave reviewer's fit pass the wave's) plan store. Records are only added.
- * - No plan, no such store or no run/plan.md: nothing is stored, the entry stays in the task's session
+ * - No plan or no such plan store: nothing is stored, the entry stays in the task's session
  * Provides `FEEDBACK_KINDS` (read by the brainstorm's record at load) and `storePlanRecord`.
  */
 import { FactoryError } from "./util.ts";
@@ -24,12 +24,13 @@ export interface FeedbackEntry {
 
 const orNull = (value: string) => (value === "" ? null : value);
 
-/** The plan record of the plan store `store` and its brainstorm; null when the store has no run/plan.md. */
+/** The plan record of the plan store `store` and its brainstorm; null when the store is no plan. */
 export async function storePlanRecord(store: string): Promise<{ brainstorm: Brainstorm; record: Item } | null> {
   // feature-plans reaches the brainstorm, whose feedback record reads FEEDBACK_KINDS at load: a static import is a cycle
-  const { planRecordOf, readPlan } = await import("./feature-plans.ts");
-  const plan = await readPlan(store);
-  if (plan === undefined) return null;
+  const { planRecordOf } = await import("./feature-plans.ts");
+  const { readPlanState } = await import("./plan-state.ts");
+  const plan = await readPlanState(store);
+  if (plan === null) return null;
   try {
     return await planRecordOf(plan);
   } catch (error) {

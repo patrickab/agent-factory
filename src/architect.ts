@@ -13,7 +13,8 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { CONTRACT_DIR, contractsByStability, readContract } from "./contracts.ts";
 import { git } from "./git.ts";
-import { planRecordOf, readPlan } from "./feature-plans.ts";
+import { planRecordOf } from "./feature-plans.ts";
+import { readPlanState } from "./plan-state.ts";
 import { lockFile, startRunner } from "./lock.ts";
 import { compose, moduleMapInputs } from "./context-launcher.ts";
 import { Log, record } from "memory-store";
@@ -57,8 +58,8 @@ export async function appendArchitectEvent(store: string, event: Distribute<Arch
 // DECISION GATE: Whether a plan store needs the architect: factory, from its plan record's `architect: yes` until a done turn; never by default
 /** Whether the store's plan record asks for the architect and no turn of it ended done. */
 export async function architectPending(store: string): Promise<boolean> {
-  const plan = await readPlan(store);
-  if (plan === undefined) return false;
+  const plan = await readPlanState(store);
+  if (plan === null) return false;
   const { record } = await planRecordOf(plan);
   if (record.architect !== "yes") return false;
   return !(await readArchitectLog(store)).some((event) => event.kind === "end" && event.state === "done");

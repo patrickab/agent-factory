@@ -11,7 +11,7 @@ import { architectDir, readArchitectLog, runArchitect, type ArchitectEvent } fro
 import { readStore, writeStore } from "./store-test-kit.ts";
 import { openBrainstorm } from "./brainstorm.ts";
 import { listWaves } from "./waves.ts";
-import { readPlan } from "./feature-plans.ts";
+import { readPlanState } from "./plan-state.ts";
 import { lockHeld } from "./lock.ts";
 import { loadSettings, resolveSettings } from "./settings.ts";
 import defaultExtension from "./pi/reviewer-tool.ts";
@@ -49,7 +49,7 @@ async function plannedPlan(): Promise<Plan> {
 }
 
 async function architect(plan: Plan): Promise<string | null> {
-  const record = (await readPlan(plan.store))!;
+  const record = (await readPlanState(plan.store))!;
   return runArchitect({ store: plan.store, repo: plan.repo, branch: record.branch, planDocument: "THE PLAN DOCUMENT", origin: null }, () => {});
 }
 

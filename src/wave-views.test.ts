@@ -5,8 +5,9 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { markBrainstormSession, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
-import { startPlanStore, caseDir, caseSerial, caseTests, expectError, fakeRecord, makeRepo, registeredRepo, RUN, spec, startWave, taskId, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, type Listing, writeSession } from "./core-test-kit.ts";
+import { startPlanStore, caseDir, caseSerial, caseTests, expectError, fakeRecord, git, makeRepo, registeredRepo, RUN, spec, startWave, taskId, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, type Listing, writeSession } from "./core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
+import { appendPlanEvent } from "./plan-state.ts";
 import { lookWave, sessionAgents, type OrchestratorView } from "./wave-views.ts";
 import type { FactoryTree } from "./view-rows.ts";
 import { recordScoutState, recordScoutUsage, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
@@ -60,7 +61,7 @@ describe("waves", () => {
     const brainstormRepo = makeRepo(true, "brainstormed");
     const factoryRepo = await registeredRepo();
     await openBrainstorm(brainstormRepo);
-    const { store } = await startPlanStore(factoryRepo);
+    const { store, target, worktree } = await startPlanStore(factoryRepo);
     const specification = { plan_name: "idea-plan", title: "s" };
     await callAction("brainstorm.call", { repo: brainstormRepo, record: "specification", op: "add", data: specification });
     // Written by the log, not brainstorm.call: this test links a store by hand instead of approving the plan.
@@ -70,6 +71,7 @@ describe("waves", () => {
     await writePlanFile(store, [goal]);
     const { id } = await startWave(factoryRepo, [spec("a")], { plan: store });
     await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
+    await appendPlanEvent(store, { kind: "landed", target, commit: git(worktree, "rev-parse", "HEAD").trim() });
     type Graph = { nodes: { kind: string; id: string; status: string; from: string[] }[] };
     const { graph } = (await callAction("brainstorm.get", { repo: brainstormRepo })) as { graph: Graph };
     const waveNode = graph.nodes.find((node) => node.kind === "wave")!;

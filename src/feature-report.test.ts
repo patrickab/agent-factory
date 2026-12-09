@@ -13,6 +13,7 @@ import { planCard, writePlanReport } from "./feature-report.ts";
 import { appendPoints } from "./feature-points.ts";
 import { storeFeedback, storePlanRecord } from "./feedback.ts";
 import { writePlanFile } from "./plan-file.ts";
+import { appendPlanEvent } from "./plan-state.ts";
 import type { AgentLaunch } from "./state.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { memoryStoreRoot } from "./store.ts";
@@ -194,6 +195,27 @@ test("plans.report and run/report.md answer per role the plan's tool failures an
   expect(document).not.toContain("BEFORE");
 });
 
+test("plans.report and run/report.md carry the plan's stage from its plan log: open, landed with its commit, landing failed with its reason", async () => {
+  const { store } = await planWithTwoWaves();
+  const commit = "0123456789abcdef";
+  const minorsWave = crypto.randomUUID();
+  const cases: { event: Parameters<typeof appendPlanEvent>[1] | null; stage: string; text: string }[] = [
+    { event: null, stage: "open", text: "stage: open" },
+    { event: { kind: "landed", target: "main", commit }, stage: "landed", text: `stage: landed ${commit.slice(0, 8)} on main` },
+    { event: { kind: "landing_failed", reason: "REASON" }, stage: "landing_failed", text: "stage: landing failed: REASON" },
+  ];
+  await appendPlanEvent(store, { kind: "minors_declared", wave: minorsWave });
+  for (const { event, stage, text } of cases) {
+    if (event !== null) await appendPlanEvent(store, event);
+    const report = (await callAction("plans.report", { plan: store })) as { stage: string; minorsWaves: string[] };
+    expect([report.stage, report.minorsWaves]).toEqual([stage, [minorsWave]]);
+    await writePlanReport(store);
+    const document = readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8");
+    expect(document).toContain(text);
+    expect(document).toContain(minorsWave.slice(0, 8));
+  }
+});
+
 test("planCard builds the cards-plan shape: landing, a specification per goal with its tasks' commits and squashed landing, minors and non-empty summary sections, naming no wave", async () => {
   mkdirSync(join(caseDir, "stores"));
   Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
@@ -240,7 +262,8 @@ test("planCard builds the cards-plan shape: landing, a specification per goal wi
   const point = (id: string, kind: "risk" | "minor", state: "open" | "closed", file: string | null) => ({ id, kind, state, text: `text-${id}`, file, line: file === null ? null : 7, waveId: merged, wave: "plan/merged", task: null, why: null });
   await appendPoints(store, [point("p1", "risk", "open", "src/a.ts"), point("p2", "minor", "closed", null), point("p3", "minor", "open", null)]);
 
-  const built = await planCard(store, { target: "main", commit: landing });
+  await appendPlanEvent(store, { kind: "landed", target: "main", commit: landing });
+  const built = await planCard(store);
 
   expect(built).toMatchObject({ kind: "plan", landing: { sha: landing.slice(0, 8), subject: "chore: land the plan", target: "main" }, minors: { fixed: 1, open: 1 } });
   expect(built.specifications).toEqual([
@@ -274,7 +297,9 @@ test("planCard puts merged waves serving no goal into one specification and leav
   const { repo, store, plain } = await planWithTwoWaves();
   const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: repo, encoding: "utf8" }).trim();
   await appendWaveEvent(plain, { kind: "merge", from: head, to: head, subjects: [] } as Parameters<typeof appendWaveEvent>[1]);
-  const built = await planCard(store, { target: "main", commit: head });
+  await expect(planCard(store)).rejects.toMatchObject({ code: "refused" });
+  await appendPlanEvent(store, { kind: "landed", target: "main", commit: head });
+  const built = await planCard(store);
   expect(built.specifications).toEqual([{ id: "other", title: "waves serving no goal", cost: 0 }]);
   expect([built.minors, built.summary]).toEqual([undefined, undefined]);
 });

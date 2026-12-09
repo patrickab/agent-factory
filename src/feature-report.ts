@@ -3,7 +3,6 @@
  * `plans.report` and for the document `run/report.md` of the plan's store, which `writePlanReport` rewrites from state
  * (the wave runner calls it).
  */
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { card, cardTask, type CardCommit, type CardSection, type CardSpecification, type CardTask, type FactoryCard } from "./cards.ts";
 import type { Handler } from "./core-shared.ts";
@@ -13,13 +12,14 @@ import { lookWave, readScouts, type AgentRow } from "./wave-views.ts";
 import { planView } from "./plan-views.ts";
 import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem, type SessionRole } from "./cold-resumes.ts";
 import { feature, spec, type Handlers } from "./feature.ts";
-import { goalRow, goalState, planNameOf, planWaves, readPlan, servedGoals, type GoalState } from "./feature-plans.ts";
+import { goalRow, goalState, planNameOf, planStageFields, planStageText, planWaves, servedGoals, type GoalState, type PlanStageFields } from "./feature-plans.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
 import { waveFeedback } from "./feedback.ts";
 import { CONTRACT_DIR, decisionsOfFact } from "./contracts.ts";
 import { waveContractName } from "./core-contracts.ts";
 import { withLock } from "./lock.ts";
 import { goalMarkdown, readPlanFile, type PlanFile } from "./plan-file.ts";
+import { readPlanState, type PlanState } from "./plan-state.ts";
 import { factoryHome, MODEL_ROLES, type ModelRole } from "./settings.ts";
 import { readArchitectLog, type ArchitectEvent } from "./architect.ts";
 import type { AgentLaunch, Spent, State, TaskAgents } from "./state.ts";
@@ -201,6 +201,7 @@ const reportPlan: Handler = async (params) => {
   const launchesOf = (log: readonly ArchitectEvent[]) => distinctLaunches(log.flatMap((event) => (event.kind === "launch" ? [event.agent] : [])));
   return {
     store: plan.store,
+    ...planStageFields(plan),
     cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, planCost)),
     orchestrator: { cost: orchestrator },
     architect: { cost: architectCost, launches: launchesOf(await readArchitectLog(plan.store)) },
@@ -237,16 +238,25 @@ function waveReportMarkdown(wave: WaveReport): string[] {
   ];
 }
 
-/** The plan's report document: its cold resumes and tool failures, per wave its orchestrator, cost, review outcome and tasks. */
-function planReportMarkdown(store: string, waves: readonly WaveReport[], coldResumes: ColdResumeSummary, toolFailures: ToolFailureSummary): string {
-  const header = [`# Report of plan ${store}`, "", `- cold resumes: ${coldResumeText(coldResumes)}`, `- tool failures: ${toolFailureText(toolFailures)}`, ""];
+/** The plan's report document: its stage, minors waves, cold resumes and tool failures, per wave its orchestrator, cost, review outcome and tasks. */
+function planReportMarkdown(plan: PlanState, waves: readonly WaveReport[], coldResumes: ColdResumeSummary, toolFailures: ToolFailureSummary): string {
+  const minorsWaves = plan.minorsWaves.length === 0 ? "none" : plan.minorsWaves.map(short).join(", ");
+  const header = [
+    `# Report of plan ${plan.store}`,
+    "",
+    `- stage: ${planStageText(plan)}`,
+    `- minors waves: ${minorsWaves}`,
+    `- cold resumes: ${coldResumeText(coldResumes)}`,
+    `- tool failures: ${toolFailureText(toolFailures)}`,
+    "",
+  ];
   return [...header, ...toolFailureMarkdown(toolFailures), ...waves.flatMap(waveReportMarkdown)].join("\n").trimEnd() + "\n";
 }
 
-/** Rewrites `run/report.md` of the plan's store from the state of the plan's waves. */
+/** Rewrites `run/report.md` of the plan's store from its plan state and the state of its waves; nothing for a store that is no plan. */
 export async function writePlanReport(store: string): Promise<void> {
-  const storeDir = join(memoryStoreRoot(), store);
-  if (!existsSync(storeDir)) return;
+  const plan = await readPlanState(store);
+  if (plan === null) return;
   const lock = join(factoryHome(), "locks", `${encodeURIComponent(store)}.report`);
   await withLock(lock, `the report of ${store} is being written`, Infinity, async () => {
     const all = await listWaves();
@@ -257,7 +267,7 @@ export async function writePlanReport(store: string): Promise<void> {
     const waves = await Promise.all(planWaveFiles.map((wave) => waveReport(wave, all, records)));
     const toolFailures = await toolFailureSummary(store, waves.map((wave) => wave.window));
     const reports = waves.map((wave) => wave.report);
-    await writeAtomic(join(storeDir, "run", "report.md"), planReportMarkdown(store, reports, coldResumes, toolFailures));
+    await writeAtomic(join(memoryStoreRoot(), store, "run", "report.md"), planReportMarkdown(plan, reports, coldResumes, toolFailures));
   });
 }
 
@@ -363,9 +373,11 @@ async function summarySections(store: string, waves: readonly WaveFile[], window
 }
 
 /** The plan's landing card for the supervisor (contract `cards-plan`): landing, time, specifications, minors and summary; no wave tag or id. */
-export async function planCard(store: string, landed: { target: string; commit: string }): Promise<FactoryCard> {
-  const plan = await readPlan(store);
-  if (plan === undefined) throw new FactoryError("not_found", `${store} has no plan`);
+export async function planCard(store: string): Promise<FactoryCard> {
+  const plan = await readPlanState(store);
+  if (plan === null) throw new FactoryError("not_found", `${store} has no plan`);
+  const { landed } = plan;
+  if (landed === null) throw new FactoryError("refused", `plan ${store} has not landed`);
   const all = await listWaves();
   const records = await tasksById();
   const waves = all.filter((wave) => wave.declaration.plan === store);
@@ -412,6 +424,7 @@ export const REPORT = feature({
         summary: "Read-only numbers of a plan for the retro, by goal and per wave and task",
         help: [
           "- `store`, `cost`: the plan's total in dollars, every wave, the architect and the plan's scouts counted once",
+          "- `stage` (open, landed, landing_failed), `landed {target, commit, at} | null` (the last landing), `landingFailure {reason, at} | null` (the last failed landing, cleared by a landing), `minorsWaves` (ids of the minors waves the plan declared)",
           "- `orchestrator {cost}`: the waves' orchestrators summed (already inside each wave's cost)",
           "- `architect {cost, launches}` (its turns), `scouts {cost}` (the plan's own scouts); launches are distinct (tier, model, thinking) in order of first use",
           "- `cache {coder, reviewer, orchestrator, scout, architect}`: per role the share of first-turn input tokens read from the cache, 0..1; null without one",
@@ -428,7 +441,7 @@ export const REPORT = feature({
       false,
       (
         _params,
-        report: {
+        report: PlanStageFields & {
           store: string;
           cost: number;
           orchestrator: { cost: number };
@@ -443,6 +456,7 @@ export const REPORT = feature({
       ) =>
         card("action", "quiet", `report of plan ${report.store}: $${report.cost}`, {
           rows: [
+            { label: "stage", text: planStageText(report) },
             { label: "orchestrator", text: `$${report.orchestrator.cost}` },
             { label: "plan scouts", text: `$${report.scouts.cost}` },
             { label: "cache", text: cacheText(report.cache) },

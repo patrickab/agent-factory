@@ -3,14 +3,15 @@
  * `wave-test-kit.ts`.
  */
 import { describe, expect } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { loadDefaults } from "./settings.ts";
 import { basename, join } from "node:path";
 import { openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import { git } from "./core-test-kit.ts";
 import { startApprovedPlan } from "./feature-brainstorm.ts";
-import { isPlanLanded, readPlan } from "./feature-plans.ts";
+import { isPlanLanded } from "./feature-plans.ts";
+import { appendPlanEvent, readPlanState } from "./plan-state.ts";
 import { appendPoints, MINORS_TASK, type Point } from "./feature-points.ts";
 import { landFinishedPlan } from "./wave-plan.ts";
 import { appendWaveEvent, listWaves, readWave } from "./waves.ts";
@@ -24,8 +25,8 @@ describe("the wave runner", () => {
 
   test("a runner of a plan's wave leaves the plan's report holding the wave at its stage", async () => {
     const store = `report-${crypto.randomUUID()}`;
-    mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
-    await waveRepo(undefined, "cancelled", {}, store);
+    const repo = await waveRepo(undefined, "cancelled", {}, store);
+    await appendPlanEvent(store, { kind: "declared", repo, name: store, branch: "plan", worktree: repo, target: "main", brainstorm: repo, origin: null });
     await runWave(WAVE());
     const report = readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8");
     expect(report).toContain((await getWave()).tag);
@@ -52,7 +53,7 @@ describe("landFinishedPlan and the plan's minor findings", () => {
     await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
     await startApprovedPlan(repo, "p", {});
     const store = `${basename(repo)}/p`;
-    const plan = (await readPlan(store))!;
+    const plan = (await readPlanState(store))!;
     commit(plan.worktree, "landed.txt", "landed\n", "feat: a");
     const [wave] = await listWaves(repo);
     await appendWaveEvent(wave.declaration.id, { kind: "stage", stage: "merged", reason: null });
@@ -72,6 +73,8 @@ describe("landFinishedPlan and the plan's minor findings", () => {
     expect(taskText).toContain("[m1]");
     expect(taskText).toContain("[m2]");
     expect(await isPlanLanded(store)).toBe(false);
+    await land(waveId);
+    expect((await readPlanState(store))!.minorsWaves).toEqual([declared.declaration.id]);
 
     await appendWaveEvent(declared.declaration.id, { kind: "stage", stage: "cancelled", reason: null });
     await land(waveId);
@@ -85,5 +88,50 @@ describe("landFinishedPlan and the plan's minor findings", () => {
     await land(waveId);
     expect(await isPlanLanded(store)).toBe(true);
     expect(await minorsWaves(repo)).toEqual([]);
+  });
+
+  /** The plan `p` ended without open minor points. */
+  async function endedPlanWithoutMinors(name: string): Promise<{ repo: string; store: string; waveId: string }> {
+    const ended = await endedPlan(name);
+    await callAction("settings.set", { repo: ended.repo, settings: { fixMinors: false } });
+    return ended;
+  }
+
+  test("a finished plan lands once and records it", async () => {
+    const { store, waveId } = await endedPlanWithoutMinors("lands-once");
+    await land(waveId);
+    const { landed, stage } = (await readPlanState(store))!;
+    expect([stage, landed?.target]).toEqual(["landed", "main"]);
+    await land(waveId);
+    expect((await readPlanState(store))!.landed).toEqual(landed);
+  });
+
+  test("a failed landing is recorded and tried again only after a wave of the plan ends", async () => {
+    const { store, waveId } = await endedPlanWithoutMinors("fails");
+    const dirt = join((await readPlanState(store))!.worktree, "dirt.txt");
+    writeFileSync(dirt, "uncommitted\n");
+    await land(waveId);
+    expect((await readPlanState(store))!.stage).toBe("landing_failed");
+
+    rmSync(dirt);
+    await land(waveId);
+    expect((await readPlanState(store))!.stage).toBe("landing_failed");
+
+    await appendWaveEvent(waveId, { kind: "stage", stage: "merged", reason: null });
+    await land(waveId);
+    expect((await readPlanState(store))!.stage).toBe("landed");
+  });
+
+  test("a wave declared after the landing reopens the plan", async () => {
+    const { repo, store, waveId } = await endedPlanWithoutMinors("reopens");
+    await land(waveId);
+    expect(await isPlanLanded(store)).toBe(true);
+    const tasks = [{ key: "a", title: "feat: b", request: "b" }];
+    const { wave } = (await callAction("waves.start", { repo, tag: "p/later", title: "feat: b", request: "b", plan: store, tasks })) as { wave: { id: string } };
+    expect(await isPlanLanded(store)).toBe(false);
+
+    await appendWaveEvent(wave.id, { kind: "stage", stage: "cancelled", reason: null });
+    await land(wave.id);
+    expect(await isPlanLanded(store)).toBe(true);
   });
 });

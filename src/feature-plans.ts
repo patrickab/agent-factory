@@ -1,6 +1,6 @@
 /**
- * Plans: a plan's memory store with its central branch and worktree. Its one record is `run/plan.md` in the store
- * (repository, branch, worktree, target lines); nothing lives in the factory home. `waves.start` reads `planBranch`.
+ * Plans: a plan's memory store with its central branch and worktree. Its identity lives in the store's plan log and
+ * fold (`plan-state.ts`); nothing lives in the factory home. `waves.start` reads `planBranch`.
  */
 import { basename, join } from "node:path";
 import { card, lineNotice, notice } from "./cards.ts";
@@ -22,36 +22,15 @@ import type { Notice } from "./notify.ts";
 import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { factoryHome } from "./settings.ts";
-import { apply, create, ls, read } from "./store.ts";
+import { create, ls } from "./store.ts";
 import type { State } from "./state.ts";
 import { cents, errorText, FactoryError, short } from "./util.ts";
 import { listWaves, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
 import { goalMarkdown, readPlanFile, type Goal, type PlanFile } from "./plan-file.ts";
-
-const PLAN_DOC = "run/plan.md";
-
-export interface Plan {
-  store: string;
-  repo: string;
-  branch: string;
-  worktree: string;
-  target: string;
-  /** The repository whose brainstorm holds the plan record. */
-  brainstorm: string;
-}
-
-/** The plan recorded in `store`'s run/plan.md; undefined without one or with a required line missing. */
-export async function readPlan(store: string): Promise<Plan | undefined> {
-  if ((await ls(store)) === null) return undefined;
-  const [text] = await read(store, [PLAN_DOC]);
-  const field = (name: string) => text?.match(new RegExp(`^${name}: (.+)$`, "m"))?.[1];
-  const [repo, branch, worktree, target, brainstorm] = [field("repository"), field("branch"), field("worktree"), field("target"), field("brainstorm")];
-  if (repo === undefined || branch === undefined || worktree === undefined || target === undefined || brainstorm === undefined) return undefined;
-  return { store, repo, branch, worktree, target, brainstorm };
-}
+import { appendPlanEvent, readPlanState, type PlanState } from "./plan-state.ts";
 
 export async function planBranch(store: string): Promise<string | undefined> {
-  return (await readPlan(store))?.branch;
+  return (await readPlanState(store))?.branch;
 }
 
 /** The plan name of a store `<repo dir>/<plan name>`. */
@@ -60,7 +39,7 @@ export function planNameOf(store: string): string {
 }
 
 /** The plan record of `plan` in the brainstorm of `plan.brainstorm`. */
-export async function planRecordOf(plan: Plan): Promise<{ brainstorm: Brainstorm; record: Item }> {
+export async function planRecordOf(plan: PlanState): Promise<{ brainstorm: Brainstorm; record: Item }> {
   const brainstorm = findBrainstorm(plan.brainstorm);
   if (brainstorm === null) throw new FactoryError("not_found", `${plan.brainstorm} has no brainstorm store`);
   const planName = planNameOf(plan.store);
@@ -69,8 +48,8 @@ export async function planRecordOf(plan: Plan): Promise<{ brainstorm: Brainstorm
   return { brainstorm, record };
 }
 
-/** The store `<basename(repo)>/<name>` with its central branch `name` off the branch checked out in `repo`, its worktree and run/plan.md. */
-export async function createPlanStore(repo: string, name: string, brainstorm: string, origin: string | undefined): Promise<Plan> {
+/** The store `<basename(repo)>/<name>` with its central branch `name` off the branch checked out in `repo`, its worktree and plan log. */
+export async function createPlanStore(repo: string, name: string, brainstorm: string, origin: string | undefined): Promise<PlanState> {
   if (name === "map") throw new FactoryError("invalid", "the plan name map is the repository's map; choose another name");
   if (name === "brainstorm") throw new FactoryError("invalid", "the plan name brainstorm is the repository's brainstorm store; choose another name");
   const store = `${basename(repo)}/${name}`;
@@ -80,17 +59,16 @@ export async function createPlanStore(repo: string, name: string, brainstorm: st
   const target = await checkedOutBranch(runCommand, repo);
   await requireTarget(repo, target);
   const worktree = await createWorktree(runCommand, repo, branch, target);
-  const lines = [`repository: ${repo}`, `branch: ${branch}`, `worktree: ${worktree}`, `target: ${target}`, `brainstorm: ${brainstorm}`, ...(origin === undefined ? [] : [`origin: ${origin}`])];
   try {
     await create(store, ["run"]);
-    await apply(store, [{ op: "write_doc", path: PLAN_DOC, text: `${lines.join("\n")}\n` }]);
+    // A declared event always folds to a state.
+    return (await appendPlanEvent(store, { kind: "declared", repo, name, branch, worktree, target, brainstorm, origin: origin ?? null })) as PlanState;
   } catch (error) {
     // Leave no branch behind: a retry would be refused because it exists.
     await runCommand(["git", "worktree", "remove", "--force", worktree], { cwd: repo });
     await runCommand(["git", "branch", "-D", branch], { cwd: repo });
     throw error;
   }
-  return { store, repo, branch, worktree, target, brainstorm };
 }
 
 /**
@@ -99,46 +77,55 @@ export async function createPlanStore(repo: string, name: string, brainstorm: st
  */
 const finishPlan: Handler = async (params, context) => {
   const store = nonEmpty(params.plan);
-  const plan = store === undefined ? undefined : await readPlan(store);
-  if (plan === undefined) throw new FactoryError("not_found", `plans.finish: ${store ?? "(none)"} is no plan store with ${PLAN_DOC}; give the plan store <repo dir>/<plan name>`);
+  const plan = store === undefined ? null : await readPlanState(store);
+  if (plan === null) throw new FactoryError("not_found", `plans.finish: ${store ?? "(none)"} is no plan store; give the plan store <repo dir>/<plan name>`);
   // Waves of one plan ending together each call plans.finish from their own runner: one landing at a time, across processes.
   const lock = join(factoryHome(), "locks", `plan-${plan.store.replaceAll("/", "-")}`);
   return withLock(lock, `plan ${plan.store} is being landed`, Infinity, () => landPlan(plan, context));
 };
 
-async function isTipOnTarget({ repo, target }: Plan, tip: string): Promise<boolean> {
+async function isTipOnTarget({ repo, target }: PlanState, tip: string): Promise<boolean> {
   return (await runCommand(["git", "merge-base", "--is-ancestor", tip, `refs/heads/${target}`], { cwd: repo })).exitCode === 0;
 }
 
-/** Whether the plan's central tip is on its target; false for a store without a plan. */
+/** The waves of the plan, oldest first. */
+export async function wavesOfPlan(plan: PlanState): Promise<WaveFile[]> {
+  return (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === plan.store);
+}
+
+/** Whether the plan landed and no wave was declared since, which would reopen it; false for a store without a plan. */
 export async function isPlanLanded(store: string): Promise<boolean> {
-  const plan = await readPlan(store);
-  if (plan === undefined) return false;
-  const tip = await git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
-  return isTipOnTarget(plan, tip);
+  const plan = await readPlanState(store);
+  if (plan?.landed == null) return false;
+  const landedAt = plan.landed.at;
+  return (await wavesOfPlan(plan)).every((wave) => wave.declaration.createdAt <= landedAt);
 }
 
 /**
  * `alreadyLanded` when the target holds the central tip: an earlier caller landed it, nothing runs again. `proof` while
  * the tip's proof runs: its runner pokes the plan's last wave when it passes, whose runner lands the plan then.
  */
-async function landPlan(plan: Plan, context: CallContext) {
+async function landPlan(plan: PlanState, context: CallContext) {
   const { env, origin } = context;
-  const waves = (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === plan.store);
+  const waves = await wavesOfPlan(plan);
   const open = waves.filter((wave) => !waveFinal(wave.fold.stage)).map((wave) => wave.declaration.tag);
   if (open.length > 0) throw new FactoryError("refused", `plans.finish: the waves ${open.join(", ")} are not merged or cancelled; wait for them or cancel them`);
 
   const { target } = plan;
   const centralTip = () => git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
   const tip = await centralTip();
-  if (await isTipOnTarget(plan, tip)) return { store: plan.store, branch: plan.branch, target, commit: tip, stashConflicts: [], alreadyLanded: true };
+  if (await isTipOnTarget(plan, tip)) {
+    // A wave declared after the landing that brought no commit (cancelled) leaves the tip landed: the plan is landed again.
+    if (!(await isPlanLanded(plan.store))) await appendPlanEvent(plan.store, { kind: "landed", target, commit: tip });
+    return { store: plan.store, branch: plan.branch, target, commit: tip, stashConflicts: [], alreadyLanded: true };
+  }
   const proofId = await baseProof(plan.repo, plan.branch, tip, origin ?? null, env ?? process.env);
   // baseProof answers a passed proof of the tip or a running one; a failed one is never reused, so a new proof runs.
   if (proofId !== null && (await proofView(proofId)).state === "running") {
     const failed = (await failingProof(plan.repo, tip))?.failing;
     if (failed) {
       const proving = `proof ${proofId.slice(0, 8)} proves it again and the plan lands by itself once it passes`;
-      throw new FactoryError("failed", `${FAILED_PROOF_ERROR_PREFIX} ${plan.branch} failed at ${failed.step}: ${failed.tail} (full output ${failed.log}); ${proving}`);
+      throw new FactoryError("failed", `plans.finish: the last proof of ${plan.branch} failed at ${failed.step}: ${failed.tail} (full output ${failed.log}); ${proving}`);
     }
     return { store: plan.store, branch: plan.branch, target, proof: proofId };
   }
@@ -149,10 +136,15 @@ async function landPlan(plan: Plan, context: CallContext) {
   const baseSha = await git(runCommand, plan.repo, ["merge-base", tip, `refs/heads/${target}`]);
   const task = { title: `merge plan ${plan.store}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha };
   const { result } = await mergeTask({ exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
-  if (result.kind !== "merged") throw new FactoryError("failed", `plans.finish: ${plan.branch} did not land on ${target}: ${landingFailure(result)}`);
+  if (result.kind !== "merged") {
+    const reason = `plans.finish: ${plan.branch} did not land on ${target}: ${landingFailure(result)}`;
+    await appendPlanEvent(plan.store, { kind: "landing_failed", reason });
+    throw new FactoryError("failed", reason);
+  }
 
   // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.
   const commit = result.merge.commit as string;
+  await appendPlanEvent(plan.store, { kind: "landed", target, commit });
   if (config.hooks.after_land.length > 0) {
     const hook = { repo: plan.repo, branch: target, commit, plan: plan.store, origin: origin ?? null, commands: config.hooks.after_land };
     await startLandHook(hook, env ?? process.env).catch((error: unknown) => {
@@ -163,12 +155,10 @@ async function landPlan(plan: Plan, context: CallContext) {
   return { store: plan.store, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], alreadyLanded: false };
 }
 
-/** Starts the `plans.finish` error of a failed proof; the wave runner knows its note by it. */
-export const FAILED_PROOF_ERROR_PREFIX = "plans.finish: the last proof of";
-
 /** The plan's wave whose final stage came last: the landing's notes go to it. */
-function lastEndedWave(waves: WaveFile[]): WaveFile | undefined {
-  const endedAt = (wave: WaveFile) => wave.events.reduce((latest, event) => (event.kind === "stage" && waveFinal(event.stage) && event.at > latest ? event.at : latest), "");
+export function lastEndedWave(waves: WaveFile[]): WaveFile | undefined {
+  // A final wave's open span began at its final stage.
+  const endedAt = ({ fold }: WaveFile) => (waveFinal(fold.stage) ? fold.spent.since : "");
   return waves.toSorted((first, second) => endedAt(first).localeCompare(endedAt(second))).at(-1);
 }
 
@@ -176,11 +166,11 @@ function lastEndedWave(waves: WaveFile[]): WaveFile | undefined {
  * After a fresh landing: the plan's card reaches the supervisor as a note on its last ended wave, then the approval
  * runs again, so specifications of other repositories that waited on this store get their wave.
  */
-async function reportLanding(plan: Plan, waves: WaveFile[], landed: { target: string; commit: string }, { env, origin }: CallContext): Promise<void> {
+async function reportLanding(plan: PlanState, waves: WaveFile[], landed: { target: string; commit: string }, { env, origin }: CallContext): Promise<void> {
   const wave = lastEndedWave(waves);
   const landing = `plan ${plan.store} landed on ${landed.target} at ${landed.commit}`;
   if (wave !== undefined) {
-    const landingCard = await planCard(plan.store, landed).catch((error: unknown) => card("plan", "quiet", landing, { text: `summary failed: ${errorText(error)}` }));
+    const landingCard = await planCard(plan.store).catch((error: unknown) => card("plan", "quiet", landing, { text: `summary failed: ${errorText(error)}` }));
     await noteToSupervisor(wave.declaration.id, landing, null, "plan", landingCard);
   }
   try {
@@ -206,12 +196,26 @@ function landHookNotice(hook: LandHookEnd): Notice {
 }
 
 /** The plan of the store `params.plan` and its waves, oldest first; `not_found` when the store is no plan. */
-export async function planWaves(action: string, params: Record<string, unknown>): Promise<{ plan: Plan; waves: WaveFile[] }> {
+export async function planWaves(action: string, params: Record<string, unknown>): Promise<{ plan: PlanState; waves: WaveFile[] }> {
   const store = nonEmpty(params.plan);
-  const plan = store === undefined ? undefined : await readPlan(store);
-  if (plan === undefined) throw new FactoryError("not_found", `${action}: ${store ?? "(none)"} is no plan store with ${PLAN_DOC}; give the plan store <repo dir>/<plan name>`);
-  const waves = (await listWaves(plan.repo)).filter((wave) => wave.declaration.plan === plan.store);
+  const plan = store === undefined ? null : await readPlanState(store);
+  if (plan === null) throw new FactoryError("not_found", `${action}: ${store ?? "(none)"} is no plan store; give the plan store <repo dir>/<plan name>`);
+  const waves = await wavesOfPlan(plan);
   return { plan, waves };
+}
+
+/** What a plan's answers carry of its state besides the waves. */
+export type PlanStageFields = Pick<PlanState, "stage" | "landed" | "landingFailure" | "minorsWaves">;
+
+export function planStageFields({ stage, landed, landingFailure, minorsWaves }: PlanState): PlanStageFields {
+  return { stage, landed, landingFailure, minorsWaves };
+}
+
+/** The plan's stage in one line, alike in `plans.get`, `plans.report` and `run/report.md`. */
+export function planStageText({ stage, landed, landingFailure }: PlanStageFields): string {
+  if (stage === "landed" && landed !== null) return `landed ${short(landed.commit)} on ${landed.target}`;
+  if (stage === "landing_failed" && landingFailure !== null) return `landing failed: ${landingFailure.reason}`;
+  return "open";
 }
 
 /** `waves`: the tags of the plan's waves that name the goal, oldest first. `cost`: the sum of their cost. */
@@ -232,7 +236,7 @@ export function goalState(goal: Goal, waves: readonly { tag: string; cost: numbe
 }
 
 /** The plan file's goals with their state and every wave of the plan with its tasks, computed from the waves' logs. */
-const getPlan: Handler = async (params) => {
+const getPlan: Handler = async (params): Promise<PlanView> => {
   const { plan, waves } = await planWaves("plans.get", params);
   const file = await readPlanFile(plan.store);
   const states = await Promise.all(
@@ -245,10 +249,10 @@ const getPlan: Handler = async (params) => {
     }),
   );
   const goals = (file?.goals ?? []).map((goal) => ({ ...goal, ...goalState(goal, states) }));
-  return { store: plan.store, at: file?.at ?? null, goals, waves: states };
+  return { store: plan.store, ...planStageFields(plan), at: file?.at ?? null, goals, waves: states };
 };
 
-type PlanState = { store: string; at: string | null; goals: (Goal & GoalState)[]; waves: WaveState[] };
+type PlanView = { store: string; at: string | null; goals: (Goal & GoalState)[]; waves: WaveState[] } & PlanStageFields;
 
 function waveMarkdown(wave: WaveState): string[] {
   const taskLine = (task: WaveTaskState) => {
@@ -259,7 +263,7 @@ function waveMarkdown(wave: WaveState): string[] {
 }
 
 /** The plan as one markdown document: per goal what was asked, then where it stands. */
-function planMarkdown(state: PlanState): string {
+function planMarkdown(state: PlanView): string {
   const section = (heading: string, lines: string[] | undefined) => (lines === undefined || lines.length === 0 ? [] : [`### ${heading}`, ...lines, ""]);
   const goalStateMarkdown = (goal: Goal & GoalState) => [
     goalMarkdown(goal),
@@ -329,7 +333,8 @@ export const PLANS = feature({
       {
         summary: "Read a plan by goal: goals with their state and its waves",
         help: [
-          "- Answers {store, at, goals, waves}:",
+          "- Answers {store, stage, landed, landingFailure, minorsWaves, at, goals, waves}:",
+          "  - stage: open, landed or landing_failed; landed {target, commit, at} | null: the last landing; landingFailure {reason, at} | null: the last failed landing, cleared by a landing; minorsWaves: ids of the minors waves the plan declared",
           "  - at: when the applied plan file was written; null and goals [] without a plan file",
           "  - goals: the plan file's goals in order, each as written plus cost and waves (tags naming it, oldest first); a wave serving several goals counts whole in each",
           "  - waves: every wave of the plan once: {id, tag, title, stage, goals, cost (its orchestrator's turns included), tasks: {key, title, state, commit (of its last merge) | null, files (declared)}[]}",
@@ -338,10 +343,11 @@ export const PLANS = feature({
       { plan: { type: "string", description: "The plan's store" } },
       ["plan"],
       false,
-      (_params, state: PlanState) => {
+      (_params, state: PlanView) => {
         const stages = new Map(state.waves.map((wave) => [wave.tag, wave.stage]));
         const unserved = state.waves.filter((wave) => wave.goals.length === 0).map((wave) => ({ label: wave.tag, text: `${wave.stage}, $${wave.cost}, serves no goal` }));
-        return card("action", "quiet", `plan ${state.store}`, { rows: [...state.goals.map((goal) => goalRow(goal, stages)), ...unserved], text: planMarkdown(state) });
+        const stageRow = { label: "stage", text: planStageText(state) };
+        return card("action", "quiet", `plan ${state.store}`, { rows: [stageRow, ...state.goals.map((goal) => goalRow(goal, stages)), ...unserved], text: planMarkdown(state) });
       },
     ),
   },

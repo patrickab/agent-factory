@@ -5,7 +5,8 @@ import { BRAINSTORM_RECORDS, brainstormSession, brainstormStore, findBrainstorm,
 import { callAction } from "./core.ts";
 import { caseDir, caseTests, expectError, failure, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { startApprovedPlan } from "./feature-brainstorm.ts";
-import { isPlanLanded, readPlan } from "./feature-plans.ts";
+import { isPlanLanded } from "./feature-plans.ts";
+import { readPlanState } from "./plan-state.ts";
 import { landFinishedPlan } from "./wave-plan.ts";
 import { appendWaveEvent, listWaves, readWave } from "./waves.ts";
 import { memoryStoreRoot } from "./store.ts";
@@ -90,7 +91,7 @@ test("approving a plan through brainstorm.call creates its store and declares a 
 
   await callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } });
   const store = `${basename(repo)}/p`;
-  expect(readFileSync(join(memoryStoreRoot(), store, "run", "plan.md"), "utf8")).toContain(`brainstorm: ${repo}\n`);
+  expect((await readPlanState(store))?.brainstorm).toBe(repo);
   expect((await brainstorm.logs.plan.state())[0].factory_plans).toEqual([store]);
   const waves = await planWaves(repo, store);
   const waveOf = (id: string) => waves.find((wave) => wave.goals?.includes(id))!;
@@ -180,7 +181,7 @@ test("a specification building on one of another repository gets its wave once t
   expect([existsSync(join(memoryStoreRoot(), firstStore)), existsSync(join(memoryStoreRoot(), secondStore))]).toEqual([true, true]);
   expect(await planWaves(second, secondStore)).toEqual([]);
 
-  const plan = (await readPlan(firstStore))!;
+  const plan = (await readPlanState(firstStore))!;
   writeFileSync(join(plan.worktree, "landed.txt"), "landed\n");
   git(plan.worktree, "add", "landed.txt");
   git(plan.worktree, "commit", "-qm", "feat: a");
