@@ -400,7 +400,7 @@ function plansOf(waves: readonly WaveEntry[], views: readonly PlanView[], now: n
       time: first === undefined ? null : (end === null ? now : Date.parse(end)) - Date.parse(first),
       cost: sumCost([...planWaves.map((wave) => wave.cost), ...planViews.map((view) => view.usage.cost)]),
       doneTasks: planWaves.reduce((sum, wave) => sum + wave.doneTasks, 0),
-      needsRuling: planWaves.some((wave) => wave.needsRuling),
+      needsRuling: planWaves.some((wave) => wave.needsRuling) || planViews.some((view) => view.architect !== null && architectRow(view).mark === "attention"),
     };
   });
 }
