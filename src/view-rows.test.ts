@@ -4,6 +4,7 @@ import type { AgentRow } from "./wave-views.ts";
 import { agent, NOW, planView, wave, waveLook, waveTask } from "./view-fixtures.ts";
 import { agentTable, factoryTree, type TreeRow, type TreeWave } from "./view-rows.ts";
 import type { BrainstormLook } from "./brainstorm.ts";
+import type { WaveView } from "./waves.ts";
 
 const MINUTE = 60_000;
 const minutesBeforeNow = (minutes: number) => new Date(Date.parse(NOW) - minutes * MINUTE).toISOString();
@@ -49,10 +50,12 @@ describe("factoryTree header", () => {
     look(1, "m/a", { stage: "merged", counts: { total: 2, done: 2 }, usage: usage(3) }, { began: minutesBeforeNow(60), ended: minutesBeforeNow(30) }),
     look(2, "m/b", { counts: { total: 2, done: 1 }, usage: usage(4) }, { began: minutesBeforeNow(40), ended: null }),
   ];
-  const withoutDoneTask = overlapping.map((item) => ({ ...item, view: { ...item.view, counts: { ...item.view.counts, done: 0 } } }));
+  const notDone = (task: WaveView["tasks"][number]) => ({ ...task, state: task.state === "done" ? ("running" as const) : task.state });
+  const withoutDoneTask = overlapping.map((item) => ({ ...item, view: { ...item.view, tasks: item.view.tasks.map(notDone), counts: { ...item.view.counts, done: 0 } } }));
   const plan = planView({ usage: usage(2) });
+  // timePerTask: the mean `time` of the listed waves' done tasks; each fixture wave has one done task of 8 minutes.
   test.each([
-    ["three done tasks", overlapping, { time: 60 * MINUTE, count: { done: 1, total: 2, of: "waves" }, cost: 9.5, active: 1, tasks: 3, costPerTask: 3.17, timePerTask: 20 * MINUTE }],
+    ["three done tasks", overlapping, { time: 60 * MINUTE, count: { done: 1, total: 2, of: "waves" }, cost: 9.5, active: 1, tasks: 3, costPerTask: 3.17, timePerTask: 8 * MINUTE }],
     ["no done task", withoutDoneTask, { time: 60 * MINUTE, count: { done: 1, total: 2, of: "waves" }, cost: 9.5, active: 1, tasks: 0, costPerTask: null, timePerTask: null }],
   ] as const)("%s", (_name, waves, header) => {
     expect(factoryTree({ waves, plans: [plan], others: [outside], ended: [], brainstorm: null }, NOW).header).toEqual(header);
