@@ -84,7 +84,7 @@ Invariants every step keeps:
      wave blocks `infra` naming them. A later merge into the wave's branch, or `waves.retry`, merges the task again
 4. A passed round is squashed into one commit (its message: a conventional title, else one the coder is asked for, its subject then becoming the task's title),
    rebased onto the target and merged through the merge queue (fast-forward), or waits in
-   `waiting_approve` with `merge: review`. A wave task's merge runs `gates` and `task_gates`; a lone task's merge runs `merge_gates`
+   `waiting_approve` with `merge: review`. A wave task's and a fast-lane task's merge runs `gates` and `task_gates`; a lone standard task's merge runs `merge_gates`
    - A wave's merge, after its merge gates passed, first commits the removal of the files its tasks name under
      `tests.acceptance` that its branch added (`deleteAcceptanceTests` in `src/merge.ts`); lasting tests stay
 5. The runner ends when the task rests. `tasks.approve`, `tasks.retry`, `tasks.cancel` and `tasks.message` to a
@@ -95,10 +95,12 @@ Invariants every step keeps:
    commit, and the task ends `done` again. A `done` task of a wave takes no message: more work goes to `waves.add`
 
 **The fast lane.** `tasks.start {lane: "fast", role, tier, thinking, ...}` runs one agent of the role with a reduced system
-prompt (the `fast-coder`/`fast-documenter` entries of `CONTEXTS` in `src/context-launcher.ts`) and, in its first message, the module map part (the module map rendered from the repository's store and the map's listing, no named files). It has no review and runs no gates or tests in its round: as soon as the agent ends, the change merges onto
-the branch checked out where `tasks.start` ran. The type check (`gates`) runs after the merge (`runMerge` in
-`src/pipeline.ts`); a failure resumes the same session as the next round, whose fix merges the same way; a failure that
-persists blocks the task (`max_rounds: gates`, the supervisor's notice). `tier` and `thinking` are chosen per call, on any
+prompt (the `fast-coder`/`fast-documenter` entries of `CONTEXTS` in `src/context-launcher.ts`) and, in its first message, the module map part (the module map rendered from the repository's store and the map's listing, no named files). It has no review and runs no gates or tests in its rounds: as soon as the agent ends, the change merges onto
+the branch checked out where `tasks.start` ran, through the merge path of a lone task: rebased onto the target's tip in
+the merge queue, `gates` plus `task_gates` (the tests the change reaches, env `FACTORY_BASE`) run on exactly that tree,
+and the target fast-forwards only when they pass. Fast-lane tasks build side by side; only their merges queue, each
+rebased onto the one before. A conflict or a red gate resumes the same session as the next round, whose fix merges the
+same way; out of rounds the task blocks (`max_rounds: gates`, the supervisor's notice). `tier` and `thinking` are chosen per call, on any
 `tasks.start`; the lane lives only in the task's `Settings` (`TASK_LANES` in `src/task-shape.ts`). A `tasks.start` tier
 is one of its role's (`TASK_TIERS` in `src/settings.ts`), mini, small or big for `coder` and `documenter` alike,
 whatever `roles.coder` lists; any other is refused naming the role's tiers.
@@ -436,7 +438,7 @@ tasks.start {repo, title, request, overrides?, tag?, role?, from?, lane?, tier?,
 - tier by role: coder mini|small|big; documenter mini|small|big; default the last of coder's
   - mini for plain, local edits (a key, a label, a style value, a docs line); small when the change needs judgement
 - role: documenter for documentation, prompts, skills and pure writing; coder (default) for code
-- lane fast: a reduced prompt, no review, merged without gates and type-checked after the merge; standard (default)
+- lane fast: a reduced prompt, no review, no gates in its rounds; merged on `gates` and `task_gates` (the tests its change reaches), red ones or a conflict go back to it; standard (default)
 - overrides: settings over the repository's stored ones, checked against the task settings
 - from: ids of ideas or decisions of the repo's brainstorm; tag default: the system user; thinking default: Pi's
 - Refused when the target branch is an open wave's branch (give the work to the wave with waves.add), or a tier's model is unavailable
@@ -1134,9 +1136,9 @@ Read from a commit of the target branch, never from the coder's tree. Example: `
 | `hooks.after_create` | argv lists run in every worktree the factory makes (install packages here); one launch at a time per repository |
 | `hooks.after_merge` | run in the main checkout after a merge that changed a lockfile |
 | `hooks.after_land` | argv lists run in order, detached, in the main checkout once `plans.finish` landed a plan (not when it answers `alreadyLanded`); env `FACTORY_REPO`, `FACTORY_BRANCH` (the target), `FACTORY_COMMIT` (the landed commit, which holds the render commit when one was made; the hook still fires once per landing), `FACTORY_PLAN` (the plan store); output in `<factory home>/land-hooks/<id>.log`, the declaring session gets one notice at the end with the exit code and the last 10 lines |
-| `gates` | fast checks only (types, lint), after every coder turn and at a wave task's merge (a command also listed in `merge_gates` holds a gates slot at every merge; only gate reviews and proofs (`gates.prove`) use the test slot) |
-| `task_gates` | optional, empty by default: extra commands at a wave task's merge into the wave's branch, after `gates`; env `FACTORY_BASE` = the commit its change sits on |
-| `merge_gates` | every check and the whole suite(s), once per wave at its review (again at its merge only when the target moved) and at a lone task's merge (default: `gates`); `gates.prove` runs them on a branch |
+| `gates` | fast checks only (types, lint), after every coder turn but a fast-lane task's and at a wave or fast-lane task's merge (a command also listed in `merge_gates` holds a gates slot at every merge; only gate reviews and proofs (`gates.prove`) use the test slot) |
+| `task_gates` | optional, empty by default: extra commands at a wave task's merge into the wave's branch and at a fast-lane task's merge, after `gates`; env `FACTORY_BASE` = the commit its change sits on |
+| `merge_gates` | every check and the whole suite(s), once per wave at its review (again at its merge only when the target moved) and at a lone standard task's merge (default: `gates`); `gates.prove` runs them on a branch |
 | `protected` | globs the coder must not change (default `.factory/**`) |
 | `preview` | read by clients only |
 

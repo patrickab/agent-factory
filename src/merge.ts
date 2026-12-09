@@ -84,8 +84,10 @@ export interface MergeInput {
   asIs?: boolean;
   /** Removed in a commit of their own before the landing, those of them the branch added: a wave's acceptance tests. */
   acceptanceTests?: readonly string[];
-  /** The gates of the merge queue. Default `config.merge_gates` (a wave's task: its `gates` and `task_gates`). */
+  /** The gates of the merge queue. Default `config.merge_gates` (a wave's or fast-lane task: its `gates` and `task_gates`). */
   gates?: string[][];
+  /** The gates the task's rounds ran: merge gates equal to them on an unmoved base would only repeat them. Default `config.gates`. */
+  roundGates?: string[][];
   /** Run the gates with env `FACTORY_BASE` = the commit the rebased branch sits on (`taskBase` after the rebase). */
   baseEnv?: boolean;
   /** A commit these gates already passed on (a wave's review): they are skipped when the rebased HEAD is that commit. */
@@ -291,7 +293,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   }
   let ontoBefore = await taskBase(exec, root, task);
   const mergeGates = input.gates ?? config.merge_gates;
-  const sameGates = JSON.stringify(mergeGates) === JSON.stringify(config.gates);
+  const sameGates = JSON.stringify(mergeGates) === JSON.stringify(input.roundGates ?? config.gates);
   // A type check of `gates` must not queue behind test runs: it takes the gates queue, every other command a test slot.
   const isTypeCheck = (argv: readonly string[]) => config.gates.some((gate) => JSON.stringify(gate) === JSON.stringify(argv));
 

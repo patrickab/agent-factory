@@ -6,7 +6,7 @@
  *   ends `blocked` without feedback to the coder
  * - A merge gate whose failing tests fail on the task's base too is the base's failure: the task rests
  *   `waiting_approve`, `base is red: <files>`, uncharged; an approve runs its merge again
- * - A fast-lane task runs no gates before its merge, then `config.gates` (the type check) after it: a failure is a `gates` round
+ * - A fast-lane task runs no gates in its rounds: its merge runs `gates` and `task_gates` on the rebased branch
  */
 import { COMMIT_MESSAGE_PROMPT, commitMessageFallback, parseCommitMessage } from "./commitmsg.ts";
 import { protectedPaths, type FactoryConfig } from "./config.ts";
@@ -147,16 +147,6 @@ export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps:
     case "merged": {
       const { merge } = result;
       drafts.push(customDraft("factory-merge", merge));
-      if (snapshot.task.settings.lane === "fast") {
-        for (const argv of config.gates) {
-          steps.status(`round ${round}: type check ${argv.join(" ")}`);
-          const { result: check, flaky } = await runGateStep(argv, (env) => steps.runCommand(argv, env), steps.cancelled, slotPool("gates"));
-          drafts.push(customDraft("factory-gate", gateData(round, "gates", argv, check, flaky)));
-          if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];
-          if (check.exitCode === INFRA_EXIT && !check.killed) return [...drafts, stateDraft("blocked", round, `infra: ${lastLine(check.output)}`)];
-          if (!passed(check)) return problem("gates", `After the merge onto ${snapshot.task.mainBranch}: ${commandFeedback(round, argv, check)}`);
-        }
-      }
       // A failed `after_merge` hook cannot undo the merge: the task is done, and says what is left to do.
       return [...drafts, stateDraft("done", round, merge.error ? "merged, after_merge failed" : "merged")];
     }

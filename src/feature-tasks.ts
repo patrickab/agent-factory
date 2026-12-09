@@ -49,7 +49,7 @@ export const TASKS = feature({
           `- tier by role: ${TASK_ROLES.map((role) => `${role} ${TASK_TIERS[role].join("|")}`).join("; ")}; default the last of coder's`,
           "  - mini for plain, local edits (a key, a label, a style value, a docs line); small when the change needs judgement",
           "- role: documenter for documentation, prompts, skills and pure writing; coder (default) for code",
-          "- lane fast: a reduced prompt, no review, merged without gates and type-checked after the merge; standard (default)",
+          "- lane fast: a reduced prompt, no review, no gates in its rounds; merged on `gates` and `task_gates` (the tests its change reaches), red ones or a conflict go back to it; standard (default)",
           "- overrides: settings over the repository's stored ones, checked against the task settings",
           "- from: ids of ideas or decisions of the repo's brainstorm; tag default: the system user; thinking default: Pi's",
           "- Refused when the target branch is an open wave's branch (give the work to the wave with waves.add), or a tier's model is unavailable",

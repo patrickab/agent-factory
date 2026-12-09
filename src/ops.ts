@@ -226,10 +226,11 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
         if (!session.disposed) record(deps, "factory-merge-intent", data);
       };
       const message = session.snapshot?.commitMessage ?? commitMessageFallback(task.title);
-      // A wave's task: the type check and the repository's `task_gates`; the wave runs the suites once, before its reviewer.
-      // A fast-lane task: no merge gate; the pipeline type-checks once the merge landed.
-      const laneGates = task.settings.lane === "fast" ? { gates: [] } : {};
-      const gates = wave !== null ? { gates: [...config.gates, ...config.task_gates], baseEnv: true } : laneGates;
+      // A wave's task: the type check and the repository's `task_gates` (the tests its change reaches); the wave runs
+      // the suites once, before its reviewer. A fast-lane task merges on the same, its rounds having run no gates.
+      const changeGates = { gates: [...config.gates, ...config.task_gates], baseEnv: true };
+      const isFastLane = task.settings.lane === "fast";
+      const gates = wave !== null ? changeGates : isFastLane ? { ...changeGates, roundGates: [] } : {};
       // A wave's task merges into the wave branch: only a merge into the target renders `.docs`.
       const render = wave === null ? { render: { origin: (await sessionTask(deps.sessionId()))?.origin ?? null } } : {};
       return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates, ...render });

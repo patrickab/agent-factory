@@ -269,32 +269,6 @@ describe("runMerge", () => {
     expect(lastState(entries)).toEqual({ state: "done", round: 2, reason: "merged" });
   });
 
-  const typeCheck: FactoryConfig = { ...config, gates: [["bun", "run", "types"]] };
-  const fastCases = [
-    { name: "passes", exitCode: 0, round: 1, maxRounds: 3, tail: ["factory-gate", "factory-state"], state: { state: "done", round: 1, reason: "merged" } },
-    { name: "fails with rounds left", exitCode: 1, round: 1, maxRounds: 3, tail: ["factory-gate", "factory-round"], state: { state: "running", round: 2, reason: "gates" } },
-    { name: "fails with the rounds used up", exitCode: 1, round: 3, maxRounds: 3, tail: ["factory-gate"], state: { state: "blocked", round: 3, reason: "max_rounds: gates" } },
-  ] as const;
-  test.each(fastCases)("a fast task type-checks after the merge: $name", async ({ exitCode, round, maxRounds, tail, state }) => {
-    const steps = fakeSteps({ runCommand: async () => commandResult(exitCode, "type error") });
-    const entries = await runMerge(merging({ lane: "fast", review: false, maxRounds }, round), typeCheck, steps);
-    expect(kinds(entries).slice(0, tail.length + 1)).toEqual(["factory-merge", ...tail]);
-    expect(entries[1]).toMatchObject({ data: { phase: "gates", argv: ["bun", "run", "types"], exitCode } });
-    if (exitCode !== 0) {
-      if (state.state === "running") expect(entries[2]).toMatchObject({ data: { round: round + 1, trigger: "gates" } });
-      expect(JSON.stringify(entries)).toContain("After the merge onto main");
-    }
-    expect(lastState(entries)).toEqual(state);
-  });
-
-  test("a standard task runs no type check after the merge", async () => {
-    const steps = fakeSteps();
-    const entries = await runMerge(merging(), typeCheck, steps);
-    expect(kinds(entries)).toEqual(["factory-merge", "factory-state"]);
-    expect(steps.calls).toEqual(["merge"]);
-    expect(lastState(entries)).toEqual({ state: "done", round: 1, reason: "merged" });
-  });
-
   test("a failed after_merge hook is recorded and leaves the task done with a reason that says so", async () => {
     const hook = { ...gate, phase: "after_merge" as const, argv: ["uv", "sync"], exitCode: 1, outputTail: "no network" };
     const data: MergeData = { ok: true, commit: "def", error: "after_merge failed: uv sync: no network", depsSynced: false };

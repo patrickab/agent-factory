@@ -1,9 +1,9 @@
 /** A task end to end (`scenario-kit.ts`): real git, runners and `pi`; the model scripted. Outcome only. */
 import { expect } from "bun:test";
-import { readdirSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMMIT_MESSAGE_PROMPT } from "./commitmsg.ts";
-import { events, scenario, verdict, write, writesNamed } from "./scenario-kit.ts";
+import { bash, events, scenario, verdict, write, writesNamed, type Script } from "./scenario-kit.ts";
 
 scenario(
   "S1 a task: the coder writes, the reviewer approves, the target fast-forwards to one commit",
@@ -82,5 +82,77 @@ scenario(
     expect([done.state, done.round]).toEqual(["done", 2]);
     expect(c.git("log", "--format=%s", "main")).toBe("feat: add c\nchore: add d\nfeat: add b\ninit");
     expect(done.usage.cost).toBeGreaterThan(first.usage.cost);
+  },
+);
+
+/** Holds every coder's first reply until `count` coders asked: their tasks finish together. */
+function together(count: number, script: Script): Script {
+  const allAsked = Promise.withResolvers<void>();
+  let asked = 0;
+  return async (call) => {
+    if (++asked === count) allAsked.resolve();
+    await allAsked.promise;
+    return script(call);
+  };
+}
+
+/** A gate that notes the text files of the tree it runs on, one line per run. */
+const GATE_NOTES_TREE = `gates:\n  - [sh, -c, 'echo *.txt >> "$HOME/gated"']\n`;
+
+scenario(
+  "S16 two fast-lane tasks finishing together merge one after the other, the second gated on the first's tree",
+  together(2, writesNamed),
+  async (c) => {
+    const before = c.git("rev-parse", "main");
+    const tasks = await Promise.all(["b.txt", "c.txt"].map((path) => c.act("tasks.start", { title: `feat: add ${path}`, request: `WRITE ${path}`, lane: "fast" })));
+    const waited = await c.wait({ ids: tasks.map((task) => task.id) });
+    expect([waited.timedOut, waited.attention]).toEqual([false, []]);
+    expect(c.git("rev-parse", "main~2")).toBe(before);
+    const gatedTrees = readFileSync(join(c.dir, "gated"), "utf8").trim().split("\n");
+    expect([gatedTrees.length, gatedTrees.at(-1)]).toEqual([2, "a.txt b.txt c.txt"]);
+  },
+  { factory: GATE_NOTES_TREE },
+);
+
+scenario(
+  "S17 a fast-lane task whose merge gate is red goes back to its coder; the target gets only the green change",
+  (() => {
+    let n = 0;
+    return ({ role }) => (role === "coder" ? [write(++n < 2 ? "b.txt" : "c.txt", `${n}\n`)] : undefined);
+  })(),
+  async (c) => {
+    const before = c.git("rev-parse", "main");
+    const task = await c.act("tasks.start", { title: "feat: add c", request: "add c.txt", lane: "fast" });
+    await c.wait({ ids: [task.id] });
+    const done = await c.act("tasks.get", { id: task.id });
+    expect([done.state, done.round]).toEqual(["done", 2]);
+    expect(c.calls[1].prompt).toContain("NEED-C");
+    expect(c.git("rev-parse", "main~1")).toBe(before);
+    expect(c.git("show", "main:c.txt")).toBe("2");
+  },
+  { factory: GATE_NEEDS_C },
+);
+
+/** Opened once the target changed `a.txt` after the fast-lane task branched. */
+const targetChangedA = Promise.withResolvers<void>();
+
+scenario(
+  "S18 a fast-lane task conflicting with the target goes back to its coder, whose resolution merges",
+  async ({ prompt }) => {
+    const target = prompt.match(/git rebase (refs\/heads\/\S+)`/)?.[1];
+    if (target !== undefined) return [bash(`git rebase ${target}; printf 'resolved\\n' > a.txt; git add a.txt; GIT_EDITOR=true git rebase --continue`)];
+    await targetChangedA.promise;
+    return [write("a.txt", "x\n")];
+  },
+  async (c) => {
+    const task = await c.act("tasks.start", { title: "feat: a is x", request: "change a.txt", lane: "fast" });
+    writeFileSync(join(c.repo, "a.txt"), "main\n");
+    c.git("commit", "--quiet", "-am", "main's a");
+    targetChangedA.resolve();
+    await c.wait({ ids: [task.id] });
+    const done = await c.act("tasks.get", { id: task.id });
+    expect([done.state, done.round]).toEqual(["done", 2]);
+    expect(c.git("show", "main:a.txt")).toBe("resolved");
+    expect(c.git("show", "main~1:a.txt")).toBe("main");
   },
 );

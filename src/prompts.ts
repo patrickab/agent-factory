@@ -230,7 +230,7 @@ Principles:
 
 export const PROMPT_FAST_LANE = `## Fast lane
 - Make the edit as requested, guided by the module map in your first message
-- When your turn ends the factory commits and merges the change, then runs the type check
+- When your turn ends the factory commits the change, rebases it and merges it once the gates pass
 - Do not commit, and run no tests or gates`;
 
 /** The line every coder's first message ends with. */
