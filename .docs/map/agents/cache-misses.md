@@ -1,0 +1,6 @@
+# map/agents/cache-misses — Per-request cache numbers in the factory and where a cold-cache line could go
+
+- [irv] Cold-resume detection EXISTS: src/cold-resumes.ts. coldResumes(entries, role) :79 is the pure rule over one session's entries (lifetime CACHE_LIFETIME_MS short=5min :28, from ROLE_SETTINGS[role].cacheRetention :80; cause via causeOf :61). recordColdResumes(store, waves, records) :177 scans every plan session (planSessions :163, waveSessions :146, scoutSessions :141; uses orchestratorHome, turnSession, plannerDir/architectDir, reviewerSession, scoutDirs, sessionEntries/sessionFilePath from runner.ts) and adds to Log `run/cold-resumes.jsonl` of the plan store; item key `<sessionId>/<entry>` so reruns dedupe (:5). readColdResumes :200. Plan report data feature-report.ts: firstTurnCache :105 (used :162).
+(explored at cce544bdefb46f86eaecb54f2fc4eed6819ff36d)
+- [2pu] Usage per assistant message is read by piUsage (src/util.ts:90) into Usage {input,output,cacheRead,cacheWrite,cost}; cacheHitRate util.ts:83. Plans report first-turn cache per role (feature-report.ts firstTurnCache :145, used :204). Per-request cold-resume rows are stored in run/cold-resumes.jsonl by src/cold-resumes.ts; no other per-turn cache numbers are stored.
+(explored at cd9c0b40f19f2dbdd9d161f32a480dcc2445d319)

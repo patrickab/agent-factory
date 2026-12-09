@@ -1,0 +1,8 @@
+# map/records/memory-store-log-swap — Facts on replacing src/records.ts by memory-store's ts/log/records.ts: API diff, error class, lock, importers, node_modules/deploy constraint
+
+- [3nt] DEPLOY: package.json:26 (overrides) and :29-30 (dependencies) declare memory-store and repo-map as `git+file:///home/noob/git/<name>`, not link:; bun.lock:201 (memory-store) and :227 (repo-map, `#6496e3a13...`) pin them, so a package change reaches the factory only after a commit on the package's master plus a bun.lock update (`bun update memory-store repo-map`). factory.yaml:4-5 now says so correctly (the old `bun link` comment is gone).
+(explored at cd9c0b40f19f2dbdd9d161f32a480dcc2445d319)
+- [loy] SWAP DONE: src/records.ts no longer exists. Log, record, field helpers, StaleEdit etc. are imported `from "memory-store"` in src files (e.g. waves.ts, scouts.ts StaleEdit, context-launcher.ts, pi/brainstorm-session.ts); src/store.ts imports the library too and catches MemoryStoreError.
+ERRORS: Log errors are MemoryStoreError, not FactoryError; core.ts callAction bridges them to FactoryError (code if isFactoryErrorCode else "failed").
+LOCK/BUSY (changed): src/util.ts:7-9 re-exports `ifMissing, isBusy, jsonLines, writeAtomic` from memory-store; src/lock.ts:12,16 imports procStart/unlockFile/writeAtomic and re-exports `lockFile, lockHeld, procStart, unlockFile, withLock` from memory-store. So isBusy and the factory's lock helpers are the library's, not a local FactoryError-based copy (the earlier claim that lock.ts throws FactoryError busy no longer holds; not re-checked which error class the library's busy is).
+(explored at cd9c0b40f19f2dbdd9d161f32a480dcc2445d319)

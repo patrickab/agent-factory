@@ -1,0 +1,4 @@
+# map/cleanup/dead-code — Dead-code scan of lean worktree (ab1f37b): leftovers of removed features
+
+- [5u5] In lean worktree (ab1f37b) grep for planner|executionPlan|plans.arrange|order_wave|mergeOnly|recut|placeholder|module_map_write|maxMapChars|mapPart|fast-coder|advisor|factory-tui|mcp in src/ and scripts/ hits only: one-time scripts scripts/migrate-advisor-home.ts, scripts/migrate-plan-approval.ts (allowed), and a stale word "advisors" in comment src/wave-views.ts:432. README.md:254 still says stored roles.advisor and advisor directories "are still read", but no src code reads them (contradicts AGENTS.md:50 no legacy readers). No MCP/factory-tui/held-recut/order_wave remains in src, README, VIEWS, AGENTS.md, package.json. "held"/waiting_approve hits are task approval (live) and test helper names. Orphan files and memory-store/repo-map exports not checked.
+(explored at cd9c0b40f19f2dbdd9d161f32a480dcc2445d319)
