@@ -3,6 +3,7 @@ import { afterEach, expect } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { worktreePath } from "./launch.ts";
+import { lastSlotDir, sessionFolder } from "./session-move.ts";
 import { scenario, write, type Case, type Script } from "./scenario-kit.ts";
 import { listTasks } from "./tasks.ts";
 
@@ -43,25 +44,23 @@ function scriptWithHeldB(): { script: Script; afterTool: Script; releaseB: () =>
   return { script, afterTool, releaseB: () => releaseB() };
 }
 
-async function sessionFileOf(taskId: string): Promise<string> {
+async function sessionOf(taskId: string): Promise<{ dir: string; id: string; file: string }> {
   const record = (await listTasks()).find((task) => task.id === taskId)!;
   const name = readdirSync(record.sessionDir).find((file) => file.endsWith(`_${record.sessionId}.jsonl`))!;
-  return join(record.sessionDir, name);
+  return { dir: record.sessionDir, id: record.sessionId, file: join(record.sessionDir, name) };
 }
-
-/** `dir` where session-move's rule replaces it: no path character on either side. */
-const pathAtBoundary = (dir: string): RegExp => new RegExp(`(?<![A-Za-z0-9._/-])${dir.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![A-Za-z0-9._-])`);
 
 const headerCwd = (text: string): string => JSON.parse(text.split("\n", 1)[0]).cwd;
 
-async function startRestingA(c: Case): Promise<{ id: string; sessionFile: string; before: string }> {
+async function startRestingA(c: Case): Promise<{ id: string; session: { dir: string; id: string; file: string }; before: string }> {
   const task = await c.act("tasks.start", { title: "feat: add a files", request: "TASK-A" });
   await c.act("tasks.wait", { ids: [task.id], timeoutMs: 30_000 });
   expect((await c.act("tasks.get", { id: task.id })).state).toBe("waiting_answer");
-  const sessionFile = await sessionFileOf(task.id);
-  const before = readFileSync(sessionFile, "utf8");
-  expect(headerCwd(before)).toBe(worktreePath(c.repo, "slot-1"));
-  return { id: task.id, sessionFile, before };
+  const session = await sessionOf(task.id);
+  const before = readFileSync(session.file, "utf8");
+  expect(headerCwd(before)).toBe(sessionFolder(session));
+  expect(await lastSlotDir(session)).toBe(worktreePath(c.repo, "slot-1"));
+  return { id: task.id, session, before };
 }
 
 async function answerA(c: Case, id: string): Promise<void> {
@@ -76,18 +75,16 @@ function expectBranchHoldsWork(c: Case, branch: string): void {
 }
 
 const held = scriptWithHeldB();
-scenario("R1 a resting task resumes in another pi-slot while its last one is held: its session moves there", held.script, async (c) => {
+scenario("R1 a resting task resumes in another pi-slot while its last one is held: its folder points there, its file is not rewritten", held.script, async (c) => {
   process.env.FACTORY_PI_SLOTS = "2";
-  const slot1 = worktreePath(c.repo, "slot-1");
-  const slot2 = worktreePath(c.repo, "slot-2");
   const a = await startRestingA(c);
   const b = await c.act("tasks.start", { title: "feat: hold slot", request: "TASK-B" });
   await c.until(() => c.calls.some((call) => call.prompt.includes("TASK-B")));
   await answerA(c, a.id);
   expect((await c.act("tasks.get", { id: b.id })).state).toBe("running");
-  const after = readFileSync(a.sessionFile, "utf8");
-  expect(headerCwd(after)).toBe(slot2);
-  expect(after).not.toMatch(pathAtBoundary(slot1));
+  const after = readFileSync(a.session.file, "utf8");
+  expect(await lastSlotDir(a.session)).toBe(worktreePath(c.repo, "slot-2"));
+  expect(after.startsWith(a.before)).toBe(true);
   expect(after.split("\n").length).toBeGreaterThan(a.before.split("\n").length);
   const record = (await listTasks()).find((task) => task.id === a.id)!;
   expectBranchHoldsWork(c, record.branch);
@@ -99,9 +96,9 @@ scenario("R2 a resting task resumes in its last pi-slot when free: its session f
   process.env.FACTORY_PI_SLOTS = "2";
   const a = await startRestingA(c);
   await answerA(c, a.id);
-  const after = readFileSync(a.sessionFile, "utf8");
+  const after = readFileSync(a.session.file, "utf8");
   expect(after.startsWith(a.before)).toBe(true);
-  expect(headerCwd(after)).toBe(worktreePath(c.repo, "slot-1"));
+  expect(await lastSlotDir(a.session)).toBe(worktreePath(c.repo, "slot-1"));
   const record = (await listTasks()).find((task) => task.id === a.id)!;
   expectBranchHoldsWork(c, record.branch);
 }, { afterTool: free.afterTool });

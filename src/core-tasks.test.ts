@@ -1,6 +1,6 @@
 /** The core's task actions and `TaskView` (`core-tasks.ts`), over the fixture of `core-test-kit.ts`. */
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { markBrainstormSession, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
@@ -303,7 +303,7 @@ describe("task actions", () => {
     await until(async () => (await stateOf(second)) === "waiting_approve" && (await runnerEnded(second)));
     const { slots } = await lookPiSlots();
     expect(slots.map(({ slot, owner }) => [slot.repo, owner])).toEqual([[repo, null]]);
-    expect([sessionCwd(first), sessionCwd(second)]).toEqual([slots[0]!.slot.dir, slots[0]!.slot.dir]);
+    expect([readlinkSync(sessionCwd(first)), readlinkSync(sessionCwd(second))]).toEqual([slots[0]!.slot.dir, slots[0]!.slot.dir]);
     for (const record of [first, second]) expect(git(repo, "show", `refs/heads/${record.branch}:fix.txt`)).toBe("fixed in round 1");
   }, 30_000);
 

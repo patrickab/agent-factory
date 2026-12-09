@@ -1,6 +1,6 @@
 /** The orchestrator's turns (`orchestrator.ts`) with the kit's fake `pi` as the child: the messages they are given and the brief. */
 import { beforeEach, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { waveDir } from "./wave-poke.ts";
@@ -250,7 +250,7 @@ test("two waves of one repository from the same base run in its pi-slot with byt
     const { dir } = orchestratorHome(id);
     const session = readdirSync(dir).find((name) => name.endsWith(".jsonl")) as string;
     const header = JSON.parse(readFileSync(join(dir, session), "utf8").split("\n")[0]);
-    expect((await lookPiSlots()).slots.map((entry) => entry.slot.dir)).toEqual([header.cwd]);
+    expect((await lookPiSlots()).slots.map((entry) => entry.slot.dir)).toEqual([readlinkSync(header.cwd)]);
     expect(files.at(-1)?.startsWith(dir)).toBe(true);
   }
   expect(readFileSync(files[0], "utf8")).toContain("- map/area/a");

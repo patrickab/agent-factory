@@ -9,9 +9,11 @@
  * - A role child's run that ends on the provider's rate limit runs again after a wait (`runRoleChild`)
  * - A role child's system prompt is a file in its session dir, written when its session starts: a resumed session
  *   keeps the system prompt it started with
+ * - A session's cwd is its folder (`session-move.ts`), pointed at the slot it runs in: a resume in another slot keeps
+ *   its prompt cache
  */
 import { randomUUID } from "node:crypto";
-import { access, mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, nulList, primaryCheckout, snapshotCommit, snapshotTree, type TaskDiff } from "./git.ts";
 import { compose, contextPart, moduleMapInputs, recordContext, type ContextPartRecord } from "./context-launcher.ts";
@@ -20,7 +22,7 @@ import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slot
 import type { SlotCheckout } from "./pi-slots-folder.ts";
 import type { AgentRole } from "./role-settings.ts";
 import { runCommand, type Exec } from "./run.ts";
-import { moveSession } from "./session-move.ts";
+import { lastSlotDir, moveSession, sessionFolder } from "./session-move.ts";
 import { agentDir } from "./settings.ts";
 import { approvedFrom, type AgentLaunch, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
 import { addUsage, cacheHitRate, FactoryError, NO_USAGE, piUsage, type Usage } from "./util.ts";
@@ -165,7 +167,7 @@ export interface ReviewerRun {
 
 /** A read-only role child (`pi/reviewer-tool.ts`) in a pi-slot it may read, not change. */
 export interface RoleLaunch {
-  /** Its folder (the pi's cwd), at a detached checkout; compared before and after the run. */
+  /** Its slot, at a detached checkout; compared before and after the run. The pi's cwd is the session's folder pointed at it. */
   slot: PiSlot;
   /** The session directory; holds the system prompt file. */
   dir: string;
@@ -232,33 +234,28 @@ export interface RoleSlotRequest {
   owner: SlotOwner;
   /** An agent its waiting parent started: never queues for the cap. */
   child: boolean;
-  /** The session the launch continues: its last slot is preferred. */
+  /** The session the launch continues: its last slot is preferred, its folder pointed at the slot before `run`. */
   session?: { dir: string; id: string };
   cancelled: () => boolean;
 }
 
-/** Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued. */
-export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSlot) => Promise<T>): Promise<T | null> {
-  const prefer = request.session === undefined ? undefined : await sessionSlotId(request.session);
+/**
+ * Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued.
+ * `run` gets the folder its prompts name and read: the request's session folder, else the slot's.
+ */
+export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSlot, folder: string) => Promise<T>): Promise<T | null> {
+  const { session } = request;
+  const prefer = session === undefined ? undefined : ((await lastSlotDir(session)) ?? undefined);
   const lease = await acquireSlot({ repo: request.repo, checkout: request.checkout, owner: request.owner, prefer, child: request.child, stop: request.cancelled });
   if (lease === null) return null;
   try {
-    return await run(lease.slot);
+    if (session === undefined) return await run(lease.slot, lease.slot.dir);
+    await moveSession(session, await reviewerSession(session.dir, session.id), lease.slot.dir);
+    return await run(lease.slot, sessionFolder(session));
   } finally {
     await lease.release();
   }
 }
-
-/** The pi-slot whose dir is the session file's header cwd, undefined without such a file or slot. */
-async function sessionSlotId(session: { dir: string; id: string }): Promise<string | undefined> {
-  const file = await reviewerSession(session.dir, session.id);
-  if (file === null) return undefined;
-  const cwd = sessionCwd(await readFile(file, "utf8"));
-  const { slots } = await lookPiSlots();
-  return slots.find(({ slot }) => slot.dir === cwd)?.slot.id;
-}
-
-const sessionCwd = (text: string): string => (JSON.parse(text.split("\n", 1)[0]) as { cwd: string }).cwd;
 
 /**
  * A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early.
@@ -302,7 +299,6 @@ async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "planner" | 
   const systemPrompt = await readFile(systemPromptFile, "utf8");
   const session = { dir: input.dir, id: input.sessionId };
   await recordContext(session, { type: "launch", at: new Date().toISOString(), role: input.agentRole, parts: launchParts(input, isFileDue, context.parts, systemPromptFile, systemPrompt) });
-  if (sessionFile !== null) await moveSession(sessionFile, folder);
   // The folder as it starts. `runCommand`: what a cancel does not stop, so a changed folder is always put back.
   const head = () => git(runCommand, folder, ["rev-parse", "HEAD"]);
   const start = { head: await head(), tree: await snapshotTree(runCommand, folder) };
@@ -470,9 +466,10 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
   return { round, status, approved: approvedFrom(status, findings), findings, model, sessionFile, usage, wallMs };
 }
 
-/** The task owner of the pi-slot whose dir is `root`: the task whose run holds it. */
+/** The task owner of the pi-slot `root` is or links to (a coder's session folder): the task whose run holds it. */
 async function taskOwner(root: string): Promise<SlotOwner> {
-  const owner = (await lookPiSlots()).slots.find(({ slot }) => slot.dir === root)?.owner;
+  const slotDir = await realpath(root);
+  const owner = (await lookPiSlots()).slots.find(({ slot }) => slot.dir === slotDir)?.owner;
   if (owner?.kind !== "task") throw new FactoryError("not_found", `no task works in ${root}`);
   return owner;
 }

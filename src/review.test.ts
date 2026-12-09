@@ -7,6 +7,7 @@ import type { PiEvent } from "./pi-slot-host.ts";
 import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slots.ts";
 import { contextPart, readAgentContexts } from "./context-launcher.ts";
 import { parseFindings, rateLimitError, readReviewerOutput, runReview, runReviewer, runRoleChild, withRoleSlot, type ReviewerLaunch } from "./review.ts";
+import { lastSlotDir, sessionFolder } from "./session-move.ts";
 import type { Finding, Task } from "./state.ts";
 import { writeTask } from "./tasks.ts";
 
@@ -105,7 +106,7 @@ describe("role children in pi-slots, with the host's fake pi", () => {
   const sessionText = (dir: string, id: string) => readFileSync(join(dir, readdirSync(dir).find((name) => name.endsWith(`_${id}.jsonl`)) as string), "utf8");
 
   test(
-    "a session goes on in another slot when its last one is held, its paths moved there",
+    "a session goes on in another slot when its last one is held, under its folder: its file is not rewritten",
     async () => {
       const launch = (slot: PiSlot) => runReviewer(reviewerLaunch(slot, { values: { FAKE_VERDICT_wave: "reject" } }));
       const session = { dir: join(caseDir, "reviews"), id: "wave-session" };
@@ -114,22 +115,25 @@ describe("role children in pi-slots, with the host's fake pi", () => {
         slotA = slot.dir;
         return await launch(slot);
       });
-      expect(JSON.parse(sessionText(session.dir, session.id).split("\n")[0]).cwd).toBe(slotA);
+      const before = sessionText(session.dir, session.id);
+      expect(JSON.parse(before.split("\n")[0]).cwd).toBe(sessionFolder(session));
       const holder = (await acquireSlot({ repo, checkout: { commit: head() }, owner: { kind: "task", id: "other" }, prefer: undefined, stop: () => false }))!;
       expect(holder.slot.dir).toBe(slotA);
 
       let slotB = "";
-      const run = await withRoleSlot(slotRequest(undefined, undefined, session), async (slot) => {
+      let promptFolder = "";
+      const run = await withRoleSlot(slotRequest(undefined, undefined, session), async (slot, folder) => {
         slotB = slot.dir;
+        promptFolder = folder;
         return await launch(slot);
       });
       await holder.release();
 
       expect(slotB).not.toBe(slotA);
       expect(run).toMatchObject({ status: "ok", findings: [FINDING, { severity: "minor" }] });
-      const text = sessionText(session.dir, session.id);
-      expect(JSON.parse(text.split("\n")[0]).cwd).toBe(slotB);
-      expect(text).not.toContain(slotA);
+      expect(promptFolder).toBe(sessionFolder(session));
+      expect(await lastSlotDir(session)).toBe(slotB);
+      expect(sessionText(session.dir, session.id).startsWith(before)).toBe(true);
     },
     HOST_TEST_TIMEOUT_MS,
   );

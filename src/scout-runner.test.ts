@@ -1,6 +1,6 @@
 /** The scout's runner (`scout-runner.ts`): its brief, and a run end to end in a pi-slot. */
 import { beforeEach, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
 import { writeDescriptions } from "repo-map";
@@ -67,7 +67,7 @@ test("a scout run end to end through startScout with the host's fake pi", async 
   expect(existsSync(join(dir, "report.md"))).toBe(true);
   const sessionDir = join(scoutDir(declaration.caller, declaration.id), "session");
   const sessionFile = readdirSync(sessionDir).find((name) => name.endsWith(".jsonl"));
-  const slotDir = (JSON.parse(readFileSync(join(sessionDir, sessionFile!), "utf8").split("\n", 1)[0]) as { cwd: string }).cwd;
+  const slotDir = readlinkSync((JSON.parse(readFileSync(join(sessionDir, sessionFile!), "utf8").split("\n", 1)[0]) as { cwd: string }).cwd);
   const { slots } = await lookPiSlots();
   expect(slots.find(({ slot }) => slot.dir === slotDir)).toBeDefined();
   expect(git(slotDir, "rev-parse", "HEAD")).toBe(declaration.commit);

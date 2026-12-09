@@ -14,9 +14,9 @@ import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { contractCheck } from "./contracts.ts";
 import { compose, recordContext, type ContextRole } from "./context-launcher.ts";
-import { acquireSlot, lookPiSlots, type PiSlot } from "./pi-slots.ts";
+import { acquireSlot, type PiSlot } from "./pi-slots.ts";
 import { startAgent, type AgentRun, type Assignment, type PiEvent } from "./pi-slot-host.ts";
-import { moveSession } from "./session-move.ts";
+import { lastSlotDir } from "./session-move.ts";
 import { readTask } from "./tasks.ts";
 import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
 import { unlockFile } from "./lock.ts";
@@ -146,13 +146,6 @@ async function contractNotes(sessionId: string): Promise<string | null> {
   }
 }
 
-/** The pi-slot of the task's last run: the one whose dir is the session header's cwd; undefined without either. */
-async function lastSlotId(sessionFile: string | undefined): Promise<string | undefined> {
-  if (sessionFile === undefined) return undefined;
-  const header = JSON.parse((await readFile(sessionFile, "utf8")).split("\n", 1)[0]) as { cwd: string };
-  return (await lookPiSlots()).slots.find(({ slot }) => slot.dir === header.cwd)?.slot.id;
-}
-
 /**
  * Runs the message to the task's rest in a pi-slot, sending the lines of `inboxPath` meanwhile, and resolves with the
  * runner's exit code. The slot's lease is released only after the task's work is committed on its branch.
@@ -171,12 +164,10 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
   try {
-    const sessionFile = await sessionFilePath(sessionDir, sessionId);
-    const prefer = await lastSlotId(sessionFile);
+    const prefer = (await lastSlotDir({ dir: sessionDir, id: sessionId })) ?? undefined;
     const lease = await acquireSlot({ repo: record.repo, checkout: { branch: record.branch }, owner: { kind: "task", id: taskId }, prefer, stop: () => isStopping });
     if (lease === null) return 0;
     try {
-      if (sessionFile !== undefined) await moveSession(sessionFile, lease.slot.dir);
       return await runInSlot(lease.slot);
     } finally {
       await commitTaskWork(lease.slot.dir, sessionDir, sessionId);

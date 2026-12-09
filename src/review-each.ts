@@ -94,8 +94,8 @@ async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promi
   const map = { commit: fold.base, named: await waveReading(fold.plan, fold.tag) };
   const { diff, diffName, base } = review;
   const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled };
-  const run = await withRoleSlot(slotRequest, async (slot) => {
-    const composed = await prompt(slot.dir);
+  const run = await withRoleSlot(slotRequest, async (slot, folder) => {
+    const composed = await prompt(folder);
     return runReviewer({ slot, map, dir, sessionId: fold.id, agentRole: "reviewer", agent, rolePrompt: prompts.reviewer, prompt: composed.text, promptParts: composed.parts, diff, diffName, base, values, cancelled: deps.cancelled, log: deps.log });
   });
   if (run === null || run.status === "aborted") return null;

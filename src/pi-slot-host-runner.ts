@@ -4,7 +4,7 @@
  * - Serves the caller protocol of `pi-slot-host.ts` on `host.sock`; a second connection gets `busy`
  * - Ends on SIGTERM, after `HOST_IDLE_MS` without a connection, or when its pi exits: pi first, then the lock
  */
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -12,6 +12,7 @@ import { unlockFile } from "./lock.ts";
 import { AGENT_VALUE_NAMES, ASSIGNMENT_ENV } from "./pi/agent-values.ts";
 import { codeStamp, hostPaths, type Assignment, type CallerLine, type HostLine, type PiEvent, type RunEnd } from "./pi-slot-host.ts";
 import { AGENT_ROLE_ENV, extensionArgs, ROLE_SETTINGS } from "./role-settings.ts";
+import { moveSession, sessionFolder } from "./session-move.ts";
 import { FactoryError, writeAtomic } from "./util.ts";
 
 const HOST_IDLE_MS = 30 * 60_000;
@@ -124,19 +125,16 @@ async function abortRun(): Promise<void> {
   await request({ type: "abort" });
 }
 
-/** The session file of `session`, written with only its header when missing; `refused` when it belongs to another folder. */
+/** The session file of `session`, its folder pointed at this slot; written with only its header when missing. */
 async function sessionFile(session: Assignment["session"]): Promise<string> {
   await mkdir(session.dir, { recursive: true });
   const name = (await readdir(session.dir)).find((file) => file.endsWith(`_${session.id}.jsonl`));
-  if (name !== undefined) {
-    const path = join(session.dir, name);
-    const header = JSON.parse((await readFile(path, "utf8")).split("\n")[0]) as { cwd: string };
-    if (header.cwd !== slotDir) throw new FactoryError("refused", `session ${path} belongs to ${header.cwd}, not to the slot ${slotDir}`);
-    return path;
-  }
+  const existing = name === undefined ? null : join(session.dir, name);
+  await moveSession(session, existing, slotDir);
+  if (existing !== null) return existing;
   const timestamp = new Date().toISOString();
   const path = join(session.dir, `${timestamp.replace(/[:.]/g, "-")}_${session.id}.jsonl`);
-  await writeFile(path, `${JSON.stringify({ type: "session", version: 3, id: session.id, timestamp, cwd: slotDir })}\n`);
+  await writeFile(path, `${JSON.stringify({ type: "session", version: 3, id: session.id, timestamp, cwd: sessionFolder(session) })}\n`);
   return path;
 }
 

@@ -239,7 +239,7 @@ async function orchestratorAgent(repo: string, thinking: ThinkingLevel): Promise
 }
 
 /**
- * One turn of the wave's orchestrator in its session, in a pi-slot at the wave branch's tip; `prompt` gets the slot's
+ * One turn of the wave's orchestrator in its session, in a pi-slot at the wave branch's tip; `prompt` gets the session's
  * folder; `questionTask`: the task whose coder's question it answers. Null when cut short; `events` empty unless it settled.
  */
 async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind: TurnKind; prompt: (folder: string) => Promise<{ text: string; parts?: ComposedPrompt["parts"] }>; questionTask: string | null }, deps: TurnDeps): Promise<{ events: PiEvent[]; edited: string[]; isSettled: boolean } | null> {
@@ -259,10 +259,10 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     const reading = await waveReading(fold.plan, fold.tag);
     const tip = await git(runCommand, fold.repo, ["rev-parse", `refs/heads/${fold.branch}`]);
     const slotRequest = { repo: fold.repo, checkout: { commit: tip }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: sessionId }, cancelled: deps.cancelled };
-    const run = await withRoleSlot(slotRequest, async (slot) => {
-      const turnPrompt = await turn.prompt(slot.dir);
+    const run = await withRoleSlot(slotRequest, async (slot, folder) => {
+      const turnPrompt = await turn.prompt(folder);
       const prompt = [turnPrompt.text, ...messageSection, ...contractSection].join("\n");
-      const values = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: slot.dir, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
+      const values = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: folder, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
       const launch = { slot, map: { commit: fold.base, named: reading, area: reading }, dir, sessionId, agentRole: "orchestrator" as const, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
       return await runRoleChild("orchestrator", launch);
     });

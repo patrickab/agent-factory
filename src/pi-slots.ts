@@ -141,7 +141,8 @@ async function takeLease(id: string): Promise<boolean> {
 
 /**
  * A lease on a slot of `repo` whose folder is at exactly `checkout`, once this owner's queue turn came; null when
- * `stop()` turned true while queued. A `child` never queues, so it never gets null.
+ * `stop()` turned true while queued. A `child` never queues, so it never gets null. `prefer`: the folder of the slot
+ * to take while free.
  */
 export async function acquireSlot(input: { repo: string; checkout: SlotCheckout; owner: SlotOwner; prefer?: string; child?: boolean; stop: () => boolean }): Promise<SlotLease | null> {
   const repo = resolve(input.repo);
@@ -180,7 +181,7 @@ function withPoolLock<T>(run: () => Promise<T>): Promise<T> {
 async function chooseSlot(repo: string, owner: SlotOwner, prefer: string | undefined, isChild: boolean): Promise<Leased | null> {
   const states = await readStates();
   const ofRepo = states.filter((state) => state.repo === repo);
-  const preferred = ofRepo.filter((state) => state.id === prefer);
+  const preferred = ofRepo.filter((state) => state.dir === prefer);
   for (const state of [...preferred, ...ofRepo]) {
     if (await takeLease(state.id)) return { state: await writeLeased(state, owner), deadHolder: state.owner };
   }

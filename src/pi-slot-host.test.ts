@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { caseDir, noted, restoreEnv, scratch, until, useCoreFixture } from "./core-test-kit.ts";
 import { procStart } from "./lock.ts";
 import { hostPaths, startAgent, type Assignment, type HostFile, type HostLease } from "./pi-slot-host.ts";
+import { lastSlotDir, sessionFolder } from "./session-move.ts";
 import { factoryHome } from "./settings.ts";
 import { isBusy } from "./util.ts";
 
@@ -60,7 +61,10 @@ test(
     expect(await runToEnd(lease, first)).toEqual({ kind: "settled", error: null });
     expect(await runToEnd(lease, second)).toEqual({ kind: "settled", error: null });
     expect(noted("pid")).toHaveLength(1);
-    for (const assignment of [first, second]) expect(sessionHeader(assignment.session).cwd).toBe(lease.slot.dir);
+    for (const assignment of [first, second]) {
+      expect(sessionHeader(assignment.session).cwd).toBe(sessionFolder(assignment.session));
+      expect(await lastSlotDir(assignment.session)).toBe(lease.slot.dir);
+    }
     expect(rpcOf("set_model").map(({ provider, modelId }) => `${provider}/${modelId}`)).toEqual(["prov/model-a", "other/model-b"]);
     expect(rpcOf("set_thinking_level").map((command) => command.level)).toEqual(["low", "high"]);
   },
@@ -68,16 +72,16 @@ test(
 );
 
 test(
-  "refuses a session of another folder, then runs a new one on the same host",
+  "moves a session of another folder into its own folder, pointed at the slot",
   async () => {
     const lease = leaseOf();
     const foreign = assignmentOf();
     mkdirSync(foreign.session.dir, { recursive: true });
     const header = { type: "session", version: 3, id: foreign.session.id, timestamp: "t", cwd: "/elsewhere" };
     writeFileSync(join(foreign.session.dir, `2026-01-01T00-00-00-000Z_${foreign.session.id}.jsonl`), `${JSON.stringify(header)}\n`);
-    expect(await startAgent(lease, foreign).catch((error) => error)).toMatchObject({ code: "refused" });
-    expect(await runToEnd(lease, assignmentOf())).toEqual({ kind: "settled", error: null });
-    expect(noted("pid")).toHaveLength(1);
+    expect(await runToEnd(lease, foreign)).toEqual({ kind: "settled", error: null });
+    expect(sessionHeader(foreign.session).cwd).toBe(sessionFolder(foreign.session));
+    expect(await lastSlotDir(foreign.session)).toBe(lease.slot.dir);
   },
   HOST_TEST_TIMEOUT_MS,
 );
