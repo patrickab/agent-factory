@@ -551,7 +551,7 @@ describe("waves", () => {
     const id = waveId(2, 5);
     await createWave({ id, repo, tag: "factory/w9", plan: null, title: "feat: w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
     const start = () => callAction("tasks.start", { title: "feat: t", request: "r", }, { cwd: waveCheckout });
-    for (const stage of [null, "reviewing", "rejected", "blocked", "waiting_approve", "merging"] as const) {
+    for (const stage of [null, "reviewing", "blocked", "merging"] as const) {
       if (stage !== null) await appendWaveEvent(id, { kind: "stage", stage, reason: stage === "blocked" ? "gates" : null });
       await expectError(start(), "refused");
     }
@@ -580,7 +580,7 @@ describe("waiting on waves and the wave actions", () => {
   const getWave = async (id = WAVE()) => ((await callAction("waves.get", { id })) as { wave: WaveView }).wave;
 
   /** A wave written directly with two tasks in `states` (a, b), at `stage`. */
-  async function writtenWave(repo: string, states: string[], stage?: "reviewing" | "rejected" | "merged" | "waiting_approve" | "blocked", branch = "main-factory-w1"): Promise<TaskRecord[]> {
+  async function writtenWave(repo: string, states: string[], stage?: "reviewing" | "merged" | "blocked", branch = "main-factory-w1"): Promise<TaskRecord[]> {
     await createWave({ id: WAVE(), repo, tag: "factory/w1", plan: null, title: "feat: w", request: "r", branch, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
     await appendWaveEvent(WAVE(), { kind: "tasks", tasks: states.map((_, index) => spec(String.fromCharCode(97 + index))) });
     const records: TaskRecord[] = [];
@@ -601,7 +601,7 @@ describe("waiting on waves and the wave actions", () => {
     await writtenWave(repo, ["done"]);
     const holder = waveId(5, 2);
     await createWave({ id: holder, repo, tag: "hold/h1", plan: null, title: "feat: h", request: "r", branch: "main-hold-h1", target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
-    await appendWaveEvent(WAVE(), { kind: "orchestrated", summary: "s" });
+    await appendWaveEvent(WAVE(), { kind: "orchestrated", summary: "s", goal: "G" });
     await appendWaveEvent(WAVE(), { kind: "held", key: "x", by: [holder] });
     await appendWaveEvent(WAVE(), { kind: "stage", stage: "blocked", reason: "infra" });
     try {
@@ -620,7 +620,7 @@ describe("waiting on waves and the wave actions", () => {
     await createWave({ ...declaration, id: holder, tag: "hold/h1", branch: "main-hold-h1" });
     await createWave({ ...declaration, id: WAVE(), tag: "factory/w1", branch: "main-factory-w1", after: [holder] });
     await appendWaveEvent(WAVE(), { kind: "start", base: "abc" });
-    await appendWaveEvent(WAVE(), { kind: "orchestrated", summary: "s" });
+    await appendWaveEvent(WAVE(), { kind: "orchestrated", summary: "s", goal: "G" });
     await appendWaveEvent(WAVE(), { kind: "stage", stage: "blocked", reason: "infra" });
     try {
       const { wave } = (await callAction("waves.retry", { id: WAVE() })) as { wave: WaveView };
@@ -699,7 +699,7 @@ describe("waiting on waves and the wave actions", () => {
     // A done task stays while its wave is neither merged nor cancelled (its own test below).
     expect(await actionsOf(done)).toEqual([]);
     expect(await actionsOf(asking)).toEqual(["tasks.cancel", "tasks.message"]);
-    for (const stage of ["reviewing", "waiting_approve", "merging", "rejected", "blocked", "merged", "cancelled"] as const) {
+    for (const stage of ["reviewing", "merging", "blocked", "merged", "cancelled"] as const) {
       await appendWaveEvent(WAVE(), { kind: "stage", stage, reason: stage === "blocked" ? "gates" : null });
       expect(await actionsOf(cancelled)).toEqual(["tasks.remove"]);
       expect(await actionsOf(done)).toEqual(stage === "merged" || stage === "cancelled" ? ["tasks.remove"] : []);
@@ -723,7 +723,7 @@ describe("waiting on waves and the wave actions", () => {
     const repo = makeRepo();
     const [done, cancelled] = await writtenWave(repo, ["done", "cancelled"]);
     const actionsOf = async (record: TaskRecord) => ((await callAction("tasks.get", { id: record.id })) as TaskView).actions;
-    for (const stage of [null, "reviewing", "rejected", "blocked", "waiting_approve", "merging"] as const) {
+    for (const stage of [null, "reviewing", "blocked", "merging"] as const) {
       if (stage !== null) await appendWaveEvent(WAVE(), { kind: "stage", stage, reason: stage === "blocked" ? "gates" : null });
       expect(await actionsOf(done)).not.toContain("tasks.remove");
       await expectError(callAction("tasks.remove", { id: done.id, force: true }), "refused");
@@ -759,7 +759,7 @@ describe("waiting on waves and the wave actions", () => {
     await appendWaveEvent(WAVE(), { kind: "stage", stage: "blocked", reason: "infra" });
     expect(await refusal()).toBeNull();
     await appendWaveEvent(WAVE(), { kind: "stage", stage: "building", reason: null });
-    for (const stage of ["reviewing", "blocked", "waiting_approve", "merging", "merged"] as const) {
+    for (const stage of ["reviewing", "blocked", "merging", "merged"] as const) {
       await appendWaveEvent(WAVE(), { kind: "stage", stage, reason: stage === "blocked" ? "gates" : null });
       expect(await refusal()).not.toBeNull();
     }

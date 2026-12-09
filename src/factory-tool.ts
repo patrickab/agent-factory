@@ -1,6 +1,6 @@
 /**
- * The `factory` tool as every harness offers it (`pi/tool.ts`, `mcp.ts`): name, description, schema and answer,
- * built from `ACTIONS`, so the harnesses cannot drift apart.
+ * The `factory` tool as Pi offers it (`pi/tool.ts`): name, description, schema and answer,
+ * built from `ACTIONS`.
  * - Description and schema are functions of the actions offered: the caller's role declares them (`agentActions`)
  * - `actionView` never throws: the agent must not retry what already happened
  * - A decision's cause is read before the action runs; a log that fails never fails the answer

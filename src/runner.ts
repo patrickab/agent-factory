@@ -14,7 +14,7 @@ import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { contractCheck } from "./contracts.ts";
 import { compose, recordContext, type ContextRole } from "./context-launcher.ts";
-import { acquireSlot, type PiSlot } from "./pi-slots.ts";
+import { acquireSlot, lookPiSlots, type PiSlot } from "./pi-slots.ts";
 import { startAgent, type AgentRun, type Assignment, type PiEvent } from "./pi-slot-host.ts";
 import { lastSlotDir } from "./session-move.ts";
 import { readTask } from "./tasks.ts";
@@ -191,13 +191,12 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
     const launch = await taskLaunch(sessionDir, sessionId, message);
     const coder = launch?.agents?.coder;
     if (coder === undefined) throw new FactoryError("failed", `task ${taskId} has no recorded coder model: its start never ran`);
-    const contextRole: ContextRole = launch?.settings?.lane === "fast" ? `fast-${role}` : role;
-    const composed = await compose(contextRole, { root: slot.dir });
+    const composed = await compose(role, { root: slot.dir, lane: launch?.settings?.lane });
     const contextSession = { dir: sessionDir, id: sessionId };
     // One launch per task session: only its start run records; the plugin appends the role section and first message.
     const isStartRun = startCount === 0;
     const assignment: Assignment = {
-      role: contextRole,
+      role,
       agent: coder,
       systemPrompt: composed.system,
       session: { dir: sessionDir, id: sessionId },
@@ -207,7 +206,7 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
     if (isStopping) return 0;
     if (isStartRun) {
       const systemParts = composed.parts.filter((part) => part.stable);
-      await recordContext(contextSession, { type: "launch", at: new Date().toISOString(), role: contextRole, parts: systemParts });
+      await recordContext(contextSession, { type: "launch", at: new Date().toISOString(), role, parts: systemParts });
     }
     let firstAnswerRecord: Promise<void> | undefined;
     let agent: AgentRun;

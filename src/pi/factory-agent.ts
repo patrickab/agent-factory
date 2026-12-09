@@ -23,8 +23,6 @@ import { toolError } from "./tool.ts";
 const ROLE_EXTENSION: Record<AgentRole, string> = {
   coder: "./index.ts",
   documenter: "./index.ts",
-  "fast-coder": "./index.ts",
-  "fast-documenter": "./index.ts",
   scout: "./scout-map-write.ts",
   reviewer: "./reviewer-tool.ts",
   "task-reviewer": "./reviewer-tool.ts",

@@ -171,7 +171,7 @@ export async function reviewFit(fold: WaveFold, input: { root: string; round: nu
       `Review how the tasks of the wave "${fold.title}" fit together (wave review round ${input.round}): every task is done and merged into ${fold.branch}, the wave is rebased onto ${fold.target} and its merge_gates passed.`,
       `Its review folder is ${folder}: read its files there by absolute path. read_diff shows the wave's whole change against ${fold.target}; it is the only diff you get.`,
       `You judged each task on its own above (earlier tool results are stubs starting with ${STUB_PREFIX}). Judge now only what lies between the tasks: interfaces that do not match, the same thing built twice, one task undoing another, a piece of the request no task covered.`,
-      `Only blocker and major findings count; the factory turns them into one fix: task of the wave, so do not call start_fix in this pass. Finish with ${VERDICT_TOOL}.`,
+      `Only blocker and major findings count; the factory turns them into one fix: task of the wave. Finish with ${VERDICT_TOOL}.`,
     ]),
   }));
   deps.log(`fit pass, wave review round ${input.round}`);
@@ -180,7 +180,7 @@ export async function reviewFit(fold: WaveFold, input: { root: string; round: nu
   return runWaveReviewer(fold, prompt, { diff: input.diff, diffName: `wave-round-${input.round}`, commit, base: input.diff.base }, null, deps);
 }
 
-/** The `fix:` task of a fit pass's blocker and major findings (`start_fix`'s input). */
+/** The `fix:` task of a fit pass's blocker and major findings. */
 export function fitFix(round: number, findings: readonly Finding[]): { title: string; request: string } {
   return {
     title: `fix: how the wave's tasks fit together (wave review round ${round})`,

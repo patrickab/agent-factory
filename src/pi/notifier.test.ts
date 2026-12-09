@@ -336,7 +336,7 @@ describe("peer notes: what other sessions' work did on the repository", () => {
     [
       "a contract the waves list changed",
       async () => {
-        for (const [n, origin] of [[5, "sess-A"], [6, "sess-B"]] as const) await waveOf(n, origin, [{ kind: "contract", name: "api", paths: ["run/contract/api.md"], done: [], by: "sess-A" }]);
+        for (const [n, origin] of [[5, "sess-A"], [6, "sess-B"]] as const) await waveOf(n, origin, [{ kind: "contract", name: "api", paths: ["run/contract/api.md"], changes: [], done: [], by: "sess-A" }]);
       },
     ],
     ["another session's wave blocked by infra", () => waveOf(5, "sess-A", [{ kind: "stage", stage: "blocked", reason: "infra", detail: "the merge worktree: gone" }])],

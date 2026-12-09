@@ -40,6 +40,8 @@ export async function orchestrate(fold: WaveFold): Promise<Next> {
     await moveStage(fold, "orchestrating", choice("blocked", "infra", `the plan's document: ${oneLine(errorText(error))}; waves.retry`));
     return "again";
   }
+  if (fold.goal === undefined) throw new Error(`Wave ${id} has no goal to orchestrate`);
+  const { goal } = fold;
   let isOrchestrating = true;
   const launching = launchWhileOrchestrating(id, () => isOrchestrating);
   const run = await runOrchestrator({ ...fold, plan: fold.plan as string }, planDocument, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(id, text) }, situation).finally(() => {
@@ -52,7 +54,7 @@ export async function orchestrate(fold: WaveFold): Promise<Next> {
   if (run.edited.length > 0) choose = blocked("changed its worktree");
   else if (run.summary === null) choose = blocked("ended without orchestration_done");
   else {
-    const orchestrated: NewWaveEvent[] = [{ kind: "orchestrated", summary: run.summary, goal: fold.goal }];
+    const orchestrated: NewWaveEvent[] = [{ kind: "orchestrated", summary: run.summary, goal }];
     choose = (now) => {
       if (now.goal !== fold.goal) return choice("orchestrating", null, null, orchestrated)(now);
       const isEmpty = now.tasks.length === 0 && now.heldBy.length === 0;

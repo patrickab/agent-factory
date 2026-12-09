@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { planPoints } from "./feature-points.ts";
-import { bash, events, scenario, verdict, write, writesNamed, type ToolCall } from "./scenario-kit.ts";
+import { bash, events, scenario, verdict, write, writesNamed } from "./scenario-kit.ts";
 import { readWave } from "./waves.ts";
 
 scenario(
@@ -96,7 +96,6 @@ scenario(
 
 /** The fit pass's prompt; a task review's may name the fit too (a fix task's title). */
 const FIT = "Review how the tasks of the wave";
-const fixes = (...paths: string[]): ToolCall[] => paths.map((path) => ({ name: "start_fix", args: { title: `fix: add ${path}`, request: `WRITE ${path}` } }));
 
 scenario(
   "S5 a rejecting fit review adds a fix task, the wave builds again and merges",
@@ -123,25 +122,21 @@ scenario(
 );
 
 scenario(
-  "S5 with its fix tasks used up a rejecting fit review rejects the wave to the supervisor, once",
-  (() => {
-    let reviews = 0;
-    return (call) => {
-      if (call.role === "coder") return writesNamed(call);
-      if (call.prompt.includes(FIT)) return verdict({ file: "b.txt", severity: "major", text: "FIT-MAJOR WRITE e.txt" });
-      return ++reviews === 1 ? [...fixes("f1.txt", "f2.txt"), ...(verdict() as ToolCall[])] : verdict();
-    };
-  })(),
+  "S5 with its fix tasks used up a rejecting fit review blocks the wave to the supervisor, once",
+  (call) => {
+    if (call.role === "coder") return writesNamed(call);
+    return call.prompt.includes(FIT) ? verdict({ file: "b.txt", severity: "major", text: "FIT-MAJOR WRITE e.txt" }) : verdict();
+  },
   async (c) => {
     await c.act("repos.add");
     const { wave } = await c.act("waves.start", { tag: "s5", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
     const waited = await c.wait({ wave: wave.id });
     expect([waited.timedOut, waited.attention]).toEqual([false, [wave.id]]);
     const rejected = (await c.act("waves.get", { id: wave.id })).wave;
-    expect([rejected.stage, rejected.tasks.length]).toEqual(["rejected", 4]);
+    expect([rejected.stage, rejected.reason, rejected.tasks.length]).toEqual(["blocked", "rejected", 4]);
     expect(c.git("rev-list", "--count", "main")).toBe("1");
-    await c.until(() => events(c.notices).includes(`wave:${wave.id}:rejected`));
-    expect(events(c.notices).sort()).toEqual([...Array(3).fill(`wave:${wave.id}:fix`), `wave:${wave.id}:rejected`]);
+    await c.until(() => events(c.notices).includes(`wave:${wave.id}:blocked`));
+    expect(events(c.notices).sort()).toEqual([`wave:${wave.id}:blocked`, ...Array(3).fill(`wave:${wave.id}:fix`)]);
   },
   {},
   120_000,

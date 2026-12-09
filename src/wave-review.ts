@@ -24,7 +24,7 @@ function waveTask(declaration: WaveFold): MergedTask {
   return {
     title: declaration.title,
     request: declaration.request,
-    settings: { branch: declaration.target, merge: declaration.overrides.merge ?? "auto", maxRounds: 1, review: true },
+    settings: { branch: declaration.target, merge: "auto", maxRounds: 1, review: true },
     branch: declaration.branch,
     mainBranch: declaration.target,
     baseSha: declaration.base,
@@ -163,7 +163,7 @@ export async function review(fold: WaveFold): Promise<Chooser | null> {
       const why = fit.edited.length > 0 ? `the reviewer changed its worktree (${fit.edited.join(", ")}), its verdict is void` : `the reviewer gave no verdict (${status})`;
       return choice("blocked", "review_failed", why, [event]);
     }
-    return (now) => afterFit(fold, now, round, event);
+    return (now) => afterFit(now, round, event);
   } catch (error) {
     return choice("blocked", "infra", `review: ${oneLine(errorText(error))}`);
   }
@@ -184,16 +184,14 @@ function rejecting(findings: readonly { severity: string }[]): string {
 /**
  * The stage after a wave's fit pass, chosen from `now`, the wave's fold under its log lock: approved goes on
  * to merge; its blocker and major findings become one `fix:` task (`reviewerFixEvents`, counted against
- * `REVIEWER_FIX_CAP`) and the wave builds again; with the cap used up the wave is `rejected` to the supervisor. A task
- * added since `fold` (the reviewer's `start_fix` during the pass, a supervisor's `waves.add`) builds too.
+ * `REVIEWER_FIX_CAP`) and the wave builds again; with the cap used up the wave blocks, `rejected`. A supervisor's
+ * `waves.add` during the pass moves the wave to `building` itself, so no choice is recorded then (`moveStage`).
  */
-function afterFit(fold: WaveFold, now: WaveFold, round: number, event: Extract<NewWaveEvent, { kind: "review" }>): StageChoice {
-  const added = now.tasks.filter((spec) => !fold.tasks.some((before) => before.key === spec.key)).map((spec) => spec.key);
-  if (added.length > 0) return { to: "building", reason: null, detail: `the reviewer added ${added.join(", ")} in its pass on how the tasks fit together`, events: [event] };
-  if (event.verdict === "approved") return { to: fold.overrides.merge === "review" ? "waiting_approve" : "merging", reason: null, detail: null, events: [event] };
+function afterFit(now: WaveFold, round: number, event: Extract<NewWaveEvent, { kind: "review" }>): StageChoice {
+  if (event.verdict === "approved") return { to: "merging", reason: null, detail: null, events: [event] };
   const found = `the pass on how the tasks fit together found ${rejecting(event.findings)}`;
   const fix = reviewerFixEvents(now, fitFix(round, event.findings));
-  if (fix === null) return { to: "rejected", reason: null, detail: `${found}; the wave's ${REVIEWER_FIX_CAP} fix tasks are used up`, events: [event] };
+  if (fix === null) return { to: "blocked", reason: "rejected", detail: `${found}; the wave's ${REVIEWER_FIX_CAP} fix tasks are used up`, events: [event] };
   return { to: "building", reason: null, detail: `${found}: task ${fix.key} fixes it`, events: [event, ...fix.events] };
 }
 

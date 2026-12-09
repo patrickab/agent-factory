@@ -357,9 +357,9 @@ export const WAVE_START_HANDLERS = {
     const stored = await loadSettings(repo);
     // Resolved once, here: the wave's tasks, review and merge read only the declaration.
     // DECISION GATE: Wave rounds limit, review and models: factory, from repo settings over the caller's overrides, copied to the wave
-    const { merge, maxRounds, review, models, roles, squash } = resolveSettings([stored, given]);
+    const { maxRounds, review, models, roles, squash } = resolveSettings([stored, given]);
     // `squash` stored only when on: a wave that does not squash keeps the declaration it had, byte for byte.
-    const overrides: WaveOverrides = { merge, maxRounds, review, models, roles, ...(squash ? { squash } : {}) };
+    const overrides: WaveOverrides = { maxRounds, review, models, roles, ...(squash ? { squash } : {}) };
     const tiers = { models, roles };
     // DECISION GATE: Models a wave needs: factory, reviewer, a coder per task spec tier, an orchestrator only when the wave has a goal
     await requireModels({ reviewer: roleModel(tiers, "reviewer"), ...coderModels(tiers, specs), ...(goal === undefined ? {} : { orchestrator: roleModel(tiers, "orchestrator") }) });

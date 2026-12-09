@@ -300,7 +300,6 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
     },
   },
   "waves.retry": { params: { id: "3f2a" }, result: { wave: wave({ stage: "reviewing" }) } },
-  "waves.approve": { params: { id: "3f2a" }, result: { wave: wave({ stage: "merging" }) } },
   "waves.cancel": { params: { id: "3f2a" }, result: { wave: wave({ stage: "cancelled", running: false }) } },
   "waves.remove": { params: { id: "3f2a" }, result: { removed: WAVE_ID } },
   "scouts.start": { params: { concern: "how a.txt is made", writes: ["map/a/b"], wait: true }, result: { scout: SCOUT, timedOut: false } },

@@ -82,7 +82,7 @@ export interface MergeInput {
   message?: CommitMessage;
   /** Merge the branch's commits as they are: no commit, no squash, the worktree must be clean (a wave's branch). */
   asIs?: boolean;
-  /** Removed in a commit of their own before the landing, those of them the branch added: a wave's acceptance tests. */
+  /** Removed in a commit of their own before the merge gates, those of them the branch added: a wave's acceptance tests. */
   acceptanceTests?: readonly string[];
   /** The gates of the merge queue. Default `config.merge_gates` (a wave's or fast-lane task: its `gates` and `task_gates`). */
   gates?: string[][];
@@ -283,7 +283,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   await assertCheckoutReady(exec, root, task.branch);
 
   // A branch merged as it is gets its commits and nothing else: what lies uncommitted stays so. Its review left the
-  // worktree clean, so anything in it now (during `waiting_approve`) is somebody's work, which the merge gates must not
+  // worktree clean, so anything in it now (since the review) is somebody's work, which the merge gates must not
   // see and their cleanup must not delete.
   if (asIs) {
     if (await worktreeChanges(exec, root, true)) return { kind: "dirty" };
@@ -345,11 +345,16 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
         const unrendered = await git(exec, root, ["rev-parse", "HEAD"]);
         if (await renderDocs(exec, root, { origin: input.render.origin, branch: task.mainBranch })) beforeRender = unrendered;
       }
-      head = await git(exec, root, ["rev-parse", "HEAD"]);
+      const onto = await taskBase(exec, root, task);
+      const unpruned = await git(exec, root, ["rev-parse", "HEAD"]);
+      // Removed before the gates so the gated tree is the landed one; a retry's rebase keeps the removal commit and finds
+      // nothing left to remove, a reset to `beforeRender` drops it and it is made again.
+      head = input.acceptanceTests ? await deleteAcceptanceTests(exec, root, onto, input.acceptanceTests) : unpruned;
+      const removedAcceptanceTests = head !== unpruned;
       // Merge gates that are the round's gates, on the base the round passed them on (the squash keeps the tree), would
       // only repeat that run.
-      const onto = await taskBase(exec, root, task);
-      const skip = (onto === ontoBefore && sameGates && beforeRender === null) || (input.gated != null && head === input.gated);
+      const isRoundTree = onto === ontoBefore && sameGates && beforeRender === null && !removedAcceptanceTests;
+      const skip = isRoundTree || (input.gated != null && head === input.gated);
       const env = input.baseEnv ? { FACTORY_BASE: onto } : undefined;
       try {
         for (const argv of skip ? [] : mergeGates) {
@@ -364,7 +369,6 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
         if (asIs) await removeUntracked(cleanup, root);
       }
       ontoBefore = onto;
-      if (input.acceptanceTests) head = await deleteAcceptanceTests(exec, root, onto, input.acceptanceTests);
       // The fast-forward moves the target to HEAD: an `asIs` working tree must be what was gated.
       if (asIs && (await worktreeChanges(exec, root, false))) return { kind: "dirty" };
 

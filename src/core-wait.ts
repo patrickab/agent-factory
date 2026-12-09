@@ -26,7 +26,7 @@ function lookRests({ view }: { view: WaveView }): boolean {
 }
 
 /**
- * It waits for the supervisor (invariant 8): resting `rejected`, `blocked`, `waiting_approve` or interrupted, or stuck
+ * It waits for the supervisor (invariant 8): resting `blocked` or interrupted, or stuck
  * (building, whether or not its runner has rested yet, or queued after a cancelled wave).
  */
 export function waveNeedsAttention(look: { view: WaveView }): boolean {

@@ -304,6 +304,23 @@ describe("mergeTask", () => {
     expect([tree.includes("kept.txt"), tree.includes("test_acceptance_other.py"), tree.includes("checks/proof.ts")]).toEqual([true, true, false]);
   });
 
+  test("the merge gates run on the tree that lands, without the acceptance tests", async () => {
+    const worktree = addWorktree("wave-a");
+    const task = await taskIn(worktree);
+    writeFileSync(join(worktree, "proof.ts"), "proof\n");
+    writeFileSync(join(worktree, "feature.txt"), "feature\n");
+    gitIn(worktree, "add", "-A");
+    gitIn(worktree, "commit", "--quiet", "-m", "feat: add feature");
+    const gateTree = join(worktree, "..", "gate-tree");
+    const gate = ["sh", "-c", `test ! -e proof.ts && git rev-parse 'HEAD^{tree}' > ${gateTree}`];
+    const config = { ...noGates, merge_gates: [gate] };
+
+    const outcome = await mergeTask({ ...input(worktree, task, config), asIs: true, acceptanceTests: ["proof.ts"] });
+
+    expect(mergeData(outcome).ok).toBe(true);
+    expect(readFileSync(gateTree, "utf8").trim()).toBe(gitIn(repo(), "rev-parse", "main^{tree}"));
+  });
+
   test("a merge that changes a lockfile runs after_merge in the primary checkout", async () => {
     const worktree = addWorktree("task-d");
     const task = await taskIn(worktree);

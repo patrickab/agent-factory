@@ -1,13 +1,11 @@
 /** The tasks a wave's review and merge add: conflict tasks and the reviewer's `fix:` tasks. */
 import { git, mergeTrees, taskBase } from "./git.ts";
-import { type RunnerEnv } from "./launch.ts";
 import { runCommand } from "./run.ts";
 import { type Tier } from "./settings.ts";
 import { CONFLICT_TASKS } from "./state.ts";
-import { FactoryError, short } from "./util.ts";
-import { appendWaveEvents, waveClosed, type NewWaveEvent, type WaveConflict, type WaveFold, type WaveTaskEntry } from "./waves.ts";
+import { FactoryError } from "./util.ts";
+import { type NewWaveEvent, type WaveConflict, type WaveFold, type WaveTaskEntry } from "./waves.ts";
 import { validateTaskSpecs, waveTaskState, type TaskStates } from "./wave-tasks.ts";
-import { pokeWaveRunner } from "./core-waves.ts";
 
 /** How many commit subjects of each side a conflict task's request names. */
 const SUBJECTS_SHOWN = 20;
@@ -105,11 +103,11 @@ export async function markersCommit(fold: WaveFold, conflict: WaveConflict): Pro
   return git(runCommand, fold.repo, ["commit-tree", merged.tree, "-p", conflict.onto, "-m", subject]);
 }
 
-/** How many `fix:` tasks a wave's reviewer may start (`startReviewerFix`); more go to the supervisor. */
+/** How many `fix:` tasks the factory adds from a wave's fit findings; past it the wave blocks, `rejected`. */
 export const REVIEWER_FIX_CAP = 3;
 
 /**
- * The events of a reviewer's `fix:` task: a pending task `fix-<n>` titled `fix: ...` (a `tasks` event
+ * The events of a fit pass's `fix:` task: a pending task `fix-<n>` titled `fix: ...` (a `tasks` event
  * `by: "reviewer"`); null once the wave has its `REVIEWER_FIX_CAP` of them. `fold` is the wave under its log lock.
  */
 export function reviewerFixEvents(fold: WaveFold, fix: { title: string; request: string; model?: Tier }): { key: string; events: NewWaveEvent[] } | null {
@@ -122,24 +120,4 @@ export function reviewerFixEvents(fold: WaveFold, fix: { title: string; request:
   const key = `fix-${n}`;
   const tasks = validateTaskSpecs([{ key, title: `fix: ${bare}`, request: fix.request, model: fix.model ?? "small" }], fold.tasks);
   return { key, events: [{ kind: "tasks", tasks, by: "reviewer" }] };
-}
-
-/**
- * The reviewer's `start_fix`: adds the task of `reviewerFixEvents` to the wave and pokes its runner. Refused past
- * `REVIEWER_FIX_CAP` (checked under the log lock) and in the stages `waves.add` refuses. Resolves with the task's key.
- */
-export async function startReviewerFix(waveId: string, fix: { title: string; request: string; model?: Tier }, env?: RunnerEnv): Promise<string> {
-  const bare = fix.title.trim().replace(/^fix:\s*/i, "");
-  if (bare === "") throw new FactoryError("invalid", "start_fix needs a title");
-  let key = "";
-  await appendWaveEvents(waveId, (fold) => {
-    const shown = short(waveId);
-    if (waveClosed(fold.stage)) throw new FactoryError("refused", `wave ${shown} is ${fold.stage}, it takes no more tasks`);
-    const added = reviewerFixEvents(fold, fix);
-    if (added === null) throw new FactoryError("refused", `wave ${shown} has its ${REVIEWER_FIX_CAP} fix tasks already: tell the supervisor with notify_supervisor`);
-    key = added.key;
-    return added.events;
-  });
-  await pokeWaveRunner(waveId, env);
-  return key;
 }

@@ -6,13 +6,12 @@
 import { describe, expect } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { callAction } from "./core.ts";
 import { wavePath } from "./wave-poke.ts";
 import { git } from "./core-test-kit.ts";
 import { runWave } from "./wave-runner.ts";
 import { waveCommitsRef } from "./wave-review.ts";
 import { writeTask } from "./tasks.ts";
-import { BRANCH, caseDir, commit, getWave, holding, waveHeldSlots, setState, TAG, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, getWave, waveHeldSlots, setState, TAG, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { appendWaveEvent, readWave } from "./waves.ts";
 
 const test = useWaveFixture();
@@ -77,21 +76,16 @@ describe("a squash wave", () => {
   });
 
   test("the target moved between the merge gates and the move: rebased again, then one commit on the new tip", async () => {
-    // The gate commits to main on its 2nd and 3rd run: after the review's run and after the merge's first.
+    // The gate commits to main on its first three runs: the review's and the merge's first two.
     const count = join(caseDir, "gate-runs");
     const repoPath = join(caseDir, "repo");
-    const gate = `echo run >> ${count}; n=$(wc -l < ${count}); if [ $n -ge 2 ] && [ $n -le 3 ]; then echo $n > ${repoPath}/m$n.txt && git -C ${repoPath} add m$n.txt && git -C ${repoPath} commit --quiet -m "main: m$n"; fi`;
-    const repo = await waveRepo(`gates:\n  - ["true"]\nmerge_gates:\n  - ["sh", "-c", ${JSON.stringify(gate)}]\n`, "done", { squash: true, merge: "review" });
-    await runWave(WAVE());
-    expect((await getWave()).stage).toBe("waiting_approve");
-    commit(repo, "d.txt", "d\n", "main: add d");
-    // Held: the approve's poke starts no runner of its own.
-    await holding(() => callAction("waves.approve", { id: WAVE() }));
+    const gate = `echo run >> ${count}; n=$(wc -l < ${count}); if [ $n -le 3 ]; then echo $n > ${repoPath}/m$n.txt && git -C ${repoPath} add m$n.txt && git -C ${repoPath} commit --quiet -m "main: m$n"; fi`;
+    const repo = await waveRepo(`gates:\n  - ["true"]\nmerge_gates:\n  - ["sh", "-c", ${JSON.stringify(gate)}]\n`, "done", { squash: true });
     expect(await runWave(WAVE())).toBe(0);
     const runs = readFileSync(count, "utf8").split("\n").filter(Boolean).length;
     // The review's run, then the merge's three: two found the target moved after them.
     expect(runs).toBe(4);
-    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: Wave one\nmain: m3\nmain: m2\nmain: add d\ninit");
+    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: Wave one\nmain: m3\nmain: m2\nmain: m1\ninit");
     await expectLanded(repo, git(repo, "rev-parse", "main^"), ["feat: add b", "feat: add c"], { files: 2, config: false });
   }, 30_000);
 

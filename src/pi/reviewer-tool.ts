@@ -3,12 +3,11 @@
  * loads it). A factory pi registers every role's tools once (`registerVariants`); a call reads the current agent's values
  * (`agentValue`), so a warm pi serves the next agent; `childRole` tells the roles apart by those values. A user's own
  * pi registers only `submit_verdict`.
- * - A role child with a watch (`DIFF_WATCH_ENV`) gets the watched logs' changes before each user turn (`turnDiffMessage`)
  * - `submit_verdict` is the reviewer's one way to answer (`terminate: true` ends the run); `read_diff` the one way the
  *   diff reaches it (`REVIEW_DIFF_ENV`)
  * - A wave's reviewer session is resumed for every review: each tool result older than its assignment reaches the model
  *   as a `STUB_PREFIX` line through Pi's `context` hook; the same stubs at every request keep the cached prefix
- * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, `notify_supervisor` and `start_fix` (`registerReviewerTools`)
+ * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, and `notify_supervisor` (`registerReviewerTools`)
  * - `bash` refuses a git command that changes the tree, the index, a branch or a remote (`changesGit`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `scout`, `feedback`, `contract_write`,
  *   `map_read`, `map_write`, `map_retire`, `module_map_write` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `order_wave`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
@@ -17,14 +16,10 @@
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each wave's contracts
  */
-import { WAVE_TIERS, type Tier } from "../settings.ts";
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { turnDiffMessage } from "./brainstorm-session.ts";
-import type { DiffWatch } from "memory-store";
 import { findWave, noteToSupervisor } from "../core-waves.ts";
 import { wavesHolding } from "../wave-start.ts";
-import { REVIEWER_FIX_CAP, startReviewerFix } from "../wave-fixes.ts";
 import { orderWave } from "../core-plan.ts";
 import { appendWaveEvents, listWaves, readWave } from "../waves.ts";
 import { validateTaskSpecs } from "../wave-tasks.ts";
@@ -37,7 +32,7 @@ import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_T
 import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
 import { WAVE_TASK_FIELDS } from "../feature.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
-import { DIFF_WATCH_ENV, REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
+import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { readExecutionPlan, writeExecutionPlan } from "../execution-plan.ts";
 import { PLANNED_WAVE, returnWaves, WAVE_RETURN } from "../feature-planner.ts";
 import { PLAN_DONE_TOOL, PLANNER_BRAINSTORM_TOOL, PLANNER_PLAN_ENV, PLANNER_REPO_ENV } from "../planner.ts";
@@ -50,7 +45,6 @@ import { agentChildEnv, agentValue, assignmentStartedAt, isFactoryPi, REVIEW_PLA
 import { registerVariants } from "./factory-agent.ts";
 
 export const NOTIFY_TOOL = "notify_supervisor";
-export const FIX_TOOL = "start_fix";
 
 /** Whose reviewer this is: the wave, the task under review (null: none) and the plan store (null: none). */
 export interface ReviewerIds {
@@ -368,7 +362,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
   });
 }
 
-/** `scout`, `feedback`, `notify_supervisor` and `start_fix` of a wave's reviewer; none ends the review. */
+/** `scout`, `feedback` and `notify_supervisor` of a wave's reviewer; none ends the review. */
 export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void {
   registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), true);
   registerFeedbackTool(pi, {
@@ -388,37 +382,6 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
       try {
         await noteToSupervisor(ids.wave, value, ids.task);
         return toolText("The supervisor gets the notice. Go on with the review.");
-      } catch (error) {
-        return failed(error);
-      }
-    },
-  });
-  pi.registerTool({
-    name: FIX_TOOL,
-    label: "Start fix",
-    description: [
-      "Add a `fix:` task to the wave: a coder writes the change and you review it like every task; it starts at once.",
-      `- Refused beyond ${REVIEWER_FIX_CAP} per wave: tell the supervisor with ${NOTIFY_TOOL} instead`,
-      "- Runs on the last tier of roles.coder unless model names a lighter one; a heavier one only for a fix that needs design (a new interface, a change across modules)",
-    ].join("\n"),
-    promptSnippet: "Start a fix: task in the wave for a coder",
-    parameters: {
-      type: "object",
-      required: ["title", "request"],
-      properties: {
-        title: { type: "string", description: "A conventional commit title, e.g. `fix(api): handle empty input`" },
-        request: { type: "string", description: "The complete request for the task's coder, who sees nothing else" },
-        model: { type: "string", enum: [...WAVE_TIERS], description: "The coder's tier, one of roles.coder; default its last" },
-      },
-    } as never,
-    async execute(_toolCallId, params: unknown) {
-      const title = nonEmptyString(isRecord(params) ? params.title : undefined);
-      const request = nonEmptyString(isRecord(params) ? params.request : undefined);
-      if (title === undefined || request === undefined) return toolError(`${FIX_TOOL}: title and request must not be empty`);
-      try {
-        const model = isRecord(params) && WAVE_TIERS.includes(params.model as Tier) ? (params.model as Tier) : undefined;
-        const key = await startReviewerFix(ids.wave, { title, request, ...(model ? { model } : {}) });
-        return toolText(`Task ${key} added to the wave; it starts at once. Go on with the review.`, { key });
       } catch (error) {
         return failed(error);
       }
@@ -650,12 +613,6 @@ export default function (pi: ExtensionAPI) {
       return { block: true, reason: "Refused: you never change the worktree, the index, a branch or a remote; you read and give instructions." };
     }
     return undefined;
-  });
-  pi.on("before_agent_start", async (event, ctx) => {
-    const diffWatch = agentValue(DIFF_WATCH_ENV);
-    if (!diffWatch || event.messageType !== "user") return undefined;
-    const message = await turnDiffMessage(JSON.parse(diffWatch) as DiffWatch, ctx.sessionManager.getBranch());
-    return message === undefined ? undefined : { message };
   });
   // A factory pi serves every role; a user's own pi has no values, so only the bare reviewer's verdict tool.
   const roles = isFactoryPi() ? CHILD_ROLES : (["reviewer"] as const);

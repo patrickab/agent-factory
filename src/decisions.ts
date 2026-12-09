@@ -83,7 +83,7 @@ export async function contractCause(store: unknown, name: unknown): Promise<Caus
   for (const file of await listWaves()) {
     const fold = file.fold;
     if (fold.plan !== store || !(fold.contracts ?? []).includes(String(name))) continue;
-    if (fold.stage !== "rejected" && fold.stage !== "blocked") continue;
+    if (fold.stage !== "blocked") continue;
     const key = await waveKey(file);
     const at = file.events.findLast((event) => event.kind === "stage")?.at ?? "";
     if (key !== undefined && (latest === undefined || at > latest.at)) latest = { at, key };

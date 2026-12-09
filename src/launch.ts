@@ -128,9 +128,8 @@ export async function runAfterCreate(exec: Exec, worktree: string, hooks?: strin
  * Built in the coder's session, so the map never goes into the task record.
  */
 export async function coderFirstMessage(payload: StartPayload, cwd: string): Promise<{ text: string; parts: ContextPartRecord[] }> {
-  const role = payload.settings.lane === "fast" ? "fast-coder" : "coder";
   const map = await coderMap(payload.facts ?? [], cwd);
-  const composed = await compose(role, { root: cwd, ...map, contracts: payload.prefix, request: payload.request });
+  const composed = await compose("coder", { root: cwd, lane: payload.settings.lane, ...map, contracts: payload.prefix, request: payload.request });
   return { text: composed.first, parts: composed.parts.filter((part) => !part.stable) };
 }
 

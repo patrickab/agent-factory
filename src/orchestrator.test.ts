@@ -3,7 +3,6 @@ import { beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
-import { waveDir } from "./wave-poke.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { writeStore } from "./store-test-kit.ts";
@@ -178,7 +177,7 @@ function writeMap(repo: string, memories: Record<string, string[]>) {
 
 test("the brief holds the plan document, the listed contracts' facts, the other contracts and the plan's scouts", async () => {
   const store = `plan-${crypto.randomUUID()}`;
-  const { id, repo } = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], done: [] }], store);
+  const { id, repo } = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], changes: [], done: [] }], store);
   const head = git(repo, "rev-parse", "HEAD");
   writeStore(join(caseDir, "stores"), store, { memories: { "run/contract/api/f": ["FACT-TEXT"] }, docs: { "run/contract/OTHER-CONTRACT.md": "other" } });
   writeMap(repo, { "map/area/a": [`src/a.ts:1 holds a\n(explored at ${head})`] });
@@ -259,7 +258,7 @@ test("two waves of one repository from the same base run in its pi-slot with byt
 
 test("the brief of a wave declared after another holds the facts of the contracts that wave lists", async () => {
   const store = `plan-${crypto.randomUUID()}`;
-  const a = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], done: [] }], store);
+  const a = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], changes: [], done: [] }], store);
   const b = await orchestrateableWave("GOAL", [], store, [a.id]);
   writeStore(join(caseDir, "stores"), store, { memories: { "run/contract/api/f": ["PRED-FACT"] }, docs: {} });
   await orchestrate(b.id, b.repo);
@@ -282,8 +281,8 @@ test("the wave's own part names the waves it comes after not merged, whose chang
 
 test("the brief puts the parts shared by the plan's waves first and the wave's own part last", async () => {
   const store = `plan-${crypto.randomUUID()}`;
-  const before = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], done: [] }], store);
-  const { id, repo } = await orchestrateableWave("OWN-GOAL", [{ kind: "contract", name: "own", paths: ["run/contract/own/f"], done: [] }], store, [before.id], undefined, "plan/w2");
+  const before = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], changes: [], done: [] }], store);
+  const { id, repo } = await orchestrateableWave("OWN-GOAL", [{ kind: "contract", name: "own", paths: ["run/contract/own/f"], changes: [], done: [] }], store, [before.id], undefined, "plan/w2");
   await appendWaveEvent(id, { at: new Date().toISOString(), kind: "update", goals: ["g1"] });
   writeStore(join(caseDir, "stores"), store, { memories: { "run/contract/api/f": ["PRED-FACT"], "run/contract/own/f": ["OWN-FACT"] }, docs: {} });
   await orchestrate(id, repo, {}, "PLAN-DOC");
@@ -302,18 +301,6 @@ test("the brief of a first turn holds the wave's tasks and the tasks running on 
   const brief = briefOf(id);
   for (const text of ["t1", "src/busy.ts"]) expect(brief).toContain(text);
 }, 30_000);
-
-test("a wave whose orchestrator began before the rename keeps its advisor directory and session", () => {
-  const cases = [
-    { name: "advisor", hasLegacyDir: true },
-    { name: "orchestrator", hasLegacyDir: false },
-  ];
-  for (const { name, hasLegacyDir } of cases) {
-    const id = crypto.randomUUID();
-    mkdirSync(join(waveDir(id), hasLegacyDir ? "advisor" : "reviews"), { recursive: true });
-    expect(orchestratorHome(id)).toEqual({ dir: join(waveDir(id), name), sessionId: name });
-  }
-});
 
 test("each kind of turn runs at the level its wave's level gives it", async () => {
   const cases: [ThinkingLevel | undefined, string[]][] = [
@@ -343,8 +330,8 @@ test("a ruling on the wave opens differently for failed suites and a rejection, 
   const { id, repo } = await orchestrateableWave("GOAL", []);
   const { fold } = await readWave(id);
   const prompts: string[] = [];
-  for (const [stage, detail] of [["blocked", "SUITES-DETAIL"], ["rejected", "REJECTION-DETAIL"]] as const) {
-    await ruleOn({ ...fold, stage, plan: fold.plan as string }, null, detail, deps);
+  for (const [reason, detail] of [["gates", "SUITES-DETAIL"], ["rejected", "REJECTION-DETAIL"]] as const) {
+    await ruleOn({ ...fold, stage: "blocked", reason, plan: fold.plan as string }, null, detail, deps);
     prompts.push(lastPrompt());
     expect(prompts.at(-1)).toContain(detail);
     expect(turnSubject(prompts.at(-1) as string)).toBe("ruling");

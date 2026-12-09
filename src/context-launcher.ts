@@ -2,8 +2,6 @@
  * The one home of every role's initial context: the ordered parts of its system prompt and of its first message.
  * - A launcher gathers inputs (data, or a section body rendered from data) and calls `compose`; the order of the parts
  *   and their headings live in `CONTEXTS`
- * - Placeholders (`{{log.schema}}`, memory-store's log) are filled only with `inputs.repo`, and only in the system prompt's
- *   fragments and the `rolePrompt` input: never in a file, the map, another input or the first message
  * - The map parts come from the `repo-map` package: `moduleMapInputs` and `mapPart` compose them for a directory
  * - Imports only `node:`, plain modules and packages: the scout runner and the coder's Pi load it
  * - Each role's declaration also holds its tools and `factory` actions (`roleTools`); role-settings and core only as types
@@ -13,6 +11,7 @@ import { appendFile, mkdir, readdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import * as prompts from "./prompts.ts";
 import type { AgentRole } from "./role-settings.ts";
+import type { TaskLane } from "./task-shape.ts";
 import type { ActionName } from "./core.ts";
 import { readJsonl } from "./util.ts";
 // Registers the brainstorm logs, which the role prompts' placeholders name.
@@ -40,14 +39,11 @@ import {
   PROMPT_TASKS,
   SCOUT_BRIEF_INSTRUCTION,
 } from "./prompts.ts";
-import { fillPlaceholders, type DiffWatch } from "memory-store";
 
 /** One launch context: a role, or a role's message kind where its first message differs. */
 export type ContextRole =
   | "coder"
   | "documenter"
-  | "fast-coder"
-  | "fast-documenter"
   | "reviewer"
   | "reviewer-fit"
   | "task-reviewer"
@@ -95,9 +91,10 @@ export type ContextPart =
   | { file: readonly string[]; heading?: string; otherwise?: ContextPart }
   | { input: ContextInput; heading?: string };
 
-type RoleContext = { system: readonly ContextPart[]; first: readonly ContextPart[]; tools: RoleTools };
+/** `fastSystem`: the system prompt of a fast-lane task, for the roles a task runs as. */
+type RoleContext = { system: readonly ContextPart[]; fastSystem?: readonly ContextPart[]; first: readonly ContextPart[]; tools: RoleTools };
 
-export type ContextInputs = { root: string; repo?: string } & Partial<Record<ContextInput, string>>;
+export type ContextInputs = { root: string; lane?: TaskLane } & Partial<Record<ContextInput, string>>;
 
 /** A role that sees tools: an agent role, or the user's own pi. */
 export type ToolRole = AgentRole | "supervisor";
@@ -137,7 +134,7 @@ const EDITING_TOOLS: RoleTools = {
 };
 const REVIEWER_TOOLS: RoleTools = {
   actions: [],
-  factoryTools: ["read_diff", "scout", "feedback", "notify_supervisor", "start_fix", "submit_verdict"],
+  factoryTools: ["read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict"],
   otherTools: READING_AND_BASH_TOOLS,
 };
 
@@ -145,16 +142,16 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
   // The repository's coder role prompt reaches coder and documenter as Pi's `factory_role` section (pi/index.ts), not from here.
   coder: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_CODER, REPOSITORY_RULES],
+    fastSystem: [PROMPT_CORE, PROMPT_CODE_QUALITY, PROMPT_FAST_LANE, REPOSITORY_RULES],
     first: TASK_FIRST,
     tools: EDITING_TOOLS,
   },
   documenter: {
     system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, PROMPT_DOCUMENTER, REPOSITORY_RULES],
+    fastSystem: [PROMPT_CORE, PROMPT_DOCUMENTATION, PROMPT_FAST_LANE, REPOSITORY_RULES],
     first: TASK_FIRST,
     tools: EDITING_TOOLS,
   },
-  "fast-coder": { system: [PROMPT_CORE, PROMPT_CODE_QUALITY, PROMPT_FAST_LANE, REPOSITORY_RULES], first: TASK_FIRST, tools: EDITING_TOOLS },
-  "fast-documenter": { system: [PROMPT_CORE, PROMPT_DOCUMENTATION, PROMPT_FAST_LANE, REPOSITORY_RULES], first: TASK_FIRST, tools: EDITING_TOOLS },
   reviewer: {
     system: REVIEWER_SYSTEM,
     first: [
@@ -285,45 +282,37 @@ function fragmentName(text: string): string {
   return entry[0];
 }
 
-/** A part's record, null when omitted; `fill` fills a fragment's placeholders (identity when not filled). */
-async function renderPart(part: ContextPart, inputs: ContextInputs, stable: boolean, fill: (text: string) => Promise<string>): Promise<ContextPartRecord | null> {
-  if (typeof part === "string") return part === "" ? null : contextPart(fragmentName(part), PROMPTS_SOURCE, stable, await fill(part));
+/** A part's record, null when omitted. */
+function renderPart(part: ContextPart, inputs: ContextInputs, stable: boolean): ContextPartRecord | null {
+  if (typeof part === "string") return part === "" ? null : contextPart(fragmentName(part), PROMPTS_SOURCE, stable, part);
   if ("input" in part) {
     const value = inputs[part.input] ?? "";
     if (value === "") return null;
-    const text = withHeading(part.heading, part.input === "rolePrompt" ? await fill(value) : value);
+    const text = withHeading(part.heading, value);
     return contextPart(part.input, "input", stable, text);
   }
   const path = part.file.map((name) => join(inputs.root, name)).find((candidate) => existsSync(candidate));
-  if (path === undefined) return part.otherwise === undefined ? null : renderPart(part.otherwise, inputs, stable, fill);
+  if (path === undefined) return part.otherwise === undefined ? null : renderPart(part.otherwise, inputs, stable);
   const heading = part.heading?.replace("{file}", basename(path));
   return contextPart(basename(path), path, stable, withHeading(heading, readFileSync(path, "utf8").trim()));
 }
 
-async function renderParts(parts: readonly ContextPart[], inputs: ContextInputs, stable: boolean, fill: (text: string) => Promise<string>): Promise<ContextPartRecord[]> {
-  const records = await Promise.all(parts.map((part) => renderPart(part, inputs, stable, fill)));
+function renderParts(parts: readonly ContextPart[], inputs: ContextInputs, stable: boolean): ContextPartRecord[] {
+  const records = parts.map((part) => renderPart(part, inputs, stable));
   return records.filter((record) => record !== null && record.text !== "") as ContextPartRecord[];
 }
 
 const joinTexts = (parts: readonly ContextPartRecord[]): string => parts.map((part) => part.text).join("\n\n");
 
-/** The `role`'s system prompt and first message from `inputs`, their parts, and the watch of the placeholders filled in the system prompt. */
-export async function compose(role: ContextRole, inputs: ContextInputs): Promise<{ system: string; first: string; watch: DiffWatch; parts: ContextPartRecord[] }> {
-  const { repo } = inputs;
-  const watch: DiffWatch = { repo: repo ?? "", diffs: [], seen: {} };
-  const fill = async (text: string): Promise<string> => {
-    if (repo === undefined) return text;
-    const filled = await fillPlaceholders(text, repo);
-    const newDiffs = filled.watch.diffs.filter((diff) => !watch.diffs.some((seen) => seen.log === diff.log && seen.schema === diff.schema));
-    watch.diffs.push(...newDiffs);
-    Object.assign(watch.seen, filled.watch.seen);
-    return filled.text;
-  };
+/** The `role`'s system prompt and first message from `inputs`, and their parts. */
+export async function compose(role: ContextRole, inputs: ContextInputs): Promise<{ system: string; first: string; parts: ContextPartRecord[] }> {
   const context = CONTEXTS[role];
-  const keep = async (text: string): Promise<string> => text;
-  const systemParts = await renderParts(context.system, inputs, true, fill);
-  const firstParts = await renderParts(context.first, inputs, false, keep);
-  return { system: joinTexts(systemParts), first: joinTexts(firstParts), watch, parts: [...systemParts, ...firstParts] };
+  const isFastLane = inputs.lane === "fast";
+  const system = isFastLane ? context.fastSystem : context.system;
+  if (system === undefined) throw new Error(`Role ${role} has no fast lane`);
+  const systemParts = renderParts(system, inputs, true);
+  const firstParts = renderParts(context.first, inputs, false);
+  return { system: joinTexts(systemParts), first: joinTexts(firstParts), parts: [...systemParts, ...firstParts] };
 }
 
 /** A line of an agent session's context record: a launch opens, `parts` adds to it, `first_answer` gives its first request's cache share. */

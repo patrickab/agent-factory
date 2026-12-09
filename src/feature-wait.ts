@@ -16,7 +16,7 @@ export const WAIT = feature({
           "- A task or wave started from a Pi session reports back on its own; elsewhere block on tasks.wait instead of polling",
           "- Give exactly one of ids, tag and wave; ids may also name gate proofs",
           "- A task rests with no runner in waiting_approve, waiting_answer, blocked, done or cancelled, or interrupted; it needs attention resting and not done (a cancelled task of a watched wave left the wave and needs none)",
-          "- A wave rests merged or cancelled; it needs attention rejected, blocked, waiting_approve, interrupted, building with tasks that can never start while none of its tasks runs, or queued after a cancelled wave",
+          "- A wave rests merged or cancelled; it needs attention blocked, interrupted, building with tasks that can never start while none of its tasks runs, or queued after a cancelled wave",
           "  - A queued wave that can still start keeps the wait going; its tasks resting while it builds, reviews or merges is not the end",
           "- Answers {tasks, waves, proofs, attention: ids needing attention, timedOut}",
           "- Refused (invalid) without exactly one of ids, tag and wave; not_found for an unknown id or wave",

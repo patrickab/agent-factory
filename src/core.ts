@@ -37,7 +37,7 @@ export type ActionName = (typeof FEATURES)[number] extends infer F ? (F extends 
 /**
  * `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the
  * environment of every runner the action starts (default `process.env`). `origin`: the calling Pi session's id
- * (`tasks.start` and `waves.start` record it); the CLI and MCP give none.
+ * (`tasks.start` and `waves.start` record it); the CLI gives none.
  */
 export interface CallOptions {
   cwd?: string;

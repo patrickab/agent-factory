@@ -28,7 +28,7 @@ describe("the wave runner", () => {
 
   test("waves.add moves a rejected wave again and pokes the runner", async () => {
     await waveRepo();
-    await appendWaveEvent(WAVE(), { kind: "stage", stage: "rejected", reason: null });
+    await appendWaveEvent(WAVE(), { kind: "stage", stage: "blocked", reason: "rejected" });
     // A live runner holds the wave (this process): the poke leaves its marker and starts none.
     await holding(async () => {
       const added = ((await callAction("waves.add", { id: WAVE(), tasks: [{ key: "fix", title: "feat: Fix b", request: "fix b", after: ["a"] }] })) as { wave: WaveView }).wave;

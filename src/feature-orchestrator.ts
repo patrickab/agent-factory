@@ -53,7 +53,7 @@ export const ORCHESTRATOR = feature({
       true,
       (params, result: MessageResult) =>
         decision(waveCard(result.wave, ""), `message to the orchestrator of wave ${result.wave.tag}`, typeof params.text === "string" ? params.text : undefined, [
-          { label: "read", text: "building: a turn at once; reviewing, merging, waiting_approve: a notice; else the orchestrator's next turn" },
+          { label: "read", text: "building: a turn at once; reviewing, merging: a notice; else the orchestrator's next turn" },
         ]),
       (params) => orchestratorQuestionCause(params.id),
     ),

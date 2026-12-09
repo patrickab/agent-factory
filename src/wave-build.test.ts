@@ -76,7 +76,7 @@ describe("a wave stacked on a wave not merged", () => {
     const { repo, predecessor } = await stackedWave("done");
     const b = taskRecord(repo, "b", 2);
     git(repo, "branch", b.branch, BRANCH);
-    await appendWaveEvent(predecessor, { kind: "stage", stage: "rejected", reason: null });
+    await appendWaveEvent(predecessor, { kind: "stage", stage: "blocked", reason: "rejected" });
     const running = runWave(WAVE());
     await until(async () => (await heldDetail()) !== undefined, 20_000);
     expect((await getWave()).stage).toBe("building");

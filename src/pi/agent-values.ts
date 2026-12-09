@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { ARCHITECT_PLAN_ENV } from "../architect.ts";
 import { ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
 import { PLANNER_PLAN_ENV, PLANNER_REPO_ENV } from "../planner.ts";
-import { DIFF_WATCH_ENV, REVIEW_DIFF_ENV } from "../review.ts";
+import { REVIEW_DIFF_ENV } from "../review.ts";
 import { AGENT_ROLE_ENV } from "../role-settings.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_ID_ENV, SCOUT_STORE_ENV } from "../scouts.ts";
@@ -40,7 +40,6 @@ export const AGENT_VALUE_NAMES: readonly string[] = [
   REVIEW_TASK_ENV,
   REVIEW_PLAN_ENV,
   REVIEW_DIFF_ENV,
-  DIFF_WATCH_ENV,
   SCOUT_ID_ENV,
   SCOUT_DIR_ENV,
   SCOUT_STORE_ENV,

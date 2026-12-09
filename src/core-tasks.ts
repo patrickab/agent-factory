@@ -61,7 +61,7 @@ export interface TaskView {
   wave: string | null;
   /** `contexts.get` handles of its coder and of its reviewer (the wave's reviewer in a wave). */
   contextHandles: { coder: string; reviewer: string };
-  /** The Pi session that started the task (a wave's task: the wave's); null when none did (CLI, MCP). */
+  /** The Pi session that started the task (a wave's task: the wave's); null when none did (CLI). */
   origin: string | null;
   sessionId: string;
   sessionPath: string | null;

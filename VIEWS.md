@@ -5,9 +5,9 @@ from the state. Three forms come from it:
 
 - **Full view**: the action's JSON result, stable and complete, for programs: `callAction`, `factory <action> --json`,
   the `result` in a tool's `details`. Every action's parameters: `factory actions <name>`
-- **Agent's text**: the card as text (`cardText`), for a model's context: the `factory` tool in Pi, the MCP tool, the
+- **Agent's text**: the card as text (`cardText`), for a model's context: the `factory` tool in Pi, the
   CLI without `--json`, the text of a notice
-- **Card**: for people. A surface (Pi's TUI, gigachad-bot, `factory-tui`) renders the card and never parses the
+- **Card**: for people. A surface (Pi's TUI, gigachad-bot) renders the card and never parses the
   agent's text
 
 ## The agent's text
@@ -34,7 +34,7 @@ waves.start takes overrides the tasks inherit, but the declaration has no field 
 A wave, as `waves.get` answers it:
 
 ```
-wave factory/w1  id 3f2a91c0  rejected  1/3 done  $18.40
+wave factory/w1  id 3f2a91c0  blocked   1/3 done  $18.40
   wave: the wave mechanism
   tasks: record done (record00), actions running (actions0), docs pending (docs0000)
   review: 2: rejected
@@ -78,7 +78,7 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
   follow-up holds the same parts),
   `decision` (a supervisor's action that settles something: `answers` names the notice it settles, read from state
   when the action runs; logged per origin, `decisions.list`), `action` (any other result: lists, settings, models)
-- **Tones**: `attention` for what needs a ruling (a question, blocked, rejected, waiting for approve, interrupted,
+- **Tones**: `attention` for what needs a ruling (a question, blocked, a task waiting for approve, interrupted,
   tasks that can never start, failing gates); everything else, a merged wave included, is `quiet`
 
 ## Pi

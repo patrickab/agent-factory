@@ -32,7 +32,7 @@ export interface ProofDeclaration {
   branch: string;
   /** The tip the proof runs on. */
   commit: string;
-  /** The declaring Pi session, null from the CLI and MCP. */
+  /** The declaring Pi session, null from the CLI. */
   origin: string | null;
   createdAt: string;
 }

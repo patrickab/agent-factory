@@ -33,7 +33,7 @@ const ALL: Scope[] = ["repo", "task", "wave"];
 
 /** Every setting, once: its schema, its default (none: resolved elsewhere), the scopes that take it. */
 export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scopes: Scope[] }> = {
-  merge: { schema: { type: "string", enum: ["auto", "review"], description: "auto: merge a passed round. review: wait for approve" }, default: "auto", scopes: ALL },
+  merge: { schema: { type: "string", enum: ["auto", "review"], description: "auto: merge a passed round. review: wait for approve" }, default: "auto", scopes: ["repo", "task"] },
   maxRounds: { schema: { type: "integer", minimum: 1, maximum: MAX_ROUNDS_LIMIT }, default: 2, scopes: ALL },
   review: { schema: { type: "boolean", description: "Run the reviewer on every round" }, default: false, scopes: ALL },
   models: { schema: { type: "object", properties: Object.fromEntries(TIERS.map((tier) => [tier, MODEL])) }, scopes: ALL },
@@ -112,18 +112,9 @@ export function checkValue(schema: Schema, value: unknown, name: string): unknow
   return checked;
 }
 
-/** `roles` in today's names: a stored `advisor` is the orchestrator's, a set `orchestrator` wins. */
-export function currentRoles(roles: Record<string, unknown>): Record<string, unknown> {
-  const { advisor, ...current } = roles;
-  const isStoredBeforeRename = advisor !== undefined && !("orchestrator" in roles);
-  return isStoredBeforeRename ? { ...current, orchestrator: advisor } : current;
-}
-
 /** The keys of `raw` that `scope` takes, checked; others dropped. Nothing is `{}`. `prefix` goes before a wrong key's name. */
 export function checkSettings(raw: unknown, scope: Scope, prefix = ""): StoredSettings {
   if (raw === null || raw === undefined) return {};
-  // Settings stored before the rename name the orchestrator's role `advisor`.
-  if (isRecord(raw) && isRecord(raw.roles)) raw = { ...raw, roles: currentRoles(raw.roles) };
   const keys = Object.keys(SETTINGS).filter((key) => SETTINGS[key].scopes.includes(scope));
   const schema = { type: "object", properties: Object.fromEntries(keys.map((key) => [key, SETTINGS[key].schema])) };
   return checkValue(schema, raw, prefix === "" ? "settings" : prefix.slice(0, -1)) as StoredSettings;

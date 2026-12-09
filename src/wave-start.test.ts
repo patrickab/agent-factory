@@ -9,7 +9,7 @@ import { caseDir, caseTests, expectError, fakeRecord, getWave, git, makeRepo, pr
 import { startWaveTasks, WAVE_START_HANDLERS } from "./wave-start.ts";
 import { listTasks, writeTask } from "./tasks.ts";
 import { liveWaveRunners, pokeWave, stopWaveRunners, wavePokePath } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, listWaves, readWave, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, listWaves, readWave, type WaveReason, type WaveView } from "./waves.ts";
 
 useCoreFixture();
 
@@ -65,8 +65,8 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const wave = await startWave(repo, [spec("a")]);
     await until(async () => taskOf(await getWave(wave.id), "a").taskId !== null);
-    await appendWaveEvent(wave.id, { kind: "stage", stage: "rejected", reason: null });
-    expect((await getWave(wave.id)).stage).toBe("rejected");
+    await appendWaveEvent(wave.id, { kind: "stage", stage: "blocked", reason: "rejected" });
+    expect((await getWave(wave.id)).stage).toBe("blocked");
     // A stage change pokes the runner (as the actions do), which sees the wave rest and ends.
     await pokeWave(wave.id);
     await until(async () => (await liveWaveRunners(wave.id)).length === 0);
@@ -275,7 +275,7 @@ describe("waves", () => {
     const WAVE_N = (n: number) => waveId(5, n);
 
     /** A wave written directly on `repo` with its branch holding one commit (`<n>.txt`), resting `stage`. */
-    async function predecessor(repo: string, tag: string, n: number, stage: "rejected" | "blocked" = "rejected"): Promise<string> {
+    async function predecessor(repo: string, tag: string, n: number, reason: WaveReason = "rejected"): Promise<string> {
       const id = WAVE_N(n);
       const branch = `main-${tag.replaceAll("/", "-")}`;
       const base = git(repo, "rev-parse", "main");
@@ -285,7 +285,7 @@ describe("waves", () => {
       git(repo, "commit", "--quiet", "-m", `feat: ${n}`);
       git(repo, "checkout", "--quiet", "main");
       await createWave({ id, repo, tag, plan: null, title: `feat: wave ${tag}`, request: "r", branch, target: "main", base, origin: null, createdAt: `2026-01-0${n}T00:00:00.000Z`, overrides: {} });
-      await appendWaveEvent(id, { kind: "stage", stage, reason: stage === "blocked" ? "gates" : null });
+      await appendWaveEvent(id, { kind: "stage", stage: "blocked", reason });
       return id;
     }
 

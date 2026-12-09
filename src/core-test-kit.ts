@@ -27,6 +27,7 @@ import { stopProcesses } from "./spawn.ts";
 import { listTasks, type TaskRecord } from "./tasks.ts";
 import { stopWaveRunners } from "./wave-poke.ts";
 import type { AgentTable, FactoryTree } from "./view-rows.ts";
+import { memoryStoreRoot } from "./store.ts";
 import { listWaves, type WaveView } from "./waves.ts";
 
 /**
@@ -92,7 +93,7 @@ mkdirSync(dir, { recursive: true });
 const file = join(dir, readdirSync(dir).find((name) => name.endsWith("_" + id + ".jsonl")) ?? "2026-01-01T00-00-00-000Z_" + id + ".jsonl");
 if (!existsSync(file)) writeFileSync(file, JSON.stringify({ type: "session", version: 3, id, cwd: process.cwd() }) + "\\n");
 
-const CODER_ROLES = ["coder", "documenter", "fast-coder", "fast-documenter"];
+const CODER_ROLES = ["coder", "documenter"];
 const message = (text, cost) => emit({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text }], usage: usage(cost) } });
 let tools;
 // The real tools of the factory entry (the first \`-e\`), loaded once per fake pi; each reads its role at call time.
@@ -409,7 +410,7 @@ export function useCoreFixture(): void {
     caseDir = join(scratch, `case-${++caseCount}`);
     mkdirSync(caseDir);
     // Pi-slots as many as a test starts agents: a test runs the same on every machine.
-    Object.assign(process.env, { PATH: testPath, HOME: scratch, PI_CODING_AGENT_DIR: join(caseDir, "agent"), FAKE_PI_LOG: join(caseDir, "fake-pi.log"), FACTORY_PI_SLOTS: "64", ...GIT_ENV });
+    Object.assign(process.env, { PATH: testPath, HOME: scratch, PI_CODING_AGENT_DIR: join(caseDir, "agent"), MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_PI_LOG: join(caseDir, "fake-pi.log"), FACTORY_PI_SLOTS: "64", ...GIT_ENV });
     // Starting a task needs a factory models list; a test that wants none removes it.
     mkdirSync(join(caseDir, "agent", "factory"), { recursive: true });
     // With the models of defaults.yaml: a task without models of its own runs on them.
@@ -619,7 +620,7 @@ export const taskOf = (wave: WaveView, key: string) => {
 export const reviewGate = () => join(caseDir, "orchestrator-gate");
 
 export const writeExecutionPlanFile = (store: string, entries: { tag: string; after: string[] }[]) => {
-  const dir = join(String(process.env.MEMORY_STORE_ROOT), store, "run");
+  const dir = join(memoryStoreRoot(), store, "run");
   mkdirSync(dir, { recursive: true });
   const waves = entries.map(({ tag, after }) => ({ tag, title: `feat: ${tag}`, goals: ["g"], scope: "s", after, reading: [], tasks: [], orchestrated: false }));
   writeFileSync(join(dir, "execution-plan.jsonl"), `${JSON.stringify({ seq: 1, at: "2026-01-01T00:00:00.000Z", by: "planner", op: "add", id: "execution_plan-1", data: { waves: JSON.stringify(waves) } })}\n`);

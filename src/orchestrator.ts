@@ -22,7 +22,6 @@
  * - A building wave holding a message or contract change not told gets a relay turn (`relayChanges`) to pass it on to its coders
  */
 import { mkdir, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { withLock } from "./lock.ts";
 import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "./review.ts";
@@ -52,9 +51,6 @@ export const ORCHESTRATOR_WORKTREE_ENV = "FACTORY_ORCHESTRATOR_WORKTREE";
 export const ORCHESTRATOR_TURN_LOCK = "turn.lock";
 /** The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's reviews. */
 export function orchestratorHome(waveId: string): { dir: string; sessionId: string } {
-  // A wave whose orchestrator began before the rename keeps its `advisor` directory and session.
-  const legacyDir = join(waveDir(waveId), "advisor");
-  if (existsSync(legacyDir)) return { dir: legacyDir, sessionId: "advisor" };
   return { dir: join(waveDir(waveId), "orchestrator"), sessionId: "orchestrator" };
 }
 
@@ -333,12 +329,13 @@ export async function answerQuestion(fold: WaveFold & { plan: string }, task: { 
 }
 
 /**
- * The orchestrator's ruling turn on the block of `task` (null: the wave's rejection or failed suites, by `fold.stage`), `detail` what blocked it.
+ * The orchestrator's ruling turn on the block of `task` (null: the wave's rejection or failed suites, by `fold.reason`), `detail` what blocked it.
  * Answers whether it ran, false when cut short.
  */
 export async function ruleOn(fold: WaveFold & { plan: string }, task: { id: string; key: string } | null, detail: string, deps: TurnDeps): Promise<boolean> {
-  const waveSubject = fold.stage === "blocked" ? `Wave ${fold.tag} had its suites fail before its merge` : `Wave ${fold.tag} was rejected after its fix tasks`;
-  const closing = fold.stage === "blocked" && task === null
+  const isRejected = fold.reason === "rejected";
+  const waveSubject = !isRejected ? `Wave ${fold.tag} had its suites fail before its merge` : `Wave ${fold.tag} was rejected after its fix tasks`;
+  const closing = !isRejected && task === null
     ? "Read the output file the detail names and rule with add_task for a fix task that names the failing tests. What you leave unruled goes to the supervisor."
     : "Rule with retry_task (another round, with your message), add_task with replaces (a new task in place of the blocked one) or add_task for a fix. What you leave unruled goes to the supervisor.";
   const subject = task === null ? waveSubject : `Task ${task.key} (${task.id}) of wave ${fold.tag} is blocked after its rounds`;

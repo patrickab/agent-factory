@@ -7,8 +7,7 @@
     ".": "./src/core.ts"
   },
   "bin": {
-    "factory": "./src/cli.ts",
-    "factory-mcp": "./src/mcp.ts"
+    "factory": "./src/cli.ts"
   },
   "scripts": {
     "test": "bun test",
@@ -27,7 +26,6 @@
     "memory-store": "git+file:///home/noob/git/memory-store"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "memory-store": "git+file:///home/noob/git/memory-store",
     "repo-map": "git+file:///home/noob/git/repo-map"
   }

@@ -26,7 +26,7 @@ import { recordNeverStart } from "./wave-start.ts";
 import { lookWave } from "./wave-views.ts";
 import { undoConflictBranch } from "./wave-fixes.ts";
 
-export type WaveActionName = "waves.add" | "waves.retry" | "waves.approve" | "waves.cancel" | "waves.remove";
+export type WaveActionName = "waves.add" | "waves.retry" | "waves.cancel" | "waves.remove";
 
 /** `waves.remove` removes a done task with its wave: it refuses only a running task or one waiting for its answer. */
 function requireRemovable(view: TaskView): void {
@@ -204,7 +204,7 @@ export const WAVE_HANDLERS = {
     const file = await findWave(params.id);
     const { view } = await lookWave(file.declaration.id);
     const { id } = view;
-    if (!view.actions.includes("waves.retry")) throw new FactoryError("refused", `wave ${short(id)} is ${waveStageText(view)}, retry needs blocked or interrupted`);
+    if (!view.actions.includes("waves.retry")) throw new FactoryError("refused", `wave ${short(id)} is ${waveStageText(view)}, retry needs blocked (not rejected: rule on it with waves.add or a ruling) or interrupted`);
     // Blocked with tasks not started or not finished (a launch failed): build again, the runner starts them. Blocked
     // otherwise: review and merge again from the rebase. Interrupted: the runner resumes the stage the log holds.
     if (view.stage === "blocked") {
@@ -238,13 +238,6 @@ export const WAVE_HANDLERS = {
     const refused = outcomes.flatMap((outcome) => (outcome.why === null ? [] : [{ id: outcome.id, why: outcome.why }]));
     await pokeWaveRunner(id, env);
     return { wave: (await lookWave(id)).view, retried, refused };
-  },
-
-  "waves.approve": async (params, { env }) => {
-    const { id } = (await findWave(params.id)).declaration;
-    await moveWave(id, "waiting_approve", "merging", "approve needs waiting_approve");
-    await pokeWaveRunner(id, env);
-    return { wave: (await lookWave(id)).view };
   },
 
   "waves.cancel": async (params, { env }) => {

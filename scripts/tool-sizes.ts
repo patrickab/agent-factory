@@ -81,8 +81,6 @@ function launcherValues(role: string): Record<string, string> {
   switch (role) {
     case "coder":
     case "documenter":
-    case "fast-coder":
-    case "fast-documenter":
       return { FACTORY_TASK_SESSION: "1" };
     case "orchestrator":
       return { FACTORY_ORCHESTRATOR_PLAN: "plan", FACTORY_ORCHESTRATOR_WAVE: "wave", FACTORY_ORCHESTRATOR_WORKTREE: repo };

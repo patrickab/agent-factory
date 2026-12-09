@@ -16,7 +16,7 @@ export const WAVES = feature({
   name: "waves",
   actions: {
     "waves.start": spec(
-      { summary: "Declare a wave: tasks, a goal its orchestrator works out, or both, on one new branch off the target, reviewed and merged once", help: "- Branch: `<target>-<tag with / as ->`, cut off the target (a plan's central branch when plan is set, else the checked-out branch)\n- Needs tasks, a goal or both; each task starts once the tasks it names in after are done\n- With goal: the wave starts orchestrating; its orchestrator reads the code, writes contracts and the tasks beyond those given\n- With after: queued; its branch is cut and its tasks start once every wave in after has merged its tasks, on a stack commit holding the changes of those not yet merged; a conflict between them keeps it queued\n- mergeOnly: waves of after it starts beside, on the target's tip; its tasks start, and it reviews and merges, only once they merged\n- Settings (merge, rounds, review, models) are resolved once from the repository's over overrides and kept by the wave\n- Answers `{wave}`: the wave's view, stage queued or started\n- Refused (invalid): empty tag, title or request; a title not conventional; neither tasks nor goal; goal, goals or contracts without plan; invalid tasks; mergeOnly naming a wave not in after; a branch name git rejects\n- Refused: a repository not registered; a missing model; tasks whose files overlap with no after path between them, or overlap an open wave it is not ordered with; the branch exists and is not a cancelled wave's" },
+      { summary: "Declare a wave: tasks, a goal its orchestrator works out, or both, on one new branch off the target, reviewed and merged once", help: "- Branch: `<target>-<tag with / as ->`, cut off the target (a plan's central branch when plan is set, else the checked-out branch)\n- Needs tasks, a goal or both; each task starts once the tasks it names in after are done\n- With goal: the wave starts orchestrating; its orchestrator reads the code, writes contracts and the tasks beyond those given\n- With after: queued; its branch is cut and its tasks start once every wave in after has merged its tasks, on a stack commit holding the changes of those not yet merged; a conflict between them keeps it queued\n- mergeOnly: waves of after it starts beside, on the target's tip; its tasks start, and it reviews and merges, only once they merged\n- Settings (rounds, review, models) are resolved once from the repository's over overrides and kept by the wave\n- Answers `{wave}`: the wave's view, stage queued or started\n- Refused (invalid): empty tag, title or request; a title not conventional; neither tasks nor goal; goal, goals or contracts without plan; invalid tasks; mergeOnly naming a wave not in after; a branch name git rejects\n- Refused: a repository not registered; a missing model; tasks whose files overlap with no after path between them, or overlap an open wave it is not ordered with; the branch exists and is not a cancelled wave's" },
       {
         repo: REPO,
         tag: { ...TAG, description: "Its tasks carry it" },
@@ -50,14 +50,14 @@ export const WAVES = feature({
           description:
             "The coders work by them; core is added when it exists. Needs plan",
         },
-        overrides: { type: "object", description: "merge review: wait for waves.approve", properties: schemaOf("wave") },
+        overrides: { type: "object", properties: schemaOf("wave") },
       },
       ["repo", "tag", "title", "request"],
       true,
       (_params, result: { wave: WaveView }) => waveCard(result.wave, `${result.wave.stage === "queued" ? "declared" : "started"} wave ${result.wave.tag}`),
     ),
     "waves.add": spec(
-      { summary: "Add tasks to a wave", help: "- after may name the wave's existing keys\n- A rejected, blocked, reviewing or waiting_approve wave builds again\n- Pending tasks that can never start (a task they wait for was cancelled or removed) are dropped: they count as cancelled\n- Answers `{wave}`\n- Refused: a merged or cancelled wave; invalid tasks or a missing model; overlapping files as for waves.start" },
+      { summary: "Add tasks to a wave", help: "- after may name the wave's existing keys\n- A blocked or reviewing wave builds again\n- Pending tasks that can never start (a task they wait for was cancelled or removed) are dropped: they count as cancelled\n- Answers `{wave}`\n- Refused: a merged or cancelled wave; invalid tasks or a missing model; overlapping files as for waves.start" },
       {
         id: WAVE_ID,
         tasks: { type: "array", description: "As for waves.start", items: WAVE_TASK_ITEM },
@@ -70,7 +70,7 @@ export const WAVES = feature({
         const text = added.map((task) => `- **${String(task.key)}**: ${String(task.title)}`).join("\n");
         return { ...decision(waveCard(result.wave, ""), `added ${plural(added.length, "task")} to wave ${result.wave.tag}`, text), kind: "action" };
       },
-      (params) => waveCause(params.id, ["rejected", "blocked"]),
+      (params) => waveCause(params.id, ["blocked"]),
     ),
     "waves.get": spec({ summary: "Show one wave with its tasks and agents", help: "- Answers `{wave, agents}`\n  - wave: declaration, stage, contracts, tasks (request as markdown, files, state, usage), counts, task reviews, reviews, merge, feedback, usage\n  - agents: AgentRow each with its recorded launch; its id is the contexts.get handle\n- Refused (not_found): no wave matches id" }, { id: WAVE_ID }, ["id"], false, (_params, result: { wave: WaveView }) =>
       waveCard(result.wave, `wave ${result.wave.tag}`),
@@ -113,9 +113,6 @@ export const WAVES = feature({
         return decision(waveCard(result.wave, ""), `retried wave ${result.wave.tag}`, ...(lines.length > 0 ? [lines.join("\n")] : []));
       },
       (params) => waveCause(params.id),
-    ),
-    "waves.approve": spec({ summary: "Merge a wave waiting for approve", help: "- For a wave whose merge setting is review\n- Answers `{wave}`\n- Refused: the wave is not waiting_approve" }, { id: WAVE_ID }, ["id"], true, (_params, result: { wave: WaveView }) =>
-      waveCard(result.wave, `approved wave ${result.wave.tag}`),
     ),
     "waves.cancel": spec(
       { summary: "Stop a wave and cancel its unfinished tasks", help: "- Stops its runner; its branch stays\n- Waves after it that have not started can never start; started ones stacked on it are told\n- Answers `{wave}`\n- Refused: the wave is merged or cancelled already\n- Failed: cancelled, but cleaning up its tasks or branch failed; the error names what to do by hand" },

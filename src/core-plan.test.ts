@@ -9,7 +9,7 @@ import { caseDir, expectError, fakeRecord, makeRepo, prompts, restingTask, RUN, 
 import { writeTask, type TaskRecord } from "./tasks.ts";
 import type { FactoryErrorCode } from "./util.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, readWave, type WaveDeclaration, type WaveStage, type WaveTaskEntry, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, readWave, type WaveDeclaration, type WaveReason, type WaveStage, type WaveTaskEntry, type WaveView } from "./waves.ts";
 import { writePlanFile } from "./plan-file.ts";
 
 useCoreFixture();
@@ -178,7 +178,7 @@ describe("tasks.update by wave and key", () => {
   test("a decision by wave and key answers the notice a decision by id answers", async () => {
     const origin = `plan-decide-${RUN}`;
     const { id, ids } = await writtenWave(3, [spec("a"), spec("b")]);
-    await appendWaveEvent(id, { kind: "stage", stage: "rejected", reason: null });
+    await appendWaveEvent(id, { kind: "stage", stage: "blocked", reason: "rejected" });
     const byId = await callFactoryTool({ action: "tasks.update", id: ids.get("a"), request: "do A" }, "supervisor", { origin });
     const byKey = await callFactoryTool({ action: "tasks.update", wave: id, key: "b", request: "do B" }, "supervisor", { origin });
     expect(byId.card).toMatchObject({ kind: "decision", answers: expect.any(String) });
@@ -265,10 +265,10 @@ describe("waves.update with a goal", () => {
   const events = async (id: string) => (await readWave(id)).events;
 
   test("a started wave returns to orchestrating; a reviewing or closed one refuses", async () => {
-    const returning: WaveStage[] = ["building", "rejected", "blocked", "waiting_approve"];
-    for (const stage of returning) {
+    const returning: [WaveStage, WaveReason | null][] = [["building", null], ["blocked", "rejected"], ["blocked", "infra"]];
+    for (const [stage, reason] of returning) {
       const id = await orchestratedWave("G0");
-      await appendWaveEvent(id, { kind: "stage", stage, reason: stage === "blocked" ? "infra" : null });
+      await appendWaveEvent(id, { kind: "stage", stage, reason });
       const result = await held(id, () => updateWave({ id, goal: "G1" }));
       expect(result.changed).toBe(true);
       expect(result.wave).toMatchObject({ goal: "G1", stage: "orchestrating" });

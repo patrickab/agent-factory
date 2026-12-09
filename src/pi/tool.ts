@@ -1,6 +1,6 @@
 /**
  * The `factory` tool in Pi: every core action for an agent, one tool call per action. Its name, description, schema
- * and answer come from `factory-tool.ts`, which the MCP server shares.
+ * and answer come from `factory-tool.ts`.
  * - Sequential: one call at a time. Every failure is an `isError` result without details
  * - It offers the actions the caller's role declares (`toolRole`, `agentActions`)
  * - A call passes the session's id as `origin`: `tasks.start` and `waves.start` record it, notifications go there

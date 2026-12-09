@@ -279,22 +279,18 @@ export type ComposedPrompt = { text: string; parts: ContextPartRecord[] };
 
 export const composedPrompt = (context: { first: string; parts: ContextPartRecord[] }): ComposedPrompt => ({ text: context.first, parts: context.parts.filter((part) => !part.stable) });
 
-/** The watch (`DiffWatch`) of a role child whose prompt names a diff placeholder; its plugin injects the diff each turn. */
-export const DIFF_WATCH_ENV = "FACTORY_DIFF_WATCH";
-
 async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "planner" | "architect" | "scout", input: RoleLaunch): Promise<RoleRun> {
   const folder = input.slot.dir;
   await mkdir(input.dir, { recursive: true });
   // A branch checked out here could be moved by a merge during the run and read as the child's edit.
   const headName = await git(runCommand, folder, ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (headName !== "HEAD") throw new FactoryError("failed", `the ${role}'s pi-slot ${folder} has branch ${headName} checked out; a role child runs at a detached checkout`);
-  const repo = (await primaryCheckout(runCommand, folder)).primary;
   const systemPromptFile = join(input.dir, SYSTEM_PROMPT_FILE);
   const sessionFile = await reviewerSession(input.dir, input.sessionId);
   const isFileMissing = await access(systemPromptFile).then(() => false, () => true);
   const isFileDue = sessionFile === null || isFileMissing;
   const map = isFileDue && input.map ? await moduleMapInputs(folder, { named: input.map.named, area: input.map.area, tip: input.map.commit }) : undefined;
-  const context = await compose(role, { root: folder, repo, rolePrompt: input.rolePrompt, ...map });
+  const context = await compose(role, { root: folder, rolePrompt: input.rolePrompt, ...map });
   if (isFileDue) await writeFile(systemPromptFile, context.system);
   const systemPrompt = await readFile(systemPromptFile, "utf8");
   const session = { dir: input.dir, id: input.sessionId };
@@ -302,8 +298,7 @@ async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "planner" | 
   // The folder as it starts. `runCommand`: what a cancel does not stop, so a changed folder is always put back.
   const head = () => git(runCommand, folder, ["rev-parse", "HEAD"]);
   const start = { head: await head(), tree: await snapshotTree(runCommand, folder) };
-  const watchValues: Record<string, string> = context.watch.diffs.length > 0 ? { [DIFF_WATCH_ENV]: JSON.stringify(context.watch) } : {};
-  const assignment = { role: input.agentRole, agent: input.agent, systemPrompt, session: { dir: input.dir, id: input.sessionId }, values: { ...input.values, ...watchValues }, message: input.prompt };
+  const assignment = { role: input.agentRole, agent: input.agent, systemPrompt, session: { dir: input.dir, id: input.sessionId }, values: input.values ?? {}, message: input.prompt };
   const startedAt = Date.now();
   const { events, end } = await runInHost(input, assignment, async (usage) => recordContext(session, { type: "first_answer", cacheShare: cacheHitRate(piUsage(usage)) }));
   const durationMs = Date.now() - startedAt;

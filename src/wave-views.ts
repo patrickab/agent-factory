@@ -124,8 +124,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   // The predicates of the wave actions' own checks, as one list for clients.
   const allowed: Record<WaveActionName, boolean> = {
     "waves.add": !waveClosed(fold.stage),
-    "waves.retry": fold.stage === "blocked" || interrupted,
-    "waves.approve": fold.stage === "waiting_approve",
+    "waves.retry": (fold.stage === "blocked" && fold.reason !== "rejected") || interrupted,
     "waves.cancel": !waveFinal(fold.stage),
     // `tasks.remove` of a task maybe only with force, as for the task itself; its done tasks go with the wave. Not
     // while a wave after it has not started, or is stacked on it unmerged.

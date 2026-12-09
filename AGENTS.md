@@ -1,13 +1,13 @@
 # agent-factory
 
-What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. Open work: `backlog.md`. This file holds the rules that every change keeps.
+What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. This file holds the rules that every change keeps.
 
 ## Design rules
 
 ### Two readers, two forms
 - **For agents**: everything the factory puts into a model's context (tool results, notices, follow-ups, prefixes) is
   written for an agent: short text, the state, what matters in it, `next:` with the actions valid now. No decoration
-- **For people**: everything a user sees (Pi's TUI, gigachad-bot, `factory-tui`) is rendered for reading, from the
+- **For people**: everything a user sees (Pi's TUI, gigachad-bot) is rendered for reading, from the
   structured data of the same event, never by parsing the agent's text
 - One view model per event kind, one renderer per surface. The surfaces show the same cards with the same content
 - The readable form is the default. A switch shows exactly what the agent has in context
@@ -107,7 +107,7 @@ a model or the network.
 - The `factory` command on this machine runs from the checkout `~/git/agent-factory`. Work in a worktree on a
   development branch; merge into the default branch only while no wave of any repository is running
 - A new feature is one module (`src/feature-<name>.ts`) and one line in `src/features.ts`; its actions, renderers and
-  notices register from there. One registration serves the CLI, the MCP server and the Pi tool. A new action or field
+  notices register from there. One registration serves the CLI and the Pi tool. A new action or field
   updates its spec (summary and params); `README.md` and `VIEWS.md` change only when a concept changes
 - Gates: `bun run types`, `bun scripts/changed-tests.ts` (`--all` for the whole suite)
 - Modules live flat in `src/` (and `src/pi/`)
@@ -125,7 +125,7 @@ a model or the network.
   - `src/wave-review.ts`: the stages reviewing and merging
   - `src/wave-plan.ts`: a plan's advance, landing and report after a wave ends
   - Rule: `wave-process`, `wave-build`, `wave-review` and `wave-plan` are imported only by the runner, each other and
-    tests, never by a core module, the CLI, the MCP server or the Pi plugin
+    tests, never by a core module, the CLI or the Pi plugin
 - Run a single test file with `env bun test <file>`: an output filter on some machines rewrites plain `bun test` output
   to a wrong summary
 - A process that imports the core by path (gigachad-bot's pi-host) keeps the modules it loaded: after a merge into the

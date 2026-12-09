@@ -45,9 +45,7 @@ export function taskNotice(task: TaskView, origin: string): Notice | null {
 }
 
 const WAVE_STAGE_EVENTS: Partial<Record<WaveView["stage"], string>> = {
-  rejected: "was rejected",
   blocked: "is blocked",
-  waiting_approve: "waits for waves.approve",
   merged: "was merged",
 };
 
@@ -112,15 +110,14 @@ function silenceNotice(id: string, silentSince: string | null, origin: string, w
 function contractNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   return events.flatMap((entry, index) => {
     if (entry.kind !== "contract") return [];
-    const { name, paths, changes, done } = entry as { kind: "contract"; name: string; paths: string[]; changes?: ContractChange[]; done: string[] };
+    const { name, changes, done } = entry as { kind: "contract"; name: string; changes: ContractChange[]; done: string[] };
     if (done.length === 0) return [];
-    return [notice(`wave:${view.id}:contract:${index}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, paths, done))];
+    return [notice(`wave:${view.id}:contract:${index}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, done))];
   });
 }
 
 /**
- * The messages and contract changes no orchestrator turn will read: its wave's tasks are merged (reviewing, merging,
- * waiting_approve). A final wave is left out: old logs hold untold events of waves long merged.
+ * The messages and contract changes no orchestrator turn will read: its wave's tasks are merged (reviewing, merging). A final wave is left out: old logs hold untold events of waves long merged.
  */
 function unreadNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   if (!waveTasksMerged(view.stage) || waveFinal(view.stage)) return [];
@@ -134,9 +131,9 @@ function unreadNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   });
   const done = view.tasks.filter((task) => task.state === "done").map((task) => task.key);
   const contracts = untoldContractChanges(log, view.id).flatMap((event) => {
-    if (event.changes === undefined || onlyAdds(event.changes)) return [];
-    const { name, changes, paths } = event;
-    return [notice(`wave:${view.id}:contract:${log.indexOf(event)}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, paths, done))];
+    if (onlyAdds(event.changes)) return [];
+    const { name, changes } = event;
+    return [notice(`wave:${view.id}:contract:${log.indexOf(event)}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, done))];
   });
   return [...messages, ...contracts];
 }

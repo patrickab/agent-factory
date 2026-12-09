@@ -18,7 +18,7 @@ export interface LandHook {
   branch: string;
   commit: string;
   plan: string;
-  /** The declaring Pi session, null from the CLI and MCP. */
+  /** The declaring Pi session, null from the CLI. */
   origin: string | null;
   commands: string[][];
 }

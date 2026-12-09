@@ -9,7 +9,6 @@ import { PROMPT_ORCHESTRATOR, SCOUT_BRIEF_INSTRUCTION } from "./prompts.ts";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { saveSettings } from "./settings.ts";
 import { writeStore } from "./store-test-kit.ts";
-import { Log, line, record, registerLog, schema } from "memory-store";
 
 useCoreFixture();
 
@@ -34,8 +33,8 @@ test("the module map part: tasks' first message, the end of orchestrator and wav
     expect(positions.every((position) => position >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
   };
-  for (const role of ["coder", "fast-coder"] as const) {
-    const { first } = await compose(role, inputs);
+  for (const lane of ["standard", "fast"] as const) {
+    const { first } = await compose("coder", { ...inputs, lane });
     inOrder(first, ["## The module map\n\nMODULE-MAP", "LISTING", "## The map files of your work\n\nMAP-FILES", "CONTRACTS", "## Your task\n\nREQUEST"]);
   }
   for (const role of ["orchestrator", "reviewer"] as const) {
@@ -45,7 +44,7 @@ test("the module map part: tasks' first message, the end of orchestrator and wav
   }
   const { system } = await compose("task-reviewer", inputs);
   expect(system).not.toContain("MODULE-MAP");
-  for (const role of ["coder", "fast-coder", "orchestrator", "reviewer", "task-reviewer"] as const) {
+  for (const role of ["coder", "orchestrator", "reviewer", "task-reviewer"] as const) {
     const { system: roleSystem, first } = await compose(role, inputs);
     expect(roleSystem + first).not.toContain("DOCS-FILE");
   }
@@ -88,20 +87,6 @@ test("readAgentContexts folds launches, their parts and first answers; a missing
   const contexts = await readAgentContexts(session);
   expect(contexts.map((context) => [context.parts.map((p) => p.name), context.cacheShare])).toEqual([[["a", "b"], 0.5], [[], null]]);
   expect(await readAgentContexts({ dir: root, id: "none" })).toEqual([]);
-});
-
-const contextRecord = record("context-test", { describe: "A note.", fields: { title: line({ describe: "short name" }) } });
-let contextLogFile = "";
-registerLog(contextRecord, () => new Log(contextRecord, contextLogFile, { user: schema({ fields: [contextRecord.fields.title] }) }));
-
-test("with a repo the role prompt's placeholders are filled and watched, the map's text stays literal", async () => {
-  contextLogFile = join(root, "context.jsonl");
-  await new Log(contextRecord, contextLogFile, { user: schema({ fields: [contextRecord.fields.title] }) }).add({ title: "note" }, "user");
-  const context = await compose("reviewer", { root, repo: root, rolePrompt: "ROLE {{context-test.user.diff}} END", mapListing: "MAP {{context-test.user}}" });
-  expect(context.system).toContain("ROLE  END");
-  expect(context.system).not.toContain("{{context-test.user.diff}}");
-  expect(context.system).toContain("MAP {{context-test.user}}");
-  expect(context.watch.diffs).toEqual([{ log: "context-test", schema: "user" }]);
 });
 
 const storeRoot = () => join(caseDir, "stores");

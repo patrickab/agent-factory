@@ -91,14 +91,3 @@ test("two concurrent saves leave one valid file; repos differing only in / and -
   expect(await loadSettings("/a/b-c")).toEqual({ merge: "review" });
 });
 
-test("checkSettings reads a stored roles.advisor as the orchestrator's, a set orchestrator wins", () => {
-  const cases = [
-    { stored: { roles: { advisor: "big" } }, orchestrator: "big" },
-    { stored: { roles: { advisor: "big", orchestrator: "small" } }, orchestrator: "small" },
-  ];
-  for (const { stored, orchestrator } of cases) {
-    const checked = checkSettings(stored, "repo");
-    expect(checked).toEqual({ roles: { orchestrator } } as StoredSettings);
-    expect(checked.roles).not.toHaveProperty("advisor");
-  }
-});

@@ -1,5 +1,5 @@
 /**
- * The tools of a wave's reviewer (`reviewer-tool.ts`): `feedback`, `notify_supervisor` and `start_fix` against a wave
+ * The tools of a wave's reviewer (`reviewer-tool.ts`): `feedback` and `notify_supervisor` against a wave
  * written into the core fixture. None ends the review.
  */
 import { basename, join } from "node:path";
@@ -11,16 +11,13 @@ import { memoryStoreRoot } from "../store.ts";
 import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { DIFF_WATCH_ENV } from "../review.ts";
-import type { DiffWatch } from "memory-store";
-import { REVIEWER_FIX_CAP } from "../wave-fixes.ts";
 import { assignAgentValues, caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
 import { readStore, writeStore } from "../store-test-kit.ts";
 import { pendingNotices } from "../notify.ts";
 import { lockFile, unlockFile } from "../lock.ts";
 import { waveLockPath } from "../wave-poke.ts";
 import { appendWaveEvent, createWave, readWave, type WaveView } from "../waves.ts";
-import defaultExtension, { FIX_TOOL, NOTIFY_TOOL, registerReviewerTools, type ReviewerIds } from "./reviewer-tool.ts";
+import defaultExtension, { NOTIFY_TOOL, registerReviewerTools, type ReviewerIds } from "./reviewer-tool.ts";
 
 useCoreFixture();
 
@@ -61,7 +58,7 @@ describe("reviewer tools", () => {
       return registered;
     };
     expect(names(null)).toEqual(["submit_verdict"]);
-    expect(names({ FACTORY_REVIEW_WAVE: crypto.randomUUID(), FACTORY_REVIEW_TASK: "t" })).toEqual(expect.arrayContaining(["read_diff", "submit_verdict", "scout", "feedback", NOTIFY_TOOL, FIX_TOOL]));
+    expect(names({ FACTORY_REVIEW_WAVE: crypto.randomUUID(), FACTORY_REVIEW_TASK: "t" })).toEqual(expect.arrayContaining(["read_diff", "submit_verdict", "scout", "feedback", NOTIFY_TOOL]));
   });
 
   test("bash refuses a git command that changes the worktree, a branch or a remote, and lets reading pass", () => {
@@ -370,76 +367,5 @@ describe("reviewer tools", () => {
     } finally {
       await release();
     }
-  });
-
-  test("start_fix adds fix: tasks to the wave, the fourth is refused with the hint to notify the supervisor", async () => {
-    const { id, release } = await heldWave();
-    try {
-      const fix = tools({ wave: id, task: null, plan: null }).get(FIX_TOOL)!;
-      for (let n = 1; n <= REVIEWER_FIX_CAP; n++) {
-        const result = await call(fix, { title: `repair ${n}`, request: `do ${n}` });
-        expect([result.isError, result.terminate, result.details]).toEqual([undefined, undefined, { key: `fix-${n}` }]);
-      }
-      const refused = await call(fix, { title: "one more", request: "do 4" });
-      expect(refused.isError).toBe(true);
-      const { fold } = await readWave(id);
-      expect(fold.fixes).toBe(REVIEWER_FIX_CAP);
-      expect(fold.tasks.map((task) => task.key)).toEqual(["fix-1", "fix-2", "fix-3"]);
-      // Each started fix reaches the supervisor as information.
-      const { tasks, waves } = await noticeInputs(ORIGIN);
-      const notices = pendingNotices(tasks, waves);
-      expect(notices.filter((notice) => notice.key.includes(":fix:")).map((notice) => notice.card.tone)).toEqual(["quiet", "quiet", "quiet"]);
-    } finally {
-      await release();
-    }
-  });
-});
-
-describe("turn diff of a role child", () => {
-  type TurnStart = (event: unknown, context: unknown) => Promise<{ message?: { display: boolean; content: string; details: { logs: Record<string, unknown>; card: unknown } } } | undefined>;
-
-  /** The before_agent_start handler the extension registers under `watch`, and the branch its turns read. */
-  function turnStart(watch: DiffWatch): { start: () => ReturnType<TurnStart>; branch: unknown[] } {
-    const handlers = new Map<string, TurnStart>();
-    defaultExtension({ registerTool: () => {}, on: (name: string, handler: TurnStart) => handlers.set(name, handler) } as unknown as ExtensionAPI);
-    const branch: unknown[] = [];
-    const context = { sessionManager: { getBranch: () => branch } };
-    const start = async () => {
-      const unassign = assignAgentValues({ [DIFF_WATCH_ENV]: JSON.stringify(watch) });
-      try {
-        return await handlers.get("before_agent_start")!({ messageType: "user" }, context);
-      } finally {
-        unassign();
-      }
-    };
-    return { start, branch };
-  }
-
-  test("each user turn gets the decisions added since the last diff on its branch, none when nothing changed", async () => {
-    const repo = makeRepo();
-    const { logs } = await openBrainstorm(repo);
-    await logs.decision.add({ title: "first", text: "" }, "user");
-    await logs.decision.add({ title: "second", text: "" }, "user");
-    const { start, branch } = turnStart({ repo, diffs: [{ log: "decision", schema: "planner" }], seen: {} });
-
-    const first = (await start())!.message!;
-    expect(first.display).toBe(true);
-    expect(first.details.logs.decision).toEqual({ from_seq: 0, to_seq: 2 });
-    expect(first.details.card).toMatchObject({ kind: "brainstorm" });
-    branch.push({ type: "custom_message", ...first });
-    expect(await start()).toBeUndefined();
-
-    const third = await logs.decision.add({ title: "third", text: "" }, "user");
-    const next = (await start())!.message!;
-    expect(next.details.logs.decision).toEqual({ from_seq: 2, to_seq: 3 });
-    expect(next.content).toContain(third.id);
-  });
-
-  test("a decision log rendered at build gives no diff on the first turn", async () => {
-    const repo = makeRepo();
-    const { logs } = await openBrainstorm(repo);
-    const decision = await logs.decision.add({ title: "only", text: "" }, "user");
-    const { start } = turnStart({ repo, diffs: [{ log: "decision", schema: "planner" }], seen: { decision: decision.seq } });
-    expect(await start()).toBeUndefined();
   });
 });

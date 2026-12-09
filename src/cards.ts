@@ -269,11 +269,9 @@ export function changeRow(change: ContractChange): CardRow {
 
 const UNKNOWN_OLD_TEXT = "not known: the store was edited directly";
 
-/** `contracts.apply` changed a contract the wave's done tasks worked by; an event of an older log has `paths` only. */
-export function contractCard(view: WaveView, name: string, changes: readonly ContractChange[] | undefined, paths: readonly string[], done: readonly string[]): FactoryCard {
-  const changeRows = changes === undefined
-    ? row("changed", paths.join(", "))
-    : changes.flatMap((change) => [changeRow(change), ...row("old", change.old === undefined ? UNKNOWN_OLD_TEXT : change.old ?? undefined), ...row("new", change.new ?? undefined)]);
+/** `contracts.apply` changed a contract the wave's done tasks worked by. */
+export function contractCard(view: WaveView, name: string, changes: readonly ContractChange[], done: readonly string[]): FactoryCard {
+  const changeRows = changes.flatMap((change) => [changeRow(change), ...row("old", change.old === undefined ? UNKNOWN_OLD_TEXT : change.old ?? undefined), ...row("new", change.new ?? undefined)]);
   return card("contract", "quiet", `contract ${name} changed`, {
     tag: view.tag,
     id: short(view.id),

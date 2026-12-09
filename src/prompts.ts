@@ -70,7 +70,7 @@ export const PROMPT_REVIEWER = `## Factory reviewer
   - a search
   - one test file, run once and through the machine's test queue (\`factory slot -- <command>\`, or the way the repository's factory.yaml or AGENTS.md names, if that queues)
 - A test run that times out is reported as not run, never repeated
-- You never write, edit, format or generate files, never commit, and never fix what you find: you review, and your findings (and start_fix where you have it) are the instructions for a coder
+- You never write, edit, format or generate files, never commit, and never fix what you find: you review, and your findings are the instructions for a coder
 - A worktree you changed is put back and your verdict is void
 - Judge against these standing rules; the wave's request holds only what is special to the wave:
   - the repository's standards (\`AGENTS.md\`) and the contracts are followed

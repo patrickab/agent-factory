@@ -27,8 +27,8 @@ import type { PointsSummary } from "./feature-points.ts";
 /** How long an append waits for the log lock before the wave counts as busy. */
 const LOG_LOCK_WAIT_MS = 10_000;
 
-export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | "rejected" | "merging" | "waiting_approve" | "merged" | "blocked" | "cancelled";
-export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed";
+export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | "merging" | "merged" | "blocked" | "cancelled";
+export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed" | "rejected";
 
 /**
  * A task spec as the `tasks` event stores it, its body (`TaskBody`) flat on it. `key` unique in the wave,
@@ -50,9 +50,7 @@ const WAVE_STAGES: Record<WaveStage, { rests: boolean; final?: true; attention?:
   orchestrating: { rests: false, keepsReview: true },
   building: { rests: false, keepsReview: true },
   reviewing: { rests: false, tasksMerged: true },
-  rejected: { rests: true, attention: true },
   merging: { rests: false, closed: true, tasksMerged: true },
-  waiting_approve: { rests: true, attention: true, tasksMerged: true },
   merged: { rests: true, final: true, closed: true, tasksMerged: true },
   blocked: { rests: true, attention: true, keepsReview: true },
   cancelled: { rests: true, final: true, closed: true, keepsReview: true },
@@ -99,7 +97,7 @@ export function milestoneEnded(stages: readonly WaveStage[]): boolean {
  * them, `branch` = the wave's branch and `merge: "auto"`; `merge` is the wave's own (`review`: wait for approve), so is
  * `squash` (the wave lands as one commit, `merge.ts`; absent = off, stored only when on).
  */
-export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds" | "merge" | "review" | "squash">;
+export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds" | "review" | "squash">;
 
 /** The thinking levels of a wave's orchestrator, lowest first. */
 export const THINKING_LEVELS = ["low", "medium", "high"] as const;
@@ -181,7 +179,7 @@ export type WaveConflict = { at: string; phase: "review" | "merge"; key: string;
 
 /** One line after the declaration. */
 export type WaveEvent =
-  /** `by: "reviewer"`: added by the wave's reviewer (`start_fix`), counted against `REVIEWER_FIX_CAP`; absent otherwise. */
+  /** `by: "reviewer"`: the factory's fix task from the wave's fit findings (`reviewerFixEvents`), counted against `REVIEWER_FIX_CAP`; absent otherwise. */
   | { at: string; kind: "tasks"; tasks: WaveTaskEntry[]; dropped?: string[]; by?: "reviewer" }
   | { at: string; kind: "task"; key: string; taskId: string; sessionId: string }
   | { at: string; kind: "stage"; stage: WaveStage; reason: WaveReason | null; detail?: string }
@@ -189,8 +187,8 @@ export type WaveEvent =
   | { at: string; kind: "start"; base: string }
   /** A started wave with merge-only waves, before its first task: its branch is cut again on `base` (`mergeOnlyWaveStarts`). */
   | { at: string; kind: "recut"; base: string }
-  /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given (absent in an older log: the declared goal). */
-  | { at: string; kind: "orchestrated"; summary: string; goal?: string }
+  /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given. */
+  | { at: string; kind: "orchestrated"; summary: string; goal: string }
   | ({ kind: "gate"; commit?: string } & WaveGate)
   | ({ kind: "review" } & WaveReview)
   | ({ kind: "task_review" } & WaveTaskReview)
@@ -198,12 +196,11 @@ export type WaveEvent =
   /** The counts of the wave's points, written with its merge once they are on the plan's list. */
   | ({ at: string; kind: "points" } & PointsSummary)
   /**
-   * `contracts.apply` changed the contract `name` (its facts `paths`); `changes`: the changed parts, absent on an event
-   * of an older log. `done`: the wave's done tasks, reported to the supervisor (none for a change that only adds).
+   * `contracts.apply` changed the contract `name` (its facts `paths`); `changes`: the changed parts. `done`: the wave's done tasks, reported to the supervisor (none for a change that only adds).
    * `by`: the Pi session that applied it (absent: none did).
    * `orchestrator`: the id of the wave whose orchestrator wrote the change (never told to that orchestrator).
    */
-  | { at: string; kind: "contract"; name: string; paths: string[]; changes?: ContractChange[]; done: string[]; by?: string; orchestrator?: string }
+  | { at: string; kind: "contract"; name: string; paths: string[]; changes: ContractChange[]; done: string[]; by?: string; orchestrator?: string }
   /**
    * `tasks.update` (with `key`, a pending task) or `waves.update` (without): the fields given replace the task's spec or
    * the wave's title and request; `goal` (without `key`): the new goal of an orchestrated wave, whole. `after` without `key`:
@@ -252,7 +249,7 @@ export function awaitsWaveRuling(stage: WaveStage, isOrchestrated: boolean, even
   const stageIndex = events.findLastIndex((event) => event.kind === "stage");
   const stageEvent = events[stageIndex];
   if (!isOrchestrated || stageEvent?.kind !== "stage" || !awaitsRuling(events, null, stageEvent.at)) return false;
-  if (stage === "rejected") return true;
+  if (stage === "blocked" && stageEvent.reason === "rejected") return true;
   const before = events[stageIndex - 1];
   const isFailedSuite = before?.kind === "gate" && !before.passed;
   return stage === "blocked" && stageEvent.reason === "gates" && isFailedSuite;
@@ -320,7 +317,7 @@ export interface WaveFold extends WaveDeclaration {
   conflicts: WaveConflict[];
   /** The `task_review` events, oldest first. */
   taskReviews: WaveTaskReview[];
-  /** How many tasks the wave's reviewer added (`start_fix`). */
+  /** How many fix tasks the factory added from the wave's fit findings (`reviewerFixEvents`). */
   fixes: number;
   /** The orchestrator's `orchestration_done` summary, null before a finished turn on the current goal. */
   orchestration: string | null;
@@ -614,7 +611,7 @@ function foldWave(declaration: WaveDeclaration, events: readonly WaveEvent[]): W
 export function orchestratedGoal(file: Pick<WaveFile, "declaration" | "events">): string | null {
   const lastOrchestrated = file.events.findLast((event) => event.kind === "orchestrated");
   if (lastOrchestrated === undefined) return null;
-  return lastOrchestrated.goal ?? file.declaration.goal ?? null;
+  return lastOrchestrated.goal;
 }
 
 /** The supervisor's messages no turn of the orchestrator was told yet, each with the orchestrator's question it answers (null: none). */
@@ -636,7 +633,7 @@ export function untoldMessages(events: readonly WaveEvent[]): { text: string; qu
 export function untoldContractChanges(events: readonly WaveEvent[], waveId: string): Extract<WaveEvent, { kind: "contract" }>[] {
   const told = events.reduce((sum, event) => sum + (event.kind === "told" ? (event.contracts ?? 0) : 0), 0);
   const changes = events.filter(
-    (event): event is Extract<WaveEvent, { kind: "contract" }> => event.kind === "contract" && event.changes !== undefined && event.orchestrator !== waveId,
+    (event): event is Extract<WaveEvent, { kind: "contract" }> => event.kind === "contract" && event.orchestrator !== waveId,
   );
   return changes.slice(told);
 }
@@ -710,7 +707,7 @@ export function waveTime(fold: WaveFold, tasks: readonly Spent<State | "gates">[
     gates: sum("gates") + gates,
     review: sum("reviewing") + reviews,
     merge: sum("merging") + of("reviewing") + of("merging") - gates - reviews,
-    waiting: sum("waiting_answer") + sum("blocked") + of("blocked") + of("rejected") + of("waiting_approve"),
+    waiting: sum("waiting_answer") + sum("blocked") + of("blocked"),
     total: Object.values(ms).reduce((total, part) => total + part, 0),
   };
 }

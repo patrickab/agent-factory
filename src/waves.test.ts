@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { waveTasksMerged, activeStages, orchestratedGoal, appendWaveEvent, appendWaveEvents, createWave, readWave, untoldContractChanges, untoldMessages, type WaveDeclaration, type WaveEvent, type WaveStage } from "./waves.ts";
+import { awaitsWaveRuling, waveTasksMerged, activeStages, orchestratedGoal, appendWaveEvent, appendWaveEvents, createWave, readWave, untoldContractChanges, untoldMessages, type WaveDeclaration, type WaveEvent, type WaveStage } from "./waves.ts";
 import { declaration, held, read, spec, stage, uuid } from "./wave-test-kit.ts";
 import { wavePath } from "./wave-poke.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -57,7 +57,7 @@ describe("foldWave", () => {
     const toG1: WaveEvent = { at: "t2", kind: "update", goal: "G1" };
     const cases: [WaveEvent[], [string | undefined, string | null, string | null]][] = [
       [[], ["G0", null, null]],
-      [[{ at: "t1", kind: "orchestrated", summary: "s0" }], ["G0", "s0", "G0"]],
+      [[{ at: "t1", kind: "orchestrated", summary: "s0", goal: "G0" }], ["G0", "s0", "G0"]],
       [[orchestratedG0, toG1], ["G1", null, "G0"]],
       [[orchestratedG0, toG1, { at: "t3", kind: "orchestrated", summary: "s1", goal: "G1" }], ["G1", "s1", "G1"]],
       [[orchestratedG0, toG1, { at: "t3", kind: "update", goal: "G2" }, { at: "t4", kind: "orchestrated", summary: "s1", goal: "G1" }], ["G2", null, "G1"]],
@@ -71,7 +71,7 @@ describe("foldWave", () => {
   });
 
   test("returning to orchestrating ends the review: tasks may merge again", async () => {
-    const reviewed: WaveEvent[] = [{ at: "t1", kind: "stage", stage: "reviewing", reason: null }, { at: "t2", kind: "stage", stage: "rejected", reason: null }];
+    const reviewed: WaveEvent[] = [{ at: "t1", kind: "stage", stage: "reviewing", reason: null }, { at: "t2", kind: "stage", stage: "blocked", reason: "rejected" }];
     expect((await read(reviewed)).reviewBegan).toBe(true);
     expect((await read([...reviewed, { at: "t3", kind: "stage", stage: "orchestrating", reason: null }])).reviewBegan).toBe(false);
   });
@@ -96,8 +96,8 @@ describe("foldWave", () => {
       { at: "t2", kind: "stage", stage: "blocked", reason: "conflict" },
     ]);
     expect([blocked.stage, blocked.reason]).toEqual(["blocked", "conflict"]);
-    const rejected = await read([{ at: "t1", kind: "stage", stage: "rejected", reason: "gates" }]);
-    expect([rejected.stage, rejected.reason]).toEqual(["rejected", null]);
+    const reviewing = await read([{ at: "t1", kind: "stage", stage: "reviewing", reason: "gates" }]);
+    expect([reviewing.stage, reviewing.reason]).toEqual(["reviewing", null]);
   });
 
   test("gate, review and merge collect in order; merge keeps the last", async () => {
@@ -196,21 +196,33 @@ describe("held tasks, messages and a changed order", () => {
 
   test("untoldContractChanges: the changes after those told, never the wave's own writes", () => {
     const changes = [{ path: "run/contract/api/x", old: null, new: "x" }];
-    const contract = (name: string, author: { by?: string; orchestrator?: string } = {}, withChanges = true): WaveEvent => ({ at: "t", kind: "contract", name, paths: [], done: [], ...(withChanges ? { changes } : {}), ...author });
+    const contract = (name: string, author: { by?: string; orchestrator?: string } = {}): WaveEvent => ({ at: "t", kind: "contract", name, paths: [], changes, done: [], ...author });
     const told = (count: number, contracts?: number): WaveEvent => ({ at: "t", kind: "told", count, ...(contracts === undefined ? {} : { contracts }) });
     const cases: [WaveEvent[], string[]][] = [
       [[], []],
       [[contract("other", { orchestrator: "w2" }), contract("session", { by: "s1" }), contract("nobody")], ["other", "session", "nobody"]],
       [[contract("own", { orchestrator: "w1" })], []],
-      [[contract("bare", {}, false)], []],
       [[contract("first"), told(0, 1), contract("later")], ["later"]],
       [[contract("first"), told(1)], ["first"]],
     ];
     for (const [events, untold] of cases) expect(untoldContractChanges(events, "w1").map((event) => (event.kind === "contract" ? event.name : ""))).toEqual(untold);
   });
 
+  test("awaitsWaveRuling: an orchestrated wave blocked as rejected awaits one ruling since its block", () => {
+    const rejected: WaveEvent = { at: "t2", kind: "stage", stage: "blocked", reason: "rejected" };
+    const reviewing: WaveEvent = { at: "t1", kind: "stage", stage: "reviewing", reason: null };
+    const ruled: WaveEvent = { at: "t3", kind: "ruling", key: null };
+    const cases: [events: WaveEvent[], isOrchestrated: boolean, expected: boolean][] = [
+      [[reviewing, rejected], true, true],
+      [[reviewing, rejected, ruled], true, false],
+      [[reviewing, rejected], false, false],
+      [[reviewing, { ...rejected, reason: "infra" }], true, false],
+    ];
+    for (const [events, isOrchestrated, expected] of cases) expect(awaitsWaveRuling("blocked", isOrchestrated, events)).toBe(expected);
+  });
+
   test("waveTasksMerged: reviewing starts a wave after it, building does not", () => {
-    expect(["building", "reviewing", "waiting_approve", "merging", "merged"].map((stage) => waveTasksMerged(stage as WaveStage))).toEqual([false, true, true, true, true]);
+    expect(["building", "reviewing", "merging", "merged"].map((stage) => waveTasksMerged(stage as WaveStage))).toEqual([false, true, true, true]);
   });
 
 });

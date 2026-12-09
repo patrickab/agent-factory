@@ -6,12 +6,12 @@ import { describe, expect } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
-import { expectError, git, noted, until } from "./core-test-kit.ts";
+import { git, noted, until } from "./core-test-kit.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { liveWaveRunners } from "./wave-poke.ts";
 import { runWave } from "./wave-runner.ts";
-import { BRANCH, caseDir, commit, getWave, holding, waveHeldSlots, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
-import { appendWaveEvent, readWave, type WaveView } from "./waves.ts";
+import { BRANCH, caseDir, commit, getWave, waveHeldSlots, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { appendWaveEvent, readWave } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
 
 const test = useWaveFixture();
@@ -46,21 +46,6 @@ describe("the wave runner", () => {
     expect([view.tasks.map((task) => task.key), (await readWave(WAVE())).events.filter((event) => event.kind === "conflict").length]).toEqual([["a", "b"], 2]);
   });
 
-  test("merge review: waves.approve only from waiting_approve, then the runner merges", async () => {
-    const repo = await waveRepo(undefined, "done", { merge: "review" });
-    await appendWaveEvent(WAVE(), { kind: "stage", stage: "reviewing", reason: null });
-    await expectError(callAction("waves.approve", { id: WAVE() }), "refused");
-    await runWave(WAVE());
-    const waiting = await getWave();
-    expect([waiting.stage, waiting.actions.includes("waves.approve")]).toEqual(["waiting_approve", true]);
-    const approved = ((await callAction("waves.approve", { id: WAVE() })) as { wave: WaveView }).wave;
-    expect(approved.stage).toBe("merging");
-    await until(async () => (await getWave()).stage === "merged");
-    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
-    await expectError(callAction("waves.approve", { id: WAVE() }), "refused");
-    expect((await getWave()).stage).toBe("merged");
-  }, 30_000);
-
   test("a failing gate blocks it with reason gates, its output in the gate event; the wave's commits stay", async () => {
     const repo = await waveRepo('gates:\n  - ["sh", "-c", "echo gate broke; exit 1"]\n');
     await runWave(WAVE());
@@ -84,12 +69,7 @@ describe("the wave runner", () => {
 
     test("the merge skips them when the target did not move since the review's run", async () => {
       const count = join(caseDir, "merge-gates");
-      const repo = await waveRepo(config(count), "done", { merge: "review" });
-      await runWave(WAVE());
-      expect([(await getWave()).stage, runs(count)]).toEqual(["waiting_approve", 1]);
-      // The gate event names the commit the suite passed on; the view does not show it (invariant 11).
-      expect((await getWave()).gates).toEqual([{ at: expect.any(String), phase: "review", passed: true, wallMs: expect.any(Number), log: expect.any(String) }]);
-      await holding(() => callAction("waves.approve", { id: WAVE() }));
+      const repo = await waveRepo(config(count));
       await runWave(WAVE());
       const wave = await getWave();
       expect([wave.stage, runs(count), wave.gates.map((gate) => gate.phase)]).toEqual(["merged", 1, ["review"]]);
@@ -98,11 +78,10 @@ describe("the wave runner", () => {
 
     test("the merge runs them again when the target moved since", async () => {
       const count = join(caseDir, "merge-gates");
-      const repo = await waveRepo(config(count), "done", { merge: "review" });
-      await runWave(WAVE());
-      expect([(await getWave()).stage, runs(count)]).toEqual(["waiting_approve", 1]);
-      commit(repo, "d.txt", "d\n", "main: add d");
-      await holding(() => callAction("waves.approve", { id: WAVE() }));
+      // The review's run commits to main: the target moved after it.
+      const repoPath = join(caseDir, "repo");
+      const moveMain = `[ $(wc -l < ${count}) -gt 1 ] || { echo d > ${repoPath}/d.txt && git -C ${repoPath} add d.txt && git -C ${repoPath} commit --quiet -m "main: add d"; }`;
+      const repo = await waveRepo(`gates:\n  - ["true"]\nmerge_gates:\n  - ["sh", "-c", ${JSON.stringify(`echo run >> ${count}; ${moveMain}`)}]\n`);
       await runWave(WAVE());
       const wave = await getWave();
       expect([wave.stage, runs(count), wave.gates.map((gate) => [gate.phase, gate.passed])]).toEqual(["merged", 2, [["review", true], ["merge", true]]]);
