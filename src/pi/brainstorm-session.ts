@@ -8,7 +8,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { card, fenced, type FactoryCard } from "../cards.ts";
 import { BRAINSTORM_RECORDS, brainstormSession, itemsByPriority, openBrainstorm, type Brainstorm, type BrainstormRecordName, type BrainstormRoleName } from "../brainstorm.ts";
-import { approvalPlanName, startApprovedPlan } from "../feature-brainstorm.ts";
+import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../feature-brainstorm.ts";
 import { errorText } from "../util.ts";
 import type { Item } from "memory-store";
 
@@ -43,19 +43,27 @@ export async function registerBrainstormTools(pi: ExtensionAPI, origin: string):
 type BrainstormTool = ReturnType<ReturnType<Brainstorm["role"]>["tool"]>;
 type ToolParams = { record: string; op: string; id?: string; data?: Record<string, unknown> };
 
-/** The tool, plus `startApprovedPlan` after a successful add or edit of a plan or specification, its outcome appended to the text. */
+/**
+ * The tool, plus `startApprovedPlan` after a successful add or edit of a plan or specification, its outcome appended to
+ * the text; an edit of a specification whose wave takes no new goal is refused before anything is written.
+ */
 function withApproval(brainstorm: Brainstorm, origin: string, tool: BrainstormTool): BrainstormTool {
   return {
     ...tool,
     async execute(...args: Parameters<BrainstormTool["execute"]>) {
-      const answer = await tool.execute(...args);
       const { record, op, id, data } = args[1] as ToolParams;
+      if (record === "specification" && op === "edit" && id !== undefined) {
+        const refusal = await requireSpecificationEditable(brainstorm, id).then(() => null, (error: unknown) => errorText(error));
+        if (refusal !== null) return { content: [{ type: "text" as const, text: refusal }], details: undefined, isError: true };
+      }
+      const answer = await tool.execute(...args);
       if (answer.isError || (op !== "add" && op !== "edit")) return answer;
       const written = op === "add" ? { plan_name: data?.plan_name } : (await brainstorm.log(record as BrainstormRecordName).state()).find((item) => item.id === id);
       const planName = approvalPlanName(record, (written ?? null) as Item | null);
       if (planName === undefined) return answer;
       const outcome = await startApprovedPlan(brainstorm.repo, planName, { origin }).then(
-        ({ declared, waiting }) => `plan ${planName}: declared waves ${declared.join(", ") || "none"}; specifications waiting ${waiting.join(", ") || "none"}`,
+        ({ declared, updated, waiting }) =>
+          `plan ${planName}: declared waves ${declared.join(", ") || "none"}; goals changed ${updated.join(", ") || "none"}; specifications waiting ${waiting.join(", ") || "none"}`,
         (error: unknown) => `plan ${planName} did not start (the item stays written): ${errorText(error)}`,
       );
       return { ...answer, content: [...answer.content, { type: "text" as const, text: outcome }] };

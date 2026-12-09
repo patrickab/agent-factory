@@ -4,7 +4,9 @@
  * - `brainstorm.get` reads every log and their relation graph, `brainstorm.call` runs one of the user's generated tools
  *   through `Log.perform`; after a write of a plan or specification it runs `startApprovedPlan`
  * - `startApprovedPlan`: an approved plan gets one plan store per repository of its specifications and one wave per
- *   specification once the specifications it builds on have theirs; idempotent, so every write may call it
+ *   specification once the specifications it builds on have theirs; a wave whose specification changed takes its new
+ *   goal and title while its stage still takes a goal; idempotent, so every write may call it
+ * - `requireSpecificationEditable`: an edit of a specification whose wave reviews, merges or merged is refused
  * - `brainstorm.get` and `brainstorm.call` have no view: an agent is never offered them, since they write under the user's name
  * - `brainstorm.open` marks the calling session as a factory session of the repository's brainstorm (creating the store);
  *   it has a view, so the supervisor's `factory` tool offers it
@@ -18,6 +20,7 @@ import { recordGraph, type GraphNode } from "./brainstorm-graph.ts";
 import { isConventionalTitle } from "./commitmsg.ts";
 import { primaryOf, type Params } from "./core-shared.ts";
 import { feature, REPO, spec } from "./feature.ts";
+import { PLAN_HANDLERS } from "./core-plan.ts";
 import { createPlanStore, isPlanLanded } from "./feature-plans.ts";
 import type { RunnerEnv } from "./launch.ts";
 import { withLock } from "./lock.ts";
@@ -27,7 +30,7 @@ import type { PlanView } from "./plan-views.ts";
 import { factoryHome } from "./settings.ts";
 import { ls } from "./store.ts";
 import { WAVE_START_HANDLERS } from "./wave-start.ts";
-import { listWaves, type WaveFold } from "./waves.ts";
+import { listWaves, waveClosed, waveFinal, type WaveFold, type WaveStage } from "./waves.ts";
 import type { Handlers } from "./feature.ts";
 import type { Item } from "memory-store";
 import { FactoryError } from "./util.ts";
@@ -63,10 +66,7 @@ async function approvedSpecifications(brainstorm: Brainstorm, planName: string):
   const missingLinks = graph.nodes.filter((node) => specificationIds.has(node.id)).flatMap((node) => node.missing);
   const specifications = await Promise.all(
     items.map(async (item) => {
-      const repository = item.repository as string;
-      const repo = await primaryOf(repository === "" ? brainstorm.repo : repository, undefined).catch(() => {
-        throw new FactoryError("invalid", `the repository ${repository} of ${item.id} is no git repository`);
-      });
+      const repo = await specificationRepo(brainstorm, item);
       const goal: Goal = {
         id: item.id,
         title: item.title as string,
@@ -105,6 +105,17 @@ function buildsOnCycle(specifications: ApprovedSpecification[]): string[] | null
 
 const storeOf = (repo: string, planName: string) => `${basename(repo)}/${planName}`;
 
+/** The primary checkout of a specification item's repository; its `""` names the brainstorm's own. */
+async function specificationRepo(brainstorm: Brainstorm, item: Item): Promise<string> {
+  const repository = item.repository as string;
+  return primaryOf(repository === "" ? brainstorm.repo : repository, undefined).catch(() => {
+    throw new FactoryError("invalid", `the repository ${repository} of ${item.id} is no git repository`);
+  });
+}
+
+/** Whether a wave in `stage` takes a new goal: the rule `waves.update` refuses a goal by. */
+const takesGoal = (stage: WaveStage) => !waveFinal(stage) && !waveClosed(stage) && stage !== "reviewing";
+
 /** Throws unless the approved plan may start: every refusal is checked before anything is created. */
 async function requireStartable(planName: string, approved: ApprovedPlan): Promise<void> {
   const refused = (message: string) => new FactoryError("refused", `the plan ${planName} ${message}`);
@@ -142,17 +153,35 @@ async function writePlanStores(brainstorm: Brainstorm, planName: string, approve
   }
 }
 
+/** The waves of `store` in `repo` by the specification ids their goals list, in any stage. */
+async function storeWaves(repo: string, store: string): Promise<Map<string, WaveFold>> {
+  const waves = new Map<string, WaveFold>();
+  for (const { declaration, fold } of await listWaves(repo)) {
+    if (declaration.plan !== store) continue;
+    for (const id of declaration.goals ?? []) waves.set(id, fold);
+  }
+  return waves;
+}
+
 /** Each specification's wave: the wave of its store whose goals list its id, in any stage. */
 async function specificationWaves(planName: string, specifications: ApprovedSpecification[]): Promise<Map<string, WaveFold>> {
   const waves = new Map<string, WaveFold>();
   for (const repo of new Set(specifications.map((specification) => specification.repo))) {
-    const store = storeOf(repo, planName);
-    for (const { declaration, fold } of await listWaves(repo)) {
-      if (declaration.plan !== store) continue;
-      for (const id of declaration.goals ?? []) waves.set(id, fold);
-    }
+    for (const [id, wave] of await storeWaves(repo, storeOf(repo, planName))) waves.set(id, wave);
   }
   return waves;
+}
+
+/** Throws `refused` when the specification `id` has a wave that takes no new goal any more (reviewing, merging, merged). */
+export async function requireSpecificationEditable(brainstorm: Brainstorm, id: string): Promise<void> {
+  const item = (await brainstorm.logs.specification.state()).find((candidate) => candidate.id === id);
+  if (item === undefined) return;
+  // A repository that does not resolve has no wave, and an edit must stay possible to correct it.
+  const repo = await specificationRepo(brainstorm, item).catch(() => null);
+  if (repo === null) return;
+  const wave = (await storeWaves(repo, storeOf(repo, item.plan_name as string))).get(id);
+  if (wave === undefined || wave.stage === "cancelled" || takesGoal(wave.stage)) return;
+  throw new FactoryError("refused", `${id}'s wave ${wave.tag} is ${wave.stage} and takes no new goal: add a new specification for the change`);
 }
 
 /** Whether the wave of a specification another one builds on lets it start: same repository by `after`, else merged and landed. */
@@ -205,16 +234,32 @@ async function declareReadyWaves(planName: string, specifications: ApprovedSpeci
   return declared;
 }
 
+/** Gives each specification's wave that still takes a goal its specification's goal and title; answers the tags changed. */
+async function updateSpecificationGoals(specifications: ApprovedSpecification[], waves: Map<string, WaveFold>, context: { origin?: string; env?: RunnerEnv }): Promise<string[]> {
+  const updated: string[] = [];
+  for (const specification of specifications) {
+    const wave = waves.get(specification.goal.id);
+    if (wave === undefined || !takesGoal(wave.stage)) continue;
+    const goal = goalMarkdown(specification.goal);
+    const title = specification.title;
+    if (wave.goal === goal && wave.title === title) continue;
+    await PLAN_HANDLERS["waves.update"]({ id: wave.id, goal, request: goal, title }, { cwd: undefined, signal: undefined, env: context.env, origin: context.origin });
+    updated.push(wave.tag);
+  }
+  return updated;
+}
+
 /**
- * Starts the approved plan `planName` of `brainstormRepo`'s brainstorm: its plan stores and the waves its specifications
- * may have now. Idempotent; `waiting`: the specifications still without a wave.
+ * Starts the approved plan `planName` of `brainstormRepo`'s brainstorm: its plan stores, the waves its specifications
+ * may have now, and their changed goals on the waves they have. Idempotent; `updated`: the tags of the waves whose goal
+ * changed; `waiting`: the specifications still without a wave.
  */
-export async function startApprovedPlan(brainstormRepo: string, planName: string, context: { origin?: string; env?: RunnerEnv }): Promise<{ declared: string[]; waiting: string[] }> {
+export async function startApprovedPlan(brainstormRepo: string, planName: string, context: { origin?: string; env?: RunnerEnv }): Promise<{ declared: string[]; updated: string[]; waiting: string[] }> {
   const lock = join(factoryHome(), "locks", `approval-${basename(brainstormRepo)}-${planName}`);
   return withLock(lock, `the plan ${planName} is being started`, Infinity, async () => {
     const brainstorm = findBrainstorm(brainstormRepo);
     const approved = brainstorm === null ? null : await approvedSpecifications(brainstorm, planName);
-    if (brainstorm === null || approved === null) return { declared: [], waiting: [] };
+    if (brainstorm === null || approved === null) return { declared: [], updated: [], waiting: [] };
     await requireStartable(planName, approved);
     await writePlanStores(brainstorm, planName, approved, context.origin);
     const architected = await architectedStores(planName, approved.specifications, context.origin);
@@ -226,8 +271,9 @@ export async function startApprovedPlan(brainstormRepo: string, planName: string
       declared.push(...pass);
     }
     const waves = await specificationWaves(planName, approved.specifications);
+    const updated = await updateSpecificationGoals(approved.specifications, waves, context);
     const waiting = approved.specifications.map((specification) => specification.goal.id).filter((id) => !waves.has(id));
-    return { declared, waiting };
+    return { declared, updated, waiting };
   });
 }
 
@@ -254,6 +300,7 @@ const HANDLERS: Handlers = {
     if (userOp !== "add" && params.id === undefined) throw new FactoryError("invalid", `brainstorm.call: ${userOp} needs an id`);
     if (userOp === "edit" && params.based_on_seq === undefined) throw new FactoryError("invalid", "brainstorm.call: edit needs based_on_seq");
     const data = { ...(params.data as Record<string, unknown> | undefined), id: params.id, based_on_seq: params.based_on_seq, reason: params.reason };
+    if (record === "specification" && userOp === "edit") await requireSpecificationEditable(brainstorm, params.id as string);
     const item = await log.perform(USER_ROLE, userOp, data, USER_ROLE);
     const planName = approvalPlanName(record, item);
     if (planName === undefined) return { item, started: null };
@@ -332,11 +379,13 @@ export const BRAINSTORM = feature({
           "  - point: an open point of a plan's merged wave, written by the factory: `key`, `kind`, `state` (`open`, `closed`, `dropped`), `text`, `file`, `line`, `waveId`, `wave`, `task`, `why`; `from` is its plan record",
           "  - feedback: what cost an agent of a plan's wave runtime or context: `kind`, `what`, `cost`, `suggestion`, `task`, `wave`; `from` is its plan record",
           "- After a write of a plan or specification its approved plan starts: a plan store per repository of its specifications, a wave per specification whose builds-on specifications have theirs (another repository's merged and landed)",
-          "- Answers `{item, started}`: the item after the op (`null` after purge); `started`: `{declared: wave tags, waiting: specification ids}` after a plan or specification write, else null",
+          "- After a write the waves of edited specifications get the new goal and title (`waves.update`); a started wave's lead takes it as a goal change",
+          "- Answers `{item, started}`: the item after the op (`null` after purge); `started`: `{declared: wave tags, updated: tags of waves whose goal changed, waiting: specification ids}` after a plan or specification write, else null",
           "- Refused:",
           "  - an unknown record or op, `edit`/`purge` without `id`, `edit` without `based_on_seq`, a field the record does not have",
           "  - a ref or `from` id that names no live item of its log",
           "  - a stale edit (the item changed after `based_on_seq`): nothing is written, the message shows the item's changes since",
+          "  - an edit of a specification whose wave reviews, merges or merged: nothing is written; add a new specification for the change",
           "  - after the write, when the approved plan cannot start: no specification, an open question on its ideas, a link to no live record, a title that is no conventional commit title, a builds-on cycle, a repository that is no git repository, a reserved plan name, or a foreign store of that name; the item stays written",
         ].join("\n"),
       },

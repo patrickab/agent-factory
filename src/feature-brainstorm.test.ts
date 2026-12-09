@@ -105,6 +105,35 @@ test("approving a plan through brainstorm.call creates its store and declares a 
   expect(await planWaves(repo, store)).toHaveLength(2);
 });
 
+test("an edited specification changes its open wave's goal and title, and an edit is refused once its wave merged", async () => {
+  const repo = await approvalRepo("edited");
+  const brainstorm = await openBrainstorm(repo);
+  const a = await brainstorm.logs.specification.add(specification("p", "feat: a"), "user");
+  const b = await brainstorm.logs.specification.add(specification("p", "feat: b", { from: [a.id] }), "user");
+  await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
+  await startApprovedPlan(repo, "p", {});
+  const waves = await planWaves(repo, `${basename(repo)}/p`);
+  const waveOf = (id: string) => waves.find((wave) => wave.goals?.includes(id))!;
+  const waveView = async (id: string) => ((await callAction("waves.get", { id: waveOf(id).id })) as { wave: { goal?: string; title: string } }).wave;
+  const edit = async (item: Item, data: Record<string, unknown>) =>
+    (await callAction("brainstorm.call", { repo, record: "specification", op: "edit", id: item.id, based_on_seq: item.seq, data })) as { started: { updated: string[] } };
+
+  for (const [item, title] of [[a, "feat: a2"], [b, "feat: b2"]] as const) {
+    const edited = await edit(item, { title, requirements: [`REQ ${title}`] });
+    expect(edited.started.updated).toEqual([waveOf(item.id).tag]);
+    const view = await waveView(item.id);
+    expect(view.title).toBe(title);
+    expect(view.goal).toContain(`REQ ${title}`);
+  }
+
+  await appendWaveEvent(waveOf(a.id).id, { kind: "stage", stage: "merged", reason: null });
+  const before = (await brainstorm.logs.specification.state()).find((item) => item.id === a.id)!;
+  const goalBefore = (await waveView(a.id)).goal;
+  expect((await failure(edit(before, { requirements: ["REQ late"] }))).code).toBe("refused");
+  expect((await brainstorm.logs.specification.state()).find((item) => item.id === a.id)).toEqual(before);
+  expect((await waveView(a.id)).goal).toBe(goalBefore);
+});
+
 test("approval refuses a plan with an unconventional title or an open question, leaving the approval written and nothing started", async () => {
   const cases = [
     { name: "title", title: "do b", isQuestionOpen: false, reason: "conventional" },
@@ -141,7 +170,7 @@ test("a specification building on one of another repository gets its wave once t
   await brainstorm.logs.specification.add(specification("p", "feat: b", { from: [a.id], repository: second }), "user");
   await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
 
-  expect(await startApprovedPlan(first, "p", {})).toEqual({ declared: ["p/specification-1"], waiting: ["specification-2"] });
+  expect(await startApprovedPlan(first, "p", {})).toEqual({ declared: ["p/specification-1"], updated: [], waiting: ["specification-2"] });
   const [firstStore, secondStore] = [`${basename(first)}/p`, `${basename(second)}/p`];
   expect([existsSync(join(memoryStoreRoot(), firstStore)), existsSync(join(memoryStoreRoot(), secondStore))]).toEqual([true, true]);
   expect(await planWaves(second, secondStore)).toEqual([]);
