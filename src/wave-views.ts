@@ -573,10 +573,15 @@ async function mapReports(of: readonly { plan: string | null }[]): Promise<Recor
   return Object.fromEntries(reports.flatMap(([store, report]) => (report === null ? [] : [[store, report]])));
 }
 
-/** The plan stores of each brainstorm plan name: the union of `factory_plans` its plan records name (the approval records each). */
+/** The plan stores of each brainstorm plan name: the union of `factory_plans` its plan records name (the approval records each); a store named under several plan names belongs to the first. */
 function factoryStoresByPlanName(look: BrainstormLook, planNames: string[]): Map<string, string[]> {
   const stores = new Map(planNames.map((planName) => [planName, [] as string[]]));
-  for (const item of look.logs.plan.items) stores.get(String(item.plan_name))?.push(...(item.factory_plans as string[]));
+  const claimedStores = new Set<string>();
+  for (const item of look.logs.plan.items) {
+    const unclaimed = (item.factory_plans as string[]).filter((store) => !claimedStores.has(store));
+    unclaimed.forEach((store) => claimedStores.add(store));
+    stores.get(String(item.plan_name))?.push(...unclaimed);
+  }
   return new Map([...stores].map(([planName, planStores]) => [planName, [...new Set(planStores)]]));
 }
 
