@@ -22,7 +22,8 @@ gates:
 # to the commit the rebased change sits on.
 task_gates:
   - [bun, scripts/changed-tests.ts]
-# Once per wave before it merges, and at the merge of a task outside a wave: types and the whole suite.
+# Once per wave before it merges, and at the merge of a task outside a wave: types and every test but the end-to-end
+# scenarios (src/scenarios/), which `bun run promote` runs before a release becomes current.
 merge_gates:
   - [bun, run, types]
   - [bun, scripts/changed-tests.ts, --all]

@@ -13,6 +13,7 @@
   },
   "scripts": {
     "test": "bun test",
+    "scenarios": "bun scripts/changed-tests.ts --scenarios",
     "promote": "bun src/release.ts promote .",
     "rollback": "bun src/release.ts rollback .",
     "release-status": "bun src/release.ts status .",

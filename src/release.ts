@@ -108,11 +108,26 @@ async function switchLink(name: string, commit: string): Promise<void> {
   await rename(fresh, link);
 }
 
-/** The check a release passes before it becomes current: its own CLI reads this machine's factory state. */
-export async function readsLiveState(release: string): Promise<void> {
+/** What a release passes before it becomes current. */
+export interface ReleaseChecks {
+  /** Before its one-time scripts run: needs nothing of this machine's factory state. */
+  sound(release: string): Promise<void>;
+  /** After its one-time scripts ran, on the state they left. */
+  readsLiveState(release: string): Promise<void>;
+}
+
+/** The end-to-end scenarios (`src/scenarios/`): the real `pi` with the release's plugin, a faked model, a home of their own. */
+async function passesScenarios(release: string): Promise<void> {
+  await run(["bun", "test", SCENARIOS_DIR], release);
+}
+
+/** The release's own CLI reads this machine's factory state. */
+async function readsLiveState(release: string): Promise<void> {
   const cli = join(release, "src", "cli.ts");
   for (const args of [["help"], ["waves.list", "{}"], ["tasks.list", "{}"]]) await run(["bun", cli, ...args], release);
 }
+
+const RELEASE_CHECKS: ReleaseChecks = { sound: passesScenarios, readsLiveState };
 
 /** Removes every release but `current` and `previous` that no process runs from; answers the removed commits. */
 async function pruneReleases(): Promise<string[]> {
@@ -129,13 +144,16 @@ async function pruneReleases(): Promise<string[]> {
   return removed;
 }
 
+/** The end-to-end scenario tests, relative to the repository. */
+export const SCENARIOS_DIR = "src/scenarios";
+
 const RELOAD_NOTE = "open Pi sessions run the release they started with until /reload";
 
 /**
  * Promote (contract `factory-release`): builds the release of `commit` of `repo` and, when it moves forward and
- * passes `check`, makes it current. Answers what it did, one line each.
+ * passes `checks`, makes it current. Answers what it did, one line each.
  */
-export async function promote(repo: string, commit: string, check: (release: string) => Promise<void> = readsLiveState): Promise<string> {
+export async function promote(repo: string, commit: string, checks: ReleaseChecks = RELEASE_CHECKS): Promise<string> {
   await mkdir(releasesDir(), { recursive: true });
   const lock = join(releasesDir(), "publish.lock");
   return withLock(lock, "another release is being promoted", Infinity, async () => {
@@ -145,9 +163,10 @@ export async function promote(repo: string, commit: string, check: (release: str
     const release = await buildRelease(repo, sha);
     const movesForward = current === null || (await step(sha, "ancestry", () => isAncestor(runCommand, repo, current, sha)));
     if (!movesForward) return `release ${sha} built; current stays ${current}, which ${sha} does not descend from`;
+    await step(sha, "scenarios", () => checks.sound(release));
     const ranScripts = current === null ? [] : await runOneTimeScripts(repo, release, current, sha);
     try {
-      await step(sha, "check", () => check(release));
+      await step(sha, "check", () => checks.readsLiveState(release));
     } catch (error) {
       const scriptsNote = ranScripts.length === 0 ? "" : `; its one-time scripts ran and stay applied: ${ranScripts.join(", ")}`;
       throw new Error(`${errorText(error)}\ncurrent stays ${current ?? "unset"}${scriptsNote}`);

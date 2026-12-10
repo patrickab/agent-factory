@@ -2,7 +2,8 @@
 /**
  * The test gate (`task_gates`, `merge_gates`): runs the test files a change reaches, one `bun test` process per file,
  * several at once. The change starts at `$FACTORY_BASE`, else at the merge base with the default branch; `--all`, or
- * no base, runs every test file. `$FACTORY_TESTS` (space-separated files) runs exactly those that exist: the factory's
+ * no base, runs every test file. The end-to-end scenarios (`src/scenarios/`) run in neither: they start the real `pi`
+ * and take as long as the rest together, so they are the release's check (`bun run promote`); `--scenarios` runs them. `$FACTORY_TESTS` (space-separated files) runs exactly those that exist: the factory's
  * check whether a failure is the base's.
  * - Reached: a changed test, the test next to a changed source, every test that imports a changed file (transitively)
  * - A failed file runs once more alone and passes as flaky; every rerun file is named in the gate helper's trailer
@@ -15,9 +16,11 @@ import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { rerunsTrailer } from "../src/task/gates.ts";
 import { CommandRunner } from "../src/base/run.ts";
+import { SCENARIOS_DIR } from "../src/release.ts";
 
 const SOURCE = /\.(ts|tsx|mts|js|mjs)$/;
 const TEST = /\.test\.(ts|tsx|mts|js|mjs)$/;
+const isScenario = (path: string): boolean => path.startsWith(`${SCENARIOS_DIR}/`);
 const FIRST_ERROR_LINES = 6;
 const MAX_ERROR_LINE_CHARS = 200;
 /** Where a failure starts in `bun test` output: its error message, or the `(fail)` line of a test that timed out. */
@@ -164,7 +167,8 @@ if (import.meta.main) {
   const base = everything ? null : process.env.FACTORY_BASE || defaultBase(root);
   // No base (no default branch to compare with): everything runs, the safe side.
   const named = process.env.FACTORY_TESTS?.split(" ").filter((file) => file !== "" && existsSync(join(root, file)));
-  const tests = named ?? (base ? changedTests(root, base) : allTests(root));
+  const everydayTests = () => (base ? changedTests(root, base) : allTests(root)).filter((file) => !isScenario(file));
+  const tests = named ?? (process.argv.includes("--scenarios") ? allTests(root).filter(isScenario) : everydayTests());
   if (tests.length === 0) {
     console.log(`changed-tests: the change since ${base?.slice(0, 12)} reaches no test`);
     process.exit(0);

@@ -113,7 +113,7 @@ a model or the network.
   record; a reader finds an agent's sessions from its records, never from a role's own paths
 - No module under `src/pi/` runs an action in process: it calls the core through `factoryCall` or the `factory`
   tool's child (`src/pi/tool.ts`)
-- Gates: `bun run types`, `bun scripts/changed-tests.ts` (`--all` for the whole suite)
+- Gates: `bun run types`, `bun scripts/changed-tests.ts` (`--all` for every test but the end-to-end scenarios). The scenarios (`src/scenarios/`, the real `pi` with a faked model) are the release check: `bun run scenarios`, and `bun run promote` runs them before it switches
 - Modules live in one directory per area. A new module goes to the directory of its area, never to `src/` itself:
 
   | Directory | Holds |

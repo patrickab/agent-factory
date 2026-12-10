@@ -19,7 +19,8 @@ const releases = () => join(caseDir, "agent", "factory", "releases");
 const currentCommit = () => readlinkSync(join(releases(), "current"));
 const previousCommit = () => readlinkSync(join(releases(), "previous"));
 /** Promotes with a check that passes: the test repo has no CLI of its own. */
-const publish = (path: string, commit: string) => promote(path, commit, async () => {});
+const PASSING = { sound: async () => {}, readsLiveState: async () => {} };
+const publish = (path: string, commit: string) => promote(path, commit, PASSING);
 
 /** Writes `files` into the repo and commits them; returns the commit. */
 function commit(files: Record<string, string>): string {
@@ -99,11 +100,23 @@ appendFileSync(${JSON.stringify(runLog)}, process.cwd() + " " + readlinkSync(${J
   expect(readFileSync(runLog, "utf8")).toBe(`${join(releases(), second)} ${first}\n`);
 });
 
+test("a release whose scenarios fail runs no one-time script and is never current", async () => {
+  const first = initialCommit();
+  await publish(repo, first);
+  const second = commit({ "scripts/migrate-example.ts": "export {};\n" });
+  const unsound = { ...PASSING, sound: async () => { throw new Error("a scenario failed"); } };
+  const failure = await promote(repo, second, unsound).then(() => null, (error: Error) => error.message);
+  expect(failure).toContain("a scenario failed");
+  expect(failure).not.toContain("scripts/migrate-example.ts");
+  expect(currentCommit()).toBe(first);
+});
+
 test("a release that fails its check is built, never current, and the error names the one-time scripts that ran", async () => {
   const first = initialCommit();
   await publish(repo, first);
   const second = commit({ "scripts/migrate-example.ts": "export {};\n" });
-  const failure = await promote(repo, second, async () => { throw new Error("cannot read the state"); }).then(() => null, (error: Error) => error.message);
+  const unreadable = { ...PASSING, readsLiveState: async () => { throw new Error("cannot read the state"); } };
+  const failure = await promote(repo, second, unreadable).then(() => null, (error: Error) => error.message);
   expect(failure).toContain("cannot read the state");
   expect(failure).toContain(`current stays ${first}`);
   expect(failure).toContain("scripts/migrate-example.ts");
