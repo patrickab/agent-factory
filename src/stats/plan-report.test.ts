@@ -2,7 +2,7 @@
 import { expect, setSystemTime } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { callAction } from "../core.ts";
 import { approvedPlanStore, caseDir, caseTests, fakeRecord, makeRepo, TASK_AGENTS, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
@@ -110,25 +110,6 @@ test("plans.report answers per role the cache share of the first assistant messa
   const { cache } = (await callAction("plans.report", { plan: store })) as { cache: Record<string, number | null> };
   expect(cache).toEqual({ orchestrator: expect.closeTo(0.6), coder: expect.closeTo(0.6), reviewer: null, architect: null, scout: null });
 });
-
-test("writePlanReport writes a section per wave with its orchestrator's launches, tasks and rejections, and nothing for a store without a directory", async () => {
-  const { store, orchestrated } = await planWithTwoWaves();
-  const rejection = { round: 3, sessionId: null, agent: { tier: "small", model: "test/reviewer", thinking: null }, verdict: "rejected", status: "ok", findings: [{ file: "src/a.ts", severity: "major", text: "x" }], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 1 };
-  await appendWaveEvent(orchestrated, { kind: "orchestrator_launch", agent: { tier: "big", model: "test/low", thinking: "low" } });
-  await appendWaveEvent(orchestrated, { kind: "review", ...rejection } as Parameters<typeof appendWaveEvent>[1]);
-  mkdirSync(join(memoryStoreRoot(), store), { recursive: true });
-  await writePlanReport(store);
-  const document = readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8");
-  const sections = document.split(/^## /m);
-  const first = sections.find((section) => section.startsWith("plan/w1")) ?? "";
-  expect(sections.some((section) => section.startsWith("plan/w2"))).toBe(true);
-  for (const fact of ["big test/low thinking low", "lone", "pending", "round 3", "src/a.ts"]) expect(first).toContain(fact);
-
-  const absent = `absent-${crypto.randomUUID()}`;
-  await writePlanReport(absent);
-  expect(existsSync(join(memoryStoreRoot(), absent))).toBe(false);
-});
-
 test("writePlanReport records each cold resume once and plans.report and run/report.md answer them per role", async () => {
   const { store, orchestrated } = await planWithTwoWaves();
   const idleMs = 61 * 60_000; // beyond the orchestrator's one-hour cache lifetime

@@ -227,7 +227,7 @@ describe("waves", () => {
 
   test("a stopping runner starts no further task: the launch in progress is undone, nothing of it is left", async () => {
     const repo = makeRepo();
-    writeFileSync(join(repo, "factory.yaml"), 'hooks:\n  after_create:\n    - ["sleep", "5"]\ngates: []\n');
+    writeFileSync(join(repo, "factory.yaml"), 'hooks:\n  after_create:\n    - ["sleep", "2"]\ngates: []\n');
     git(repo, "commit", "--quiet", "-am", "a slow hook");
     git(repo, "branch", "main-factory-w9");
     const id = waveId(2, 4);
@@ -238,7 +238,7 @@ describe("waves", () => {
     expect(await startWaveTasks(id, undefined, stopped.signal)).toEqual([]);
     // Stopped while the launch's runner waits for its pi-slot (the pool runs the slow hook): its branch and record are removed.
     const stopping = new AbortController();
-    // Any firing time stops the launch: the abort fires long before the 5 s hook could end, before it or while it runs.
+    // Any firing time stops the launch: the abort fires long before the 2 s hook could end, before it or while it runs.
     setTimeout(() => stopping.abort(), 500);
     expect(await startWaveTasks(id, undefined, stopping.signal)).toEqual([]);
     expect(await listTasks()).toEqual([]);

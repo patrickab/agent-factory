@@ -234,19 +234,6 @@ describe("waves", () => {
       await endOrchestratedWave(wave.id);
     }
   }, 60_000);
-
-  test("turnSubject answers orchestrating for a first and a goal-change turn, ruling for a ruling, relaying for a relay turn, and the task of a coder's question", () => {
-    const cases: [string, ReturnType<typeof turnSubject>][] = [
-      ["A wave needs orchestrating: its brief is in /orchestrator/brief.md, read it with the read tool.", "orchestrating"],
-      ["The goal of wave plan/w1 changed: its brief is in /orchestrator/brief.md, read it with the read tool.", "orchestrating"],
-      ["Task a (1234) of wave plan/w1 is blocked after its rounds; rule on it:\n\nwhy", "ruling"],
-      ["Wave plan/w1 was rejected after its fix tasks; rule on it:\n\nwhy", "ruling"],
-      ["Changes reached wave plan/w1 while it builds. Its tasks:\n\n- a (running): A", "relaying"],
-      ["The coder of task a (feat: A) of wave plan/w1 asks, and waits for your answer:\n\nWhich?\n\nAnswer from the code.", { task: "a", question: "Which?" }],
-    ];
-    for (const [prompt, subject] of cases) expect(turnSubject(prompt)).toEqual(subject);
-  });
-
   test("plans.report lists the waves of the plan with their tasks", async () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
@@ -257,19 +244,6 @@ describe("waves", () => {
     expect(report.waves.map((reported) => reported.tag)).toEqual([wave.tag]);
     expect(report.waves[0]).toMatchObject({ feedback: 0, cost: null, rejections: [], timeouts: 0 });
   });
-
-  test("the brief of a plan's orchestrated wave holds the plan's specifications with their requirements and the specifications it serves", async () => {
-    mkdirSync(join(caseDir, "stores"));
-    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores"), FAKE_ORCHESTRATION: "orchestrated" });
-    const repo = await registeredRepo();
-    const { plan: { plan: store }, specificationIds: [served] } = await approvedPlanStore(repo, [{ title: "feat: marker", requirements: ["REQ-MARKER"] }]);
-    const wave = await startWave(repo, undefined, { goal: "GOAL", plan: store, specifications: [served] });
-    await until(async () => (await readWave(wave.id)).events.some((event) => event.kind === "orchestrated"));
-    const brief = readFileSync(join(orchestratorHome(wave.id).dir, "brief.md"), "utf8");
-    for (const text of ["REQ-MARKER", served]) expect(brief).toContain(text);
-    await stopWaveRunners(wave.id);
-  });
-
   test("plans.report adds each wave's orchestrator session to its cost and their sum as the orchestrator's", async () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });

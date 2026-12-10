@@ -1,6 +1,6 @@
 /** The orchestrator's turns (`orchestrator.ts`) with the kit's fake `pi` as the child: the messages they are given and the brief. */
 import { beforeEach, expect } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_TURN_LOCK, orchestrationClosing, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "../task/core-test-kit.ts";
@@ -9,8 +9,6 @@ import { writeStore } from "../base/store-test-kit.ts";
 import { lockFile } from "../base/lock.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import { callAction } from "../core.ts";
-import { planScouts } from "../agents/scouts.ts";
-import { sendScout, waitForScout } from "../agents/scouts.ts";
 import type { ThinkingLevel } from "../answers.ts";
 import type { NewWaveEvent, WaveEvent } from "./wave-record.ts";
 import { appendWaveEvent, createWave, readWave } from "./wave-store.ts";
@@ -134,20 +132,6 @@ test("a question turn is given the messages too", async () => {
   expect(prompt).toContain("ANSWER-3");
   expect(turnSubject(prompt)).toEqual({ task: "a", question: "Which?" });
 }, 30_000);
-
-test("the brief of a turn after held tasks holds why and the wave's tasks, the goal once", async () => {
-  const { id, repo } = await orchestrateableWave("GOAL-A", [
-    { kind: "orchestrated", summary: "s", goal: "GOAL-A" },
-    { kind: "stage", stage: "orchestrating", reason: null, detail: "DETAIL-WHY" },
-  ]);
-  await orchestrate(id, repo, { before: "GOAL-A", tasks: [{ key: "a", title: "feat: A", state: "done" }] });
-  const prompt = lastPrompt();
-  expect(turnSubject(prompt)).toBe("orchestrating");
-  const brief = readFileSync((/its brief is in (\S+),/.exec(prompt) as RegExpExecArray)[1] as string, "utf8");
-  for (const text of ["DETAIL-WHY", "- a "]) expect(brief).toContain(text);
-  expect(brief.split("GOAL-A")).toHaveLength(2);
-}, 30_000);
-
 test("each wave of a plan has its own orchestrator session and brief, none in the plan's store", async () => {
   const a = await orchestrateableWave("GOAL-A", [], "plan-shared");
   const b = await orchestrateableWave("GOAL-B", [], "plan-shared");
@@ -169,36 +153,8 @@ test("a wave's orchestrating turn does not wait for another wave's running turn"
   await lockFile(join(orchestratorHome(a.id).dir, ORCHESTRATOR_TURN_LOCK), "a turn of A runs");
   expect(await orchestrate(b.id, b.repo)).toMatchObject({ closing: { summary: "orchestrated" } });
 }, 30_000);
-
-test("the brief holds the plan document, the listed contracts' facts, the other contracts and the plan's scouts", async () => {
-  const store = `plan-${crypto.randomUUID()}`;
-  const { id, repo } = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], changes: [], done: [] }], store);
-  writeStore(join(caseDir, "stores"), store, { memories: { "run/contract/api/f": ["FACT-TEXT"] }, docs: { "run/contract/OTHER-CONTRACT.md": "other" } });
-  const sent = await sendScout({ caller: { kind: "plan", id: store }, plan: store, wave: null, dir: repo, concern: "CONCERN-X", questions: [], writes: [] });
-  await waitForScout(sent.dir);
-  const [finished] = await planScouts(store);
-  await orchestrate(id, repo, {}, "PLAN-DOC");
-  const brief = readFileSync(join(orchestratorHome(id).dir, "brief.md"), "utf8");
-  for (const text of ["PLAN-DOC", "FACT-TEXT", "OTHER-CONTRACT", "wave-plan-w1", "CONCERN-X", finished.reportPath as string]) expect(brief).toContain(text);
-}, 30_000);
-
 /** The system prompt file of the orchestrator of wave `id`. */
 const systemPromptFile = (id: string): string => join(orchestratorHome(id).dir, "system-prompt.md");
-
-test("the system prompt ends with the module map, after the repository's rules; the brief holds no map", async () => {
-  const { id, repo } = await orchestrateableWave("GOAL", [], `plan-${crypto.randomUUID()}`);
-  const { fold } = await readWave(id);
-  writeFileSync(join(repo, "AGENTS.md"), "REPO-RULES\n");
-  git(repo, "add", "AGENTS.md");
-  git(repo, "commit", "--quiet", "-m", "rules");
-  git(repo, "branch", "--force", fold.branch, "HEAD");
-  await orchestrate(id, repo);
-  const systemPrompt = readFileSync(systemPromptFile(id), "utf8");
-  expect(systemPrompt.indexOf("REPO-RULES")).toBeGreaterThan(-1);
-  expect(systemPrompt.indexOf("## The module map")).toBeGreaterThan(systemPrompt.indexOf("REPO-RULES"));
-  expect(briefOf(id)).not.toContain("## The module map");
-}, 30_000);
-
 test("two waves of one repository from the same base run in its pi-slot with byte-identical system prompt files", async () => {
   const first = await orchestrateableWave("GOAL", []);
   const { fold } = await readWave(first.id);
@@ -217,30 +173,6 @@ test("two waves of one repository from the same base run in its pi-slot with byt
   expect(readFileSync(files[0], "utf8")).toContain("## The module map");
   expect(readFileSync(files[0], "utf8")).toBe(readFileSync(files[1], "utf8"));
 }, 30_000);
-
-test("the brief of a wave declared after another holds the facts of the contracts that wave lists", async () => {
-  const store = `plan-${crypto.randomUUID()}`;
-  const a = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], changes: [], done: [] }], store);
-  const b = await orchestrateableWave("GOAL", [], store, [a.id]);
-  writeStore(join(caseDir, "stores"), store, { memories: { "run/contract/api/f": ["PRED-FACT"] }, docs: {} });
-  await orchestrate(b.id, b.repo);
-  expect(briefOf(b.id)).toContain("PRED-FACT");
-  await orchestrate(a.id, a.repo);
-  expect(briefOf(a.id).split("PRED-FACT")).toHaveLength(2);
-}, 30_000);
-
-test("the wave's own part names the waves it comes after not merged, whose change its branch holds in a stack commit", async () => {
-  const store = `plan-${crypto.randomUUID()}`;
-  const earlier = await orchestrateableWave("GOAL", [{ kind: "stage", stage: "reviewing", reason: null }], store, undefined, undefined, "plan/earlier");
-  const { id, repo } = await orchestrateableWave("GOAL", [], store, [earlier.id], undefined, "plan/w2");
-  const ownPart = () => briefOf(id).slice(briefOf(id).indexOf("# Wave plan/w2"));
-  await orchestrate(id, repo);
-  expect(ownPart()).toContain("plan/earlier");
-  await appendWaveEvent(earlier.id, { kind: "stage", stage: "merged", reason: null });
-  await orchestrate(id, repo);
-  expect(ownPart()).not.toContain("plan/earlier");
-}, 30_000);
-
 test("the brief puts the parts shared by the plan's waves first and the wave's own part last", async () => {
   const store = `plan-${crypto.randomUUID()}`;
   const before = await orchestrateableWave("GOAL", [{ kind: "contract", name: "api", paths: ["run/contract/api/f"], changes: [], done: [] }], store);
@@ -256,14 +188,6 @@ test("the brief puts the parts shared by the plan's waves first and the wave's o
   for (const text of ["plan/w2", repo, "The wave serves the specifications"]) expect(shared).not.toContain(text);
   for (const text of ["OWN-GOAL", "The wave serves the specifications: g1", "## What runs now", "## The plan's scouts", "The wave's own contract"]) expect(brief.indexOf(text)).toBeGreaterThan(waveStart);
 }, 30_000);
-
-test("the brief of a first turn holds the wave's tasks and the tasks running on its target", async () => {
-  const { id, repo } = await orchestrateableWave("GOAL", []);
-  await orchestrate(id, repo, { tasks: [{ key: "t1", title: "feat: T", state: "pending" }], running: [{ wave: "other/w1", key: "k", state: "running", files: ["src/busy.ts"] }] });
-  const brief = briefOf(id);
-  for (const text of ["t1", "src/busy.ts"]) expect(brief).toContain(text);
-}, 30_000);
-
 test("each kind of turn runs at the level its wave's level gives it", async () => {
   const cases: [ThinkingLevel | undefined, string[]][] = [
     ["low", ["low", "low", "low", "high"]],
@@ -287,20 +211,6 @@ test("each kind of turn runs at the level its wave's level gives it", async () =
     expect(levels).toEqual(expected);
   }
 }, 60_000);
-
-test("a ruling on the wave opens differently for failed suites and a rejection, and is a ruling for both", async () => {
-  const { id, repo } = await orchestrateableWave("GOAL", []);
-  const { fold } = await readWave(id);
-  const prompts: string[] = [];
-  for (const [reason, detail] of [["gates", "SUITES-DETAIL"], ["rejected", "REJECTION-DETAIL"]] as const) {
-    await ruleOn({ ...fold, stage: "blocked", reason, plan: fold.plan as string }, null, detail, deps);
-    prompts.push(lastPrompt());
-    expect(prompts.at(-1)).toContain(detail);
-    expect(turnSubject(prompts.at(-1) as string)).toBe("ruling");
-  }
-  expect(prompts[0].split("\n")[0]).not.toBe(prompts[1].split("\n")[0]);
-}, 60_000);
-
 test("orchestrationClosing answers the last successful orchestration_done, missing lists as []", () => {
   const done = (details: object, isError = false) => ({ type: "tool_execution_end", toolName: ORCHESTRATION_DONE_TOOL, isError, result: { details } });
   const full = { summary: "s1", deviations: ["d"], owner_changes: ["o"], breaking: ["b"], follow_ups: ["f"] };

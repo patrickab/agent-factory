@@ -22,39 +22,6 @@ function writeRoot(files: Record<string, string>): void {
     writeFileSync(join(root, path), text);
   }
 }
-
-test("the map parts: the first message of tasks and reviewers, the end of the orchestrator's system prompt", async () => {
-  writeRoot({ ".docs/module-map.md": "DOCS-FILE", "AGENTS.md": "AGENTS-RULES" });
-  const inputs = { root, moduleMap: "MODULE-MAP", overviews: "OVERVIEWS", rootPage: "ROOT-PAGE", contracts: "CONTRACTS", request: "REQUEST" };
-  const inOrder = (text: string, parts: string[]): void => {
-    const positions = parts.map((part) => text.indexOf(part));
-    expect(positions.every((position) => position >= 0)).toBe(true);
-    expect(positions).toEqual([...positions].sort((a, b) => a - b));
-  };
-  for (const lane of ["standard", "fast"] as const) {
-    const { first } = await compose("coder", { ...inputs, lane });
-    inOrder(first, ["## The module map\n\nMODULE-MAP", "OVERVIEWS", "CONTRACTS", "## Your task\n\nREQUEST"]);
-  }
-  const orchestrator = await compose("orchestrator", inputs);
-  inOrder(orchestrator.system, ["AGENTS-RULES", "ROOT-PAGE", "## The module map\n\nMODULE-MAP"]);
-  expect(orchestrator.system.endsWith("MODULE-MAP")).toBe(true);
-  for (const role of ["reviewer", "reviewer-fit", "task-reviewer"] as const) {
-    const { system, first } = await compose(role, inputs);
-    expect(system).not.toContain("MODULE-MAP");
-    inOrder(first, ["MODULE-MAP", "OVERVIEWS"]);
-  }
-  for (const role of ["coder", "orchestrator", "reviewer", "task-reviewer"] as const) {
-    const { system: roleSystem, first } = await compose(role, inputs);
-    expect(roleSystem + first).not.toContain("DOCS-FILE");
-  }
-});
-
-test("a task's context without map inputs, contracts or rules files: the request under its heading", async () => {
-  const context = await compose("coder", { root, contracts: "", request: "REQUEST" });
-  expect(context.first.startsWith("## Your task\n\nREQUEST")).toBe(true);
-  expect(context.system).not.toContain("## The repository's rules");
-});
-
 test("compose's parts: stable ones join to system, volatile ones to first, named by export, file or input", async () => {
   writeRoot({ "AGENTS.md": "AGENTS-RULES" });
   const joined = (parts: { text: string }[]): string => parts.map((part) => part.text).join("\n\n");

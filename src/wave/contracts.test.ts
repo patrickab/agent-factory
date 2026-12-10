@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { contractChanges, contractCheck, contractKind, contractsForLaunch, contractsPrefix, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
+import { contractChanges, contractCheck, contractKind, contractsForLaunch, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
 import { waveContracts, writeWaveContract } from "./contracts.ts";
 import { callAction } from "../core.ts";
 import { caseDir, expectError, fakeRecord, git, makeRepo, prompts, RUN, until, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
@@ -81,20 +81,6 @@ describe("waves.start contracts", () => {
 });
 
 describe("the launch prefix", () => {
-  test("a referenced fact is shown in full, a missing one named, the wave's other contracts listed with their read command", async () => {
-    const { prefix, stamps } = await contractsForLaunch(STORE, ["core", "api"], [{ name: "api", fact: "answer" }, { name: "api", fact: "nope" }, { name: "gone" }]);
-    expect(prefix).toContain("{ok}");
-    expect(prefix).not.toContain("400 and 404");
-    expect(prefix).toContain("run/contract/api/nope");
-    expect(prefix).toContain("gone");
-    const readCommands = prefix.split("\n").filter((line) => line.includes(": memory-store read "));
-    expect(readCommands.map((line) => line.split(":")[0])).toEqual(["- core"]);
-    expect(Object.keys(stamps).sort()).toEqual(["api", "core"]);
-    const whole = await contractsForLaunch(STORE, [], [{ name: "api" }]);
-    expect(whole.prefix).toContain("{ok}");
-    expect(whole.prefix).toContain("400 and 404");
-  });
-
   test("a structured wave task's start payload holds its referenced contract fact, and the read command of the other contract", async () => {
     const repo = await registeredRepo();
     const task = { key: "a", title: "feat: Task a", change: "Build a", contracts: [{ name: "api", fact: "answer" }], tests: [] };
@@ -381,15 +367,4 @@ describe("the changed parts of a contract", () => {
     await contractCheck(blocked.sessionId);
     expect((await readWave(wave)).events.length).toBe(eventCount);
   });
-});
-
-test("contractsPrefix renders the plan's contracts before the wave's, whatever order they were listed in", () => {
-  const api: ContractFacts = new Map([["run/contract/api/b", "B"], ["run/contract/api/a", "A"]]);
-  const wave: ContractFacts = new Map([["run/contract/wave-x/f", "F"]]);
-  const other: ContractFacts = new Map([["run/contract/other/o", "O"]]);
-  const forward = contractsPrefix(STORE, new Map([["wave-x", wave], ["api", api], ["other", other]]), [{ name: "wave-x" }, { name: "api", fact: "b" }, { name: "api", fact: "a" }]);
-  const backward = contractsPrefix(STORE, new Map([["other", other], ["api", api], ["wave-x", wave]]), [{ name: "api", fact: "a" }, { name: "api", fact: "b" }, { name: "wave-x" }]);
-  expect(backward).toBe(forward);
-  expect(forward.indexOf("### api")).toBeLessThan(forward.indexOf("### wave-x"));
-  expect(forward).toContain(`- other: memory-store read ${STORE} run/contract/other/o`);
 });

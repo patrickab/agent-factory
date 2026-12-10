@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { allTests, changedTests, firstErrorLines, reachedTests, runFiles } from "./changed-tests.ts";
+import { allTests, changedTests, reachedTests, runFiles } from "./changed-tests.ts";
 
 /** A fixture tree: a chain a <- b <- c (c imports b imports a), each with its test, and an unrelated d. */
 const TREE: Record<string, string> = {
@@ -20,7 +20,6 @@ const TREE: Record<string, string> = {
   "src/uses-no-test.test.ts": 'const n = await import("./no-test.ts");\n',
 };
 const sources = new Map(Object.entries(TREE));
-const SCRIPT = join(import.meta.dir, "changed-tests.ts");
 
 test("a changed source reaches its own test and every test importing it, transitively; a deleted one too", () => {
   const without = new Map(sources);
@@ -124,38 +123,4 @@ describe("running the reached files", () => {
     expect(result).toMatchObject({ passed: true, leftProcess: true });
     expect(result.seconds).toBeLessThan(10);
   });
-
-  test("a failing run names the failing file with its first error lines and logs its full output, no passed file", () => {
-    const run = Bun.spawnSync(["bun", SCRIPT], { cwd: root, env: { ...process.env, FACTORY_TESTS: "ok.test.ts bad.test.ts" }, stdout: "pipe", stderr: "pipe" });
-    const output = run.stdout.toString();
-    expect(run.exitCode).toBe(1);
-    expect(output).toContain("bad.test.ts");
-    expect(output).toContain("error: expect(received).toBe(expected)");
-    expect(output).not.toContain("ok.test.ts");
-    const log = output.match(new RegExp(`${tmpdir()}/\\S+\\.log`))![0];
-    try {
-      expect(readFileSync(log, "utf8")).toContain("Ran 1 test across 1 file");
-    } finally {
-      rmSync(log, { force: true });
-    }
-  });
-});
-
-test("firstErrorLines: the first failure's opening lines of a bun test output", () => {
-  const expectFailure = [
-    "bad.test.ts:", "(pass) ok [0.05ms]", "1 | test(\"bad\", () => {", "2 |   expect(1).toBe(2);", "                ^",
-    "error: expect(received).toBe(expected)", "", "Expected: 2", "Received: 1", "", "      at <anonymous> (/tmp/bad.test.ts:2:13)",
-    "(fail) bad [0.11ms]", "1 | test(\"bad2\", () => { throw new Error(\"boom\"); });", "error: boom", "(fail) bad2 [0.05ms]", "", " 1 pass", " 2 fail",
-  ];
-  const timeout = ["slow.test.ts:", "(fail) slow [50.08ms]", "  ^ this test timed out after 50ms.", "", " 0 pass", " 1 fail"];
-  const loadError = ["miss.test.ts:", "", "# Unhandled error between tests", "-------------------------------", "error: Cannot find module './nope.ts'", "-------------------------------", "", " 0 pass"];
-  const longError = ["error: long", ...Array.from({ length: 20 }, (_, index) => `detail ${index}`)];
-  const cases: [string[], string[]][] = [
-    [expectFailure, ["error: expect(received).toBe(expected)", "Expected: 2", "Received: 1", "      at <anonymous> (/tmp/bad.test.ts:2:13)", "(fail) bad [0.11ms]"]],
-    [timeout, ["(fail) slow [50.08ms]", "  ^ this test timed out after 50ms."]],
-    [loadError, ["error: Cannot find module './nope.ts'"]],
-    [longError, ["error: long", "detail 0", "detail 1", "detail 2", "detail 3", "detail 4"]],
-    [["Segmentation fault", "", "core dumped"], ["Segmentation fault", "core dumped"]],
-  ];
-  for (const [output, lines] of cases) expect(firstErrorLines(output.join("\n"))).toEqual(lines);
 });

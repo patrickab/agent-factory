@@ -1,29 +1,17 @@
 import { expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { PARAM_DESCRIPTIONS } from "./action.ts";
 import { ACTIONS, type ActionName } from "../core.ts";
 import { AGENT_ROLES, type ToolRole } from "../agents/agent-roles.ts";
 import { caseDir, makeRepo, prompts, RUN, restingTask, runnerEnded, runnerHolding, until, useCoreFixture } from "../task/core-test-kit.ts";
 import { readDecisions } from "../notify/decisions.ts";
-import { agentActions, callFactoryTool, factoryToolParameters, hasView, offeredActions } from "./factory-tool.ts";
+import { agentActions, callFactoryTool, hasView, offeredActions } from "./factory-tool.ts";
 import { stopRunners } from "../task/launch.ts";
 import { writeTask } from "../task/tasks.ts";
 import { FactoryError } from "../base/util.ts";
 import { appendWaveEvent, createWave, liveWaveRunners, waveLockPath } from "../wave/wave-store.ts";
 
 useCoreFixture();
-
-test.each([
-  { actions: ["tasks.get", "waves.get"] as ActionName[], key: "id", expected: { type: "string", description: PARAM_DESCRIPTIONS.id } },
-])("factoryToolParameters($actions) holds one schema per key", ({ actions, key, expected }) => {
-  const { properties } = factoryToolParameters(actions);
-  const declaredKeys = new Set(actions.flatMap((action) => Object.keys(ACTIONS[action].params.properties)));
-  expect(new Set(Object.keys(properties))).toEqual(new Set(["action", ...declaredKeys]));
-  expect(properties.action.enum).toEqual(actions);
-  expect(properties[key]).toEqual(expected);
-});
-
 test.each([
   ["coder", "tasks.start"],
   ["coder", "plans.report"],

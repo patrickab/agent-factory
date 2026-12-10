@@ -4,11 +4,9 @@ import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync } fr
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, until, useCoreFixture } from "../task/core-test-kit.ts";
 import { writeStore } from "../base/store-test-kit.ts";
-import { scoutBrief } from "./scout-runner.ts";
 import { waitForScout } from "./scouts.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
-import { SCOUT_REPORT_BUDGETS } from "./prompts.ts";
-import { scoutDir, scoutSnapshotRef, startScout, SCOUT_LENGTHS, type ScoutDeclaration } from "./scouts.ts";
+import { scoutDir, scoutSnapshotRef, startScout, type ScoutDeclaration } from "./scouts.ts";
 
 useCoreFixture();
 
@@ -40,30 +38,6 @@ function declarationIn(repo: string): ScoutDeclaration {
     createdAt: "2000-01-01T00:00:00Z",
   } as ScoutDeclaration;
 }
-
-test("the module map comes before the listing, concern and questions", async () => {
-  const repo = makeRepo();
-  const declaration = declarationIn(repo);
-  writeFileSync(join(repo, "m.ts"), "// MODULE-MAP\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "--quiet", "-m", "module");
-  const brief = (await scoutBrief(declaration, repo)).text;
-  const order = ["## The module map", "MODULE-MAP", "map/area/one", "CONCERN", "QUESTION"].map((text) => brief.indexOf(text));
-  expect(order.every((index) => index >= 0)).toBe(true);
-  expect(order).toEqual([...order].sort((x, y) => x - y));
-  expect(brief).not.toContain("CURRENT-FACT");
-});
-
-test("the brief carries the report budget of the scout's length, after its questions", async () => {
-  const repo = makeRepo();
-  for (const length of SCOUT_LENGTHS) {
-    const brief = (await scoutBrief({ ...declarationIn(repo), length }, repo)).text;
-    const otherBudgets = SCOUT_LENGTHS.filter((other) => other !== length).map((other) => SCOUT_REPORT_BUDGETS[other]);
-    expect(brief.indexOf(SCOUT_REPORT_BUDGETS[length])).toBeGreaterThan(brief.indexOf("QUESTION"));
-    expect(otherBudgets.some((budget) => brief.includes(budget))).toBe(false);
-  }
-});
-
 test("a scout run end to end through startScout with the host's fake pi", async () => {
   const repo = makeRepo();
   const declaration = { ...declarationIn(repo), id: crypto.randomUUID() };

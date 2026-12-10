@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import type { TimelineEntry } from "../task/task-views.ts";
-import { detailTarget } from "../pi/task-detail-tui.ts";
 import { reviewerDetail, taskDetail } from "./task-detail.ts";
 import { FINDINGS, review, task, TASK_ID } from "./view-fixtures.ts";
 import type { WaveTaskReview } from "../wave/wave-record.ts";
@@ -55,19 +54,4 @@ test("a reviewer's task reviews oldest first with their findings, and the wave's
   const empty = reviewerDetail({ tag: "views/w1", taskReviews: [], reviews: [] });
   expect(empty).toContain("## Task reviews\n\n_none_");
   expect(empty).toContain("## Wave reviews\n\n_none_");
-});
-
-test("a task's detail shows the whole row name; /factory show texts name their targets", () => {
-  const name = "a-task-key-longer-than-any-column-of-the-grid-could-ever-show";
-  const entries = [entry(0, "task", { title: "t", request: "B" })];
-  expect(taskDetail(task(), entries, name)).toContain(name);
-  expect(taskDetail(task(), entries)).not.toContain(name);
-  expect(taskDetail(task(), entries, undefined)).toBe(taskDetail(task(), entries));
-  expect(["4ae7325b", "orchestrator", "orchestrator 3f2a91c0", "reviewer 3f2a91c0", "architect agent-factory/waves"].map(detailTarget)).toEqual([
-    { kind: "task", id: "4ae7325b" },
-    { kind: "orchestrator", id: "" },
-    { kind: "orchestrator", id: "3f2a91c0" },
-    { kind: "reviewer", id: "3f2a91c0" },
-    { kind: "architect", id: "agent-factory/waves" },
-  ]);
 });

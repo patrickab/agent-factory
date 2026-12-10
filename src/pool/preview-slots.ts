@@ -180,11 +180,18 @@ async function switchSlot(slot: number, repo: string, commit: string, runnerArgv
   if (record.repo !== null && record.repo !== repo) await removeSlotFolder(record.repo, slotFolder(record.repo, slot));
   const folder = slotFolder(repo, slot);
   await prepareSlotFolder(repo, folder, { commit }, { keepIgnored: true });
-  const runner = isRestart ? await startRunner(slot, folder, runnerArgv) : record.runner;
-  const served: SlotRecord = { ...record, repo, commit, holder, runner, state: isRestart ? "starting" : record.state };
+  const starting: SlotRecord = { ...record, repo, commit, holder, runner: null, state: "starting" };
+  const runner = isRestart ? await startRunner(slot, folder, runnerArgv).catch((error: unknown) => failSlot(slot, starting, error)) : record.runner;
+  const served: SlotRecord = { ...starting, runner, state: isRestart ? "starting" : record.state };
   await writeRecord(slot, served);
   await awaitReady(slot, served);
   return { slot, url: slotUrl(slot), commit, restarted: isRestart };
+}
+
+/** Marks the slot `failed` and throws `error`: a runner that never ran is no idle slot. */
+async function failSlot(slot: number, record: SlotRecord, error: unknown): Promise<never> {
+  await writeRecord(slot, { ...record, state: "failed" });
+  throw error;
 }
 
 async function needsRestart(record: SlotRecord, repo: string, commit: string, runnerArgv: string[], restartFiles: string[]): Promise<boolean> {

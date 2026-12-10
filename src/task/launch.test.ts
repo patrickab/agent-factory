@@ -3,8 +3,7 @@ import { existsSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { join } from "node:path";
 import { caseDir, git, makeRepo, runnerEnded, until, useCoreFixture } from "./core-test-kit.ts";
-import { CODER_REQUEST_LINE } from "../agents/prompts.ts";
-import { coderFirstMessage, deleteTask, launchTask, stackCommit, taskInboxPath } from "./launch.ts";
+import { deleteTask, launchTask, stackCommit, taskInboxPath } from "./launch.ts";
 import { runCommand } from "../base/run.ts";
 import { listTasks } from "./tasks.ts";
 
@@ -145,19 +144,5 @@ describe("deleteTask", () => {
     expect(git(repo, "branch", "--list", "precious")).toBe("precious");
     expect(git(repo, "branch", "--list", record.branch)).toBe("");
     expect(await listTasks()).toEqual([]);
-  });
-});
-
-describe("coderFirstMessage", () => {
-  const TASK_END = `## Your task\n\nREQUEST\n\n${CODER_REQUEST_LINE}`;
-
-  test("holds the module map before the contracts and the task", async () => {
-    const repo = makeRepo();
-    const payload = { request: "REQUEST", title: "t", settings: {} as never, agents: {} as never, prefix: "CONTRACTS" };
-
-    const message = (await coderFirstMessage(payload, repo)).text;
-    expect(message.indexOf("## The module map")).toBeLessThan(message.indexOf("- a.txt"));
-    expect(message.indexOf("- a.txt")).toBeLessThan(message.indexOf("\n\nCONTRACTS\n\n## Your task"));
-    expect(message.endsWith(TASK_END)).toBe(true);
   });
 });

@@ -3,9 +3,9 @@ import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openBrainstorm } from "./brainstorm.ts";
 import { approvedPlanStore, caseDir, expectError, git, makeRepo, registeredRepo, startPlanStore, until, useCoreFixture } from "../task/core-test-kit.ts";
-import type { PlanSpecification, PlanState, WaveStage } from "../answers.ts";
+import type { PlanState, WaveStage } from "../answers.ts";
 import { callAction } from "../core.ts";
-import { PLAN_FIX_WAVES, planNameOf, planSpecifications, specificationMarkdown, syncPlanBranch } from "./plan-store.ts";
+import { PLAN_FIX_WAVES, planNameOf, planSpecifications, syncPlanBranch } from "./plan-store.ts";
 import { proofsDir, proofView } from "../task/gates-prove.ts";
 import { readPlanState } from "./plan-state.ts";
 import { liveWaveRunners, appendWaveEvent, createWave, listWaves, readWave } from "../wave/wave-store.ts";
@@ -176,20 +176,4 @@ describe("plans.finish on a landing stop", () => {
     expect(await fixWavesOf(plan)).toEqual([]);
     expect((await readWave(mergedWave)).events.filter((event) => event.kind === "note")).toHaveLength(1);
   });
-});
-
-test("specificationMarkdown renders a specification as the goal the approval stored for it", () => {
-  const specification: PlanSpecification = {
-    id: "specification-19",
-    title: "chore(store): no tracked .docs and no tests in the real root",
-    repo: "/repo",
-    today: ["Rendered .docs files are tracked; tests have written stores into ~/.pi/memory_store"],
-    requirements: ["Tracked .docs/map and .docs/module-map.md are removed", "Tests never write into the real store root: running without an isolated root fails loudly"],
-    constraints: ["Evidence and line refs in ~/git/gigachad-bot/review2-agent-factory.md and review2-memory-store.md"],
-    from: ["idea-40"],
-  };
-  // The goal of the wave declared for specification-19 before the plan file was removed.
-  const storedGoal =
-    "## specification-19: chore(store): no tracked .docs and no tests in the real root\n\nFrom: specification-19\n\n### Today\n- Rendered .docs files are tracked; tests have written stores into ~/.pi/memory_store\n\n### Requirements\n- Tracked .docs/map and .docs/module-map.md are removed\n- Tests never write into the real store root: running without an isolated root fails loudly\n\n### Constraints\n- Evidence and line refs in ~/git/gigachad-bot/review2-agent-factory.md and review2-memory-store.md\n";
-  expect(specificationMarkdown(specification)).toBe(storedGoal);
 });

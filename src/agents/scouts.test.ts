@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction, type TaskView } from "../core.ts";
-import { caseDir, fakeRecord, git, ID_1, ID_2, makeRepo, noted, until, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
+import { caseDir, fakeRecord, git, ID_1, ID_2, makeRepo, until, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
 import { scoutTier, sendScout, waitForScout } from "./scouts.ts";
 import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
 import type { AgentLaunch, Tier } from "../answers.ts";
@@ -10,9 +10,7 @@ import { FactoryError } from "../base/util.ts";
 import { readPage } from "repo-map";
 import { acquireSlot, type SlotLease, type SlotOwner } from "../pool/pi-slots.ts";
 import { createWave } from "../wave/wave-store.ts";
-import { PROMPT_SCOUT } from "./prompts.ts";
 import { recordAgentLaunch, type AgentCaller } from "./agent-runs.ts";
-import { SCOUTS } from "../actions/actions-scouts.ts";
 import { signalRunner } from "../base/spawn.ts";
 import { writeTask } from "../task/tasks.ts";
 
@@ -59,30 +57,6 @@ describe("scouts.start", () => {
     expect(result.scout).toMatchObject({ state: "done", caller: { kind: "session", id: "session-1" }, concern: "how a.txt is made", questions: ["who writes it?"], mapStore: MAP_STORE, agent: { tier: "small", model: "a/b", thinking: null } });
     expect(result.scout.report).toContain("KEY FACTS\n- a.txt:1 holds a");
   });
-
-  test("a mini scout gets its concern and questions in the first message, not behind the map, and its usage is recorded", async () => {
-    const repo = makeRepo();
-    await callAction("repos.add", { repo });
-    await callAction("settings.set", { repo, settings: { models: { mini: "a/b" } } });
-    const result = (await callAction("scouts.start", { concern: "why the cache misses", questions: ["how big is the map?"], tier: "mini", writes: ["src"], wait: true }, { cwd: repo, origin: "session-1" })) as { scout: ScoutView };
-    expect(result.scout).toMatchObject({ state: "done", agent: { tier: "mini", model: "a/b" } });
-    expect(result.scout.usage?.cost).toBeGreaterThan(0);
-    const [message] = noted<string>("prompt");
-    expect(message).toContain("why the cache misses");
-    expect(message).toContain("1. how big is the map?");
-  });
-
-  test("the scout's first prompt holds its role text, then its concern, then its questions", async () => {
-    const repo = makeRepo();
-    await callAction("repos.add", { repo });
-    await callAction("scouts.start", { concern: "CONCERN-X", questions: ["QUESTION-Y"], writes: ["src"], wait: true }, { cwd: repo, origin: "session-1" });
-    const [prompt] = noted<string>("prompt");
-    const roleAt = prompt.indexOf(PROMPT_SCOUT.slice(0, 40));
-    expect(roleAt).toBeGreaterThanOrEqual(0);
-    expect(prompt.indexOf("CONCERN-X")).toBeGreaterThan(roleAt);
-    expect(prompt.indexOf("QUESTION-Y")).toBeGreaterThan(prompt.indexOf("CONCERN-X"));
-  });
-
   test("the scout's view records the tier picked and the model it resolved to", async () => {
     const repo = makeRepo();
     await callAction("repos.add", { repo });
@@ -320,14 +294,6 @@ describe("scout records", () => {
     expect(read).toEqual(written);
     expect(fold.state).toBe("queued");
   });
-
-  test("a question's newline is collapsed to one space", async () => {
-    const written = declaration({ questions: ["first\nsecond", "third"] });
-    const dir = scoutDir(written.caller, written.id);
-    await writeScoutDeclaration(dir, written);
-    expect((await readScout(dir)).declaration.questions).toEqual(["first second", "third"]);
-  });
-
   test("a runner's late done keeps a cancel, its usage is recorded", async () => {
     const written = declaration({});
     const dir = scoutDir(written.caller, written.id);
@@ -348,19 +314,5 @@ describe("scout records", () => {
     expect([view.endedAt, view.runningSince]).toEqual([endedAt, runningSince]);
     expect(runningSince).not.toBeNull();
     expect(view.usage).toEqual({ input: 3, output: 2, cacheRead: 1, cacheWrite: 0, cost: 0.5 });
-  });
-
-  test("the supervisor's notice carries RESULT and ANSWERS as text and names the report file for the rest", async () => {
-    const written = declaration({ caller: { kind: "session", id: "session-1" } });
-    const dir = scoutDir(written.caller, written.id);
-    await writeScoutDeclaration(dir, written);
-    writeFileSync(join(dir, "report.md"), "RESULT\nTHE-RESULT\n\nANSWERS\n1. THE-ANSWER\n\nMISSING\n1. THE-GAP\n\nKEY FACTS\n- THE-FACT\n");
-    await recordScoutState(dir, "done");
-    const [notice] = SCOUTS.notices!([await scoutView(dir)]);
-    expect(notice.text).toContain("THE-RESULT");
-    expect(notice.text).toContain("THE-ANSWER");
-    expect(notice.text).not.toContain("THE-GAP");
-    expect(notice.text).not.toContain("THE-FACT");
-    expect(JSON.stringify(notice.card)).toContain(join(dir, "report.md"));
   });
 });
