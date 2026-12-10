@@ -312,7 +312,7 @@ test("planCard builds the cards-plan shape: landing, a specification per specifi
   const decisions = built.summary!.find((section) => section.title === "decisions")!.items;
   expect(decisions.slice(0, 10)).toEqual(restated.slice(0, 10));
   expect(decisions).toHaveLength(11);
-  expect(decisions[10]).toContain("3");
+  expect(decisions[10]).toBe("3 more");
   expect(built.summary).toEqual([
     { title: "deviations", items: ["DEVIATION-NEW"] },
     { title: "owner changes", items: ["OWNER-NEW"] },

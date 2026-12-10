@@ -113,7 +113,10 @@ function ownSeqs(repo: string, branch: Iterable<BranchEntry>): Map<string, Set<n
 }
 
 /** One line for a write of this session: the supervisor already holds its values. */
-const ownWriteLine = (action: Action): string => `seq ${action.seq} ${action.op} ${action.id} by you: ${Object.keys(action.data ?? {}).join(", ")}`;
+function ownWriteLine(action: Action): string {
+  const fieldNames = Object.keys(action.data ?? {}).join(", ");
+  return `seq ${action.seq} ${action.op} ${action.id} by you${fieldNames === "" ? "" : `: ${fieldNames}`}`;
+}
 
 function diffCard(logs: Record<string, LogRange>, text: string): FactoryCard {
   const names = Object.entries(logs).map(([log, range]) => {

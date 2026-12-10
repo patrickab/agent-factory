@@ -293,7 +293,7 @@ export function foldedNotices(origin: string, folded: readonly Notice[]): Notice
   return [...byPlan].map(([plan, notices]) => {
     const subjects = [...new Set(notices.map(noticeSubject))];
     const owner = plan === null ? "work without a plan" : `plan ${planNameOf(plan)}`;
-    const title = `${owner}: ${notices.length} notices of states before your last turn, folded (${subjects.join(", ")})`;
+    const title = `${owner}: ${notices.length} ${notices.length === 1 ? "notice" : "notices"} of states before your last turn, folded (${subjects.join(", ")})`;
     const details = plan === null ? "waves.list" : `waves.list plan=${plan}`;
     return lineNotice(`folded:${notices[0].key}`, origin, title, () => card(plan === null ? "action" : "plan", "quiet", title, { rows: [{ label: "next", text: details }] }));
   });

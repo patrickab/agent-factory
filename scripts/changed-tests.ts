@@ -19,8 +19,9 @@ import { CommandRunner } from "../src/run.ts";
 const SOURCE = /\.(ts|tsx|mts|js|mjs)$/;
 const TEST = /\.test\.(ts|tsx|mts|js|mjs)$/;
 const FIRST_ERROR_LINES = 6;
+const MAX_ERROR_LINE_CHARS = 200;
 /** Where a failure starts in `bun test` output: its error message, or the `(fail)` line of a test that timed out. */
-const FAILURE_START = /^(error\b|\(fail\))/;
+const FAILURE_START = /^(error:|\(fail\))/;
 /** What ends a failure: the next test's source excerpt or result, a separator, the summary. */
 const FAILURE_END = /^(\d+ \||\(pass\)|-{3,}|\s*\d+ (pass|fail)$)/;
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g;
@@ -147,7 +148,7 @@ export function firstErrorLines(output: string): string[] {
   const failure: string[] = [];
   for (const line of lines.slice(start)) {
     if (failure.length === FIRST_ERROR_LINES || (failure.length > 0 && FAILURE_END.test(line))) break;
-    if (line !== "") failure.push(line);
+    if (line !== "") failure.push(line.slice(0, MAX_ERROR_LINE_CHARS));
   }
   return failure;
 }

@@ -50,8 +50,8 @@ export interface NotifierOptions {
   factoryCheckout: string;
   /** A scout whose report a tool call is waiting for: the call delivers it. */
   skipScout?: (id: string) => boolean;
-  /** The time of the session's last assistant message before this start; null or absent: none, nothing is folded. */
-  lastTurnAt?: string | null;
+  /** The time of the session's last assistant message before this start; null: none, nothing is folded. */
+  lastTurnAt: string | null;
 }
 
 export interface Notifier {
@@ -102,7 +102,7 @@ async function landedPlansOf(waves: readonly NoticeWave[]): Promise<string[]> {
 
 export function startNotifier(options: NotifierOptions): Notifier {
   const { origin, send } = options;
-  const lastTurnAt = options.lastTurnAt ?? null;
+  const { lastTurnAt } = options;
   let stopped = false;
   let running: Promise<void> | undefined;
   let again = false;

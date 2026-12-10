@@ -26,15 +26,17 @@ function startTitle({ scout, timedOut, joined }: { scout: ScoutView; timedOut: b
 }
 
 const sectionNames = (sections: readonly { name: string }[]) => new Set(sections.map(({ name }) => name));
+/** A section name as a model may write it: bare, or with markdown heading or emphasis marks. */
+const sectionNameOf = (line: string): string => line.trim().replace(/^[#*\s]+|[*\s:]+$/g, "");
 const HEAD_SECTIONS = sectionNames(SCOUT_REPORT_SECTIONS.slice(0, SCOUT_REPORT_HEAD_COUNT));
 const LATER_SECTIONS = sectionNames(SCOUT_REPORT_SECTIONS.slice(SCOUT_REPORT_HEAD_COUNT));
 
 /** The report up to its first later section (RESULT, ANSWERS); whole when no head section comes before one. */
 function reportHead(report: string): string {
   const lines = report.split("\n");
-  const firstLater = lines.findIndex((line) => LATER_SECTIONS.has(line.trim()));
+  const firstLater = lines.findIndex((line) => LATER_SECTIONS.has(sectionNameOf(line)));
   if (firstLater === -1) return report;
-  const hasHead = lines.slice(0, firstLater).some((line) => HEAD_SECTIONS.has(line.trim()));
+  const hasHead = lines.slice(0, firstLater).some((line) => HEAD_SECTIONS.has(sectionNameOf(line)));
   return hasHead ? lines.slice(0, firstLater).join("\n").trimEnd() : report;
 }
 

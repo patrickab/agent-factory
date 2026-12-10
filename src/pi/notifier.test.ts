@@ -91,7 +91,7 @@ function piSession(sessionId: string, branch: { type: string; customType?: strin
 }
 
 /** A notifier of `origin` started directly; `sent` holds what it delivered, `peers` the keys of its peer notes. */
-function notifierOf(origin: string, factoryCheckout = scratch, lastTurnAt?: string) {
+function notifierOf(origin: string, factoryCheckout = scratch, lastTurnAt: string | null = null) {
   const sent: string[] = [];
   const peers: string[] = [];
   const notifier = startNotifier({ origin, send: (text, notice) => (notice.key.startsWith("peer:") ? peers : sent).push(text), isTaskSession: () => false, factoryCheckout, lastTurnAt });
@@ -161,7 +161,7 @@ describe("the widget's input", () => {
     await waveOf(1, "sess-A", [{ kind: "stage", stage: "merged", reason: null }]);
     await createWave({ id: ID(2), repo: join(scratch, "repo"), tag: "p/open", plan: store, title: "open", request: "", branch: "wave-2", target: "main", base: "0".repeat(40), contracts: [], origin: "sess-A", createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
     const inputs: TreeInput[] = [];
-    const notifier = startNotifier({ origin: "sess-A", send: () => {}, isTaskSession: () => false, factoryCheckout: scratch, onWaves: (input) => inputs.push(input) });
+    const notifier = startNotifier({ origin: "sess-A", send: () => {}, isTaskSession: () => false, factoryCheckout: scratch, lastTurnAt: null, onWaves: (input) => inputs.push(input) });
     stops.push(() => notifier.stop());
     await notifier.look();
     // Read again, the merged wave would show it cancelled.
@@ -223,7 +223,7 @@ describe("interrupted work", () => {
   test("a task found interrupted is retried once; it is reported meanwhile and after", async () => {
     await taskOf(1, "sess-A", "running");
     const errors: unknown[] = [];
-    const notifier = startNotifier({ origin: "sess-A", send: () => undefined, isTaskSession: () => false, factoryCheckout: scratch, onError: (error) => errors.push(error) });
+    const notifier = startNotifier({ origin: "sess-A", send: () => undefined, isTaskSession: () => false, factoryCheckout: scratch, lastTurnAt: null, onError: (error) => errors.push(error) });
     stops.push(() => notifier.stop());
     await notifier.look();
     await notifier.look();
@@ -389,7 +389,7 @@ describe("informing notices of states before the session's last turn", () => {
     expect(restarted.sent).toEqual([]);
   });
 
-  for (const [name, lastTurnAt] of [["a state newer than the last turn", "2000-01-01T00:00:00.000Z"], ["a session without a last turn", undefined]] as const) {
+  for (const [name, lastTurnAt] of [["a state newer than the last turn", "2000-01-01T00:00:00.000Z"], ["a session without a last turn", null]] as const) {
     test(`${name} arrives one by one`, async () => {
       await informedWork("sess-A");
       const session = notifierOf("sess-A", scratch, lastTurnAt);
