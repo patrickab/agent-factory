@@ -6,7 +6,8 @@ import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { callAction } from "../core.ts";
 import { primaryOf } from "../core-shared.ts";
 import { loadModels } from "../models.ts";
-import { MODEL_ROLES, registeredRepos, TIERS, WAVE_TIERS, type ModelRole, type StoredSettings, type Tier } from "../settings.ts";
+import { MODEL_ROLES, type ModelRole, type StoredSettings, type Tier, TIERS } from "../answers.ts";
+import { registeredRepos, WAVE_TIERS } from "../settings.ts";
 import { errorText } from "../util.ts";
 
 const FACTORY_DEFAULT = "factory default";

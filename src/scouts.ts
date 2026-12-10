@@ -13,12 +13,12 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { lockFile, lockHeld, lockRunner, startRunner, unlockFile } from "./lock.ts";
 import { choice, line, lines, Log, number, record, StaleEdit, text, type Item } from "memory-store";
-import { factoryHome, TIERS } from "./settings.ts";
+import { type AgentLaunch, type ScoutState, THINKING_LEVELS, TIERS, type Usage } from "./answers.ts";
+import { factoryHome } from "./settings.ts";
 import { stopProcesses, type RunnerEnv } from "./spawn.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
-import { messageText, type AgentLaunch } from "./state.ts";
-import { THINKING_LEVELS } from "./waves.ts";
-import { addUsage, cents, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage, type Usage } from "./util.ts";
+import { messageText } from "./state.ts";
+import { addUsage, cents, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage } from "./util.ts";
 
 export const SCOUT_LIMIT = 4;
 
@@ -45,7 +45,6 @@ export function scoutSnapshotRef(id: string): string {
 export type ScoutCallerKind = "task" | "wave" | "session" | "plan";
 /** `id`: the task's, the wave's, the session's, or the plan's store (null for a caller without one: the CLI). */
 export type ScoutCaller = { kind: ScoutCallerKind; id: string | null };
-export type ScoutState = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export const FINAL_SCOUT_STATES: readonly ScoutState[] = ["done", "failed", "cancelled"];
 /** How long a scout's report may be; each has its budget text (`SCOUT_REPORT_BUDGETS`). */

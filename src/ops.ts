@@ -35,29 +35,8 @@ import { mergeTask, prepareTaskBranch, rebaseWorktree } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
 import { runReview, taskReviewsDir } from "./review.ts";
 import { CommandRunner } from "./run.ts";
-import {
-  applyEntry,
-  conflictFeedback,
-  customDraft,
-  FEEDBACK_TYPE,
-  isFinal,
-  type MergeData,
-  mergeFailedPrompt,
-  parseStartPayload,
-  RETRY_PROMPT,
-  stateDraft,
-  type CustomEntry,
-  type Draft,
-  type EntryData,
-  type EntryType,
-  type FeedbackDraft,
-  type MergeIntentData,
-  type Snapshot,
-  type ReviewData,
-  type State,
-  type Task,
-  type Trigger,
-} from "./state.ts";
+import type { MergeData, State } from "./answers.ts";
+import { applyEntry, conflictFeedback, customDraft, FEEDBACK_TYPE, isFinal, mergeFailedPrompt, parseStartPayload, RETRY_PROMPT, stateDraft, type CustomEntry, type Draft, type EntryData, type EntryType, type FeedbackDraft, type MergeIntentData, type Snapshot, type ReviewData, type Task, type Trigger } from "./state.ts";
 import { sessionTask } from "./tasks.ts";
 import { errorText } from "./util.ts";
 

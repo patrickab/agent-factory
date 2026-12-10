@@ -46,7 +46,8 @@ import {
   type OpsDeps,
   type RunOpening,
 } from "../ops.ts";
-import { applyEntry, followUpMessages, messageText, rebuild, isResting, stateDraft, type Draft, type State } from "../state.ts";
+import type { State } from "../answers.ts";
+import { applyEntry, followUpMessages, messageText, rebuild, isResting, stateDraft, type Draft } from "../state.ts";
 import { recordTimeoutsIn, runCommand } from "../run.ts";
 import { startNotifier, type Notifier } from "./notifier.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";

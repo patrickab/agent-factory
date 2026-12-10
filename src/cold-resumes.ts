@@ -17,7 +17,8 @@ import { scoutDirs, type ScoutCaller } from "./scouts.ts";
 import { messageText } from "./state.ts";
 import { memoryStoreRoot } from "./store.ts";
 import type { TaskRecord } from "./tasks.ts";
-import { isRecord, piUsage, type Usage } from "./util.ts";
+import type { Usage } from "./answers.ts";
+import { isRecord, piUsage } from "./util.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import type { WaveFile } from "./waves.ts";
 

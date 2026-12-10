@@ -11,6 +11,7 @@ import { Log, record } from "memory-store";
 import { withLock } from "./lock.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { ifMissing, writeAtomic } from "./util.ts";
+import type { PlanState } from "./answers.ts";
 
 export type PlanEvent = { at: string } & (
   | { kind: "declared"; repo: string; planName: string; branch: string; worktree: string; target: string; brainstormRepo: string; origin: string | null }
@@ -21,24 +22,6 @@ export type PlanEvent = { at: string } & (
 
 /** A plan event as its writer gives it: `at` is stamped at the append. */
 export type NewPlanEvent = PlanEvent extends infer Event ? (Event extends PlanEvent ? Omit<Event, "at"> : never) : never;
-
-export interface PlanState {
-  plan: string;
-  planName: string;
-  repo: string;
-  branch: string;
-  worktree: string;
-  target: string;
-  /** The repository whose brainstorm holds the plan record. */
-  brainstormRepo: string;
-  origin: string | null;
-  stage: "open" | "landed" | "landing_failed";
-  /** The last landing; kept until a later one replaces it. */
-  landed: { target: string; commit: string; at: string } | null;
-  /** The last failed landing; cleared by a landing. */
-  landingFailure: { reason: string; at: string } | null;
-  minorsWaves: string[];
-}
 
 const PLAN_RECORD = record("plan", { describe: "A plan's declaration and the events its state folds from", fields: {} });
 const LOCK_WAIT_MS = 10_000;

@@ -6,7 +6,8 @@ import { caseDir, git, makeRepo, until, useCoreFixture } from "./core-test-kit.t
 import { proofView, type ProofView } from "./gates-prove.ts";
 import { worktreePath } from "./launch.ts";
 import { pendingNotices } from "./notify.ts";
-import { readWave, type WaveView } from "./waves.ts";
+import type { WaveView } from "./answers.ts";
+import { readWave } from "./waves.ts";
 
 useCoreFixture();
 

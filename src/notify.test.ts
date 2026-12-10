@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { card } from "./cards.ts";
 import type { TaskView } from "./core.ts";
 import { orchestratorQuestionKey, pendingNotices, type Notice, type NoticeWave } from "./notify.ts";
-import type { WaveView } from "./waves.ts";
+import type { WaveView } from "./answers.ts";
 import { SESSION, TASK_ID, WAVE_ID, proof, task as fixtureTask, wave as fixtureWave, waveTask } from "./view-fixtures.ts";
 
 const task = (over: Partial<TaskView> = {}) => fixtureTask({ origin: SESSION, running: false, ...over });

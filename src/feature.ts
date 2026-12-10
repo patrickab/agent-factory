@@ -9,7 +9,8 @@
  * - `PARAM_DESCRIPTIONS` is the tool schema's one description of a key several actions share
  */
 import { WAVE_TIERS } from "./settings.ts";
-import { TASK_BODY_PROPERTIES, TASK_ROLES } from "./task-shape.ts";
+import { TASK_ROLES } from "./answers.ts";
+import { TASK_BODY_PROPERTIES } from "./task-shape.ts";
 import type { FactoryCard } from "./cards.ts";
 import type { CallContext, Handler, Params } from "./core-shared.ts";
 import type { Cause } from "./decisions.ts";

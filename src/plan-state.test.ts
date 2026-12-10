@@ -2,7 +2,8 @@ import { expect } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseTests, useCoreFixture } from "./core-test-kit.ts";
-import { appendPlanEvent, readPlanState, type NewPlanEvent, type PlanState } from "./plan-state.ts";
+import type { PlanState } from "./answers.ts";
+import { appendPlanEvent, readPlanState, type NewPlanEvent } from "./plan-state.ts";
 import { memoryStoreRoot } from "./store.ts";
 
 useCoreFixture();

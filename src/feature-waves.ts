@@ -9,7 +9,8 @@ import { waveCause } from "./decisions.ts";
 import { feature, repair, REPO, spec, TAG, WAVE_ID, WAVE_TASK_ITEM } from "./feature.ts";
 import { schemaOf } from "./settings.ts";
 import type { Handlers } from "./feature.ts";
-import { THINKING_LEVELS, waveFinal, type WaveView } from "./waves.ts";
+import { THINKING_LEVELS, type WaveView } from "./answers.ts";
+import { waveFinal } from "./waves.ts";
 import { dollars, short } from "./util.ts";
 
 export const WAVES = feature({

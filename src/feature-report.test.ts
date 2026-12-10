@@ -13,7 +13,7 @@ import { planCard, writePlanReport } from "./feature-report.ts";
 import { appendPoints } from "./feature-points.ts";
 import { storeFeedback, storePlanRecord } from "./feedback.ts";
 import { appendPlanEvent } from "./plan-state.ts";
-import type { AgentLaunch } from "./state.ts";
+import type { AgentLaunch } from "./answers.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { writeTask } from "./tasks.ts";

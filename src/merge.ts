@@ -29,7 +29,8 @@ import {
 import { STACK_SUBJECT } from "./launch.ts";
 import { joinQueue, leaveQueue, queueAhead } from "./queue.ts";
 import { timedOut, type CommandResult, type Exec } from "./run.ts";
-import { gateData, passed, type GateData, type MergeData, type MergeIntentData, type Task } from "./state.ts";
+import type { MergeData } from "./answers.ts";
+import { gateData, passed, type GateData, type MergeIntentData, type Task } from "./state.ts";
 import { ERROR_TAIL_CHARS, errorText, outputTail } from "./util.ts";
 
 /** A task as `mergeTask` takes it, also a wave or a plan landing: its agents play no part in a merge. */

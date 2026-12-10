@@ -3,7 +3,7 @@
  * - The task lock `<id>.lock` (`lock.ts`): whoever checks a task's state and then acts on it holds it, and a spawned
  *   runner holds it until it exits
  */
-import type { TaskRole } from "./task-shape.ts";
+import type { TaskRole } from "./answers.ts";
 import { readdir, readFile, rm } from "node:fs/promises";
 import { userInfo } from "node:os";
 import { join } from "node:path";

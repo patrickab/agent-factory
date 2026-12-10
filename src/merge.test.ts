@@ -15,7 +15,8 @@ import { joinQueue, leaveQueue } from "./queue.ts";
 import { caseSerial, caseTests, restoreEnv, TASK_AGENTS, until } from "./core-test-kit.ts";
 import { CommandRunner, type Exec } from "./run.ts";
 import { slotPool, withSlot } from "./test-slots.ts";
-import type { MergeData, Settings, Task } from "./state.ts";
+import type { MergeData, Settings } from "./answers.ts";
+import type { Task } from "./state.ts";
 
 const savedEnv = { ...process.env };
 process.env.GIT_CONFIG_GLOBAL = "/dev/null";

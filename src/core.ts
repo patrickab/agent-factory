@@ -17,8 +17,8 @@ export type { ActionSpec } from "./feature.ts";
 export type { TaskActionName, TaskView, TimelineEntry, TimelineKind } from "./core-tasks.ts";
 export { retitleSessionTask, sessionWave, waveTaskViews, type WaveActionName } from "./core-waves.ts";
 export { pokeQueuedAfter, startQueuedWave, startWaveTasks, waveBranchName } from "./wave-start.ts";
-export { noticeInputs, type OrchestratorView } from "./wave-views.ts";
-export { type PlanView } from "./plan-views.ts";
+export { noticeInputs } from "./wave-views.ts";
+export type { OrchestratorView, PlanView } from "./answers.ts";
 
 /** Every feature's actions (`features.ts`), in the features' order. Two features naming one action fail on load. */
 export const ACTIONS = Object.freeze(

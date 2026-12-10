@@ -16,7 +16,8 @@ import { FEATURES } from "./features.ts";
 import { planNameOf } from "./feature-plans.ts";
 import { isFinal } from "./state.ts";
 import { short } from "./util.ts";
-import { awaitsRuling, awaitsWaveRuling, isRoundsBlock, milestoneEnded, tagPrefix, untoldContractChanges, untoldMessages, waveFinal, waveTasksMerged, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
+import type { WaveView } from "./answers.ts";
+import { awaitsRuling, awaitsWaveRuling, isRoundsBlock, milestoneEnded, tagPrefix, untoldContractChanges, untoldMessages, waveFinal, waveTasksMerged, type WaveEvent, type WaveFile } from "./waves.ts";
 
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's

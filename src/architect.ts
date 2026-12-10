@@ -19,7 +19,7 @@ import { lockFile, startRunner } from "./lock.ts";
 import { compose, deliveredUses, goalMap } from "./context-launcher.ts";
 import { recordMapUse } from "./map-use.ts";
 import { Log, record } from "memory-store";
-import type { AgentLaunch } from "./state.ts";
+import type { AgentLaunch, SpecificationContracts } from "./answers.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
 import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "./review.ts";
 import { runCommand } from "./run.ts";
@@ -29,7 +29,6 @@ import { ls } from "./store.ts";
 export const ARCHITECT_PLAN_ENV = "FACTORY_ARCHITECT_PLAN";
 export const ARCHITECT_DONE_TOOL = "architect_done";
 
-export type SpecificationContracts = { specification: string; provides: string[]; consumes: string[] };
 type Decision = { decision: string; reason: string };
 type ArchitectDone = { decisions: Decision[]; specifications: SpecificationContracts[] };
 export type ArchitectEvent =

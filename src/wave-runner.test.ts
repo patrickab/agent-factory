@@ -13,7 +13,8 @@ import { listTasks, writeTask } from "./tasks.ts";
 import { runWave } from "./wave-runner.ts";
 import { startWaveTasks } from "./wave-start.ts";
 import { BRANCH, caseDir, commit, getWave, holding, waveHeldSlots, setState, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
-import { appendWaveEvent, type WaveView } from "./waves.ts";
+import type { WaveView } from "./answers.ts";
+import { appendWaveEvent } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
 
 const test = useWaveFixture();

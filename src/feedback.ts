@@ -2,25 +2,12 @@
  * Feedback the agents give about the factory's work (`pi/feedback-tool.ts`): one brainstorm `feedback` record per entry,
  * `from` the plan record of the task's (for the wave reviewer's fit pass the wave's) plan store. Records are only added.
  * - No plan or no such plan store: nothing is stored, the entry stays in the task's session
- * Provides `FEEDBACK_KINDS` (read by the brainstorm's record at load) and `storePlanRecord`.
+ * Provides `storePlanRecord`.
  */
 import { FactoryError } from "./util.ts";
 import type { Brainstorm } from "./brainstorm.ts";
 import type { Item } from "memory-store";
-
-export const FEEDBACK_KINDS = ["runtime", "context", "request", "contract", "tools", "environment", "communication"] as const;
-export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
-
-export interface FeedbackEntry {
-  kind: FeedbackKind;
-  what: string;
-  cost: string | null;
-  suggestion: string | null;
-  /** Null: the wave's own (its reviewer's fit pass). */
-  task: string | null;
-  wave: string | null;
-  role: string;
-}
+import type { FeedbackEntry } from "./answers.ts";
 
 const orNull = (value: string) => (value === "" ? null : value);
 

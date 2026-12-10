@@ -15,9 +15,8 @@ import { join } from "node:path";
 import type { CommandResult } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { procAlive, procStart } from "./lock.ts";
+import { SLOT_NAMES, type SlotName } from "./answers.ts";
 
-export const SLOT_NAMES = ["test", "gates"] as const;
-export type SlotName = (typeof SLOT_NAMES)[number];
 export const TEST_JOBS_ENV = "FACTORY_TEST_JOBS";
 export const SLOT_HELD_ENV = "FACTORY_SLOT_HELD";
 /** How often a waiting process tries the slots again. */

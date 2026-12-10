@@ -10,7 +10,8 @@ import { liveWaveRunners, pokeWave } from "./wave-poke.ts";
 import { runWave } from "./wave-runner.ts";
 import { startQueuedWave } from "./wave-start.ts";
 import { BRANCH, caseDir, commit, getWave, holding, setState, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
-import { appendWaveEvent, createWave, type WaveView } from "./waves.ts";
+import type { WaveView } from "./answers.ts";
+import { appendWaveEvent, createWave } from "./waves.ts";
 
 const test = useWaveFixture();
 

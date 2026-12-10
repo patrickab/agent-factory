@@ -5,6 +5,7 @@
  */
 import { readFile } from "node:fs/promises";
 import { ifMissing, jsonLines } from "memory-store";
+import type { Usage } from "./answers.ts";
 
 export { ifMissing, isBusy, jsonLines, writeAtomic } from "memory-store";
 
@@ -66,8 +67,6 @@ export async function readJsonl<T = Record<string, unknown>>(path: string): Prom
   return jsonLines<T>(await ifMissing(readFile(path, "utf8"), ""));
 }
 
-/** Tokens and cost (dollars) of model calls; `input` is uncached input tokens. */
-export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
 export const NO_USAGE: Usage = Object.freeze({ input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 });
 
 /** `a` plus `b`, null when both are. */

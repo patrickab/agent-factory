@@ -8,11 +8,12 @@ import { card, cardTask, type CardCommit, type CardSection, type CardSpecificati
 import type { Handler } from "./core-shared.ts";
 import { TASK_HANDLERS, type TimelineEntry } from "./core-tasks.ts";
 import { waveTaskViews } from "./core-waves.ts";
-import { lookWave, readScouts, type AgentRow, type WaveLook } from "./wave-views.ts";
+import { type AgentLaunch, type AgentRow, MODEL_ROLES, type ModelRole, type PlanSpecification, type PlanStageFields, type PlanState, type SpecificationState, type State, type Usage, type WaveStage, type WaveTime } from "./answers.ts";
+import { lookWave, readScouts, type WaveLook } from "./wave-views.ts";
 import { planView } from "./plan-views.ts";
 import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem, type SessionRole } from "./cold-resumes.ts";
 import { feature, spec, type Handlers } from "./feature.ts";
-import { planNameOf, planSpecifications, planStageFields, planStageText, planWaves, servedSpecifications, specificationRow, specificationState, type PlanSpecification, type PlanStageFields, type SpecificationState } from "./feature-plans.ts";
+import { planNameOf, planSpecifications, planStageFields, planStageText, planWaves, servedSpecifications, specificationRow, specificationState } from "./feature-plans.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
 import { waveFeedback } from "./feedback.ts";
 import { readMapUse, writeMapReport, type MapReport, type MapUseEntry } from "./map-use.ts";
@@ -20,18 +21,18 @@ import { orchestratorHome } from "./orchestrator.ts";
 import { CONTRACT_DIR, decisionsOfFact } from "./contracts.ts";
 import { waveContractName } from "./core-contracts.ts";
 import { withLock } from "./lock.ts";
-import { readPlanState, type PlanState } from "./plan-state.ts";
-import { factoryHome, MODEL_ROLES, type ModelRole } from "./settings.ts";
+import { readPlanState } from "./plan-state.ts";
+import { factoryHome } from "./settings.ts";
 import { readArchitectLog, type ArchitectEvent } from "./architect.ts";
-import type { AgentLaunch, Spent, State, TaskAgents } from "./state.ts";
+import type { Spent, TaskAgents } from "./state.ts";
 import { facts, memoryStoreRoot } from "./store.ts";
 import { AGENT_ROLES } from "./role-settings.ts";
 import { readToolFailures, type ToolFailure } from "./tool-failures.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
-import { addUsage, cacheHitRate, cents, dollars, errorText, FactoryError, kiloTokens, short, writeAtomic, type Usage } from "./util.ts";
+import { addUsage, cacheHitRate, cents, dollars, errorText, FactoryError, kiloTokens, short, writeAtomic } from "./util.ts";
 import { git } from "./git.ts";
 import { runCommand } from "./run.ts";
-import { listWaves, type WaveFile, type WaveStage, type WaveTime } from "./waves.ts";
+import { listWaves, type WaveFile } from "./waves.ts";
 
 export type TaskReport = {
   key: string;

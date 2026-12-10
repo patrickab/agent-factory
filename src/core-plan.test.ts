@@ -9,7 +9,8 @@ import { approvedPlanStore, caseDir, expectError, fakeRecord, makeRepo, prompts,
 import { writeTask, type TaskRecord } from "./tasks.ts";
 import type { FactoryErrorCode } from "./util.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, readWave, type WaveDeclaration, type WaveReason, type WaveStage, type WaveTaskEntry, type WaveView } from "./waves.ts";
+import type { WaveDeclaration, WaveReason, WaveStage, WaveView } from "./answers.ts";
+import { appendWaveEvent, createWave, readWave, type WaveTaskEntry } from "./waves.ts";
 
 useCoreFixture();
 

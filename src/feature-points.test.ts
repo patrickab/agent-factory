@@ -7,9 +7,9 @@ import { callAction } from "./core.ts";
 import { approvedPlanStore, expectError, makeRepo, startPlanStore, useCoreFixture } from "./core-test-kit.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { MINORS_TASK, pointId, planPoints, recordWavePoints, wavePoints, type Point } from "./feature-points.ts";
-import type { MinorFinding } from "./state.ts";
+import type { MinorFinding, WaveView } from "./answers.ts";
 import { wave, waveTask } from "./view-fixtures.ts";
-import { createWave, type WaveEvent, type WaveView } from "./waves.ts";
+import { createWave, type WaveEvent } from "./waves.ts";
 
 useCoreFixture();
 

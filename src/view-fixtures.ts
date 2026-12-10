@@ -6,14 +6,11 @@
  */
 import type { Item } from "memory-store";
 import type { TaskView } from "./core.ts";
-import type { EndedFold, WaveView } from "./waves.ts";
+import type { AgentRow, ArchitectView, BrainstormAnswer, BrainstormLook, PlanAnswer, PlanSpecification, PlanState, PlanView, WavesListAnswer, WaveView } from "./answers.ts";
+import type { EndedFold } from "./waves.ts";
 import type { ProofView } from "./gates-prove.ts";
-import type { AgentRow, BrainstormAnswer, WavesListAnswer } from "./wave-views.ts";
-import type { ArchitectView, PlanView } from "./plan-views.ts";
-import type { BrainstormLook } from "./brainstorm.ts";
-import type { PlanState } from "./plan-state.ts";
 import { brainstormGraph, type GraphAgentInput } from "./brainstorm-graph.ts";
-import { planNameOf, planStageFields, specificationState, type PlanAnswer, type PlanSpecification } from "./feature-plans.ts";
+import { planNameOf, planStageFields, specificationState } from "./feature-plans.ts";
 import { agentTable, factoryTree, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";

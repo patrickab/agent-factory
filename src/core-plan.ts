@@ -13,7 +13,8 @@ import { resolveAfter, specificationIds } from "./wave-start.ts";
 import { lookWave } from "./wave-views.ts";
 import { requireSpecifications } from "./feature-plans.ts";
 import { requireModels } from "./models.ts";
-import { resolveSettings, roleModel, type Tier } from "./settings.ts";
+import type { Tier, WaveView } from "./answers.ts";
+import { resolveSettings, roleModel } from "./settings.ts";
 import { readTask } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { FactoryError, short } from "./util.ts";
@@ -22,7 +23,7 @@ import { changesNote, contractChanges } from "./contracts.ts";
 import { messageTask, type RunnerEnv } from "./launch.ts";
 import type { TaskRecord } from "./tasks.ts";
 import { liveWaveRunners, pokeWave } from "./wave-poke.ts";
-import { appendWaveEvents, listWaves, readWave, waveClosed, waveFinal, type FoldedTask, type NewWaveEvent, type WaveView } from "./waves.ts";
+import { appendWaveEvents, listWaves, readWave, waveClosed, waveFinal, type FoldedTask, type NewWaveEvent } from "./waves.ts";
 import { checkTaskGraph, startsTasks } from "./wave-tasks.ts";
 
 /**

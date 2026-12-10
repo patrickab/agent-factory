@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseDir, expectError, fakeRecord, ID_1, ID_2, runnerHolding, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { taskLockPath, writeTask, type TaskRecord } from "./tasks.ts";
-import type { WaveView } from "./waves.ts";
+import type { WaveView } from "./answers.ts";
 
 useCoreFixture();
 

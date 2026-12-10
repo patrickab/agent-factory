@@ -15,7 +15,8 @@ import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { CODER_REQUEST_LINE } from "../prompts.ts";
 import { until } from "../core-test-kit.ts";
 import { modelsCommand } from "../models.ts";
-import type { Draft, Settings, TaskAgents } from "../state.ts";
+import type { Settings } from "../answers.ts";
+import type { Draft, TaskAgents } from "../state.ts";
 import { restoreEnv, TASK_AGENTS } from "../core-test-kit.ts";
 
 const savedEnv = { ...process.env };

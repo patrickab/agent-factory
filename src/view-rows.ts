@@ -12,85 +12,14 @@
 import { basename } from "node:path";
 import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
-import type { BrainstormLook } from "./brainstorm.ts";
-import { recordGraph, type GraphNode } from "./brainstorm-graph.ts";
+import { type AgentRow, type AgentTable, type BrainstormLook, type FactoryTree, type GraphNode, PLAN_MAP_KEYS, type PlanMap, type PlanView, TASK_ROLES, type TaskRole, type TreeHeader, type TreeMark, type TreeRow, type WaveStage, type WaveView } from "./answers.ts";
+import { recordGraph } from "./brainstorm-graph.ts";
 import { planNameOf } from "./feature-plans.ts";
 import type { MapReport } from "./map-use.ts";
-import type { AgentRow, WaveLook } from "./wave-views.ts";
-import type { PlanView } from "./plan-views.ts";
-import type { ModelRole, Tier } from "./settings.ts";
-import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
+import type { WaveLook } from "./wave-views.ts";
 import { cents, kiloTokens } from "./util.ts";
-import { waveFinal, type AgentTotal, type EndedFold, type Totals, type WaveStage, type WaveView } from "./waves.ts";
+import { waveFinal, type AgentTotal, type EndedFold, type Totals } from "./waves.ts";
 
-export type TreeRowKind = "architect" | "plan" | "wave" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item";
-/** The type column: an agent's role, or the stage of a row that is no single agent. */
-export type TreeRowType = ModelRole | TaskRole | "plan" | "wave";
-export type TreeMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
-/** `<done>/<total> tasks` or `<done>/<total> specifications`. */
-export type TreeCount = { done: number; total: number; of: "tasks" | "specifications" };
-
-const PLAN_MAP_KEYS = ["pagesDelivered", "pagesCurrent", "pagesCited", "confirms", "replacements", "refusedWrites"] as const;
-/** A plan's map numbers, summed over its stores' map reports. */
-export type PlanMap = Record<(typeof PLAN_MAP_KEYS)[number], number>;
-
-export interface TreeRow {
-  /** Unique in the tree and the same at every read, starting with its group: a surface keys its open state on it. */
-  id: string;
-  kind: TreeRowKind;
-  mark: TreeMark | null;
-  /** ms. */
-  time: number | null;
-  /** Tokens; null on a row that is no single agent. */
-  context: number | null;
-  tier: Tier | null;
-  /** On a row that is no single agent: shown where context and tier are. null on an agent's row. */
-  count: TreeCount | null;
-  type: TreeRowType | null;
-  name: string;
-  /** The conventional `type(scope)` prefix of the row's title, with `!`; "" without one. */
-  prefix: string;
-  /** On a titled row (wave, task): the title's text after `prefix`. */
-  description: string;
-  /** What moves a wave of `now` now, or why it waits; "" on every other row. */
-  step: string;
-  /** Shown after the description, in order; the first to give way to the width. */
-  facts: string[];
-  /** Dollars rounded to cents. */
-  cost: number | null;
-  /** One or two words; empty: none. */
-  status: string;
-  /** Open by default; without meaning for a row with no rows. */
-  open: boolean;
-  /** What a click opens: the task's id for `task`, the plan's store for `architect`, the wave's id for the others. */
-  detail: { kind: "task" | "orchestrator" | "reviewer" | "architect"; id: string } | null;
-  /** On a plan row whose stores have a map report; null elsewhere. */
-  map: PlanMap | null;
-  rows: TreeRow[];
-}
-
-export interface TreeHeader {
-  /** Agents at work now. */
-  active: number;
-  /** Dollars, cents-rounded: the session's total. */
-  cost: number;
-  /** Dollars, cents-rounded: the mean of the done tasks' own cost over the done tasks of the averaged plans; null without one. */
-  costPerTask: number | null;
-  /** ms: the mean of the done tasks' own time, over the same tasks; null without one. */
-  timePerTask: number | null;
-  /** Dollars, cents-rounded: the averaged plans' whole cost (every agent) over the same tasks; null without one. */
-  allInCostPerTask: number | null;
-  /** ms, throughput: the averaged plans' durations over the same tasks; null without one. */
-  planTimePerTask: number | null;
-  /** How many ended plans the per-task numbers span, 0..`RECENT_PLANS`, newest first. */
-  averagedPlans: number;
-}
-export interface FactoryTree {
-  header: TreeHeader;
-  now: TreeRow[];
-  plans: TreeRow[];
-  history: TreeRow[];
-}
 /** A done task's own time (ms, all its states) and cost (dollars). */
 type DoneTask = { time: number; cost: number };
 
@@ -101,16 +30,6 @@ export function doneWaveTasks(view: WaveView): DoneTask[] {
 
 /** A wave for the tree: its view with its agents and when it began and ended. */
 export type TreeWave = Pick<WaveLook, "view" | "agents" | "began" | "ended">;
-
-export interface AgentTable {
-  /** Every agent given, by `started`, oldest first. */
-  rows: AgentRow[];
-  /**
-   * One per type of the rows and of the ended folds' kept agents, in the order of the type's first row, then of the
-   * folds: count, summed cost (cents) and time (ms) over both.
-   */
-  foot: { type: AgentRow["type"]; count: number; cost: number; time: number }[];
-}
 
 /** The ended plans the header's averages span, newest first. */
 const RECENT_PLANS = 10;

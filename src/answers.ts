@@ -1,9 +1,465 @@
 /**
- * `agent-factory/answers`: the answer types of `waves.list`, `brainstorm.get` and `plans.get`, and one sample of each
- * (contract `factory-answer-types`), for clients such as gigachad-bot.
- * - Type-only re-exports plus the generated `answer-samples.ts`: importing it starts nothing and reads no file
- *   (`answers.test.ts` checks the import closure); a value import here would load the factory with it
+ * `agent-factory/answers`: the answer types of `waves.list`, `brainstorm.get` and `plans.get` and every type and
+ * enumeration they reach, for clients such as gigachad-bot (contract `factory-answer-types`). Their one home: the
+ * factory's modules import them from here.
+ * - A closed set: it imports nothing, so a client type-checks it without Bun, node or Pi types (`answers.test.ts`)
+ * - Sample answers: `agent-factory/answer-samples`
  */
-export type { PlanAnswer } from "./feature-plans.ts";
-export type { BrainstormAnswer, WavesListAnswer } from "./wave-views.ts";
-export { ANSWER_SAMPLES } from "./answer-samples.ts";
+/** A brainstorm record's item as memory-store stores it: its record's fields beside these. */
+export type BrainstormItem = { id: string; seq: number; at: string; by: string } & Record<string, unknown>;
+
+// Tasks
+
+/**
+ * `waiting_answer`: the coder asked the supervisor (`factory-question`); the next message answers it. `reviewing`: a
+ * task of a wave passed its gates and waits for the wave's reviewer (`review-each.ts`), whose
+ * verdict comes as `/factory reviewed`.
+ */
+export type State = "running" | "waiting_approve" | "waiting_answer" | "blocked" | "merging" | "done" | "cancelled" | "reviewing";
+export type Severity = "blocker" | "major" | "minor";
+export interface Settings {
+  /** The branch the task's worktree starts from, is rebased onto and merges into. */
+  branch: string;
+  merge: "auto" | "review";
+  maxRounds: number;
+  review: boolean;
+  /** Given only by the start; absent: standard. */
+  lane?: TaskLane;
+}
+/** One agent launch as recorded: the tier picked, the model id that tier resolved to then, the thinking level passed. */
+export interface AgentLaunch {
+  tier: Tier;
+  /** Provider/model id. */
+  model: string;
+  /** null: no `--thinking` passed, Pi's default. */
+  thinking: ThinkingLevel | null;
+}
+export interface Finding {
+  file: string;
+  line: number | null;
+  severity: Severity;
+  text: string;
+  /** The finding claims `file` is missing from the change or unchanged: checked by the factory against the change's paths. */
+  unchanged?: true;
+}
+/** A minor finding as stored (`TaskView.minors`, `WaveView.minors`): never starts a round, kept with its review's round. */
+export interface MinorFinding {
+  round: number;
+  file: string;
+  line: number | null;
+  text: string;
+  /** The key of the wave's task whose review found it; absent for a task's own view and the wave's own reviews. */
+  task?: string;
+}
+export interface MergeData {
+  ok: boolean;
+  commit: string | null;
+  error: string | null;
+  depsSynced: boolean;
+  /** A landing in a checkout whose uncommitted changes did not apply back after it: the conflicting paths (the changes stay in `git stash list`); absent otherwise. */
+  stashConflicts?: string[];
+  /** A landing: how many files it changed, and whether `factory.yaml` was one of them; absent otherwise. */
+  files?: number;
+  config?: boolean;
+}
+/** A coder's note (`factory_note`); `task`: the wave task a handover goes to. */
+export interface NoteData {
+  kind: "handover" | "contract_change" | "risk" | "left";
+  text: string;
+  task?: string;
+  /** `left` only: the id of the listed point the task does not fix. */
+  point?: string;
+}
+/** Which system prompt a task's agent starts with; absent: coder. */
+export const TASK_ROLES = ["coder", "documenter"] as const;
+export type TaskRole = (typeof TASK_ROLES)[number];
+export const TASK_LANES = ["standard", "fast"] as const;
+export type TaskLane = (typeof TASK_LANES)[number];
+/** The model tiers a project names; `roles` say which role runs on which. */
+export const TIERS = ["mini", "small", "big", "huge"] as const;
+export type Tier = (typeof TIERS)[number];
+export const MODEL_ROLES = ["coder", "reviewer", "orchestrator", "scout", "architect"] as const;
+export type ModelRole = (typeof MODEL_ROLES)[number];
+export type TierModels = Record<Tier, string>;
+export type Roles = { coder: Tier[] } & Record<Exclude<ModelRole, "coder">, Tier>;
+/** Settings as stored or given: every key optional. */
+export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean };
+/** Tokens and cost (dollars) of model calls; `input` is uncached input tokens. */
+export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
+/** A limit a step ran into: what timed out, after how long. */
+export type Timeout = { what: string; ms: number };
+export const FEEDBACK_KINDS = ["runtime", "context", "request", "contract", "tools", "environment", "communication"] as const;
+export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
+export interface FeedbackEntry {
+  kind: FeedbackKind;
+  what: string;
+  cost: string | null;
+  suggestion: string | null;
+  /** Null: the wave's own (its reviewer's fit pass). */
+  task: string | null;
+  wave: string | null;
+  role: string;
+}
+export type ScoutState = "queued" | "running" | "done" | "failed" | "cancelled";
+export const SLOT_NAMES = ["test", "gates"] as const;
+export type SlotName = (typeof SLOT_NAMES)[number];
+/** What a runner waits for: a test-slots queue or a pi-slot. */
+export type SlotWait = SlotName | "pi-slot";
+
+// Waves
+
+export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | "merging" | "merged" | "blocked" | "cancelled";
+export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed" | "rejected" | "base_red";
+/**
+ * The settings `waves.start` got, stored with the wave. Its tasks start with `models`, `maxRounds` and `review` from
+ * them, `branch` = the wave's branch and `merge: "auto"`; `merge` is the wave's own (`review`: wait for approve), so is
+ * `squash` (the wave lands as one commit, `merge.ts`; absent = off, stored only when on).
+ */
+export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds" | "review" | "squash">;
+/** The thinking levels of a wave's orchestrator, lowest first. */
+export const THINKING_LEVELS = ["low", "medium", "high"] as const;
+export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+/**
+ * Line 1 of a wave's file. `base`: the commit the wave branched from; `origin`: the declaring Pi session's id. `after`:
+ * the ids of the waves it waits for (absent: none); such a wave is declared `queued`, its branch cut at the target's
+ * tip: its `start` event moves it to the target's tip or to a stack commit of the waves it is stacked on, its new `base`.
+ * A wave without `after` starts at once on `base`, even while its `proof` runs: its tasks wait for the proof to pass.
+ */
+export interface WaveDeclaration {
+  id: string;
+  repo: string;
+  tag: string;
+  plan: string | null;
+  title: string;
+  /** An extra instruction for the wave's reviewer beside its goal (absent: none). */
+  request?: string;
+  /** The requirements and constraints, no steps: the wave starts `orchestrating`; its orchestrator alone decides the tasks and their order (a requirement needing another wave first goes to the supervisor with `ask_supervisor`). */
+  goal?: string;
+  /** Its orchestrator's thinking level when it orchestrates the wave; absent: `DEFAULT_THINKING`. */
+  thinking?: ThinkingLevel;
+  /** The ids of the plan's specifications the wave serves; absent: none. */
+  specifications?: string[];
+  branch: string;
+  target: string;
+  base: string;
+  after?: string[];
+  /** The gate proof of `base` its tasks wait for (`gates-prove.ts` `baseProof`); a `proof` event replaces it in the fold, whose flaky names reach the reviewer. */
+  proof?: string;
+  /** The contracts (memory-store, the store is `plan`) its tasks work by (absent: none). */
+  contracts?: string[];
+  origin: string | null;
+  createdAt: string;
+  /** Stored only: not part of a `WaveView`. */
+  overrides: WaveOverrides;
+}
+export type WaveReview = {
+  round: number;
+  at: string;
+  sessionId: string | null;
+  agent: AgentLaunch;
+  verdict: "approved" | "rejected" | "failed";
+  status: string;
+  findings: Finding[];
+  usage: Usage;
+  wallMs: number;
+};
+/**
+ * `flaky`: the failing test names (else the commands) of the steps that failed and then passed on their rerun; absent when none.
+ * `baseRed`: the failing files of a failed gate that fail on the wave's base too; absent when none or not checked.
+ */
+export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean; wallMs: number; log: string | null; flaky?: string[]; baseRed?: string[] };
+/**
+ * The commit range that reached the target. A `squash` wave's (one commit, `to`) also names `ref`, the ref that keeps
+ * its task commits, and `commits`, how many; absent otherwise.
+ */
+export type WaveMerge = { at: string; from: string; to: string; ref?: string; commits?: number; subjects?: string[] } & Pick<MergeData, "stashConflicts" | "files" | "config">;
+/** One `update` event as `waves.get` shows it: the task's `key` (null: the wave's own) and the fields it changed. */
+export type WaveUpdate = { at: string; key: string | null; fields: string[] };
+/** A scout as a view row: `usage.cost` in cents, `context` the tokens its session holds now. */
+export type ScoutRow = { id: string; concern: string; state: ScoutState | "interrupted"; usage: Usage | null; context: number | null };
+/** A wave as every client sees it (the contract's shape); the core builds it from the fold and the tasks. */
+export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | "base" | "contracts"> {
+  /** The ids of the waves it waits for (`queued` until every one passed its review), `[]` when none. */
+  after: string[];
+  /** A started wave not final: the waves of `after` not merged, whose change its branch was started on (`afterLook`); else []. */
+  stackedOn: string[];
+  stage: WaveStage;
+  /** Every stage active now (`activeStages`), several at once possible; `stage` is the stored one. */
+  stages: string[];
+  reason: WaveReason | null;
+  /** Why the wave is at its stage, when its last `stage` event says (`WaveFold.detail`); null otherwise. Added in factory/w2. */
+  detail: string | null;
+  running: boolean;
+  interrupted: boolean;
+  /**
+   * It builds with tasks that can never start while nothing else moves it (`stuckKeys`), or it is queued after a wave
+   * that was cancelled or removed (`afterLook`). A stuck wave rests (its runner does too); it is not interrupted.
+   */
+  stuck: boolean;
+  /** It waits for the supervisor: interrupted, stuck, or in one of `waveAttention`, whatever `running` says. */
+  attention: boolean;
+  /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, a pi-slot for its reviewer; absent otherwise. */
+  waitingForSlot?: SlotWait;
+  /** `id`: the task's id, a pending one's too (declared with it). `time`: its wall time so far in ms (`spentUntil`), 0 before it started. `stackedOn`: `stackOf` of a started task neither done nor cancelled, else []. */
+  tasks: { key: string; title: string; after: string[]; stackedOn: string[]; model?: Tier; role: TaskRole; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string; merged: string | null }[];
+  /** Its scouts (the reviewer's and the orchestrator's for it) while one runs or the wave is `orchestrating`, else `[]`: then only in `usage`. */
+  scouts: ScoutRow[];
+  counts: { total: number; done: number };
+  reviews: WaveReview[];
+  /**
+   * The minor findings of its tasks' reviews (`task`: the task's key), then of its own reviews, oldest first: stored,
+   * they never reject.
+   */
+  minors: MinorFinding[];
+  /** Its tasks' contract change requests and risks (`factory_note`, `task`: the author's key), oldest first per task: open points. */
+  notes: (NoteData & { task: string })[];
+  gates: WaveGate[];
+  merge: WaveMerge | null;
+  points: PointsSummary | null;
+  /** What `tasks.update` and `waves.update` changed, oldest first. */
+  updates: WaveUpdate[];
+  usage: Usage | null;
+  /** Where its wall time went (`waveTime`), computed when read. */
+  time: WaveTime;
+  timeouts: ({ at: string } & Timeout)[];
+  /**
+   * While a live runner holds it and its reviewer is at work: the reviewer's last write, null otherwise. At work: it
+   * wrote since its step began (the stage `reviewing`, or the first of its tasks resting `reviewing` while it builds);
+   * the merge gates before it write nothing there.
+   */
+  silentSince: string | null;
+  actions: string[];
+  /** What the agents reported (`feedback.ts`), oldest first; only `waves.get` reads the store. */
+  feedback?: FeedbackEntry[];
+}
+/** Wall time in ms. Parallel tasks sum, so the parts may exceed `total` (from its first `building` to its end or now). */
+export type WaveTime = { coding: number; gates: number; review: number; merge: number; waiting: number; total: number };
+/** The counts of a merged wave's points (`points` event, `WaveFold.points`). */
+export interface PointsSummary {
+  /** The plan's minor points the wave's minors task did not leave: closed; 0 for a wave without one. */
+  fixed: number;
+  /** The plan's minor points the wave's minors task left (open, with `why`). */
+  left: number;
+  /** Every open point of the wave, the left ones included. */
+  open: number;
+  /** The open points of the plan's list after the wave's were appended. */
+  planOpen: number;
+}
+
+// Plans
+
+export interface PlanState {
+  plan: string;
+  planName: string;
+  repo: string;
+  branch: string;
+  worktree: string;
+  target: string;
+  /** The repository whose brainstorm holds the plan record. */
+  brainstormRepo: string;
+  origin: string | null;
+  stage: "open" | "landed" | "landing_failed";
+  /** The last landing; kept until a later one replaces it. */
+  landed: { target: string; commit: string; at: string } | null;
+  /** The last failed landing; cleared by a landing. */
+  landingFailure: { reason: string; at: string } | null;
+  minorsWaves: string[];
+}
+export type SpecificationContracts = { specification: string; provides: string[]; consumes: string[] };
+/**
+ * A plan's own agents as clients see them: its architect and its scouts (caller kind `plan`), rows above the waves.
+ * `usage`: the architect's turns and the scouts together, cost in dollars rounded to cents.
+ */
+export interface PlanView {
+  plan: string;
+  /** null before the architect's first turn. */
+  architect: ArchitectView | null;
+  usage: Usage;
+  /** Its architect and its scouts, by `started`. */
+  agents: AgentRow[];
+}
+/** The plan's architect: its turns' sessions and wall time (ms), cost in dollars rounded to cents. */
+export interface ArchitectView {
+  /** The `agent` of its log's last `launch` event; null before one. */
+  agent: AgentLaunch | null;
+  usage: Usage | null;
+  context: number | null;
+  /** Its turns' first-turn usages summed. */
+  firstTurn: Usage | null;
+  time: number;
+  /** Oldest first. */
+  turns: ArchitectTurnView[];
+}
+/** `specifications`: a done turn's contracts per specification, else empty. */
+export type ArchitectTurnView = { id: string; at: string; origin: string | null; state: "running" | "done" | "failed" | "interrupted"; error: string | null; specifications: SpecificationContracts[] };
+/** One brainstorm specification of the plan, as stored on its record; ids `specification-<n>`. */
+export interface PlanSpecification {
+  id: string;
+  /** A conventional commit title. */
+  title: string;
+  /** The primary checkout of its repository. */
+  repo: string;
+  today: string[];
+  requirements: string[];
+  constraints: string[];
+  /** Brainstorm ids; a specification of the same plan here means: its wave waits for that one. */
+  from: string[];
+}
+/** What a plan's answers carry of its state besides the waves. */
+export type PlanStageFields = Pick<PlanState, "stage" | "landed" | "landingFailure" | "minorsWaves">;
+/** `waves`: the tags of the plan's waves that name the specification, oldest first. `cost`: the sum of their cost. */
+export type SpecificationState = { cost: number; waves: string[] };
+export type WaveTaskState = { key: string; title: string; state: State | "pending"; commit: string | null; files: string[] };
+export type WaveState = { id: string; tag: string; title: string; stage: WaveStage; specifications: string[]; cost: number; tasks: WaveTaskState[] };
+/** The answer of `plans.get`. */
+export type PlanAnswer = { plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[] } & PlanStageFields;
+
+// Brainstorm
+
+export const BRAINSTORM_RECORDS = ["idea", "question", "decision", "plan", "specification", "point", "feedback"] as const;
+export type BrainstormRecordName = (typeof BRAINSTORM_RECORDS)[number];
+export type BrainstormLog = { seq: number; items: BrainstormItem[] };
+export type BrainstormLook = { repo: string; store: string; logs: Record<BrainstormRecordName, BrainstormLog> };
+export type GraphNodeKind = BrainstormRecordName | "wave" | "task" | "agent";
+export type GraphStatus = "parked" | "open" | "answered" | "decided" | "planned" | "building" | "landed";
+export type GraphTokens = { input: number; output: number };
+/** An agent node's launch (null while none is recorded), first-request cache share and its `contexts.get` handle. */
+export type GraphAgent = { role: AgentRow["type"]; tier: string | null; model: string | null; thinking: string | null; cacheShare: number | null; handle: string };
+/**
+ * `state`: a wave's stage, a task's state, an agent's status; null for a brainstorm record.
+ * `cost` and `tokens`: an agent's own; a plan's, wave's and task's sum of the agents below it.
+ * `needsOwnerCount` (roots only): nodes needing the owner in the root's subtree, the root included.
+ */
+export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string | null; status: GraphStatus; cost: number; tokens: GraphTokens; from: string[]; missing: string[]; needsOwner: boolean; needsOwnerCount?: number; agent?: GraphAgent };
+export type BrainstormGraph = { nodes: GraphNode[]; roots: string[] };
+
+// Views
+
+/** One agent of a wave or a plan as one row (contract views-data/agent-row). */
+export interface AgentRow {
+  /** `<type>:<id>`; id = the plan's store (architect), the wave's id (orchestrator, a wave's reviewer), the task's id (the task's agent, typed by its role, the reviewer of a task outside a wave), the scout's id. The agent's `contexts.get` handle. */
+  id: string;
+  type: ModelRole | TaskRole;
+  /** ISO time its first call began. */
+  started: string;
+  /** Its own wall time at work so far, ms. */
+  time: number;
+  /** Its latest recorded launch; null while none is recorded (a wave reviewer before its first review). */
+  agent: AgentLaunch | null;
+  /** Its wave's tag; null for an agent outside a wave: a plan's architect and scouts, a task started outside a wave with its reviewer and scouts, a scout a Pi session sent itself. */
+  wave: string | null;
+  /** Its own model calls only, `cost` in dollars rounded to cents; null before its first call. */
+  usage: Usage | null;
+  /** The tokens its session holds now; null before a request. */
+  context: number | null;
+  /** `cacheHitRate(usage)`: cache reads over all input tokens, 0..1; null without input tokens. */
+  cacheHit: number | null;
+  /** The first-turn usages of its session files summed; null without one (the reviewer of a task outside a wave keeps no session). */
+  firstTurn: Usage | null;
+  /** Its state in its type's own words. */
+  status: string;
+  active: boolean;
+  name: string;
+  /** What it does now, or what it is for. One line. */
+  description: string;
+}
+/**
+ * A wave's orchestrator as clients see it: a row under its wave's row, and as its detail what it wrote, in order of
+ * writing. `context`: the tokens its session holds now.
+ */
+export interface OrchestratorView {
+  /** The wave it orchestrates: id, tag, plan store. */
+  wave: string;
+  tag: string;
+  plan: string;
+  /** Its last recorded launch. */
+  agent: AgentLaunch | null;
+  /** `cost` in cents. */
+  usage: Usage | null;
+  context: number | null;
+  /** Its turns' wall time in ms. */
+  time: number;
+  /** What its running turn does: orchestrating the wave, a ruling, relaying changes to its coders, or answering the coder of the task `task` (its key); null while no turn runs. */
+  doing: "orchestrating" | "ruling" | "relaying" | { task: string } | null;
+  contracts: { name: string; op: unknown }[];
+  tasks: { key: string; title: string }[];
+  questions: { task: string; question: string; answer: string }[];
+}
+/** The answer of `brainstorm.get` and the `brainstorm` of `waves.list`: the brainstorm's logs and its relation graph. */
+export type BrainstormAnswer = BrainstormLook & { graph: BrainstormGraph };
+/** The answer of `waves.list`; `brainstorm` is null without a brainstorm session's `origin`. */
+export type WavesListAnswer = { waves: WaveView[]; orchestrators: OrchestratorView[]; plans: PlanView[]; tree: FactoryTree; agents: AgentTable; brainstorm: BrainstormAnswer | null };
+export type TreeRowKind = "architect" | "plan" | "wave" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item";
+/** The type column: an agent's role, or the stage of a row that is no single agent. */
+export type TreeRowType = ModelRole | TaskRole | "plan" | "wave";
+export type TreeMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
+/** `<done>/<total> tasks` or `<done>/<total> specifications`. */
+export type TreeCount = { done: number; total: number; of: "tasks" | "specifications" };
+export const PLAN_MAP_KEYS = ["pagesDelivered", "pagesCurrent", "pagesCited", "confirms", "replacements", "refusedWrites"] as const;
+/** A plan's map numbers, summed over its stores' map reports. */
+export type PlanMap = Record<(typeof PLAN_MAP_KEYS)[number], number>;
+export interface TreeRow {
+  /** Unique in the tree and the same at every read, starting with its group: a surface keys its open state on it. */
+  id: string;
+  kind: TreeRowKind;
+  mark: TreeMark | null;
+  /** ms. */
+  time: number | null;
+  /** Tokens; null on a row that is no single agent. */
+  context: number | null;
+  tier: Tier | null;
+  /** On a row that is no single agent: shown where context and tier are. null on an agent's row. */
+  count: TreeCount | null;
+  type: TreeRowType | null;
+  name: string;
+  /** The conventional `type(scope)` prefix of the row's title, with `!`; "" without one. */
+  prefix: string;
+  /** On a titled row (wave, task): the title's text after `prefix`. */
+  description: string;
+  /** What moves a wave of `now` now, or why it waits; "" on every other row. */
+  step: string;
+  /** Shown after the description, in order; the first to give way to the width. */
+  facts: string[];
+  /** Dollars rounded to cents. */
+  cost: number | null;
+  /** One or two words; empty: none. */
+  status: string;
+  /** Open by default; without meaning for a row with no rows. */
+  open: boolean;
+  /** What a click opens: the task's id for `task`, the plan's store for `architect`, the wave's id for the others. */
+  detail: { kind: "task" | "orchestrator" | "reviewer" | "architect"; id: string } | null;
+  /** On a plan row whose stores have a map report; null elsewhere. */
+  map: PlanMap | null;
+  rows: TreeRow[];
+}
+export interface TreeHeader {
+  /** Agents at work now. */
+  active: number;
+  /** Dollars, cents-rounded: the session's total. */
+  cost: number;
+  /** Dollars, cents-rounded: the mean of the done tasks' own cost over the done tasks of the averaged plans; null without one. */
+  costPerTask: number | null;
+  /** ms: the mean of the done tasks' own time, over the same tasks; null without one. */
+  timePerTask: number | null;
+  /** Dollars, cents-rounded: the averaged plans' whole cost (every agent) over the same tasks; null without one. */
+  allInCostPerTask: number | null;
+  /** ms, throughput: the averaged plans' durations over the same tasks; null without one. */
+  planTimePerTask: number | null;
+  /** How many ended plans the per-task numbers span, 0..`RECENT_PLANS`, newest first. */
+  averagedPlans: number;
+}
+export interface FactoryTree {
+  header: TreeHeader;
+  now: TreeRow[];
+  plans: TreeRow[];
+  history: TreeRow[];
+}
+export interface AgentTable {
+  /** Every agent given, by `started`, oldest first. */
+  rows: AgentRow[];
+  /**
+   * One per type of the rows and of the ended folds' kept agents, in the order of the type's first row, then of the
+   * folds: count, summed cost (cents) and time (ms) over both.
+   */
+  foot: { type: AgentRow["type"]; count: number; cost: number; time: number }[];
+}

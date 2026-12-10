@@ -12,7 +12,7 @@ import { appendFile, mkdir, readdir } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import * as prompts from "./prompts.ts";
 import type { AgentRole } from "./role-settings.ts";
-import type { TaskLane } from "./task-shape.ts";
+import type { TaskLane } from "./answers.ts";
 import type { ActionName } from "./core.ts";
 import { errorText, readJsonl } from "./util.ts";
 import { headCommit, readModuleMap, renderPage, repoStoreName, type DirectoryPath, type Page } from "repo-map";

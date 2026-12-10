@@ -14,30 +14,22 @@
  *   `wavesDir()`, while the log lies in the wave's home
  * - Invariant 8, a wave never waits silently: a `stage` event may carry `detail`, one sentence on why
  */
-import type { ScoutState } from "./scouts.ts";
+import { type AgentLaunch, type ModelRole, type PointsSummary, type State, type TaskRole, THINKING_LEVELS, type ThinkingLevel, type Tier, type Timeout, type WaveDeclaration, type WaveGate, type WaveMerge, type WaveReason, type WaveReview, type WaveStage, type WaveTime, type WaveUpdate } from "./answers.ts";
 import type { ContractChange } from "./contracts.ts";
 import type { FactoryCard } from "./cards.ts";
 import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { Log, record, type Fold } from "memory-store";
 import { dirname, join } from "node:path";
-import type { ModelRole, Tier, StoredSettings } from "./settings.ts";
-import { closeSpan, isFinal, type AgentLaunch, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
-import type { SlotWait } from "./pi-slots.ts";
+import { closeSpan, isFinal, type Spent } from "./state.ts";
 import { withLock } from "./lock.ts";
-import type { Timeout } from "./run.ts";
-import { type StructuredBody, type TaskBody, type TaskRole } from "./task-shape.ts";
-import { errorText, FactoryError, ifMissing, writeAtomic, type Usage } from "./util.ts";
+import { type StructuredBody, type TaskBody } from "./task-shape.ts";
+import { errorText, FactoryError, ifMissing, writeAtomic } from "./util.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { tagInGroup } from "./tasks.ts";
 import { isWaveId, waveChangedPath, waveDir, waveHome, waveLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
-import type { FeedbackEntry } from "./feedback.ts";
-import type { PointsSummary } from "./feature-points.ts";
 
 /** How long an index update waits for the index lock before the index counts as busy. */
 const INDEX_LOCK_WAIT_MS = 10_000;
-
-export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | "merging" | "merged" | "blocked" | "cancelled";
-export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed" | "rejected" | "base_red";
 
 /**
  * A task spec as the `tasks` event stores it, its body (`TaskBody`) flat on it. `key` unique in the wave,
@@ -101,16 +93,6 @@ export function milestoneEnded(stages: readonly WaveStage[]): boolean {
   return stages.every(waveFinal) && stages.includes("merged");
 }
 
-/**
- * The settings `waves.start` got, stored with the wave. Its tasks start with `models`, `maxRounds` and `review` from
- * them, `branch` = the wave's branch and `merge: "auto"`; `merge` is the wave's own (`review`: wait for approve), so is
- * `squash` (the wave lands as one commit, `merge.ts`; absent = off, stored only when on).
- */
-export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds" | "review" | "squash">;
-
-/** The thinking levels of a wave's orchestrator, lowest first. */
-export const THINKING_LEVELS = ["low", "medium", "high"] as const;
-export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 // DECISION GATE: Default wave thinking: factory constant, used when the wave declares none
 /** The level of a wave whose declaration names none. */
 export const DEFAULT_THINKING: ThinkingLevel = "medium";
@@ -120,67 +102,12 @@ export function isThinkingLevel(value: unknown): value is ThinkingLevel {
 }
 
 /**
- * Line 1 of a wave's file. `base`: the commit the wave branched from; `origin`: the declaring Pi session's id. `after`:
- * the ids of the waves it waits for (absent: none); such a wave is declared `queued`, its branch cut at the target's
- * tip: its `start` event moves it to the target's tip or to a stack commit of the waves it is stacked on, its new `base`.
- * A wave without `after` starts at once on `base`, even while its `proof` runs: its tasks wait for the proof to pass.
- */
-export interface WaveDeclaration {
-  id: string;
-  repo: string;
-  tag: string;
-  plan: string | null;
-  title: string;
-  /** An extra instruction for the wave's reviewer beside its goal (absent: none). */
-  request?: string;
-  /** The requirements and constraints, no steps: the wave starts `orchestrating`; its orchestrator alone decides the tasks and their order (a requirement needing another wave first goes to the supervisor with `ask_supervisor`). */
-  goal?: string;
-  /** Its orchestrator's thinking level when it orchestrates the wave; absent: `DEFAULT_THINKING`. */
-  thinking?: ThinkingLevel;
-  /** The ids of the plan's specifications the wave serves; absent: none. */
-  specifications?: string[];
-  branch: string;
-  target: string;
-  base: string;
-  after?: string[];
-  /** The gate proof of `base` its tasks wait for (`gates-prove.ts` `baseProof`); a `proof` event replaces it in the fold, whose flaky names reach the reviewer. */
-  proof?: string;
-  /** The contracts (memory-store, the store is `plan`) its tasks work by (absent: none). */
-  contracts?: string[];
-  origin: string | null;
-  createdAt: string;
-  /** Stored only: not part of a `WaveView`. */
-  overrides: WaveOverrides;
-}
-
-export type WaveReview = {
-  round: number;
-  at: string;
-  sessionId: string | null;
-  agent: AgentLaunch;
-  verdict: "approved" | "rejected" | "failed";
-  status: string;
-  findings: Finding[];
-  usage: Usage;
-  wallMs: number;
-};
-/**
  * One review of a task of a wave (`review-each.ts`): `key`/`taskId` the task, `round` the task's round
  * judged, `tree` the worktree's tree it judged on `base` (the next review's diff starts there while the base stays),
  * `contracts` the hash of the contracts' text in its prompt (null: none), `change` the patch id of `tree` against
  * `base`: a later round with the same change takes an approval over unreviewed.
  */
 export type WaveTaskReview = WaveReview & { key: string; taskId: string; tree: string; base: string; change: string; contracts: string | null };
-/**
- * `flaky`: the failing test names (else the commands) of the steps that failed and then passed on their rerun; absent when none.
- * `baseRed`: the failing files of a failed gate that fail on the wave's base too; absent when none or not checked.
- */
-export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean; wallMs: number; log: string | null; flaky?: string[]; baseRed?: string[] };
-/**
- * The commit range that reached the target. A `squash` wave's (one commit, `to`) also names `ref`, the ref that keeps
- * its task commits, and `commits`, how many; absent otherwise.
- */
-export type WaveMerge = { at: string; from: string; to: string; ref?: string; commits?: number; subjects?: string[] } & Pick<MergeData, "stashConflicts" | "files" | "config">;
 /**
  * A rebase onto the target that conflicted (`wave-review.ts`): the wave builds again with the task `key`,
  * whose worktree holds the wave's branch `head` merged onto the target's tip `onto` with the markers left
@@ -290,9 +217,6 @@ export function isRoundsBlock(task: { state: State | null; reason: string | null
   return task.state === "blocked" && task.reason?.startsWith("max_rounds") === true && !task.running && !task.interrupted;
 }
 
-/** One `update` event as `waves.get` shows it: the task's `key` (null: the wave's own) and the fields it changed. */
-export type WaveUpdate = { at: string; key: string | null; fields: string[] };
-
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 /** An event to append; `at` defaults to now. */
 export type NewWaveEvent = DistributiveOmit<WaveEvent, "at"> & { at?: string };
@@ -372,65 +296,6 @@ export interface WaveFold extends WaveDeclaration {
 
 /** An ended wave's fold with its kept totals. */
 export type EndedFold = WaveFold & { totals: Totals };
-
-/** A scout as a view row: `usage.cost` in cents, `context` the tokens its session holds now. */
-export type ScoutRow = { id: string; concern: string; state: ScoutState | "interrupted"; usage: Usage | null; context: number | null };
-
-/** A wave as every client sees it (the contract's shape); the core builds it from the fold and the tasks. */
-export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | "base" | "contracts"> {
-  /** The ids of the waves it waits for (`queued` until every one passed its review), `[]` when none. */
-  after: string[];
-  /** A started wave not final: the waves of `after` not merged, whose change its branch was started on (`afterLook`); else []. */
-  stackedOn: string[];
-  stage: WaveStage;
-  /** Every stage active now (`activeStages`), several at once possible; `stage` is the stored one. */
-  stages: string[];
-  reason: WaveReason | null;
-  /** Why the wave is at its stage, when its last `stage` event says (`WaveFold.detail`); null otherwise. Added in factory/w2. */
-  detail: string | null;
-  running: boolean;
-  interrupted: boolean;
-  /**
-   * It builds with tasks that can never start while nothing else moves it (`stuckKeys`), or it is queued after a wave
-   * that was cancelled or removed (`afterLook`). A stuck wave rests (its runner does too); it is not interrupted.
-   */
-  stuck: boolean;
-  /** It waits for the supervisor: interrupted, stuck, or in one of `waveAttention`, whatever `running` says. */
-  attention: boolean;
-  /** The slot its runner waits for (`test-slots.ts`): a test slot for a merge gate, a pi-slot for its reviewer; absent otherwise. */
-  waitingForSlot?: SlotWait;
-  /** `id`: the task's id, a pending one's too (declared with it). `time`: its wall time so far in ms (`spentUntil`), 0 before it started. `stackedOn`: `stackOf` of a started task neither done nor cancelled, else []. */
-  tasks: { key: string; title: string; after: string[]; stackedOn: string[]; model?: Tier; role: TaskRole; taskId: string | null; sessionId: string | null; state: State | "pending"; interrupted: boolean; usage: Usage | null; context: number | null; time: number; id: string; merged: string | null }[];
-  /** Its scouts (the reviewer's and the orchestrator's for it) while one runs or the wave is `orchestrating`, else `[]`: then only in `usage`. */
-  scouts: ScoutRow[];
-  counts: { total: number; done: number };
-  reviews: WaveReview[];
-  /**
-   * The minor findings of its tasks' reviews (`task`: the task's key), then of its own reviews, oldest first: stored,
-   * they never reject.
-   */
-  minors: MinorFinding[];
-  /** Its tasks' contract change requests and risks (`factory_note`, `task`: the author's key), oldest first per task: open points. */
-  notes: (NoteData & { task: string })[];
-  gates: WaveGate[];
-  merge: WaveMerge | null;
-  points: PointsSummary | null;
-  /** What `tasks.update` and `waves.update` changed, oldest first. */
-  updates: WaveUpdate[];
-  usage: Usage | null;
-  /** Where its wall time went (`waveTime`), computed when read. */
-  time: WaveTime;
-  timeouts: ({ at: string } & Timeout)[];
-  /**
-   * While a live runner holds it and its reviewer is at work: the reviewer's last write, null otherwise. At work: it
-   * wrote since its step began (the stage `reviewing`, or the first of its tasks resting `reviewing` while it builds);
-   * the merge gates before it write nothing there.
-   */
-  silentSince: string | null;
-  actions: string[];
-  /** What the agents reported (`feedback.ts`), oldest first; only `waves.get` reads the store. */
-  feedback?: FeedbackEntry[];
-}
 
 // ---- the file ----
 
@@ -908,9 +773,6 @@ function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }
   }
   fold.updates.push({ at: event.at, key: event.key ?? null, fields });
 }
-
-/** Wall time in ms. Parallel tasks sum, so the parts may exceed `total` (from its first `building` to its end or now). */
-export type WaveTime = { coding: number; gates: number; review: number; merge: number; waiting: number; total: number };
 
 /**
  * Where the wave's wall time went, until `now`. `tasks`: each started task's time by state (`spentUntil`). The wave's

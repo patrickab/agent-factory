@@ -8,7 +8,8 @@ import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slot
 import { contextPart, readAgentContexts } from "./context-launcher.ts";
 import { parseFindings, rateLimitError, reviewPatch, readReviewerOutput, runReview, runReviewer, runRoleChild, withRoleSlot, type ReviewerLaunch } from "./review.ts";
 import { lastSlotDir, sessionFolder } from "./session-move.ts";
-import type { Finding, Task } from "./state.ts";
+import type { Finding } from "./answers.ts";
+import type { Task } from "./state.ts";
 import { writeTask } from "./tasks.ts";
 
 useCoreFixture();

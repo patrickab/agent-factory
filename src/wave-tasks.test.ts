@@ -3,11 +3,10 @@ import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
-import type { TaskRole } from "./task-shape.ts";
+import type { State, TaskRole } from "./answers.ts";
 import type { WaveEvent } from "./waves.ts";
 import { allCancelled, passedReview, stackOf, strandedKeys, checkFileOverlaps, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState } from "./wave-tasks.ts";
 import { folded, read, spec, states } from "./wave-test-kit.ts";
-import type { State } from "./state.ts";
 import { restoreEnv } from "./core-test-kit.ts";
 
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "factory-wave-tasks-test-")));

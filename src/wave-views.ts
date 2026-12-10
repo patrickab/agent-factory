@@ -2,10 +2,11 @@
  * The wave as clients see it (`waves.get`, `waves.list`, `sessions.cost`), and what the wave's runner, the plugin and
  * the notifier ask of the core about waves.
  */
-import { sessionBrainstormLook, type BrainstormLook } from "./brainstorm.ts";
-import { brainstormGraph, type BrainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "./brainstorm-graph.ts";
+import type { AgentLaunch, AgentRow, BrainstormAnswer, BrainstormLook, MinorFinding, OrchestratorView, PlanView, ScoutRow, Usage, WaveDeclaration, WavesListAnswer, WaveView } from "./answers.ts";
+import { sessionBrainstormLook } from "./brainstorm.ts";
+import { brainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "./brainstorm-graph.ts";
 import { isPlanLanded, servedSpecifications } from "./feature-plans.ts";
-import { agentTable, agentTotals, doneWaveTasks, factoryTree, type AgentTable, type FactoryTree, type TreeInput } from "./view-rows.ts";
+import { agentTable, agentTotals, doneWaveTasks, factoryTree, type TreeInput } from "./view-rows.ts";
 import { readMapReport, type MapReport } from "./map-use.ts";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,12 +14,11 @@ import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, turnSubject } from "./orchest
 import { sessionEntries } from "./runner.ts";
 import { nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type SessionSummary, type TaskView } from "./core-tasks.ts";
-import { type ModelRole } from "./settings.ts";
-import { type AgentLaunch, isFinal, messageText, minorFindings, type MinorFinding } from "./state.ts";
+import { isFinal, messageText, minorFindings } from "./state.ts";
 import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
-import { taskMarkdown, type TaskRole } from "./task-shape.ts";
-import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage, type Usage } from "./util.ts";
-import { appendWaveEvent, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type ScoutRow, type WaveEvent, type EndedFold, type WaveDeclaration, type WaveFile, type WaveFold, type WaveView } from "./waves.ts";
+import { taskMarkdown } from "./task-shape.ts";
+import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage } from "./util.ts";
+import { appendWaveEvent, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type WaveEvent, type EndedFold, type WaveFile, type WaveFold } from "./waves.ts";
 import { stackOf, stuckKeys, waveCounts, waveTaskState } from "./wave-tasks.ts";
 import { liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-poke.ts";
 import { lastReviewerWrite, reviewerSession } from "./review.ts";
@@ -29,42 +29,13 @@ import { slotWaitingFor } from "./test-slots.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { type ListingReads, type WaveActionName, findWave, removalBlockers, waveTaskViews } from "./core-waves.ts";
 import { afterLook, queueStalled } from "./wave-start.ts";
-import { type PlanView, planView, sessionPlanViews } from "./plan-views.ts";
+import { planView, sessionPlanViews } from "./plan-views.ts";
 
 /**
  * A wave's view and the log it was folded from (a notice keys on it), its agents, when it left the queue and when it
  * reached its final stage. `orchestrator`: its session read once for the look, null before its first turn.
  */
 export type WaveLook = { view: WaveView; events: WaveEvent[]; orchestratorUsage: Usage | null; orchestrator: WaveOrchestrator | null; agents: AgentRow[]; began: string | null; ended: string | null };
-
-/** One agent of a wave or a plan as one row (contract views-data/agent-row). */
-export interface AgentRow {
-  /** `<type>:<id>`; id = the plan's store (architect), the wave's id (orchestrator, a wave's reviewer), the task's id (the task's agent, typed by its role, the reviewer of a task outside a wave), the scout's id. The agent's `contexts.get` handle. */
-  id: string;
-  type: ModelRole | TaskRole;
-  /** ISO time its first call began. */
-  started: string;
-  /** Its own wall time at work so far, ms. */
-  time: number;
-  /** Its latest recorded launch; null while none is recorded (a wave reviewer before its first review). */
-  agent: AgentLaunch | null;
-  /** Its wave's tag; null for an agent outside a wave: a plan's architect and scouts, a task started outside a wave with its reviewer and scouts, a scout a Pi session sent itself. */
-  wave: string | null;
-  /** Its own model calls only, `cost` in dollars rounded to cents; null before its first call. */
-  usage: Usage | null;
-  /** The tokens its session holds now; null before a request. */
-  context: number | null;
-  /** `cacheHitRate(usage)`: cache reads over all input tokens, 0..1; null without input tokens. */
-  cacheHit: number | null;
-  /** The first-turn usages of its session files summed; null without one (the reviewer of a task outside a wave keeps no session). */
-  firstTurn: Usage | null;
-  /** Its state in its type's own words. */
-  status: string;
-  active: boolean;
-  name: string;
-  /** What it does now, or what it is for. One line. */
-  description: string;
-}
 
 /** The usage fields of a row: `usage` with `cost` in dollars rounded to cents, `cacheHit` from the unrounded usage. */
 export function rowUsage(usage: Usage | null): Pick<AgentRow, "usage" | "cacheHit"> {
@@ -332,29 +303,6 @@ async function runningTurnSubject(dir: string, turns: OrchestratorTurn[]): Promi
   return turn === undefined ? null : turnSubject(turn.prompt);
 }
 
-/**
- * A wave's orchestrator as clients see it: a row under its wave's row, and as its detail what it wrote, in order of
- * writing. `context`: the tokens its session holds now.
- */
-export interface OrchestratorView {
-  /** The wave it orchestrates: id, tag, plan store. */
-  wave: string;
-  tag: string;
-  plan: string;
-  /** Its last recorded launch. */
-  agent: AgentLaunch | null;
-  /** `cost` in cents. */
-  usage: Usage | null;
-  context: number | null;
-  /** Its turns' wall time in ms. */
-  time: number;
-  /** What its running turn does: orchestrating the wave, a ruling, relaying changes to its coders, or answering the coder of the task `task` (its key); null while no turn runs. */
-  doing: "orchestrating" | "ruling" | "relaying" | { task: string } | null;
-  contracts: { name: string; op: unknown }[];
-  tasks: { key: string; title: string }[];
-  questions: { task: string; question: string; answer: string }[];
-}
-
 /** The orchestrators of the waves `looks`, those before their first turn or without a plan left out. */
 function orchestratorViews(looks: readonly WaveLook[]): OrchestratorView[] {
   return looks.flatMap(({ view, orchestrator }) => (orchestrator === null || view.plan === null ? [] : [orchestratorView(view, view.plan, orchestrator)]));
@@ -590,12 +538,6 @@ async function planStatusOf(stores: readonly string[]): Promise<PlanStatus> {
   const isEveryStoreLanded = (await Promise.all(stores.map(isPlanLanded))).every(Boolean);
   return isEveryStoreLanded ? "landed" : "building";
 }
-
-/** The answer of `brainstorm.get` and the `brainstorm` of `waves.list`: the brainstorm's logs and its relation graph. */
-export type BrainstormAnswer = BrainstormLook & { graph: BrainstormGraph };
-
-/** The answer of `waves.list`; `brainstorm` is null without a brainstorm session's `origin`. */
-export type WavesListAnswer = { waves: WaveView[]; orchestrators: OrchestratorView[]; plans: PlanView[]; tree: FactoryTree; agents: AgentTable; brainstorm: BrainstormAnswer | null };
 
 /** The brainstorm answer of `waves.list` and `brainstorm.get`: its logs and the relation graph over its plans' waves and tasks. */
 export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormAnswer> {

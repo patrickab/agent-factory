@@ -21,7 +21,7 @@ import { commitRestingWork } from "./merge.ts";
 import { lockFile, lockHeld, procAlive, procStart, unlockFile, withLock } from "./lock.ts";
 import { prepareSlotFolder, removeSlotFolder, type SlotCheckout } from "./pi-slots-folder.ts";
 import { runCommand } from "./run.ts";
-import type { SlotName } from "./test-slots.ts";
+import type {  } from "./answers.ts";
 import { sessionEntries, sessionFilePath } from "./runner.ts";
 import { rebuild } from "./state.ts";
 import { readTask } from "./tasks.ts";
@@ -46,9 +46,6 @@ export interface SlotLease {
   owner: SlotOwner;
   release(): Promise<void>;
 }
-
-/** What a runner waits for: a test-slots queue or a pi-slot. */
-export type SlotWait = SlotName | "pi-slot";
 
 export interface PiSlotsLook {
   cap: number;

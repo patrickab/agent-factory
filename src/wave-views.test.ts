@@ -7,15 +7,15 @@ import { callAction } from "./core.ts";
 import { startPlanStore, caseDir, caseSerial, caseTests, expectError, fakeRecord, git, makeRepo, registeredRepo, RUN, spec, startWave, taskId, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, type Listing, writeSession } from "./core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { appendPlanEvent } from "./plan-state.ts";
-import { lookWave, recordWaveTotals, sessionAgents, type OrchestratorView } from "./wave-views.ts";
-import type { FactoryTree, TreeRow } from "./view-rows.ts";
+import type { FactoryTree, OrchestratorView, TreeRow, WaveView } from "./answers.ts";
+import { lookWave, recordWaveTotals, sessionAgents } from "./wave-views.ts";
 import { writeMapReport } from "./map-use.ts";
 import { planNameOf } from "./feature-plans.ts";
 import { recordScoutState, recordScoutUsage, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
 import { saveSettings } from "./settings.ts";
 import { writeTask } from "./tasks.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, RECENT_WAVES_MS, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, RECENT_WAVES_MS } from "./waves.ts";
 
 useCoreFixture();
 

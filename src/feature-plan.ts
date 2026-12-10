@@ -7,7 +7,7 @@ import { feature, ID, repair, spec, WAVE_ID } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
 import { short } from "./util.ts";
 import { TASK_BODY_PROPERTIES } from "./task-shape.ts";
-import type { WaveView } from "./waves.ts";
+import type { WaveView } from "./answers.ts";
 
 export const PLAN = feature({
   name: "plan",

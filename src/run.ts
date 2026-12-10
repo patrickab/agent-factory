@@ -6,6 +6,7 @@
  *   not see itself as a task session, a lock holder or a wave's task
  */
 import { spawn } from "node:child_process";
+import type { Timeout } from "./answers.ts";
 
 const KILL_GRACE_MS = 5000;
 /** How long the pipes of a command that has exited may still deliver output. */
@@ -50,9 +51,6 @@ export interface CommandResult {
 }
 
 export type Exec = (argv: string[], options: CommandOptions) => Promise<CommandResult>;
-
-/** A limit a step ran into: what timed out, after how long. */
-export type Timeout = { what: string; ms: number };
 
 let recordTimeout: (timeout: Timeout) => void = () => undefined;
 

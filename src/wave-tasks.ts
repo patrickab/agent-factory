@@ -2,12 +2,13 @@
  * A wave's tasks: when each may start (from the wave's fold and its tasks' states) and the checks of the task specs a
  * wave declares or adds. Pure: reads nothing from disk.
  */
-import { WAVE_TIERS, type Tier } from "./settings.ts";
-import { isFactoryTurn, isFinal, isResting, type State } from "./state.ts";
+import { type State, TASK_ROLES, type TaskRole, type Tier, type WaveStage } from "./answers.ts";
+import { WAVE_TIERS } from "./settings.ts";
+import { isFactoryTurn, isFinal, isResting } from "./state.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
-import { checkTaskBody, TASK_ROLES, type TaskRole } from "./task-shape.ts";
+import { checkTaskBody } from "./task-shape.ts";
 import { FactoryError, isRecord } from "./util.ts";
-import type { FoldedTask, WaveFold, WaveStage, WaveTaskEntry, WaveTaskReview } from "./waves.ts";
+import type { FoldedTask, WaveFold, WaveTaskEntry, WaveTaskReview } from "./waves.ts";
 
 const TASK_KEY = /^[A-Za-z0-9._-]+$/;
 

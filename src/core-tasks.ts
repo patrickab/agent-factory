@@ -7,7 +7,7 @@
  * - A task of a wave is continued only while its wave builds (invariant 2); a task outside a wave never targets an
  *   open wave's branch (invariant 13)
  */
-import { TASK_LANES, TASK_ROLES, type TaskRole } from "./task-shape.ts";
+import { type AgentLaunch, type Finding, type MinorFinding, type NoteData, type Settings, type SlotWait, type State, TASK_LANES, TASK_ROLES, type TaskRole, THINKING_LEVELS, type Tier, type Timeout, type Usage, type WaveStage, type WaveView } from "./answers.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { byId, nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
@@ -30,21 +30,21 @@ import {
   type UnmergedWork,
 } from "./launch.ts";
 import { readFactoryStates, sessionEntries, sessionFilePath, taskMainBranch } from "./runner.ts";
-import { runCommand, type Timeout } from "./run.ts";
+import { runCommand } from "./run.ts";
 import { lastReviewerWrite, taskReviewsDir } from "./review.ts";
 import { requireModels } from "./models.ts";
-import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel, taskCoderTier, type Tier } from "./settings.ts";
-import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type NoteData, type ReviewData, type RoundData, type Settings, type AgentLaunch, type TaskAgents, type Trigger, type Snapshot, type Spent, type State } from "./state.ts";
+import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel, taskCoderTier } from "./settings.ts";
+import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type ReviewData, type RoundData, type TaskAgents, type Trigger, type Snapshot, type Spent } from "./state.ts";
 import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
-import { addUsage, cents, FactoryError, isRecord, jsonLines, piUsage, short, writeAtomic, type Usage } from "./util.ts";
-import { appendWaveEvents, listWaves, readWave, THINKING_LEVELS, waveFinal, type NewWaveEvent, type WaveStage, type WaveView } from "./waves.ts";
+import { addUsage, cents, FactoryError, isRecord, jsonLines, piUsage, short, writeAtomic } from "./util.ts";
+import { appendWaveEvents, listWaves, readWave, waveFinal, type NewWaveEvent } from "./waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { pokeWave } from "./wave-poke.ts";
 import { cancelScouts, scoutUsage } from "./scouts.ts";
 import { slotWaitingFor } from "./test-slots.ts";
-import { lookPiSlots, type SlotWait } from "./pi-slots.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 
 /** A task as every client sees it. `running`: a live runner holds the task. */
 export interface TaskView {

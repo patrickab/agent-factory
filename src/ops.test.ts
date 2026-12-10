@@ -13,7 +13,8 @@ import { applyReviewed, approveTask, askSupervisor, cancelTask, finishMerge, ope
 import { CommandRunner } from "./run.ts";
 import { readAgentContexts, recordContext } from "./context-launcher.ts";
 import { until } from "./core-test-kit.ts";
-import { type Settings, type State, type Task, type TaskAgents } from "./state.ts";
+import type { Settings, State } from "./answers.ts";
+import { type Task, type TaskAgents } from "./state.ts";
 import { restoreEnv, TASK_AGENTS } from "./core-test-kit.ts";
 
 const savedEnv = { ...process.env };

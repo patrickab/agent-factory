@@ -18,8 +18,8 @@ import { lastFactoryState, sessionFilePath } from "./runner.ts";
 import { listTasks, taskLockPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { liveWaveRunners, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
 import { landFinishedPlan } from "./wave-plan.ts";
-import type { PlanState } from "./plan-state.ts";
-import { appendWaveEvent, createWave, DEFAULT_THINKING, listWaves, readWave, type WaveView } from "./waves.ts";
+import type { PlanState, WaveView } from "./answers.ts";
+import { appendWaveEvent, createWave, DEFAULT_THINKING, listWaves, readWave } from "./waves.ts";
 
 useCoreFixture();
 

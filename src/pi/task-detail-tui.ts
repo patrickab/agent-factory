@@ -7,11 +7,11 @@
  */
 import { getMarkdownTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import { callAction, type OrchestratorView, type TaskView, type TimelineEntry } from "../core.ts";
+import type { OrchestratorView, TreeRow, WaveView } from "../answers.ts";
+import { callAction, type TaskView, type TimelineEntry } from "../core.ts";
 import { readArchitectLog } from "../architect.ts";
 import { architectDetail, orchestratorDetail, reviewerDetail, taskDetail } from "../task-detail.ts";
-import type { TreeRow } from "../view-rows.ts";
-import type { WaveTaskReview, WaveView } from "../waves.ts";
+import type { WaveTaskReview } from "../waves.ts";
 
 /** The part of the terminal's height the window takes. */
 const HEIGHT = 0.85;

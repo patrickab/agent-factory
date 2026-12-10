@@ -13,7 +13,8 @@ import { feature, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
 import { storePlanRecord } from "./feedback.ts";
 import { FactoryError } from "./util.ts";
-import { listWaves, type WaveEvent, type WaveView } from "./waves.ts";
+import type { PointsSummary, WaveView } from "./answers.ts";
+import { listWaves, type WaveEvent } from "./waves.ts";
 
 /** Something a reviewer or coder noted, as a plan's list keeps it. */
 export interface Point {
@@ -32,18 +33,6 @@ export interface Point {
   task: string | null;
   /** Why the plan's minors task left it; null otherwise. */
   why: string | null;
-}
-
-/** The counts of a merged wave's points (`points` event, `WaveFold.points`). */
-export interface PointsSummary {
-  /** The plan's minor points the wave's minors task did not leave: closed; 0 for a wave without one. */
-  fixed: number;
-  /** The plan's minor points the wave's minors task left (open, with `why`). */
-  left: number;
-  /** Every open point of the wave, the left ones included. */
-  open: number;
-  /** The open points of the plan's list after the wave's were appended. */
-  planOpen: number;
 }
 
 type PointContent = Pick<Point, "task" | "kind" | "file" | "line" | "text">;

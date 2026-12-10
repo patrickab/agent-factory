@@ -25,10 +25,11 @@ import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { create, ls } from "./store.ts";
-import { passed, type State } from "./state.ts";
+import type { PlanAnswer, PlanSpecification, PlanStageFields, PlanState, SpecificationState, WaveStage, WaveState, WaveTaskState } from "./answers.ts";
+import { passed } from "./state.ts";
 import { cents, errorText, FactoryError, outputTail, short } from "./util.ts";
-import { listWaves, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
-import { appendPlanEvent, readPlanState, type PlanState } from "./plan-state.ts";
+import { listWaves, waveFinal, type WaveFile } from "./waves.ts";
+import { appendPlanEvent, readPlanState } from "./plan-state.ts";
 
 export async function planBranch(store: string): Promise<string | undefined> {
   return (await readPlanState(store))?.branch;
@@ -47,20 +48,6 @@ export async function planRecordOf(plan: PlanState): Promise<{ brainstorm: Brain
   const record = (await brainstorm.logs.plan.state()).find((item) => item.plan_name === planName);
   if (record === undefined) throw new FactoryError("not_found", `the brainstorm of ${plan.brainstormRepo} has no plan record ${planName}`);
   return { brainstorm, record };
-}
-
-/** One brainstorm specification of the plan, as stored on its record; ids `specification-<n>`. */
-export interface PlanSpecification {
-  id: string;
-  /** A conventional commit title. */
-  title: string;
-  /** The primary checkout of its repository. */
-  repo: string;
-  today: string[];
-  requirements: string[];
-  constraints: string[];
-  /** Brainstorm ids; a specification of the same plan here means: its wave waits for that one. */
-  from: string[];
 }
 
 /** The primary checkout of a specification item's repository; its `""` names the brainstorm's own. */
@@ -335,9 +322,6 @@ export async function planWaves(action: string, params: Record<string, unknown>)
   return { plan, waves };
 }
 
-/** What a plan's answers carry of its state besides the waves. */
-export type PlanStageFields = Pick<PlanState, "stage" | "landed" | "landingFailure" | "minorsWaves">;
-
 export function planStageFields({ stage, landed, landingFailure, minorsWaves }: PlanState): PlanStageFields {
   return { stage, landed, landingFailure, minorsWaves };
 }
@@ -348,11 +332,6 @@ export function planStageText({ stage, landed, landingFailure }: PlanStageFields
   if (stage === "landing_failed" && landingFailure !== null) return `landing failed: ${landingFailure.reason}`;
   return "open";
 }
-
-/** `waves`: the tags of the plan's waves that name the specification, oldest first. `cost`: the sum of their cost. */
-export type SpecificationState = { cost: number; waves: string[] };
-type WaveTaskState = { key: string; title: string; state: State | "pending"; commit: string | null; files: string[] };
-type WaveState = { id: string; tag: string; title: string; stage: WaveStage; specifications: string[]; cost: number; tasks: WaveTaskState[] };
 
 /** The ids of `declared` that are specifications of the plan: an id removed from the brainstorm since serves none. */
 export function servedSpecifications(declared: string[] | undefined, specifications: readonly { id: string }[]): string[] {
@@ -382,9 +361,6 @@ const getPlan: Handler = async (params): Promise<PlanAnswer> => {
   const specificationStates = specifications.map((specification) => ({ ...specification, ...specificationState(specification, states) }));
   return { plan: plan.plan, ...planStageFields(plan), specifications: specificationStates, waves: states };
 };
-
-/** The answer of `plans.get`. */
-export type PlanAnswer = { plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[] } & PlanStageFields;
 
 function waveMarkdown(wave: WaveState): string[] {
   const taskLine = (task: WaveTaskState) => {

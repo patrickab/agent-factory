@@ -2,8 +2,8 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { checkSettings, loadDefaults, loadSettings, resolveSettings, roleModel, saveSettings, taskCoderTier, type ModelRole, type StoredSettings, type Tier } from "./settings.ts";
-import type { TaskRole } from "./task-shape.ts";
+import type { ModelRole, StoredSettings, TaskRole, Tier } from "./answers.ts";
+import { checkSettings, loadDefaults, loadSettings, resolveSettings, roleModel, saveSettings, taskCoderTier } from "./settings.ts";
 import { FactoryError } from "./util.ts";
 import { restoreEnv } from "./core-test-kit.ts";
 
