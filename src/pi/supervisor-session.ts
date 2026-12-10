@@ -8,12 +8,12 @@
 import { join } from "node:path";
 import type { BeforeAgentStartEvent, BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { primaryOf } from "../action.ts";
-import { modelsCommand } from "../models.ts";
-import { cardsToRule, clicked, dragged, initialWidgetState, MIN_WIDGET_LINES, scrolled, SPINNER_FRAME_MS, widgetLines, windowed, type WidgetCanvas, type WidgetLine, type WidgetState, type WidgetTone, type WidgetView } from "../session-widget.ts";
-import { recordToolFailures } from "../tool-failures.ts";
-import { errorText, FactoryError } from "../util.ts";
-import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput } from "../view-rows.ts";
+import { primaryOf } from "../actions/action.ts";
+import { modelsCommand } from "../base/models.ts";
+import { cardsToRule, clicked, dragged, initialWidgetState, MIN_WIDGET_LINES, scrolled, SPINNER_FRAME_MS, widgetLines, windowed, type WidgetCanvas, type WidgetLine, type WidgetState, type WidgetTone, type WidgetView } from "../views/session-widget.ts";
+import { recordToolFailures } from "../stats/tool-failures.ts";
+import { errorText, FactoryError } from "../base/util.ts";
+import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput } from "../views/view-rows.ts";
 import { isFactoryPi } from "./agent-values.ts";
 import { brainstormDiffMessage, registerBrainstormTools } from "./brainstorm-session.ts";
 import { defaultsCommand } from "./defaults-command.ts";

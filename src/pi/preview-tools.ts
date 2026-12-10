@@ -8,10 +8,10 @@
  * - A slot is held by this process until `preview_release` or `agent_settled` (pi's final idle; `agent_end` is not)
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { claimPreviewSlot, type PreviewHolder, releasePreviewSlot } from "../preview-slots.ts";
-import type { AgentRole } from "../agent-roles.ts";
-import { sessionTask } from "../tasks.ts";
-import { errorText } from "../util.ts";
+import { claimPreviewSlot, type PreviewHolder, releasePreviewSlot } from "../pool/preview-slots.ts";
+import type { AgentRole } from "../agents/agent-roles.ts";
+import { sessionTask } from "../task/tasks.ts";
+import { errorText } from "../base/util.ts";
 import { agentValue, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
 import { toolError, toolText } from "./tool.ts";
 

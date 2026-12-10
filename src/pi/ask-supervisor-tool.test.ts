@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import factory from "./index.ts";
-import { restoreEnv, TASK_AGENTS } from "../core-test-kit.ts";
+import { restoreEnv, TASK_AGENTS } from "../task/core-test-kit.ts";
 
 const savedEnv = { ...process.env };
 afterAll(() => restoreEnv(savedEnv));

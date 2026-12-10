@@ -4,15 +4,15 @@
  * - Runners an action starts get the caller's `env` (default `process.env`): the host passes one without its secrets
  * - Imports resolve from the checkout's `node_modules`
  */
-import type { AnyAction, Namespace } from "./action.ts";
-import { NAMESPACES } from "./namespaces.ts";
-import { checkValue } from "./settings.ts";
+import type { AnyAction, Namespace } from "./actions/action.ts";
+import { NAMESPACES } from "./actions/namespaces.ts";
+import { checkValue } from "./base/settings.ts";
 import { MemoryStoreError } from "memory-store";
-import { errorText, FactoryError, isRecord, oneLine, type FactoryErrorCode } from "./util.ts";
+import { errorText, FactoryError, isRecord, oneLine, type FactoryErrorCode } from "./base/util.ts";
 
-export { FactoryError, type FactoryErrorCode, type FactoryErrorDetail } from "./util.ts";
-export type { ActionSpec } from "./action.ts";
-export type { TaskActionName, TaskView, TimelineEntry, TimelineKind } from "./task-views.ts";
+export { FactoryError, type FactoryErrorCode, type FactoryErrorDetail } from "./base/util.ts";
+export type { ActionSpec } from "./actions/action.ts";
+export type { TaskActionName, TaskView, TimelineEntry, TimelineKind } from "./task/task-views.ts";
 export type { OrchestratorView } from "./answers.ts";
 
 type ActionsOf<Item> = Item extends Namespace<infer Actions> ? Actions : never;

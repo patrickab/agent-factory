@@ -15,14 +15,14 @@
  * - A `FactoryError` goes to stderr as `factory: <code>: <message>`, exit 1 (`invalid`: exit 2)
  */
 import { join } from "node:path";
-import { agentActions, agentError, factoryToolError } from "./agent-view.ts";
+import { agentActions, agentError, factoryToolError } from "./views/agent-view.ts";
 import { ACTIONS, callAction, FactoryError } from "./core.ts";
-import { actionView, callFactoryTool, factoryToolDescription, factoryToolParameters, hasView, offeredActions } from "./factory-tool.ts";
-import type { ToolRole } from "./agent-roles.ts";
-import { AGENT_ROLE_ENV } from "./agent-roles.ts";
-import { ORCHESTRATOR_WAVE_ENV } from "./orchestrator.ts";
-import { runInSlot } from "./test-slots.ts";
-import { errorText } from "./util.ts";
+import { actionView, callFactoryTool, factoryToolDescription, factoryToolParameters, hasView, offeredActions } from "./actions/factory-tool.ts";
+import type { ToolRole } from "./agents/agent-roles.ts";
+import { AGENT_ROLE_ENV } from "./agents/agent-roles.ts";
+import { ORCHESTRATOR_WAVE_ENV } from "./wave/orchestrator.ts";
+import { runInSlot } from "./pool/test-slots.ts";
+import { errorText } from "./base/util.ts";
 
 const USAGE = "usage: factory <action> [<json params> | -] [--json | --tool | --call] | factory actions [<name>] [--json] | factory <action> --help | factory slot -- <command...> | factory --core-path | factory --help";
 const JSON_FLAG = "--json";

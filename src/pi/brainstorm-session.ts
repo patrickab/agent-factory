@@ -1,6 +1,6 @@
 /**
  * The repository's brainstorm inside a factory session: a Pi session that holds no task and whose origin (session id) is
- * marked by `brainstorm.open` (`brainstormSession` of src/brainstorm.ts, a file under the factory home). Once marked, the session gets
+ * marked by `brainstorm.open` (`brainstormSession` of src/plan/brainstorm.ts, a file under the factory home). Once marked, the session gets
  * the supervisor's brainstorm tool, and each user turn carries the brainstorm's changes since the last one: the owner's and
  * other supervisor sessions' verbatim, this session's own writes as one line each (id, op, field names), the factory's as counts per plan.
  * Everything read lives in the session branch, so a reload keeps it: the seqs read so far are the `details.logs` of its last
@@ -8,11 +8,11 @@
  * tell supervisor sessions apart: all of them write as `supervisor`.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { card, fenced, type FactoryCard } from "../cards.ts";
+import { card, fenced, type FactoryCard } from "../views/cards.ts";
 import { BRAINSTORM_RECORDS, type BrainstormRecordName } from "../answers.ts";
-import { brainstormSession, openBrainstorm, type Brainstorm, type BrainstormRoleName } from "../brainstorm.ts";
-import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../plan-store.ts";
-import { errorText } from "../util.ts";
+import { brainstormSession, openBrainstorm, type Brainstorm, type BrainstormRoleName } from "../plan/brainstorm.ts";
+import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../plan/plan-store.ts";
+import { errorText } from "../base/util.ts";
 import type { Action, Item } from "memory-store";
 
 export const BRAINSTORM_DIFF = "brainstorm-diff";

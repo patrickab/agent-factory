@@ -19,11 +19,11 @@
 import { appendFile, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, symlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { git, isAncestor, nulList } from "./git.ts";
-import { withLock } from "./lock.ts";
-import { runCommand } from "./run.ts";
-import { factoryHome } from "./settings.ts";
-import { errorText, ifMissing, outputTail } from "./util.ts";
+import { git, isAncestor, nulList } from "./base/git.ts";
+import { withLock } from "./base/lock.ts";
+import { runCommand } from "./base/run.ts";
+import { factoryHome } from "./base/settings.ts";
+import { errorText, ifMissing, outputTail } from "./base/util.ts";
 
 const ONE_TIME_SCRIPT = /^scripts\/(migrate|remove|drop|backfill)-[^/]*\.ts$/;
 

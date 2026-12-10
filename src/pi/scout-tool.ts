@@ -9,10 +9,10 @@
  */
 import { setTimeout as sleep } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { present, scoutCard, scoutEndTitle } from "../cards.ts";
+import { present, scoutCard, scoutEndTitle } from "../views/cards.ts";
 import { FINAL_SCOUT_STATES } from "../answers.ts";
-import type { ScoutView } from "../scouts.ts";
-import { isRecord, short } from "../util.ts";
+import type { ScoutView } from "../agents/scouts.ts";
+import { isRecord, short } from "../base/util.ts";
 import { callFactoryToolChild, cliJsonSync, factoryCall, factoryView, toolError, toolFailureLine, toolText } from "./tool.ts";
 import { agentChildEnv, isScoutPi } from "./agent-values.ts";
 

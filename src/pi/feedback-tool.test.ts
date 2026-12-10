@@ -1,10 +1,10 @@
 /** The `feedback` tool against a plan store of the core fixture: where an entry lands, and that the call never ends the turn. */
 import { describe, expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { openBrainstorm } from "../brainstorm.ts";
-import { waveFeedback } from "../feedback.ts";
+import { openBrainstorm } from "../plan/brainstorm.ts";
+import { waveFeedback } from "../plan/feedback.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
-import { approvedPlanStore, makeRepo, useCoreFixture } from "../core-test-kit.ts";
+import { approvedPlanStore, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 
 useCoreFixture();
 

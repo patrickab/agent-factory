@@ -34,5 +34,5 @@ test("no plugin module imports core.ts at runtime", () => {
 });
 
 test("the check sees a runtime chain to core.ts", () => {
-  expect(chainToCore(join(SRC, "factory-tool.ts"))).not.toBeNull();
+  expect(chainToCore(join(SRC, "actions", "factory-tool.ts"))).not.toBeNull();
 });

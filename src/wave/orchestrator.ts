@@ -1,0 +1,381 @@
+/**
+ * A wave's orchestrator: turns the wave's goal into its contracts and tasks. One Pi session per orchestrated wave, stored in the
+ * wave's own directory (`orchestratorHome`), with the map of its goal ending its system prompt (`goalMap`: the root's page
+ * and the module map; the pages the goal names go into the brief); resumed for every turn on that wave. The
+ * wave's runner calls its turns one after another; the sessions of a plan's waves run side by side, each turn in a pi-slot
+ * of its own at the wave branch's tip as the turn starts (detached), released at the turn's end.
+ * - Launched like the reviewer (`withRoleSlot`, `runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
+ *   switched by `ORCHESTRATOR_PLAN_ENV`; a folder it changed is put back and its turn is void
+ * - An orchestrating turn's brief (`brief.md`) holds the documents its session starts from: the goal, the wave's tasks with
+ *   their states, the plan document (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave
+ *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, what runs
+ *   now (free pi-slots, the started tasks of the open waves on its target), the plan's scouts
+ * - Its turn ends with `orchestration_done {summary, deviations, owner_changes, breaking, follow_ups}`; the wave runner (`wave-build.ts`) moves the stage
+ * - A goal changed after a finished turn (`waves.update`) gets a turn too, told the goal before and the wave's tasks;
+ *   so does a wave whose holders ended (the stage's `detail` says why), told its tasks to add what it still lacks
+ * - Every turn on a wave is given the supervisor's messages not told yet (`untoldMessages`), after the prompt's text;
+ *   then the contract changes of the contracts its wave lists not told yet (`untoldContractChanges`, never its own
+ *   writes) as `contractNote`s; a turn that ran to its end records both told in one `told` event, one cut short or
+ *   failed gives them again
+ * - A coder's question in an orchestrated wave is a turn too (`answerQuestion`): its last message is the answer, unless it passed the question on with `ask_supervisor`
+ * - So is a ruling (`ruleOn`) on a task blocked after its rounds or on the wave's rejection or failed suites: it rules with its tools,
+ *   then ends with `orchestration_done`, restating the closing as it stands after the ruling (the plan report reads the last one)
+ * - A building wave holding a message or contract change not told gets a relay turn (`relayChanges`) to pass it on to its coders
+ */
+import { mkdir, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { withLock } from "../base/lock.ts";
+import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "../agents/review.ts";
+import type { PiEvent } from "../pool/pi-slot-host.ts";
+import { git } from "../base/git.ts";
+import { runCommand } from "../base/run.ts";
+import { compose, deliveredUses, goalMap, type MapContext } from "../agents/context-launcher.ts";
+import { recordMapUse } from "../stats/map-use.ts";
+import { ls } from "../base/store.ts";
+import { planScouts, type PlanScout } from "../agents/scouts.ts";
+import { waveContractName } from "./contracts.ts";
+import { lookPiSlots } from "../pool/pi-slots.ts";
+import { ROLES } from "../agents/agent-roles.ts";
+import { type AgentLaunch, THINKING_LEVELS, type ThinkingLevel } from "../answers.ts";
+import { messageText } from "../task/state.ts";
+import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "./contracts.ts";
+import { short } from "../base/util.ts";
+import { loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
+import { untoldContractChanges, untoldMessages, DEFAULT_THINKING, type WaveFold } from "./wave-record.ts";
+import { waveDir, appendWaveEvent, readWave } from "./wave-store.ts";
+
+export const ORCHESTRATION_DONE_TOOL = "orchestration_done";
+export const ORCHESTRATOR_PLAN_ENV = ROLES.orchestrator.planValue;
+export const ORCHESTRATOR_WAVE_ENV = "FACTORY_ORCHESTRATOR_WAVE";
+/** The task whose coder's question the orchestrator's turn answers: its `ask_supervisor` passes that question on. */
+export const ORCHESTRATOR_QUESTION_TASK_ENV = "FACTORY_ORCHESTRATOR_QUESTION_TASK";
+export const ORCHESTRATOR_WORKTREE_ENV = "FACTORY_ORCHESTRATOR_WORKTREE";
+/** In the orchestrator's directory: held while a turn runs, so views know one does. */
+export const ORCHESTRATOR_TURN_LOCK = "turn.lock";
+/** The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's reviews. */
+export function orchestratorHome(waveId: string): { dir: string; sessionId: string } {
+  return { dir: join(waveDir(waveId), "orchestrator"), sessionId: "orchestrator" };
+}
+
+/** The orchestrator's closing of a wave, restated in full by every `orchestration_done`. */
+export type OrchestrationClosing = { summary: string; deviations: string[]; owner_changes: string[]; breaking: string[]; follow_ups: string[] };
+
+/** What an orchestrating turn produced: the last `orchestration_done` closing (null: it ended without one) and whether it edited. */
+export type OrchestratorRun = { closing: OrchestrationClosing | null; edited: string[] };
+
+/** The fields of the orchestrator's events that this module reads. */
+type OrchestratorEvent = { type?: string; toolName?: string; isError?: boolean; result?: { details?: Partial<OrchestrationClosing> }; message?: Parameters<typeof messageText>[0] & { role?: string } };
+
+/** The last successful `orchestration_done` closing in the orchestrator's events, null when it never called it. */
+export function orchestrationClosing(events: readonly PiEvent[]): OrchestrationClosing | null {
+  let closing: OrchestrationClosing | null = null;
+  for (const event of events as OrchestratorEvent[]) {
+    if (event.type !== "tool_execution_end" || event.toolName !== ORCHESTRATION_DONE_TOOL || event.isError) continue;
+    const details = event.result?.details;
+    if (details?.summary === undefined) continue;
+    closing = { summary: details.summary, deviations: details.deviations ?? [], owner_changes: details.owner_changes ?? [], breaking: details.breaking ?? [], follow_ups: details.follow_ups ?? [] };
+  }
+  return closing;
+}
+
+/**
+ * What the runner knows for an orchestrating turn: `before` the goal its last finished turn was given (null before one),
+ * the wave's tasks with their states, and the started unfinished tasks of the open waves on its target (`running`).
+ */
+export type OrchestratingSituation = {
+  before: string | null;
+  tasks: { key: string; title: string; state: string }[];
+  running: { wave: string; key: string; state: string; files: string[] }[];
+};
+
+/** The contracts' section: every fact of the contracts the wave lists. */
+async function contractsSection(fold: WaveFold & { plan: string }): Promise<string[]> {
+  const listed = contractsByStability(fold.contracts ?? []);
+  const contractTexts = await Promise.all(
+    listed.map(async (name) => {
+      const facts = await readContract(fold.plan, name, true);
+      return [`### ${name}`, "", ...[...facts].map(([path, text]) => `#### ${path}\n\n${text}\n`)];
+    }),
+  );
+  return listed.length === 0 ? ["(none listed)", ""] : contractTexts.flat();
+}
+
+/** The lines naming the wave's own contract and the store's contracts it does not list. */
+async function waveContractLines(fold: WaveFold & { plan: string }): Promise<string[]> {
+  const listed = fold.contracts ?? [];
+  const entries = await ls(fold.plan, CONTRACT_DIR);
+  const allNames = [...(entries?.dirs ?? []), ...(entries?.facts ?? [])].map((path) => basename(path, ".md"));
+  const otherNames = allNames.filter((name) => !listed.includes(name));
+  return [
+    `The wave's own contract (where orchestration_done stores your decisions): ${waveContractName(fold.tag)}`,
+    `The store's other contracts: ${otherNames.join(", ") || "(none)"}`,
+  ];
+}
+
+/** Per wave this one comes after: its tag and every fact of the contracts it lists that this wave does not. */
+async function earlierContractsSection(fold: WaveFold & { plan: string }): Promise<string[]> {
+  const ownContracts = fold.contracts ?? [];
+  const sections = await Promise.all(
+    fold.after.map(async (id) => {
+      const earlier = (await readWave(id)).fold;
+      const names = contractsByStability(earlier.contracts ?? []).filter((name) => !ownContracts.includes(name));
+      const contracts = await Promise.all(names.map(async (name) => [`#### ${name}`, "", ...[...(await readContract(fold.plan, name, true))].map(([path, text]) => `##### ${path}\n\n${text}\n`)]));
+      const facts = contracts.flat();
+      return [`### ${earlier.tag}`, "", ...(facts.length === 0 ? ["(no contract beside yours)", ""] : facts)];
+    }),
+  );
+  return sections.flat();
+}
+
+/** What its branch holds of the waves it comes after not merged yet: a stack commit holds their change in its files, not in its history. */
+async function stackLines(fold: WaveFold): Promise<string[]> {
+  const earlierWaves = await Promise.all(fold.after.map(async (id) => (await readWave(id)).fold));
+  const notMerged = earlierWaves.filter((earlier) => earlier.stage !== "merged");
+  if (notMerged.length === 0) return [];
+  const tags = notMerged.map((earlier) => earlier.tag).join(", ");
+  return [`Its branch starts on a stack commit holding the changes of the waves ${tags}, not merged yet: their code is in its files, not in its history (git log shows one stack commit, none of their commits).`];
+}
+
+/** The free pi-slots now; the caller's own turn holds one of them. */
+export async function freeSlotLine(): Promise<string> {
+  const { cap, slots } = await lookPiSlots();
+  const heldCount = slots.filter((entry) => entry.owner !== null).length;
+  return `Free pi-slots: ${Math.max(0, cap - heldCount)} of ${cap} (your own turn holds one).`;
+}
+
+/** The started, unfinished tasks of the open waves on the wave's target. */
+async function runningSection(running: OrchestratingSituation["running"]): Promise<string[]> {
+  const slotLine = await freeSlotLine();
+  const taskLines = running.map((task) => `- ${task.wave} ${task.key} (${task.state}): ${task.files.join(", ") || "(no declared files)"}`);
+  return [slotLine, "", ...(taskLines.length === 0 ? ["(no task runs)"] : taskLines)];
+}
+
+/** Who started a scout: a wave's tag (a removed wave's short id), a task's short id or its plan. */
+async function scoutStarter(scout: PlanScout): Promise<string> {
+  const { kind, id } = scout.caller;
+  if (kind === "plan") return "the plan";
+  if (kind !== "wave" || id === null) return `${kind} ${short(id)}`;
+  const tag = await readWave(id).then((wave) => wave.fold.tag, () => short(id));
+  return `wave ${tag}`;
+}
+
+/** The scouts' section: every scout of the plan's store with its state, starter, concern, questions, writes and report. */
+export async function scoutsSection(store: string): Promise<string[]> {
+  const scouts = await planScouts(store);
+  const usage = `Read the report of a finished scout that covers your concern; for a running one call scout with exactly its concern and you get its report.`;
+  const entries = await Promise.all(
+    scouts.map(async (scout) => {
+      const questions = scout.questions.map((question) => `  - asks: ${question}`);
+      const written = scout.written.length === 0 ? [] : [`  - wrote: ${scout.written.join(", ")}`];
+      const report = scout.reportPath === null ? [] : [`  - report: ${scout.reportPath}`];
+      return [`- ${short(scout.id)} (${scout.state}, started by ${await scoutStarter(scout)}): ${scout.concern}`, ...questions, ...written, ...report];
+    }),
+  );
+  return scouts.length === 0 ? ["(none)"] : [usage, "", ...entries.flat()];
+}
+
+/** The turn's brief, the documents the session starts from (the header says which). */
+async function orchestratingBrief(fold: WaveFold & { plan: string }, folder: string, goalPages: string | undefined, planDocument: string | null, situation: OrchestratingSituation): Promise<ComposedPrompt> {
+  const { before, tasks } = situation;
+  const isGoalChanged = before !== null && before !== fold.goal;
+  const isTasksShown = before !== null || tasks.length > 0;
+  const startNowFirst = "Write first the tasks that can start now (they wait for no task, and no running task holds their files), the longest first, then those that wait.";
+  const instruction =
+    before === null
+      ? `Write the wave's contracts and tasks, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
+      : isGoalChanged
+        ? `The goal changed: write the tasks for what was added or changed (waves.add; waves.add with replaces for a task not done that no longer fits; tasks.update for a task of yours whose fields change; tasks.message for a started task the changed goal affects without changing its fields; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
+        : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (waves.add), then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`;
+  const specifications = fold.specifications ?? [];
+  const header = [
+    `# Wave ${fold.tag}: ${fold.title}`,
+    "",
+    `The code is in ${folder} (the wave's branch, read only). The memory store ${fold.plan} is the plan's (contracts, run/); the map is the repository's: its root page and tree are in your system prompt, the pages your goal names follow the goal, map_read reads any other directory's page.`,
+    ...(await waveContractLines(fold)),
+    ...(await stackLines(fold)),
+  ];
+  const lines = (section: string[]): string => section.join("\n").trim();
+  const context = await compose("orchestrator", {
+    root: folder,
+    planDocument: planDocument ?? `The store ${fold.plan} has no plan record.`,
+    earlierContracts: fold.after.length === 0 ? undefined : lines(await earlierContractsSection(fold)),
+    ownContracts: lines(await contractsSection(fold)),
+    header: lines(header),
+    goal: fold.goal,
+    pages: goalPages,
+    specifications: specifications.length === 0 ? undefined : `The wave serves the specifications: ${specifications.join(", ")}`,
+    why: fold.detail ?? undefined,
+    goalBefore: isGoalChanged ? before : undefined,
+    tasks: isTasksShown ? tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`).join("\n") || "(none)" : undefined,
+    running: lines(await runningSection(situation.running)),
+    scouts: lines(await scoutsSection(fold.plan)),
+    instruction,
+  });
+  return composedPrompt(context);
+}
+
+/** The lower of two thinking levels, by the order of `THINKING_LEVELS`. */
+const lowerLevel = (a: ThinkingLevel, b: ThinkingLevel): ThinkingLevel => (THINKING_LEVELS.indexOf(a) <= THINKING_LEVELS.indexOf(b) ? a : b);
+
+// DECISION GATE: Orchestrator thinking per turn kind: factory, from the wave's level (orchestrate) or fixed levels (other turns)
+/**
+ * The thinking level of each kind of orchestrator turn, from its wave's level: orchestrating takes the wave's level,
+ * an answer or a block ruling at most `medium`, a ruling on the wave (rejection or failed suites) always `high`.
+ */
+const TURN_THINKING = {
+  orchestrate: (wave: ThinkingLevel) => wave,
+  answer: (wave: ThinkingLevel) => lowerLevel("medium", wave),
+  rule_on_block: (wave: ThinkingLevel) => lowerLevel("medium", wave),
+  rule_on_rejection: (_wave: ThinkingLevel): ThinkingLevel => "high",
+  relay: (wave: ThinkingLevel) => lowerLevel("medium", wave),
+} satisfies Record<string, (wave: ThinkingLevel) => ThinkingLevel>;
+type TurnKind = keyof typeof TURN_THINKING;
+
+type TurnDeps = { cancelled: () => boolean; signal: AbortSignal; log: (text: string) => void };
+
+/** The launch of an orchestrator turn: the repo's `orchestrator` role tier now. */
+async function orchestratorAgent(repo: string, thinking: ThinkingLevel): Promise<AgentLaunch> {
+  const settings = resolveSettings([await loadSettings(repo)]);
+  const tier = roleTier(settings, "orchestrator");
+  return { tier, model: settings.models[tier], thinking };
+}
+
+/**
+ * One turn of the wave's orchestrator in its session, in a pi-slot at the wave branch's tip; `prompt` gets the session's
+ * folder and the map of the goal at the wave's base; `questionTask`: the task whose coder's question it answers. Null when cut short; `events` empty unless it settled.
+ */
+async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind: TurnKind; prompt: (folder: string, map: MapContext) => Promise<{ text: string; parts?: ComposedPrompt["parts"] }>; questionTask: string | null }, deps: TurnDeps): Promise<{ events: PiEvent[]; edited: string[]; isSettled: boolean } | null> {
+  const { dir, sessionId } = orchestratorHome(fold.id);
+  await mkdir(dir, { recursive: true });
+  return await withLock(join(dir, ORCHESTRATOR_TURN_LOCK), `the orchestrator of wave ${fold.tag} is busy`, Number.POSITIVE_INFINITY, async () => {
+    const events = (await readWave(fold.id)).events;
+    const messages = untoldMessages(events);
+    const contractChanges = untoldContractChanges(events, fold.id);
+    const messageLines = messages.map(({ text, question }) => (question === null ? `- ${text}` : `- To your question "${question}": ${text}`));
+    const messageSection = messages.length === 0 ? [] : ["", `## The supervisor's messages on wave ${fold.tag} (not told before)`, "", ...messageLines];
+    const contractNotes = contractChanges.map((event) => contractNote(event.name, event.changes ?? []));
+    const contractSection = contractChanges.length === 0 ? [] : ["", "## Contract changes (not told before)", "", ...contractNotes];
+    // DECISION GATE: Orchestrator tier, model and thinking: factory, the repo's `orchestrator` role tier at each turn and TURN_THINKING
+    const agent = await orchestratorAgent(fold.repo, TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING));
+    await appendWaveEvent(fold.id, { kind: "orchestrator_launch", agent });
+    const tip = await git(runCommand, fold.repo, ["rev-parse", `refs/heads/${fold.branch}`]);
+    const slotRequest = { repo: fold.repo, checkout: { commit: tip }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: sessionId }, cancelled: deps.cancelled };
+    const run = await withRoleSlot(slotRequest, async (slot, folder) => {
+      const map = await goalMap(folder, fold.goal ?? "", fold.base);
+      const turnPrompt = await turn.prompt(folder, map);
+      const prompt = [turnPrompt.text, ...messageSection, ...contractSection].join("\n");
+      const values = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: folder, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
+      const systemMap = { rootPage: map.inputs.rootPage, moduleMap: map.inputs.moduleMap };
+      const launch = { slot, systemMap, dir, sessionId, agentRole: "orchestrator" as const, handle: `orchestrator:${fold.id}`, caller: { kind: "wave" as const, id: fold.id }, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
+      const run = await runRoleChild("orchestrator", launch);
+      // The root page (first) goes in the system prompt, sent only when its file is written; only an orchestrating turn's brief holds the goal pages.
+      const rootPages = run?.isSystemPromptWritten ? map.delivered.slice(0, 1) : [];
+      const briefPages = turn.kind === "orchestrate" ? map.delivered.slice(1) : [];
+      await recordMapUse(fold.plan, deliveredUses([...rootPages, ...briefPages], "orchestrator", sessionId));
+      return run;
+    });
+    if (run === null || run.end.kind === "cancelled" || deps.cancelled()) return null;
+    const isSettled = run.end.kind === "settled";
+    const isToldAnything = messages.length > 0 || contractChanges.length > 0;
+    if (isSettled && isToldAnything) await appendWaveEvent(fold.id, { kind: "told", count: messages.length, contracts: contractChanges.length });
+    return { events: isSettled ? run.events : [], edited: run.edited, isSettled };
+  }, deps.signal);
+}
+
+/** One orchestrating turn of the wave's orchestrator for the wave `fold`; `planDocument`: `plans.get`'s text, null for a store without a plan record. Null when cut short. */
+export async function runOrchestrator(fold: WaveFold & { plan: string }, planDocument: string | null, deps: TurnDeps, situation: OrchestratingSituation): Promise<OrchestratorRun | null> {
+  const { dir } = orchestratorHome(fold.id);
+  await mkdir(dir, { recursive: true });
+  const briefFile = join(dir, "brief.md");
+  const isGoalChanged = situation.before !== null && situation.before !== fold.goal;
+  const opening = !isGoalChanged ? "A wave needs orchestrating" : `The goal of wave ${fold.tag} changed`;
+  // The brief names the turn's folder, known once its slot is.
+  const prompt = async (folder: string, map: MapContext) => {
+    const brief = await orchestratingBrief(fold, folder, map.inputs.pages, planDocument, situation);
+    await writeFile(briefFile, brief.text);
+    return { text: `${opening}: its brief is in ${briefFile}, read it with the read tool.`, parts: brief.parts };
+  };
+  const run = await orchestratorTurn(fold, { kind: "orchestrate", prompt, questionTask: null }, deps);
+  return run === null ? null : { closing: orchestrationClosing(run.events), edited: run.edited };
+}
+
+const ORCHESTRATING_PROMPT = /^(?:A wave needs orchestrating|The goal of wave \S+ changed): its brief is in /;
+const RULING_PROMPT = /^(?:Wave \S+ was rejected|Wave \S+ had its suites fail|Task \S+ \(\S+\) of wave \S+ is blocked)[^\n]*; rule on it:/;
+const QUESTION_PROMPT = /^The coder of task (\S+) \([^)]*\) of wave \S+ asks, and waits for your answer:\n\n([\s\S]*)\n\nAnswer from the code/;
+const RELAY_PROMPT = /^Changes reached wave \S+/;
+
+/** What the orchestrator's turn started by `prompt` works on: orchestrating its wave, a ruling, relaying changes or a coder's question; null for none. */
+export function turnSubject(prompt: string): "orchestrating" | "ruling" | "relaying" | { task: string; question: string } | null {
+  if (ORCHESTRATING_PROMPT.test(prompt)) return "orchestrating";
+  if (RULING_PROMPT.test(prompt)) return "ruling";
+  if (RELAY_PROMPT.test(prompt)) return "relaying";
+  const question = QUESTION_PROMPT.exec(prompt);
+  return question ? { task: question[1] as string, question: question[2] as string } : null;
+}
+
+/** The text of the orchestrator's last assistant message in its events, empty when there is none. */
+function lastAnswer(events: readonly PiEvent[]): string {
+  let answer = "";
+  for (const event of events as OrchestratorEvent[]) {
+    if (event.type === "message_end" && event.message?.role === "assistant") answer = messageText(event.message);
+  }
+  return answer.trim();
+}
+
+/**
+ * The orchestrator's turn on the question of `task`'s coder in the wave `fold`: its answer (empty: it gave none, or it
+ * passed the question on with `ask_supervisor`) and whether it edited. Null when cut short.
+ */
+export async function answerQuestion(fold: WaveFold & { plan: string }, task: { id: string; key: string; question: string }, deps: TurnDeps): Promise<{ answer: string; passedOn: boolean; edited: string[] } | null> {
+  const prompt = [
+    `The coder of task ${task.key} (${task.id}) of wave ${fold.tag} asks, and waits for your answer:`,
+    "",
+    task.question,
+    "",
+    `Answer from the code and the contracts; your last message reaches the coder as the answer. A question only the owner can answer: pass it on with ask_supervisor, then the coder waits for the supervisor.`,
+  ].join("\n");
+  const run = await orchestratorTurn(fold, { kind: "answer", prompt: async () => ({ text: prompt }), questionTask: task.id }, deps);
+  if (run === null) return null;
+  const passedOn = (run.events as OrchestratorEvent[]).some((event) => event.type === "tool_execution_end" && event.toolName === "ask_supervisor" && !event.isError);
+  return { answer: passedOn ? "" : lastAnswer(run.events), passedOn, edited: run.edited };
+}
+
+/**
+ * The orchestrator's ruling turn on the block of `task` (null: the wave's rejection or failed suites, by `fold.reason`), `detail` what blocked it.
+ * Answers the turn's closing (null: it ended without `orchestration_done`), null when cut short.
+ */
+export async function ruleOn(fold: WaveFold & { plan: string }, task: { id: string; key: string } | null, detail: string, deps: TurnDeps): Promise<{ closing: OrchestrationClosing | null } | null> {
+  const isRejected = fold.reason === "rejected";
+  const waveSubject = !isRejected ? `Wave ${fold.tag} had its suites fail before its merge` : `Wave ${fold.tag} was rejected after its fix tasks`;
+  const howToRule = !isRejected && task === null
+    ? "Read the output file the detail names and rule with waves.add of a fix task that names the failing tests. What you leave unruled goes to the supervisor."
+    : "Rule with tasks.retry (another round, with your message), waves.add with replaces (a new task in place of the blocked one) or waves.add of a fix task. What you leave unruled goes to the supervisor.";
+  const closing = `Then end the turn with ${ORCHESTRATION_DONE_TOOL}, restating its closing in full for the code and the tasks as they stand after this ruling: the deviations, owner changes and breaking changes the wave's code does not contradict, and as decisions the ones this ruling took.`;
+  const subject = task === null ? waveSubject : `Task ${task.key} (${task.id}) of wave ${fold.tag} is blocked after its rounds`;
+  const prompt = [
+    `${subject}; rule on it:`,
+    "",
+    detail,
+    "",
+    howToRule,
+    closing,
+  ].join("\n");
+  const run = await orchestratorTurn(fold, { kind: task === null ? "rule_on_rejection" : "rule_on_block", prompt: async () => ({ text: prompt }), questionTask: null }, deps);
+  return run === null ? null : { closing: orchestrationClosing(run.events) };
+}
+
+/**
+ * The orchestrator's turn on the messages and contract changes its building wave was not told: it passes each on to
+ * the coders it affects. True: ran to its end (told recorded); false: its pi failed; null: cut short.
+ */
+export async function relayChanges(fold: WaveFold & { plan: string }, tasks: OrchestratingSituation["tasks"], deps: TurnDeps): Promise<boolean | null> {
+  const prompt = [
+    `Changes reached wave ${fold.tag} while it builds. Its tasks:`,
+    "",
+    ...tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`),
+    "",
+    "Pass each change below on to the coders it affects: tasks.message with what it means for their task, tasks.update for a task whose fields change, waves.add for work the wave lacks. Tell no coder a change that does not affect its task.",
+  ].join("\n");
+  const run = await orchestratorTurn(fold, { kind: "relay", prompt: async () => ({ text: prompt }), questionTask: null }, deps);
+  return run === null ? null : run.isSettled;
+}

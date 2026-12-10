@@ -3,11 +3,11 @@ import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ToolLoadout } from "@earendil-works/pi-coding-agent";
-import { assignAgentValues } from "../core-test-kit.ts";
-import { ORCHESTRATOR_PLAN_ENV } from "../orchestrator.ts";
-import { writeTask } from "../tasks.ts";
-import { readToolFailures } from "../tool-failures.ts";
-import { AGENT_ROLE_ENV, visibleTools } from "../agent-roles.ts";
+import { assignAgentValues } from "../task/core-test-kit.ts";
+import { ORCHESTRATOR_PLAN_ENV } from "../wave/orchestrator.ts";
+import { writeTask } from "../task/tasks.ts";
+import { readToolFailures } from "../stats/tool-failures.ts";
+import { AGENT_ROLE_ENV, visibleTools } from "../agents/agent-roles.ts";
 import factoryAgent from "./factory-agent.ts";
 
 const LOADED = ["read", "grep", "bash", "edit", "hashline_edit", "read_diff", "submit_verdict", "symbol_search", "lens_diagnostics", "pi_lens_activate_tools"];

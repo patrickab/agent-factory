@@ -5,10 +5,10 @@
 import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { openBrainstorm } from "./brainstorm.ts";
+import { openBrainstorm } from "./plan/brainstorm.ts";
 import { callAction } from "./core.ts";
-import { caseDir, expectError, failure, fakeRecord, ID_1, ID_2, makeRepo, useCoreFixture } from "./core-test-kit.ts";
-import { writeTask } from "./tasks.ts";
+import { caseDir, expectError, failure, fakeRecord, ID_1, ID_2, makeRepo, useCoreFixture } from "./task/core-test-kit.ts";
+import { writeTask } from "./task/tasks.ts";
 
 useCoreFixture();
 

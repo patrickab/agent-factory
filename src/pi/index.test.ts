@@ -10,14 +10,14 @@ import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import factory from "./index.ts";
 import { BRAINSTORM_DIFF } from "./brainstorm-session.ts";
-import { brainstormStore, markBrainstormSession, openBrainstorm } from "../brainstorm.ts";
+import { brainstormStore, markBrainstormSession, openBrainstorm } from "../plan/brainstorm.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
-import { CODER_REQUEST_LINE } from "../prompts.ts";
-import { until } from "../core-test-kit.ts";
-import { modelsCommand } from "../models.ts";
+import { CODER_REQUEST_LINE } from "../agents/prompts.ts";
+import { until } from "../task/core-test-kit.ts";
+import { modelsCommand } from "../base/models.ts";
 import type { Settings } from "../answers.ts";
-import type { Draft, TaskAgents } from "../state.ts";
-import { restoreEnv, TASK_AGENTS } from "../core-test-kit.ts";
+import type { Draft, TaskAgents } from "../task/state.ts";
+import { restoreEnv, TASK_AGENTS } from "../task/core-test-kit.ts";
 
 const savedEnv = { ...process.env };
 afterAll(() => restoreEnv(savedEnv));
@@ -152,7 +152,7 @@ test("the answer to the commit message ask is the commit message, also when the 
     const branch: Entry[] = [];
     const worktree = addTaskWorktree();
     const pi = session(worktree, branch);
-    const { readTask, writeTask } = await import("../tasks.ts");
+    const { readTask, writeTask } = await import("../task/tasks.ts");
     await writeTask({ id: "43000000-0000-4000-8000-0000000000aa", repo, branch: "task", title: "Add task file", sessionId: "test-session", sessionDir: scratch, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/title", plan: null, wave, origin: null, start: "" });
     await pi.command(`start ${JSON.stringify({ request: "Add task.txt", title: "Add task file", settings: { branch: "main", merge: "review", maxRounds: 3, review: false }, agents: TASK_AGENTS })}`);
     writeFileSync(join(worktree, "task.txt"), "done\n");
@@ -248,9 +248,9 @@ describe("how a run ends", () => {
     const saved = process.env.PI_CODING_AGENT_DIR;
     process.env.PI_CODING_AGENT_DIR = agent;
     try {
-      const { createWave } = await import("../wave-store.ts");
-      const { writeTask } = await import("../tasks.ts");
-      const { factoryHome } = await import("../settings.ts");
+      const { createWave } = await import("../wave/wave-store.ts");
+      const { writeTask } = await import("../task/tasks.ts");
+      const { factoryHome } = await import("../base/settings.ts");
       const wave = `33000000-${String(counter).padStart(4, "0")}-4000-8000-000000000001`;
       await createWave({ id: wave, repo, tag: "t/each", plan: null, title: "Each", request: "r", branch: "main", target: "main", base: gitIn(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
       const worktree = addTaskWorktree();
@@ -356,7 +356,7 @@ describe("a resumed task", () => {
       { customType: "factory-round", data: { round: 1, trigger: "start" } },
       { customType: "factory-state", data: { state: "done", round: 1, reason: "merged" } },
     ]);
-    const { writeTask } = await import("../tasks.ts");
+    const { writeTask } = await import("../task/tasks.ts");
     // Null last: the other tests of this file share the session id and read its record.
     for (const [wave, answer] of [["typed-wave", { action: "handled" }], [null, undefined]] as const) {
       await writeTask({ id: "43000000-0000-4000-8000-0000000000aa", repo, branch: "task", title: "T", sessionId: "test-session", sessionDir: scratch, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/done", plan: null, wave, origin: null, start: "" });

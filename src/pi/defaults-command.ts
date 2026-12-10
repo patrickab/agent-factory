@@ -3,11 +3,11 @@
  * Consumes `repos.list`, `models.get`, `settings.get` and `settings.set`, each through the CLI child (`factoryCall`);
  * provides the Pi command.
  */
-import { primaryOf } from "../action.ts";
+import { primaryOf } from "../actions/action.ts";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { MODEL_ROLES, type ModelRole, type StoredSettings, type Tier, TIERS } from "../answers.ts";
-import { WAVE_TIERS } from "../settings.ts";
-import { errorText } from "../util.ts";
+import { WAVE_TIERS } from "../base/settings.ts";
+import { errorText } from "../base/util.ts";
 import { factoryCall } from "./tool.ts";
 
 const FACTORY_DEFAULT = "factory default";

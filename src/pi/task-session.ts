@@ -10,10 +10,10 @@
 import { dirname } from "node:path";
 import type { AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentSettledEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, InputEvent, InputEventResult } from "@earendil-works/pi-coding-agent";
 import type { State } from "../answers.ts";
-import { isConventionalTitle, parseCommitMessage } from "../commitmsg.ts";
-import { withContractsLock } from "../contracts.ts";
-import { snapshotCommit, snapshotTree } from "../git.ts";
-import { DONE_REFUSAL, refusesDone } from "../launch.ts";
+import { isConventionalTitle, parseCommitMessage } from "../task/commitmsg.ts";
+import { withContractsLock } from "../wave/contracts.ts";
+import { snapshotCommit, snapshotTree } from "../base/git.ts";
+import { DONE_REFUSAL, refusesDone } from "../task/launch.ts";
 import {
   applyReviewed,
   approveTask,
@@ -37,17 +37,17 @@ import {
   type OpResult,
   type OpsDeps,
   type RunOpening,
-} from "../ops.ts";
-import { commitAnswerDrafts, messageRoundDrafts, runRound, type RoundResult } from "../pipeline.ts";
-import { recordTimeoutsIn, runCommand } from "../run.ts";
-import { TASK_SESSION_ENV } from "../runner.ts";
-import { applyEntry, followUpMessages, isResting, messageText, rebuild, stateDraft, type Draft } from "../state.ts";
-import { testFiles } from "../task-shape.ts";
-import { sessionTask, writeTask, type TaskRecord } from "../tasks.ts";
-import { errorText, FactoryError, isRecord, short } from "../util.ts";
-import type { WaveFile } from "../wave-record.ts";
-import { appendWaveEvents, readWave } from "../wave-store.ts";
-import { handOver } from "../wave-update.ts";
+} from "../task/ops.ts";
+import { commitAnswerDrafts, messageRoundDrafts, runRound, type RoundResult } from "../task/pipeline.ts";
+import { recordTimeoutsIn, runCommand } from "../base/run.ts";
+import { TASK_SESSION_ENV } from "../task/runner.ts";
+import { applyEntry, followUpMessages, isResting, messageText, rebuild, stateDraft, type Draft } from "../task/state.ts";
+import { testFiles } from "../task/task-shape.ts";
+import { sessionTask, writeTask, type TaskRecord } from "../task/tasks.ts";
+import { errorText, FactoryError, isRecord, short } from "../base/util.ts";
+import type { WaveFile } from "../wave/wave-record.ts";
+import { appendWaveEvents, readWave } from "../wave/wave-store.ts";
+import { handOver } from "../wave/wave-update.ts";
 import { agentValue, isFactoryPi } from "./agent-values.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { mapToolContext, registerMapTools } from "./map-tools.ts";

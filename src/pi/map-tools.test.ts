@@ -4,11 +4,11 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { headCommit, readPage } from "repo-map";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { caseDir, git, makeRepo, useCoreFixture } from "../core-test-kit.ts";
-import { snapshotCommit } from "../git.ts";
-import { readMapUse } from "../map-use.ts";
-import { runCommand } from "../run.ts";
-import { writtenLog } from "../scouts.ts";
+import { caseDir, git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
+import { snapshotCommit } from "../base/git.ts";
+import { readMapUse } from "../stats/map-use.ts";
+import { runCommand } from "../base/run.ts";
+import { writtenLog } from "../agents/scouts.ts";
 import { mapToolContext, registerMapTools, type MapAgent, type MapToolContext } from "./map-tools.ts";
 
 useCoreFixture();

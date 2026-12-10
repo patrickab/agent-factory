@@ -54,7 +54,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 ## Numbers
 
-- Every cost, time and count is computed in one module (`src/metrics.ts`) from one run per agent; an agent's run reads the sessions its agent records name
+- Every cost, time and count is computed in one module (`src/stats/metrics.ts`) from one run per agent; an agent's run reads the sessions its agent records name
 - Costs are dollars, unrounded, in every answer; a card's `cost` is the one field in cents
 - What cannot be known (a started agent whose session file is gone) is `null`, never 0: left out of every sum and named in `unknown`
 - Every per-task number names its window (the plans it spans); a table's foot sums its rows
@@ -69,7 +69,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 ## `factory.yaml`
 
-The repository's contract with the factory, read from a commit of the target branch, never from the coder's tree. Example: `src/factory.template.yaml`.
+The repository's contract with the factory, read from a commit of the target branch, never from the coder's tree. Example: `src/base/factory.template.yaml`.
 
 | Key | What |
 |---|---|

@@ -11,15 +11,15 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
-import { agentError, factoryToolError } from "../agent-view.ts";
-import type { FactoryCard } from "../cards.ts";
-import { TASK_SESSION_ENV } from "../runner.ts";
-import type { ToolRole } from "../agent-roles.ts";
-import { AGENT_ROLE_ENV } from "../agent-roles.ts";
+import { agentError, factoryToolError } from "../views/agent-view.ts";
+import type { FactoryCard } from "../views/cards.ts";
+import { TASK_SESSION_ENV } from "../task/runner.ts";
+import type { ToolRole } from "../agents/agent-roles.ts";
+import { AGENT_ROLE_ENV } from "../agents/agent-roles.ts";
 import type { ActionName, ActionResult } from "../core.ts";
-import { FactoryError, type FactoryErrorCode, type FactoryErrorDetail } from "../util.ts";
+import { FactoryError, type FactoryErrorCode, type FactoryErrorDetail } from "../base/util.ts";
 import { agentChildEnv, agentValue } from "./agent-values.ts";
-import { onPath } from "../spawn.ts";
+import { onPath } from "../base/spawn.ts";
 import type { ScoutTracker } from "./scout-tool.ts";
 import { factoryToolRenderers, type CardSwitch } from "./cards-tui.ts";
 

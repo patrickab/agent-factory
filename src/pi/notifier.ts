@@ -15,9 +15,9 @@ import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } 
 import { basename, dirname, join, resolve } from "node:path";
 import { factoryCall } from "./tool.ts";
 import type { ActionResult } from "../core.ts";
-import type { Notice } from "../notify.ts";
-import type { TreeInput, TreeWave } from "../view-rows.ts";
-import { fileStamp } from "../util.ts";
+import type { Notice } from "../notify/notify.ts";
+import type { TreeInput, TreeWave } from "../views/view-rows.ts";
+import { fileStamp } from "../base/util.ts";
 
 export interface NotifierOptions {
   /** This Pi session's id: notices of this origin only, and of the origin-less plan waves of `repo`. */

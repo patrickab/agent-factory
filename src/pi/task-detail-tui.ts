@@ -10,9 +10,9 @@ import { getMarkdownTheme, type ExtensionContext, type Theme } from "@earendil-w
 import { Markdown, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { TreeRow, WaveView } from "../answers.ts";
 import { factoryCall } from "./tool.ts";
-import { readArchitectLog } from "../architect.ts";
-import { architectDetail, orchestratorDetail, reviewerDetail, taskDetail } from "../task-detail.ts";
-import type { WaveTaskReview } from "../wave-record.ts";
+import { readArchitectLog } from "../plan/architect.ts";
+import { architectDetail, orchestratorDetail, reviewerDetail, taskDetail } from "../views/task-detail.ts";
+import type { WaveTaskReview } from "../wave/wave-record.ts";
 
 /** The part of the terminal's height the window takes. */
 const HEIGHT = 0.85;

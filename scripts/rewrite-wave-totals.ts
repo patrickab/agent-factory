@@ -13,11 +13,11 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { factoryHome } from "../src/settings.ts";
-import { errorText, writeAtomic } from "../src/util.ts";
-import { isWaveId, rebuildWaveState, wavePath, wavesDir } from "../src/wave-store.ts";
-import { recordWaveKept } from "../src/wave-views.ts";
-import { waveFinal } from "../src/wave-record.ts";
+import { factoryHome } from "../src/base/settings.ts";
+import { errorText, writeAtomic } from "../src/base/util.ts";
+import { isWaveId, rebuildWaveState, wavePath, wavesDir } from "../src/wave/wave-store.ts";
+import { recordWaveKept } from "../src/wave/wave-views.ts";
+import { waveFinal } from "../src/wave/wave-record.ts";
 
 type LogLine = { seq: number; data: { kind?: unknown } };
 

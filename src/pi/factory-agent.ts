@@ -11,9 +11,9 @@
  * - Registers the preview tools once for every role (`preview-tools.ts`); the role filter decides who sees them
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, ROLES, type RoleRow, VISIBILITY_TOOL, visibleTools } from "../agent-roles.ts";
-import { sessionTask } from "../tasks.ts";
-import { recordToolFailures } from "../tool-failures.ts";
+import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, ROLES, type RoleRow, VISIBILITY_TOOL, visibleTools } from "../agents/agent-roles.ts";
+import { sessionTask } from "../task/tasks.ts";
+import { recordToolFailures } from "../stats/tool-failures.ts";
 import { agentValue, assignmentSystemPrompt } from "./agent-values.ts";
 import { registerPreviewTools } from "./preview-tools.ts";
 import { toolError } from "./tool.ts";

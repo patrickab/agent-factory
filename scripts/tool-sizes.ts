@@ -103,7 +103,7 @@ function assign(role: string): void {
 }
 
 async function measureRoles(): Promise<RoleReport[]> {
-  const { AGENT_ROLES, VISIBILITY_TOOL, visibleTools } = await import("../src/agent-roles.ts");
+  const { AGENT_ROLES, VISIBILITY_TOOL, visibleTools } = await import("../src/agents/agent-roles.ts");
   const { ASSIGNMENT_ENV } = await import("../src/pi/agent-values.ts");
   process.env[ASSIGNMENT_ENV] = assignmentFile;
   const { default: factoryAgent } = await import("../src/pi/factory-agent.ts");
@@ -129,7 +129,7 @@ async function measureSupervisor(): Promise<RoleReport> {
 }
 
 async function measureFactoryTool(): Promise<RoleReport[]> {
-  const { factoryToolDescription, factoryToolParameters, offeredActions } = await import("../src/factory-tool.ts");
+  const { factoryToolDescription, factoryToolParameters, offeredActions } = await import("../src/actions/factory-tool.ts");
   const factoryTool = (role: "coder" | "supervisor") => {
     const actions = offeredActions(role);
     return sizeOf({ name: "factory", description: factoryToolDescription(actions), parameters: factoryToolParameters(actions) });

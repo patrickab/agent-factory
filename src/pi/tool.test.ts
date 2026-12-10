@@ -2,12 +2,12 @@
 import { beforeEach, expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { callAction } from "../core.ts";
-import { makeRepo, TASK_ENTRY, useCoreFixture } from "../core-test-kit.ts";
-import { factoryToolError } from "../agent-view.ts";
-import { callFactoryTool } from "../factory-tool.ts";
-import type { TaskView } from "../task-views.ts";
+import { makeRepo, TASK_ENTRY, useCoreFixture } from "../task/core-test-kit.ts";
+import { factoryToolError } from "../views/agent-view.ts";
+import { callFactoryTool } from "../actions/factory-tool.ts";
+import type { TaskView } from "../task/task-views.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
-import { FactoryError } from "../util.ts";
+import { FactoryError } from "../base/util.ts";
 import { factoryCall, registerFactoryTool } from "./tool.ts";
 
 useCoreFixture();

@@ -6,10 +6,10 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { callAction } from "../core.ts";
-import { caseDir, makeRepo, until, useCoreFixture } from "../core-test-kit.ts";
-import { readDelivered } from "../notified.ts";
-import { pendingNotices, scoutNoticeKey } from "../notify.ts";
-import type { ScoutView } from "../scouts.ts";
+import { caseDir, makeRepo, until, useCoreFixture } from "../task/core-test-kit.ts";
+import { readDelivered } from "../notify/notified.ts";
+import { pendingNotices, scoutNoticeKey } from "../notify/notify.ts";
+import type { ScoutView } from "../agents/scouts.ts";
 import { createScoutTracker } from "./scout-tool.ts";
 
 useCoreFixture();

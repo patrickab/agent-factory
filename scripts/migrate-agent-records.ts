@@ -7,15 +7,15 @@
  */
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { readAgentRecords, recordAgentLaunch, sessionFile, type AgentCaller, type AgentRecord } from "../src/agent-runs.ts";
-import { architectDir, architectsRoot, readArchitectLog } from "../src/architect.ts";
-import type { AgentSession } from "../src/context-launcher.ts";
-import { orchestratorHome } from "../src/orchestrator.ts";
-import { taskReviewsDir } from "../src/review.ts";
-import { readScout, scoutDirs } from "../src/scouts.ts";
-import { listTasks } from "../src/tasks.ts";
-import { ifMissing, readJsonl } from "../src/util.ts";
-import { isWaveId, waveReviewsDir, wavesDir } from "../src/wave-store.ts";
+import { readAgentRecords, recordAgentLaunch, sessionFile, type AgentCaller, type AgentRecord } from "../src/agents/agent-runs.ts";
+import { architectDir, architectsRoot, readArchitectLog } from "../src/plan/architect.ts";
+import type { AgentSession } from "../src/agents/context-launcher.ts";
+import { orchestratorHome } from "../src/wave/orchestrator.ts";
+import { taskReviewsDir } from "../src/agents/review.ts";
+import { readScout, scoutDirs } from "../src/agents/scouts.ts";
+import { listTasks } from "../src/task/tasks.ts";
+import { ifMissing, readJsonl } from "../src/base/util.ts";
+import { isWaveId, waveReviewsDir, wavesDir } from "../src/wave/wave-store.ts";
 
 /** A launch to record, before its time is read from its session file. */
 type FoundSession = Omit<AgentRecord, "at">;

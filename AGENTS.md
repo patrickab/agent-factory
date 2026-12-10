@@ -60,7 +60,7 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. This f
 - Always the simplest and most maintainable solution: little code, easy to follow, one home for each piece of data and one path to read it. A feature that adds a second path beside an existing one, or a copy of data that already lives somewhere, is designed again first
 - A fallback exists only for a failure that really happens
 - The codebase must stay small enough to keep in one's head: a change that removes code is as welcome as one that adds a feature
-- Before writing a helper, grep for its twin in the codebase (`util.ts` holds the factory's helpers; lock and file helpers live in memory-store, which `src/lock.ts` and `src/util.ts` re-export), Bun and the packages Pi provides: a second copy of a mechanism drifts from the first
+- Before writing a helper, grep for its twin in the codebase (`util.ts` holds the factory's helpers; lock and file helpers live in memory-store, which `src/base/lock.ts` and `src/base/util.ts` re-export), Bun and the packages Pi provides: a second copy of a mechanism drifts from the first
 - Trust what the factory produced: a schema is checked once, where it is owned; no re-validation, no field-by-field copy, no `?? zero` for a value never null: each extra check is one more rule to keep in step
 - No knob, parameter, interface or export without a caller that sets it, and a test is not that caller: each is a path every reader follows and nobody runs
 - Throw the error the caller needs where the fact is known: a wrapper that only re-codes an error is one more hop to read
@@ -70,19 +70,19 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. This f
 ## Decision gates
 
 Where a model, tier or thinking level is chosen or whether a stage runs is decided; each is marked `DECISION GATE:` in the code.
-- Model of a role: `src/settings.ts` `roleModel`; rounds limit: `MAX_ROUNDS_LIMIT`/`maxRounds` setting
-- Coder tier per task: `src/settings.ts` `coderModels` (spec `model`); change: `src/wave-update.ts` (tasks.update)
-- Task models and settings: `src/launch.ts` (settings), `src/actions-tasks.ts` (tasks.start run)
-- Task tier and thinking level chosen by the supervisor per call: `src/actions-tasks.ts` `tasks.start`; the level set in `src/pi-slot-host-runner.ts`; tiers allowed per role: `src/settings.ts` `TASK_TIERS`, `taskCoderTier`
-- Wave models, rounds, review and thinking: `src/wave-start.ts` `declareWave`; default level: `src/wave-record.ts` `DEFAULT_THINKING`
-- Orchestrator thinking and model: `src/orchestrator.ts` `TURN_THINKING`, turn launch
-- Architect model and thinking: `src/architect.ts` `architectTurnResult`
-- Reviewer and scout models: `src/review-each.ts`, `src/scouts.ts` `scoutAgent`
-- Scout tier: the supervisor's `mini` or `small`, refused for a factory agent's scout: `src/scouts.ts` `scoutTier`
-- Whether the architect runs: `src/architect.ts` `architectPending`, `startArchitect`; `src/architect-runner.ts` its one turn
-- Thinking level of an approved specification's wave: `src/plan-store.ts` `startApprovedPlan`
-- Which wave stage runs: `src/wave-runner.ts` `step`; orchestrator ruling: `src/wave-record.ts` `awaitsWaveRuling`
-- Whether a task is reviewed or gets another round: `src/pipeline.ts`
+- Model of a role: `src/base/settings.ts` `roleModel`; rounds limit: `MAX_ROUNDS_LIMIT`/`maxRounds` setting
+- Coder tier per task: `src/base/settings.ts` `coderModels` (spec `model`); change: `src/wave/wave-update.ts` (tasks.update)
+- Task models and settings: `src/task/launch.ts` (settings), `src/actions/actions-tasks.ts` (tasks.start run)
+- Task tier and thinking level chosen by the supervisor per call: `src/actions/actions-tasks.ts` `tasks.start`; the level set in `src/pool/pi-slot-host-runner.ts`; tiers allowed per role: `src/base/settings.ts` `TASK_TIERS`, `taskCoderTier`
+- Wave models, rounds, review and thinking: `src/wave/wave-start.ts` `declareWave`; default level: `src/wave/wave-record.ts` `DEFAULT_THINKING`
+- Orchestrator thinking and model: `src/wave/orchestrator.ts` `TURN_THINKING`, turn launch
+- Architect model and thinking: `src/plan/architect.ts` `architectTurnResult`
+- Reviewer and scout models: `src/wave/review-each.ts`, `src/agents/scouts.ts` `scoutAgent`
+- Scout tier: the supervisor's `mini` or `small`, refused for a factory agent's scout: `src/agents/scouts.ts` `scoutTier`
+- Whether the architect runs: `src/plan/architect.ts` `architectPending`, `startArchitect`; `src/plan/architect-runner.ts` its one turn
+- Thinking level of an approved specification's wave: `src/plan/plan-store.ts` `startApprovedPlan`
+- Which wave stage runs: `src/wave/wave-runner.ts` `step`; orchestrator ruling: `src/wave/wave-record.ts` `awaitsWaveRuling`
+- Whether a task is reviewed or gets another round: `src/task/pipeline.ts`
 
 ## Tests
 
@@ -104,19 +104,39 @@ nobody relies on is deleted, not adapted. The kits fake `pi`, git remotes and ti
 a model or the network.
 
 ## Working on this repository
-- A new action is one `action()` call in its namespace module `src/actions-<namespace>.ts`; a new namespace is one line
-  in `src/namespaces.ts`; its actions, views and notices register from there. One registration serves the CLI and the
+- A new action is one `action()` call in its namespace module `src/actions/actions-<namespace>.ts`; a new namespace is one line
+  in `src/actions/namespaces.ts`; its actions, views and notices register from there. One registration serves the CLI and the
   Pi tool. A new action or field updates its spec (summary and params); `README.md` and `VIEWS.md` change only when a
   concept changes
-- A new agent role is one row in `ROLES` (`src/agent-roles.ts`) plus its tools module; every role list derives from
+- A new agent role is one row in `ROLES` (`src/agents/agent-roles.ts`) plus its tools module; every role list derives from
   that table. Every launch of an agent goes through `runTaskCommand` or `runRoleChildOnce`, which append its agent
   record; a reader finds an agent's sessions from its records, never from a role's own paths
 - No module under `src/pi/` runs an action in process: it calls the core through `factoryCall` or the `factory`
   tool's child (`src/pi/tool.ts`)
 - Gates: `bun run types`, `bun scripts/changed-tests.ts` (`--all` for the whole suite)
-- Modules live flat in `src/` (and `src/pi/`)
+- Modules live in one directory per area. A new module goes to the directory of its area, never to `src/` itself:
+
+  | Directory | Holds |
+  | --- | --- |
+  | `src/` | The outside contract and entry points only: `core.ts`, `cli.ts`, `answers.ts`, `answer-samples.ts`, `release.ts` |
+  | `src/base/` | Helpers every area shares: util, locks, commands, spawn, git, memory store, `factory.yaml`, settings, models |
+  | `src/pool/` | The machine-wide pools: the one pool, pi-slots and their host, test slots, preview slots |
+  | `src/agents/` | What an agent starts with and the read-only children: the role table, agent records, launch contexts, prompts, reviewer, scouts |
+  | `src/task/` | One task: its state, record, round pipeline, gates and their proofs, merge, merge queue, runner |
+  | `src/wave/` | One wave: its record, store and fold, task start rules, runner and stages, orchestrator, contracts |
+  | `src/plan/` | One plan: its store and state, architect, brainstorm, points, feedback |
+  | `src/views/` | The view models every surface renders: cards, tree rows, widget, details, the agent's text |
+  | `src/notify/` | Notices, their exactly-once delivery record, decisions |
+  | `src/stats/` | What a run records for the retro: metrics, the plan report, cold resumes, map use, tool failures |
+  | `src/actions/` | The action registry, one module per namespace, the `factory` tool |
+  | `src/pi/` | The Pi extension: task pipeline hooks, tools, notifier, TUI |
+  | `src/scenarios/` | End-to-end scenario tests and their kit |
+
+  A test file and a test kit live next to the module they test. A runner entry (`runner.ts`, `wave-runner.ts`,
+  `scout-runner.ts`, `architect-runner.ts`, `pi-slot-host-runner.ts`) lives beside the module that spawns it: that
+  module finds it through its own directory
 - Wave code is split by concern; a change goes to the module of its concern (each module's header says which). The
-  wave runner's stage modules (`src/wave-process.ts`, `src/wave-build.ts`, `src/wave-review.ts`, `src/wave-plan.ts`)
+  wave runner's stage modules (`src/wave/wave-process.ts`, `src/wave/wave-build.ts`, `src/wave/wave-review.ts`, `src/wave/wave-plan.ts`)
   are imported only by the runner, each other and tests, never by a namespace or domain module, the CLI or the Pi plugin
 - Run a single test file with `env bun test <file>`: an output filter on some machines rewrites plain `bun test` output
   to a wrong summary

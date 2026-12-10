@@ -33,16 +33,16 @@ Object.assign(process.env, {
 });
 
 try {
-  const { markBrainstormSession, openBrainstorm } = await import("../src/brainstorm.ts");
+  const { markBrainstormSession, openBrainstorm } = await import("../src/plan/brainstorm.ts");
   const { callAction } = await import("../src/core.ts");
-  const { createPlanStore, planNameOf } = await import("../src/plan-store.ts");
-  const { orchestratorHome } = await import("../src/orchestrator.ts");
-  const { appendPlanEvent } = await import("../src/plan-state.ts");
-  const { writeTask } = await import("../src/tasks.ts");
-  const { recordWaveKept } = await import("../src/wave-views.ts");
-  const { appendWaveEvent, createWave, waveReviewsDir } = await import("../src/wave-store.ts");
+  const { createPlanStore, planNameOf } = await import("../src/plan/plan-store.ts");
+  const { orchestratorHome } = await import("../src/wave/orchestrator.ts");
+  const { appendPlanEvent } = await import("../src/plan/plan-state.ts");
+  const { writeTask } = await import("../src/task/tasks.ts");
+  const { recordWaveKept } = await import("../src/wave/wave-views.ts");
+  const { appendWaveEvent, createWave, waveReviewsDir } = await import("../src/wave/wave-store.ts");
   type State = import("../src/answers.ts").State;
-  type TaskRecord = import("../src/tasks.ts").TaskRecord;
+  type TaskRecord = import("../src/task/tasks.ts").TaskRecord;
 
   const now = Date.now();
   const ago = (minutes: number) => new Date(now - minutes * MINUTE_MS).toISOString();

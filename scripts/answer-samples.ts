@@ -1,11 +1,11 @@
 /**
  * Writes `src/answer-samples.ts`, the published sample answers of `agent-factory/answer-samples`, from `answerSamples`
- * (`src/view-fixtures.ts`). Run it after a change of an answer or of its fixture: `src/answers.test.ts` fails until then.
+ * (`src/views/view-fixtures.ts`). Run it after a change of an answer or of its fixture: `src/answers.test.ts` fails until then.
  * Run: `bun scripts/answer-samples.ts`
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { answerSamples } from "../src/view-fixtures.ts";
+import { answerSamples } from "../src/views/view-fixtures.ts";
 
 const SAMPLES_PATH = join(import.meta.dir, "..", "src", "answer-samples.ts");
 

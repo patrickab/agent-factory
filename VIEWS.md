@@ -1,6 +1,6 @@
 # Views
 
-Every event of the factory (an action's result, a notice) has one view model, its **card** (`src/cards.ts`), built
+Every event of the factory (an action's result, a notice) has one view model, its **card** (`src/views/cards.ts`), built
 from the state. Three forms come from it:
 
 - **Full view**: the action's JSON result, stable and complete, for programs: `callAction`, `factory <action> --json`,
@@ -39,7 +39,7 @@ wave factory/w1  id 3f2a91c0  blocked   1/3 done  $18.40
   wave: the wave mechanism
   tasks: record done (record00), actions running (actions0), docs pending (docs0000)
   review: 2: rejected
-  major  src/wave-runner.ts:309  A wave whose tasks can never start stays building forever.
+  major  src/wave/wave-runner.ts:309  A wave whose tasks can never start stays building forever.
   next: waves.add, waves.cancel
 ```
 
@@ -105,7 +105,7 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
   follow-up holds the same parts),
   `decision` (a supervisor's action that settles something: `answers` names the notice it settles, read from state
   when the action runs; logged per origin, `decisions.list`), `action` (any other result: lists, settings, models)
-- **Plan card** (`plan`, quiet): the landing note of a plan, built by `planCard` (`src/plan-report.ts`). Head: title, `landing` (target, commit, subject), cost, `time`. Then one entry per specification of the plan (title, repository, dollar cost, `landed` commits, `tasks` with their commits; one more `other` for merged waves serving no specification), `minors` (fixed, open), and `summary` sections (deviations, owner changes, breaking changes, migrations, follow-ups, decisions (the orchestrators', from the waves' contracts; deduplicated, at most 10 with a count of the rest), frictions, open points; only those with items). Its agent text is the plan summary. No wave ids, task ids or sibling lists
+- **Plan card** (`plan`, quiet): the landing note of a plan, built by `planCard` (`src/stats/plan-report.ts`). Head: title, `landing` (target, commit, subject), cost, `time`. Then one entry per specification of the plan (title, repository, dollar cost, `landed` commits, `tasks` with their commits; one more `other` for merged waves serving no specification), `minors` (fixed, open), and `summary` sections (deviations, owner changes, breaking changes, migrations, follow-ups, decisions (the orchestrators', from the waves' contracts; deduplicated, at most 10 with a count of the rest), frictions, open points; only those with items). Its agent text is the plan summary. No wave ids, task ids or sibling lists
 - **Tones**: `attention` for what needs a ruling (a question, blocked, a task waiting for approve, interrupted,
   tasks that can never start, failing gates); everything else, a merged wave included, is `quiet`
 
@@ -114,9 +114,9 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
 Notices (`factory-notice`) and the `factory` tool's calls and results are drawn as cards (`src/pi/cards-tui.ts`):
 icon `◆`, title (toned when it needs a ruling), tag, state, cost, progress, rows, findings by severity (collapsed to
 counts), text. Lists of conventional titles (a card's `tasks`, a specification's `tasks` and `landed`, the specifications, the `landing` subject) are drawn in two aligned columns: the `type(scope)` prefix (muted, padded to the widest of the list), then the text. Collapsed, a plan card hides the specification bodies and the summary; expanded shows each specification's repository, its landed commits and tasks, and the summary sections. Readable is the default; **Alt+V** toggles every factory card of the session to the agent's text. In
-a session that declared waves, a widget above the editor (`src/session-widget.ts`) draws the tree and the agents table
-that `waves.list {origin}` also answers: one assembly of the tree's input (`treeInput` in `src/wave-views.ts`) serves
-both (the widget reads it from `notices.pending`), and one view model (`src/view-rows.ts`) builds it, so for one
+a session that declared waves, a widget above the editor (`src/views/session-widget.ts`) draws the tree and the agents table
+that `waves.list {origin}` also answers: one assembly of the tree's input (`treeInput` in `src/wave/wave-views.ts`) serves
+both (the widget reads it from `notices.pending`), and one view model (`src/views/view-rows.ts`) builds it, so for one
 session and one disk state both show the same tree and agents.
 
 **Grid**
@@ -163,7 +163,7 @@ session and one disk state both show the same tree and agents.
 - Click on a row with rows opens or closes it; on a row with a detail opens it; on the header cycles the depth (default, all, none; `/factory waves` is the keyboard path); on `Agents` opens or closes it
 - Drag the header line to set the widget's height; the wheel scrolls the lines below the header
 
-**Details** (`src/task-detail.ts`, window `src/pi/task-detail-tui.ts`)
+**Details** (`src/views/task-detail.ts`, window `src/pi/task-detail-tui.ts`)
 - `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | architect <plan store>`, or a click on the row
 - Task: brief, final message, then what was said to and by the coder in order (messages, questions, turn ends, failed gates, rejecting reviews); its facts line starts with the full name when opened from a row
 - Orchestrator: contracts, tasks and questions with answers it wrote

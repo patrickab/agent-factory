@@ -9,8 +9,8 @@
  */
 import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { factoryHome } from "../src/settings.ts";
-import { memoryStoreRoot } from "../src/store.ts";
+import { factoryHome } from "../src/base/settings.ts";
+import { memoryStoreRoot } from "../src/base/store.ts";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const TEST_STORE = new RegExp(`^(repo|repo-\\d+|repo-goal-from|brainstorm-repo|plan-${UUID}|report-${UUID})$`);

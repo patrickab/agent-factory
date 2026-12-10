@@ -4,11 +4,11 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { FACTORY_TOOLS, visibleTools, type AgentRole } from "../agent-roles.ts";
-import { useCoreFixture } from "../core-test-kit.ts";
+import { FACTORY_TOOLS, visibleTools, type AgentRole } from "../agents/agent-roles.ts";
+import { useCoreFixture } from "../task/core-test-kit.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import factoryAgent from "./factory-agent.ts";
-import { agentActions, factoryToolDescription, offeredActions } from "../factory-tool.ts";
+import { agentActions, factoryToolDescription, offeredActions } from "../actions/factory-tool.ts";
 
 useCoreFixture();
 

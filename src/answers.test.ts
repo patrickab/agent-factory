@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import ts from "typescript";
 import { ANSWER_SAMPLES } from "./answer-samples.ts";
-import { answerSamples } from "./view-fixtures.ts";
+import { answerSamples } from "./views/view-fixtures.ts";
 
 const PACKAGE_ROOT = join(import.meta.dir, "..");
 const ANSWER_ENTRIES = ["./answers", "./answer-samples"];

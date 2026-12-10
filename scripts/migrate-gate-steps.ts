@@ -9,11 +9,11 @@
 import { existsSync, readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { GateStep } from "../src/gates.ts";
-import { proofsDir } from "../src/gates-prove.ts";
-import { withLock } from "../src/lock.ts";
-import { writeAtomic } from "../src/util.ts";
-import { isWaveId, wavesDir } from "../src/wave-store.ts";
+import type { GateStep } from "../src/task/gates.ts";
+import { proofsDir } from "../src/task/gates-prove.ts";
+import { withLock } from "../src/base/lock.ts";
+import { writeAtomic } from "../src/base/util.ts";
+import { isWaveId, wavesDir } from "../src/wave/wave-store.ts";
 
 const LOCK_WAIT_MS = 30_000;
 

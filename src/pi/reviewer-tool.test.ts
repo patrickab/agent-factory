@@ -4,19 +4,19 @@
  */
 import { basename, join } from "node:path";
 import { readPage } from "repo-map";
-import { openBrainstorm } from "../brainstorm.ts";
-import { FACTORY_TOOLS } from "../agent-roles.ts";
+import { openBrainstorm } from "../plan/brainstorm.ts";
+import { FACTORY_TOOLS } from "../agents/agent-roles.ts";
 import { describe, expect, test } from "bun:test";
 import { callAction } from "../core.ts";
-import { noticeInputs } from "../wave-views.ts";
+import { noticeInputs } from "../wave/wave-views.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { approvedPlanStore, assignAgentValues, caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
+import { approvedPlanStore, assignAgentValues, caseDir, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 import type { PlanState, WaveView } from "../answers.ts";
-import { readStore, writeStore } from "../store-test-kit.ts";
-import { decisionsOfFact } from "../contracts.ts";
-import { pendingNotices } from "../notify.ts";
-import { lockFile, unlockFile } from "../lock.ts";
-import { waveLockPath, createWave, readWave } from "../wave-store.ts";
+import { readStore, writeStore } from "../base/store-test-kit.ts";
+import { decisionsOfFact } from "../wave/contracts.ts";
+import { pendingNotices } from "../notify/notify.ts";
+import { lockFile, unlockFile } from "../base/lock.ts";
+import { waveLockPath, createWave, readWave } from "../wave/wave-store.ts";
 import defaultExtension, { NOTIFY_TOOL, registerReviewerTools, type ReviewerIds } from "./reviewer-tool.ts";
 
 useCoreFixture();

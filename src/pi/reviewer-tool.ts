@@ -17,18 +17,18 @@
  */
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { findWave, noteToSupervisor } from "../wave-store.ts";
-import { waveContractName, writePlanContract, writeWaveContract } from "../contracts.ts";
-import { CONTRACT_DIR, contractKind, decisionsFactText, type WaveDecision } from "../contracts.ts";
+import { findWave, noteToSupervisor } from "../wave/wave-store.ts";
+import { waveContractName, writePlanContract, writeWaveContract } from "../wave/contracts.ts";
+import { CONTRACT_DIR, contractKind, decisionsFactText, type WaveDecision } from "../wave/contracts.ts";
 import type { SpecificationContracts } from "../answers.ts";
-import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV } from "../architect.ts";
-import { facts } from "../store.ts";
+import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV } from "../plan/architect.ts";
+import { facts } from "../base/store.ts";
 import { mapToolContext, registerMapTools } from "./map-tools.ts";
 import { headCommit } from "repo-map";
-import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
-import { factoryToolError } from "../agent-view.ts";
-import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
-import { FactoryError, isRecord } from "../util.ts";
+import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../wave/orchestrator.ts";
+import { factoryToolError } from "../views/agent-view.ts";
+import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../agents/review.ts";
+import { FactoryError, isRecord } from "../base/util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { guardReadOnlyBash } from "./read-only-bash.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";

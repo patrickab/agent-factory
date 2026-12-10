@@ -7,7 +7,7 @@
  * - `bash` refuses a command that writes (`read-only-bash.ts`)
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_MAP_STORE_ENV, readScout } from "../scouts.ts";
+import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_MAP_STORE_ENV, readScout } from "../agents/scouts.ts";
 import { registerGitTool } from "./git-tool.ts";
 import { registerMapTools } from "./map-tools.ts";
 import { guardReadOnlyBash } from "./read-only-bash.ts";

@@ -13,8 +13,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
-import { rerunsTrailer } from "../src/gates.ts";
-import { CommandRunner } from "../src/run.ts";
+import { rerunsTrailer } from "../src/task/gates.ts";
+import { CommandRunner } from "../src/base/run.ts";
 
 const SOURCE = /\.(ts|tsx|mts|js|mjs)$/;
 const TEST = /\.test\.(ts|tsx|mts|js|mjs)$/;
