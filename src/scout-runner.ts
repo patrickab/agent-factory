@@ -3,7 +3,6 @@
  * - Waits while `SCOUT_LIMIT` scouts of its caller run, then runs the scout in a pi-slot at the snapshot of its caller's
  *   folder (`scoutSnapshotRef`, deleted on the way out; `withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`context-launcher.ts`)
  * - The brief is the first message itself (the host has no `@file` inlining); `prompt.md` keeps it for the record
- * - Every assistant message records the running usage totals: a killed scout's cost stays in its record
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -16,7 +15,6 @@ import { FINAL_SCOUT_STATES } from "./answers.ts";
 import {
   readScout,
   recordScoutState,
-  recordScoutUsage,
   runningScouts,
   SCOUT_LIMIT,
   scoutLockPath,
@@ -98,9 +96,7 @@ async function main(dir: string): Promise<void> {
         values: { [SCOUT_DIR_ENV]: dir, [SCOUT_MAP_STORE_ENV]: declaration.mapStore, [SCOUT_COMMIT_ENV]: declaration.commit, [SCOUT_ID_ENV]: declaration.id },
         log: (text) => console.error(text),
         cancelled: () => isStopping,
-        onEvent: async (event) => {
-          if (output.event(event)) await recordScoutUsage(dir, output.usage);
-        },
+        onEvent: async (event) => output.event(event),
       });
     },
   );

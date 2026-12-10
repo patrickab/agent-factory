@@ -11,7 +11,7 @@ import type { Notice } from "./notify.ts";
 import { closePoints, type Point } from "./plan-points.ts";
 import { coldResumeText, planReport, toolFailureText } from "./plan-report.ts";
 import { finishPlan, PLAN_FIX_WAVES, planAnswer, planStageText, specificationMarkdown } from "./plan-store.ts";
-import { short } from "./util.ts";
+import { dollars, short } from "./util.ts";
 
 const PLAN = { type: "string", description: "The plan's store" } as const;
 
@@ -37,7 +37,7 @@ function waveMarkdown(wave: WaveState): string[] {
     const files = task.files.length > 0 ? ` (${task.files.join(", ")})` : "";
     return `  - ${task.key}: ${task.state}${task.commit === null ? "" : ` ${short(task.commit)}`}, ${task.title}${files}`;
   };
-  return [`- ${wave.tag}: ${wave.stage}, $${wave.cost}`, ...wave.tasks.map(taskLine)];
+  return [`- ${wave.tag}: ${wave.stage}, ${dollars(wave.cost)}`, ...wave.tasks.map(taskLine)];
 }
 
 /** The plan as one markdown document: per specification what was asked, then where it stands. */
@@ -45,7 +45,7 @@ function planMarkdown(state: PlanAnswer): string {
   const specificationStateMarkdown = (specification: PlanSpecification & SpecificationState) => [
     specificationMarkdown(specification),
     "### State",
-    `cost: $${specification.cost}`,
+    `cost: ${dollars(specification.cost)}`,
     ...state.waves.filter((wave) => specification.waves.includes(wave.tag)).flatMap(waveMarkdown),
     "",
   ];
@@ -56,7 +56,7 @@ function planMarkdown(state: PlanAnswer): string {
 
 function specificationRow(specification: { id: string; title: string } & SpecificationState, stages: Map<string, WaveStage> = new Map()) {
   const waves = specification.waves.map((tag) => (stages.has(tag) ? `${tag} (${stages.get(tag)})` : tag));
-  return { label: specification.id, text: `${specification.title}: $${specification.cost}${waves.length > 0 ? `, ${waves.join(", ")}` : ""}` };
+  return { label: specification.id, text: `${specification.title}: ${dollars(specification.cost)}${waves.length > 0 ? `, ${waves.join(", ")}` : ""}` };
 }
 
 function mapText(map: MapReport): string {
@@ -130,10 +130,11 @@ export const PLANS = namespace({
     "plans.get": action({
       summary: "Read a plan by specification: its specifications with their state and its waves",
       help: [
-        "- Answers {plan, stage, landed, landingFailure, minorsWaves, specifications, waves}:",
+        "- Answers {plan, stage, landed, landingFailure, minorsWaves, specifications, waves, unknown}:",
         "  - stage: open, landed or landing_failed; landed {target, commit, at} | null: the last landing; landingFailure {reason, at} | null: the last failed landing, cleared by a landing; minorsWaves: ids of the minors waves the plan declared",
-        "  - specifications: the brainstorm specifications of the plan for its repository in order, each as stored {id, title, repo, today, requirements, constraints, from} plus cost and waves (tags naming it, oldest first); a wave serving several counts whole in each",
-        "  - waves: every wave of the plan once: {id, tag, title, stage, specifications, cost (its orchestrator's turns included), tasks: {key, title, state, commit (of its last merge) | null, files (declared)}[]}",
+        "  - specifications: the brainstorm specifications of the plan for its repository in order, each as stored {id, title, repo, today, requirements, constraints, from} plus cost (its waves' known costs summed) and waves (tags naming it, oldest first); a wave serving several counts whole in each",
+        "  - costs in dollars, unrounded, null when unknown; unknown: {kind, id, why}[] each agent whose usage is unknown",
+        "  - waves: every wave of the plan once: {id, tag, title, stage, specifications, cost (its agents' runs, its orchestrator included; a final wave's from its kept record), tasks: {key, title, state, commit (of its last merge) | null, files (declared)}[]}",
       ].join("\n"),
       params: { plan: PLAN },
       required: ["plan"],
@@ -141,7 +142,7 @@ export const PLANS = namespace({
       run: (params) => planAnswer(params.plan),
       view: (state) => {
         const stages = new Map(state.waves.map((wave) => [wave.tag, wave.stage]));
-        const unserved = state.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `${wave.stage}, $${wave.cost}, serves no specification` }));
+        const unserved = state.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `${wave.stage}, ${dollars(wave.cost)}, serves no specification` }));
         const stageRow = { label: "stage", text: planStageText(state) };
         const specificationRows = state.specifications.map((specification) => specificationRow(specification, stages));
         return card("action", "quiet", `plan ${state.plan}`, { rows: [stageRow, ...specificationRows, ...unserved], text: planMarkdown(state) });
@@ -150,7 +151,10 @@ export const PLANS = namespace({
     "plans.report": action({
       summary: "Read-only numbers of a plan for the retro, by specification and per wave and task",
       help: [
-        "- `plan`, `cost`: the plan's total in dollars, every wave, the architect and the plan's scouts counted once",
+        "- Read-only: writes nothing; `coldResumes` are as the plan's last wave merge or landing recorded them",
+        "- Costs in dollars, unrounded, each over the agents' runs (a final wave's from its kept record); null when unknown",
+        "- `plan`, `cost`: the plan's total, the runs of every wave, the architect and the plan's scouts counted once",
+        "- `unknown {kind, id, why}[]`: each agent whose usage is unknown, left out of every cost",
         "- `stage` (open, landed, landing_failed), `landed {target, commit, at} | null` (the last landing), `landingFailure {reason, at} | null` (the last failed landing, cleared by a landing), `minorsWaves` (ids of the minors waves the plan declared)",
         "- `orchestrator {cost}`: the waves' orchestrators summed (already inside each wave's cost)",
         "- `architect {cost, launches}` (its turns), `scouts {cost}` (the plan's own scouts); launches are distinct (tier, model, thinking) in order of first use",
@@ -168,17 +172,17 @@ export const PLANS = namespace({
       mutates: false,
       run: (params) => planReport(params.plan),
       view: (report) =>
-        card("action", "quiet", `report of plan ${report.plan}: $${report.cost}`, {
+        card("action", "quiet", `report of plan ${report.plan}: ${dollars(report.cost)}`, {
           rows: [
             { label: "stage", text: planStageText(report) },
-            { label: "orchestrator", text: `$${report.orchestrator.cost}` },
-            { label: "plan scouts", text: `$${report.scouts.cost}` },
+            { label: "orchestrator", text: dollars(report.orchestrator.cost) },
+            { label: "plan scouts", text: dollars(report.scouts.cost) },
             { label: "cache", text: cacheText(report.cache) },
             { label: "cold resumes", text: coldResumeText(report.coldResumes) },
             { label: "tool failures", text: toolFailureText(report.toolFailures) },
             ...(report.map === undefined ? [] : [{ label: "map", text: mapText(report.map) }]),
             ...report.specifications.map((specification) => specificationRow(specification)),
-            ...report.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `$${wave.cost}, ${wave.tasks.length} tasks` })),
+            ...report.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `${dollars(wave.cost)}, ${wave.tasks.length} tasks` })),
             ...report.points.open.map(pointRow),
             ...(report.points.closed === 0 ? [] : [{ label: "closed points", text: String(report.points.closed) }]),
           ],

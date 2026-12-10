@@ -10,12 +10,14 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { assignAgentValues, caseDigits, caseSerial, caseTests, git, GIT_ENV, restoreEnv, TASK_ENTRY, until } from "../core-test-kit.ts";
 import factory from "./index.ts";
 import { startNotifier } from "./notifier.ts";
-import type { TreeInput } from "../view-rows.ts";
+import type { AgentTable, FactoryTree } from "../answers.ts";
+import { agentTable, factoryTree, type TreeInput } from "../view-rows.ts";
+import { callAction } from "../core.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { taskLockPath, writeTask, type TaskRecord } from "../tasks.ts";
 import { lockFile } from "../lock.ts";
-import { recordScoutState, recordScoutUsage, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
+import { recordScoutState, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
 import { saveSettings } from "../settings.ts";
 import { appendArchitectEvent } from "../architect.ts";
 import type { NewWaveEvent } from "../wave-record.ts";
@@ -174,6 +176,35 @@ describe("the widget's input", () => {
     expect(waves[ID(2)]).toMatchObject({ ended: null, agents: [] });
     expect(waves[ID(2)].began).toBe(waves[ID(2)].view.createdAt);
     expect(last.plans.map((plan) => plan.plan)).toEqual([store]);
+  });
+
+  // The plugin reads through a CLI child, which runs on the real clock: the times are set relative to it.
+  test("builds the same tree and agents as waves.list {origin}, a cached final look included; a wave ended before the window comes as its fold", async () => {
+    process.env.MEMORY_STORE_ROOT = join(scratch, `stores-${caseSerial()}`);
+    const store = `app/plan-${caseSerial()}`;
+    const day = 24 * 3_600_000;
+    const now = Date.now();
+    await waveOf(1, "sess-A", [{ at: new Date(now - 2 * day).toISOString(), kind: "stage", stage: "merged", reason: null }]);
+    await waveOf(2, "sess-A", [{ kind: "stage", stage: "merged", reason: null }]);
+    // Final from the start: an open wave's time runs on between the child's look and the listing.
+    await createWave({ id: ID(3), repo: join(scratch, "repo"), tag: "p/open", plan: store, title: "open", request: "", branch: "wave-3", target: "main", base: "0".repeat(40), contracts: [], origin: "sess-A", createdAt: new Date(now).toISOString(), overrides: {} });
+    await appendWaveEvent(ID(3), { kind: "stage", stage: "merged", reason: null });
+    await appendArchitectEvent(store, { kind: "turn", id: ID(9), origin: "sess-A" });
+    await taskOf(4, "sess-A", "done");
+    const inputs: TreeInput[] = [];
+    const notifier = startNotifier({ origin: "sess-A", send: () => {}, isTaskSession: () => false, factoryCheckout: scratch, lastTurnAt: null, onWaves: (input) => inputs.push(input) });
+    stops.push(() => notifier.stop());
+    const expectSameAsListing = async () => {
+      await notifier.look();
+      const input = inputs.at(-1)!;
+      const at = new Date().toISOString();
+      const listing = (await callAction("waves.list", { origin: "sess-A" })) as { tree: FactoryTree; agents: AgentTable };
+      expect({ tree: factoryTree(input, at), agents: agentTable(input, at) }).toEqual({ tree: listing.tree, agents: listing.agents });
+      return { looks: input.waves.map((wave) => wave.view.id).toSorted(), folds: input.ended.map((fold) => fold.id) };
+    };
+    expect(await expectSameAsListing()).toEqual({ looks: [ID(2), ID(3)], folds: [ID(1)] });
+    // Their looks are kept now and stand in for fresh ones.
+    expect(await expectSameAsListing()).toEqual({ looks: [ID(2), ID(3)], folds: [ID(1)] });
   });
 });
 

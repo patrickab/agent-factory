@@ -9,7 +9,7 @@ const logsOf = (partial: Partial<Logs>): Logs => ({ idea: items(), question: ite
 const wave = (stage: WaveStage, specifications: string[]): GraphWaveInput => ({ id: "w1", tag: "p/w1", title: "feat", planName: "p", stage, specifications, tasks: [{ id: "t1", title: "task", state: "pending" }] });
 const plan = (status: PlanStatus = "building"): GraphPlanInput => ({ planName: "p", status });
 const agentIn = (id: string, cost: number, parent: { parentId: string } | { planName: string }, type: AgentRow["type"] = "coder"): GraphAgentInput => ({
-  row: { id, type, started: "", time: 0, agent: { tier: "big", model: "a/b", thinking: "high" }, wave: null, usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost }, context: null, cacheHit: null, firstTurn: { input: 50, output: 1, cacheRead: 150, cacheWrite: 0, cost: 0 }, status: "done", active: false, name: id, description: id },
+  run: { id, type, origin: null, plan: null, wave: null, task: null, started: "", time: 0, agent: { tier: "big", model: "a/b", thinking: "high" }, tag: null, usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost }, context: null, cacheHit: null, firstTurn: { input: 50, output: 1, cacheRead: 150, cacheWrite: 0, cost: 0 }, status: "done", active: false, name: id, description: id },
   ...parent,
 });
 const nodeOf = (graph: ReturnType<typeof brainstormGraph>, id: string) => graph.nodes.find((node) => node.id === id)!;

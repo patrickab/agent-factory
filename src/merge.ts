@@ -1,7 +1,9 @@
 /**
- * The merge step of a passed task or wave: commit, rebase onto the target, merge gates, then the target's guarded move
+ * The merge step of a passed task or wave: commit, bring the target in, merge gates, then the target's guarded move
  * (`moveBranch`: under the merge lock, the fast-forward where the target is checked out, else a compare-and-swap
  * `update-ref`). A plan's sync of its central branch (`plan-store.ts`) moves that branch the same way.
+ * - A branch holding the target lands as it is; one with merge commits of its own gets the target merged in
+ *   (`mergeCommit`, as the plan's sync), never rebased: a rebase drops the merges and their resolved conflicts return
  * - A cancel ends the wait for the merge lock, never the update
  * - `mergeTask` never throws: a failure is a `failed` result; a conflict or a failing gate is a result of its own
  * - No git step leaves a checkout half merged: uncommitted changes that do not apply back after a move or a rebase
@@ -18,6 +20,7 @@ import {
   assertCheckoutReady,
   git,
   LOCKFILES,
+  mergeTrees,
   nulList,
   primaryCheckout,
   rebaseInProgress,
@@ -123,7 +126,7 @@ export type FailedGateRun = GateRun & { failing: NonNullable<GateRun["failing"]>
 
 /**
  * How a merge ended. `merged`: the main branch is at the task's commit (`merge.ok`). `failed`: nothing was merged, the
- * `factory-merge` data says why. `conflict`: the rebase onto the main branch conflicted on `files` and was aborted.
+ * `factory-merge` data says why. `conflict`: bringing the main branch in (`integrateTarget`) conflicted on `files` and was aborted.
  * `gate_failed`: a merge gate failed on the rebased branch. `dirty`: an `asIs` worktree held more than HEAD's
  * tree before its merge, or its tracked files differ from HEAD after its merge gates, which then passed on a tree the
  * target would not get. Nothing was merged after any of these.
@@ -190,6 +193,32 @@ export async function rebaseWorktree(exec: Exec, cleanup: Exec, root: string, ma
   throw new Error(`rebase onto ${mainBranch} failed: ${outputTail(rebase.output)}`);
 }
 
+/** The commit merging `theirs` into `ours` (first parent `ours`), built without a worktree; null with the conflicting paths. */
+export async function mergeCommit(exec: Exec, cwd: string, ours: string, theirs: string, message: string): Promise<{ commit: string | null; conflicts: string[] }> {
+  const base = await git(exec, cwd, ["merge-base", ours, theirs]);
+  const { tree, conflicts } = await mergeTrees(exec, cwd, base, ours, theirs);
+  if (conflicts.length > 0) return { commit: null, conflicts };
+  return { commit: await git(exec, cwd, ["commit-tree", "--no-gpg-sign", tree, "-p", ours, "-p", theirs, "-m", message]), conflicts: [] };
+}
+
+/**
+ * Brings the target into the branch of `root`; the conflicting files, else null. A stack commit always rebases (only the
+ * task's own commits replay); a branch holding the target stays as it is; one with merge commits of its own gets the
+ * target merged in; any other is rebased.
+ */
+async function integrateTarget(exec: Exec, cleanup: Exec, root: string, task: MergedTask, stack: string | null): Promise<string[] | null> {
+  if (stack !== null) return rebaseWorktree(exec, cleanup, root, task.mainBranch, stack);
+  if (!(await targetMoved(exec, root, task))) return null;
+  const target = `refs/heads/${task.mainBranch}`;
+  const hasMergeCommits = Number(await git(exec, root, ["rev-list", "--merges", "--count", `${target}..HEAD`])) > 0;
+  if (!hasMergeCommits) return rebaseWorktree(exec, cleanup, root, task.mainBranch);
+  const head = await git(exec, root, ["rev-parse", "HEAD"]);
+  const { commit, conflicts } = await mergeCommit(exec, root, head, target, `Merge ${task.mainBranch} into ${task.branch}`);
+  if (commit === null) return conflicts;
+  await git(exec, root, ["merge", "--ff-only", "--quiet", commit]);
+  return null;
+}
+
 /**
  * A rebase that stopped although git's rerere staged a recorded resolution for every conflict: no unmerged path, no
  * conflict marker in what is staged. Continues it, once per commit of the branch at most, while it stops that way, and
@@ -253,7 +282,7 @@ export async function squashSubjects(exec: Exec, root: string, onto: string, hea
 }
 
 /**
- * The commit a squash lands for the gated `head` rebased onto `onto` (`MergeInput.squash`): `ref` set to `head`, then
+ * The commit a squash lands for the gated `head` on `onto` (`MergeInput.squash`): `ref` set to `head`, then
  * one commit of `head`'s tree on `onto`. `head` itself when it is one commit on `onto` or `onto` (then no ref is set).
  * Never on the target's tip of now: a target that moved during the gates fails the move (`TARGET_MOVED_EXIT`).
  */
@@ -264,7 +293,9 @@ export async function squashCommit(exec: Exec, root: string, head: string, onto:
   const kept = squash.replaced.length === 0 ? head : await git(exec, root, ["commit-tree", "--no-gpg-sign", `${head}^{tree}`, ...parents, "-m", `factory: the commits of ${squash.ref}`]);
   await git(exec, root, ["update-ref", "-m", "factory: the wave's commits", squash.ref, kept]);
   const subjects = await squashSubjects(exec, root, onto, kept);
-  if (kept === head && subjects.length === 1) return head;
+  // A merge of the target into the branch is no single commit on `onto`: it is squashed too.
+  const isOneCommitOnOnto = (await git(exec, root, ["rev-list", "--parents", "-n", "1", head])) === `${head} ${onto}`;
+  if (kept === head && subjects.length === 1 && isOneCommitOnOnto) return head;
   const commit = await git(exec, root, ["commit-tree", "--no-gpg-sign", `${head}^{tree}`, "-p", onto, "-m", squash.message(subjects)]);
   const [landing, gated] = await Promise.all([git(exec, root, ["rev-parse", `${commit}^{tree}`]), git(exec, root, ["rev-parse", `${head}^{tree}`])]);
   if (landing !== gated) throw new Error(`the squash commit ${commit} has the tree ${landing}, not the gated ${gated}`);
@@ -310,10 +341,10 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   const mergeGates = input.gates ?? config.merge_gates;
   const sameGates = JSON.stringify(mergeGates) === JSON.stringify(input.roundGates ?? config.gates);
 
-  // Rebased before it queues: a conflict goes to the coder at once, without a place in the queue.
-  status(`rebase onto ${task.mainBranch}`);
+  // Brought in before it queues: a conflict goes to the coder at once, without a place in the queue.
+  status(`bring ${task.mainBranch} in`);
   const stack = await stackBase(exec, root, task);
-  const conflicts = await rebaseWorktree(exec, cleanup, root, task.mainBranch, stack);
+  const conflicts = await integrateTarget(exec, cleanup, root, task, stack);
   if (conflicts) return { kind: "conflict", files: conflicts, stack };
 
   /** The ticket's turn: rebase, merge gates, move the target. Again from the rebase when the target moved anyway. */
@@ -323,11 +354,11 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     let head: string;
     let landing: string;
     for (let attempt = 1; ; attempt++) {
-      // The first attempt rebases only when the target moved since the rebase before the queue.
+      // The first attempt brings the target in only when it moved since that before the queue.
       if (attempt > 1 || (await targetMoved(exec, root, task))) {
-        status(attempt === 1 ? `rebase onto ${task.mainBranch}` : `rebase onto ${task.mainBranch} again, it moved (attempt ${attempt})`);
+        status(attempt === 1 ? `bring ${task.mainBranch} in` : `bring ${task.mainBranch} in again, it moved (attempt ${attempt})`);
         const stack = await stackBase(exec, root, task);
-        const conflicts = await rebaseWorktree(exec, cleanup, root, task.mainBranch, stack);
+        const conflicts = await integrateTarget(exec, cleanup, root, task, stack);
         if (conflicts) return { kind: "conflict", files: conflicts, stack };
       }
       // The rebase brings the target's .gitignore: a file it stopped ignoring is somebody's work, not merge gate output.
@@ -403,11 +434,11 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     for (let ahead = await queueAhead(ticket); ahead > 0; ahead = await queueAhead(ticket)) {
       status(`queued for merge, ${ahead} ahead`);
       if ((await exec(["sleep", String(QUEUE_POLL_MS / 1000)], { cwd: root })).killed) return fail("cancelled while queued for merge");
-      // A merge ahead landed: rebase onto it now, a conflict leaves the queue and goes to the coder.
+      // A merge ahead landed: bring it in now, a conflict leaves the queue and goes to the coder.
       if (!(await targetMoved(exec, root, task))) continue;
-      status(`rebase onto ${task.mainBranch}, a merge ahead landed`);
+      status(`bring ${task.mainBranch} in, a merge ahead landed`);
       const stack = await stackBase(exec, root, task);
-      const moved = await rebaseWorktree(exec, cleanup, root, task.mainBranch, stack);
+      const moved = await integrateTarget(exec, cleanup, root, task, stack);
       if (moved) return { kind: "conflict", files: moved, stack };
     }
     return await turn();

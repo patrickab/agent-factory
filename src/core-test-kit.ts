@@ -64,7 +64,7 @@ for (const [name, path] of [["factory home", factoryHome()], ["memory-store root
  *   counted per role over the log, so one warm pi in host mode shares each role's count across its assignments
  * - scout: notes `prompt` (each `@path` argument's file inlined, then the message arguments), writes
  *   `$FAKE_SCOUT.writes` through the real `map_write`, then holds (`hold`) or ends with `report`; each assistant
- *   message costs `$FAKE_SCOUT.cost`; for each path of `$FAKE_SCOUT.read` (relative to its cwd) it appends
+ *   message costs `$FAKE_SCOUT.cost` and is also appended to its session file; for each path of `$FAKE_SCOUT.read` (relative to its cwd) it appends
  *   `read <path>: <content>` (or `read <path>: missing`) to the report
  * - reviewer, task reviewer: notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
  *   sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`,
@@ -131,6 +131,12 @@ const playRateLimit = (role, values, session) => {
 
 const playScout = async (prompt, values, session) => {
   const { map_write } = await loadTools();
+  // As the real pi, the scout's messages also land in its session file: its only usage record.
+  const message = (text, cost) => {
+    const assistant = { role: "assistant", content: [{ type: "text", text }], usage: usage(cost) };
+    appendFileSync(session.file, JSON.stringify({ type: "message", timestamp: new Date().toISOString(), message: assistant }) + "\\n");
+    emit({ type: "message_end", message: assistant });
+  };
   const plan = JSON.parse(values.FAKE_SCOUT ?? "{}");
   note("prompt", prompt);
   for (const write of plan.writes ?? []) {

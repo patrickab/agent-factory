@@ -15,7 +15,8 @@ import { readAgentRecords, sessionFile, sessionRecords, type AgentCaller } from 
 import { messageText } from "./state.ts";
 import { memoryStoreRoot } from "./store.ts";
 import type { Usage } from "./answers.ts";
-import { isRecord, piUsage } from "./util.ts";
+import { callUsage, modelCall } from "./metrics.ts";
+import { isRecord } from "./util.ts";
 import type { WaveFile } from "./wave-record.ts";
 
 const CACHE_LIFETIME_MS: Record<typeof CACHE_RETENTION, number> = { short: 5 * 60_000, long: 60 * 60_000 };
@@ -36,12 +37,12 @@ type Entry = Record<string, unknown>;
 type Message = Record<string, unknown>;
 
 const message = (entry: Entry): Message | null => (entry.type === "message" && isRecord(entry.message) ? entry.message : null);
-const isRequest = (entry: Entry) => message(entry)?.role === "assistant" && isRecord(message(entry)!.usage);
-const isCacheTouch = (entry: Entry) => isRequest(entry) || entry.type === "usage";
-/** The usage record and provider/model of a cache touch: a message's, or a `usage` entry's own fields. */
-const touchOf = (entry: Entry): Message => message(entry) ?? entry;
+/** A cache touch is a model call (`metrics.ts`); only a message's can resume cold, a `usage` entry only warms. */
+const isCacheTouch = (entry: Entry) => modelCall(entry) !== null;
+const isRequest = (entry: Entry) => isCacheTouch(entry) && message(entry) !== null;
+const touchOf = (entry: Entry): Message => modelCall(entry)!;
 const modelOf = (entry: Entry) => `${String(touchOf(entry).provider)}/${String(touchOf(entry).model)}`;
-const usageOf = (entry: Entry): Usage => piUsage(touchOf(entry).usage)!;
+const usageOf = (entry: Entry): Usage => callUsage(entry)!;
 const costOf = (entry: Entry, kind: "input" | "cacheRead" | "cacheWrite"): number => {
   const usage = touchOf(entry).usage;
   const cost = isRecord(usage) && isRecord(usage.cost) ? usage.cost[kind] : 0;

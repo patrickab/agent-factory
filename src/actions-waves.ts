@@ -1,5 +1,5 @@
 /**
- * The waves namespace: every `waves.*` action and `sessions.cost`, over the wave domain (`wave-start.ts`,
+ * The waves namespace: every `waves.*` action, over the wave domain (`wave-start.ts`,
  * `wave-views.ts`, `wave-update.ts`, `wave-store.ts`), and the bodies of retry, cancel, remove and message.
  * - A stage change is a compare-and-append on the log (`wave-store.ts`), then a poke; `WaveView.actions` holds the same
  *   predicates
@@ -22,12 +22,12 @@ import { schemaOf } from "./settings.ts";
 import { approveRestingTask, droppedWork, retryRestingTask, withTaskLock } from "./task-steps.ts";
 import { refusal, taskView, type TaskView } from "./task-views.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
-import { dollars, errorText, FactoryError, isBusy, oneLine, plural, short, toCents } from "./util.ts";
+import { errorText, FactoryError, isBusy, oneLine, plural, short } from "./util.ts";
 import { openOrchestratorQuestionIndex, waveFinal, type NewWaveEvent } from "./wave-record.ts";
 import { addWaveTasks, cancelWaveWork, declareWave, detachOrphanedBranch, recordNeverStart, reproveWave } from "./wave-start.ts";
 import { appendWaveEvents, findWave, liveWaveRunners, listWaves, lockWave, pokeWave, pokeWaveRunner, readWave, removeWave, stopWaveRunners, waveLockPath, waveRecords } from "./wave-store.ts";
 import { updateWave } from "./wave-update.ts";
-import { isRedOnBase, listWaveAnswer, lookWave, recordWaveTotals, removalBlockers, sessionCost, waveDetail, waveTaskViews, wavesAfter } from "./wave-views.ts";
+import { isRedOnBase, listWaveAnswer, lookWave, recordWaveKept, removalBlockers, waveDetail, waveTaskViews, wavesAfter } from "./wave-views.ts";
 
 /** `waves.remove` removes a done task with its wave: it refuses only a running task or one waiting for its answer. */
 function requireRemovable(view: TaskView): void {
@@ -121,7 +121,7 @@ async function cancelWave(waveId: string, env: RunnerEnv | undefined): Promise<{
     else await recordNeverStart(fold).catch(() => undefined);
   }
   const failures = await cancelWaveWork(id, env);
-  await recordWaveTotals(id);
+  await recordWaveKept(id);
   if (failures.length > 0) throw new FactoryError("failed", `wave ${short(id)} is cancelled, but cleaning up after it failed (${failures.join("; ")}); cancel its tasks with tasks.cancel, put its branch back by hand`);
   return { wave: (await lookWave(id)).view };
 }
@@ -259,28 +259,16 @@ export const WAVES = namespace({
     }),
     "waves.get": action({
       summary: "Show one wave with its tasks and agents",
-      help: "- Answers `{wave, agents}`\n  - wave: declaration, stage, contracts, tasks (request as markdown, files, state, usage), counts, task reviews, reviews, merge, feedback, usage\n  - agents: AgentRow each with its recorded launch; its id is the contexts.get handle\n- Refused (not_found): no wave matches id",
+      help: "- Answers `{wave, agents, unknown}`\n  - wave: declaration, stage, contracts, tasks (request as markdown, files, state, usage), counts, task reviews, reviews, merge, feedback, usage (its agents' runs summed)\n  - agents: AgentRow each (its run: origin, plan, wave id, task, time, usage; tag, its recorded launch); its id is the contexts.get handle\n  - unknown: `{kind, id, why}` of each agent whose usage is unknown (its session file or task record gone); cost and time in dollars and ms, unrounded, null when unknown\n- Refused (not_found): no wave matches id",
       params: { id: WAVE_ID },
       required: ["id"],
       mutates: false,
       run: (params) => waveDetail(params.id),
       view: (result) => waveCard(result.wave, `wave ${result.wave.tag}`),
     }),
-    "sessions.cost": action({
-      summary: "What the factory spent for a Pi session, in dollars",
-      help: "- Counts the waves it declared (their tasks, reviewers, orchestrators and scouts), the tasks it started outside a wave, the plans whose architect it gave a turn with their scouts, the scouts it sent\n- Answers `{cost, waves, tasks, plans, scouts}`\n- Refused (invalid): no origin outside a Pi session",
-      params: { origin: { type: "string", description: "Default: the calling session" } },
-      mutates: false,
-      run: async (params, { origin }) => {
-        const session = nonEmpty(params.origin) ?? origin;
-        if (session === undefined) throw new FactoryError("invalid", "sessions.cost needs origin, the session's id, outside a Pi session");
-        return sessionCost(session);
-      },
-      view: (result) => card("action", "quiet", `${dollars(result.cost)} spent by the factory`, { cost: toCents(result.cost) }),
-    }),
     "waves.list": action({
       summary: "List waves with their orchestrators, plans' agents, factory tree and agents table",
-      help: "- Default: the open waves and those ended within 24 hours; `all: true` the whole history\n- Filters repo, tag, origin, open combine; plan: every wave of that plan, ended or not; id: that one wave\n- With origin also the plans whose architect the session gave a turn, the session's agents outside its waves, and its brainstorm\n- With origin the tree's header and the agents foot cover the session's whole history whatever the window: its ended waves outside the listing by their kept totals, the plans of every one of its waves' stores, its tasks outside waves; the agents rows keep the window. id, plan, tag, repo narrow them\n- Header: over the done tasks of the last ≤10 ended plans (averagedPlans): costPerTask, timePerTask the means of their own cost and time; allInCostPerTask the plans' whole cost over them; planTimePerTask the throughput, plan durations over them\n- Tree groups: now (work at it or waiting for a ruling), plans (brainstorm, open plans by plan name, open waves without a plan), history (ended plans, waves and tasks)\n- Answers `{waves, orchestrators, plans, tree: {header: {active, cost, costPerTask, timePerTask, allInCostPerTask, planTimePerTask, averagedPlans}, now, plans, history}, agents: {rows, foot}, brainstorm: {repo, store, logs, graph: {nodes, roots}} | null}`; brainstorm is null without origin or for an ordinary session\n- Refused (invalid): an empty origin or an invalid tag; (not_found) an unknown id",
+      help: "- Default: the open waves and those ended within 24 hours; `all: true` the whole history\n- Filters repo, tag, origin, open combine; plan: every wave of that plan, ended or not; id: that one wave\n- With origin also the plans whose architect the session gave a turn, the session's agents outside its waves, and its brainstorm\n- With origin the header's cost and the agents' totals cover the session's whole history whatever the window: its ended waves outside the listing by their kept record, the plans of every one of its waves' stores, its tasks outside waves. id, plan, tag, repo narrow them\n- Header: cost the session's cost; perTask over the done tasks of the newest ≤10 ended plans (window `{kind: \"plans\", n: 10}`, plans and tasks their counts): cost and time the means of the tasks' own, allInCost the plans' whole cost over them, throughput the plans' durations over them\n- Agents: rows one window (`{kind: \"listed\", ms}` the last 24 hours, `{kind: \"all\"}` with all): every agent of the listed waves, plus each plan agent and agent outside a wave that is active or started within it; foot the rows by type; totals the session's runs by type, their costs summing to header.cost\n- Costs in dollars and times in ms, unrounded; null when unknown, and tree.unknown names each agent `{kind, id, why}` whose usage is unknown and each ended wave whose kept record could not be computed\n- Tree groups: now (work at it or waiting for a ruling), plans (brainstorm, open plans by plan name, open waves without a plan), history (ended plans, waves and tasks)\n- Answers `{waves, orchestrators, plans, tree: {header: {active, cost, perTask: {window, plans, tasks, cost, allInCost, time, throughput}}, now, plans, history, unknown}, agents: {rows, window, foot, totals}, brainstorm: {repo, store, logs, graph: {nodes, roots}} | null}`; brainstorm is null without origin or for an ordinary session\n- Refused (invalid): an empty origin or an invalid tag; (not_found) an unknown id",
       params: {
         repo: { type: "string", description: "Only this repository's waves" },
         tag: { type: "string", description: "Only the waves under this tag" },

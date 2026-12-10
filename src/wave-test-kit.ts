@@ -4,12 +4,14 @@
  *
  * - `const test = useWaveFixture()`, once at the top of a test file: its own scratch dir, a fresh case dir (`caseDir`)
  *   and environment per test, every wave runner stopped after each, the scratch dir removed after the file
+ * - Session files written by hand (`writeJsonl`, `sessionCall`, `endedScout`) hold Pi's on-disk entry shapes, so a
+ *   test can sum their usage on its own
  */
 import { randomBytes } from "node:crypto";
 import { afterAll, afterEach } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { callAction } from "./core.ts";
 import { stopRunners } from "./launch.ts";
 import { lookPiSlots } from "./pi-slots.ts";
@@ -23,6 +25,7 @@ import { recordAgentLaunch, type AgentCaller } from "./agent-runs.ts";
 import type { AgentRole } from "./agent-roles.ts";
 import type { AgentSession } from "./context-launcher.ts";
 import { orchestratorHome } from "./orchestrator.ts";
+import { recordScoutState, scoutDir, writeScoutDeclaration } from "./scouts.ts";
 
 export let caseDir: string;
 type Overrides = Parameters<typeof createWave>[0]["overrides"];
@@ -215,4 +218,31 @@ export async function seedAgentRecord(handle: string, role: AgentRole, caller: A
 export async function seedOrchestratorRecord(id: string): Promise<void> {
   const { dir, sessionId } = orchestratorHome(id);
   await seedAgentRecord(`orchestrator:${id}`, "orchestrator", { kind: "wave", id }, { dir, id: sessionId });
+}
+
+/** Writes `entries` as a JSONL session file at `path`, its directory made; answers `path`. */
+export function writeJsonl(path: string, entries: readonly object[]): string {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
+  return path;
+}
+
+/** A model call of `cost` dollars as Pi writes it: an assistant message, or a `usage` entry of kind `cache_warm`. */
+export function sessionCall(timestamp: string, cost: number, kind: "message" | "cache_warm" = "message"): object {
+  const usage = { input: 10, output: 1, cacheRead: 5, cacheWrite: 0, cost: { total: cost } };
+  if (kind === "cache_warm") return { type: "usage", kind, timestamp, usage };
+  return { type: "message", timestamp, message: { role: "assistant", content: [{ type: "text", text: "ok" }], usage } };
+}
+
+/** A scout of `caller` that ran and ended done, its session holding `entries` and its launch recorded; answers its session file. */
+export async function endedScout(caller: AgentCaller, repo: string, plan: string | null, createdAt: string, entries: readonly object[]): Promise<string> {
+  const id = crypto.randomUUID();
+  const dir = scoutDir(caller, id);
+  const agent = { tier: "small" as const, model: "test/scout", thinking: null };
+  await writeScoutDeclaration(dir, { id, caller, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan, writes: ["map/a/b"], length: "normal", commit: "c", agent, createdAt });
+  const path = writeJsonl(join(dir, "session", "0_scout.jsonl"), entries);
+  await seedAgentRecord(`scout:${id}`, "scout", caller, { dir: join(dir, "session"), id: "scout" });
+  await recordScoutState(dir, "running");
+  await recordScoutState(dir, "done");
+  return path;
 }

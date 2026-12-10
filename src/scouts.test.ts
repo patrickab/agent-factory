@@ -4,14 +4,14 @@ import { join } from "node:path";
 import { callAction, type TaskView } from "./core.ts";
 import { caseDir, fakeRecord, git, ID_1, ID_2, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { scoutTier, sendScout, waitForScout } from "./scouts.ts";
-import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
+import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
 import type { AgentLaunch, Tier } from "./answers.ts";
 import { FactoryError } from "./util.ts";
 import { readPage } from "repo-map";
 import { acquireSlot, type SlotLease, type SlotOwner } from "./pi-slots.ts";
 import { createWave } from "./wave-store.ts";
 import { PROMPT_SCOUT } from "./prompts.ts";
-import type { AgentCaller } from "./agent-runs.ts";
+import { recordAgentLaunch, type AgentCaller } from "./agent-runs.ts";
 import { SCOUTS } from "./actions-scouts.ts";
 import { signalRunner } from "./spawn.ts";
 import { writeTask } from "./tasks.ts";
@@ -190,7 +190,7 @@ describe("scouting cost", () => {
     expect(scout.caller).toEqual({ kind: "task", id: ID_1 });
     expect(scout).toMatchObject({ mapStore: MAP_STORE, plan: PLAN });
     const [dir] = await scoutDirs({ kind: "task", id: ID_1 });
-    await until(async () => (await readScout(dir)).fold.usage !== null);
+    await until(async () => ((await scoutView(dir)).usage?.cost ?? 0) > 0);
     signalRunner(Number(readFileSync(scoutLockPath(dir), "utf8").split(" ")[0]), "SIGKILL");
     await until(async () => ((await callAction("scouts.get", { id: scout.id })) as { scout: ScoutView }).scout.interrupted);
     const task = (await callAction("tasks.get", { id: ID_1 })) as TaskView;
@@ -337,7 +337,10 @@ describe("scout records", () => {
     await recordScoutState(dir, "cancelled");
     const { endedAt } = await scoutView(dir);
     await recordScoutState(dir, "done");
-    await recordScoutUsage(dir, { input: 3, output: 2, cacheRead: 1, cacheWrite: 0, cost: 0.5 });
+    const call = { type: "message", message: { role: "assistant", content: [], usage: { input: 3, output: 2, cacheRead: 1, cacheWrite: 0, cost: { total: 0.5 } } } };
+    mkdirSync(join(dir, "session"), { recursive: true });
+    writeFileSync(join(dir, "session", "0_scout.jsonl"), `${JSON.stringify(call)}\n`);
+    await recordAgentLaunch({ handle: `scout:${written.id}`, role: "scout", caller: written.caller, session: { dir: join(dir, "session"), id: "scout" }, at: written.createdAt });
 
     const view = await scoutView(dir);
     expect(view.state).toBe("cancelled");

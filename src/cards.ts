@@ -5,7 +5,7 @@
  *   must not be reported as failed
  * - Tone `attention` only for what needs a ruling; everything else is `quiet`
  * - `lineNotice`: a notice that only informs reaches the agent as one line; it reads details through actions
- * - Cost is in cents. A card has no undefined field and no empty list: it survives a JSON round trip unchanged
+ * - `FactoryCard.cost` is in cents, every other cost in unrounded dollars. A card has no undefined field and no empty list: it survives a JSON round trip unchanged
  */
 import { scrub } from "./agent-view.ts";
 import type { ContractChange } from "./contracts.ts";
@@ -30,7 +30,7 @@ export type CardTask = { key: string; title: string; state: string; commit?: Car
 export type CardSpecification = {
   id: string;
   title: string;
-  /** Dollars, rounded to cents (unlike `FactoryCard.cost`). */
+  /** Dollars, unrounded (unlike `FactoryCard.cost`); absent while unknown. */
   cost?: number;
   /** The directory name of the repository it was built in. */
   repo?: string;
@@ -140,7 +140,7 @@ export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet"
     tag: task.tag,
     id: short(task.id),
     state: taskState(task),
-    cost: task.usage ? toCents(task.usage.cost) : undefined,
+    cost: toCents(task.usage?.cost),
     rows: [
       ...row("task", task.title),
       ...row("wave", task.wave !== null && short(task.wave)),
@@ -210,7 +210,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
     tag: view.tag,
     id: short(view.id),
     state: waveState(view),
-    cost: view.usage ? toCents(view.usage.cost) : undefined,
+    cost: toCents(view.usage?.cost),
     progress: { done: view.counts.done, total: view.counts.total },
     tasks: view.tasks.map(cardTask),
     rows: [
@@ -258,7 +258,7 @@ export function scoutCard(scout: ScoutView, title: string, tone: CardTone = "qui
   return card("scout", tone, title, {
     id: short(scout.id),
     state: scout.interrupted ? "interrupted" : scout.state,
-    cost: scout.usage ? toCents(scout.usage.cost) : undefined,
+    cost: toCents(scout.usage?.cost),
     rows: [
       ...row("concern", scout.concern),
       ...(scout.questions ?? []).flatMap((question) => row("question", question)),

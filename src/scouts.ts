@@ -4,7 +4,7 @@
  *   session, or a plan) keeps a task's cost sum to its own scouts' files
  * - `scout.jsonl` holds one item, its declaration and state; a state edit is based on the item just read and a final
  *   state is never edited, so a runner's late `done` never undoes a cancel
- * - `usage.jsonl` holds at most one item, the last usage report, killed or not
+ * - Its usage is its session file's (found from its caller's agent records, read by `metrics.ts`): it holds a killed scout's calls too
  * - Its runner holds the pid lock `<dir>/lock` (`lock.ts`); the starter holds it before the declaration exists, so a
  *   scout without a live holder of its lock is not starting
  * - `sendScout`: the caller is the owner of the pi-slot whose folder holds its dir (a task, wave or plan), else the task
@@ -21,18 +21,19 @@ import { repoStoreName } from "repo-map";
 import { byId, primaryOf } from "./action.ts";
 import { git, snapshotCommit } from "./git.ts";
 import { lockFile, lockHeld, lockRunner, startRunner, unlockFile } from "./lock.ts";
-import { choice, line, lines, Log, number, record, StaleEdit, text, type Item } from "memory-store";
+import { choice, line, lines, Log, record, StaleEdit, text, type Item } from "memory-store";
 import { type AgentLaunch, FINAL_SCOUT_STATES, type ScoutState, THINKING_LEVELS, type Tier, TIERS, type Usage } from "./answers.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { ROLES } from "./agent-roles.ts";
-import { callerKey, type AgentCaller } from "./agent-runs.ts";
+import { callerKey, latestSessionFile, readAgentRecords, type AgentCaller } from "./agent-runs.ts";
 import { runCommand } from "./run.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import { stopProcesses, type RunnerEnv } from "./spawn.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
 import { messageText } from "./state.ts";
+import { sessionUsage } from "./metrics.ts";
 import { readTask } from "./tasks.ts";
-import { addUsage, errorText, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage, roundDollars } from "./util.ts";
+import { errorText, FactoryError, ifMissing, isRecord, jsonLines } from "./util.ts";
 import type { WaveFile } from "./wave-record.ts";
 import { readWave } from "./wave-store.ts";
 
@@ -157,17 +158,8 @@ const scout = record("scout", {
   },
 });
 
-const usage = record("usage", {
-  describe: "The scout's last usage report",
-  fields: { input: number(fixed), output: number(fixed), cache_read: number(fixed), cache_write: number(fixed), cost: number(fixed) },
-});
-
 export function scoutLog(dir: string): Log<typeof scout.fields> {
   return new Log(scout, join(dir, "scout.jsonl"), {});
-}
-
-export function usageLog(dir: string): Log<typeof usage.fields> {
-  return new Log(usage, join(dir, "usage.jsonl"), {});
 }
 
 /** Who writes: the scout's runner and child carry its id, everyone else is the factory. */
@@ -231,19 +223,9 @@ export async function recordScoutState(dir: string, state: ScoutState, error?: s
   }
 }
 
-/** Records the scout's running usage totals (unrounded dollars). */
-export async function recordScoutUsage(dir: string, report: Usage): Promise<void> {
-  const log = usageLog(dir);
-  const data = { input: report.input, output: report.output, cache_read: report.cacheRead, cache_write: report.cacheWrite, cost: report.cost };
-  const [item] = await log.state();
-  if (item === undefined) await log.add(data, writer());
-  else await log.edit(item.id, data, writer(), item.seq);
-}
-
 export interface ScoutFold {
   state: ScoutState;
   error: string | null;
-  usage: Usage | null;
   /** When it began running, null before. */
   runningSince: string | null;
   /** When it reached its final state, null before. */
@@ -252,10 +234,7 @@ export interface ScoutFold {
 
 export async function readScout(dir: string): Promise<{ declaration: ScoutDeclaration; fold: ScoutFold }> {
   const item = await readScoutItem(dir);
-  const [usageItem] = await usageLog(dir).state();
-  const scoutUsage =
-    usageItem === undefined ? null : { input: usageItem.input, output: usageItem.output, cacheRead: usageItem.cache_read, cacheWrite: usageItem.cache_write, cost: usageItem.cost };
-  const fold = { state: item.state, error: item.error, usage: scoutUsage, runningSince: item.running_since, endedAt: item.ended_at };
+  const fold = { state: item.state, error: item.error, runningSince: item.running_since, endedAt: item.ended_at };
   return { declaration: scoutDeclaration(dir, item), fold };
 }
 
@@ -275,20 +254,32 @@ async function writtenPaths(dir: string): Promise<string[]> {
   return [...new Set(items.map((item) => item.path))];
 }
 
-/** The scout's view; `usage.cost` in cents. Its lock is read before its logs: a runner records its end before it exits. */
+/** The file of the scout's latest session, from its caller's agent records; null before it started one. */
+export async function scoutSessionPath(declaration: Pick<ScoutDeclaration, "id" | "caller">): Promise<string | null> {
+  return latestSessionFile(await readAgentRecords(declaration.caller), `scout:${declaration.id}`);
+}
+
+/** The unrounded usage of the scout, null before it started a session. */
+async function readScoutUsage(declaration: Pick<ScoutDeclaration, "id" | "caller">): Promise<Usage | null> {
+  const path = await scoutSessionPath(declaration);
+  return path === null ? null : sessionUsage(jsonLines(await ifMissing(readFile(path, "utf8"), "")));
+}
+
+/** The scout's view; `usage.cost` in dollars, unrounded. Its lock is read before its logs: a runner records its end before it exits. */
 export async function scoutView(dir: string): Promise<ScoutView> {
   const running = await lockHeld(scoutLockPath(dir));
   const { declaration, fold } = await readScout(dir);
   const { cwd: _cwd, ...rest } = declaration;
   const reportPath = join(dir, "report.md");
   const report = fold.state === "done" ? await readFile(reportPath, "utf8").catch(() => null) : null;
+  const usage = await readScoutUsage(declaration);
   return {
     ...rest,
     state: fold.state,
     error: fold.error,
     running,
     interrupted: !FINAL_SCOUT_STATES.includes(fold.state) && !running,
-    usage: fold.usage === null ? null : { ...fold.usage, cost: roundDollars(fold.usage.cost) },
+    usage,
     runningSince: fold.runningSince,
     endedAt: fold.endedAt,
     report,
@@ -296,19 +287,6 @@ export async function scoutView(dir: string): Promise<ScoutView> {
     written: await writtenPaths(dir),
     contextHandle: `scout:${declaration.id}`,
   };
-}
-
-/** The unrounded usage of all of `caller`'s scouts (cancelled and killed ones too), null without one. */
-export async function scoutUsage(caller: AgentCaller): Promise<Usage | null> {
-  let sum: Usage | null = null;
-  for (const dir of await scoutDirs(caller)) {
-    const usage = await readScout(dir).then(
-      ({ fold }) => fold.usage,
-      () => null,
-    );
-    sum = addUsage(sum, usage);
-  }
-  return sum;
 }
 
 /** How many of `caller`'s scouts run now: state `running` with a live holder of the lock. */
@@ -354,19 +332,15 @@ export async function startScout(declaration: ScoutDeclaration, env: RunnerEnv =
   return dir;
 }
 
-/** The report of the scout's events: the running usage totals and the last assistant text. */
+/** The report of the scout's events: its last assistant text. */
 export class ScoutOutput {
-  usage = NO_USAGE;
   lastText = "";
 
-  /** Reads one event of the scout's pi; true when it changed the usage. */
-  event(event: PiEvent): boolean {
-    if (!isRecord(event) || event.type !== "message_end" || !isRecord(event.message) || event.message.role !== "assistant") return false;
+  /** Reads one event of the scout's pi. */
+  event(event: PiEvent): void {
+    if (!isRecord(event) || event.type !== "message_end" || !isRecord(event.message) || event.message.role !== "assistant") return;
     const text = messageText(event.message).trim();
     if (text !== "") this.lastText = text;
-    const usage = piUsage(event.message.usage);
-    this.usage = addUsage(this.usage, usage);
-    return usage !== null;
   }
 }
 

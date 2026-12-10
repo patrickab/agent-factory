@@ -11,7 +11,7 @@ import type { EndedFold } from "./wave-record.ts";
 import type { ProofView } from "./gates-prove.ts";
 import { brainstormGraph, type GraphAgentInput } from "./brainstorm-graph.ts";
 import { planNameOf, planStageFields, specificationState } from "./plan-store.ts";
-import { agentTable, factoryTree, type TreeWave } from "./view-rows.ts";
+import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";
 export const WAVE_ID = "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd";
@@ -117,7 +117,9 @@ export function wave(over: Partial<WaveView> = {}): WaveView {
   };
 }
 
-/** An ended wave as its fold keeps it: merged at `spent.since`, with its kept totals. */
+const FOLD_TASK_ID = `record00-1111-4222-8333-944445555666`;
+
+/** An ended wave as its fold keeps it: merged at `spent.since`, with its kept record of one done task and its coder. */
 export function waveFold(over: Partial<EndedFold> = {}): EndedFold {
   return {
     id: WAVE_ID,
@@ -150,7 +152,12 @@ export function waveFold(over: Partial<EndedFold> = {}): EndedFold {
     gatedCommit: null,
     spent: { since: "2025-01-02T10:30:00.000Z", ms: {} },
     timeouts: [],
-    totals: { cost: 1, tasks: 1, doneTaskTime: 1_200_000, doneTaskCost: 0.5, agents: { coder: { count: 1, cost: 1, time: 1_800_000 } }, began: "2025-01-02T10:00:00.000Z", ended: "2025-01-02T10:30:00.000Z" },
+    kept: {
+      runs: [{ id: `coder:${FOLD_TASK_ID}`, type: "coder", origin: SESSION, plan: null, wave: WAVE_ID, task: FOLD_TASK_ID, started: "2025-01-02T10:01:00.000Z", time: 1_800_000, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 1 }, firstTurn: null, active: false }],
+      tasks: [{ key: "record", id: FOLD_TASK_ID, role: "coder", state: "done", time: 1_200_000 }],
+      began: "2025-01-02T10:00:00.000Z",
+      ended: "2025-01-02T10:30:00.000Z",
+    },
     ...over,
   };
 }
@@ -196,15 +203,19 @@ export function proof(over: Partial<ProofView> = {}): ProofView {
   };
 }
 
-const PLAN = "agent-factory/waves";
+export const PLAN = "agent-factory/waves";
 export const NOW = "2025-01-02T11:00:00.000Z";
 
 export function agent(over: Partial<AgentRow> & Pick<AgentRow, "id" | "type">): AgentRow {
   return {
+    origin: SESSION,
+    plan: null,
+    wave: WAVE_ID,
+    task: null,
     started: "2025-01-02T10:01:00.000Z",
     time: 60_000,
     agent: { tier: "big", model: "test/big", thinking: null },
-    wave: "factory/w1",
+    tag: "factory/w1",
     usage: { input: 100, output: 2000, cacheRead: 300, cacheWrite: 0, cost: 1.5 },
     context: 4000,
     cacheHit: 0.75,
@@ -220,15 +231,19 @@ export function agent(over: Partial<AgentRow> & Pick<AgentRow, "id" | "type">): 
 /** A wave's look as the tree reads it: the default wave with an agent of each type (orchestrator, reviewer, a coder per started task, a scout). */
 export function waveLook(over: Partial<TreeWave> = {}): TreeWave {
   const view = over.view ?? wave();
-  const coders = view.tasks.filter((row) => row.state !== "pending").map((row) => agent({ id: `coder:${row.id}`, type: "coder", wave: view.tag, status: row.state, active: row.state === "running", name: row.key, description: row.title }));
+  const coders = view.tasks.filter((row) => row.state !== "pending").map((row) => agent({ id: `coder:${row.id}`, type: "coder", wave: view.id, task: row.id, tag: view.tag, status: row.state, active: row.state === "running", name: row.key, description: row.title }));
+  const place = { wave: view.id, tag: view.tag };
+  const agents = over.agents ?? [
+    agent({ id: `orchestrator:${view.id}`, type: "orchestrator", ...place, started: view.createdAt, status: "orchestrating", active: true, description: "orchestrating" }),
+    agent({ id: `reviewer:${view.id}`, type: "reviewer", ...place }),
+    ...coders,
+    agent({ id: "scout:5c0a1234-0000-4000-8000-000000000001", type: "scout", ...place, status: "running", active: true, description: "how a.txt is made" }),
+  ];
   return {
     view,
-    agents: [
-      agent({ id: `orchestrator:${view.id}`, type: "orchestrator", wave: view.tag, started: view.createdAt, status: "orchestrating", active: true, description: "orchestrating" }),
-      agent({ id: `reviewer:${view.id}`, type: "reviewer", wave: view.tag }),
-      ...coders,
-      agent({ id: "scout:5c0a1234-0000-4000-8000-000000000001", type: "scout", wave: view.tag, status: "running", active: true, description: "how a.txt is made" }),
-    ],
+    agents,
+    runs: agents,
+    unknown: [],
     began: view.createdAt,
     ended: null,
     ...over,
@@ -244,7 +259,7 @@ export function planView(over: Partial<PlanView> = {}): PlanView {
     plan: PLAN,
     architect,
     usage,
-    agents: [agent({ id: `architect:${PLAN}`, type: "architect", wave: null, started: at, time: 300_000, status: "done", description: "done", usage })],
+    agents: [agent({ id: `architect:${PLAN}`, type: "architect", origin: null, plan: PLAN, wave: null, tag: null, started: at, time: 300_000, status: "done", description: "done", usage })],
     ...over,
   };
 }
@@ -252,6 +267,7 @@ export function planView(over: Partial<PlanView> = {}): PlanView {
 const LISTED = [waveLook({ view: wave({ plan: PLAN }) }), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })];
 
 const PLAN_NAME = planNameOf(PLAN);
+const LISTED_INPUT: TreeInput = { waves: LISTED, plans: [planView()], maps: {}, planIdentities: { [PLAN]: { key: PLAN, name: PLAN_NAME } }, others: [], ended: [], unknown: [], brainstorm: null, window: LISTED_WINDOW };
 const SPECIFICATION: PlanSpecification = {
   id: "specification-1",
   title: "feat(waves): declare a wave",
@@ -286,16 +302,15 @@ function brainstormSample(look: BrainstormLook): BrainstormAnswer {
   const [building] = LISTED;
   const tasks = building.view.tasks.map(({ id, title, state }) => ({ id, title, state }));
   const waves = [{ id: building.view.id, tag: building.view.tag, title: building.view.title, planName: PLAN_NAME, stage: building.view.stage, specifications: [SPECIFICATION.id], tasks }];
-  const waveAgents: GraphAgentInput[] = building.agents.map((row) => ({ row, parentId: row.type === "coder" ? row.id.slice(row.id.indexOf(":") + 1) : building.view.id }));
-  const planAgents: GraphAgentInput[] = planView().agents.map((row) => ({ row, planName: PLAN_NAME }));
+  const waveAgents: GraphAgentInput[] = building.agents.map((run) => ({ run, parentId: run.type === "coder" ? run.id.slice(run.id.indexOf(":") + 1) : building.view.id }));
+  const planAgents: GraphAgentInput[] = planView().agents.map((run) => ({ run, planName: PLAN_NAME }));
   const graph = brainstormGraph({ logs: look.logs, plans: [{ planName: PLAN_NAME, status: "building" }], waves, tasks: [], agents: [...waveAgents, ...planAgents] });
   return { ...look, graph };
 }
 
 function wavesListSample(look: BrainstormLook): WavesListAnswer {
-  const plans = [planView()];
-  const tree = factoryTree({ waves: LISTED, plans, maps: {}, others: [], ended: [], brainstorm: look }, NOW);
-  return { waves: LISTED.map((listed) => listed.view), orchestrators: [], plans, tree, agents: agentTable(LISTED, plans, [], []), brainstorm: brainstormSample(look) };
+  const input: TreeInput = { ...LISTED_INPUT, brainstorm: look };
+  return { waves: LISTED.map((listed) => listed.view), orchestrators: [], plans: [...input.plans], tree: factoryTree(input, NOW), agents: agentTable(input, NOW), brainstorm: brainstormSample(look) };
 }
 
 function planSample(): PlanAnswer {
@@ -306,11 +321,11 @@ function planSample(): PlanAnswer {
     title: view.title,
     stage: view.stage,
     specifications: index === 0 ? [SPECIFICATION.id] : [],
-    cost: view.usage?.cost ?? 0,
+    cost: view.usage?.cost ?? null,
     tasks: view.tasks.map(({ key, title, state, merged }) => ({ key, title, state, commit: merged, files: [`src/${key}.ts`] })),
   }));
   const specifications = [{ ...SPECIFICATION, ...specificationState(SPECIFICATION, waves) }];
-  return { plan: PLAN, ...planStageFields(plan), specifications, waves };
+  return { plan: PLAN, ...planStageFields(plan), specifications, waves, unknown: [] };
 }
 
 type AnswerSamples = { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer };

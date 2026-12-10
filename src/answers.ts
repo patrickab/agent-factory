@@ -174,7 +174,7 @@ export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean;
 export type WaveMerge = { at: string; from: string; to: string; ref?: string; commits?: number; subjects?: string[] } & Pick<MergeData, "files" | "config">;
 /** One `update` event as `waves.get` shows it: the task's `key` (null: the wave's own) and the fields it changed. */
 export type WaveUpdate = { at: string; key: string | null; fields: string[] };
-/** A scout as a view row: `usage.cost` in cents, `context` the tokens its session holds now. */
+/** A scout as a view row: `usage` its own calls (cost in dollars, unrounded; null: unknown), `context` the tokens its session holds now. */
 export type ScoutRow = { id: string; concern: string; state: ScoutState | "interrupted"; usage: Usage | null; context: number | null };
 /** A wave as every client sees it (the contract's shape); the core builds it from the fold and the tasks. */
 export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | "base" | "contracts"> {
@@ -218,7 +218,7 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   /** What `tasks.update` and `waves.update` changed, oldest first. */
   updates: WaveUpdate[];
   usage: Usage | null;
-  /** Where its wall time went (`waveTime`), computed when read. */
+  /** Where its wall time went (`waveTime` of `metrics.ts`), computed when read. */
   time: WaveTime;
   timeouts: ({ at: string } & Timeout)[];
   /**
@@ -267,17 +267,20 @@ export interface PlanState {
 export type SpecificationContracts = { specification: string; provides: string[]; consumes: string[] };
 /**
  * A plan's own agents as clients see them: its architect and its scouts (caller kind `plan`), rows above the waves.
- * `usage`: the architect's turns and the scouts together, cost in dollars rounded to cents.
+ * `usage`: `runsUsage` of its agents, cost in dollars; null: none known.
  */
 export interface PlanView {
   plan: string;
   /** null before the architect's first turn. */
   architect: ArchitectView | null;
-  usage: Usage;
+  usage: Usage | null;
   /** Its architect and its scouts, by `started`. */
   agents: AgentRow[];
 }
-/** The plan's architect: its turns' sessions and wall time (ms), cost in dollars rounded to cents. */
+/**
+ * The plan's architect: its turns' sessions, cost in dollars. `usage` null: a turn that ran wrote no session file;
+ * `time` (ms) null: an interrupted turn has none to end at.
+ */
 export interface ArchitectView {
   /** The `agent` of its log's last `launch` event; null before one. */
   agent: AgentLaunch | null;
@@ -285,7 +288,7 @@ export interface ArchitectView {
   context: number | null;
   /** Its turns' first-turn usages summed. */
   firstTurn: Usage | null;
-  time: number;
+  time: number | null;
   /** Oldest first. */
   turns: ArchitectTurnView[];
 }
@@ -306,12 +309,12 @@ export interface PlanSpecification {
 }
 /** What a plan's answers carry of its state besides the waves. */
 export type PlanStageFields = Pick<PlanState, "stage" | "landed" | "landingFailure" | "minorsWaves">;
-/** `waves`: the tags of the plan's waves that name the specification, oldest first. `cost`: the sum of their cost. */
-export type SpecificationState = { cost: number; waves: string[] };
+/** `waves`: the tags of the plan's waves that name the specification, oldest first. `cost`: the sum of their known costs (dollars), null when none is known. */
+export type SpecificationState = { cost: number | null; waves: string[] };
 export type WaveTaskState = { key: string; title: string; state: State | "pending"; commit: string | null; files: string[] };
-export type WaveState = { id: string; tag: string; title: string; stage: WaveStage; specifications: string[]; cost: number; tasks: WaveTaskState[] };
+export type WaveState = { id: string; tag: string; title: string; stage: WaveStage; specifications: string[]; cost: number | null; tasks: WaveTaskState[] };
 /** The answer of `plans.get`. */
-export type PlanAnswer = { plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[] } & PlanStageFields;
+export type PlanAnswer = { plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[]; unknown: Unknown[] } & PlanStageFields;
 
 // Brainstorm
 
@@ -326,38 +329,56 @@ export type GraphTokens = { input: number; output: number };
 export type GraphAgent = { role: AgentRow["type"]; tier: string | null; model: string | null; thinking: string | null; cacheShare: number | null; handle: string };
 /**
  * `state`: a wave's stage, a task's state, an agent's status; null for a brainstorm record.
- * `cost` and `tokens`: an agent's own; a plan's, wave's and task's sum of the agents below it.
+ * `cost` (dollars, unrounded) and `tokens`: an agent's own; a plan's, wave's and task's those of the agents below it; null: unknown.
  * `needsOwnerCount` (roots only): nodes needing the owner in the root's subtree, the root included.
  */
-export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string | null; status: GraphStatus; cost: number; tokens: GraphTokens; from: string[]; missing: string[]; needsOwner: boolean; needsOwnerCount?: number; agent?: GraphAgent };
+export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string | null; status: GraphStatus; cost: number | null; tokens: GraphTokens | null; from: string[]; missing: string[]; needsOwner: boolean; needsOwnerCount?: number; agent?: GraphAgent };
 export type BrainstormGraph = { nodes: GraphNode[]; roots: string[] };
 
 // Views
 
-/** One agent of a wave or a plan as one row (contract views-data/agent-row). */
-export interface AgentRow {
-  /** `<type>:<id>`; id = the plan's store (architect), the wave's id (orchestrator, a wave's reviewer), the task's id (the task's agent, typed by its role, the reviewer of a task outside a wave), the scout's id. The agent's `contexts.get` handle. */
+export type AgentType = ModelRole | TaskRole;
+/** One agent, wherever it ran (contract `metrics`). */
+export interface AgentRun {
+  /** `<type>:<id>`, its `contexts.get` handle. */
   id: string;
-  type: ModelRole | TaskRole;
-  /** ISO time its first call began. */
+  type: AgentType;
+  /** The Pi session that caused it; null for a plan's own agents (architect, plan scouts). */
+  origin: string | null;
+  /** The plan store it ran for; null outside a plan. */
+  plan: string | null;
+  /** The wave's id; null outside a wave. */
+  wave: string | null;
+  /** The id of the task it belongs to (its coder or documenter, its scouts); null otherwise. */
+  task: string | null;
+  /** ISO, its first call. */
   started: string;
-  /** Its own wall time at work so far, ms. */
-  time: number;
+  /** ms at work; null: unknown. */
+  time: number | null;
+  /** Its own model calls; null: unknown (no session file). A session without a call is zero. */
+  usage: Usage | null;
+  /** The first-turn usages of its sessions summed; null without one. */
+  firstTurn: Usage | null;
+  active: boolean;
+}
+/** Data a derivation could not know; `why`: one line. */
+export interface Unknown {
+  kind: "wave" | "agent";
+  id: string;
+  why: string;
+}
+/** One agent of a wave or a plan as one row (contract views-data/agent-row): its run and what the views show of it. */
+export interface AgentRow extends AgentRun {
   /** Its latest recorded launch; null while none is recorded (a wave reviewer before its first review). */
   agent: AgentLaunch | null;
-  /** Its wave's tag; null for an agent outside a wave: a plan's architect and scouts, a task started outside a wave with its reviewer and scouts, a scout a Pi session sent itself. */
-  wave: string | null;
-  /** Its own model calls only, `cost` in dollars rounded to cents; null before its first call. */
-  usage: Usage | null;
+  /** Its wave's tag for display; null outside a wave. */
+  tag: string | null;
   /** The tokens its session holds now; null before a request. */
   context: number | null;
   /** `cacheHitRate(usage)`: cache reads over all input tokens, 0..1; null without input tokens. */
   cacheHit: number | null;
-  /** The first-turn usages of its session files summed; null without one (the reviewer of a task outside a wave keeps no session). */
-  firstTurn: Usage | null;
   /** Its state in its type's own words. */
   status: string;
-  active: boolean;
   name: string;
   /** What it does now, or what it is for. One line. */
   description: string;
@@ -373,7 +394,7 @@ export interface OrchestratorView {
   plan: string;
   /** Its last recorded launch. */
   agent: AgentLaunch | null;
-  /** `cost` in cents. */
+  /** Its own calls, cost in dollars. */
   usage: Usage | null;
   context: number | null;
   /** Its turns' wall time in ms. */
@@ -419,7 +440,7 @@ export interface TreeRow {
   step: string;
   /** Shown after the description, in order; the first to give way to the width. */
   facts: string[];
-  /** Dollars rounded to cents. */
+  /** Dollars, unrounded. */
   cost: number | null;
   /** One or two words; empty: none. */
   status: string;
@@ -434,31 +455,41 @@ export interface TreeRow {
 export interface TreeHeader {
   /** Agents at work now. */
   active: number;
-  /** Dollars, cents-rounded: the session's total. */
-  cost: number;
-  /** Dollars, cents-rounded: the mean of the done tasks' own cost over the done tasks of the averaged plans; null without one. */
-  costPerTask: number | null;
-  /** ms: the mean of the done tasks' own time, over the same tasks; null without one. */
-  timePerTask: number | null;
-  /** Dollars, cents-rounded: the averaged plans' whole cost (every agent) over the same tasks; null without one. */
-  allInCostPerTask: number | null;
-  /** ms, throughput: the averaged plans' durations over the same tasks; null without one. */
-  planTimePerTask: number | null;
-  /** How many ended plans the per-task numbers span, 0..`RECENT_PLANS`, newest first. */
-  averagedPlans: number;
+  /** Dollars, unrounded: the session's total (`sessionRuns`); null: none known. */
+  cost: number | null;
+  /** Over the done tasks of the newest `RECENT_PLANS` ended plans. */
+  perTask: PerTask;
 }
 export interface FactoryTree {
   header: TreeHeader;
   now: TreeRow[];
   plans: TreeRow[];
   history: TreeRow[];
+  /** What the tree's numbers could not know; empty when all is known. */
+  unknown: Unknown[];
 }
 export interface AgentTable {
-  /** Every agent given, by `started`, oldest first. */
+  /** The agents of `window` (`agentTable`), by `started`, oldest first. */
   rows: AgentRow[];
-  /**
-   * One per type of the rows and of the ended folds' kept agents, in the order of the type's first row, then of the
-   * folds: count, summed cost (cents) and time (ms) over both.
-   */
-  foot: { type: AgentRow["type"]; count: number; cost: number; time: number }[];
+  window: Window;
+  /** `byType` over `rows`: one per type, in the order of the type's first row. */
+  foot: TypeTotal[];
+  /** `byType` over the session's runs (`sessionRuns`): their costs sum to `TreeHeader.cost`. */
+  totals: TypeTotal[];
+}
+export type TypeTotal = { type: AgentType; count: number; cost: number | null; time: number | null };
+/** Which plans the per-task numbers span: `all` and `listed` every plan given (`listed`: a listing's window of `ms`), `plans` the newest `n`. */
+export type Window = { kind: "all" } | { kind: "listed"; ms: number } | { kind: "plans"; n: number };
+/**
+ * Per done task of the window's plans, each over the same tasks: `cost` and `time` the means of the tasks' own,
+ * `allInCost` the plans' whole cost, `throughput` the plans' durations; null without a done task or with an unknown member.
+ */
+export interface PerTask {
+  window: Window;
+  plans: number;
+  tasks: number;
+  cost: number | null;
+  allInCost: number | null;
+  time: number | null;
+  throughput: number | null;
 }

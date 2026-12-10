@@ -13,7 +13,7 @@ import { modelsCommand } from "../models.ts";
 import { cardsToRule, clicked, dragged, initialWidgetState, MIN_WIDGET_LINES, scrolled, SPINNER_FRAME_MS, widgetLines, windowed, type WidgetCanvas, type WidgetLine, type WidgetState, type WidgetTone, type WidgetView } from "../session-widget.ts";
 import { recordToolFailures } from "../tool-failures.ts";
 import { errorText, FactoryError } from "../util.ts";
-import { agentTable, factoryTree, type TreeInput } from "../view-rows.ts";
+import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput } from "../view-rows.ts";
 import { isFactoryPi } from "./agent-values.ts";
 import { brainstormDiffMessage, registerBrainstormTools } from "./brainstorm-session.ts";
 import { defaultsCommand } from "./defaults-command.ts";
@@ -26,7 +26,7 @@ const WAVES_WIDGET = "factory-waves";
 /** Terminal rows the widget never takes by dragging: left to Pi's editor and transcript. */
 const ROWS_LEFT_TO_PI = 8;
 /** The tree input before any wave, plan agent or agent exists. */
-const EMPTY_TREE_INPUT: TreeInput = { waves: [], ended: [], plans: [], maps: {}, others: [], brainstorm: null };
+const EMPTY_TREE_INPUT: TreeInput = { waves: [], ended: [], unknown: [], plans: [], maps: {}, planIdentities: {}, others: [], brainstorm: null, window: LISTED_WINDOW };
 /** The `/factory` verbs of a supervisor; every other verb is the task session's. */
 export const SUPERVISOR_VERBS: readonly string[] = ["models", "show", "waves"];
 
@@ -97,7 +97,8 @@ export function createSupervisorSession(pi: ExtensionAPI, scouts: ScoutTracker):
     // Built at every render: the times of what is open run on between two looks.
     const view = (): WidgetView => {
       const { input } = widget;
-      return { tree: factoryTree(input, new Date().toISOString()), agents: agentTable(input.waves, input.plans, input.others, input.ended), rulings };
+      const now = new Date().toISOString();
+      return { tree: factoryTree(input, now), agents: agentTable(input, now), rulings };
     };
     const allLines = (canvas: WidgetCanvas) => widgetLines(view(), widget.state, canvas);
     if (allLines({ width: 0, frame: 0, paint: (_tone, text) => text }).length === 0) return hideWidget();

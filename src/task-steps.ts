@@ -14,7 +14,7 @@ import { messageTask as deliverMessage, requireRunnerStarted, sendCommand, stopR
 import { unlockFile } from "./lock.ts";
 import { readFactoryStates, taskMainBranch } from "./runner.ts";
 import { cancelScouts } from "./scouts.ts";
-import { refusal, taskView, taskWaveStage, type TaskActionName, type TaskView } from "./task-views.ts";
+import { refusal, stageOf, taskView, taskWave, type TaskActionName, type TaskView } from "./task-views.ts";
 import { listTasks, lockTask, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { FactoryError, plural, short } from "./util.ts";
 import { waveFinal, type NewWaveEvent } from "./wave-record.ts";
@@ -97,7 +97,7 @@ export async function namedTaskId(name: TaskName, action: string): Promise<strin
 
 /** Throws the task's refusal of `action`. */
 export async function requireAction(record: TaskRecord, view: TaskView, action: TaskActionName): Promise<void> {
-  const refused = refusal(view, action, await taskWaveStage(record));
+  const refused = refusal(view, action, stageOf(await taskWave(record)));
   if (refused !== null) throw refused;
 }
 

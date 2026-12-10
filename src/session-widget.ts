@@ -8,14 +8,15 @@
  * `widgetLines` and `clicked`: draw the `FactoryTree` and `AgentTable` of `view-rows.ts` on one grid
  * (`tree marks | time | context | tier | type | name | prefix | description | cost | status`), building no row itself.
  * They provide painted lines with their click ranges; `WidgetState` holds what the user set by mouse. Below the header
- * line stands the `Agents` section (closed by default): the session's listed agents in columns of their own
- * (`AGENT_COLUMNS`), sorted by the clicked column, with a foot line per type over all its agents; its count is the foot's. Then one section line per tree group
+ * line stands the `Agents` section (closed by default): the listed agents (`AgentTable.rows`, one window) in columns of
+ * their own (`AGENT_COLUMNS`), sorted by the clicked column, with the table's foot lines (sums over those rows); its
+ * line counts the rows and names their window. Then one section line per tree group
  * (`TREE_GROUPS`: `Now` and `Plans` open by default, `History` closed), each toggled like a row.
  *
  * The height (`windowed`, `scrolled`, `dragged`): Pi sets none, so the surface draws a window of the lines.
  */
 import { dollars, duration, kiloTokens, plural } from "./util.ts";
-import type { AgentTable, FactoryTree, TreeRow } from "./answers.ts";
+import type { AgentTable, FactoryTree, TreeRow, Window } from "./answers.ts";
 
 export type WidgetTone = "title" | "text" | "muted" | "dim" | "accent" | "success" | "warning" | "error" | "cost";
 type WidgetMark = "working" | "done" | "cancelled" | "attention" | "question" | "waiting";
@@ -202,6 +203,13 @@ const NAME_PERCENTILE = 0.9;
 const FACT_SEPARATOR = " · ";
 const HEADER_NAME = "Factory";
 
+/** What a cost or time of unknown value prints. */
+const UNKNOWN = "?";
+
+function costOrUnknown(cost: number | null): string {
+  return cost === null ? UNKNOWN : dollars(cost);
+}
+
 const MINUTE_MS = 60_000;
 
 /** `42s` below a minute, `8m`, `1h05m` from one on. */
@@ -239,13 +247,15 @@ function headerLine(view: WidgetView): GridLine {
   const header = view.tree.header;
   const description: Segment[] = [];
   if (view.rulings > 0) description.push({ tone: "warning", text: `${view.rulings} cards to rule on` });
-  const perTask = [
-    header.costPerTask === null ? null : `${dollars(header.costPerTask)}/task`,
-    header.allInCostPerTask === null ? null : `all-in ${dollars(header.allInCostPerTask)}/task`,
-    header.timePerTask === null ? null : `${minutesSeconds(header.timePerTask)}/task`,
-    header.planTimePerTask === null ? null : `throughput ${minutesSeconds(header.planTimePerTask)}/task`,
+  const { perTask } = header;
+  const numbers = [
+    perTask.cost === null ? null : `${dollars(perTask.cost)}/task`,
+    perTask.allInCost === null ? null : `all-in ${dollars(perTask.allInCost)}/task`,
+    perTask.time === null ? null : `${minutesSeconds(perTask.time)}/task`,
+    perTask.throughput === null ? null : `throughput ${minutesSeconds(perTask.throughput)}/task`,
   ].filter((text) => text !== null);
-  if (perTask.length > 0) description.push(...[`last ${plural(header.averagedPlans, "plan")}`, ...perTask].map((text) => ({ tone: "muted" as const, text })));
+  const span = [`last ${plural(perTask.plans, "plan")}`, plural(perTask.tasks, "task")];
+  if (numbers.length > 0) description.push(...[...span, ...numbers].map((text) => ({ tone: "muted" as const, text })));
   const joined = description.flatMap((segment, index) => (index === 0 ? [segment] : [{ tone: "muted" as const, text: FACT_SEPARATOR }, segment]));
   return {
     marks: [],
@@ -258,7 +268,7 @@ function headerLine(view: WidgetView): GridLine {
     nameTone: "title",
     prefix: "",
     description: joined,
-    cost: dollars(header.cost),
+    cost: costOrUnknown(header.cost),
     status: { tone: "dim", text: `${header.active} active` },
     isWorking: false,
     click: { kind: "depth" },
@@ -437,6 +447,7 @@ const PERCENT = 100;
 
 function sortValue(row: AgentRowData, column: AgentColumn): string | number | null {
   if (column === "cost") return row.usage?.cost ?? null;
+  if (column === "wave") return row.tag;
   if (column === "tier") return row.agent?.tier ?? null;
   return row[column];
 }
@@ -459,30 +470,34 @@ function sortedAgents(rows: readonly AgentRowData[], sort: WidgetState["sort"]):
 function agentCells(row: AgentRowData): Record<AgentColumn, string> {
   return {
     started: clockTime(row.started),
-    time: timeText(row.time),
+    time: row.time === null ? UNKNOWN : timeText(row.time),
     type: row.type,
     tier: row.agent?.tier ?? "",
-    wave: row.wave ?? "-",
-    cost: row.usage === null ? "" : dollars(row.usage.cost),
+    wave: row.tag ?? "-",
+    cost: costOrUnknown(row.usage?.cost ?? null),
     context: row.context === null ? "" : kiloTokens(row.context),
     cacheHit: row.cacheHit === null ? "" : `${Math.round(row.cacheHit * PERCENT)}%`,
     status: row.status,
   };
 }
 
+/** Which agents a table's rows are, for its section line. */
+function windowText(window: Window): string {
+  if (window.kind === "all") return "all time";
+  return window.kind === "listed" ? `last ${duration(window.ms)}` : `last ${plural(window.n, "plan")}`;
+}
+
 /** The `Agents` section's line and, while open, the table's head, agent and foot lines; unpainted. */
 function agentsSection(table: AgentTable, state: WidgetState, width: number): SectionLine[] {
-  // The foot also counts the session's ended waves outside the listed rows, so the count is its sum.
-  const agentCount = table.foot.reduce((sum, entry) => sum + entry.count, 0);
-  if (agentCount === 0) return [];
+  if (table.rows.length === 0) return [];
   const isOpen = isRowOpen(state, AGENTS_ROW, false);
-  const section = sectionLine(`${isOpen ? "▾ " : "▸ "}Agents${GAP}${plural(agentCount, "agent")}`, AGENTS_ROW, width);
+  const section = sectionLine(`${isOpen ? "▾ " : "▸ "}Agents${GAP}${plural(table.rows.length, "agent")}${FACT_SEPARATOR}${windowText(table.window)}`, AGENTS_ROW, width);
   if (!isOpen) return [section];
 
   const arrow = state.sort.descending ? " ▼" : " ▲";
   const head = Object.fromEntries(AGENT_COLUMNS.map((column) => [column, column === state.sort.column ? `${columnTitle(column)}${arrow}` : columnTitle(column)])) as Record<AgentColumn, string>;
   const body = sortedAgents(table.rows, state.sort).map(agentCells);
-  const foot = table.foot.map((entry): Record<AgentColumn, string> => ({ started: "", time: timeText(entry.time), type: entry.type, tier: "", wave: "", cost: dollars(entry.cost), context: "", cacheHit: "", status: plural(entry.count, "agent") }));
+  const foot = table.foot.map((entry): Record<AgentColumn, string> => ({ started: "", time: entry.time === null ? UNKNOWN : timeText(entry.time), type: entry.type, tier: "", wave: "", cost: costOrUnknown(entry.cost), context: "", cacheHit: "", status: plural(entry.count, "agent") }));
   const widths = Object.fromEntries(AGENT_COLUMNS.map((column) => [column, Math.max(...[head, ...body, ...foot].map((cells) => columns(cells[column])))])) as Record<AgentColumn, number>;
   const starts: number[] = [];
   const lineOf = (cells: Record<AgentColumn, string>): string => {

@@ -23,17 +23,18 @@ import { planCard, writePlanReport } from "./plan-report.ts";
 import type { Item } from "memory-store";
 import { lookWave, waveTaskViews } from "./wave-views.ts";
 import { baseProof, failingProof, proofView, redProof } from "./gates-prove.ts";
-import { checkedOutBranch, git, mergeTrees, nulList } from "./git.ts";
+import { checkedOutBranch, git, nulList } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget, type RunnerEnv } from "./launch.ts";
 import { pushLanded, startLandHook } from "./land-hook.ts";
-import { CHECKOUT_RESET_EXIT, MERGE_ATTEMPTS, mergeTask, moveBranch, TARGET_MOVED_EXIT, type FailedGateRun, type MergeResult } from "./merge.ts";
+import { CHECKOUT_RESET_EXIT, MERGE_ATTEMPTS, mergeCommit, mergeTask, moveBranch, TARGET_MOVED_EXIT, type FailedGateRun, type MergeResult } from "./merge.ts";
 import { withLock } from "./lock.ts";
 import { runCommand, type CommandResult } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { create, ls } from "./store.ts";
-import type { GraphNode, PlanAnswer, PlanSpecification, PlanStageFields, PlanState, SpecificationContracts, SpecificationState, WaveStage, WaveState } from "./answers.ts";
+import type { GraphNode, PlanAnswer, PlanSpecification, PlanStageFields, PlanState, SpecificationContracts, SpecificationState, Unknown, WaveStage, WaveState } from "./answers.ts";
 import { passed } from "./state.ts";
-import { errorText, FactoryError, outputTail, roundDollars, short } from "./util.ts";
+import { errorText, FactoryError, outputTail, short } from "./util.ts";
+import { cost, sumKnown, unknownRuns } from "./metrics.ts";
 import { waveClosed, waveFinal, type WaveFile, type WaveFold } from "./wave-record.ts";
 import { listWaves, noteToSupervisor } from "./wave-store.ts";
 import { appendPlanEvent, readPlanState } from "./plan-state.ts";
@@ -48,6 +49,15 @@ export async function planBranch(store: string): Promise<string | undefined> {
 /** The plan name of a store `<repo dir>/<plan name>`. */
 export function planNameOf(store: string): string {
   return store.slice(store.indexOf("/") + 1);
+}
+
+/** The plan name each store in the plan records' `factory_plans` belongs to: that of the first record claiming it. */
+export function planNamesByStore(planRecords: readonly Item[]): Map<string, string> {
+  const planNames = new Map<string, string>();
+  for (const record of planRecords) {
+    for (const store of record.factory_plans as string[]) if (!planNames.has(store)) planNames.set(store, String(record.plan_name));
+  }
+  return planNames;
 }
 
 /** The plan record of `plan` in the brainstorm of `plan.brainstormRepo`. */
@@ -155,10 +165,9 @@ async function syncCentral(plan: PlanState): Promise<PlanSync & { resetMove: Com
     if (await isAncestor(targetTip, central)) return { tip: central, conflicts: [], resetMove: null };
     let synced = targetTip;
     if (!(await isAncestor(central, targetTip))) {
-      const base = await git(runCommand, repo, ["merge-base", central, targetTip]);
-      const { tree, conflicts } = await mergeTrees(runCommand, repo, base, central, targetTip);
-      if (conflicts.length > 0) return { tip: central, conflicts, resetMove: null };
-      synced = await git(runCommand, repo, ["commit-tree", "--no-gpg-sign", tree, "-p", central, "-p", targetTip, "-m", `Merge ${target} into ${branch}`]);
+      const merge = await mergeCommit(runCommand, repo, central, targetTip, `Merge ${target} into ${branch}`);
+      if (merge.commit === null) return { tip: central, conflicts: merge.conflicts, resetMove: null };
+      synced = merge.commit;
     }
     const moved = await moveBranch({ exec: runCommand, cleanup: runCommand, cwd: repo, branch, commit: synced, before: central, name: synced });
     if (moved.exitCode === TARGET_MOVED_EXIT && attempt < MERGE_ATTEMPTS) continue;
@@ -175,7 +184,8 @@ export function syncConflictText(plan: PlanState, conflicts: readonly string[]):
 
 /**
  * Lands the central branch into the plan's target branch with the waves' landing (`mergeTask`): its tip proven green
- * first (`baseProof`), so the merge gates run only when the rebase moved it. Then removes the waves' review worktrees.
+ * first (`baseProof`). A central branch holding the target fast-forwards it; one behind gets the target merged in, which
+ * the merge gates then run on. Then removes the waves' review worktrees.
  */
 export async function finishPlan(store: string, context: ActionContext): Promise<PlanLanding> {
   const plan = nonEmpty(store);
@@ -299,13 +309,13 @@ async function landPlan(plan: PlanState, context: ActionContext): Promise<PlanLa
 
   const { config } = await loadTaskFiles(runCommand, plan.worktree, tip);
   const settings = { branch: target, merge: "auto" as const, maxRounds: 1, review: true };
-  // The plan branched off its target: its base is on the target, so the landing replays every commit of the plan.
+  // Synced, the central branch holds the target: its base is the target's tip, no stack commit.
   const baseSha = await git(runCommand, plan.repo, ["merge-base", tip, `refs/heads/${target}`]);
   const task = { title: `merge plan ${plan.plan}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha };
   const { result } = await mergeTask({ exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
   if (result.kind === "conflict" && slot !== null) return declareFixWave(plan, slot, await targetConflictFix(plan, tip, await tipOf(plan, target), result.files), context);
   if (result.kind === "gate_failed" && slot !== null) return declareFixWave(plan, slot, gateFailureFix(plan, tip, await gateFailure(plan, slot, result.run.failing)), context);
-  if (result.kind !== "merged") return failLanding(plan, landingFailure(result));
+  if (result.kind !== "merged") return failLanding(plan, landingFailure(plan, result));
 
   // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.
   const commit = result.merge.commit as string;
@@ -442,32 +452,37 @@ export function servedSpecifications(declared: string[] | undefined, specificati
 }
 
 /** A wave counts whole in every specification it serves, so their costs need not add up to the plan's total. */
-export function specificationState(specification: PlanSpecification, waves: readonly { tag: string; cost: number; specifications: string[] }[]): SpecificationState {
+export function specificationState(specification: PlanSpecification, waves: readonly { tag: string; cost: number | null; specifications: string[] }[]): SpecificationState {
   const serving = waves.filter((wave) => wave.specifications.includes(specification.id));
-  return { cost: roundDollars(serving.reduce((sum, wave) => sum + wave.cost, 0)), waves: serving.map((wave) => wave.tag) };
+  return { cost: sumKnown(serving.map((wave) => wave.cost)), waves: serving.map((wave) => wave.tag) };
 }
 
 /** The plan's specifications with their state and every wave of the plan with its tasks, computed from the waves' logs. */
 export async function planAnswer(store: string): Promise<PlanAnswer> {
   const { plan, waves } = await planWaves("plans.get", store);
   const specifications = await planSpecifications(plan.plan);
+  const unknown: Unknown[] = [];
   const states = await Promise.all(
     waves.map(async ({ declaration, fold }): Promise<WaveState> => {
-      const { view } = await lookWave(declaration.id);
+      const look = await lookWave(declaration.id);
+      const { view } = look;
+      // A final wave's numbers are its kept record's.
+      const runs = fold.kept?.runs ?? look.runs;
+      unknown.push(...unknownRuns(runs));
       const { views } = await waveTaskViews(fold);
       const declaredFiles = new Map(fold.tasks.map((task) => [task.key, task.files ?? []]));
       const tasks = view.tasks.map(({ key, title, state }) => ({ key, title, state, commit: views.get(key)?.merged ?? null, files: declaredFiles.get(key) ?? [] }));
-      return { id: declaration.id, tag: declaration.tag, title: declaration.title, stage: view.stage, specifications: servedSpecifications(declaration.specifications, specifications), cost: view.usage?.cost ?? 0, tasks };
+      return { id: declaration.id, tag: declaration.tag, title: declaration.title, stage: view.stage, specifications: servedSpecifications(declaration.specifications, specifications), cost: cost(runs), tasks };
     }),
   );
   const specificationStates = specifications.map((specification) => ({ ...specification, ...specificationState(specification, states) }));
-  return { plan: plan.plan, ...planStageFields(plan), specifications: specificationStates, waves: states };
+  return { plan: plan.plan, ...planStageFields(plan), specifications: specificationStates, waves: states, unknown };
 }
 
-function landingFailure(result: Exclude<MergeResult, { kind: "merged" }>): string {
+function landingFailure(plan: PlanState, result: Exclude<MergeResult, { kind: "merged" }>): string {
   switch (result.kind) {
     case "conflict":
-      return `the rebase conflicts on ${result.files.join(", ")}; resolve it in the central worktree`;
+      return syncConflictText(plan, result.files);
     case "gate_failed":
       return `the merge gate ${result.run.failing.argv.join(" ")} failed`;
     case "dirty":

@@ -29,7 +29,7 @@ export interface NotifierOptions {
   /** Checked on every look: a session that became a task's own delivers nothing. */
   isTaskSession: () => boolean;
   onError?: (error: unknown) => void;
-  /** After every look: the looks of all of this origin's waves (the finished ones as last read), its plans' agents and other agents. */
+  /** After every look: the tree's input `noticeInputs` built, as `waves.list {origin}` builds it. */
   onWaves?: (input: TreeInput) => void;
   /** The factory checkout this plugin was loaded from: its first new commit is told once, later ones are not. */
   factoryCheckout: string;
@@ -86,7 +86,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
   const finishedTasks = new Map<string, { sessionId: string; path: string; stamp: string | null }>();
   /** The session file of every task of this origin read so far, by id: stamped before the next read. */
   const sessionPaths = new Map<string, string>();
-  /** This origin's waves that are final and delivered, by id: never read again, their look as last read. */
+  /** This origin's waves in the listing's scope that are final and delivered, by id: never read again, their look as last read stands in for a fresh one. */
   const finishedWaves = new Map<string, TreeWave>();
   /** This origin's scouts whose report is delivered: never read again. */
   const reportedScouts = new Set<string>();
@@ -197,6 +197,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
       // Final when read, the file stamped before that read: a task first read here is read once more first.
       if (seen !== undefined && seen.path === task.sessionPath && task.isFinal) finishedTasks.set(task.id, { sessionId: task.sessionId, path: seen.path, stamp: seen.stamp });
     }
+    // Kept only while in the look's scope (`settled`): a final wave that left it comes as its kept fold.
     const settledWaves = new Set(look.settled.waves);
     for (const id of finishedWaves.keys()) if (!settledWaves.has(id)) finishedWaves.delete(id);
     for (const wave of look.tree.waves) if (settledWaves.has(wave.view.id)) finishedWaves.set(wave.view.id, wave);

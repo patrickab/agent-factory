@@ -255,7 +255,7 @@ describe("waves", () => {
     const wave = await startWave(repo, [spec("a")], { plan: plan.plan });
     const report = (await callAction("plans.report", { plan: plan.plan }, { cwd: repo })) as { waves: { tag: string; tasks: unknown[]; feedback: number; cost: number; rejections: unknown[]; timeouts: number }[] };
     expect(report.waves.map((reported) => reported.tag)).toEqual([wave.tag]);
-    expect(report.waves[0]).toMatchObject({ feedback: 0, cost: 0, rejections: [], timeouts: 0 });
+    expect(report.waves[0]).toMatchObject({ feedback: 0, cost: null, rejections: [], timeouts: 0 });
   });
 
   test("the brief of a plan's orchestrated wave holds the plan's specifications with their requirements and the specifications it serves", async () => {

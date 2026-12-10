@@ -52,6 +52,14 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 | reviewer | approves or rejects; blocker and major findings start the next round or a `fix:` task |
 | factory | everything state decides: when a task or wave starts, merges and lands, where a notice goes |
 
+## Numbers
+
+- Every cost, time and count is computed in one module (`src/metrics.ts`) from one run per agent; an agent's run reads the sessions its agent records name
+- Costs are dollars, unrounded, in every answer; a card's `cost` is the one field in cents
+- What cannot be known (a started agent whose session file is gone) is `null`, never 0: left out of every sum and named in `unknown`
+- Every per-task number names its window (the plans it spans); a table's foot sums its rows
+- A wave turning final keeps its runs and its tasks' facts in its log (`kept`), so its numbers outlive its session files
+
 ## The supervisor's loop
 
 1. Declare the whole plan: approve its brainstorm plan record (the factory declares one wave per specification), else `waves.start` per wave with `after`; settle shared interfaces in contracts

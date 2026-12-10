@@ -129,12 +129,6 @@ export function allCancelled(fold: WaveFold, states: TaskStates): boolean {
   return fold.tasks.length > 0 && fold.tasks.every((task) => waveTaskState(task, states) === "cancelled");
 }
 
-/** `total`: tasks not cancelled; `done`: tasks done. */
-export function waveCounts(fold: WaveFold, states: TaskStates): { total: number; done: number } {
-  const all = fold.tasks.map((task) => waveTaskState(task, states));
-  return { total: all.filter((state) => state !== "cancelled").length, done: all.filter((state) => state === "done").length };
-}
-
 // ---- validation ----
 
 /**

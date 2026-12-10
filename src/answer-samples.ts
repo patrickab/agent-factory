@@ -301,6 +301,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
         },
         "agents": [
           {
+            "origin": null,
+            "plan": "agent-factory/waves",
+            "wave": null,
+            "task": null,
             "started": "2025-01-02T09:50:00.000Z",
             "time": 300000,
             "agent": {
@@ -308,7 +312,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "model": "test/big",
               "thinking": null
             },
-            "wave": null,
+            "tag": null,
             "usage": {
               "input": 10,
               "output": 10,
@@ -332,12 +336,19 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
     "tree": {
       "header": {
         "active": 3,
-        "cost": 38.3,
-        "costPerTask": null,
-        "timePerTask": null,
-        "allInCostPerTask": null,
-        "planTimePerTask": null,
-        "averagedPlans": 0
+        "cost": 9,
+        "perTask": {
+          "window": {
+            "kind": "plans",
+            "n": 10
+          },
+          "plans": 0,
+          "tasks": 0,
+          "cost": null,
+          "allInCost": null,
+          "time": null,
+          "throughput": null
+        }
       },
       "now": [
         {
@@ -357,7 +368,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "facts": [
             "waves"
           ],
-          "cost": 18.4,
+          "cost": 7.5,
           "status": "building",
           "open": true,
           "detail": null,
@@ -705,7 +716,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "description": "agent-factory",
           "step": "",
           "facts": [],
-          "cost": 19.9,
+          "cost": 9,
           "status": "working",
           "open": false,
           "detail": null,
@@ -752,7 +763,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "description": "the wave mechanism",
               "step": "",
               "facts": [],
-              "cost": 18.4,
+              "cost": 7.5,
               "status": "building",
               "open": true,
               "detail": null,
@@ -932,7 +943,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "name": "app"
             }
           ],
-          "id": "plans/plan:waves",
+          "id": "plans/plan:agent-factory/waves",
           "kind": "plan",
           "name": "waves"
         }
@@ -953,7 +964,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "description": "the wave mechanism",
           "step": "",
           "facts": [],
-          "cost": 18.4,
+          "cost": null,
           "status": "building",
           "open": false,
           "detail": null,
@@ -1008,7 +1019,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             },
             {
               "mark": null,
-              "time": 0,
+              "time": null,
               "context": null,
               "tier": null,
               "count": {
@@ -1061,11 +1072,16 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "kind": "wave",
           "name": "app"
         }
-      ]
+      ],
+      "unknown": []
     },
     "agents": {
       "rows": [
         {
+          "origin": null,
+          "plan": "agent-factory/waves",
+          "wave": null,
+          "task": null,
           "started": "2025-01-02T09:50:00.000Z",
           "time": 300000,
           "agent": {
@@ -1073,7 +1089,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null
           },
-          "wave": null,
+          "tag": null,
           "usage": {
             "input": 10,
             "output": 10,
@@ -1092,6 +1108,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "type": "architect"
         },
         {
+          "origin": "0197c0de-5555-7666-8777-888899990000",
+          "plan": null,
+          "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+          "task": null,
           "started": "2025-01-02T10:00:00.000Z",
           "time": 60000,
           "agent": {
@@ -1099,7 +1119,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null
           },
-          "wave": "factory/w1",
+          "tag": "factory/w1",
           "usage": {
             "input": 100,
             "output": 2000,
@@ -1118,6 +1138,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "type": "orchestrator"
         },
         {
+          "origin": "0197c0de-5555-7666-8777-888899990000",
+          "plan": null,
+          "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+          "task": null,
           "started": "2025-01-02T10:01:00.000Z",
           "time": 60000,
           "agent": {
@@ -1125,7 +1149,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null
           },
-          "wave": "factory/w1",
+          "tag": "factory/w1",
           "usage": {
             "input": 100,
             "output": 2000,
@@ -1144,6 +1168,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "type": "reviewer"
         },
         {
+          "origin": "0197c0de-5555-7666-8777-888899990000",
+          "plan": null,
+          "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+          "task": "record00-1111-4222-8333-944445555666",
           "started": "2025-01-02T10:01:00.000Z",
           "time": 60000,
           "agent": {
@@ -1151,7 +1179,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null
           },
-          "wave": "factory/w1",
+          "tag": "factory/w1",
           "usage": {
             "input": 100,
             "output": 2000,
@@ -1170,6 +1198,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "type": "coder"
         },
         {
+          "origin": "0197c0de-5555-7666-8777-888899990000",
+          "plan": null,
+          "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+          "task": "actions0-1111-4222-8333-944445555666",
           "started": "2025-01-02T10:01:00.000Z",
           "time": 60000,
           "agent": {
@@ -1177,7 +1209,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null
           },
-          "wave": "factory/w1",
+          "tag": "factory/w1",
           "usage": {
             "input": 100,
             "output": 2000,
@@ -1196,6 +1228,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "type": "coder"
         },
         {
+          "origin": "0197c0de-5555-7666-8777-888899990000",
+          "plan": null,
+          "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+          "task": null,
           "started": "2025-01-02T10:01:00.000Z",
           "time": 60000,
           "agent": {
@@ -1203,7 +1239,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null
           },
-          "wave": "factory/w1",
+          "tag": "factory/w1",
           "usage": {
             "input": 100,
             "output": 2000,
@@ -1222,6 +1258,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "type": "scout"
         }
       ],
+      "window": {
+        "kind": "listed",
+        "ms": 86400000
+      },
       "foot": [
         {
           "type": "architect",
@@ -1252,6 +1292,38 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "count": 1,
           "cost": 1.5,
           "time": 60000
+        }
+      ],
+      "totals": [
+        {
+          "type": "orchestrator",
+          "count": 1,
+          "cost": 1.5,
+          "time": 60000
+        },
+        {
+          "type": "reviewer",
+          "count": 1,
+          "cost": 1.5,
+          "time": 60000
+        },
+        {
+          "type": "coder",
+          "count": 2,
+          "cost": 3,
+          "time": 120000
+        },
+        {
+          "type": "scout",
+          "count": 1,
+          "cost": 1.5,
+          "time": 60000
+        },
+        {
+          "type": "architect",
+          "count": 1,
+          "cost": 1.5,
+          "time": 300000
         }
       ]
     },
@@ -1390,11 +1462,8 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "title": "Who merges a wave?",
             "state": null,
             "status": "answered",
-            "cost": 0,
-            "tokens": {
-              "input": 0,
-              "output": 0
-            },
+            "cost": null,
+            "tokens": null,
             "from": [
               "idea-1"
             ],
@@ -1511,11 +1580,8 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "title": "the docs",
             "state": "pending",
             "status": "building",
-            "cost": 0,
-            "tokens": {
-              "input": 0,
-              "output": 0
-            },
+            "cost": null,
+            "tokens": null,
             "from": [
               "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
             ],
@@ -1814,11 +1880,8 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "title": "Who merges a wave?",
           "state": null,
           "status": "answered",
-          "cost": 0,
-          "tokens": {
-            "input": 0,
-            "output": 0
-          },
+          "cost": null,
+          "tokens": null,
           "from": [
             "idea-1"
           ],
@@ -1935,11 +1998,8 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "title": "the docs",
           "state": "pending",
           "status": "building",
-          "cost": 0,
-          "tokens": {
-            "input": 0,
-            "output": 0
-          },
+          "cost": null,
+          "tokens": null,
           "from": [
             "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
           ],
@@ -2208,6 +2268,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           }
         ]
       }
-    ]
+    ],
+    "unknown": []
   }
 };

@@ -10,7 +10,6 @@
  * - Informing wave and task notices older than `lastTurnAt` come folded, one line per plan, before the others
  * - Neither action has a view: no role's `factory` tool offers them
  */
-import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { action, namespace } from "./action.ts";
@@ -31,7 +30,7 @@ import { tasksDir } from "./tasks.ts";
 import { fileStamp, ifMissing, isRecord, short } from "./util.ts";
 import type { TreeInput } from "./view-rows.ts";
 import { waveFinal } from "./wave-record.ts";
-import { wavePath, wavesDir } from "./wave-store.ts";
+import { wavesDir } from "./wave-store.ts";
 import { noticeInputs } from "./wave-views.ts";
 
 /** Each repository's stored settings as a session last saw them: JSON by key. */
@@ -54,7 +53,7 @@ type LookRequest = {
  * `notices.pending`'s answer.
  * - `notices`: claimed, in sending order; the last starts a turn when one of them needs an answer
  * - `tasks`: the tasks read, `isFinal` as read; `settled`: the waves final and delivered (read now or skipped and still
- *   there) and the peers' tasks final when read
+ *   in the listing's scope; one that left it comes as its kept fold) and the peers' tasks final when read
  * - `scouts`: `open` not reported yet, `reported` delivered by now; `watch`: the dirs to watch besides session dirs
  */
 type NoticeLook = {
@@ -132,13 +131,13 @@ async function scoutsOf(origin: string, skip: ReadonlySet<string>, delivered: Re
 
 async function lookNotices(request: LookRequest): Promise<NoticeLook> {
   const { origin, skip } = request;
-  const { tasks, waves, ended, maps, peers, plans, others, brainstorm } = await noticeInputs(origin, skip, request.repo);
+  const { tasks, waves, tree, settled, peers } = await noticeInputs(origin, skip, request.repo);
+  const { brainstorm } = tree;
   const watch = {
     dirs: [tasksDir(), wavesDir(), join(scoutsDir(), callerKey({ kind: "session", id: origin })), proofsDir(), landHooksDir()],
     brainstorm: brainstorm === null ? null : join(memoryStoreRoot(), brainstorm.store, "run"),
   };
   const taskFiles = tasks.map((task) => ({ id: task.id, sessionId: task.sessionId, sessionPath: task.sessionPath, isFinal: isTaskFinal(task) }));
-  const tree: TreeInput = { waves, ended, plans, maps, others, brainstorm };
   // Every look, not only the first: work interrupted while the session runs is retried too.
   const retries = await claimRetries(origin, tasks, waves);
   if (retries.length > 0) {
@@ -161,13 +160,13 @@ async function lookNotices(request: LookRequest): Promise<NoticeLook> {
   // Claimed here or by a racing session: delivered either way.
   const newlyReported = scouts.open.filter((scout) => keys.has(scoutNoticeKey(scout.view.id))).map((scout) => scout.view.id);
   const finalWaves = waves.filter((wave) => waveFinal(wave.view.stage)).map((wave) => wave.view.id);
-  const keptWaves = [...skip.waves].filter((id) => existsSync(wavePath(id)));
+
   return {
     retries: [],
     notices: [...foldedNotices(origin, folded), ...complete],
     tree,
     tasks: taskFiles,
-    settled: { waves: [...finalWaves, ...keptWaves], peers: peers.tasks.filter(isTaskFinal).map((task) => task.id) },
+    settled: { waves: [...finalWaves, ...settled], peers: peers.tasks.filter(isTaskFinal).map((task) => task.id) },
     scouts: { open: scouts.open.map((scout) => ({ id: scout.view.id, dir: scout.dir })), reported: [...scouts.reported, ...newlyReported] },
     watch,
     settings: settings.settings,

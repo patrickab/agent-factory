@@ -49,14 +49,9 @@ export function outputTail(output: string, chars: number = ERROR_TAIL_CHARS): st
   return output.trim().slice(-chars) || "killed";
 }
 
-/** Integer cents: a card's `cost`. */
-export function toCents(dollars: number): number {
-  return Math.round(dollars * 100);
-}
-
-/** Dollars rounded to two decimals: the views' `cost`. */
-export function roundDollars(dollars: number): number {
-  return Math.round(dollars * 100) / 100;
+/** A cost in dollars as whole cents, the unit of `FactoryCard.cost`; undefined while unknown. */
+export function toCents(dollars: number | null | undefined): number | undefined {
+  return dollars === null || dollars === undefined ? undefined : Math.round(dollars * 100);
 }
 
 /** Milliseconds as whole minutes, rounded: `41m`, `1h06m`. */
@@ -93,9 +88,9 @@ export function kiloTokens(tokens: number): string {
   return `${Math.round(tokens / 1000)}k`;
 }
 
-/** `$2.10`. */
-export function dollars(cost: number): string {
-  return `$${cost.toFixed(2)}`;
+/** `$2.10`; `?` for an unknown cost. */
+export function dollars(cost: number | null): string {
+  return cost === null ? "?" : `$${cost.toFixed(2)}`;
 }
 
 /** `jsonLines` of the file `path`; none when it does not exist. */

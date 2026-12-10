@@ -71,3 +71,9 @@ export async function sessionFile(session: AgentSession): Promise<string | null>
   const name = (await ifMissing(readdir(session.dir), [])).find((file) => file.endsWith(`_${session.id}.jsonl`));
   return name === undefined ? null : join(session.dir, name);
 }
+
+/** The file of the latest session the records of `handle` name, null before its launch. */
+export async function latestSessionFile(records: readonly AgentRecord[], handle: string): Promise<string | null> {
+  const session = agentSessions(records, handle).at(-1);
+  return session === undefined ? null : sessionFile(session);
+}

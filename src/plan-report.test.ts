@@ -60,11 +60,11 @@ async function planWithTwoWaves(): Promise<{ repo: string; store: string; orches
 
 test("plans.report answers each wave's orchestrator output and cost, reviews and every task with its state", async () => {
   const { store, orchestrated, plain } = await planWithTwoWaves();
-  type Wave = { id: string; orchestrator: { output: number; cost: number }; reviews: number; tasks: { key: string; state: string; questions: number }[] };
+  type Wave = { id: string; orchestrator: { output: number | null; cost: number | null }; reviews: number; tasks: { key: string; state: string; questions: number }[] };
   const report = (await callAction("plans.report", { plan: store })) as { waves: Wave[] };
   const waveOf = (id: string) => report.waves.find((wave) => wave.id === id);
   expect(waveOf(orchestrated)).toMatchObject({ orchestrator: { output: ORCHESTRATOR_OUTPUT, cost: ORCHESTRATOR_COST }, reviews: 0, tasks: [{ key: "lone", state: "pending", questions: 0 }] });
-  expect(waveOf(plain)).toMatchObject({ orchestrator: { output: 0, cost: 0 } });
+  expect(waveOf(plain)).toMatchObject({ orchestrator: { output: null, cost: null } });
 });
 
 test("plans.report answers the distinct recorded launches of orchestrator, reviewer and architect, the scouts and the tasks' agents", async () => {
@@ -244,6 +244,7 @@ test("plans.report and run/report.md answer the plan's map use: log counts, cite
 
   const { map } = (await callAction("plans.report", { plan: store })) as { map: unknown };
   expect(map).toEqual({ pagesDelivered: 3, pagesCurrent: 2, confirms: 1, replacements: 2, refusedWrites: 1, pagesCited: 1, orchestratorReadsBeforeFirstTask: [{ wave: "plan/w1", reads: 2 }] });
+  await writePlanReport(store);
   expect(await readMapReport(store)).toEqual(map as MapReport);
   expect(readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8")).toContain("## Map");
 });
@@ -336,6 +337,6 @@ test("planCard puts merged waves serving no specification into one specification
   await expect(planCard(store)).rejects.toMatchObject({ code: "refused" });
   await appendPlanEvent(store, { kind: "landed", target: "main", commit: head });
   const built = await planCard(store);
-  expect(built.specifications).toEqual([{ id: "other", title: "waves serving no specification", repo: basename(repo), cost: 0 }]);
+  expect(built.specifications).toEqual([{ id: "other", title: "waves serving no specification", repo: basename(repo) }]);
   expect([built.minors, built.summary]).toEqual([undefined, undefined]);
 });
