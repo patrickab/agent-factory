@@ -13,8 +13,10 @@
  * - Every append rewrites the empty marker `wavesDir()/<id>.changed` (`waveChangedPath`): the notifier watches
  *   `wavesDir()`, while the log lies in the wave's home
  * - Invariant 8, a wave never waits silently: a `stage` event may carry `detail`, one sentence on why
+ * - A `gate` event stores the `GateStep`s of its run as `gates.ts` gives them; the fold maps them to `WaveGate`
  */
 import { type AgentLaunch, type ModelRole, type PointsSummary, type State, type TaskRole, THINKING_LEVELS, type ThinkingLevel, type Tier, type Timeout, type WaveDeclaration, type WaveGate, type WaveMerge, type WaveReason, type WaveReview, type WaveStage, type WaveTime, type WaveUpdate } from "./answers.ts";
+import type { GateStep } from "./gates.ts";
 import type { ContractChange } from "./contracts.ts";
 import type { FactoryCard } from "./cards.ts";
 import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
@@ -23,7 +25,7 @@ import { dirname, join } from "node:path";
 import { closeSpan, isFinal, type Spent } from "./state.ts";
 import { withLock } from "./lock.ts";
 import { type StructuredBody, type TaskBody } from "./task-shape.ts";
-import { errorText, FactoryError, ifMissing, writeAtomic } from "./util.ts";
+import { errorText, FactoryError, ifMissing, outputTail, writeAtomic } from "./util.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { tagInGroup } from "./tasks.ts";
 import { isWaveId, waveChangedPath, waveDir, waveHome, waveLockPath, waveLogPath, wavePath, wavePokePath, wavesDir } from "./wave-poke.ts";
@@ -127,7 +129,8 @@ export type WaveEvent =
   | { at: string; kind: "proof"; base: string; proof?: string }
   /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given. */
   | { at: string; kind: "orchestrated"; summary: string; goal: string; deviations?: string[]; owner_changes?: string[]; breaking?: string[]; follow_ups?: string[] }
-  | ({ kind: "gate"; commit?: string } & WaveGate)
+  /** The `GateStep`s of a suite (`review`, on `commit`) or a merge's gates; `baseRed`: its failing files red on the base too. */
+  | { at: string; kind: "gate"; phase: WaveGate["phase"]; steps: GateStep[]; commit?: string; baseRed?: string[] }
   | ({ kind: "review" } & WaveReview)
   | ({ kind: "task_review" } & WaveTaskReview)
   | ({ kind: "merge" } & WaveMerge)
@@ -208,7 +211,7 @@ export function awaitsWaveRuling(stage: WaveStage, isOrchestrated: boolean, even
   if (!isOrchestrated || stageEvent?.kind !== "stage" || !awaitsRuling(events, null, stageEvent.at)) return false;
   if (stage === "blocked" && stageEvent.reason === "rejected") return true;
   const before = events[stageIndex - 1];
-  const isFailedSuite = before?.kind === "gate" && !before.passed;
+  const isFailedSuite = before?.kind === "gate" && !before.steps.every(gateStepPassed);
   return stage === "blocked" && stageEvent.reason === "gates" && isFailedSuite;
 }
 
@@ -313,7 +316,7 @@ type WaveState = { declaration: WaveDeclaration; fold: WaveFold } | null;
 
 const WAVE_FOLD: Fold<WaveState> = {
   // A new version whenever `applyWaveEvent` or `WaveFold` changes: memory-store then replays each wave once.
-  version: "1",
+  version: "2",
   initial: null,
   // Steps in place: memory-store hands each fold a state of its own, parsed from its file or replayed from `initial`.
   step(state, action) {
@@ -578,6 +581,27 @@ function firstStage(declaration: WaveDeclaration): WaveStage {
   return declaration.goal === undefined ? "building" : "orchestrating";
 }
 
+/** Whether a gate step passed: exit 0, not killed. */
+export function gateStepPassed(step: GateStep): boolean {
+  return step.exitCode === 0 && !step.killed;
+}
+
+/** A `gate` event as the wave shows it: passed when every step passed, the output tail of the last step run. */
+function waveGate(event: Extract<WaveEvent, { kind: "gate" }>): WaveGate {
+  const { at, phase, steps, baseRed } = event;
+  const last = steps.at(-1);
+  const flaky = steps.flatMap((step) => step.flaky ?? []);
+  return {
+    at,
+    phase,
+    passed: steps.every(gateStepPassed),
+    wallMs: steps.reduce((sum, step) => sum + step.durationMs, 0),
+    log: last === undefined ? null : outputTail(last.outputTail),
+    ...(flaky.length === 0 ? {} : { flaky }),
+    ...(baseRed === undefined ? {} : { baseRed }),
+  };
+}
+
 /** Applies one event to `fold` in place. */
 function applyWaveEvent(fold: WaveFold, declaration: WaveDeclaration, event: WaveEvent): void {
   switch (event.kind) {
@@ -638,9 +662,9 @@ function applyWaveEvent(fold: WaveFold, declaration: WaveDeclaration, event: Wav
       if (event.goal === undefined || event.goal === fold.goal) fold.orchestration = event.summary;
       break;
     case "gate": {
-      const { kind: _kind, commit, ...gate } = event;
+      const gate = waveGate(event);
       fold.gates.push(gate);
-      if (gate.phase === "review" && gate.passed && commit !== undefined) fold.gatedCommit = commit;
+      if (gate.phase === "review" && gate.passed && event.commit !== undefined) fold.gatedCommit = event.commit;
       break;
     }
     case "review": {

@@ -81,7 +81,7 @@ test("a task blocked after its rounds in an orchestrated wave reaches the superv
 });
 
 test("a wave whose own suites failed goes to its orchestrator first; a failed gate proof, a ruled one or one without a goal reaches the supervisor", () => {
-  const failedGate = { kind: "gate", passed: false } as { kind: string };
+  const failedGate = { kind: "gate", steps: [{ argv: ["false"], exitCode: 1, killed: false, durationMs: 0, outputTail: "" }] } as { kind: string };
   const stage = { kind: "stage", stage: "blocked", reason: "gates", at: "t2" } as { kind: string };
   const ruling = (at: string) => ({ kind: "ruling", key: null, at }) as { kind: string };
   const blocked = (over: Partial<WaveView>, events: { kind: string }[]) => wave({ stage: "blocked", reason: "gates", ...over }, [{ kind: "tasks" }, ...events]);

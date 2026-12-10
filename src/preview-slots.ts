@@ -1,27 +1,27 @@
 /**
  * The factory's pool of warm preview slots (contracts preview-slots, preview-pool-api): each slot serves one snapshot
  * of a caller's working tree through the repository's `preview_slot.runner` on a fixed port and database.
- * - State under `<factory home>/preview-slots/`: per slot `<n>/slot.json`, the `<n>/hold` pid lock (a holder that dies
- *   frees its slot), `<n>/runner.log`; `pool.lock` serialises choosing a slot, `waiting/` holds the queue markers of
- *   pi-slots' queue (`writeMarker`/`liveMarkers`)
+ * - The queue, `pool.lock` and the `<n>/hold` pid locks are `pool.ts`'s; this module keeps the runner, port, database
+ *   and the choice order
+ * - State under `<factory home>/preview-slots/`: per slot `<n>/slot.json` and `<n>/runner.log` besides the pool's files
  * - A process holds at most one slot (`heldSlot`): its next claim switches that slot again
  * - The runner restarts only when it is dead, the repository or argv changed, or the diff touches `restart_files`;
  *   else it keeps serving while the folder switches under it (hot reload). The folder keeps git-ignored files
  * - Ports never hit the owner's dev instance or the backend's previews (`isReservedPort`): such a base is an error
  */
 import { totalmem } from "node:os";
-import { mkdir, readFile, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { loadTaskFiles, protectedPaths } from "./config.ts";
 import { git, primaryCheckout, snapshotCommit } from "./git.ts";
 import { worktreePath } from "./launch.ts";
-import { lockFile, lockHeld, procAlive, procStart, unlockFile, withLock } from "./lock.ts";
+import { procAlive, procStart } from "./lock.ts";
 import { prepareSlotFolder, removeSlotFolder } from "./pi-slots-folder.ts";
-import { liveMarkers, writeMarker } from "./pi-slots.ts";
+import { pool, poolSize, sizeByMemory, type MemoryLadder, type Pool } from "./pool.ts";
 import { commandEnv, runCommand } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { spawnDetached, stopProcesses } from "./spawn.ts";
-import { FactoryError, isBusy, outputTail, writeAtomic } from "./util.ts";
+import { FactoryError, outputTail, writeAtomic } from "./util.ts";
 
 export const PREVIEW_SLOT_STATES = ["starting", "ready", "failed", "idle"] as const;
 export type PreviewSlotState = (typeof PREVIEW_SLOT_STATES)[number];
@@ -66,11 +66,11 @@ interface SlotRecord {
 }
 
 const GB = 1e9;
-const LARGE_MACHINE_BYTES = 64 * GB;
-const MEDIUM_MACHINE_BYTES = 32 * GB;
-const LARGE_POOL_SIZE = 4;
-const MEDIUM_POOL_SIZE = 2;
-const SMALL_POOL_SIZE = 1;
+const SIZE_BY_MEMORY: MemoryLadder = [
+  { fromBytes: 0, size: 1 },
+  { fromBytes: 32 * GB, size: 2 },
+  { fromBytes: 64 * GB, size: 4 },
+];
 const DEFAULT_PORT_BASE = 8500;
 const PORT_STEP = 10;
 /** The owner's dev instance (2999, 8001) and the backend's task previews (8100-8199). */
@@ -78,7 +78,6 @@ const isReservedPort = (port: number): boolean => port === 2999 || port === 8001
 const READY_TIMEOUT_MS = 5 * 60_000;
 const READY_PROBE_TIMEOUT_MS = 1000;
 const POLL_MS = 200;
-const POOL_LOCK_WAIT_MS = 60_000;
 
 /** The slot this process holds, null when none. */
 let heldSlot: number | null = null;
@@ -88,19 +87,15 @@ let claimsInFlight: Promise<unknown> = Promise.resolve();
 
 /** Pool size: FACTORY_PREVIEW_SLOTS when a positive integer, else 4 at >= 64e9 bytes, 2 at >= 32e9, else 1. */
 export function previewPoolSize(env: Record<string, string | undefined>, memoryBytes: number): number {
-  const override = env.FACTORY_PREVIEW_SLOTS?.trim() ?? "";
-  if (/^\d+$/.test(override) && Number(override) > 0) return Number(override);
-  if (memoryBytes >= LARGE_MACHINE_BYTES) return LARGE_POOL_SIZE;
-  if (memoryBytes >= MEDIUM_MACHINE_BYTES) return MEDIUM_POOL_SIZE;
-  return SMALL_POOL_SIZE;
+  return poolSize(env.FACTORY_PREVIEW_SLOTS, sizeByMemory(memoryBytes, SIZE_BY_MEMORY));
 }
 
-const poolSize = (): number => previewPoolSize(process.env, totalmem());
 const poolDir = (): string => join(factoryHome(), "preview-slots");
-const waitingDir = (): string => join(poolDir(), "waiting");
+/** Read at each use: the factory home and the size may change between calls. */
+const previewPool = (): Pool<PreviewHolder> => pool<PreviewHolder>({ dir: poolDir(), size: previewPoolSize(process.env, totalmem()), pollMs: POLL_MS });
+const slotNumbers = (slots: Pool<PreviewHolder>): number[] => Array.from({ length: slots.size }, (_, index) => index + 1);
 const slotDir = (slot: number): string => join(poolDir(), String(slot));
 const recordFile = (slot: number): string => join(slotDir(slot), "slot.json");
-const holdLock = (slot: number): string => join(slotDir(slot), "hold");
 const runnerLog = (slot: number): string => join(slotDir(slot), "runner.log");
 const slotFolder = (repo: string, slot: number): string => worktreePath(repo, `preview-slot-${slot}`);
 const slotUrl = (slot: number): string => `http://127.0.0.1:${slotPort(slot)}/`;
@@ -157,49 +152,24 @@ async function claimSlot(input: { folder: string; holder: PreviewHolder; signal?
 
 /** A free slot, its hold taken, once this process's turn in the queue came; an aborted `signal` ends the wait. */
 async function takeSlot(repo: string, holder: PreviewHolder, signal: AbortSignal | undefined): Promise<number> {
-  await mkdir(waitingDir(), { recursive: true });
-  let marker: string | null = null;
-  try {
-    for (;;) {
-      const queue = await liveMarkers<PreviewHolder>(waitingDir());
-      const isOurTurn = queue.length === 0 || queue[0]?.name === marker;
-      const slot = isOurTurn ? await withLock(join(poolDir(), "pool.lock"), "the preview pool is busy", POOL_LOCK_WAIT_MS, () => chooseFreeSlot(repo, holder)) : null;
-      if (slot !== null) return slot;
-      if (signal?.aborted) throw new FactoryError("failed", `the claim of a preview slot by ${holder.role} ${holder.task} was aborted while queued`);
-      if (marker === null) marker = await writeMarker(waitingDir(), holder);
-      else await Bun.sleep(POLL_MS);
-    }
-  } finally {
-    if (marker !== null) await rm(join(waitingDir(), marker), { force: true });
-  }
+  const slots = previewPool();
+  const slot = await slots.take(holder, { choose: () => chooseFreeSlot(slots, repo, holder), stop: () => signal?.aborted ?? false });
+  if (slot === null) throw new FactoryError("failed", `the claim of a preview slot by ${holder.role} ${holder.task} was aborted while queued`);
+  return slot;
 }
 
 /** Under `pool.lock`: one serving `repo` first, then a never used one, then any free one; null when all are held. */
-async function chooseFreeSlot(repo: string, holder: PreviewHolder): Promise<number | null> {
-  const slots = Array.from({ length: poolSize() }, (_, index) => index + 1);
-  const records = new Map(await Promise.all(slots.map(async (slot) => [slot, await readRecord(slot)] as const)));
+async function chooseFreeSlot(slots: Pool<PreviewHolder>, repo: string, holder: PreviewHolder): Promise<number | null> {
+  const numbers = slotNumbers(slots);
+  const records = new Map(await Promise.all(numbers.map(async (slot) => [slot, await readRecord(slot)] as const)));
   const rank = (slot: number): number => {
     const servedRepo = records.get(slot)?.repo ?? null;
     if (servedRepo === repo) return 0;
     return servedRepo === null ? 1 : 2;
   };
-  for (const slot of [...slots].sort((a, b) => rank(a) - rank(b))) {
-    if (!(await takeHold(slot))) continue;
-    await writeRecord(slot, { ...(records.get(slot) ?? freshRecord(slot)), holder });
-    return slot;
-  }
-  return null;
-}
-
-async function takeHold(slot: number): Promise<boolean> {
-  await mkdir(slotDir(slot), { recursive: true });
-  try {
-    await lockFile(holdLock(slot), `preview slot ${slot} is held`);
-    return true;
-  } catch (error) {
-    if (isBusy(error)) return false;
-    throw error;
-  }
+  const slot = await slots.holdFree(numbers.sort((a, b) => rank(a) - rank(b)));
+  if (slot !== null) await writeRecord(slot, { ...(records.get(slot) ?? freshRecord(slot)), holder });
+  return slot;
 }
 
 /** The held slot at `commit` of `repo`, its runner restarted when needed, once its port answers HTTP. */
@@ -276,22 +246,22 @@ export async function releasePreviewSlot(): Promise<boolean> {
   try {
     if (record !== null) await writeRecord(slot, { ...record, holder: null });
   } finally {
-    await unlockFile(holdLock(slot));
+    await previewPool().release(slot);
   }
   return true;
 }
 
 /** The pool as `previews.list` answers it (contract preview-slots section 4); read-only, no lock. */
 export async function listPreviewSlots(): Promise<PreviewsList> {
-  const slotNumbers = Array.from({ length: poolSize() }, (_, index) => index + 1);
-  const slots = await Promise.all(slotNumbers.map(slotView));
-  const queued = (await liveMarkers<PreviewHolder>(waitingDir())).length;
+  const previews = previewPool();
+  const slots = await Promise.all(slotNumbers(previews).map((slot) => slotView(previews, slot)));
+  const queued = (await previews.look()).length;
   return { slots, queued };
 }
 
-async function slotView(slot: number): Promise<PreviewSlotView> {
+async function slotView(slots: Pool<PreviewHolder>, slot: number): Promise<PreviewSlotView> {
   const record = await readRecord(slot);
-  const isHeld = await lockHeld(holdLock(slot));
+  const isHeld = await slots.isHeld(slot);
   const view = { slot, url: slotUrl(slot), repo: record?.repo ?? null, commit: record?.commit ?? null, holder: isHeld ? (record?.holder ?? null) : null };
   if (record === null) return { ...view, state: "idle" };
   if (record.state === "failed") return { ...view, state: "failed" };

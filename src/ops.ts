@@ -11,7 +11,6 @@ import { repoStoreName } from "repo-map";
 import { commitMessageFallback, isConventionalTitle } from "./commitmsg.ts";
 import { loadTaskFiles, type TaskFiles } from "./config.ts";
 import { initDraft } from "./draft.ts";
-import { failingOnBase } from "./flaky-rerun.ts";
 import { coderFirstMessage } from "./launch.ts";
 import { contextPart, deliveredUses, recordContext } from "./context-launcher.ts";
 import { recordMapUse } from "./map-use.ts";
@@ -183,7 +182,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
     cancelled: () => runner.cancelled,
     pendingMessages: () => deps.hasPendingMessages(),
     config: () => taskFilesNow.config,
-    runCommand: (argv, env) => runner.run(argv, { cwd: root, ...(env ? { env } : {}) }),
+    checkout: { root, exec: runner.run, cleanup: runner.cleanup },
     diff: async () => treeDiff(runner.run, root, await taskBase(runner.run, root, task), await snapshotTree(runner.run, root)),
     review: (round, diff, gates) =>
       runReview({
@@ -215,12 +214,9 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       const changeGates = { gates: [...config.gates, ...config.task_gates], baseEnv: true };
       const isFastLane = task.settings.lane === "fast";
       const gates = wave !== null ? changeGates : isFastLane ? { ...changeGates, roundGates: [] } : {};
-      return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
-    },
-    // A standard standalone task's rounds ran the gates on its own tree: a red merge gate is its coder's to fix.
-    failingOnBase: async (argv, output) => {
-      const isRerunOnBase = (await deps.wave()) !== null || task.settings.lane === "fast";
-      return isRerunOnBase ? failingOnBase(runner, root, task, argv, output, taskFilesNow.config.hooks.after_create, () => runner.cancelled) : [];
+      // A standard standalone task's rounds ran the gates on its own tree: a red merge gate is its coder's to fix.
+      const rerunOnBase = wave !== null || isFastLane;
+      return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, rerunOnBase, ...gates });
     },
     openRebase: () => rebaseInProgress(runner.run, root),
     // A follow-up run on a done task is a commit of its own: the task title already named the first one.

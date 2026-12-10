@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseDir, expectError, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
-import { claimPreviewSlot, listPreviewSlots, previewPoolSize, releasePreviewSlot, type PreviewHolder } from "./preview-slots.ts";
+import { claimPreviewSlot, listPreviewSlots, releasePreviewSlot, type PreviewHolder } from "./preview-slots.ts";
 
 /** The repository side of contract preview-slots section 2: serves what it sees; exits at once when `fail` exists. */
 const RUNNER_STAND_IN = `import { existsSync, readFileSync } from "node:fs";
@@ -70,22 +70,6 @@ async function served(url: string): Promise<Served> {
   runnerPids.add(answer.pid);
   return answer;
 }
-
-describe("previewPoolSize", () => {
-  const cases: { memoryBytes: number; env: Record<string, string>; size: number }[] = [
-    { memoryBytes: 16e9, env: {}, size: 1 },
-    { memoryBytes: 32e9, env: {}, size: 2 },
-    { memoryBytes: 63.9e9, env: {}, size: 2 },
-    { memoryBytes: 64e9, env: {}, size: 4 },
-    { memoryBytes: 66.6e9, env: {}, size: 4 },
-    { memoryBytes: 16e9, env: { FACTORY_PREVIEW_SLOTS: "3" }, size: 3 },
-  ];
-  for (const { memoryBytes, env, size } of cases) {
-    test(`${memoryBytes} bytes ${JSON.stringify(env)} -> ${size}`, () => {
-      expect(previewPoolSize(env, memoryBytes)).toBe(size);
-    });
-  }
-});
 
 describe("claimPreviewSlot on a temp repository", () => {
   test("a claim serves the uncommitted working tree; only a restart_files change restarts the runner", async () => {

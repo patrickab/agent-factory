@@ -1,8 +1,8 @@
 /**
  * The gate proof: `merge_gates` of a branch's `factory.yaml` run on its tip in a worktree of its own, in the background,
  * so the supervisor learns whether the target holds before it declares a wave on it.
- * - The record `proofs/<id>.jsonl` is a `Log`: an `add` of the declaration, then one `end` event with the steps. Without
- *   an `end` it is `running` while its runner holds `<id>.runner.lock`, else `interrupted`
+ * - The record `proofs/<id>.jsonl` is a `Log`: an `add` of the declaration, then one `end` event with the `GateStep`s
+ *   (`ProofView.steps` maps them to `ProofStep`). Without an `end` it is `running` while its runner holds `<id>.runner.lock`, else `interrupted`
  * - `FACTORY_BASE` is the empty tree: the whole tree is the change. One rerun per step: passing then, the proof is `flaky`
  * - The worktree is removed (forced: gate output is scratch) before the `end` is written
  * - Its end, failing too, pokes the ended wave of a plan on its branch: a landing waits for it (`landPlan`)
@@ -12,7 +12,7 @@ import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { loadTaskFiles } from "./config.ts";
 import { byId, nonEmpty, primaryOf, type Handler } from "./core-shared.ts";
-import { runGateStep } from "./flaky-rerun.ts";
+import { runGates, type GateStep } from "./gates.ts";
 import { planBranch } from "./feature-plans.ts";
 import { checkedOutBranch, dropPackageSnapshots, git } from "./git.ts";
 import { localBranchExists, requireTarget, runAfterCreate, worktreePath } from "./launch.ts";
@@ -21,9 +21,8 @@ import { factoryHome, loadSettings } from "./settings.ts";
 import { lockFile, lockHeld, startRunner, unlockFile } from "./lock.ts";
 import { line, Log, record } from "memory-store";
 import type { RunnerEnv } from "./spawn.ts";
-import { passed } from "./state.ts";
 import { pokeWave } from "./wave-poke.ts";
-import { listWaves, waveFinal, type WaveFile } from "./waves.ts";
+import { gateStepPassed, listWaves, waveFinal, type WaveFile } from "./waves.ts";
 import { errorText, FactoryError, ifMissing, outputTail } from "./util.ts";
 
 export type ProofState = "running" | "passed" | "flaky" | "failing";
@@ -59,7 +58,7 @@ export interface ProofView extends ProofDeclaration {
   interrupted: boolean;
 }
 
-type End = { state: Exclude<ProofState, "running">; at: string; steps: ProofStep[]; step?: string; tail?: string; log?: string };
+type End = { state: Exclude<ProofState, "running">; at: string; steps: GateStep[]; step?: string; tail?: string; log?: string };
 
 export const PROOF_RUNNER_PATH = join(import.meta.dirname, "gates-prove.ts");
 
@@ -99,7 +98,7 @@ async function proofIds(): Promise<string[]> {
 export async function proofView(id: string): Promise<ProofView> {
   const lives = await lockHeld(proofLockPath(id));
   const { declaration, end } = await readProof(id);
-  const steps = end?.steps ?? [];
+  const steps = (end?.steps ?? []).map(proofStep);
   return {
     ...declaration,
     state: end?.state ?? "running",
@@ -110,6 +109,11 @@ export async function proofView(id: string): Promise<ProofView> {
     running: end === undefined && lives,
     interrupted: end === undefined && !lives,
   };
+}
+
+/** A stored gate step as the proof's view shows it. */
+function proofStep(step: GateStep): ProofStep {
+  return { command: step.argv.join(" "), passed: gateStepPassed(step), wallMs: step.durationMs, flaky: step.flaky ?? [] };
 }
 
 /** The proof whose id is `id` or starts with it. */
@@ -239,7 +243,7 @@ export async function runProof(id: string): Promise<void> {
     });
   }
   const path = proofWorktree(declaration);
-  const steps: ProofStep[] = [];
+  let steps: GateStep[] = [];
   let end: Omit<End, "at" | "steps"> = { state: "passed" };
   const fail = async (step: string, output: string) => {
     await writeFile(failingLogPath(id), output, "utf8");
@@ -263,17 +267,13 @@ export async function runProof(id: string): Promise<void> {
       await fail("hooks.after_create", hook === undefined ? errorText(error) : `${errorText(error)}\n\n${hook.output}`);
     }
     const emptyTree = await git(runner.cleanup, path, ["hash-object", "-t", "tree", "/dev/null"]);
-    for (const argv of hooked ? config.merge_gates : []) {
-      log(id, `gate ${argv.join(" ")}`);
-      const step = await runGateStep(argv, (env) => runner.run(argv, { cwd: path, env: { ...env, FACTORY_BASE: emptyTree } }), () => stopping);
-      const ok = passed(step.result);
-      steps.push({ command: argv.join(" "), passed: ok, wallMs: step.result.durationMs, flaky: step.flaky ?? [] });
-      if (!ok) {
-        await fail(argv.join(" "), step.result.output);
-        break;
-      }
+    if (hooked) {
+      log(id, "gates");
+      const gateRun = await runGates(config.merge_gates, { root: path, exec: runner.run, cleanup: runner.cleanup, env: { FACTORY_BASE: emptyTree }, gatesQueue: config.gates, stop: () => stopping });
+      steps = gateRun.steps;
+      if (gateRun.failing !== null) await fail(gateRun.failing.argv.join(" "), gateRun.failing.output);
+      if (gateRun.verdict === "flaky") end = { state: "flaky" };
     }
-    if (end.state === "passed" && steps.some((step) => step.flaky.length > 0)) end = { state: "flaky" };
   } catch (error) {
     await fail("the proof's worktree", errorText(error));
   } finally {

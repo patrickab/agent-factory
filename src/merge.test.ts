@@ -389,7 +389,7 @@ describe("mergeTask", () => {
     writeFileSync(join(other, "feature.txt"), "feature\n");
     const gateFailed = await mergeTask(input(other, await taskIn(other), gated([["false"]])));
     expect(gateFailed.gates).toHaveLength(1);
-    expect(gateFailed.result).toMatchObject({ kind: "gate_failed", gate: { argv: ["false"], result: { exitCode: 1 } } });
+    expect(gateFailed.result).toMatchObject({ kind: "gate_failed", run: { verdict: "failed", failing: { argv: ["false"], exitCode: 1 } } });
     // The rebase stays: the coder fixes the change on top of main.
     expect(gitIn(other, "merge-base", "--is-ancestor", "main", "HEAD")).toBe("");
     expect(gitIn(repo(), "log", "--format=%s")).toBe("moved\nmain edit\nbase");

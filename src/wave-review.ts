@@ -2,16 +2,15 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type FactoryConfig } from "./config.ts";
-import { git, removeUntracked, stackBase, taskBase, treeDiff, worktreeChanges } from "./git.ts";
-import { failingOnBase, failingTests, innerReruns, rerunnable, runGateStep } from "./flaky-rerun.ts";
-import { mergeTask, rebaseWorktree, squashSubjects, type MergedTask, type SquashLanding } from "./merge.ts";
+import { git, stackBase, taskBase, treeDiff, worktreeChanges } from "./git.ts";
+import { failingTests, innerReruns, runGates, type GateStep } from "./gates.ts";
+import { mergeTask, rebaseWorktree, squashSubjects, type FailedGateRun, type MergedTask, type SquashLanding } from "./merge.ts";
 import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { conflictTask, REVIEWER_FIX_CAP, reviewerFixEvents } from "./wave-fixes.ts";
 import { recordWavePoints } from "./feature-points.ts";
 import { fitFix, reviewFit } from "./review-each.ts";
-import { type CommandResult } from "./run.ts";
-import { CONFLICT_TASKS, INFRA_EXIT, gateData, passed, type GateData } from "./state.ts";
+import { CONFLICT_TASKS, type GateData } from "./state.ts";
 import { errorText, ifMissing, oneLine, outputTail, short } from "./util.ts";
 import { waveDir } from "./wave-poke.ts";
 import { testFiles } from "./task-shape.ts";
@@ -45,34 +44,15 @@ async function dirtyDetail(root: string): Promise<string> {
   return `${root} holds what its commit does not (${shown || "unknown paths"}): commit or remove it there, then waves.retry`;
 }
 
-/** Why a gate run failed, for the stage's detail (its output tail is in the `gate` event). */
-function gateDetail(argv: string[], result: Pick<CommandResult, "exitCode" | "killed" | "timedOut">): string {
-  const how = result.timedOut ? "timed out" : result.killed ? "was killed" : `exited ${result.exitCode}`;
-  return `the gate ${argv.join(" ")} ${how}`;
+/** Why a gate step failed, for the stage's detail (its output tail is in the `gate` event). */
+function gateDetail(step: GateStep): string {
+  const how = step.killed ? "was killed" : `exited ${step.exitCode}`;
+  return `the gate ${step.argv.join(" ")} ${how}`;
 }
 
-/** One `gate` event of a run of commands: passed when every one passed, the output tail of the last one run. */
-function gateEvent(
-  phase: "review" | "merge",
-  results: { result: Pick<CommandResult, "output" | "durationMs">; passed: boolean; flaky?: string[] | null }[],
-  commit: string | null = null,
-): NewWaveEvent {
-  const last = results.at(-1);
-  const flaky = results.flatMap((run) => run.flaky ?? []);
-  return {
-    kind: "gate",
-    phase,
-    passed: results.every((run) => run.passed),
-    wallMs: results.reduce((sum, run) => sum + run.result.durationMs, 0),
-    log: last === undefined ? null : outputTail(last.result.output),
-    ...(commit === null ? {} : { commit }),
-    ...(flaky.length === 0 ? {} : { flaky }),
-  };
-}
-
-/** Why a failed gate blocks: `infra` when it exited `INFRA_EXIT`, else `gates`. */
-function gateReason(result: Pick<CommandResult, "exitCode" | "killed">): WaveReason {
-  return result.exitCode === INFRA_EXIT && !result.killed ? "infra" : "gates";
+/** One `gate` event of a run of steps; `commit`: the tree a suite ran on. */
+function gateEvent(phase: "review" | "merge", steps: readonly GateStep[], commit: string | null = null): NewWaveEvent {
+  return { kind: "gate", phase, steps: [...steps], ...(commit === null ? {} : { commit }) };
 }
 
 /** The whole output of the wave's last failed suite: the gate event holds only its tail. */
@@ -82,24 +62,21 @@ function suiteOutputPath(id: string): string {
 
 /**
  * A failed suite blocks the wave; its whole output is kept for the ruling on it.
- * - Its trailer's failing files run once more on the wave's base (`taskBase` in `root`, after its rebase); those that
- *   fail there too go on the gate event as `baseRed`
- * - All of them red on the base: `base_red`, for the supervisor, not ruled on; else `gates` (or `infra`)
- * - No rerun after exit `INFRA_EXIT`, a kill or a timeout, nor for an output without the trailer
+ * - Its trailer's failing files that fail on the wave's base too (`GateRun.baseRed`) go on the gate event as `baseRed`
+ * - All of them red on the base (`base_red`): for the supervisor, not ruled on; else `gates` (or `infra`)
  */
-async function suiteFailed(fold: WaveFold, root: string, config: FactoryConfig, argv: string[], result: CommandResult, gate: NewWaveEvent[]): Promise<Chooser> {
-  await writeFile(suiteOutputPath(fold.id), result.output);
-  const task = waveTask(fold);
-  const { failing } = innerReruns(result.output);
-  const baseRed = rerunnable(result) ? await failingOnBase(runner, root, task, argv, result.output, config.hooks.after_create, () => stopping) : [];
-  const detail = gateDetail(argv, result);
-  if (baseRed.length === 0) return choice("blocked", gateReason(result), detail, gate);
+async function suiteFailed(fold: WaveFold, root: string, run: FailedGateRun, gate: NewWaveEvent[]): Promise<Chooser> {
+  const { failing, baseRed, verdict } = run;
+  await writeFile(suiteOutputPath(fold.id), failing.output);
+  const detail = gateDetail(failing);
+  const reason: WaveReason = verdict === "infra" ? "infra" : "gates";
+  if (baseRed.length === 0) return choice("blocked", reason, detail, gate);
   const marked = gate.map((event) => (event.kind === "gate" ? { ...event, baseRed } : event));
-  if (baseRed.length === failing.length) {
-    const base = await taskBase(runner.cleanup, root, task);
+  if (verdict === "base_red") {
+    const base = await taskBase(runner.cleanup, root, waveTask(fold));
     return choice("blocked", "base_red", `${detail}; ${baseRed.join(", ")} fail on the base ${short(base)} too: fix them on ${fold.target}, then waves.retry`, marked);
   }
-  return choice("blocked", gateReason(result), `${detail}; ${baseRed.join(", ")} fail on the base too, not the wave's`, marked);
+  return choice("blocked", reason, `${detail}; ${baseRed.join(", ")} fail on the base too, not the wave's`, marked);
 }
 
 /** The ruling detail on failed suites: how it failed, the failing tests' names, the file with the whole output. */
@@ -146,21 +123,20 @@ export async function review(fold: WaveFold): Promise<Chooser | null> {
     // The rebase brings the target's .gitignore: a file it stopped ignoring is no gate output.
     if (await worktreeChanges(runner.run, root, true)) return choice("blocked", "dirty", await dirtyDetail(root));
     const gated = await git(runner.run, root, ["rev-parse", "HEAD"]);
-    const gates: { argv: string[]; result: CommandResult; passed: boolean; flaky: string[] | null }[] = [];
-    try {
-      for (const argv of config.merge_gates) {
-        log(id, `gate ${argv.join(" ")}`);
-        const { result, flaky } = await runGateStep(argv, (env) => runner.run(argv, { cwd: root, env }), () => stopping);
-        gates.push({ argv, result, passed: passed(result), flaky });
-        if (!passed(result)) break;
-      }
-    } finally {
-      // The worktree was clean before the gates: what lies untracked now is their output.
-      await removeUntracked(runner.cleanup, root);
-    }
-    const gate = gates.length === 0 ? [] : [gateEvent("review", gates, gated)];
-    const failed = gates.find((run) => !run.passed);
-    if (failed) return suiteFailed(fold, root, config, failed.argv, failed.result, gate);
+    log(id, "gates");
+    const gateRun = await runGates(config.merge_gates, {
+      root,
+      exec: runner.run,
+      cleanup: runner.cleanup,
+      gatesQueue: config.gates,
+      base: { task, afterCreate: config.hooks.after_create },
+      // The worktree was clean before the gates: what lies untracked after them is their output.
+      clean: true,
+      stop: () => stopping,
+    });
+    const gate = gateRun.steps.length === 0 ? [] : [gateEvent("review", gateRun.steps, gated)];
+    const { failing } = gateRun;
+    if (failing !== null) return suiteFailed(fold, root, { ...gateRun, failing }, gate);
     // A gate that rewrote a tracked file passed on a tree the target would never get.
     if (await worktreeChanges(runner.run, root, false)) return choice("blocked", "dirty", await dirtyDetail(root), gate);
     if (gate.length > 0 && (await appendWaveEvents(id, (now) => (now.stage === "reviewing" ? gate : null))) === null) return null;
@@ -182,7 +158,7 @@ export async function review(fold: WaveFold): Promise<Chooser | null> {
     const round = fold.reviews.length + 1;
     log(id, `review round ${round}`);
     // The wave's reviewer session, which judged each task, passes once on how they fit together.
-    const fit = await reviewFit(fold, { root, round, diff, gates: gates.map((run) => gateData(round, "merge_gates", run.argv, run.result, run.flaky)) }, { ...reviewEachDeps, log: (text) => log(id, text) });
+    const fit = await reviewFit(fold, { root, round, diff, gates: gateRun.steps.map((step): GateData => ({ ...step, round, phase: "merge_gates" })) }, { ...reviewEachDeps, log: (text) => log(id, text) });
     // Cut short: the step runs again (or the stage moved on, or the runner stops).
     if (fit === null) return null;
     const { sessionId, agent, verdict, status, findings, usage, wallMs } = fit;
@@ -328,10 +304,12 @@ export async function merge(fold: WaveFold): Promise<Chooser | null> {
     acceptanceTests: fold.tasks.flatMap((task) => testFiles(task, ["acceptance"])),
     gated: fold.gatedCommit,
     stop: () => stopping,
+    rerunOnBase: true,
     ...(landing === undefined ? {} : { squash: landing }),
   });
-  const gates = outcome.gates.filter((gate: GateData) => gate.phase === "merge_gates");
-  const gate = gates.length === 0 ? [] : [gateEvent("merge", gates.map((data) => ({ result: { output: data.outputTail, durationMs: data.durationMs }, passed: data.exitCode === 0 && !data.killed, flaky: data.flaky })))];
+  // The event stores the steps alone: `round` and `phase` are the session entry's context.
+  const gates = outcome.gates.filter((gate: GateData) => gate.phase === "merge_gates").map(({ round: _round, phase: _phase, ...step }): GateStep => step);
+  const gate = gates.length === 0 ? [] : [gateEvent("merge", gates)];
   const { result } = outcome;
   switch (result.kind) {
     case "merged": {
@@ -348,7 +326,7 @@ export async function merge(fold: WaveFold): Promise<Chooser | null> {
     case "conflict":
       return conflicted(fold, "merge", result.files, gate);
     case "gate_failed":
-      return suiteFailed(fold, root, config, result.gate.argv, result.gate.result, gate);
+      return suiteFailed(fold, root, result.run, gate);
     case "dirty":
       return choice("blocked", "dirty", await dirtyDetail(root), gate);
     case "failed":

@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
-import { rerunsTrailer } from "../src/flaky-rerun.ts";
+import { rerunsTrailer } from "../src/gates.ts";
 import { CommandRunner } from "../src/run.ts";
 
 const SOURCE = /\.(ts|tsx|mts|js|mjs)$/;

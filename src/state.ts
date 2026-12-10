@@ -11,6 +11,7 @@ import type { CommitMessage } from "./commitmsg.ts";
 import type { MapGaps } from "./map-gaps.ts";
 import type { AgentLaunch, Finding, MergeData, MinorFinding, NoteData, Settings, State, TaskRole, Timeout, Usage } from "./answers.ts";
 import type { CommandResult } from "./run.ts";
+import type { GateStep } from "./gates.ts";
 
 /** `factoryTurn`: resting, but the next step is the factory's (a watcher does not count it as rest). */
 const STATES: Record<State, { rests: boolean; factoryTurn?: true; final?: true }> = {
@@ -67,18 +68,8 @@ export interface RoundData {
   trigger: Trigger;
 }
 
-export interface GateData {
-  round: number;
-  phase: GatePhase;
-  argv: string[];
-  /** Null when a signal ended the command, so a killed gate never reads as exit 0. */
-  exitCode: number | null;
-  killed: boolean;
-  durationMs: number;
-  outputTail: string;
-  /** A step that failed and then passed on its rerun: its failing test names, else its command. Absent otherwise. */
-  flaky?: string[];
-}
+/** A gate step of a round (`gates`), a merge (`merge_gates`) or an `after_merge` hook, as the session stores it. */
+export type GateData = GateStep & { round: number; phase: GatePhase };
 
 export function minorFindings(round: number, findings: readonly Finding[]): MinorFinding[] {
   return findings.filter((finding) => finding.severity === "minor").map(({ file, line, text }) => ({ round, file, line, text }));
@@ -372,26 +363,12 @@ export function passed(result: CommandResult): boolean {
   return result.exitCode === 0 && !result.killed;
 }
 
-export function gateData(round: number, phase: GatePhase, argv: string[], result: CommandResult, flaky: string[] | null = null): GateData {
-  const data: GateData = {
-    round,
-    phase,
-    argv,
-    exitCode: result.exitCode,
-    killed: result.killed,
-    durationMs: result.durationMs,
-    outputTail: result.output.slice(-OUTPUT_TAIL_CHARS),
-  };
-  if (flaky !== null) data.flaky = flaky;
-  return data;
-}
-
 /** `approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects. */
 export function approvedFrom(status: ReviewStatus, findings: Finding[]): boolean {
   return status === "ok" && findings.every((finding) => finding.severity === "minor");
 }
 
-export function commandFeedback(round: number, argv: string[], result: CommandResult): string {
+export function commandFeedback(round: number, argv: string[], result: Pick<CommandResult, "exitCode" | "output">): string {
   const how = result.exitCode === null ? "was killed" : `failed (exit ${result.exitCode})`;
   return `Round ${round}: \`${argv.join(" ")}\` ${how}. Fix the cause, then stop.\n\n${result.output.slice(-OUTPUT_TAIL_CHARS)}`;
 }

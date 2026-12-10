@@ -1,33 +1,31 @@
 /**
  * The registry side of the pi-slot pool: which pi-slot folders exist, who holds each, the machine-wide cap and the queue.
+ * - The queue, `pool.lock` and the pid-lock holds are `pool.ts`'s; this module keeps the folders, the cap, LRU and eviction
  * - State under `<factory home>/pi-slots/`: per slot `<key>/` (`slot.json`, the `lease` pid lock, `host/` of the slot's
- *   host alone), `pool.lock` that serialises every choice and eviction, `waiting/` with the queue markers
- * - A lease is a pid lock (`lockFile`): a holder that dies frees its slot
- * - Only the head of the queue chooses, first in first out; a marker is written only once a first look found no slot,
- *   and a marker whose process died is removed; `writeMarker`/`liveMarkers` serve the preview pool's queue too
- * - A child (an agent its slot-holding parent waits for) never queues: it chooses at once and, when every slot is held,
- *   gets a new slot above the cap, since parents waiting for their children could deadlock the factory
+ *   host alone), besides the pool's `pool.lock` (every choice and eviction) and `waiting/`
+ * - A child (an agent its slot-holding parent waits for) never queues and, when every slot is held, gets a new slot
+ *   above the cap
  * - A release that leaves more slots than the cap and nobody queued removes the freed slot, back down to the cap
  * - A new slot's state is written before its folder, so the folders never pass the cap; folders are prepared and removed
  *   only by `pi-slots-folder.ts`, preparation runs outside `pool.lock` while the lease is held
  */
 import { createHash } from "node:crypto";
 import { totalmem } from "node:os";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { readdir, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { git } from "./git.ts";
 import { worktreePath } from "./launch.ts";
 import { commitRestingWork } from "./merge.ts";
-import { lockFile, lockHeld, procAlive, procStart, unlockFile, withLock } from "./lock.ts";
+import { lockHeld, unlockFile } from "./lock.ts";
 import { prepareSlotFolder, removeSlotFolder, type SlotCheckout } from "./pi-slots-folder.ts";
+import { pool, poolSize, sizeByMemory, tryHold, type MemoryLadder, type Pool } from "./pool.ts";
 import { runCommand } from "./run.ts";
-import type {  } from "./answers.ts";
 import { sessionEntries, sessionFilePath } from "./runner.ts";
 import { rebuild } from "./state.ts";
 import { readTask } from "./tasks.ts";
 import { factoryHome, repoDirName } from "./settings.ts";
 import { stopProcesses } from "./spawn.ts";
-import { errorText, FactoryError, isBusy, writeAtomic } from "./util.ts";
+import { errorText, FactoryError, writeAtomic } from "./util.ts";
 
 export interface PiSlot {
   id: string;
@@ -63,27 +61,22 @@ interface SlotState {
 }
 
 const GIB = 2 ** 30;
-const SMALL_MACHINE_BYTES = 24 * GIB;
-const MEDIUM_MACHINE_BYTES = 48 * GIB;
-const SMALL_MACHINE_CAP = 2;
-const MEDIUM_MACHINE_CAP = 10;
-const LARGE_MACHINE_CAP = 20;
+const CAP_BY_MEMORY: MemoryLadder = [
+  { fromBytes: 0, size: 2 },
+  { fromBytes: 24 * GIB, size: 10 },
+  { fromBytes: 48 * GIB, size: 20 },
+];
 const SLOT_KEY_LENGTH = 12;
 const POLL_MS = 1000;
-/** An eviction under `pool.lock` may wait for a host to end: SIGTERM, SIGKILL after 10 s, an error after 10 s more. */
-const POOL_LOCK_WAIT_MS = 60_000;
 
 /** The machine-wide number of pi-slot folders: `FACTORY_PI_SLOTS` when a positive integer, else by memory. */
 export function piSlotCap(env: Record<string, string | undefined>, memoryBytes: number): number {
-  const override = env.FACTORY_PI_SLOTS?.trim() ?? "";
-  if (/^\d+$/.test(override) && Number(override) > 0) return Number(override);
-  if (memoryBytes < SMALL_MACHINE_BYTES) return SMALL_MACHINE_CAP;
-  if (memoryBytes < MEDIUM_MACHINE_BYTES) return MEDIUM_MACHINE_CAP;
-  return LARGE_MACHINE_CAP;
+  return poolSize(env.FACTORY_PI_SLOTS, sizeByMemory(memoryBytes, CAP_BY_MEMORY));
 }
 
 const poolDir = (): string => join(factoryHome(), "pi-slots");
-const waitingDir = (): string => join(poolDir(), "waiting");
+/** Read at each use: the factory home and the cap may change between calls. */
+const slotPool = (): Pool<SlotOwner> => pool<SlotOwner>({ dir: poolDir(), size: piSlotCap(process.env, totalmem()), pollMs: POLL_MS });
 const stateDir = (id: string): string => join(poolDir(), createHash("sha1").update(id).digest("hex").slice(0, SLOT_KEY_LENGTH));
 const stateFile = (id: string): string => join(stateDir(id), "slot.json");
 const leaseLock = (id: string): string => join(stateDir(id), "lease");
@@ -125,16 +118,7 @@ async function saveDeadTaskWork(state: SlotState, deadHolder: SlotOwner | null):
   }
 }
 
-/** Takes the slot's lease when no live process holds it: whether it was taken. */
-async function takeLease(id: string): Promise<boolean> {
-  try {
-    await lockFile(leaseLock(id), `pi-slot ${id} is leased`);
-    return true;
-  } catch (error) {
-    if (isBusy(error)) return false;
-    throw error;
-  }
-}
+const takeLease = (id: string): Promise<boolean> => tryHold(leaseLock(id));
 
 /**
  * A lease on a slot of `repo` whose folder is at exactly `checkout`, once this owner's queue turn came; null when
@@ -144,45 +128,24 @@ async function takeLease(id: string): Promise<boolean> {
 export async function acquireSlot(input: { repo: string; checkout: SlotCheckout; owner: SlotOwner; prefer?: string; child?: boolean; stop: () => boolean }): Promise<SlotLease | null> {
   const repo = resolve(input.repo);
   const isChild = input.child ?? false;
-  const choose = (): Promise<Leased | null> => withPoolLock(() => chooseSlot(repo, input.owner, input.prefer, isChild));
-  await mkdir(waitingDir(), { recursive: true });
-  if (isChild) {
-    const leased = await choose();
-    if (leased === null) throw new Error(`a child found no pi-slot for ${input.owner.kind} ${input.owner.id}`);
-    return await prepareLeased(leased, input.checkout, input.owner);
-  }
-  let marker: string | null = null;
-  try {
-    for (;;) {
-      const queue = await liveMarkers<SlotOwner>(waitingDir());
-      const isOurTurn = queue.length === 0 || queue[0]?.name === marker;
-      const leased = isOurTurn ? await choose() : null;
-      if (leased !== null) return await prepareLeased(leased, input.checkout, input.owner);
-      if (input.stop()) return null;
-      if (marker === null) marker = await writeMarker(waitingDir(), input.owner);
-      else await Bun.sleep(POLL_MS);
-    }
-  } finally {
-    if (marker !== null) await rm(join(waitingDir(), marker), { force: true });
-  }
-}
-
-function withPoolLock<T>(run: () => Promise<T>): Promise<T> {
-  return withLock(join(poolDir(), "pool.lock"), "the pi-slot pool is busy", POOL_LOCK_WAIT_MS, run);
+  const slots = slotPool();
+  const choose = (): Promise<Leased | null> => chooseSlot(slots.size, repo, input.owner, input.prefer, isChild);
+  const leased = await slots.take(input.owner, { choose, stop: input.stop, child: isChild });
+  return leased === null ? null : await prepareLeased(leased, input.checkout, input.owner);
 }
 
 /**
  * Under `pool.lock`: the slot this owner leases now (its lease taken, `slot.json` written), or null when it must queue.
  * A child gets a new slot above the cap instead of null.
  */
-async function chooseSlot(repo: string, owner: SlotOwner, prefer: string | undefined, isChild: boolean): Promise<Leased | null> {
+async function chooseSlot(cap: number, repo: string, owner: SlotOwner, prefer: string | undefined, isChild: boolean): Promise<Leased | null> {
   const states = await readStates();
   const ofRepo = states.filter((state) => state.repo === repo);
   const preferred = ofRepo.filter((state) => state.dir === prefer);
   for (const state of [...preferred, ...ofRepo]) {
     if (await takeLease(state.id)) return { state: await writeLeased(state, owner), deadHolder: state.owner };
   }
-  if (states.length >= piSlotCap(process.env, totalmem())) {
+  if (states.length >= cap) {
     const evicted = await evictLeastRecentlyUsed(states);
     if (!evicted && !isChild) return null;
   }
@@ -240,7 +203,7 @@ async function prepareLeased({ state, deadHolder }: Leased, checkout: SlotChecko
     await saveDeadTaskWork(state, deadHolder);
     await prepareSlotFolder(state.repo, state.dir, checkout);
   } catch (error) {
-    await withPoolLock(() => removeSlot(state));
+    await slotPool().withLock(() => removeSlot(state));
     throw error;
   }
   let isReleased = false;
@@ -258,16 +221,17 @@ async function prepareLeased({ state, deadHolder }: Leased, checkout: SlotChecko
         }
       }
     } finally {
-      await withPoolLock(() => shrinkToCap(state));
+      const slots = slotPool();
+      await slots.withLock(() => shrinkToCap(slots, state));
     }
   };
   return { slot: piSlot(state), owner, release };
 }
 
 /** Under `pool.lock`: removes the freed slot while the pool holds more slots than the cap and nobody is queued. */
-async function shrinkToCap(state: SlotState): Promise<void> {
-  const isAboveCap = (await readStates()).length > piSlotCap(process.env, totalmem());
-  if (!isAboveCap || (await liveMarkers(waitingDir())).length > 0) return;
+async function shrinkToCap(slots: Pool<SlotOwner>, state: SlotState): Promise<void> {
+  const isAboveCap = (await readStates()).length > slots.size;
+  if (!isAboveCap || (await slots.look()).length > 0) return;
   if (await takeLease(state.id)) await removeSlot(state);
 }
 
@@ -277,39 +241,7 @@ export async function lookPiSlots(): Promise<PiSlotsLook> {
   const slots = await Promise.all(
     states.map(async (state) => ({ slot: piSlot(state), owner: (await lockHeld(leaseLock(state.id))) ? state.owner : null, lastUsedAt: state.lastUsedAt })),
   );
-  const waiting = (await liveMarkers<SlotOwner>(waitingDir())).map((marker) => marker.owner);
-  return { cap: piSlotCap(process.env, totalmem()), slots, waiting };
-}
-
-/** A queue marker of `queueDir`: its file name (`<pid>-<start>-<uuid>`), who waits and since when. */
-interface Marker<Owner> {
-  name: string;
-  owner: Owner;
-  at: number;
-}
-
-/** Joins the queue of `queueDir` (it exists) as `owner`: the marker's name. */
-export async function writeMarker<Owner>(queueDir: string, owner: Owner): Promise<string> {
-  const start = await procStart(process.pid);
-  if (start === null) throw new Error(`cannot read the start time of process ${process.pid}`);
-  const name = `${process.pid}-${start}-${crypto.randomUUID()}`;
-  const marker: Omit<Marker<Owner>, "name"> = { owner, at: Date.now() };
-  await writeFile(join(queueDir, name), JSON.stringify(marker), "utf8");
-  return name;
-}
-
-/** The queue of `queueDir`: markers of live processes, oldest first; the others are removed. */
-export async function liveMarkers<Owner>(queueDir: string): Promise<Marker<Owner>[]> {
-  const markers: Marker<Owner>[] = [];
-  for (const name of await readdir(queueDir).catch(() => [] as string[])) {
-    const [pid = "", start = ""] = name.split("-");
-    if (!(await procAlive(Number(pid), start))) {
-      await rm(join(queueDir, name), { force: true });
-      continue;
-    }
-    // A marker still being written reads empty: it joins the queue at the next look.
-    const text = await readFile(join(queueDir, name), "utf8").catch(() => "");
-    if (text !== "") markers.push({ name, ...(JSON.parse(text) as Omit<Marker<Owner>, "name">) });
-  }
-  return markers.sort((a, b) => a.at - b.at);
+  const slotsPool = slotPool();
+  const waiting = (await slotsPool.look()).map((waiter) => waiter.owner);
+  return { cap: slotsPool.size, slots, waiting };
 }

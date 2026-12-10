@@ -22,7 +22,7 @@ import { baseProof, failingProof, proofView, redProof } from "./gates-prove.ts";
 import { checkedOutBranch, git, mergeTrees, nulList } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
 import { pushLanded, startLandHook, type LandHookEnd } from "./land-hook.ts";
-import { CHECKOUT_RESET_EXIT, MERGE_ATTEMPTS, mergeTask, moveBranch, TARGET_MOVED_EXIT, type GateFailure, type MergeResult } from "./merge.ts";
+import { CHECKOUT_RESET_EXIT, MERGE_ATTEMPTS, mergeTask, moveBranch, TARGET_MOVED_EXIT, type FailedGateRun, type MergeResult } from "./merge.ts";
 import type { Notice } from "./notify.ts";
 import { withLock } from "./lock.ts";
 import { runCommand, type CommandResult } from "./run.ts";
@@ -287,7 +287,7 @@ async function landPlan(plan: PlanState, context: CallContext) {
   const task = { title: `merge plan ${plan.plan}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha };
   const { result } = await mergeTask({ exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
   if (result.kind === "conflict" && slot !== null) return declareFixWave(plan, slot, await targetConflictFix(plan, tip, await tipOf(plan, target), result.files), context);
-  if (result.kind === "gate_failed" && slot !== null) return declareFixWave(plan, slot, gateFailureFix(plan, tip, await gateFailure(plan, slot, result.gate)), context);
+  if (result.kind === "gate_failed" && slot !== null) return declareFixWave(plan, slot, gateFailureFix(plan, tip, await gateFailure(plan, slot, result.run.failing)), context);
   if (result.kind !== "merged") return failLanding(plan, landingFailure(result));
 
   // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.
@@ -324,11 +324,11 @@ async function worktreeChangesFix(plan: PlanState, slot: FixSlot, resetMove: Com
 }
 
 /** A failed merge gate of the landing, its whole output written to a log of its own. */
-async function gateFailure(plan: PlanState, slot: FixSlot, gate: GateFailure): Promise<{ step: string; tail: string; log: string }> {
+async function gateFailure(plan: PlanState, slot: FixSlot, failing: FailedGateRun["failing"]): Promise<{ step: string; tail: string; log: string }> {
   const log = join(factoryHome(), "landings", `${plan.plan.replaceAll("/", "-")}-fix-${slot.n}.log`);
   await mkdir(dirname(log), { recursive: true });
-  await writeFile(log, gate.result.output, "utf8");
-  return { step: gate.argv.join(" "), tail: outputTail(gate.result.output), log };
+  await writeFile(log, failing.output, "utf8");
+  return { step: failing.argv.join(" "), tail: outputTail(failing.output), log };
 }
 
 /**
@@ -496,7 +496,7 @@ function landingFailure(result: Exclude<MergeResult, { kind: "merged" }>): strin
     case "conflict":
       return `the rebase conflicts on ${result.files.join(", ")}; resolve it in the central worktree`;
     case "gate_failed":
-      return `the merge gate ${result.gate.argv.join(" ")} failed`;
+      return `the merge gate ${result.run.failing.argv.join(" ")} failed`;
     case "dirty":
       return "the central worktree holds uncommitted changes; commit or remove them";
     case "failed":

@@ -3,13 +3,12 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { procStart } from "./lock.ts";
-import { acquireSlot, lookPiSlots, piSlotCap, type SlotLease, type SlotOwner } from "./pi-slots.ts";
+import { acquireSlot, lookPiSlots, type SlotLease, type SlotOwner } from "./pi-slots.ts";
 import { detachOrphanedBranch } from "./core-waves.ts";
 import { writeTask } from "./tasks.ts";
 
 useCoreFixture();
 
-const GIB = 2 ** 30;
 const never = (): boolean => false;
 
 function commit(repo: string, file: string): string {
@@ -19,32 +18,9 @@ function commit(repo: string, file: string): string {
   return git(repo, "rev-parse", "HEAD");
 }
 
-async function acquire(repo: string, owner: SlotOwner, stop = never): Promise<SlotLease | null> {
-  return await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner, stop });
+async function acquire(repo: string, owner: SlotOwner): Promise<SlotLease | null> {
+  return await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner, stop: never });
 }
-
-async function waitForWaiting(count: number): Promise<SlotOwner[]> {
-  for (;;) {
-    const { waiting } = await lookPiSlots();
-    if (waiting.length === count) return waiting;
-    await Bun.sleep(50);
-  }
-}
-
-describe("piSlotCap", () => {
-  const cases: { memoryGib: number; env: Record<string, string>; cap: number }[] = [
-    { memoryGib: 16, env: {}, cap: 2 },
-    { memoryGib: 24, env: {}, cap: 10 },
-    { memoryGib: 47, env: {}, cap: 10 },
-    { memoryGib: 48, env: {}, cap: 20 },
-    { memoryGib: 48, env: { FACTORY_PI_SLOTS: "3" }, cap: 3 },
-  ];
-  for (const { memoryGib, env, cap } of cases) {
-    test(`${memoryGib} GiB ${JSON.stringify(env)} -> ${cap}`, () => {
-      expect(piSlotCap(env, memoryGib * GIB)).toBe(cap);
-    });
-  }
-});
 
 describe("acquireSlot on temp git repositories", () => {
   test("a released slot of the repository is reused at the new commit", async () => {
@@ -61,25 +37,6 @@ describe("acquireSlot on temp git repositories", () => {
     expect(git(second.slot.dir, "rev-parse", "HEAD")).toBe(commitY);
     const look = await lookPiSlots();
     expect(look.slots.map(({ slot, owner }) => ({ id: slot.id, owner }))).toEqual([{ id: first.slot.id, owner: { kind: "wave", id: "w1" } }]);
-  });
-
-  test("queued owners get the slot first in first out, whatever their kind", async () => {
-    process.env.FACTORY_PI_SLOTS = "1";
-    const repo = makeRepo(true, "a");
-    const holder = (await acquire(repo, { kind: "wave", id: "w1" }))!;
-    const task = acquire(repo, { kind: "task", id: "t1" });
-    await waitForWaiting(1);
-    const scout = acquire(repo, { kind: "scout", id: "s1" });
-
-    expect(await waitForWaiting(2)).toEqual([
-      { kind: "task", id: "t1" },
-      { kind: "scout", id: "s1" },
-    ]);
-    await holder.release();
-    const first = await Promise.race([scout.then(() => "scout"), task.then(() => "task")]);
-    expect(first).toBe("task");
-    await (await task)!.release();
-    await (await scout)!.release();
   });
 
   test("a child gets a slot above the cap at once, removed again at its release", async () => {
@@ -137,44 +94,6 @@ describe("acquireSlot on temp git repositories", () => {
     rmSync(lease.slot.dir, { recursive: true, force: true });
 
     await detachOrphanedBranch(repo, git(repo, "rev-parse", "--abbrev-ref", "HEAD"));
-  });
-
-  test("a queued acquire whose stop turns true returns null and leaves the slot alone", async () => {
-    process.env.FACTORY_PI_SLOTS = "1";
-    const repoA = makeRepo(true, "a");
-    const repoB = makeRepo(true, "b");
-    const holder = (await acquire(repoA, { kind: "task", id: "t1" }))!;
-    let isStopped = false;
-    const queued = acquire(repoB, { kind: "task", id: "t2" }, () => isStopped);
-    await waitForWaiting(1);
-    isStopped = true;
-
-    expect(await queued).toBeNull();
-    const look = await lookPiSlots();
-    expect(existsSync(holder.slot.dir)).toBe(true);
-    expect(look.slots.map(({ slot, owner }) => ({ id: slot.id, owner }))).toEqual([{ id: holder.slot.id, owner: { kind: "task", id: "t1" } }]);
-    expect(look.waiting).toEqual([]);
-  });
-
-  test("a slot whose holder process ended without release is free", async () => {
-    process.env.FACTORY_PI_SLOTS = "1";
-    const repo = makeRepo(true, "a");
-    const script = join(caseDir, "hold.ts");
-    const checkout = { commit: git(repo, "rev-parse", "HEAD") };
-    writeFileSync(
-      script,
-      `import { acquireSlot } from ${JSON.stringify(join(import.meta.dir, "pi-slots.ts"))};\n` +
-        `const lease = await acquireSlot({ repo: ${JSON.stringify(repo)}, checkout: ${JSON.stringify(checkout)}, owner: { kind: "task", id: "dead" }, stop: () => false });\n` +
-        `console.log(lease!.slot.id);\n`,
-    );
-    const child = Bun.spawn(["bun", script], { stdout: "pipe", env: process.env });
-    expect(await child.exited).toBe(0);
-    const deadSlotId = (await new Response(child.stdout).text()).trim();
-
-    const lease = (await acquire(repo, { kind: "task", id: "alive" }))!;
-
-    expect(lease.slot.id).toBe(deadSlotId);
-    await lease.release();
   });
 
   test("a dead task holder's work is committed on its branch before another owner gets the slot", async () => {

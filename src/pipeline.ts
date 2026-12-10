@@ -10,14 +10,12 @@
  */
 import { COMMIT_MESSAGE_PROMPT, commitMessageFallback, parseCommitMessage } from "./commitmsg.ts";
 import { protectedPaths, type FactoryConfig } from "./config.ts";
-import { runGateStep } from "./flaky-rerun.ts";
-import { slotPool } from "./test-slots.ts";
+import { runGates, type GateTree } from "./gates.ts";
 import type { TaskDiff } from "./git.ts";
 import type { MapGaps } from "./map-gaps.ts";
 import type { MergeOutcome } from "./merge.ts";
-import type { CommandResult } from "./run.ts";
 import type { State } from "./answers.ts";
-import { commandFeedback, conflictFeedback, CONFLICT_TASKS, customDraft, feedbackDraft, gateData, type GateData, INFRA_EXIT, passed, mapGapsFeedback, missingTestsFeedback, protectedFeedback, reviewFeedback, roundsUsed, stateDraft, COMMIT_ASK_TYPE, type CommitAskDraft, type Draft, type ReviewData, type Snapshot, type Trigger } from "./state.ts";
+import { commandFeedback, conflictFeedback, CONFLICT_TASKS, customDraft, feedbackDraft, type GateData, mapGapsFeedback, missingTestsFeedback, protectedFeedback, reviewFeedback, roundsUsed, stateDraft, COMMIT_ASK_TYPE, type CommitAskDraft, type Draft, type ReviewData, type Snapshot, type Trigger } from "./state.ts";
 import { errorText } from "./util.ts";
 
 export interface PipelineSteps {
@@ -26,14 +24,11 @@ export interface PipelineSteps {
   /** True when a user message is queued: it starts a coder turn as soon as the round's pipeline returns. */
   pendingMessages(): boolean;
   config(): FactoryConfig;
-  /** Runs a hook or gate in the task's checkout. */
-  /** `env`: added to the command's environment (a gate's test slot). */
-  runCommand(argv: string[], env?: Record<string, string>): Promise<CommandResult>;
+  /** The task's checkout the round's gates run in. */
+  checkout: Pick<GateTree, "root" | "exec" | "cleanup">;
   diff(): Promise<TaskDiff>;
   review(round: number, diff: TaskDiff, gates: GateData[]): Promise<ReviewData>;
   merge(config: FactoryConfig): Promise<MergeOutcome>;
-  /** The failing test files of a failed merge gate (`argv`, its `output`) that fail on the task's base too; a wave's task only. */
-  failingOnBase(argv: string[], output: string): Promise<string[]>;
   /** The conflicting files of a rebase in progress in the folder of the task's run, null when none is. */
   openRebase(): Promise<string[] | null>;
   /** True when a passed round asks the coder for the commit message before it ends. */
@@ -49,7 +44,7 @@ export interface PipelineSteps {
   mapGaps(paths: string[]): Promise<MapGaps>;
 }
 
-/** The reason of a task whose merge gate failed on tests that fail on its base too (`failingOnBase`). */
+/** The reason of a task whose merge gate failed on tests that fail on its base too (`GateRun.baseRed`). */
 export const BASE_RED = "base is red: ";
 
 export interface RoundResult {
@@ -117,12 +112,11 @@ export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps:
       if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];
       return problem("conflict", conflictFeedback(round, snapshot.task.mainBranch, result.files, false, result.stack));
     case "gate_failed": {
-      const { argv, result: gate } = result.gate;
+      const { verdict, failing, baseRed } = result.run;
       if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];
-      if (gate.exitCode === INFRA_EXIT && !gate.killed) return [...drafts, stateDraft("blocked", round, `infra: ${lastLine(gate.output)}`)];
-      const redOnBase = await steps.failingOnBase(argv, gate.output);
-      if (redOnBase.length > 0) return [...drafts, stateDraft("waiting_approve", round, `${BASE_RED}${redOnBase.join(" ")}`)];
-      return problem("gates", `After the rebase onto ${snapshot.task.mainBranch}: ${commandFeedback(round, argv, gate)}`);
+      if (verdict === "infra") return [...drafts, stateDraft("blocked", round, `infra: ${lastLine(failing.output)}`)];
+      if (baseRed.length > 0) return [...drafts, stateDraft("waiting_approve", round, `${BASE_RED}${baseRed.join(" ")}`)];
+      return problem("gates", `After the rebase onto ${snapshot.task.mainBranch}: ${commandFeedback(round, failing.argv, failing)}`);
     }
     case "dirty":
       return [...drafts, stateDraft("blocked", round, "dirty")];
@@ -161,19 +155,16 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     const config = steps.config();
     const conflicts = await steps.openRebase();
     if (conflicts) return problem("conflict", conflictFeedback(round, task.mainBranch, conflicts, true));
-    const gates: GateData[] = [];
     const roundGates = task.settings.lane === "fast" ? [] : config.gates;
-    for (const argv of roundGates) {
-      steps.status(`round ${round}: gates ${argv.join(" ")}`);
-      // A failed gate runs once more before it counts (`runGateStep`). Each run waits for a slot of the gates queue.
-      const { result, flaky } = await runGateStep(argv, (env) => steps.runCommand(argv, env), steps.cancelled, slotPool("gates"));
-      const gate = gateData(round, "gates", argv, result, flaky);
-      gates.push(gate);
-      drafts.push(customDraft("factory-gate", gate));
-      if (steps.cancelled()) return end("cancelled", "cancelled");
-      if (result.exitCode === INFRA_EXIT && !result.killed) return end("blocked", `infra: ${lastLine(result.output)}`);
-      if (!passed(result)) return problem("gates", commandFeedback(round, argv, result));
-    }
+    if (roundGates.length > 0) steps.status(`round ${round}: gates`);
+    // The round's gates are all of `config.gates`: every step takes the gates queue.
+    const gateRun = await runGates(roundGates, { ...steps.checkout, gatesQueue: roundGates, stop: steps.cancelled });
+    const gates: GateData[] = gateRun.steps.map((step) => ({ ...step, round, phase: "gates" }));
+    drafts.push(...gates.map((gate) => customDraft("factory-gate", gate)));
+    if (gates.length > 0 && steps.cancelled()) return end("cancelled", "cancelled");
+    const { failing } = gateRun;
+    if (failing !== null && gateRun.verdict === "infra") return end("blocked", `infra: ${lastLine(failing.output)}`);
+    if (failing !== null) return problem("gates", commandFeedback(round, failing.argv, failing));
 
     steps.status(`round ${round}: diff`);
     const diff = await steps.diff();

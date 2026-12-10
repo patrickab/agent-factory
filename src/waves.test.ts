@@ -162,17 +162,19 @@ describe("foldWave", () => {
       usage: { input: 10, output: 5, cacheRead: 40, cacheWrite: 2, cost: 0.1 },
       wallMs: 900,
     };
+    const step = (exitCode: number, durationMs: number, outputTail: string, flaky?: string[]) => ({ argv: ["bun", "test"], exitCode, killed: false, durationMs, outputTail, ...(flaky === undefined ? {} : { flaky }) });
     const fold = await read([
-      { at: "t1", kind: "gate", phase: "review", passed: true, wallMs: 100, log: "/logs/g1" },
+      { at: "t1", kind: "gate", phase: "review", steps: [step(0, 60, "types ok", ["a > b"]), step(0, 40, "tests ok")], commit: "c1" },
       { at: "t2", kind: "review", ...review },
-      { at: "t3", kind: "gate", phase: "merge", passed: false, wallMs: 50, log: null },
+      { at: "t3", kind: "gate", phase: "merge", steps: [step(1, 50, "1 failed")], baseRed: ["x.test.ts"] },
       { at: "t4", kind: "merge", from: "abc", to: "def" },
       { at: "t5", kind: "merge", from: "def", to: "fed" },
     ]);
     expect(fold.gates).toEqual([
-      { at: "t1", phase: "review", passed: true, wallMs: 100, log: "/logs/g1" },
-      { at: "t3", phase: "merge", passed: false, wallMs: 50, log: null },
+      { at: "t1", phase: "review", passed: true, wallMs: 100, log: "tests ok", flaky: ["a > b"] },
+      { at: "t3", phase: "merge", passed: false, wallMs: 50, log: "1 failed", baseRed: ["x.test.ts"] },
     ]);
+    expect(fold.gatedCommit).toBe("c1");
     expect(fold.reviews).toEqual([{ at: "t2", ...review }]);
     expect(fold.merge).toEqual({ at: "t5", from: "def", to: "fed" });
   });

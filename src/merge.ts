@@ -12,8 +12,7 @@
 import { basename, join } from "node:path";
 import { commitMessageFallback, commitText, type CommitMessage } from "./commitmsg.ts";
 import { hookTimeoutMs, loadTaskFiles, type FactoryConfig } from "./config.ts";
-import { runGateStep } from "./flaky-rerun.ts";
-import { slotPool } from "./test-slots.ts";
+import { gateStep, runGates, type GateRun } from "./gates.ts";
 import {
   addAllArgs,
   assertCheckoutReady,
@@ -22,7 +21,6 @@ import {
   nulList,
   primaryCheckout,
   rebaseInProgress,
-  removeUntracked,
   targetMoved,
   stackBase,
   taskBase,
@@ -32,7 +30,7 @@ import { STACK_SUBJECT } from "./launch.ts";
 import { joinQueue, leaveQueue, queueAhead } from "./queue.ts";
 import { timedOut, type CommandResult, type Exec } from "./run.ts";
 import type { MergeData } from "./answers.ts";
-import { gateData, passed, type GateData, type MergeIntentData, type Task } from "./state.ts";
+import { passed, type GateData, type MergeIntentData, type Task } from "./state.ts";
 import { ERROR_TAIL_CHARS, errorText, outputTail } from "./util.ts";
 
 /** A task as `mergeTask` takes it, also a wave or a plan landing: its agents play no part in a merge. */
@@ -100,6 +98,8 @@ export interface MergeInput {
   roundGates?: string[][];
   /** Run the gates with env `FACTORY_BASE` = the commit the rebased branch sits on (`taskBase` after the rebase). */
   baseEnv?: boolean;
+  /** A failed merge gate's trailer-named failing files run once more on the task's base (`GateRun.baseRed`). */
+  rerunOnBase?: boolean;
   /** A commit these gates already passed on (a wave's review): they are skipped when the rebased HEAD is that commit. */
   gated?: string | null;
   /** Ends a wait for a test slot (a cancel, a stopping runner). */
@@ -118,7 +118,8 @@ export interface SquashLanding {
   replaced: string[];
 }
 
-export type GateFailure = { argv: string[]; result: CommandResult };
+/** The gate run of a failed merge gate: its `failing` step is set. */
+export type FailedGateRun = GateRun & { failing: NonNullable<GateRun["failing"]> };
 
 /**
  * How a merge ended. `merged`: the main branch is at the task's commit (`merge.ok`). `failed`: nothing was merged, the
@@ -131,7 +132,7 @@ export type MergeResult =
   | { kind: "merged"; merge: MergeData }
   | { kind: "failed"; merge: MergeData }
   | { kind: "conflict"; files: string[]; stack: string | null }
-  | { kind: "gate_failed"; gate: GateFailure }
+  | { kind: "gate_failed"; run: FailedGateRun }
   | { kind: "dirty" };
 
 export interface MergeOutcome {
@@ -308,8 +309,6 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   let ontoBefore = await taskBase(exec, root, task);
   const mergeGates = input.gates ?? config.merge_gates;
   const sameGates = JSON.stringify(mergeGates) === JSON.stringify(input.roundGates ?? config.gates);
-  // A type check of `gates` must not queue behind test runs: it takes the gates queue, every other command a test slot.
-  const isTypeCheck = (argv: readonly string[]) => config.gates.some((gate) => JSON.stringify(gate) === JSON.stringify(argv));
 
   // Rebased before it queues: a conflict goes to the coder at once, without a place in the queue.
   status(`rebase onto ${task.mainBranch}`);
@@ -343,19 +342,22 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       // only repeat that run.
       const isRoundTree = onto === ontoBefore && sameGates && !removedAcceptanceTests;
       const skip = isRoundTree || (input.gated != null && head === input.gated);
-      const env = input.baseEnv ? { FACTORY_BASE: onto } : undefined;
-      try {
-        for (const argv of skip ? [] : mergeGates) {
-          status(`merge gate ${argv.join(" ")}`);
-          const pool = isTypeCheck(argv) ? slotPool("gates") : slotPool();
-          const { result: gate, flaky } = await runGateStep(argv, (slot) => exec(argv, { cwd: root, env: { ...slot, ...env } }), input.stop, pool);
-          gates.push(gateData(round, "merge_gates", argv, gate, flaky));
-          if (!passed(gate)) return { kind: "gate_failed", gate: { argv, result: gate } };
-        }
-      } finally {
-        // Checked clean above: what lies untracked now is the merge gates' output, which a retry must not see.
-        if (asIs) await removeUntracked(cleanup, root);
-      }
+      if (!skip && mergeGates.length > 0) status("merge gates");
+      const gateRun = await runGates(skip ? [] : mergeGates, {
+        root,
+        exec,
+        cleanup,
+        ...(input.baseEnv ? { env: { FACTORY_BASE: onto } } : {}),
+        // A type check of `gates` must not queue behind test runs: it takes the gates queue, every other command a test slot.
+        gatesQueue: config.gates,
+        ...(input.rerunOnBase ? { base: { task, afterCreate: config.hooks.after_create } } : {}),
+        // Checked clean above: what lies untracked after the gates is their output, which a retry must not see.
+        clean: asIs,
+        stop: input.stop ?? (() => false),
+      });
+      gates.push(...gateRun.steps.map((step): GateData => ({ ...step, round, phase: "merge_gates" })));
+      const { failing } = gateRun;
+      if (failing !== null) return { kind: "gate_failed", run: { ...gateRun, failing } };
       ontoBefore = onto;
       // The fast-forward moves the target to HEAD: an `asIs` working tree must be what was gated.
       if (asIs && (await worktreeChanges(exec, root, false))) return { kind: "dirty" };
@@ -389,7 +391,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       // hook's limit. `-o`: a process the hook leaves behind does not hold the lock.
       const limit = hookTimeoutMs();
       const hook = await exec(["flock", "-o", lock, ...argv], { cwd: primary, timeoutMs: limit });
-      gates.push(gateData(round, "after_merge", argv, hook));
+      gates.push({ ...gateStep(argv, hook), round, phase: "after_merge" });
       if (hook.timedOut) return merged(commit, `after_merge failed: ${timedOut(`hooks.after_merge ${argv.join(" ")}`, limit)}: ${tail(hook.output)}`, false);
       if (!passed(hook)) return merged(commit, `after_merge failed: ${argv.join(" ")}: ${tail(hook.output)}`, false);
     }

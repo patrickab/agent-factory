@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "./config.ts";
 import { BASE_RED, reviewedDrafts, runMerge, runRound, type PipelineSteps } from "./pipeline.ts";
+import type { FailedGateRun } from "./merge.ts";
 import type { CommandResult } from "./run.ts";
 import type { MergeData, Settings } from "./answers.ts";
 import { CONFLICT_TASKS, type Draft, type ReviewData, type ReviewStatus, type Snapshot } from "./state.ts";
@@ -52,6 +53,17 @@ function reviewOf(status: ReviewStatus, severities: ("blocker" | "major" | "mino
   return { round: 1, status, approved, findings, model: "m", sessionFile: null, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 1 };
 }
 
+/** A checkout whose gate commands answer `run`'s result; nothing else runs in it. */
+function checkoutRunning(run: (argv: string[]) => Promise<CommandResult>): PipelineSteps["checkout"] {
+  return { root: "/checkout", exec: (argv) => run(argv), cleanup: async () => commandResult(0) };
+}
+
+/** A merge gate run that failed on `test` with `output`. */
+function failedRun(exitCode: number, output: string, verdict: FailedGateRun["verdict"], baseRed: string[] = []): FailedGateRun {
+  const failing = { argv: ["test"], exitCode, killed: false, durationMs: 5, outputTail: output, output };
+  return { steps: [failing], verdict, failing, baseRed };
+}
+
 const merged: MergeData = { ok: true, commit: "def", error: null, depsSynced: false };
 
 /** Steps where everything passes, with the calls recorded in `calls`. */
@@ -63,10 +75,10 @@ function fakeSteps(overrides: Partial<PipelineSteps> = {}): PipelineSteps & { ca
     cancelled: () => false,
     pendingMessages: () => false,
     config: () => config,
-    runCommand: async (argv) => {
+    checkout: checkoutRunning(async (argv) => {
       calls.push(argv.join(" "));
       return commandResult(0);
-    },
+    }),
     diff: async () => ({ base: "tree", paths: ["src/a.ts"], patch: "diff" }),
     review: async () => {
       calls.push("review");
@@ -76,7 +88,6 @@ function fakeSteps(overrides: Partial<PipelineSteps> = {}): PipelineSteps & { ca
       calls.push("merge");
       return { gates: [], result: { kind: "merged", merge: merged } };
     },
-    failingOnBase: async () => [],
     openRebase: async () => null,
     askCommitMessage: () => false,
     inWave: async () => false,
@@ -132,14 +143,14 @@ describe("runRound", () => {
   });
 
   test("a fast task runs no gates and ends merging", async () => {
-    const steps = fakeSteps({ runCommand: async () => commandResult(1) });
+    const steps = fakeSteps({ checkout: checkoutRunning(async () => commandResult(1)) });
     const result = await runRound(snapshotOf({ lane: "fast", review: false }), steps);
     expect(kinds(result.entries)).toEqual(["factory-state"]);
     expect(lastState(result.entries)).toEqual({ state: "merging", round: 1, reason: "passed" });
   });
 
   test("a failing gate stops the round and gives the coder its output in the next round", async () => {
-    const steps = fakeSteps({ runCommand: async (argv) => commandResult(argv[0] === "lint" ? 2 : 0, "E501 line too long") });
+    const steps = fakeSteps({ checkout: checkoutRunning(async (argv) => commandResult(argv[0] === "lint" ? 2 : 0, "E501 line too long")) });
     const result = await runRound(snapshotOf(), steps);
     expect(kinds(result.entries)).toEqual(["factory-gate", "factory-round", "custom_message"]);
     expect(result.entries[1]).toMatchObject({ data: { round: 2, trigger: "gates" } });
@@ -149,7 +160,7 @@ describe("runRound", () => {
   });
 
   test("a gate that exits 75 blocks the task as infra, with no feedback and no round for the coder", async () => {
-    const steps = fakeSteps({ runCommand: async (argv) => commandResult(argv[0] === "lint" ? 75 : 0, "noise\neslint is missing\n") });
+    const steps = fakeSteps({ checkout: checkoutRunning(async (argv) => commandResult(argv[0] === "lint" ? 75 : 0, "noise\neslint is missing\n")) });
     const result = await runRound(snapshotOf(), steps);
     expect(kinds(result.entries)).toEqual(["factory-gate", "factory-state"]);
     expect(lastState(result.entries)).toMatchObject({ state: "blocked", reason: "infra: eslint is missing" });
@@ -157,14 +168,14 @@ describe("runRound", () => {
   });
 
   test("the last round of the budget ends blocked, with the feedback and no new round", async () => {
-    const result = await runRound(snapshotOf({ maxRounds: 3 }, 3), fakeSteps({ runCommand: async () => commandResult(1) }));
+    const result = await runRound(snapshotOf({ maxRounds: 3 }, 3), fakeSteps({ checkout: checkoutRunning(async () => commandResult(1)) }));
     expect(kinds(result.entries)).toEqual(["factory-gate", "custom_message", "factory-state"]);
     expect(lastState(result.entries)).toEqual({ state: "blocked", round: 3, reason: "max_rounds: gates" });
     expect(result.continue).toBe(false);
   });
 
   test("the budget counts from the first round of the run", async () => {
-    const result = await runRound(snapshotOf({ maxRounds: 2 }, 4, 4), fakeSteps({ runCommand: async () => commandResult(1) }));
+    const result = await runRound(snapshotOf({ maxRounds: 2 }, 4, 4), fakeSteps({ checkout: checkoutRunning(async () => commandResult(1)) }));
     expect(result.continue).toBe(true);
     expect(result.entries[1]).toMatchObject({ data: { round: 5, trigger: "gates" } });
   });
@@ -261,10 +272,10 @@ describe("runRound", () => {
     let cancelled = false;
     const steps = fakeSteps({
       cancelled: () => cancelled,
-      runCommand: async () => {
+      checkout: checkoutRunning(async () => {
         cancelled = true;
         return commandResult(null);
-      },
+      }),
     });
     const result = await runRound(snapshotOf(), steps);
     expect(kinds(result.entries)).toEqual(["factory-gate", "factory-state"]);
@@ -336,24 +347,24 @@ describe("runMerge", () => {
   });
 
   test("a merge gate whose failing tests fail on the base too charges no round: the task waits, naming them", async () => {
-    const failedGate = { argv: ["test"], result: commandResult(1, "FAILED a.test.ts") };
-    const steps = fakeSteps({ merge: async () => ({ gates: [], result: { kind: "gate_failed", gate: failedGate } }), failingOnBase: async () => ["a.test.ts"] });
+    const run = failedRun(1, "FAILED a.test.ts", "base_red", ["a.test.ts"]);
+    const steps = fakeSteps({ merge: async () => ({ gates: [], result: { kind: "gate_failed", run } }) });
     const entries = await runMerge(merging({ maxRounds: 1 }, 1, 1), config, steps);
     expect(kinds(entries)).toEqual(["factory-state"]);
     expect(lastState(entries)).toEqual({ state: "waiting_approve", round: 1, reason: `${BASE_RED}a.test.ts` });
   });
 
   test("a merge gate that fails on the rebased branch goes back to the coder as a gates round, nothing merged", async () => {
-    const failedGate = { argv: ["test"], result: commandResult(1, "FAILED test_new_thing") };
-    const entries = await runMerge(merging({ maxRounds: 3 }, 2, 1), config, fakeSteps({ merge: async () => ({ gates: [], result: { kind: "gate_failed", gate: failedGate } }) }));
+    const run = failedRun(1, "FAILED test_new_thing", "failed");
+    const entries = await runMerge(merging({ maxRounds: 3 }, 2, 1), config, fakeSteps({ merge: async () => ({ gates: [], result: { kind: "gate_failed", run } }) }));
     expect(kinds(entries)).toEqual(["factory-round", "custom_message", "factory-state"]);
     expect((entries[1] as { content: string }).content).toContain("FAILED test_new_thing");
     expect(lastState(entries)).toEqual({ state: "running", round: 3, reason: "gates" });
   });
 
   test("a merge gate that exits 75 blocks the task as infra", async () => {
-    const failedGate = { argv: ["test"], result: commandResult(75, "pi-host/node_modules is missing") };
-    const entries = await runMerge(merging({}, 1, 1), config, fakeSteps({ merge: async () => ({ gates: [], result: { kind: "gate_failed", gate: failedGate } }) }));
+    const run = failedRun(75, "pi-host/node_modules is missing", "infra");
+    const entries = await runMerge(merging({}, 1, 1), config, fakeSteps({ merge: async () => ({ gates: [], result: { kind: "gate_failed", run } }) }));
     expect(lastState(entries)).toEqual({ state: "blocked", round: 1, reason: "infra: pi-host/node_modules is missing" });
   });
 
