@@ -93,7 +93,7 @@ Invariants every step keeps:
    - A wave's merge first commits the removal of the files of its tasks' `acceptance` tests that its branch
      added (`deleteAcceptanceTests` in `src/merge.ts`), then runs the merge gates: the landed tree is the gated tree; lasting tests stay
 5. The runner ends when the task rests. `tasks.approve`, `tasks.retry`, `tasks.cancel` and `tasks.message` to a
-   resting task start a runner for one command; a live runner gets `tasks.message` through the task's inbox. `tasks.cancel` of a wave's pending task (no runner yet; named by wave and key) drops it and removes its key from the `after` of the wave's other tasks in one append, so they are not stranded; the wave is refused once final
+   resting task start a runner for one command; a live runner gets `tasks.message` through the task's inbox. `tasks.cancel` of a wave's pending task (no runner yet; named by its declared id) drops it and removes its key from the `after` of the wave's other tasks in one append, so they are not stranded; the wave is refused once final
 6. A coder may ask the supervisor (`factory_ask_supervisor`): the task rests `waiting_answer`, and the next
    `tasks.message` is the answer within the same round. A message to a `done` task outside a wave runs it again in
    the same session: its worktree (made again off the target's tip when it is gone) gets new rounds that merge as a new
