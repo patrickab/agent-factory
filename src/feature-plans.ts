@@ -16,10 +16,10 @@ import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { feature, repair, spec, type Handlers } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
-import { checkedOutBranch, git, mergeTrees, nulList } from "./git.ts";
+import { checkedOutBranch, git, nulList } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
 import { pushLanded, startLandHook, type LandHookEnd } from "./land-hook.ts";
-import { MERGE_ATTEMPTS, mergeTask, moveBranch, TARGET_MOVED_EXIT, type MergeResult } from "./merge.ts";
+import { MERGE_ATTEMPTS, mergeCommit, mergeTask, moveBranch, TARGET_MOVED_EXIT, type MergeResult } from "./merge.ts";
 import type { Notice } from "./notify.ts";
 import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
@@ -144,10 +144,9 @@ export async function syncPlanBranch(plan: PlanState): Promise<PlanSync> {
     if (await isAncestor(targetTip, central)) return { tip: central, conflicts: [] };
     let synced = targetTip;
     if (!(await isAncestor(central, targetTip))) {
-      const base = await git(runCommand, repo, ["merge-base", central, targetTip]);
-      const { tree, conflicts } = await mergeTrees(runCommand, repo, base, central, targetTip);
-      if (conflicts.length > 0) return { tip: central, conflicts };
-      synced = await git(runCommand, repo, ["commit-tree", "--no-gpg-sign", tree, "-p", central, "-p", targetTip, "-m", `Merge ${target} into ${branch}`]);
+      const merge = await mergeCommit(runCommand, repo, central, targetTip, `Merge ${target} into ${branch}`);
+      if (merge.commit === null) return { tip: central, conflicts: merge.conflicts };
+      synced = merge.commit;
     }
     const moved = await moveBranch({ exec: runCommand, cleanup: runCommand, cwd: repo, branch, commit: synced, before: central, name: synced });
     if (moved.exitCode === TARGET_MOVED_EXIT && attempt < MERGE_ATTEMPTS) continue;
@@ -168,7 +167,8 @@ export function syncConflictText(plan: PlanState, conflicts: readonly string[]):
 
 /**
  * Lands the central branch into the plan's target branch with the waves' landing (`mergeTask`): its tip proven green
- * first (`baseProof`), so the merge gates run only when the rebase moved it. Then removes the waves' review worktrees.
+ * first (`baseProof`). A central branch holding the target fast-forwards it; one behind gets the target merged in, which
+ * the merge gates then run on. Then removes the waves' review worktrees.
  */
 const finishPlan: Handler = async (params, context) => {
   const store = nonEmpty(params.plan);
@@ -247,12 +247,12 @@ async function landPlan(plan: PlanState, context: CallContext) {
 
   const { config } = await loadTaskFiles(runCommand, plan.worktree, tip);
   const settings = { branch: target, merge: "auto" as const, maxRounds: 1, review: true };
-  // The plan branched off its target: its base is on the target, so the landing replays every commit of the plan.
+  // Synced, the central branch holds the target: its base is the target's tip, no stack commit.
   const baseSha = await git(runCommand, plan.repo, ["merge-base", tip, `refs/heads/${target}`]);
   const task = { title: `merge plan ${plan.plan}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha };
   const { result } = await mergeTask({ exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
   if (result.kind !== "merged") {
-    const reason = `plans.finish: ${plan.branch} did not land on ${target}: ${landingFailure(result)}`;
+    const reason = `plans.finish: ${plan.branch} did not land on ${target}: ${landingFailure(plan, result)}`;
     await appendPlanEvent(plan.plan, { kind: "landing_failed", reason });
     throw new FactoryError("failed", reason);
   }
@@ -406,10 +406,10 @@ export function specificationRow(specification: { id: string; title: string } & 
   return { label: specification.id, text: `${specification.title}: ${dollars(specification.cost)}${waves.length > 0 ? `, ${waves.join(", ")}` : ""}` };
 }
 
-function landingFailure(result: Exclude<MergeResult, { kind: "merged" }>): string {
+function landingFailure(plan: PlanState, result: Exclude<MergeResult, { kind: "merged" }>): string {
   switch (result.kind) {
     case "conflict":
-      return `the rebase conflicts on ${result.files.join(", ")}; resolve it in the central worktree`;
+      return syncConflictText(plan, result.files);
     case "gate_failed":
       return `the merge gate ${result.gate.argv.join(" ")} failed`;
     case "dirty":

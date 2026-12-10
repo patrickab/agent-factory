@@ -232,6 +232,39 @@ describe("mergeTask", () => {
     expect([gitIn(repo(), "rev-parse", "main"), gitIn(repo(), "rev-parse", ref)]).toEqual([tip, tip]);
   });
 
+  /** A central branch whose merge of the moved `main` resolved a conflict on README.md, and its task. */
+  async function centralWithResolvedMerge(): Promise<{ worktree: string; task: Task; tip: string }> {
+    const worktree = addWorktree("central");
+    const task = await taskIn(worktree);
+    writeFileSync(join(worktree, "README.md"), "central version\n");
+    gitIn(worktree, "commit", "--quiet", "-am", "feat: central edit");
+    writeFileSync(join(repo(), "README.md"), "main version\n");
+    gitIn(repo(), "commit", "--quiet", "-am", "main edit");
+    expect(() => gitIn(worktree, "merge", "--quiet", "main")).toThrow();
+    writeFileSync(join(worktree, "README.md"), "resolved\n");
+    gitIn(worktree, "commit", "--quiet", "-am", "Merge main into central");
+    return { worktree, task, tip: gitIn(worktree, "rev-parse", "HEAD") };
+  }
+
+  test("a branch holding a merge of its target lands by fast-forward, the merge kept", async () => {
+    const { worktree, task, tip } = await centralWithResolvedMerge();
+    const outcome = await mergeTask({ ...input(worktree, task, noGates), asIs: true });
+    expect(mergeData(outcome).ok).toBe(true);
+    expect(gitIn(repo(), "rev-parse", "main")).toBe(tip);
+  });
+
+  test("a branch with merges behind its target gets the target merged in, its resolution kept", async () => {
+    const { worktree, task, tip } = await centralWithResolvedMerge();
+    writeFileSync(join(repo(), "other.txt"), "other\n");
+    gitIn(repo(), "add", "-A");
+    gitIn(repo(), "commit", "--quiet", "-m", "main moves on");
+    const moved = gitIn(repo(), "rev-parse", "main");
+    const outcome = await mergeTask({ ...input(worktree, task, noGates), asIs: true });
+    expect(mergeData(outcome).ok).toBe(true);
+    expect(gitIn(repo(), "rev-list", "--parents", "-n", "1", "main").split(" ").slice(1)).toEqual([tip, moved]);
+    expect(gitIn(repo(), "show", "main:README.md")).toBe("resolved");
+  });
+
   test("squashCommit lists the task commits of a replaced tip, never its stack commit", async () => {
     const onto = gitIn(repo(), "rev-parse", "main");
     const commit = (file: string, subject: string) => {
