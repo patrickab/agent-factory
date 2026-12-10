@@ -121,7 +121,7 @@ export async function taskGit(exec: Exec, cwd: string, target: string): Promise<
 }
 
 /** Whether `ancestor` is an ancestor of (or is) `commit`. Throws when git fails otherwise. */
-async function isAncestor(exec: Exec, root: string, ancestor: string, commit: string): Promise<boolean> {
+export async function isAncestor(exec: Exec, root: string, ancestor: string, commit: string): Promise<boolean> {
   const result = await exec(["git", "merge-base", "--is-ancestor", ancestor, commit], { cwd: root });
   if (result.exitCode === 0 || result.exitCode === 1) return result.exitCode === 0 && !result.killed;
   throw new Error(`git merge-base --is-ancestor ${ancestor} ${commit}: ${outputTail(result.output)}`);

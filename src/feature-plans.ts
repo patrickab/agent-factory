@@ -314,7 +314,8 @@ async function reportLanding(plan: PlanState, waves: WaveFile[], landed: { targe
 
 /** An ended `hooks.after_land` of a Pi session, told once: key `land-hook:<id>:ended`. */
 function landHookNotice(hook: LandHookEnd): Notice {
-  const title = `hooks.after_land of plan ${hook.plan} exited ${hook.exitCode}`;
+  const landing = hook.plan === null ? `${hook.branch} at ${short(hook.commit)}` : `plan ${hook.plan}`;
+  const title = `hooks.after_land of ${landing} exited ${hook.exitCode}`;
   const tone = hook.exitCode === 0 ? "quiet" : "attention";
   const rows = [
     { label: "landed", text: `${hook.branch} at ${short(hook.commit)}` },

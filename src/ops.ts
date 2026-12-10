@@ -2,6 +2,8 @@
  * The operations of a factory task (start, approve, retry, cancel, init) and the run bookkeeping they share with the
  * event handlers in `index.ts`, over an explicit `OpsDeps`. An operation reports an expected failure (no task, wrong
  * state, invalid payload, not a worktree) as `{ ok: false }` and never throws for it; showing it is the caller's job.
+ * - A task outside a wave whose merge lands (also found landed on resume) starts `hooks.after_land` (`land-hook.ts`,
+ *   once per landing); a wave's task starts none. A hook that does not start leaves the task `done`, its reason says why
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -27,6 +29,7 @@ import {
   taskGit,
   treeDiff,
 } from "./git.ts";
+import { startLandHook } from "./land-hook.ts";
 import { mapGaps } from "./map-gaps.ts";
 import { mergeTask, prepareTaskBranch, rebaseWorktree } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
@@ -43,6 +46,7 @@ import {
   parseStartPayload,
   RETRY_PROMPT,
   stateDraft,
+  type CustomEntry,
   type Draft,
   type EntryData,
   type EntryType,
@@ -54,6 +58,7 @@ import {
   type Task,
   type Trigger,
 } from "./state.ts";
+import { sessionTask } from "./tasks.ts";
 import { errorText } from "./util.ts";
 
 /** Shows what the pipeline does: set while a round, a review or a merge runs. */
@@ -260,7 +265,7 @@ export async function finishMerge(deps: OpsDeps, current: Snapshot): Promise<voi
   let drafts: Draft[];
   try {
     const mergeSteps = pipelineSteps(deps, current.task, await taskFiles(deps, current.task), true);
-    drafts = await runMerge(current, mergeSteps.config(), mergeSteps);
+    drafts = await withLandHook(deps, current, await runMerge(current, mergeSteps.config(), mergeSteps));
   } catch (error) {
     drafts = [session.runner.cancelled ? stateDraft("cancelled", current.round, "cancelled") : stateDraft("blocked", current.round, `${isConfigError(error) ? "infra" : "pipeline_error"}: ${errorText(error)}`)];
   }
@@ -295,6 +300,35 @@ async function landedMerge(deps: OpsDeps, current: Snapshot): Promise<Draft[] | 
   return [customDraft("factory-merge", merge), stateDraft("done", current.round, error ? "merged, after_merge failed" : "merged")];
 }
 
+/** The commit the merge entries `drafts` landed on the target, null when they landed none. */
+function landedCommit(drafts: Draft[]): string | null {
+  const merge = drafts.find((draft): draft is CustomEntry<"factory-merge"> => draft.type === "custom" && draft.customType === "factory-merge");
+  return merge?.data.ok ? merge.data.commit : null;
+}
+
+/**
+ * Starts `hooks.after_land` once the merge entries `drafts` of a task outside a wave landed it on its target (contract
+ * after-land-hook). A hook that does not start never undoes the merge: the task ends `done` all the same, its reason
+ * naming the landed commit and the cause.
+ */
+async function withLandHook(deps: OpsDeps, current: Snapshot, drafts: Draft[]): Promise<Draft[]> {
+  const commit = landedCommit(drafts);
+  if (commit === null) return drafts;
+  try {
+    if ((await deps.wave()) !== null) return drafts;
+    const commands = (await taskFiles(deps, current.task)).config.hooks.after_land;
+    if (commands.length === 0) return drafts;
+    const { primary } = await primaryCheckout(deps.session.runner.cleanup, deps.cwd);
+    const origin = (await sessionTask(deps.sessionId()))?.origin ?? null;
+    await startLandHook({ repo: primary, branch: current.task.mainBranch, commit, plan: null, origin, commands }, process.env);
+    return drafts;
+  } catch (error) {
+    const failure = `hooks.after_land did not start for the landed commit ${commit}: ${errorText(error)}`;
+    const isDoneState = (draft: Draft): draft is CustomEntry<"factory-state"> => draft.type === "custom" && draft.customType === "factory-state" && draft.data.state === "done";
+    return drafts.map((draft) => (isDoneState(draft) ? stateDraft("done", draft.data.round, `${draft.data.reason}; ${failure}`) : draft));
+  }
+}
+
 function isConfigError(error: unknown): boolean {
   return error instanceof Error && error.message.startsWith("factory.yaml:");
 }
@@ -311,7 +345,7 @@ export async function resumeTask(deps: OpsDeps, current: Snapshot): Promise<void
     } catch (error) {
       if (isConfigError(error)) return endState(deps, current, "blocked", `infra: ${errorText(error)}`);
     }
-    if (landed) return recordDrafts(deps, landed);
+    if (landed) return recordDrafts(deps, await withLandHook(deps, current, landed));
   }
   if (current.state === "merging") await abortLeftoverRebase(deps.session.runner.cleanup, deps.cwd).catch(() => undefined);
   endState(deps, current, "blocked", "interrupted");
