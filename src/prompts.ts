@@ -9,6 +9,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import type { ScoutLength } from "./scouts.ts";
 
 const PROMPTS_DIR = join(homedir(), ".agents", "prompts");
 const PROMPT_PATHS = {
@@ -106,7 +107,7 @@ You turn a wave's goal into architecture, contracts, tasks and tests. For code y
 - The tasks the supervisor wrote into the wave (listed in the brief) stay as they are: never rewrite or replace them. A task of yours that changes: \`change_task\` with the fields that change
 - Never wait or poll in a turn (no sleep, no loop over waves.list): a turn that waits holds back the questions of your wave's coders
 - \`ask_supervisor\` only for what the owner wants, never for code; go on with what does not depend on the answer
-- A ruling on a blocked task or a rejected wave: read the findings and the code they cite, then one action: \`retry_task\` with a message when the coder can finish with a hint, \`add_task\` with \`replaces\` when the task was wrong, \`add_task\` for a fix the wave lacks. A wave whose suites failed before its merge with failures the base does not share is a third case: read the failing tests' output (the file the ruling names), then add one fix task that names the failing tests
+- A ruling on a blocked task or a rejected wave: read the findings and the code they cite, then one action: \`retry_task\` with a message when the coder can finish with a hint, \`add_task\` with \`replaces\` when the task was wrong, \`add_task\` for a fix the wave lacks. A wave whose suites failed before its merge with failures the base does not share is a third case: read the failing tests' output (the file the ruling names), then add one fix task that names the failing tests. A ruling turn ends with \`orchestration_done\` too, restating the closing in full for the code and the tasks as they stand after the ruling: the deviations, owner changes and breaking changes the wave's code does not contradict, and as decisions the ones the ruling took
 - A finding that would come back after your ruling is a contract gap: fix the contract (\`contract_write\`) before the task
 
 ### Before a contract
@@ -188,6 +189,28 @@ export const PROMPT_FAST_LANE = `## Fast lane
 /** The line every coder's first message ends with. */
 export const CODER_REQUEST_LINE = "This request names what to read; read no other documentation. Ignore diagnostics about lines you did not change.";
 
+/**
+ * The scout report's sections in order, each with what goes in it. The first `SCOUT_REPORT_HEAD_COUNT` form its head (RESULT,
+ * ANSWERS): the supervisor's notice carries only the head, the later ones stay in the report file.
+ */
+export const SCOUT_REPORT_SECTIONS = [
+  { name: "RESULT", content: "the answer to the concern, short" },
+  { name: "ANSWERS", content: "1. the answer to each question, numbered as the questions" },
+  { name: "MISSING", content: "1. what the caller's plan or request does not cover, numbered" },
+  { name: "DECISIONS", content: "- what the caller must rule on, with the options" },
+  { name: "KEY FACTS", content: "- each with file:line" },
+  { name: "FILES", content: "- the files an orchestrator should read for the concern, most important first, each with one reason" },
+  { name: "MEMORY", content: "- the directories whose overview you wrote" },
+] as const;
+export const SCOUT_REPORT_HEAD_COUNT = 2;
+
+/** The report budget of each scout length: it follows the questions, so `PROMPT_SCOUT` stays a shared cache prefix. */
+export const SCOUT_REPORT_BUDGETS: Record<ScoutLength, string> = {
+  brief: "Brief: RESULT in at most three sentences, each answer in at most two lines, each later section at most five items, the most important first; about 300 words in all.",
+  normal: "Normal: RESULT in at most five sentences, each answer in a short paragraph, in the later sections only the items the caller needs; about 800 words in all.",
+  full: "Full: the complete report, untruncated: every answer, fact and file the concern needs.",
+};
+
 /** The scout's role, how it works and its report's shape: its first message's stable head. */
 export const PROMPT_SCOUT = `You are a scout: you explore the code in your working directory, read-only, for a caller who needs one concern answered.
 
@@ -202,22 +225,9 @@ export const PROMPT_SCOUT = `You are a scout: you explore the code in your worki
 
 ## Your last message
 
-The report, complete and untruncated: answer the questions first and directly, then the sections below in this order with exactly these names. Bringing things to the point is valuable; do not restate the concern; leave out a section with nothing in it.
+The report: the sections below in this order with exactly these names, each name alone on its line, within the report budget that follows your questions. RESULT and ANSWERS come first and stand on their own: a caller may read only them. Bringing things to the point is valuable; do not restate the concern; leave out a later section with nothing in it.
 
-MISSING
-1. what the caller's plan or request does not cover, numbered
-
-DECISIONS
-- what the caller must rule on, with the options
-
-KEY FACTS
-- each with file:line
-
-FILES
-- the files an orchestrator should read for the concern, most important first, each with one reason
-
-MEMORY
-- the directories whose overview you wrote`;
+${SCOUT_REPORT_SECTIONS.map(({ name, content }) => `${name}\n${content}`).join("\n\n")}`;
 
 /** The scout's closing line, the last part of its first message. */
 export const SCOUT_BRIEF_INSTRUCTION = "The text above is your brief as a scout: follow it and end with the report it describes.";

@@ -5,7 +5,7 @@
  * - Every cost and count derives in `metrics.ts` over the agents' runs (a final wave's from its kept record): dollars,
  *   unrounded, null when unknown; text formats them with `dollars`
  */
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { card, cardTask, cents, type CardCommit, type CardSection, type CardSpecification, type CardTask, type FactoryCard } from "./cards.ts";
 import type { Handler } from "./core-shared.ts";
 import { readScouts, TASK_HANDLERS, type TimelineEntry } from "./core-tasks.ts";
@@ -14,7 +14,7 @@ import { lookWave, type WaveLook } from "./wave-views.ts";
 import { planView } from "./plan-views.ts";
 import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem, type SessionRole } from "./cold-resumes.ts";
 import { feature, spec, type Handlers } from "./feature.ts";
-import { planNameOf, planSpecifications, planStageFields, planStageText, planWaves, servedSpecifications, specificationMarkdown, specificationRow, specificationState, type PlanSpecification, type PlanStageFields, type SpecificationState } from "./feature-plans.ts";
+import { planNameOf, planSpecifications, planStageFields, planStageText, planWaves, servedSpecifications, specificationRow, specificationState, type PlanSpecification, type PlanStageFields, type SpecificationState } from "./feature-plans.ts";
 import { planPoints, pointRow, type Point } from "./feature-points.ts";
 import { waveFeedback } from "./feedback.ts";
 import { readMapUse, writeMapReport, type MapReport, type MapUseEntry } from "./map-use.ts";
@@ -402,24 +402,20 @@ function squashCommits({ fold }: WaveFile): CardCommit[] {
   return isSquashed ? [{ sha: short(merge.to), subject: fold.title }] : [];
 }
 
-/** A specification served by `serving`: their known costs summed in dollars, the merged ones' tasks and squash commits. */
-function specificationOf(id: string, title: string, serving: readonly LandedWave[], goal?: string): CardSpecification {
+/** A specification of the repository `repo` served by `serving`: their known costs summed in dollars, the merged ones' tasks and squash commits. */
+function specificationOf(id: string, title: string, repo: string, serving: readonly LandedWave[]): CardSpecification {
   const merged = serving.filter((entry) => entry.wave.fold.merge !== null);
-  return { id, title, cost: sumKnown(serving.map((entry) => entry.cost)) ?? undefined, goal, tasks: merged.flatMap((entry) => entry.tasks), landed: merged.flatMap((entry) => squashCommits(entry.wave)) };
+  return { id, title, repo: basename(repo), cost: sumKnown(serving.map((entry) => entry.cost)) ?? undefined, tasks: merged.flatMap((entry) => entry.tasks), landed: merged.flatMap((entry) => squashCommits(entry.wave)) };
 }
 
-/** Lines of `specificationMarkdown` before the specification as planned: its `## id: title` heading and the blank line after it. */
-const SPECIFICATION_HEADING_LINES = 2;
-
-/** One card specification per specification of the plan, then one for the merged waves serving none. */
-function cardSpecifications(specifications: readonly PlanSpecification[], landedWaves: readonly LandedWave[]): CardSpecification[] {
+/** One card specification per specification of the plan, then one in the plan's repository for the merged waves serving none. */
+function cardSpecifications(specifications: readonly PlanSpecification[], landedWaves: readonly LandedWave[], planRepo: string): CardSpecification[] {
   const planned = specifications.map((specification) => {
     const serving = landedWaves.filter((entry) => entry.specifications.includes(specification.id));
-    const asPlanned = specificationMarkdown(specification).split("\n").slice(SPECIFICATION_HEADING_LINES).join("\n").trim();
-    return specificationOf(specification.id, specification.title, serving, asPlanned);
+    return specificationOf(specification.id, specification.title, specification.repo, serving);
   });
   const unserved = landedWaves.filter((entry) => entry.specifications.length === 0 && entry.wave.fold.merge !== null);
-  return unserved.length === 0 ? planned : [...planned, specificationOf("other", "waves serving no specification", unserved)];
+  return unserved.length === 0 ? planned : [...planned, specificationOf("other", "waves serving no specification", planRepo, unserved)];
 }
 
 function pointItem(point: Point): string {
@@ -431,6 +427,17 @@ function pointItem(point: Point): string {
 async function waveDecisions(store: string, wave: WaveFile): Promise<string[]> {
   const decisionFacts = await facts(store, `${CONTRACT_DIR}/${waveContractName(wave.declaration.tag)}/decisions`);
   return decisionFacts.flatMap((fact) => decisionsOfFact(fact.text));
+}
+
+/** Decisions listed in the summary at most; the rest become one count. */
+const MAX_SUMMARY_DECISIONS = 10;
+
+/** Each distinct decision once in first-seen order, at most `MAX_SUMMARY_DECISIONS`, then the count of the rest: every orchestrator turn's `decisions` fact restates the earlier ones. */
+function summaryDecisions(decisions: readonly string[]): string[] {
+  const distinct = [...new Set(decisions)];
+  const restCount = distinct.length - MAX_SUMMARY_DECISIONS;
+  const listed = distinct.slice(0, MAX_SUMMARY_DECISIONS);
+  return restCount > 0 ? [...listed, `${restCount} more`] : listed;
 }
 
 /** The summary's sections in order, each only with items: the orchestrators' closings, migrations, decisions, frictions and open points. */
@@ -447,7 +454,7 @@ async function summarySections(store: string, waves: readonly WaveFile[], window
     { title: "breaking changes", items: closings.flatMap((closing) => closing.breaking) },
     { title: "migrations", items: migrations },
     { title: "follow-ups", items: closings.flatMap((closing) => closing.follow_ups.slice(0, MAX_FOLLOW_UPS_PER_ORCHESTRATOR)) },
-    { title: "decisions", items: decisions },
+    { title: "decisions", items: summaryDecisions(decisions) },
     { title: "frictions", items: frictions },
     { title: "open points", items: openPoints.map(pointItem) },
   ];
@@ -485,7 +492,7 @@ export async function planCard(store: string): Promise<FactoryCard> {
     cost: cents(cost(runs)),
     landing: { sha: short(landed.commit), subject, target: landed.target },
     time: began === undefined || ended === undefined ? undefined : Date.parse(ended) - Date.parse(began),
-    specifications: cardSpecifications(specifications, landedWaves),
+    specifications: cardSpecifications(specifications, landedWaves, plan.repo),
     minors: minors.length === 0 ? undefined : { fixed: fixedMinors, open: minors.length - fixedMinors },
     summary: await summarySections(store, waves, windows, points.filter((point) => point.state === "open")),
   });

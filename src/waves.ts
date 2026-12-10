@@ -286,7 +286,7 @@ export interface WaveFile {
 
 /**
  * A wave's task as the log knows it: null ids until the `task` event that started it. `dropped`: never started, and a
- * later `tasks` event dropped it (it could never start); it counts as cancelled.
+ * later `tasks` event dropped it (it could never start, or `tasks.cancel` cancelled it pending); it counts as cancelled.
  */
 export type FoldedTask = {
   key: string;

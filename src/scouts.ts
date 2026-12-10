@@ -49,6 +49,9 @@ export type ScoutCaller = { kind: ScoutCallerKind; id: string | null };
 export type ScoutState = "queued" | "running" | "done" | "failed" | "cancelled";
 
 export const FINAL_SCOUT_STATES: readonly ScoutState[] = ["done", "failed", "cancelled"];
+/** How long a scout's report may be; each has its budget text (`SCOUT_REPORT_BUDGETS`). */
+export const SCOUT_LENGTHS = ["brief", "normal", "full"] as const;
+export type ScoutLength = (typeof SCOUT_LENGTHS)[number];
 
 export interface ScoutDeclaration {
   id: string;
@@ -65,6 +68,7 @@ export interface ScoutDeclaration {
   plan: string | null;
   /** The directories (`directoryPath`) whose overview it may write; scouts stored before hold map paths. */
   writes: string[];
+  length: ScoutLength;
   /** `HEAD` of `cwd` when the scout started: the tree its map tools read pages at and check writes against. */
   commit: string;
   agent: AgentLaunch;
@@ -140,6 +144,7 @@ const scout = record("scout", {
     concern: text(fixed),
     questions: lines(fixed),
     writes: lines(fixed),
+    length: choice(SCOUT_LENGTHS, { editable: false, initial: "normal" }),
     state: choice(["queued", "running", "done", "failed", "cancelled"] as const, fixed),
     error: text(nullableLine),
     running_since: line(nullableLine),
@@ -182,6 +187,7 @@ function scoutDeclaration(dir: string, item: Item<typeof scout.fields>): ScoutDe
     mapStore: item.map_store,
     plan: item.plan,
     writes: item.writes,
+    length: item.length,
     commit: item.commit,
     agent: { tier: item.tier, model: item.model, thinking: item.thinking },
     createdAt: item.created_at,

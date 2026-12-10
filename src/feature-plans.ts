@@ -224,6 +224,12 @@ async function landPlan(plan: PlanState, context: CallContext) {
   const waves = await wavesOfPlan(plan);
   const open = waves.filter((wave) => !waveFinal(wave.fold.stage)).map((wave) => wave.declaration.tag);
   if (open.length > 0) throw new FactoryError("refused", `plans.finish: the waves ${open.join(", ")} are not merged or cancelled; wait for them or cancel them`);
+  const unserved = await unservedSpecifications(plan, waves);
+  if (unserved.length > 0) {
+    const reason = `plans.finish: the specifications ${unserved.join(", ")} of ${plan.plan} have no merged wave; merge a wave serving each or remove it from the plan`;
+    await appendPlanEvent(plan.plan, { kind: "landing_failed", reason });
+    throw new FactoryError("refused", reason);
+  }
 
   const { target } = plan;
   const landedTip = await git(runCommand, plan.repo, ["rev-parse", `refs/heads/${plan.branch}`]);
@@ -275,6 +281,13 @@ async function landPlan(plan: PlanState, context: CallContext) {
   }
   await reportLanding(plan, waves, { target, commit }, context);
   return { plan: plan.plan, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], alreadyLanded: false };
+}
+
+/** The ids of the plan's specifications of its repository that no merged wave of the plan serves. */
+async function unservedSpecifications(plan: PlanState, waves: WaveFile[]): Promise<string[]> {
+  const merged = waves.filter((wave) => wave.fold.stage === "merged");
+  const served = new Set(merged.flatMap((wave) => wave.fold.specifications ?? []));
+  return (await planSpecifications(plan.plan)).map((specification) => specification.id).filter((id) => !served.has(id));
 }
 
 /** The plan's wave whose final stage came last: the landing's notes go to it. */
@@ -440,6 +453,7 @@ export const PLANS = feature({
           "- Answers {plan, branch, target, commit, proof} while the proof of commit (the synced tip) runs: the plan lands by itself once it passes",
           "- A landing notes the plan's card on its last ended wave and starts the specifications that waited on it",
           "- Refused while a wave of the plan is not merged or cancelled",
+          "- Refused while a specification of the plan's repository has no merged wave serving it; records the landing as failed, naming them: merge a wave for each or remove it from the plan",
           "- A failed proof of the tip is answered with its commit, gate and log; a new proof runs and the plan lands by itself once it passes",
           "- Fails on a conflict merging the target into the central branch (merge it by hand in the central worktree), a rebase conflict, a failed merge gate or uncommitted changes in the central worktree",
         ].join("\n"),

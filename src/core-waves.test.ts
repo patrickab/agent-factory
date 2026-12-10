@@ -3,6 +3,7 @@ import { createPlanStore, planNameOf } from "./feature-plans.ts";
 import { describe, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
+import { openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import type { TaskView } from "./core-tasks.ts";
 import { approvedPlanStore, startPlanStore, caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "./core-test-kit.ts";
@@ -17,11 +18,20 @@ import { lastFactoryState, sessionFilePath } from "./runner.ts";
 import { listTasks, taskLockPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { liveWaveRunners, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
 import { landFinishedPlan } from "./wave-plan.ts";
+import type { PlanState } from "./plan-state.ts";
 import { appendWaveEvent, createWave, DEFAULT_THINKING, listWaves, readWave, type WaveView } from "./waves.ts";
 
 useCoreFixture();
 
 const test = caseTests();
+
+/** A plan store of `repo` whose plan record is unapproved and has no specification: it lands without starting any. */
+async function landablePlanStore(repo: string): Promise<PlanState> {
+  const plan = await startPlanStore(repo);
+  const brainstorm = await openBrainstorm(repo);
+  await brainstorm.logs.plan.add({ plan_name: planNameOf(plan.plan), approved: "no" }, "user");
+  return plan;
+}
 
 describe("waves", () => {
   test("createPlanStore makes the store, the central branch and its worktree; a wave of the plan targets that branch", async () => {
@@ -286,7 +296,7 @@ describe("waves", () => {
     mkdirSync(join(caseDir, "stores"));
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
-    const plan = await startPlanStore(repo);
+    const plan = await landablePlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
@@ -303,7 +313,7 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const release = join(caseDir, "release");
     git(repo, "worktree", "add", "--quiet", "-b", "release", release);
-    const plan = await startPlanStore(release);
+    const plan = await landablePlanStore(release);
     expect(plan.target).toBe("release");
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
@@ -320,7 +330,7 @@ describe("waves", () => {
     const green = join(caseDir, "green");
     writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [test, -f, ${green}]\n`);
     git(repo, "commit", "-qam", "feat: gated");
-    const plan = await startPlanStore(repo);
+    const plan = await landablePlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
@@ -340,7 +350,7 @@ describe("waves", () => {
     const gateRuns = join(caseDir, "gate-runs");
     writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [sh, -c, "echo ran >> ${gateRuns}"]\n`);
     git(repo, "commit", "-qam", "feat: gated");
-    const plan = await startPlanStore(repo);
+    const plan = await landablePlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
@@ -393,7 +403,7 @@ describe("waves", () => {
     git(repo, "commit", "-qam", "feat: land hook");
     const fact = `factory.yaml holds the hook (factory.yaml:1)\n(explored at ${git(repo, "rev-parse", "HEAD")})`;
     writeStore(storesRoot, basename(repo), { memories: { "map/area/subject": [fact] }, docs: {}, descriptions: { "map/area/subject": "The subject" } });
-    const plan = await startPlanStore(repo);
+    const plan = await landablePlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");

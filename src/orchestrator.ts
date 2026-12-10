@@ -18,7 +18,8 @@
  *   writes) as `contractNote`s; a turn that ran to its end records both told in one `told` event, one cut short or
  *   failed gives them again
  * - A coder's question in an orchestrated wave is a turn too (`answerQuestion`): its last message is the answer, unless it passed the question on with `ask_supervisor`
- * - So is a ruling (`ruleOn`) on a task blocked after its rounds or on the wave's rejection or failed suites: it rules with its tools
+ * - So is a ruling (`ruleOn`) on a task blocked after its rounds or on the wave's rejection or failed suites: it rules with its tools,
+ *   then ends with `orchestration_done`, restating the closing as it stands after the ruling (the plan report reads the last one)
  * - A building wave holding a message or contract change not told gets a relay turn (`relayChanges`) to pass it on to its coders
  */
 import { mkdir, writeFile } from "node:fs/promises";
@@ -339,23 +340,26 @@ export async function answerQuestion(fold: WaveFold & { plan: string }, task: { 
 
 /**
  * The orchestrator's ruling turn on the block of `task` (null: the wave's rejection or failed suites, by `fold.reason`), `detail` what blocked it.
- * Answers whether it ran, false when cut short.
+ * Answers the turn's closing (null: it ended without `orchestration_done`), null when cut short.
  */
-export async function ruleOn(fold: WaveFold & { plan: string }, task: { id: string; key: string } | null, detail: string, deps: TurnDeps): Promise<boolean> {
+export async function ruleOn(fold: WaveFold & { plan: string }, task: { id: string; key: string } | null, detail: string, deps: TurnDeps): Promise<{ closing: OrchestrationClosing | null } | null> {
   const isRejected = fold.reason === "rejected";
   const waveSubject = !isRejected ? `Wave ${fold.tag} had its suites fail before its merge` : `Wave ${fold.tag} was rejected after its fix tasks`;
-  const closing = !isRejected && task === null
+  const howToRule = !isRejected && task === null
     ? "Read the output file the detail names and rule with add_task for a fix task that names the failing tests. What you leave unruled goes to the supervisor."
     : "Rule with retry_task (another round, with your message), add_task with replaces (a new task in place of the blocked one) or add_task for a fix. What you leave unruled goes to the supervisor.";
+  const closing = `Then end the turn with ${ORCHESTRATION_DONE_TOOL}, restating its closing in full for the code and the tasks as they stand after this ruling: the deviations, owner changes and breaking changes the wave's code does not contradict, and as decisions the ones this ruling took.`;
   const subject = task === null ? waveSubject : `Task ${task.key} (${task.id}) of wave ${fold.tag} is blocked after its rounds`;
   const prompt = [
     `${subject}; rule on it:`,
     "",
     detail,
     "",
+    howToRule,
     closing,
   ].join("\n");
-  return (await orchestratorTurn(fold, { kind: task === null ? "rule_on_rejection" : "rule_on_block", prompt: async () => ({ text: prompt }), questionTask: null }, deps)) !== null;
+  const run = await orchestratorTurn(fold, { kind: task === null ? "rule_on_rejection" : "rule_on_block", prompt: async () => ({ text: prompt }), questionTask: null }, deps);
+  return run === null ? null : { closing: orchestrationClosing(run.events) };
 }
 
 /**

@@ -27,14 +27,14 @@ export type CardFinding = { severity: "blocker" | "major" | "minor"; file?: stri
 export type CardCommit = { sha: string; subject: string };
 /** A wave's task; `commit` the one it landed, absent when it landed none. */
 export type CardTask = { key: string; title: string; state: string; commit?: CardCommit };
-/** One specification (goal) of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`. */
+/** One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`. */
 export type CardSpecification = {
   id: string;
   title: string;
   /** Dollars, unrounded (unlike `FactoryCard.cost`); absent while unknown. */
   cost?: number;
-  /** Markdown: the goal as planned, without its heading. */
-  goal?: string;
+  /** The directory name of the repository it was built in. */
+  repo?: string;
   /** The tasks of the merged waves serving it, wave order then task order. */
   tasks?: CardTask[];
   /** The squash commit of each serving wave that landed squashed. */
@@ -342,11 +342,11 @@ function cardHead({ title, id, state, progress, tag, cost }: FactoryCard): strin
 /** A task as the agent reads it: its title, its state unless done. */
 const taskLine = ({ title, state }: CardTask): string => (state === "done" ? title : `${title}  ${state}`);
 
-/** A specification as the agent reads it: `<id>: <title>  $<cost>`, then its goal, landed subjects and task commits one level deeper. */
-function specificationLines({ id, title, cost, goal, landed = [], tasks = [] }: CardSpecification): string[] {
+/** A specification as the agent reads it: `<id>: <title>  $<cost>`, then its repository, landed subjects and task commits one level deeper. */
+function specificationLines({ id, title, cost, repo, landed = [], tasks = [] }: CardSpecification): string[] {
   const head = cost === undefined ? `${id}: ${title}` : `${id}: ${title}  ${dollars(cost)}`;
   const details = [
-    ...(goal === undefined ? [] : labelled("goal", goal)),
+    ...(repo === undefined ? [] : labelled("repo", repo)),
     ...landed.flatMap((commit) => labelled("landed", commit.subject)),
     ...tasks.flatMap((task) => labelled("commit", taskLine(task))),
   ];

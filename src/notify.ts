@@ -4,6 +4,8 @@
  * - A key names one event: the same event never gets a second key, a new one always does (a coder may ask twice)
  * - A wave's task notifies only while its wave builds; past `building`, and while the wave is interrupted, the wave's
  *   notice covers it
+ * - A wave's or task's notice carries its plan and the `at` of the state its key names: the notifier folds an
+ *   informing one older than the session's last turn into one line per plan (`isFoldable`, `foldedNotices`)
  */
 import { onlyAdds, type ContractChange } from "./contracts.ts";
 import { card, contractCard, lineNotice, notice, taskCard, unreachableTasks, waveCard, type FactoryCard } from "./cards.ts";
@@ -11,6 +13,7 @@ import type { TaskView } from "./core.ts";
 import { needsAttention } from "./core-tasks.ts";
 import { waveNeedsAttention } from "./core-wait.ts";
 import { FEATURES } from "./features.ts";
+import { planNameOf } from "./feature-plans.ts";
 import { isFinal } from "./state.ts";
 import { short } from "./util.ts";
 import { awaitsRuling, awaitsWaveRuling, isRoundsBlock, milestoneEnded, tagPrefix, untoldContractChanges, untoldMessages, waveFinal, waveTasksMerged, type WaveEvent, type WaveFile, type WaveView } from "./waves.ts";
@@ -18,11 +21,17 @@ import { awaitsRuling, awaitsWaveRuling, isRoundsBlock, milestoneEnded, tagPrefi
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
  * `details.card`). `needsAnswer`: its task or wave needs attention as `tasks.wait` judges it.
+ * `at` and `plan` (null: no plan): set by the wave and task notices only, a feature's notice is never folded.
  */
-export type Notice = { key: string; origin: string; text: string; card: FactoryCard; needsAnswer: boolean; startsTurn?: true };
+export type Notice = { key: string; origin: string; text: string; card: FactoryCard; needsAnswer: boolean; startsTurn?: true; at?: string; plan?: string | null };
 
-/** A wave as notifications judge it: its view and the kinds of its log's events. */
-export type NoticeWave = { view: WaveView; events: readonly { kind: string }[] };
+/** A wave as notifications judge it: its view and the kinds and times of its log's events. */
+export type NoticeWave = { view: WaveView; events: readonly { kind: string; at?: string }[] };
+
+/** `notice` with the plan and the time of the state it reports. */
+function stamped<T extends Notice>(notice: T, plan: string | null, at: string | undefined): T {
+  return { ...notice, plan, at };
+}
 
 const TASK_EVENTS: Record<string, string> = {
   waiting_answer: "a coder asks",
@@ -41,7 +50,8 @@ export function taskNotice(task: TaskView, origin: string): Notice | null {
   const event = taskEvent(task);
   if (event === null) return null;
   const what = event === "waiting_answer" ? TASK_EVENTS[event] : event === "interrupted" ? `task ${short(task.id)} was interrupted` : `task ${short(task.id)} ${TASK_EVENTS[event]}`;
-  return notice(`task:${task.id}:${event}:${task.round ?? 0}@${task.at ?? ""}`, origin, what, () => taskCard(task, what, "attention"));
+  const key = `task:${task.id}:${event}:${task.round ?? 0}@${task.at ?? ""}`;
+  return stamped(notice(key, origin, what, () => taskCard(task, what, "attention")), task.plan, task.at ?? undefined);
 }
 
 const WAVE_STAGE_EVENTS: Partial<Record<WaveView["stage"], string>> = {
@@ -56,6 +66,8 @@ export function waveNotice({ view, events }: NoticeWave, origin: string, interru
   let event: string;
   let n: number | string;
   let what: string;
+  // The event the key names; a key without one event (interrupted, unreachable, never) has the wave's latest.
+  let stateIndex = events.length - 1;
   if (view.interrupted) {
     [event, n, what] = ["interrupted", events.findLastIndex((entry) => !SUPERVISOR_EVENTS.includes(entry.kind)) + 1, "was interrupted"];
   } else if (view.stage === "building" && view.stuck) {
@@ -70,7 +82,8 @@ export function waveNotice({ view, events }: NoticeWave, origin: string, interru
     const isSaidCancel = view.stage === "cancelled" && (endedMilestone.length > 0 || view.detail !== null);
     const said = isSaidCancel ? "was cancelled" : WAVE_STAGE_EVENTS[view.stage];
     if (said === undefined) return null;
-    [event, n, what] = [view.stage, events.findLastIndex((entry) => entry.kind === "stage"), said];
+    stateIndex = events.findLastIndex((entry) => entry.kind === "stage");
+    [event, n, what] = [view.stage, stateIndex, said];
   }
   // Its interrupted tasks are named here, not in notices of their own (`pendingNotices`): `waves.retry` retries them.
   const named = interruptedTasks.map((task) => `${view.tasks.find((entry) => entry.taskId === task.id)?.key ?? "a task"} (${short(task.id)})`);
@@ -78,10 +91,11 @@ export function waveNotice({ view, events }: NoticeWave, origin: string, interru
   const tone = event === "merged" || event === "cancelled" ? "quiet" : "attention";
   const isInforming = tone === "quiet" && endedMilestone.length === 0;
   const notify = isInforming ? lineNotice : notice;
-  return notify(`wave:${view.id}:${event}:${n}`, origin, title, () => {
+  const stateNotice = notify(`wave:${view.id}:${event}:${n}`, origin, title, () => {
     const built = waveCard(view, title, tone);
     return named.length === 0 ? built : { ...built, rows: [{ label: "interrupted tasks", text: `${named.join(", ")}: waves.retry retries them` }, ...(built.rows ?? [])] };
   });
+  return stamped(stateNotice, view.plan, events[stateIndex]?.at);
 }
 
 /** Minutes without a write before the silence of an agent at work (`silentSince`) is a notice. */
@@ -105,7 +119,7 @@ function contractNotices({ view, events }: NoticeWave, origin: string): Notice[]
     if (entry.kind !== "contract") return [];
     const { name, changes, done } = entry as { kind: "contract"; name: string; changes: ContractChange[]; done: string[] };
     if (done.length === 0) return [];
-    return [lineNotice(`wave:${view.id}:contract:${index}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, done))];
+    return [stamped(lineNotice(`wave:${view.id}:contract:${index}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, done)), view.plan, entry.at)];
   });
 }
 
@@ -120,13 +134,14 @@ function unreadNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   const title = `message to the orchestrator of wave ${view.tag}, which takes no turn while the wave is ${view.stage}`;
   const messages = untold.map(({ text }, position) => {
     const index = messageIndices[messageIndices.length - untold.length + position];
-    return { ...notice(`wave:${view.id}:message:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), startsTurn: true as const };
+    const message = { ...notice(`wave:${view.id}:message:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), startsTurn: true as const };
+    return stamped(message, view.plan, log[index].at);
   });
   const done = view.tasks.filter((task) => task.state === "done").map((task) => task.key);
   const contracts = untoldContractChanges(log, view.id).flatMap((event) => {
     if (onlyAdds(event.changes)) return [];
     const { name, changes } = event;
-    return [lineNotice(`wave:${view.id}:contract:${log.indexOf(event)}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, done))];
+    return [stamped(lineNotice(`wave:${view.id}:contract:${log.indexOf(event)}`, origin, `contract ${name} changed`, () => contractCard(view, name, changes, done)), view.plan, event.at)];
   });
   return [...messages, ...contracts];
 }
@@ -161,7 +176,7 @@ function attentionCard(view: WaveView, title: string, text: string, next?: strin
  * The orchestrator's questions ask for an answer; its ordering of the wave (`update` with `why`) is quiet.
  */
 function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskIds: ReadonlySet<string>, landedPlans: ReadonlySet<string>): Notice[] {
-  return events.flatMap((entry, index): Notice[] => {
+  const noticesOf = (entry: NoticeWave["events"][number], index: number): Notice[] => {
     if (entry.kind === "note") {
       const { text, taskId, to, by, card: noteCard } = entry as { kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed"; card?: FactoryCard };
       if (by === "plan") {
@@ -196,7 +211,8 @@ function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskI
     const { tasks } = entry as { kind: "tasks"; tasks: { key: string; title: string }[] };
     const title = `the reviewer of wave ${view.tag} started ${tasks.length === 1 ? "a fix task" : `${tasks.length} fix tasks`}`;
     return [lineNotice(`wave:${view.id}:fix:${index}`, origin, title, () => card("wave", "quiet", title, { tag: view.tag, id: short(view.id), rows: tasks.map((task) => ({ label: task.key, text: task.title })) }))];
-  });
+  };
+  return events.flatMap((entry, index) => noticesOf(entry, index).map((each) => stamped(each, view.plan, entry.at)));
 }
 
 /** The one key of a scout's report, whoever delivers it. */
@@ -257,6 +273,30 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
 /** One quiet line to `origin` about work it did not cause: it never starts a turn; the key holds the receiving session. */
 export function peerNote(origin: string, event: string, line: string): Notice {
   return notice(`peer:${origin}:${event}`, origin, line, () => card("action", "quiet", line));
+}
+
+/** Whether `notice` only informs of a state older than the session's last turn (`lastTurnAt`): it arrives folded. */
+export function isFoldable(notice: Notice, lastTurnAt: string | null): boolean {
+  if (lastTurnAt === null || notice.at === undefined) return false;
+  const isInforming = !notice.needsAnswer && notice.startsTurn === undefined;
+  return isInforming && Date.parse(notice.at) < Date.parse(lastTurnAt);
+}
+
+/** `wave <tag>` or `task <short id>`: what a wave's or task's notice concerns, as its card names it. */
+function noticeSubject({ key, card: { tag, id } }: Notice): string {
+  return key.startsWith("wave:") ? `wave ${tag}` : `task ${id}`;
+}
+
+/** One quiet line per plan (null: no plan) for the `folded` notices: how many, the waves and tasks they concern, where the details are. */
+export function foldedNotices(origin: string, folded: readonly Notice[]): Notice[] {
+  const byPlan = Map.groupBy(folded, (each) => each.plan ?? null);
+  return [...byPlan].map(([plan, notices]) => {
+    const subjects = [...new Set(notices.map(noticeSubject))];
+    const owner = plan === null ? "work without a plan" : `plan ${planNameOf(plan)}`;
+    const title = `${owner}: ${notices.length} ${notices.length === 1 ? "notice" : "notices"} of states before your last turn, folded (${subjects.join(", ")})`;
+    const details = plan === null ? "waves.list" : `waves.list plan=${plan}`;
+    return lineNotice(`folded:${notices[0].key}`, origin, title, () => card(plan === null ? "action" : "plan", "quiet", title, { rows: [{ label: "next", text: details }] }));
+  });
 }
 
 /** A session's open work: each unfinished task's and wave's repository, target branch and start. */

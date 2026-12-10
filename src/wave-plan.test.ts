@@ -14,7 +14,7 @@ import { isPlanLanded } from "./feature-plans.ts";
 import { appendPlanEvent, readPlanState } from "./plan-state.ts";
 import { appendPoints, MINORS_TASK, type Point } from "./feature-points.ts";
 import { landFinishedPlan } from "./wave-plan.ts";
-import { appendWaveEvent, listWaves, readWave } from "./waves.ts";
+import { appendWaveEvent, createWave, listWaves, readWave } from "./waves.ts";
 import { runWave } from "./wave-runner.ts";
 import { caseDir, commit, getWave, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { memoryStoreRoot } from "./store.ts";
@@ -131,6 +131,24 @@ describe("landFinishedPlan and the plan's minor findings", () => {
 
     await appendWaveEvent(waveId, { kind: "stage", stage: "merged", reason: null });
     await land(waveId);
+    expect((await readPlanState(store))!.stage).toBe("landed");
+  });
+
+  test("an ended plan lands only once every specification of its repository has a merged wave", async () => {
+    const { repo, store, waveId } = await endedPlanWithoutMinors("unserved");
+    const brainstorm = await openBrainstorm(repo);
+    const { id: unserved } = await brainstorm.logs.specification.add({ plan_name: "p", title: "feat: b", today: [], requirements: ["REQ b"], constraints: [] }, "user");
+    await land(waveId);
+    const failed = (await readPlanState(store))!;
+    expect(failed.stage).toBe("landing_failed");
+    expect(failed.landingFailure?.reason).toContain(unserved);
+
+    const servingId = crypto.randomUUID();
+    const base = git(repo, "rev-parse", failed.branch);
+    const serving = { id: servingId, repo, tag: "p/b", plan: store, title: "feat: b", request: "b", branch: "p-b", target: failed.branch, base, origin: null, createdAt: new Date().toISOString(), overrides: {}, specifications: [unserved] };
+    await createWave(serving);
+    await appendWaveEvent(servingId, { kind: "stage", stage: "merged", reason: null });
+    await land(servingId);
     expect((await readPlanState(store))!.stage).toBe("landed");
   });
 

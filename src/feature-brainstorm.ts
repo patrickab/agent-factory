@@ -6,6 +6,8 @@
  * - `startApprovedPlan`: an approved plan gets one plan store per repository of its specifications and one wave per
  *   specification once the specifications it builds on have theirs; a wave whose specification changed takes its new
  *   goal and title while its stage still takes a goal; idempotent, so every write may call it
+ * - A newly declared wave gets one quiet plan note naming the specifications of its plan and repository that have a
+ *   wave yet no builds-on path to or from its own: each such pair is named once, when the later one gets its wave
  * - `requireSpecificationEditable`: an edit of a specification whose wave reviews, merges or merged is refused
  * - `brainstorm.get` and `brainstorm.call` have no view: an agent is never offered them, since they write under the user's name
  * - `brainstorm.open` marks the calling session as a factory session of the repository's brainstorm (creating the store);
@@ -33,6 +35,7 @@ import { listWaves, waveClosed, waveFinal, type WaveFold, type WaveStage } from 
 import type { Handlers } from "./feature.ts";
 import type { Item } from "memory-store";
 import { FactoryError } from "./util.ts";
+import { noteToSupervisor } from "./core-waves.ts";
 
 const USER_ROLE = "user";
 const RESERVED_PLAN_NAMES = ["map", "brainstorm"];
@@ -190,9 +193,41 @@ function specificationContracts(architected: SpecificationContracts[], id: strin
   return entry === undefined ? [] : [...new Set([...entry.provides, ...entry.consumes])];
 }
 
-/** Declares the waves of the specifications that may start; answers the tags declared. */
+/** Whether a builds-on path leads from the specification `fromId` to `toId`, directly or through others of the plan. */
+function buildsOnPath(byId: Map<string, ApprovedSpecification>, fromId: string, toId: string): boolean {
+  const visited = new Set<string>();
+  const reaches = (id: string): boolean => {
+    if (id === toId) return true;
+    if (visited.has(id)) return false;
+    visited.add(id);
+    return (byId.get(id)?.buildsOn ?? []).some(reaches);
+  };
+  return reaches(fromId);
+}
+
+/** Tells the supervisor on the new wave `waveId` which specifications with a wave of the same repository `specification` has no builds-on path to or from. */
+async function noteUnlinkedSpecifications(planName: string, specification: ApprovedSpecification, unlinked: ApprovedSpecification[], waveId: string): Promise<void> {
+  const named = unlinked.map((other) => `${other.id} (${other.title})`).join(", ");
+  const title = `${specification.id} of plan ${planName} has no builds-on link to ${unlinked.map((other) => other.id).join(", ")}`;
+  const advice = "Their waves may change the same code side by side; a from link orders them when one builds on the other.";
+  const rows = [
+    { label: "plan", text: planName },
+    { label: "repository", text: specification.repo },
+    { label: "specification", text: `${specification.id} (${specification.title})` },
+    { label: "unlinked", text: named },
+  ];
+  const noteCard = card("plan", "quiet", title, { rows, text: advice });
+  await noteToSupervisor(waveId, `${title} in ${specification.repo}: ${named}. ${advice}`, null, "plan", noteCard);
+}
+
+/**
+ * Declares the waves of the specifications that may start; answers the tags declared. A new wave gets a plan note
+ * naming the specifications of its repository that have a wave, yet no builds-on path to or from its specification.
+ */
 async function declareReadyWaves(planName: string, specifications: ApprovedSpecification[], architected: Map<string, SpecificationContracts[]>, context: { origin?: string; env?: RunnerEnv }): Promise<string[]> {
   const waves = await specificationWaves(planName, specifications);
+  const byId = new Map(specifications.map((specification) => [specification.id, specification]));
+  const withWave = new Set(waves.keys());
   const declared: string[] = [];
   for (const specification of specifications) {
     if (waves.has(specification.id)) continue;
@@ -207,8 +242,13 @@ async function declareReadyWaves(planName: string, specifications: ApprovedSpeci
     // DECISION GATE: Wave thinking level of an approved specification: high, since its orchestrator designs a whole specification
     const contracts = specificationContracts(storeContracts, specification.id);
     const params = { repo: specification.repo, tag, title: specification.title, plan: store, specifications: [specification.id], goal, after, thinking: "high", ...(contracts.length > 0 ? { contracts } : {}) };
-    await WAVE_START_HANDLERS["waves.start"](params, { cwd: undefined, signal: undefined, env: context.env, origin: context.origin });
+    const started = (await WAVE_START_HANDLERS["waves.start"](params, { cwd: undefined, signal: undefined, env: context.env, origin: context.origin })) as { wave: { id: string } };
     declared.push(tag);
+    const isUnlinked = (other: ApprovedSpecification) =>
+      other.repo === specification.repo && withWave.has(other.id) && !buildsOnPath(byId, specification.id, other.id) && !buildsOnPath(byId, other.id, specification.id);
+    const unlinked = specifications.filter(isUnlinked);
+    if (unlinked.length > 0) await noteUnlinkedSpecifications(planName, specification, unlinked, started.wave.id);
+    withWave.add(specification.id);
   }
   return declared;
 }
@@ -358,6 +398,7 @@ export const BRAINSTORM = feature({
           "  - point: an open point of a plan's merged wave, written by the factory: `key`, `kind`, `state` (`open`, `closed`, `dropped`), `text`, `file`, `line`, `waveId`, `wave`, `task`, `why`; `from` is its plan record",
           "  - feedback: what cost an agent of a plan's wave runtime or context: `kind`, `what`, `cost`, `suggestion`, `task`, `wave`; `from` is its plan record",
           "- After a write of a plan or specification its approved plan starts: a plan store per repository of its specifications, a wave per specification whose builds-on specifications have theirs (another repository's merged and landed)",
+          "  - A newly declared wave gets one quiet plan note naming the specifications of its plan and repository that have a wave but no builds-on path to or from its own (direct or through others): their waves may change the same code side by side, and a `from` link orders them",
           "- After a write the waves of edited specifications get the new goal and title (`waves.update`); a started wave's orchestrator takes it as a goal change",
           "- Answers `{item, started}`: the item after the op (`null` after purge); `started`: `{declared: wave tags, updated: tags of waves whose goal changed, waiting: specification ids}` after a plan or specification write, else null",
           "- Refused:",
