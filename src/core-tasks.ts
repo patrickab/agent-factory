@@ -7,7 +7,7 @@
  * - A task of a wave is continued only while its wave builds (invariant 2); a task outside a wave never targets an
  *   open wave's branch (invariant 13)
  */
-import { TASK_LANES, TASK_ROLES, type TaskRole } from "./task-shape.ts";
+import { type AgentLaunch, type Finding, type MinorFinding, type NoteData, type Settings, type SlotWait, type State, TASK_LANES, TASK_ROLES, type TaskRole, THINKING_LEVELS, type Tier, type Timeout, type Usage, type WaveStage, type WaveView } from "./answers.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { byId, nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
@@ -30,22 +30,22 @@ import {
   type UnmergedWork,
 } from "./launch.ts";
 import { readFactoryStates, sessionEntries, sessionFilePath, taskMainBranch } from "./runner.ts";
-import { runCommand, type Timeout } from "./run.ts";
+import { runCommand } from "./run.ts";
 import { lastReviewerWrite, taskReviewsDir } from "./review.ts";
 import { requireModels } from "./models.ts";
-import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel, taskCoderTier, type Tier } from "./settings.ts";
-import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type Finding, type MinorFinding, type NoteData, type ReviewData, type RoundData, type Settings, type AgentLaunch, type TaskAgents, type Trigger, type Snapshot, type Spent, type State } from "./state.ts";
+import { checkSettings, factoryHome, loadSettings, resolveSettings, roleModel, taskCoderTier } from "./settings.ts";
+import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type ReviewData, type RoundData, type TaskAgents, type Trigger, type Snapshot, type Spent } from "./state.ts";
 import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
-import { addUsage, FactoryError, isRecord, jsonLines, NO_USAGE, short, writeAtomic, type Usage } from "./util.ts";
-import { appendWaveEvents, listWaves, readWave, THINKING_LEVELS, waveFinal, type NewWaveEvent, type WaveFold, type WaveStage, type WaveView } from "./waves.ts";
+import { addUsage, FactoryError, isRecord, jsonLines, NO_USAGE, short, writeAtomic } from "./util.ts";
+import { appendWaveEvents, listWaves, readWave, waveFinal, type NewWaveEvent, type WaveFold } from "./waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { pokeWave } from "./wave-poke.ts";
 import { callUsage, taskUsage } from "./metrics.ts";
 import { cancelScouts, scoutDirs, scoutSessionPath, scoutView, type ScoutCaller, type ScoutView } from "./scouts.ts";
 import { slotWaitingFor } from "./test-slots.ts";
-import { lookPiSlots, type SlotWait } from "./pi-slots.ts";
+import { lookPiSlots } from "./pi-slots.ts";
 
 /** A task as every client sees it. `running`: a live runner holds the task. */
 export interface TaskView {
@@ -119,6 +119,8 @@ export interface TaskView {
   /** The last merge's `MergeData.files` and `MergeData.config`. */
   mergedFiles?: number;
   mergedConfig?: boolean;
+  /** What the last landing's push did. */
+  push?: string;
   /** The `flaky` names of the task's gate records (steps that failed and then passed on their rerun), in order. */
   flaky: string[];
   /** The task actions the core would accept now (`remove` maybe only with `force`). */
@@ -417,6 +419,7 @@ export async function taskLook(record: TaskRecord, knownWave?: WaveFold): Promis
     ...(snapshot?.stashConflicts ? { stashConflicts: snapshot.stashConflicts } : {}),
     mergedFiles: snapshot?.mergedFiles,
     mergedConfig: snapshot?.mergedConfig,
+    ...(snapshot?.push ? { push: snapshot.push } : {}),
     flaky: snapshot?.flaky ?? [],
     ...(waitingForSlot ? { waitingForSlot } : {}),
     silentSince: running && last?.state === "running" && !waitingForSlot && sessionPath !== null ? await silentSince(sessionPath, turnEnded, record.sessionId) : null,

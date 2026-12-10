@@ -2,45 +2,13 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { readScouts, sessionSummary } from "./core-tasks.ts";
-import { type AgentLaunch } from "./state.ts";
-import { architectDir, architectLockPath, architectsRoot, readArchitectLog, type SpecificationContracts } from "./architect.ts";
-import { addUsage, cacheHitRate, NO_USAGE, type Usage } from "./util.ts";
+import type { AgentRow, ArchitectTurnView, ArchitectView, PlanView, Usage } from "./answers.ts";
+import { architectDir, architectLockPath, architectsRoot, readArchitectLog } from "./architect.ts";
+import { addUsage, cacheHitRate, NO_USAGE } from "./util.ts";
 import { lockHeld } from "./lock.ts";
 import { runsUsage, sumKnown } from "./metrics.ts";
 import { sessionEntries } from "./runner.ts";
-import { type AgentRow, byStarted, scoutAgentRow } from "./wave-views.ts";
-
-/**
- * A plan's own agents as clients see them: its architect and its scouts (caller kind `plan`), rows above the waves.
- * `usage`: `runsUsage` of its agents, cost in dollars; null: none known.
- */
-export interface PlanView {
-  plan: string;
-  /** null before the architect's first turn. */
-  architect: ArchitectView | null;
-  usage: Usage | null;
-  /** Its architect and its scouts, by `started`. */
-  agents: AgentRow[];
-}
-
-/**
- * The plan's architect: its turns' sessions, cost in dollars. `usage` null: a turn that ran wrote no session file;
- * `time` (ms) null: an interrupted turn has none to end at.
- */
-export interface ArchitectView {
-  /** The `agent` of its log's last `launch` event; null before one. */
-  agent: AgentLaunch | null;
-  usage: Usage | null;
-  context: number | null;
-  /** Its turns' first-turn usages summed. */
-  firstTurn: Usage | null;
-  time: number | null;
-  /** Oldest first. */
-  turns: ArchitectTurnView[];
-}
-
-/** `specifications`: a done turn's contracts per specification, else empty. */
-export type ArchitectTurnView = { id: string; at: string; origin: string | null; state: "running" | "done" | "failed" | "interrupted"; error: string | null; specifications: SpecificationContracts[] };
+import { byStarted, scoutAgentRow } from "./wave-views.ts";
 
 /** The Pi session file a turn wrote in its directory `dir`, null before it wrote one. */
 export async function turnSession(dir: string): Promise<string | null> {

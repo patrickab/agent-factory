@@ -25,6 +25,8 @@ The views (what agents read, what people see): `VIEWS.md`. Every action's parame
 | **attention** | A rest that needs the supervisor: a question, a block, a rejection, waiting for approve, an interruption, tasks that can never start |
 | **origin** | The Pi session that started a task or declared a wave: its notices go there |
 | **card** | The readable form of an event, for people (`VIEWS.md`) |
+| **push** | A landing (`plans.finish`, a lone task's merge) pushes the target to its branch's upstream before `hooks.after_land`; no upstream: skipped and said in the answer; a failed push leaves the landing and is an attention notice; `push: false` in `factory.yaml` opts out (e.g. branches taking merge requests only) |
+| **release** | The factory's code as one landed commit with its packages installed, `<factory home>/releases/<commit>/`, published at each landing by `hooks.after_land` (`src/release.ts`); `releases/current` names the newest landed one and only moves forward. The `factory` CLI is the symlink `~/.local/bin/factory` -> `releases/current/src/cli.ts`: a CLI call and pi-host (at its restart) resolve the current release at their start, and every runner keeps the release of the process that started it to its end |
 
 Invariants every step keeps:
 
@@ -67,6 +69,20 @@ Invariants every step keeps:
 - A reused folder is reset to exactly its checkout
 - The pi ends on eviction, after 30 min idle, or on stale code
 - `FACTORY_PI_SLOTS` overrides the cap (default by memory: 2, 10 or 20)
+
+## Preview slots
+
+A pool of warm preview slots lets a coder or reviewer look at the running app of a repository (`src/preview-slots.ts`, one module; the tools `src/pi/preview-tools.ts` and the action `src/feature-previews.ts` only call it).
+
+- **Pool**: 4 slots at 64 GB of memory or more (decimal GB), 2 at 32 GB, else 1; `FACTORY_PREVIEW_SLOTS` overrides. Slot n serves port `8500 + 10n` (8510, 8520, ...; `FACTORY_PREVIEW_PORT_BASE` moves the base) and database `factory_preview_<n>`. A base that would hit 2999, 8001 or 8100-8199 is an error
+- **Repository side**: the `preview_slot` key of `factory.yaml` (table below). Its `runner` is started in the slot's worktree with `PREVIEW_PORT` and `PREVIEW_DB` in its environment; it must serve HTTP on `127.0.0.1:$PREVIEW_PORT`, use only that database and run in the foreground (the factory stops its process group). A repository without the key has no previews: a claim is refused
+- **Claim and release**: pi tools `preview_claim` and `preview_release`, seen by coders, documenters and the wave reviewer (task and fit pass), not by orchestrator, architect or scouts. A claim serves a snapshot commit of the caller's working tree (uncommitted work included; `preview_slot` is read from that commit) and answers the URL and commit once the port answers HTTP. A second claim switches the held slot to the new state. While every slot is held the claim queues, first in first out
+- **Release**: `preview_release`, or automatically when the agent settles (`agent_settled`) or its pi dies (the hold is a pid lock). The runner keeps serving after a release
+- **Switch**: the slot's folder is reset to the snapshot, keeping git-ignored files (`node_modules`, `.next`). The runner restarts only when it is dead, the repository or argv changed, or the diff touches `restart_files`; otherwise it keeps serving (hot reload). A runner that exits or does not answer within 5 minutes makes the claim fail with the tail of `runner.log`; the slot is `failed`
+- **Browser**: agents look at the preview with `agent_browser` (extension `pi-agent-browser-native`; its web search is hidden)
+- **Visual check**: when a task's changed paths match `preview_slot.ui_paths` at the wave's base, its reviewer is told to claim a slot, look at the changed UI before approving and release it; a preview that does not come up is a finding, not a refusal of the verdict
+- **State**: `<factory home>/preview-slots/` (`<n>/slot.json`, `<n>/hold`, `<n>/runner.log`, `pool.lock`, `waiting/`); slot states are `PREVIEW_SLOT_STATES`
+- **List**: `factory previews.list` (read-only, cheap) answers `{slots, queued}`; each slot has `slot`, `url`, `state` (`starting`, `ready`, `failed`, `idle`: no live runner), `repo`, `commit` (null before any claim) and `holder` (`{task, role}`, null when free; `task` is the wave id for a wave reviewer's pass). Fields only grow; clients ignore unknown ones
 
 ## How a task runs
 
@@ -120,7 +136,7 @@ A wave's task is one text (`request`) or fields: `change`, `contracts` as `{name
 
 A plan starts in the brainstorm (`src/feature-brainstorm.ts`, `startApprovedPlan`): once its `plan` record has `approved: yes`, every write of the plan record or of one of its specifications (the user's `brainstorm.call`, the supervisor's brainstorm tool in Pi) runs the approval. It is idempotent and runs under a lock per brainstorm and plan name; a done architect turn and a landed plan store run it again. The user and the supervisor may both approve. It is refused, after the item was written and with nothing created or declared, when the plan has no specification, a question on a specification's ideas is open, a specification links to an id of no live record, a specification title is not a conventional commit title, the specifications it builds on form a cycle, a `repo` is no git repository, the plan name is `map` or `brainstorm`, or a store of that name exists that the plan record does not list. An edit of a specification whose wave is `reviewing`, `merging` or `merged` is refused before it is written (add a new specification instead); a cancelled wave or none is no refusal.
 
-A specification is one wave's goal. Its `repo` names the repository its wave is built in (empty: the brainstorm's own). Per repository the approval creates the plan store `<repository's dir name>/<plan name>` when missing (`createPlanStore` in `src/feature-plans.ts`): the memory store with `run`, the central branch named after the plan off the branch checked out in the repository's primary checkout (its target, where the plan lands), the branch's worktree (`agent-worktree` when on PATH) and the plan log `run/plan.jsonl` with its `declared` event: `repo`, `planName`, `branch`, `worktree`, `target`, `brainstormRepo` (the repository whose brainstorm holds the plan record; `planRecordOf` finds the record by the store's plan name) and `origin`. The log's fold `run/plan-state.json` (`src/plan-state.ts`) is what every reader of a plan reads. The store is added to the plan record's `factory_plans`, which only the approval writes. A `waves.start` with that `plan` targets the central branch. Before a plan wave's declaration proof (a wave without `after`), every `waves.retry` of a plan's wave and the landing's proof, the plan's target is brought into its central branch (one function in `src/feature-plans.ts`): up to date is a no-op, a central branch with no commits of its own fast-forwards, else a merge commit (parents: central, target) keeps the reviewed commits. The branch moves through the merge step's guarded move, so it is safe against waves merging at the same time; no running task's worktree changes. A conflict refuses the declaration, blocks a retried wave `conflict` (from `blocked` or `interrupted`; merge by hand, then `waves.retry`) or fails the landing (`landing_failed`). The `waves.retry` and `plans.finish` answers carry `commit`, the one they check. Deploy order for a format change: push the branch, deploy, restart every process that writes the converted files (pi-hosts, supervisor sessions), run the one-time scripts, delete the scripts in a commit.
+A specification is one wave's goal. Its `repo` names the repository its wave is built in (empty: the brainstorm's own). Per repository the approval creates the plan store `<repository's dir name>/<plan name>` when missing (`createPlanStore` in `src/feature-plans.ts`): the memory store with `run`, the central branch named after the plan off the branch checked out in the repository's primary checkout (its target, where the plan lands), the branch's worktree (`agent-worktree` when on PATH) and the plan log `run/plan.jsonl` with its `declared` event: `repo`, `planName`, `branch`, `worktree`, `target`, `brainstormRepo` (the repository whose brainstorm holds the plan record; `planRecordOf` finds the record by the store's plan name) and `origin`. The log's fold `run/plan-state.json` (`src/plan-state.ts`) is what every reader of a plan reads. The store is added to the plan record's `factory_plans`, which only the approval writes. A `waves.start` with that `plan` targets the central branch. Before a plan wave's declaration proof (a wave without `after`), every `waves.retry` of a plan's wave and the landing's proof, the plan's target is brought into its central branch (one function in `src/feature-plans.ts`): up to date is a no-op, a central branch with no commits of its own fast-forwards, else a merge commit (parents: central, target) keeps the reviewed commits. The branch moves through the merge step's guarded move, so it is safe against waves merging at the same time; no running task's worktree changes. A conflict refuses the declaration, blocks a retried wave `conflict` (from `blocked` or `interrupted`; merge by hand, then `waves.retry`) or fails the landing (`landing_failed`). The `waves.retry` and `plans.finish` answers carry `commit`, the one they check. A format change's one-time scripts run when its landing's release is published, before that release becomes current (the Formats rule of `AGENTS.md`); a later commit deletes them.
 
 A plan's specifications are read from its brainstorm plan record whenever needed, never copied into the plan store (`planSpecifications` in `src/feature-plans.ts`): those whose `plan_name` is the plan's name and whose `repo` resolves to the plan store's repository, in brainstorm order, each with its `id`, `title`, `repo`, `today`, `requirements`, `constraints` and `from`. A plan store without a plan record is `not_found`. A wave's `goal` is one specification rendered by `specificationMarkdown`. The factory never writes into the requirements.
 
@@ -290,13 +306,14 @@ Read from a commit of the target branch, never from the coder's tree. Example: `
 |---|---|
 | `hooks.after_create` | argv lists run in every worktree the factory makes (install packages here); one launch at a time per repository |
 | `hooks.after_merge` | run in the main checkout after a merge that changed a lockfile |
-| `hooks.after_land` | argv lists run in order, detached, in the main checkout once `plans.finish` landed a plan (not when it answers `alreadyLanded`); env `FACTORY_REPO`, `FACTORY_BRANCH` (the target), `FACTORY_COMMIT` (the landed commit; the hook fires once per landing), `FACTORY_PLAN` (the plan store); output in `<factory home>/land-hooks/<id>.log`, the declaring session gets one notice at the end with the exit code and the last 10 lines |
+| `hooks.after_land` | argv lists run in order, detached, in the main checkout once per landing on a target, also across restarts: after `plans.finish` landed a plan (not when it answers `alreadyLanded`) and after a lone task's merge onto its target, never a merge into a wave's or plan's branch; env `FACTORY_REPO`, `FACTORY_BRANCH` (the target), `FACTORY_COMMIT` (the landed commit), `FACTORY_PLAN` (the plan store; unset for a task's merge); output in `<factory home>/land-hooks/<id>.log`, the declaring session gets one notice at the end with the exit code and the last 10 lines. A hook that does not start never undoes the landing: the task still ends `done`, its reason names the landed commit and the cause |
 | other `hooks` keys | refused by name |
 | `gates` | fast checks only (types, lint), after every coder turn but a fast-lane task's and at a wave or fast-lane task's merge (a command also listed in `merge_gates` holds a gates slot at every merge; only gate reviews and proofs (`gates.prove`) use the test slot) |
 | `task_gates` | optional, empty by default: extra commands at a wave task's merge into the wave's branch and at a fast-lane task's merge, after `gates`; env `FACTORY_BASE` = the commit its change sits on |
 | `merge_gates` | every check and the whole suite(s), once per wave at its review (again at its merge only when the target moved) and at a lone standard task's merge (default: `gates`); `gates.prove` runs them on a branch |
 | `protected` | globs the coder must not change (default `.factory/**`) |
-| `preview` | read by clients only |
+| `preview` | read by clients only (the backend's key; the factory does not read it) |
+| `preview_slot` | optional; the repository's previews, absent = none. Read from the snapshot of the claiming caller's working tree, not from the target branch. `runner`: argv started in the slot's worktree (required); `restart_files`: globs whose change in a switch restarts the runner (name lockfiles here: a lockfile change re-copies `node_modules`); `ui_paths`: globs whose change gets a task a visual check by its reviewer |
 
 A gate step that exits 0 passes, 75 means a broken environment (the task blocks), anything else fails. A failed step
 runs once more; passing then it is recorded `flaky`. A step that reruns its own failures ends its output with
@@ -391,11 +408,12 @@ should read for the concern, most important first, each with one reason.
 git clone https://github.com/patrickab/agent-factory
 cd agent-factory
 bun install
-bun link                           # factory on PATH (bun's global bin dir)
 pi install "$PWD"                  # Pi loads the extension from this clone
+bun src/release.ts "$PWD" "$(git rev-parse HEAD)"            # the first release
+ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 ```
 
-- One copy: the CLI, the runners and the Pi extension all run from the clone. Update with `git pull`; a running session's `factory` tool uses the update at its next call, its notices, widget and tool schema after a reload
+- The CLI and the runners run from releases (see Concepts), the Pi extension from the clone; each landing publishes the next release. A running session's `factory` tool runs the clone's CLI, so it uses a landing at its next call; its notices, widget and tool schema after a reload
 - `memory-store` and `repo-map` come from GitHub pinned by commit (`github:patrickab/<repo>#<sha>`, in `dependencies` and memory-store also in `overrides`): to update a pin, set the new sha in `package.json` and run `bun install`, which rewrites `bun.lock`
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run` (each runner in
   a user scope of its own), `memory-store` (agents read contracts with it from their shell)
@@ -432,20 +450,11 @@ Under `<agent dir>/factory/`:
 
 ### Deploying on this machine
 
-- The `factory` command, the runners and the Pi extension run from the checkout `~/git/agent-factory` (see Install):
-  develop in a worktree on a branch, and merge into the default branch only while no wave of any repository is running
-- A process that imports the core by path (gigachad-bot's pi-host) keeps the modules it loaded: after a merge into the
-  default branch restart it, or it mixes old and new modules ("Export named ... not found"). The `factory` tool of a
-  running Pi session needs neither a reload nor a restart: each call runs the checkout's CLI
-- One-time scripts run once at the deploy, in this order, each idempotent, then are deleted in a commit:
-  1. `scripts/migrate-wave-totals.ts`, `scripts/migrate-plan-names.ts`, `scripts/migrate-scout-map-store.ts`, `scripts/migrate-wave-specifications.ts`,
-     `scripts/remove-plan-files.ts`
-  2. `scripts/remove-wave-fold-files.ts`: removes each wave home's `fold.json` and leftover `<id>.log.lock` and
-     `notified-claim.lock` files; memory-store builds a wave's kept fold at its first read
-  3. `scripts/drop-task-facts.ts`: removes `facts` from the tasks of every wave log and every task record, rebuilding
-     each rewritten wave through `rebuildWaveState`
-  4. `scripts/rewrite-wave-totals.ts`: empties `cache/sessions`, removes the `totals` events of every wave log and
-     records each final wave's kept record from its session files; exits non-zero naming each wave it could not compute
+- The `factory` command and the runners run from the current release, the Pi extension from the checkout
+  `~/git/agent-factory` (see Install). A landing publishes its release and switches `current` at once, whatever is
+  running: open waves, tasks and runners finish on the release they started from
+- A process that imports the core by path (gigachad-bot's pi-host) keeps the modules it loaded: restart it after a
+  landing so it loads the new current release
 
 ## Troubleshooting
 

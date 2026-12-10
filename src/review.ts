@@ -24,8 +24,9 @@ import type { AgentRole } from "./role-settings.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { lastSlotDir, moveSession, sessionFolder } from "./session-move.ts";
 import { agentDir } from "./settings.ts";
-import { approvedFrom, type AgentLaunch, type Finding, type GateData, type ReviewData, type ReviewStatus, type Severity, type Task } from "./state.ts";
-import { addUsage, cacheHitRate, FactoryError, NO_USAGE, piUsage, type Usage } from "./util.ts";
+import type { AgentLaunch, Finding, Severity, Usage } from "./answers.ts";
+import { approvedFrom, type GateData, type ReviewData, type ReviewStatus, type Task } from "./state.ts";
+import { addUsage, cacheHitRate, FactoryError, NO_USAGE, piUsage } from "./util.ts";
 
 /** Runs again after a rate limit; the n-th wait is `firstWaitMs * 2 ** n`: about 31 minutes in all. */
 export const RATE_LIMIT_RETRIES = 5;

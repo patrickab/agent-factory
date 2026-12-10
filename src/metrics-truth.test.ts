@@ -20,17 +20,14 @@ import { callAction } from "./core.ts";
 import { git, TASK_ENTRY, writeSession, type Listing } from "./core-test-kit.ts";
 import { planCard } from "./feature-report.ts";
 import { createPlanStore } from "./feature-plans.ts";
-import type { Unknown } from "./metrics.ts";
+import type { State, TaskRole, TreeRow, Unknown, WaveView } from "./answers.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { appendPlanEvent } from "./plan-state.ts";
-import type { State } from "./state.ts";
-import type { TaskRole } from "./task-shape.ts";
 import { writeTask } from "./tasks.ts";
-import type { TreeRow } from "./view-rows.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { caseDir, commit, endedScout, sessionCall, useWaveFixture, writeJsonl } from "./wave-test-kit.ts";
 import { recordWaveKept } from "./wave-views.ts";
-import { appendWaveEvent, createWave, RECENT_WAVES_MS, type WaveView } from "./waves.ts";
+import { appendWaveEvent, createWave, RECENT_WAVES_MS } from "./waves.ts";
 
 const test = useWaveFixture();
 

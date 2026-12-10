@@ -68,7 +68,6 @@ export function proofsDir(): string {
 
 const proofPath = (id: string) => join(proofsDir(), `${id}.jsonl`);
 const proofLogPath = (id: string) => join(proofsDir(), `${id}.log`);
-const proofStatePath = (id: string) => join(proofsDir(), `${id}.state.json`);
 const proofLockPath = (id: string) => join(proofsDir(), `${id}.runner.lock`);
 export const failingLogPath = (id: string) => join(proofsDir(), `${id}.failing.log`);
 
@@ -155,7 +154,7 @@ async function startProof(repo: string, branch: string, commit: string, origin: 
     throw error;
   });
   await startRunner({ lock: proofLockPath(id), argv: [PROOF_RUNNER_PATH, id], env, log: proofLogPath(id), cwd: import.meta.dirname }).catch(async (error: unknown) => {
-    await Promise.all([rm(proofPath(id), { force: true }), rm(proofStatePath(id), { force: true })]);
+    await rm(proofPath(id), { force: true });
     throw new FactoryError("failed", `the runner of proof ${id.slice(0, 8)} did not start (${errorText(error)})`);
   });
   return id;

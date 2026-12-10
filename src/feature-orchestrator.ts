@@ -11,7 +11,8 @@ import { feature, spec, WAVE_ID } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
 import { openOrchestratorQuestionIndex } from "./notify.ts";
 import { pokeWave } from "./wave-poke.ts";
-import { appendWaveEvents, readWave, waveFinal, type WaveView } from "./waves.ts";
+import type { WaveView } from "./answers.ts";
+import { appendWaveEvents, readWave, waveFinal } from "./waves.ts";
 import { FactoryError } from "./util.ts";
 
 type MessageResult = { wave: WaveView; question: string | null };

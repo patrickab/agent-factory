@@ -12,7 +12,8 @@ import { initDraft } from "./draft.ts";
 import { git } from "./git.ts";
 import { loadModels, requireModels, saveModels } from "./models.ts";
 import { runCommand } from "./run.ts";
-import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleModel, saveSettings, type ModelSettings, type ResolvedSettings, type StoredSettings } from "./settings.ts";
+import type { StoredSettings } from "./answers.ts";
+import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleModel, saveSettings, type ModelSettings, type ResolvedSettings } from "./settings.ts";
 import { errorText, FactoryError, ifMissing } from "./util.ts";
 import type { WaveTaskEntry } from "./waves.ts";
 

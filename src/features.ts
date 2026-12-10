@@ -17,6 +17,7 @@ import { HELP } from "./feature-help.ts";
 import { PLAN } from "./feature-plan.ts";
 import { PLANS } from "./feature-plans.ts";
 import { POINTS } from "./feature-points.ts";
+import { PREVIEWS } from "./feature-previews.ts";
 import { REPORT } from "./feature-report.ts";
 import { SCOUTS } from "./feature-scouts.ts";
 
@@ -36,6 +37,7 @@ export const FEATURES = [
   PLAN,
   PLANS,
   POINTS,
+  PREVIEWS,
   REPORT,
   SCOUTS,
 ] as const;

@@ -42,7 +42,7 @@ try {
   const { waveReviewsDir } = await import("../src/wave-poke.ts");
   const { recordWaveKept } = await import("../src/wave-views.ts");
   const { appendWaveEvent, createWave } = await import("../src/waves.ts");
-  type State = import("../src/state.ts").State;
+  type State = import("../src/answers.ts").State;
   type TaskRecord = import("../src/tasks.ts").TaskRecord;
 
   const now = Date.now();

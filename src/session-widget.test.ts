@@ -2,7 +2,8 @@
 import { describe, expect, test } from "bun:test";
 import { AGENTS_ROW, clicked, columnTitle, dragged, initialWidgetState, MIN_WIDGET_LINES, scrolled, windowed, widgetLines, type AgentColumn, type WidgetClick, type WidgetState, type WidgetView } from "./session-widget.ts";
 import { agent, NOW, PLAN, planView, wave, waveLook, waveTask } from "./view-fixtures.ts";
-import { agentTable, factoryTree, LISTED_WINDOW, type FactoryTree, type TreeInput, type TreeRow } from "./view-rows.ts";
+import type { FactoryTree, TreeRow } from "./answers.ts";
+import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput } from "./view-rows.ts";
 
 const identity = (_tone: string, text: string) => text;
 const canvas = (width: number) => ({ width, frame: 0, paint: identity });

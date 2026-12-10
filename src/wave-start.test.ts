@@ -9,7 +9,8 @@ import { approvedPlanStore, startPlanStore, caseDir, caseTests, expectError, fak
 import { startWaveTasks } from "./wave-start.ts";
 import { listTasks, writeTask } from "./tasks.ts";
 import { liveWaveRunners, pokeWave, stopWaveRunners, wavePokePath } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, listWaves, readWave, type WaveReason, type WaveView } from "./waves.ts";
+import type { WaveReason, WaveView } from "./answers.ts";
+import { appendWaveEvent, createWave, listWaves, readWave } from "./waves.ts";
 
 useCoreFixture();
 

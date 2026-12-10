@@ -12,12 +12,11 @@ import type { ContractChange } from "./contracts.ts";
 import type { Notice } from "./notify.ts";
 import type { TaskView } from "./core-tasks.ts";
 import type { ProofView } from "./gates-prove.ts";
-import { timeoutText, type Timeout } from "./run.ts";
+import type { Finding, MinorFinding, SlotWait, Timeout, WaveUpdate, WaveView } from "./answers.ts";
+import { timeoutText } from "./run.ts";
 import type { ScoutView } from "./scouts.ts";
-import { isFinal, type Finding, type MinorFinding } from "./state.ts";
-import type { SlotWait } from "./pi-slots.ts";
+import { isFinal } from "./state.ts";
 import { dollars, short } from "./util.ts";
-import type { WaveUpdate, WaveView } from "./waves.ts";
 
 export type CardKind = "wave" | "task" | "scout" | "proof" | "contract" | "decision" | "action" | "brainstorm" | "plan";
 export type CardTone = "attention" | "quiet";
@@ -166,6 +165,7 @@ export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet"
       ...row("review", review !== null && `${review.round}: ${review.status === "ok" ? "rejected" : `failed (${review.status})`}`),
       ...row("merged", task.merged !== null && short(task.merged)),
       ...stashRow(task.stashConflicts),
+      ...row("push", task.push),
       ...row("slot", slotWait(task.waitingForSlot)),
       ...row("flaky", task.flaky.join(", ")),
       ...timeoutsRow(task.timeouts),

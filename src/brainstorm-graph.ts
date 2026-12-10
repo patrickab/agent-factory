@@ -11,25 +11,10 @@
  * Pure: `brainstormAnswer` (wave-views.ts) gathers the input. `from` may hold cycles: every walk keeps a visited set.
  */
 import type { Item } from "memory-store";
-import { BRAINSTORM_RECORDS, type BrainstormLook, type BrainstormRecordName } from "./brainstorm.ts";
-import type { State } from "./state.ts";
+import { type AgentRow, BRAINSTORM_RECORDS, type BrainstormGraph, type BrainstormLook, type BrainstormRecordName, type GraphNode, type GraphNodeKind, type GraphStatus, type State, type WaveStage } from "./answers.ts";
 import { runsUsage } from "./metrics.ts";
 import { cacheHitRate } from "./util.ts";
-import type { AgentRow } from "./wave-views.ts";
-import type { WaveStage } from "./waves.ts";
 
-export type GraphNodeKind = BrainstormRecordName | "wave" | "task" | "agent";
-type GraphStatus = "parked" | "open" | "answered" | "decided" | "planned" | "building" | "landed";
-type GraphTokens = { input: number; output: number };
-/** An agent node's launch (null while none is recorded), first-request cache share and its `contexts.get` handle. */
-type GraphAgent = { role: AgentRow["type"]; tier: string | null; model: string | null; thinking: string | null; cacheShare: number | null; handle: string };
-/**
- * `state`: a wave's stage, a task's state, an agent's status; null for a brainstorm record.
- * `cost` (dollars, unrounded) and `tokens`: an agent's own; a plan's, wave's and task's those of the agents below it; null: unknown.
- * `needsOwnerCount` (roots only): nodes needing the owner in the root's subtree, the root included.
- */
-export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string | null; status: GraphStatus; cost: number | null; tokens: GraphTokens | null; from: string[]; missing: string[]; needsOwner: boolean; needsOwnerCount?: number; agent?: GraphAgent };
-export type BrainstormGraph = { nodes: GraphNode[]; roots: string[] };
 export type GraphTaskInput = { id: string; title: string; state: State | "pending" };
 export type GraphWaveInput = { id: string; tag: string; title: string; planName: string; stage: WaveStage; specifications: string[]; tasks: GraphTaskInput[] };
 /** A plan's status from its stores: `planned` names none, `building` names some not all landed, `landed` all landed. */

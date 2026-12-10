@@ -10,10 +10,9 @@
  * - Imports at run time only `util.ts`, `state.ts` and `waves.ts`, none of which imports it back, so runner-loaded
  *   modules (`scouts.ts`, `cold-resumes.ts`) may import it
  */
-import type { ModelRole } from "./settings.ts";
-import { closeSpan, type Spent, type State } from "./state.ts";
-import type { TaskRole } from "./task-shape.ts";
-import { addUsage, isRecord, NO_USAGE, piUsage, type Usage } from "./util.ts";
+import type { AgentRun, AgentType, PerTask, State, TaskRole, Unknown, Usage, WaveTime, Window } from "./answers.ts";
+import { closeSpan, type Spent } from "./state.ts";
+import { addUsage, isRecord, NO_USAGE, piUsage } from "./util.ts";
 import { waveFinal, type WaveFold } from "./waves.ts";
 
 type Entry = Record<string, unknown>;
@@ -36,32 +35,6 @@ export function sessionUsage(entries: readonly Entry[]): Usage {
   return entries.reduce<Usage>((sum, entry) => addUsage(sum, callUsage(entry)), { ...NO_USAGE });
 }
 
-export type AgentType = ModelRole | TaskRole;
-
-/** One agent, wherever it ran (contract `metrics`). */
-export interface AgentRun {
-  /** `<type>:<id>`, its `contexts.get` handle. */
-  id: string;
-  type: AgentType;
-  /** The Pi session that caused it; null for a plan's own agents (architect, plan scouts). */
-  origin: string | null;
-  /** The plan store it ran for; null outside a plan. */
-  plan: string | null;
-  /** The wave's id; null outside a wave. */
-  wave: string | null;
-  /** The id of the task it belongs to (its coder or documenter, its scouts); null otherwise. */
-  task: string | null;
-  /** ISO, its first call. */
-  started: string;
-  /** ms at work; null: unknown. */
-  time: number | null;
-  /** Its own model calls; null: unknown (no session file). A session without a call is zero. */
-  usage: Usage | null;
-  /** The first-turn usages of its sessions summed; null without one. */
-  firstTurn: Usage | null;
-  active: boolean;
-}
-
 /** A task's fact: `time` from its first state to done (or to its last state), all states, ms; `pending`: never started. */
 export interface TaskFact {
   key: string;
@@ -77,13 +50,6 @@ export interface Kept {
   tasks: TaskFact[];
   began: string;
   ended: string;
-}
-
-/** Data a derivation could not know; `why`: one line. */
-export interface Unknown {
-  kind: "wave" | "agent";
-  id: string;
-  why: string;
 }
 
 /** Per agent type: how many, their cost (dollars) and time (ms), each summed as `sumKnown`. */
@@ -154,25 +120,8 @@ export function addDoneTasks(parts: readonly DoneTasks[]): DoneTasks {
   return { count: parts.reduce((sum, part) => sum + part.count, 0), cost: sumAll(parts.map((part) => part.cost)), time: sumAll(parts.map((part) => part.time)) };
 }
 
-/** Which plans the per-task numbers span: `all` and `listed` every plan given (`listed`: a listing's window of `ms`), `plans` the newest `n`. */
-export type Window = { kind: "all" } | { kind: "listed"; ms: number } | { kind: "plans"; n: number };
-
 /** A plan as `perTask` reads it: its done tasks, its whole cost (dollars) and its duration (ms). */
 export type PlanTasks = { done: DoneTasks; cost: number | null; time: number | null };
-
-/**
- * Per done task of the window's plans, each over the same tasks: `cost` and `time` the means of the tasks' own,
- * `allInCost` the plans' whole cost, `throughput` the plans' durations; null without a done task or with an unknown member.
- */
-export interface PerTask {
-  window: Window;
-  plans: number;
-  tasks: number;
-  cost: number | null;
-  allInCost: number | null;
-  time: number | null;
-  throughput: number | null;
-}
 
 /** `plans`: newest first. */
 export function perTask(plans: readonly PlanTasks[], window: Window): PerTask {
@@ -189,9 +138,6 @@ export function perTask(plans: readonly PlanTasks[], window: Window): PerTask {
     throughput: perDoneTask(sumAll(spanned.map((plan) => plan.time))),
   };
 }
-
-/** Wall time in ms. Parallel tasks sum, so the parts may exceed `total` (from its first `building` to its end or now). */
-export type WaveTime = { coding: number; gates: number; review: number; merge: number; waiting: number; total: number };
 
 /**
  * Where the wave's wall time went, until `now`. `tasks`: each started task's time by state (`spentUntil`). The wave's

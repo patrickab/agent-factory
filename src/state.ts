@@ -9,18 +9,9 @@
 import type { StaleReason } from "repo-map";
 import type { CommitMessage } from "./commitmsg.ts";
 import type { MapGaps } from "./map-gaps.ts";
-import type { Tier } from "./settings.ts";
-import type { TaskLane, TaskRole } from "./task-shape.ts";
-import type { CommandResult, Timeout } from "./run.ts";
-import type { Usage } from "./util.ts";
-import type { ThinkingLevel } from "./waves.ts";
+import type { AgentLaunch, Finding, MergeData, MinorFinding, NoteData, Settings, State, TaskRole, Timeout, Usage } from "./answers.ts";
+import type { CommandResult } from "./run.ts";
 
-/**
- * `waiting_answer`: the coder asked the supervisor (`factory-question`); the next message answers it. `reviewing`: a
- * task of a wave passed its gates and waits for the wave's reviewer (`review-each.ts`), whose
- * verdict comes as `/factory reviewed`.
- */
-export type State = "running" | "waiting_approve" | "waiting_answer" | "blocked" | "merging" | "done" | "cancelled" | "reviewing";
 /** `factoryTurn`: resting, but the next step is the factory's (a watcher does not count it as rest). */
 const STATES: Record<State, { rests: boolean; factoryTurn?: true; final?: true }> = {
   running: { rests: false },
@@ -37,27 +28,7 @@ export const isFactoryTurn = (state: State): boolean => STATES[state].factoryTur
 export const isFinal = (state: State): boolean => STATES[state].final === true;
 export type GatePhase = "gates" | "merge_gates" | "after_merge";
 export type Trigger = "start" | "gates" | "review" | "protected" | "message" | "retry" | "conflict" | "tests" | "map";
-export type Severity = "blocker" | "major" | "minor";
 export type ReviewStatus = "ok" | "malformed" | "aborted" | "failed" | "no_diff";
-
-export interface Settings {
-  /** The branch the task's worktree starts from, is rebased onto and merges into. */
-  branch: string;
-  merge: "auto" | "review";
-  maxRounds: number;
-  review: boolean;
-  /** Given only by the start; absent: standard. */
-  lane?: TaskLane;
-}
-
-/** One agent launch as recorded: the tier picked, the model id that tier resolved to then, the thinking level passed. */
-export interface AgentLaunch {
-  tier: Tier;
-  /** Provider/model id. */
-  model: string;
-  /** null: no `--thinking` passed, Pi's default. */
-  thinking: ThinkingLevel | null;
-}
 
 /** A task's launches, written once by `launchTask`: they do not change between rounds. */
 export interface TaskAgents {
@@ -109,25 +80,6 @@ export interface GateData {
   flaky?: string[];
 }
 
-export interface Finding {
-  file: string;
-  line: number | null;
-  severity: Severity;
-  text: string;
-  /** The finding claims `file` is missing from the change or unchanged: checked by the factory against the change's paths. */
-  unchanged?: true;
-}
-
-/** A minor finding as stored (`TaskView.minors`, `WaveView.minors`): never starts a round, kept with its review's round. */
-export interface MinorFinding {
-  round: number;
-  file: string;
-  line: number | null;
-  text: string;
-  /** The key of the wave's task whose review found it; absent for a task's own view and the wave's own reviews. */
-  task?: string;
-}
-
 export function minorFindings(round: number, findings: readonly Finding[]): MinorFinding[] {
   return findings.filter((finding) => finding.severity === "minor").map(({ file, line, text }) => ({ round, file, line, text }));
 }
@@ -143,18 +95,6 @@ export interface ReviewData {
   wallMs: number;
 }
 
-export interface MergeData {
-  ok: boolean;
-  commit: string | null;
-  error: string | null;
-  depsSynced: boolean;
-  /** A landing in a checkout whose uncommitted changes did not apply back after it: the conflicting paths (the changes stay in `git stash list`); absent otherwise. */
-  stashConflicts?: string[];
-  /** A landing: how many files it changed, and whether `factory.yaml` was one of them; absent otherwise. */
-  files?: number;
-  config?: boolean;
-}
-
 /**
  * Written right before the step of a merge that cannot be undone, so a session that dies during it can tell on resume
  * whether the merge landed: `commit` is the commit the main branch moves to, `before` where it was.
@@ -167,15 +107,6 @@ export interface MergeIntentData {
 /** What the coder asked the supervisor with `factory_ask_supervisor`. */
 export interface QuestionData {
   text: string;
-}
-
-/** A coder's note (`factory_note`); `task`: the wave task a handover goes to. */
-export interface NoteData {
-  kind: "handover" | "contract_change" | "risk" | "left";
-  text: string;
-  task?: string;
-  /** `left` only: the id of the listed point the task does not fix. */
-  point?: string;
 }
 
 export interface StateData {
@@ -236,6 +167,8 @@ export interface Snapshot {
   /** The last successful merge's `MergeData.files` and `MergeData.config`. */
   mergedFiles?: number;
   mergedConfig?: boolean;
+  /** What the last landing's push did (`factory-push`). */
+  push?: string;
   /** The coder's commit message for the next merge (`factory-commit-message`), null when the task title is used; a successful merge clears it. */
   commitMessage: CommitMessage | null;
   /** The coder's open question while the task is `waiting_answer`, else absent. */
@@ -271,6 +204,8 @@ export interface EntryData {
   "factory-question": QuestionData;
   "factory-timeout": Timeout;
   "factory-note": NoteData;
+  /** A lone task's landing: what the push of its target did (`land-hook.ts` `PushOutcome.line`). */
+  "factory-push": { line: string };
 }
 
 export type EntryType = keyof EntryData;
@@ -346,6 +281,7 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
   "factory-commit-message": (snapshot, commitMessage) => snapshot && { ...snapshot, commitMessage },
   "factory-question": (snapshot, { text }) => snapshot && { ...snapshot, question: text },
   "factory-note": (snapshot, note) => snapshot && { ...snapshot, notes: [...(snapshot.notes ?? []), note] },
+  "factory-push": (snapshot, { line }) => snapshot && { ...snapshot, push: line },
   "factory-timeout": (snapshot, timeout) => snapshot && { ...snapshot, timeouts: [...(snapshot.timeouts ?? []), timeout] },
 };
 

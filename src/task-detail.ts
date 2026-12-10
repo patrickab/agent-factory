@@ -13,11 +13,10 @@
  * - A plan's architect (`architectDetail`, its log): its turns, the last done turn's decisions and per specification its contracts
  */
 import type { TaskView, TimelineEntry } from "./core-tasks.ts";
-import type { TaskRole } from "./task-shape.ts";
-import type { OrchestratorView } from "./wave-views.ts";
+import type { AgentLaunch, Finding, OrchestratorView, TaskRole, WaveReview, WaveView } from "./answers.ts";
 import type { ArchitectEvent } from "./architect.ts";
-import type { WaveReview, WaveTaskReview, WaveView } from "./waves.ts";
-import { type AgentLaunch, isFinal, type Finding } from "./state.ts";
+import type { WaveTaskReview } from "./waves.ts";
+import { isFinal } from "./state.ts";
 import { dollars, kiloTokens } from "./util.ts";
 import { cost } from "./metrics.ts";
 

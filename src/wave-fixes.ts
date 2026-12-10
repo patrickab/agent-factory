@@ -1,7 +1,7 @@
 /** The tasks a wave's review and merge add: conflict tasks and the reviewer's `fix:` tasks. */
 import { git, mergeTrees, taskBase } from "./git.ts";
 import { runCommand } from "./run.ts";
-import { type Tier } from "./settings.ts";
+import type { Tier } from "./answers.ts";
 import { CONFLICT_TASKS } from "./state.ts";
 import { FactoryError } from "./util.ts";
 import { type NewWaveEvent, type WaveConflict, type WaveFold, type WaveTaskEntry } from "./waves.ts";

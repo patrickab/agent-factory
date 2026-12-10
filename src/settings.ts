@@ -10,21 +10,15 @@ import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import type { Schema } from "./feature.ts";
-import type { Settings } from "./state.ts";
-import type { TaskRole } from "./task-shape.ts";
+import { MODEL_ROLES, type ModelRole, type Roles, type StoredSettings, type TaskRole, type Tier, type TierModels, TIERS } from "./answers.ts";
 import { errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
 
 // DECISION GATE: Rounds limit: user settings `maxRounds` (default 2, at most MAX_ROUNDS_LIMIT)
 export const MAX_ROUNDS_LIMIT = 20;
-/** The model tiers a project names; `roles` say which role runs on which. */
-export const TIERS = ["mini", "small", "big", "huge"] as const;
-export type Tier = (typeof TIERS)[number];
 /** The tiers a role and a wave's task may run on: mini serves only supervisor scouts and `tasks.start` tasks. */
 export const WAVE_TIERS: readonly Tier[] = ["small", "big", "huge"];
 /** The tiers a `tasks.start` task may name, by its role. */
 export const TASK_TIERS: Record<TaskRole, readonly Tier[]> = { coder: ["mini", "small", "big"], documenter: ["mini", "small", "big"] };
-export const MODEL_ROLES = ["coder", "reviewer", "orchestrator", "scout", "architect"] as const;
-export type ModelRole = (typeof MODEL_ROLES)[number];
 
 export type Scope = "repo" | "task" | "wave";
 const MODEL: Schema = { type: "string", pattern: "^[^/\\s]+/\\S+$", description: "provider/model; absent: Pi's session model" };
@@ -58,10 +52,6 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
   },
 };
 
-export type TierModels = Record<Tier, string>;
-export type Roles = { coder: Tier[] } & Record<Exclude<ModelRole, "coder">, Tier>;
-/** Settings as stored or given: every key optional. */
-export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean };
 export type ModelSettings = { models: TierModels; roles: Roles };
 export type ResolvedSettings = Required<Omit<StoredSettings, keyof ModelSettings>> & ModelSettings;
 

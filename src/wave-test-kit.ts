@@ -19,8 +19,8 @@ import { caseDigits, caseSerial, caseTests, git, GIT_ENV, removeHome, restoreEnv
 import { listTasks, writeTask, type TaskRecord } from "./tasks.ts";
 import { lockWave, stopWaveRunners, waveLockPath } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
-import { appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, type WaveDeclaration, type WaveEvent, type WaveFold, type WaveView } from "./waves.ts";
-import type { State } from "./state.ts";
+import type { State, WaveDeclaration, WaveView } from "./answers.ts";
+import { appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, type WaveEvent, type WaveFold } from "./waves.ts";
 import { recordScoutState, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
 
 export let caseDir: string;

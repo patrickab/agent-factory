@@ -18,18 +18,19 @@ import { feature, repair, spec, type Handlers } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
 import { checkedOutBranch, git, mergeTrees, nulList } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
-import { startLandHook, type LandHookEnd } from "./land-hook.ts";
+import { pushLanded, startLandHook, type LandHookEnd } from "./land-hook.ts";
 import { MERGE_ATTEMPTS, mergeTask, moveBranch, TARGET_MOVED_EXIT, type MergeResult } from "./merge.ts";
 import type { Notice } from "./notify.ts";
 import { withLock } from "./lock.ts";
 import { runCommand } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { create, ls } from "./store.ts";
-import { passed, type State } from "./state.ts";
+import type { PlanAnswer, PlanSpecification, PlanStageFields, PlanState, SpecificationState, Unknown, WaveStage, WaveState, WaveTaskState } from "./answers.ts";
+import { passed } from "./state.ts";
 import { dollars, errorText, FactoryError, outputTail, short } from "./util.ts";
-import { cost, sumKnown, unknownRuns, type Unknown } from "./metrics.ts";
-import { listWaves, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
-import { appendPlanEvent, readPlanState, type PlanState } from "./plan-state.ts";
+import { cost, sumKnown, unknownRuns } from "./metrics.ts";
+import { listWaves, waveFinal, type WaveFile } from "./waves.ts";
+import { appendPlanEvent, readPlanState } from "./plan-state.ts";
 
 export async function planBranch(store: string): Promise<string | undefined> {
   return (await readPlanState(store))?.branch;
@@ -57,20 +58,6 @@ export async function planRecordOf(plan: PlanState): Promise<{ brainstorm: Brain
   const record = (await brainstorm.logs.plan.state()).find((item) => item.plan_name === planName);
   if (record === undefined) throw new FactoryError("not_found", `the brainstorm of ${plan.brainstormRepo} has no plan record ${planName}`);
   return { brainstorm, record };
-}
-
-/** One brainstorm specification of the plan, as stored on its record; ids `specification-<n>`. */
-export interface PlanSpecification {
-  id: string;
-  /** A conventional commit title. */
-  title: string;
-  /** The primary checkout of its repository. */
-  repo: string;
-  today: string[];
-  requirements: string[];
-  constraints: string[];
-  /** Brainstorm ids; a specification of the same plan here means: its wave waits for that one. */
-  from: string[];
 }
 
 /** The primary checkout of a specification item's repository; its `""` names the brainstorm's own. */
@@ -273,14 +260,13 @@ async function landPlan(plan: PlanState, context: CallContext) {
   // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.
   const commit = result.merge.commit as string;
   await appendPlanEvent(plan.plan, { kind: "landed", target, commit });
-  if (config.hooks.after_land.length > 0) {
-    const hook = { repo: plan.repo, branch: target, commit, plan: plan.plan, origin: origin ?? null, commands: config.hooks.after_land };
-    await startLandHook(hook, env ?? process.env).catch((error: unknown) => {
-      throw new FactoryError("failed", `plans.finish: ${plan.branch} landed on ${target} at ${commit}, but hooks.after_land did not start: ${errorText(error)}`);
-    });
-  }
+  const push = await pushLanded(plan.repo, target, commit, config);
+  const hook = { repo: plan.repo, branch: target, commit, plan: plan.plan, origin: origin ?? null, commands: config.hooks.after_land, pushError: push?.error ?? null };
+  await startLandHook(hook, env ?? process.env).catch((error: unknown) => {
+    throw new FactoryError("failed", `plans.finish: ${plan.branch} landed on ${target} at ${commit} (${push?.line ?? "push: false"}), but hooks.after_land did not start: ${errorText(error)}`);
+  });
   await reportLanding(plan, waves, { target, commit }, context);
-  return { plan: plan.plan, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], alreadyLanded: false };
+  return { plan: plan.plan, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], alreadyLanded: false, push: push?.line ?? null };
 }
 
 /** The ids of the plan's specifications of its repository that no merged wave of the plan serves. */
@@ -322,17 +308,21 @@ async function reportLanding(plan: PlanState, waves: WaveFile[], landed: { targe
   }
 }
 
-/** An ended `hooks.after_land` of a Pi session, told once: key `land-hook:<id>:ended`. */
+/** An ended landing's push and `hooks.after_land` of a Pi session, told once: key `land-hook:<id>:ended`. */
 function landHookNotice(hook: LandHookEnd): Notice {
-  const title = `hooks.after_land of plan ${hook.plan} exited ${hook.exitCode}`;
-  const tone = hook.exitCode === 0 ? "quiet" : "attention";
+  const landing = hook.plan === null ? `${hook.branch} at ${short(hook.commit)}` : `plan ${hook.plan}`;
+  const failedPush = hook.pushError === null ? [] : [`push of ${hook.branch} in ${hook.repo} failed: ${hook.pushError}`];
+  const ranCommands = hook.commands.length === 0 ? [] : [`hooks.after_land of ${landing} exited ${hook.exitCode}`];
+  const title = [...failedPush, ...ranCommands].join("; ") || `${landing} pushed`;
+  const isSuccess = hook.exitCode === 0 && hook.pushError === null;
+  const tone = isSuccess ? "quiet" : "attention";
   const rows = [
     { label: "landed", text: `${hook.branch} at ${short(hook.commit)}` },
     { label: "log", text: hook.log },
   ];
   const key = `land-hook:${hook.id}:ended`;
   const build = () => card("action", tone, title, { text: hook.tail, rows });
-  return hook.exitCode === 0 ? lineNotice(key, hook.origin, title, build) : { ...notice(key, hook.origin, title, build), needsAnswer: true };
+  return isSuccess ? lineNotice(key, hook.origin, title, build) : { ...notice(key, hook.origin, title, build), needsAnswer: true };
 }
 
 /** The plan of the store `params.plan` and its waves, oldest first; `not_found` when the store is no plan. */
@@ -344,9 +334,6 @@ export async function planWaves(action: string, params: Record<string, unknown>)
   return { plan, waves };
 }
 
-/** What a plan's answers carry of its state besides the waves. */
-export type PlanStageFields = Pick<PlanState, "stage" | "landed" | "landingFailure" | "minorsWaves">;
-
 export function planStageFields({ stage, landed, landingFailure, minorsWaves }: PlanState): PlanStageFields {
   return { stage, landed, landingFailure, minorsWaves };
 }
@@ -357,11 +344,6 @@ export function planStageText({ stage, landed, landingFailure }: PlanStageFields
   if (stage === "landing_failed" && landingFailure !== null) return `landing failed: ${landingFailure.reason}`;
   return "open";
 }
-
-/** `waves`: the tags of the plan's waves that name the specification, oldest first. `cost`: the sum of their known costs (dollars), null when none is known. */
-export type SpecificationState = { cost: number | null; waves: string[] };
-type WaveTaskState = { key: string; title: string; state: State | "pending"; commit: string | null; files: string[] };
-type WaveState = { id: string; tag: string; title: string; stage: WaveStage; specifications: string[]; cost: number | null; tasks: WaveTaskState[] };
 
 /** The ids of `declared` that are specifications of the plan: an id removed from the brainstorm since serves none. */
 export function servedSpecifications(declared: string[] | undefined, specifications: readonly { id: string }[]): string[] {
@@ -376,7 +358,7 @@ export function specificationState(specification: PlanSpecification, waves: read
 }
 
 /** The plan's specifications with their state and every wave of the plan with its tasks, computed from the waves' logs. */
-const getPlan: Handler = async (params): Promise<PlanView> => {
+const getPlan: Handler = async (params): Promise<PlanAnswer> => {
   const { plan, waves } = await planWaves("plans.get", params);
   const specifications = await planSpecifications(plan.plan);
   const unknown: Unknown[] = [];
@@ -397,8 +379,6 @@ const getPlan: Handler = async (params): Promise<PlanView> => {
   return { plan: plan.plan, ...planStageFields(plan), specifications: specificationStates, waves: states, unknown };
 };
 
-type PlanView = { plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[]; unknown: Unknown[] } & PlanStageFields;
-
 function waveMarkdown(wave: WaveState): string[] {
   const taskLine = (task: WaveTaskState) => {
     const files = task.files.length > 0 ? ` (${task.files.join(", ")})` : "";
@@ -408,7 +388,7 @@ function waveMarkdown(wave: WaveState): string[] {
 }
 
 /** The plan as one markdown document: per specification what was asked, then where it stands. */
-function planMarkdown(state: PlanView): string {
+function planMarkdown(state: PlanAnswer): string {
   const specificationStateMarkdown = (specification: PlanSpecification & SpecificationState) => [
     specificationMarkdown(specification),
     "### State",
@@ -449,7 +429,7 @@ export const PLANS = feature({
           "- Call once the owner approved the merge",
           "- Brings the target into the central branch first (fast-forward or one merge commit), proves that tip green, then lands it on the target: rebase onto a moved target, autostash of a dirty checkout",
           "- The store and the central worktree stay",
-          "- Answers {plan, branch, target, commit, stashConflicts, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
+          "- Answers {plan, branch, target, commit, stashConflicts, alreadyLanded, push}; alreadyLanded: the target held the tip, nothing ran; push: what the push of the target to its upstream did (pushed, not pushed: no upstream, push refused: git's error line), null with push: false; a refused push also comes as a notice",
           "- Answers {plan, branch, target, commit, proof} while the proof of commit (the synced tip) runs: the plan lands by itself once it passes",
           "- A landing notes the plan's card on its last ended wave and starts the specifications that waited on it",
           "- Refused while a wave of the plan is not merged or cancelled",
@@ -490,7 +470,7 @@ export const PLANS = feature({
       { plan: { type: "string", description: "The plan's store" } },
       ["plan"],
       false,
-      (_params, state: PlanView) => {
+      (_params, state: PlanAnswer) => {
         const stages = new Map(state.waves.map((wave) => [wave.tag, wave.stage]));
         const unserved = state.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `${wave.stage}, ${dollars(wave.cost)}, serves no specification` }));
         const stageRow = { label: "stage", text: planStageText(state) };

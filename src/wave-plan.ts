@@ -1,6 +1,7 @@
 /** The wave's part in its plan: landing a finished plan, the plan report. */
 import { lastEndedWave, planNameOf, wavesOfPlan } from "./feature-plans.ts";
-import { appendPlanEvent, readPlanState, type PlanState } from "./plan-state.ts";
+import type { PlanState } from "./answers.ts";
+import { appendPlanEvent, readPlanState } from "./plan-state.ts";
 import { writePlanReport } from "./feature-report.ts";
 import { noteToSupervisor } from "./core-waves.ts";
 import { MINORS_TASK, openMinorPoints } from "./feature-points.ts";

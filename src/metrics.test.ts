@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { byType, cost, perTask, sessionUsage, sumKnown, taskCount, unknownRuns, type AgentRun, type PlanTasks } from "./metrics.ts";
+import { byType, cost, perTask, sessionUsage, sumKnown, taskCount, unknownRuns, type PlanTasks } from "./metrics.ts";
+import type { AgentRun } from "./answers.ts";
 import { NO_USAGE } from "./util.ts";
 
 const rawUsage = { input: 10, output: 2, cacheRead: 30, cacheWrite: 4, cost: { total: 0.5 } };

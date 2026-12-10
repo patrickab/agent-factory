@@ -15,7 +15,7 @@ import { lockFile, lockHeld, startRunner } from "./lock.ts";
 import { FACTORY_EXTENSIONS, type AgentRole } from "./role-settings.ts";
 import { agentDir } from "./settings.ts";
 import { onPath, stopProcesses } from "./spawn.ts";
-import type { AgentLaunch } from "./state.ts";
+import type { AgentLaunch } from "./answers.ts";
 import { FactoryError, type FactoryErrorCode } from "./util.ts";
 
 export interface Assignment {

@@ -1,8 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Item } from "memory-store";
-import type { AgentRow } from "./wave-views.ts";
-import { brainstormGraph, type BrainstormGraphInput, type GraphAgentInput, type GraphNode, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "./brainstorm-graph.ts";
-import type { WaveStage } from "./waves.ts";
+import type { AgentRow, GraphNode, WaveStage } from "./answers.ts";
+import { brainstormGraph, type BrainstormGraphInput, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "./brainstorm-graph.ts";
 
 type Logs = BrainstormGraphInput["logs"];
 const items = (...fields: Record<string, unknown>[]) => ({ seq: fields.length, items: fields.map((field) => ({ from: [], ...field }) as unknown as Item) });

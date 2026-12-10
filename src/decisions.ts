@@ -15,7 +15,8 @@ import { Log, record } from "memory-store";
 import { orchestratorQuestionKey, taskNotice, waveNotice } from "./notify.ts";
 import { factoryHome } from "./settings.ts";
 import type { TaskRecord } from "./tasks.ts";
-import { listWaves, type WaveFile, type WaveStage } from "./waves.ts";
+import type { WaveStage } from "./answers.ts";
+import { listWaves, type WaveFile } from "./waves.ts";
 import { FactoryError } from "./util.ts";
 
 /** What a decision answers: the notice key it settles, absent when it settles nothing open. */

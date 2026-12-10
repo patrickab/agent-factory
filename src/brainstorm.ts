@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { choice, line, lines, Log, number, priority, record, Role, schema, text, type Field, type Item, type RecordType } from "memory-store";
-import { FEEDBACK_KINDS } from "./feedback.ts";
+import { BRAINSTORM_RECORDS, type BrainstormLog, type BrainstormLook, type BrainstormRecordName, FEEDBACK_KINDS } from "./answers.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { factoryHome } from "./settings.ts";
 import { FactoryError, writeAtomic } from "./util.ts";
@@ -104,8 +104,6 @@ const feedbackRecord = record("feedback", {
   fields: { kind: choice(FEEDBACK_KINDS), what: text({ required: true }), cost: text(), suggestion: text(), task: line(), wave: line(), from: planFromField() },
 });
 
-export const BRAINSTORM_RECORDS = ["idea", "question", "decision", "plan", "specification", "point", "feedback"] as const;
-export type BrainstormRecordName = (typeof BRAINSTORM_RECORDS)[number];
 export type BrainstormRoleName = "user" | "supervisor";
 
 type Fields = Record<string, Field>;
@@ -250,9 +248,6 @@ export function brainstormSession(origin: string): BrainstormMark | null {
     throw new FactoryError("invalid", `the brainstorm session mark ${path} is corrupt: ${(error as Error).message}`);
   }
 }
-
-export type BrainstormLog = { seq: number; items: Item[] };
-export type BrainstormLook = { repo: string; store: string; logs: Record<BrainstormRecordName, BrainstormLog> };
 
 /** The log's live items, highest priority first (stable, so equal priorities keep add order). */
 export async function itemsByPriority<F extends Fields>(log: Log<F>): Promise<Item<F>[]> {

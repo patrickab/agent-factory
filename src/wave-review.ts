@@ -16,7 +16,8 @@ import { CONFLICT_TASKS, INFRA_EXIT, gateData, passed, type GateData } from "./s
 import { errorText, ifMissing, outputTail, short } from "./util.ts";
 import { waveDir } from "./wave-poke.ts";
 import { testFiles } from "./task-shape.ts";
-import { appendWaveEvents, type NewWaveEvent, type WaveDeclaration, type WaveFold, type WaveMerge, type WaveReason } from "./waves.ts";
+import type { WaveDeclaration, WaveMerge, WaveReason } from "./answers.ts";
+import { appendWaveEvents, type NewWaveEvent, type WaveFold } from "./waves.ts";
 import { runner, stopping, log, type StageChoice, type Chooser, choice, targetConfig, holdReviewSlot, releaseReviewSlot, reviewEachDeps } from "./wave-process.ts";
 
 /** The wave as a `Task` for the pure steps: its branch merges into its target, its request is the reviewer's. */

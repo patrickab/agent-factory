@@ -48,7 +48,7 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. This f
 
 ### Formats
 - No version fields, no legacy readers, no legacy folders in the code
-- A format change ships with a one-time script that rewrites the existing files; a wave never deletes it. The supervisor runs it at the deploy, once every process that writes the converted files runs the new code (pi-hosts and supervisor sessions restarted), on every store (`~/.pi/agent/factory`, `~/.pi/memory_store`), then deletes it in a commit
+- A format change ships with a one-time script `scripts/(migrate|remove|drop|backfill)-<name>.ts` that rewrites the existing files on every store (`~/.pi/agent/factory`, `~/.pi/memory_store`); a wave never deletes it. Publishing the release of the landing that adds it (`src/release.ts`) runs it once ever, from the new release, before that release becomes current; it does not wait for older runners. A failing script keeps the old release current and is never run again: the supervisor repairs by hand. The supervisor deletes the script in a later commit
 
 ### Cost
 - Every agent's cost is stored with who caused it. Views show one sum; the split stays in the data
@@ -127,24 +127,27 @@ a model or the network.
 - Run a single test file with `env bun test <file>`: an output filter on some machines rewrites plain `bun test` output
   to a wrong summary
 - Every enumeration has one home; everything else reads it. A new member is added there and nowhere else:
-  - task states, resting and final states, session entries: `State`, `RESTING_STATES`, `FINAL_STATES`, `EntryData`
-    in `src/state.ts`
+  - `src/answers.ts` holds every type and enumeration a client's answer reaches (`waves.list`, `brainstorm.get`,
+    `plans.get`); it imports nothing, so a type those answers come to reach moves there
+  - task states: `State` in `src/answers.ts`; resting and final states, session entries: `RESTING_STATES`,
+    `FINAL_STATES`, `EntryData` in `src/state.ts`
   - launch contexts (each role's system prompt, first message and tools): `ContextRole`, `CONTEXTS`, `roleTools`, `ToolRole` in `src/context-launcher.ts`
   - agent roles and their pi settings (cache retention, extensions): `AGENT_ROLES`, `ROLE_SETTINGS`,
     `FACTORY_EXTENSIONS` in `src/role-settings.ts`
-  - wave stages, resting, final and attention stages, block reasons, log events: `WaveStage`, `RESTING_WAVE_STAGES`,
-    `WAVE_FINAL_STAGES`, `WAVE_ATTENTION_STAGES`, `WaveReason`, `WaveEvent` in `src/waves.ts`
-  - the tree's row kinds, types and marks: `TreeRowKind`, `TreeRowType`, `TreeMark` in `src/view-rows.ts`; the agents
+  - wave stages and block reasons: `WaveStage`, `WaveReason` in `src/answers.ts`; resting, final and attention stages,
+    log events: `RESTING_WAVE_STAGES`, `WAVE_FINAL_STAGES`, `WAVE_ATTENTION_STAGES`, `WaveEvent` in `src/waves.ts`
+  - the tree's row kinds, types and marks: `TreeRowKind`, `TreeRowType`, `TreeMark` in `src/answers.ts`; the agents
     table's columns: `AGENT_COLUMNS` in `src/session-widget.ts`
   - actions and the decisions they record: each feature's `actions` (`decides`) in `src/feature-<name>.ts`, listed
     by `src/features.ts`
   - settings: `SETTINGS` in `src/settings.ts`; `factory.yaml` keys: `KNOWN_KEYS` in `src/config.ts`
   - notice events: `TASK_EVENTS` and `waveNotice` in `src/notify.ts`, a feature's own in its `notices`
   - card kinds and tones: `CardKind`, `CardTone` in `src/cards.ts`; error codes: `FactoryErrorCode` in `src/util.ts`
-  - feedback kinds: `FEEDBACK_KINDS` in `src/feedback.ts`; proof states: `ProofState` in `src/gates-prove.ts`;
-    scout states and caller kinds: `ScoutState`, `ScoutCallerKind` in `src/scouts.ts`
-  - model roles: `MODEL_ROLES` in `src/settings.ts`
-  - test kinds: `TEST_KINDS` in `src/task-shape.ts`; task roles: `TASK_ROLES` in `src/task-shape.ts`; task lanes: `TASK_LANES` in `src/task-shape.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
+  - feedback kinds: `FEEDBACK_KINDS` in `src/answers.ts`; proof states: `ProofState` in `src/gates-prove.ts`;
+    scout states: `ScoutState` in `src/answers.ts`; scout caller kinds: `ScoutCallerKind` in `src/scouts.ts`
+  - preview slot states: `PREVIEW_SLOT_STATES` in `src/preview-slots.ts`
+  - model tiers and roles: `TIERS`, `MODEL_ROLES` in `src/answers.ts`
+  - test kinds: `TEST_KINDS` in `src/task-shape.ts`; task roles: `TASK_ROLES` in `src/answers.ts`; task lanes: `TASK_LANES` in `src/answers.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
   - agent values (variables an agent's tools read from its pi): `AGENT_VALUE_NAMES` in `src/pi/agent-values.ts`
-  - thinking levels: `THINKING_LEVELS` in `src/waves.ts`; level per orchestrator turn: `TURN_THINKING` in
+  - thinking levels: `THINKING_LEVELS` in `src/answers.ts`; level per orchestrator turn: `TURN_THINKING` in
     `src/orchestrator.ts`

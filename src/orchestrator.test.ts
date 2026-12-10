@@ -11,7 +11,8 @@ import { memoryStoreRoot } from "./store.ts";
 import { callAction } from "./core.ts";
 import { planScouts } from "./scouts.ts";
 import { sendScout, waitForScout } from "./core-scouts.ts";
-import { appendWaveEvent, createWave, readWave, type NewWaveEvent, type ThinkingLevel, type WaveEvent } from "./waves.ts";
+import type { ThinkingLevel } from "./answers.ts";
+import { appendWaveEvent, createWave, readWave, type NewWaveEvent, type WaveEvent } from "./waves.ts";
 
 useCoreFixture();
 beforeEach(() => {

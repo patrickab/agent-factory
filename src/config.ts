@@ -2,7 +2,8 @@
  * The repo's side of a factory task: `factory.yaml` and the role prompts `.factory/agents/<role>.md`, as the task's
  * base commit holds them. The working tree is the coder's to edit, so it is never the source of the rules the coder
  * is held to.
- * - `preview` belongs to the backend and is not read here
+ * - `preview` belongs to the backend and is not read here; `preview_slot` is the factory's own preview key
+ *   (runner argv, `restart_files`, `ui_paths`; `parsePreviewSlot`)
  */
 import { git } from "./git.ts";
 import type { Exec } from "./run.ts";
@@ -11,7 +12,7 @@ import { errorText, isRecord } from "./util.ts";
 export interface FactoryConfig {
   /**
    * `after_create`: once, in a new task worktree (`launch.ts`). `after_land`: detached, in the main checkout once
-   * `plans.finish` landed a plan (`land-hook.ts`).
+   * per fast-forward of a target: a plan's landing (`plans.finish`) and a lone task's merge (`land-hook.ts`).
    */
   hooks: { after_create: string[][]; after_merge: string[][]; after_land: string[][] };
   /** After every coder turn: cheap checks (lint, types). */
@@ -27,6 +28,19 @@ export interface FactoryConfig {
    */
   task_gates: string[][];
   protected: string[];
+  /** Whether a landing pushes its target to the branch's upstream (`land-hook.ts`); `push: false` opts out. */
+  push: boolean;
+  /** Absent when `factory.yaml` has no `preview_slot` key: the repository has no previews. */
+  preview_slot?: PreviewSlotConfig;
+}
+
+export interface PreviewSlotConfig {
+  /** Started in the slot's worktree with env PREVIEW_PORT and PREVIEW_DB. */
+  runner: string[];
+  /** Globs (repo-relative): a switch whose diff touches one restarts the runner. Name lockfiles here. */
+  restart_files: string[];
+  /** Globs (repo-relative): a task whose diff touches one gets a visual check by its reviewer. */
+  ui_paths: string[];
 }
 
 export const DEFAULT_PROTECTED = [".factory/**"];
@@ -40,7 +54,7 @@ export function hookTimeoutMs(): number {
 const KNOWN_HOOKS = ["after_create", "after_merge", "after_land"];
 
 /** The top-level keys of `factory.yaml`; any other is an error (a misspelt `task_gates` must not pass unnoticed). `preview` belongs to the backend. */
-const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "preview"];
+const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "preview", "preview_slot"];
 
 function argvList(value: unknown, key: string): string[][] {
   if (value === undefined || value === null) return [];
@@ -51,10 +65,36 @@ function argvList(value: unknown, key: string): string[][] {
   return (value as (string | number)[][]).map((argv) => argv.map(String));
 }
 
+const PREVIEW_SLOT_KEYS = ["runner", "restart_files", "ui_paths"];
+
+function globList(value: unknown, key: string): string[] {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value) || !value.every((glob) => typeof glob === "string" && glob !== "")) {
+    throw new Error(`factory.yaml: ${key} must be a list of globs`);
+  }
+  return value;
+}
+
+function parsePreviewSlot(value: unknown): PreviewSlotConfig {
+  if (!isRecord(value)) throw new Error("factory.yaml: preview_slot must be a mapping");
+  const unknownKeys = Object.keys(value).filter((key) => !PREVIEW_SLOT_KEYS.includes(key));
+  if (unknownKeys.length > 0) {
+    throw new Error(`factory.yaml: unknown key ${unknownKeys.map((key) => `preview_slot.${key}`).join(", ")} (known: ${PREVIEW_SLOT_KEYS.join(", ")})`);
+  }
+  const { runner } = value;
+  const isArgv = Array.isArray(runner) && runner.length > 0 && runner.every((part) => typeof part === "string" || typeof part === "number");
+  if (!isArgv) throw new Error("factory.yaml: preview_slot.runner must be a non-empty argv list");
+  return {
+    runner: runner.map(String),
+    restart_files: globList(value.restart_files, "preview_slot.restart_files"),
+    ui_paths: globList(value.ui_paths, "preview_slot.ui_paths"),
+  };
+}
+
 /** `raw` is the parsed YAML document. A missing or empty file (`undefined`, `null`) means no hooks and no gates. */
 export function parseFactoryConfig(raw: unknown): FactoryConfig {
   if (raw === undefined || raw === null) {
-    return { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED };
+    return { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED, push: true };
   }
   if (!isRecord(raw)) throw new Error("factory.yaml: the document must be a mapping");
   const unknown = Object.keys(raw).filter((key) => !KNOWN_KEYS.includes(key));
@@ -69,6 +109,8 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
   if (!Array.isArray(globs) || !globs.every((glob) => typeof glob === "string" && glob !== "")) {
     throw new Error("factory.yaml: protected must be a list of globs");
   }
+  const push = raw.push ?? true;
+  if (typeof push !== "boolean") throw new Error("factory.yaml: push must be true or false");
   return {
     hooks: {
       after_create: argvList(hooks.after_create, "hooks.after_create"),
@@ -79,6 +121,8 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
     merge_gates: raw.merge_gates === undefined ? argvList(raw.gates, "gates") : argvList(raw.merge_gates, "merge_gates"),
     task_gates: argvList(raw.task_gates, "task_gates"),
     protected: globs,
+    push,
+    ...(raw.preview_slot === undefined ? {} : { preview_slot: parsePreviewSlot(raw.preview_slot) }),
   };
 }
 

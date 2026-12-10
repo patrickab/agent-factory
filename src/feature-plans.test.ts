@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openBrainstorm } from "./brainstorm.ts";
 import { approvedPlanStore, caseDir, expectError, git, makeRepo, startPlanStore, useCoreFixture } from "./core-test-kit.ts";
-import { planSpecifications, specificationMarkdown, syncPlanBranch, type PlanSpecification } from "./feature-plans.ts";
+import type { PlanSpecification } from "./answers.ts";
+import { planSpecifications, specificationMarkdown, syncPlanBranch } from "./feature-plans.ts";
 
 useCoreFixture();
 

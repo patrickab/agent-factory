@@ -1,11 +1,9 @@
 /** The factory tree and the agents table (`view-rows.ts`) over the view fixtures. */
 import { describe, expect, test } from "bun:test";
-import type { AgentRow } from "./wave-views.ts";
+import type { AgentRow, BrainstormLook, FactoryTree, TreeRow, WaveView } from "./answers.ts";
 import type { MapReport } from "./map-use.ts";
 import { agent, NOW, PLAN, planView, wave, waveFold, waveLook, waveTask } from "./view-fixtures.ts";
-import { agentTable, factoryTree, LISTED_WINDOW, type FactoryTree, type PlanIdentity, type TreeInput, type TreeRow, type TreeWave } from "./view-rows.ts";
-import type { BrainstormLook } from "./brainstorm.ts";
-import type { WaveView } from "./waves.ts";
+import { agentTable, factoryTree, LISTED_WINDOW, type PlanIdentity, type TreeInput, type TreeWave } from "./view-rows.ts";
 
 const MINUTE = 60_000;
 const minutesBeforeNow = (minutes: number) => new Date(Date.parse(NOW) - minutes * MINUTE).toISOString();

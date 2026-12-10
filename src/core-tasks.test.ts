@@ -13,9 +13,10 @@ import { unlockFile } from "./lock.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
 import { startableKeys } from "./wave-tasks.ts";
-import { appendWaveEvent, createWave, readWave, type WaveView } from "./waves.ts";
+import type { AgentLaunch, WaveView } from "./answers.ts";
+import { appendWaveEvent, createWave, readWave } from "./waves.ts";
 import { factoryHome, loadSettings, resolveSettings, saveSettings } from "./settings.ts";
-import { SNAPSHOT_VERSION, type AgentLaunch, type StartPayload, type TaskAgents } from "./state.ts";
+import { SNAPSHOT_VERSION, type StartPayload, type TaskAgents } from "./state.ts";
 
 useCoreFixture();
 

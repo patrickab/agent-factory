@@ -1,9 +1,16 @@
-/** Fixture views for the tests of the agent view and the cards: one full view per action, as `callAction` answers it. */
+/**
+ * Fixture views for the tests of the agent view and the cards: one full view per action, as `callAction` answers it.
+ * - `answerSamples` builds the published samples of `answers.ts` through the factory's own pure functions;
+ *   `scripts/answer-samples.ts` writes them to `answer-samples.ts`, so a change here needs that script run again
+ * - Every sample is deterministic (fixed ids and clock) and JSON-safe
+ */
+import type { Item } from "memory-store";
 import type { TaskView } from "./core.ts";
-import type { EndedFold, WaveView } from "./waves.ts";
+import type { AgentRow, ArchitectView, BrainstormAnswer, BrainstormLook, PlanAnswer, PlanSpecification, PlanState, PlanView, WavesListAnswer, WaveView } from "./answers.ts";
+import type { EndedFold } from "./waves.ts";
 import type { ProofView } from "./gates-prove.ts";
-import type { AgentRow } from "./wave-views.ts";
-import type { ArchitectView, PlanView } from "./plan-views.ts";
+import { brainstormGraph, type GraphAgentInput } from "./brainstorm-graph.ts";
+import { planNameOf, planStageFields, specificationState } from "./feature-plans.ts";
 import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";
@@ -280,8 +287,77 @@ export function planView(over: Partial<PlanView> = {}): PlanView {
   };
 }
 
-const LISTED = [waveLook(), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })];
-const LISTED_INPUT: TreeInput = { waves: LISTED, plans: [planView()], maps: {}, planIdentities: { [PLAN]: { key: PLAN, name: "waves" } }, others: [], ended: [], unknown: [], brainstorm: null, window: LISTED_WINDOW };
+const LISTED = [waveLook({ view: wave({ plan: PLAN }) }), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })];
+
+const PLAN_NAME = planNameOf(PLAN);
+const LISTED_INPUT: TreeInput = { waves: LISTED, plans: [planView()], maps: {}, planIdentities: { [PLAN]: { key: PLAN, name: PLAN_NAME } }, others: [], ended: [], unknown: [], brainstorm: null, window: LISTED_WINDOW };
+const SPECIFICATION: PlanSpecification = {
+  id: "specification-1",
+  title: "feat(waves): declare a wave",
+  repo: "/home/me/git/app",
+  today: ["Every task merges on its own."],
+  requirements: ["A wave's tasks merge once, reviewed together."],
+  constraints: ["No second way onto a branch."],
+  from: ["decision-1"],
+};
+
+const brainstormLog = (...fields: ({ id: string } & Record<string, unknown>)[]) => ({
+  seq: fields.length,
+  items: fields.map((field, index) => ({ seq: index + 1, at: "2025-01-02T09:00:00.000Z", by: "user", priority: 0, from: [], ...field }) as Item),
+});
+
+/** A brainstorm whose idea leads by a question and its decision to the approved plan of `PLAN` and its one specification. */
+function brainstormLook(): BrainstormLook {
+  const { repo, ...specification } = SPECIFICATION;
+  const logs = {
+    idea: brainstormLog({ id: "idea-1", title: "waves", text: "Tasks that belong together merge together.", parked: "no" }),
+    question: brainstormLog({ id: "question-1", title: "Who merges a wave?", text: "Each task, or the wave once?", from: ["idea-1"] }),
+    decision: brainstormLog({ id: "decision-1", title: "The wave merges once", text: "One review and one merge per wave.", from: ["question-1"] }),
+    plan: brainstormLog({ id: "plan-1", plan_name: PLAN_NAME, approved: "yes", architect: "no", factory_plans: [PLAN], from: ["decision-1"] }),
+    specification: brainstormLog({ ...specification, plan_name: PLAN_NAME, repo: "" }),
+    point: brainstormLog(),
+    feedback: brainstormLog(),
+  };
+  return { repo, store: "app/brainstorm", logs };
+}
+
+function brainstormSample(look: BrainstormLook): BrainstormAnswer {
+  const [building] = LISTED;
+  const tasks = building.view.tasks.map(({ id, title, state }) => ({ id, title, state }));
+  const waves = [{ id: building.view.id, tag: building.view.tag, title: building.view.title, planName: PLAN_NAME, stage: building.view.stage, specifications: [SPECIFICATION.id], tasks }];
+  const waveAgents: GraphAgentInput[] = building.agents.map((run) => ({ run, parentId: run.type === "coder" ? run.id.slice(run.id.indexOf(":") + 1) : building.view.id }));
+  const planAgents: GraphAgentInput[] = planView().agents.map((run) => ({ run, planName: PLAN_NAME }));
+  const graph = brainstormGraph({ logs: look.logs, plans: [{ planName: PLAN_NAME, status: "building" }], waves, tasks: [], agents: [...waveAgents, ...planAgents] });
+  return { ...look, graph };
+}
+
+function wavesListSample(look: BrainstormLook): WavesListAnswer {
+  const input: TreeInput = { ...LISTED_INPUT, brainstorm: look };
+  return { waves: LISTED.map((listed) => listed.view), orchestrators: [], plans: [...input.plans], tree: factoryTree(input, NOW), agents: agentTable(input, NOW), brainstorm: brainstormSample(look) };
+}
+
+function planSample(): PlanAnswer {
+  const plan: PlanState = { plan: PLAN, planName: PLAN_NAME, repo: "/home/me/git/app", branch: "master-waves", worktree: "/home/me/.pi/agent/factory/plans/waves", target: "master", brainstormRepo: "/home/me/git/app", origin: SESSION, stage: "open", landed: null, landingFailure: null, minorsWaves: [] };
+  const waves = LISTED.map(({ view }, index) => ({
+    id: view.id,
+    tag: view.tag,
+    title: view.title,
+    stage: view.stage,
+    specifications: index === 0 ? [SPECIFICATION.id] : [],
+    cost: view.usage?.cost ?? null,
+    tasks: view.tasks.map(({ key, title, state, merged }) => ({ key, title, state, commit: merged, files: [`src/${key}.ts`] })),
+  }));
+  const specifications = [{ ...SPECIFICATION, ...specificationState(SPECIFICATION, waves) }];
+  return { plan: PLAN, ...planStageFields(plan), specifications, waves, unknown: [] };
+}
+
+type AnswerSamples = { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer };
+
+/** One full answer of `waves.list`, `brainstorm.get` and `plans.get` each, over one fixture brainstorm, plan and waves. */
+export function answerSamples(): AnswerSamples {
+  const look = brainstormLook();
+  return { "waves.list": wavesListSample(look), "brainstorm.get": brainstormSample(look), "plans.get": planSample() };
+}
 
 export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   "models.get": { params: {}, result: { models: ["anthropic/opus", "openai/gpt"] } },
@@ -340,16 +416,7 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   "waves.start": { params: { repo: ".", tag: "factory/w1", title: "t", request: "SECRET-REQUEST", tasks: [] }, result: { wave: wave() } },
   "waves.add": { params: { id: "3f2a", tasks: [{ key: "fix", title: "fix", request: "SECRET-REQUEST" }] }, result: { wave: wave({ tasks: [...wave().tasks, waveTask("fix", "running")] }) } },
   "waves.get": { params: { id: "3f2a" }, result: { wave: wave() } },
-  "waves.list": {
-    params: {},
-    result: {
-      waves: LISTED.map((look) => look.view),
-      orchestrators: [],
-      plans: [planView()],
-      tree: factoryTree(LISTED_INPUT, NOW),
-      agents: agentTable(LISTED_INPUT, NOW),
-    },
-  },
+  "waves.list": { params: {}, result: answerSamples()["waves.list"] },
   "waves.retry": { params: { id: "3f2a" }, result: { wave: wave({ stage: "reviewing" }) } },
   "waves.cancel": { params: { id: "3f2a" }, result: { wave: wave({ stage: "cancelled", running: false }) } },
   "waves.remove": { params: { id: "3f2a" }, result: { removed: WAVE_ID } },

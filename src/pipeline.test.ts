@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "./config.ts";
 import { BASE_RED, reviewedDrafts, runMerge, runRound, type PipelineSteps } from "./pipeline.ts";
 import type { CommandResult } from "./run.ts";
-import { CONFLICT_TASKS, type Draft, type MergeData, type ReviewData, type ReviewStatus, type Settings, type Snapshot } from "./state.ts";
+import type { MergeData, Settings } from "./answers.ts";
+import { CONFLICT_TASKS, type Draft, type ReviewData, type ReviewStatus, type Snapshot } from "./state.ts";
 
 const config: FactoryConfig = {
   hooks: { after_create: [], after_merge: [], after_land: [] },
@@ -10,6 +11,7 @@ const config: FactoryConfig = {
   merge_gates: [["lint"], ["test"]],
   task_gates: [],
   protected: ["factory.yaml", ...DEFAULT_PROTECTED],
+  push: true,
 };
 
 function snapshotOf(settings: Partial<Settings> = {}, round = 1, runFirstRound = 1): Snapshot {

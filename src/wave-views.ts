@@ -2,8 +2,9 @@
  * The wave as clients see it (`waves.get`, `waves.list`), and what the wave's runner, the plugin and
  * the notifier ask of the core about waves.
  */
-import { findBrainstorm, sessionBrainstormLook, type BrainstormLook } from "./brainstorm.ts";
-import { brainstormGraph, type BrainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "./brainstorm-graph.ts";
+import type { AgentLaunch, AgentRow, AgentRun, BrainstormAnswer, BrainstormLook, MinorFinding, OrchestratorView, PlanView, ScoutRow, Unknown, Usage, WaveDeclaration, WavesListAnswer, WaveView } from "./answers.ts";
+import { findBrainstorm, sessionBrainstormLook } from "./brainstorm.ts";
+import { brainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "./brainstorm-graph.ts";
 import { isPlanLanded, planNameOf, planNamesByStore, servedSpecifications } from "./feature-plans.ts";
 import { agentTable, factoryTree, LISTED_WINDOW, type PlanIdentity, type TreeInput } from "./view-rows.ts";
 import { readMapReport, type MapReport } from "./map-use.ts";
@@ -12,24 +13,24 @@ import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, turnSubject } from "./orchest
 import { sessionEntries } from "./runner.ts";
 import { nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { readScouts, refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type ScoutRead, type SessionSummary, type TaskLook, type TaskView } from "./core-tasks.ts";
-import { type AgentLaunch, isFinal, messageText, minorFindings, type MinorFinding } from "./state.ts";
+import { isFinal, messageText, minorFindings } from "./state.ts";
 import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
 import { taskMarkdown } from "./task-shape.ts";
-import { addUsage, cacheHitRate, errorText, FactoryError, isRecord, NO_USAGE, type Usage } from "./util.ts";
+import { addUsage, cacheHitRate, errorText, FactoryError, isRecord, NO_USAGE } from "./util.ts";
 import { readPlanState } from "./plan-state.ts";
-import { appendWaveEvent, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, activeStages, type ScoutRow, type WaveEvent, type EndedFold, type WaveDeclaration, type WaveFile, type WaveFold, type WaveView } from "./waves.ts";
+import { appendWaveEvent, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, activeStages, type WaveEvent, type EndedFold, type WaveFile, type WaveFold } from "./waves.ts";
 import { stackOf, stuckKeys, waveTaskState } from "./wave-tasks.ts";
 import { liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-poke.ts";
 import { lastReviewerWrite, reviewerSession } from "./review.ts";
 import { lockHeld } from "./lock.ts";
-import { callUsage, runsUsage, taskCount, unknownRuns, waveTime, type AgentRun, type Kept, type Unknown } from "./metrics.ts";
+import { callUsage, runsUsage, taskCount, unknownRuns, waveTime, type Kept } from "./metrics.ts";
 import { cancelScouts } from "./scouts.ts";
 import { waveFeedback } from "./feedback.ts";
 import { slotWaitingFor } from "./test-slots.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { type ListingReads, type WaveActionName, findWave, removalBlockers, waveTaskViews } from "./core-waves.ts";
 import { afterLook, queueStalled } from "./wave-start.ts";
-import { type PlanView, planView, sessionPlanViews } from "./plan-views.ts";
+import { planView, sessionPlanViews } from "./plan-views.ts";
 
 /**
  * A wave's view and the log it was folded from (a notice keys on it), its agents, when it left the queue and when it
@@ -37,23 +38,6 @@ import { type PlanView, planView, sessionPlanViews } from "./plan-views.ts";
  * agents' runs and the unknown runs of tasks whose record is gone; `unknown`: the runs of unknown usage.
  */
 export type WaveLook = { view: WaveView; events: WaveEvent[]; orchestratorUsage: Usage | null; orchestrator: WaveOrchestrator | null; agents: AgentRow[]; runs: AgentRun[]; unknown: Unknown[]; began: string | null; ended: string | null };
-
-/** One agent of a wave or a plan as one row (contract views-data/agent-row): its run and what the views show of it. */
-export interface AgentRow extends AgentRun {
-  /** Its latest recorded launch; null while none is recorded (a wave reviewer before its first review). */
-  agent: AgentLaunch | null;
-  /** Its wave's tag for display; null outside a wave. */
-  tag: string | null;
-  /** The tokens its session holds now; null before a request. */
-  context: number | null;
-  /** `cacheHitRate(usage)`: cache reads over all input tokens, 0..1; null without input tokens. */
-  cacheHit: number | null;
-  /** Its state in its type's own words. */
-  status: string;
-  name: string;
-  /** What it does now, or what it is for. One line. */
-  description: string;
-}
 
 /** Where a run belongs (contract wave-metrics-specification-39/runs). */
 type RunPlace = Pick<AgentRun, "origin" | "plan" | "wave" | "task">;
@@ -324,29 +308,6 @@ async function runningTurnSubject(dir: string, turns: OrchestratorTurn[]): Promi
   return turn === undefined ? null : turnSubject(turn.prompt);
 }
 
-/**
- * A wave's orchestrator as clients see it: a row under its wave's row, and as its detail what it wrote, in order of
- * writing. `context`: the tokens its session holds now.
- */
-export interface OrchestratorView {
-  /** The wave it orchestrates: id, tag, plan store. */
-  wave: string;
-  tag: string;
-  plan: string;
-  /** Its last recorded launch. */
-  agent: AgentLaunch | null;
-  /** Its own calls, cost in dollars. */
-  usage: Usage | null;
-  context: number | null;
-  /** Its turns' wall time in ms. */
-  time: number;
-  /** What its running turn does: orchestrating the wave, a ruling, relaying changes to its coders, or answering the coder of the task `task` (its key); null while no turn runs. */
-  doing: "orchestrating" | "ruling" | "relaying" | { task: string } | null;
-  contracts: { name: string; op: unknown }[];
-  tasks: { key: string; title: string }[];
-  questions: { task: string; question: string; answer: string }[];
-}
-
 /** The orchestrators of the waves `looks`, those before their first turn or without a plan left out. */
 function orchestratorViews(looks: readonly WaveLook[]): OrchestratorView[] {
   return looks.flatMap(({ view, orchestrator }) => (orchestrator === null || view.plan === null ? [] : [orchestratorView(view, view.plan, orchestrator)]));
@@ -498,7 +459,7 @@ export const WAVE_VIEW_HANDLERS = {
     return { wave: { ...view, tasks, taskReviews: fold.taskReviews, contracts: fold.contracts ?? [], feedback: await waveFeedback(file.declaration.plan, view.id) }, agents, unknown };
   },
 
-  "waves.list": async (params, { cwd }) => {
+  "waves.list": async (params, { cwd }): Promise<WavesListAnswer> => {
     const tag = tagParam("waves.list", params.tag);
     const repo = params.repo === undefined ? undefined : await primaryOf(params.repo as string, cwd);
     const origin = params.origin === undefined ? undefined : nonEmpty(params.origin)?.trim();
@@ -520,7 +481,7 @@ export const WAVE_VIEW_HANDLERS = {
     const ended = isSessionTotal ? { shownIds: new Set(files.map((file) => file.declaration.id)), filter: { repo, tag } } : undefined;
     const input = await treeInput(found, { origin, ended, window: params.all === true ? { kind: "all" } : LISTED_WINDOW });
     const now = new Date().toISOString();
-    return { waves: found.map((look) => look.view), orchestrators: orchestratorViews(found), plans: input.plans, tree: factoryTree(input, now), agents: agentTable(input, now), brainstorm: input.brainstorm === null ? null : await brainstormAnswer(input.brainstorm) };
+    return { waves: found.map((look) => look.view), orchestrators: orchestratorViews(found), plans: [...input.plans], tree: factoryTree(input, now), agents: agentTable(input, now), brainstorm: input.brainstorm === null ? null : await brainstormAnswer(input.brainstorm) };
   },
 
 } satisfies Record<string, Handler>;
@@ -596,7 +557,7 @@ async function planStatusOf(stores: readonly string[]): Promise<PlanStatus> {
 }
 
 /** The brainstorm answer of `waves.list` and `brainstorm.get`: its logs and the relation graph over its plans' waves and tasks. */
-export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormLook & { graph: BrainstormGraph }> {
+export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormAnswer> {
   const planItems = [...look.logs.plan.items, ...look.logs.specification.items];
   const planNames = [...new Set(planItems.map((item) => String(item.plan_name)))];
   const storesOf = factoryStoresByPlanName(look, planNames);

@@ -12,7 +12,7 @@ import { appendFile, mkdir, readdir } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import * as prompts from "./prompts.ts";
 import type { AgentRole } from "./role-settings.ts";
-import type { TaskLane } from "./task-shape.ts";
+import type { TaskLane } from "./answers.ts";
 import type { ActionName } from "./core.ts";
 import { errorText, readJsonl } from "./util.ts";
 import { headCommit, readModuleMap, renderPage, repoStoreName, type DirectoryPath, type Page } from "repo-map";
@@ -121,13 +121,13 @@ const READING_AND_BASH_TOOLS = ["read", "grep", "find", "ls", "bash", ...LENS_RE
 // A user extension's tool stays visible to the roles that edit files
 const EDITING_TOOLS: RoleTools = {
   actions: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
-  factoryTools: ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note"],
+  factoryTools: ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note", "preview_claim", "preview_release"],
   otherTools: "every-loaded",
 };
 const REVIEWER_TOOLS: RoleTools = {
   actions: [],
-  factoryTools: ["read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict"],
-  otherTools: READING_AND_BASH_TOOLS,
+  factoryTools: ["read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict", "preview_claim", "preview_release"],
+  otherTools: [...READING_AND_BASH_TOOLS, "agent_browser"],
 };
 
 const CONTEXTS: Record<ContextRole, RoleContext> = {

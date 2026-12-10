@@ -9,7 +9,8 @@ import { caseDir, expectError, fakeRecord, git, makeRepo, prompts, RUN, until, T
 import { read } from "./store.ts";
 import { readStore, writeStore } from "./store-test-kit.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
-import { appendWaveEvent, createWave, readWave, untoldContractChanges, type WaveView } from "./waves.ts";
+import type { WaveView } from "./answers.ts";
+import { appendWaveEvent, createWave, readWave, untoldContractChanges } from "./waves.ts";
 
 useCoreFixture();
 

@@ -6,7 +6,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AgentTable, FactoryTree, TreeRow } from "../src/view-rows.ts";
+import type { AgentTable, FactoryTree, TreeRow } from "../src/answers.ts";
 
 type SampleAnswer = { tree: FactoryTree; agents: AgentTable; brainstorm: object | null };
 

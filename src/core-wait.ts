@@ -11,7 +11,8 @@ import { findProof, proofNeedsAttention, proofRests, proofView, type ProofView }
 import { findWave, isRedOnBase } from "./core-waves.ts";
 import { lookWave, type WaveLook } from "./wave-views.ts";
 import { listTasks, tasksById, type TaskRecord } from "./tasks.ts";
-import { listWaves, readWave, waveRests, type WaveFile, type WaveView } from "./waves.ts";
+import type { WaveView } from "./answers.ts";
+import { listWaves, readWave, waveRests, type WaveFile } from "./waves.ts";
 import { FactoryError } from "./util.ts";
 
 const WAIT_POLL_MS = 500;

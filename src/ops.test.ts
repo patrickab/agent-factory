@@ -4,15 +4,17 @@
  */
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadTaskFiles } from "./config.ts";
-import { applyReviewed, approveTask, askSupervisor, cancelTask, openRun, newTaskSession, pipelineSteps, record, resumeAnswered, startTask, type CoderMessage, type OpsDeps } from "./ops.ts";
+import { landHooksDir, type LandHook } from "./land-hook.ts";
+import { applyReviewed, approveTask, askSupervisor, cancelTask, finishMerge, openRun, newTaskSession, pipelineSteps, record, resumeAnswered, startTask, type CoderMessage, type OpsDeps } from "./ops.ts";
 import { CommandRunner } from "./run.ts";
 import { readAgentContexts, recordContext } from "./context-launcher.ts";
 import { until } from "./core-test-kit.ts";
-import { type Settings, type State, type Task, type TaskAgents } from "./state.ts";
+import type { Settings, State } from "./answers.ts";
+import { type Task, type TaskAgents } from "./state.ts";
 import { restoreEnv, TASK_AGENTS } from "./core-test-kit.ts";
 
 const savedEnv = { ...process.env };
@@ -205,6 +207,42 @@ describe("the merge step", () => {
     const { ran, outcome } = await gatedMerge(null);
     expect(outcome.result.kind).toBe("merged");
     expect(ran).toEqual(["merge_gates unset"]);
+  });
+});
+
+describe("hooks.after_land at a task's merge", () => {
+  /** A task with work in a repo whose `factory.yaml` has an after_land hook, merged in or outside `wave`; the declarations of its repo's hooks. */
+  async function mergeWithLandHook(wave: string | null) {
+    writeFileSync(join(repo, "factory.yaml"), 'hooks:\n  after_land:\n    - ["true"]\n');
+    gitIn(repo, "commit", "--quiet", "-am", "land hook");
+    const worktree = addTaskWorktree();
+    const pi = fake(worktree);
+    pi.holdTask("merging");
+    pi.deps.wave = async () => (wave === null ? null : { id: wave, mergeRefusal: null, testFiles: [] });
+    pi.deps.session.files = loadTaskFiles(new CommandRunner().run, worktree, gitIn(repo, "rev-parse", "main"));
+    writeFileSync(join(worktree, "task.txt"), "work\n");
+    await finishMerge(pi.deps, pi.deps.session.snapshot!);
+    const names = existsSync(landHooksDir()) ? readdirSync(landHooksDir()) : [];
+    const hooks = names
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => ({ id: name.slice(0, -".json".length), hook: JSON.parse(readFileSync(join(landHooksDir(), name), "utf8")) as LandHook }))
+      .filter(({ hook }) => hook.repo === repo);
+    // The hook's runner leaves no process behind once it wrote its exit code.
+    for (const { id } of hooks) await until(() => existsSync(join(landHooksDir(), `${id}.exit`)));
+    return { state: pi.deps.session.snapshot?.state, hooks: hooks.map(({ hook }) => hook) };
+  }
+
+  test("a lone task whose merge lands starts one hook with its branch and commit and no plan", async () => {
+    const { state, hooks } = await mergeWithLandHook(null);
+    expect(state).toBe("done");
+    expect(hooks).toHaveLength(1);
+    expect(hooks[0]).toMatchObject({ branch: "main", commit: gitIn(repo, "rev-parse", "main"), plan: null });
+  });
+
+  test("a wave's task merge starts none", async () => {
+    const { state, hooks } = await mergeWithLandHook("30000000-0000-4000-8000-000000000002");
+    expect(state).toBe("done");
+    expect(hooks).toEqual([]);
   });
 });
 

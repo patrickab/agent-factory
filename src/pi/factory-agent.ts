@@ -8,6 +8,7 @@
  * - Loads the factory extension of every role with the same `pi` (`registerVariants`): each tool name once, each
  *   module's handlers only for its roles
  * - Records every failed tool call of any role in the plan's failure log (`tool-failures.ts`)
+ * - Registers the preview tools once for every role (`preview-tools.ts`); the role filter decides who sees them
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, VISIBILITY_TOOL, visibleTools } from "../role-settings.ts";
@@ -17,6 +18,7 @@ import { SCOUT_MAP_STORE_ENV } from "../scouts.ts";
 import { sessionTask } from "../tasks.ts";
 import { recordToolFailures } from "../tool-failures.ts";
 import { agentValue, assignmentSystemPrompt, REVIEW_PLAN_ENV } from "./agent-values.ts";
+import { registerPreviewTools } from "./preview-tools.ts";
 import { toolError } from "./tool.ts";
 
 const ROLE_EXTENSION: Record<AgentRole, string> = {
@@ -138,6 +140,8 @@ export default async function (pi: ExtensionAPI) {
     const isUnrangedRead = event.toolName === "read" && event.input.offset === undefined && event.input.limit === undefined;
     if (isUnrangedRead) event.input.offset = 1;
   });
+
+  registerPreviewTools(pi, assignedRole);
 
   recordToolFailures(pi, async (ctx) => {
     const role = assignedRole();

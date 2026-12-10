@@ -6,7 +6,8 @@
  *   and the result's `details` hold it, so it stays in the session without a store
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { FEEDBACK_KINDS, type FeedbackEntry, type FeedbackKind, storeFeedback } from "../feedback.ts";
+import { FEEDBACK_KINDS, type FeedbackEntry, type FeedbackKind } from "../answers.ts";
+import { storeFeedback } from "../feedback.ts";
 import { errorText, isRecord } from "../util.ts";
 import { toolError, toolText } from "./tool.ts";
 

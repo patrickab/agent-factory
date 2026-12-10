@@ -10,13 +10,13 @@ import { describe, expect, test } from "bun:test";
 import { callAction, noticeInputs } from "../core.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { approvedPlanStore, assignAgentValues, caseDir, makeRepo, useCoreFixture } from "../core-test-kit.ts";
-import type { PlanState } from "../plan-state.ts";
+import type { PlanState, WaveView } from "../answers.ts";
 import { readStore, writeStore } from "../store-test-kit.ts";
 import { decisionsOfFact } from "../contracts.ts";
 import { pendingNotices } from "../notify.ts";
 import { lockFile, unlockFile } from "../lock.ts";
 import { waveLockPath } from "../wave-poke.ts";
-import { createWave, readWave, type WaveView } from "../waves.ts";
+import { createWave, readWave } from "../waves.ts";
 import defaultExtension, { NOTIFY_TOOL, registerReviewerTools, type ReviewerIds } from "./reviewer-tool.ts";
 
 useCoreFixture();

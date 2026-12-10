@@ -1,7 +1,8 @@
 import { expect } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { BRAINSTORM_RECORDS, brainstormSession, brainstormStore, findBrainstorm, openBrainstorm } from "./brainstorm.ts";
+import { BRAINSTORM_RECORDS } from "./answers.ts";
+import { brainstormSession, brainstormStore, findBrainstorm, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import { caseDir, caseTests, expectError, failure, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { startApprovedPlan } from "./feature-brainstorm.ts";

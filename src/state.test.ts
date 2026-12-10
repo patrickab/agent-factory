@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { applyEntry, approvedFrom, followUpMessages, mergeFailedPrompt, rebuild, RETRY_PROMPT, roundsUsed, spentUntil, type Finding, type Task } from "./state.ts";
+import type { Finding } from "./answers.ts";
+import { applyEntry, approvedFrom, followUpMessages, mergeFailedPrompt, rebuild, RETRY_PROMPT, roundsUsed, spentUntil, type Task } from "./state.ts";
 
 const task: Task = {
   title: "Add notes",

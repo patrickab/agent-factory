@@ -9,7 +9,7 @@
  *   that came after the run closed is the sender's to deliver (`messageTask`)
  * - Imports node built-ins, flat `src/` modules and packages from the checkout's `node_modules`
  */
-import { TASK_ROLES, type TaskRole } from "./task-shape.ts";
+import { TASK_ROLES, type TaskRole } from "./answers.ts";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { contractCheck } from "./contracts.ts";
