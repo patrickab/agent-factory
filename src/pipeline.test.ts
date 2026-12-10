@@ -11,6 +11,7 @@ const config: FactoryConfig = {
   merge_gates: [["lint"], ["test"]],
   task_gates: [],
   protected: ["factory.yaml", ...DEFAULT_PROTECTED],
+  push: true,
 };
 
 function snapshotOf(settings: Partial<Settings> = {}, round = 1, runFirstRound = 1): Snapshot {

@@ -164,6 +164,7 @@ export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet"
       ...row("review", review !== null && `${review.round}: ${review.status === "ok" ? "rejected" : `failed (${review.status})`}`),
       ...row("merged", task.merged !== null && short(task.merged)),
       ...stashRow(task.stashConflicts),
+      ...row("push", task.push),
       ...row("slot", slotWait(task.waitingForSlot)),
       ...row("flaky", task.flaky.join(", ")),
       ...timeoutsRow(task.timeouts),

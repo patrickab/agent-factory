@@ -1,9 +1,10 @@
 /**
- * `hooks.after_land` (contract after-land-hook): run detached in the repository's main checkout once a target branch
- * fast-forwarded, so it may take minutes and outlive its caller: a plan's landing (`plans.finish`) and a lone task's
- * merge (`ops.ts`), never a merge into a wave's or plan's branch. Its files in `land-hooks/` of the factory home:
- * `<id>.json` the declaration, `<id>.log` the output, `<id>.exit` the exit code once it ended. The declaring session
- * hears of the end once (`plans` notices).
+ * What follows a landing once a target branch fast-forwarded: a plan's landing (`plans.finish`) and a lone task's merge
+ * (`ops.ts`), never a merge into a wave's or plan's branch.
+ * - `pushLanded`: the push of the target to its upstream (unless `push: false`), at once, so its outcome is recorded
+ * - `startLandHook`: `hooks.after_land` (contract after-land-hook), detached in the main checkout, so it may outlive its
+ *   caller; it also carries a refused push, so the declaring session hears of both once (`plans` notices). Its files in
+ *   `land-hooks/` of the factory home: `<id>.json` the declaration, `<id>.log` the output, `<id>.exit` the exit code
  * - Once per landing, also across restarts: the id derives from (repo, branch, commit) and the declaration is created
  *   exclusively; a start whose runner did not start removes it again, so a later start can run it
  * - The commands run in order; the first that fails ends the run with its exit code
@@ -11,10 +12,13 @@
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { hookTimeoutMs, type FactoryConfig } from "./config.ts";
+import { git } from "./git.ts";
 import { lockFile, startRunner, unlockFile } from "./lock.ts";
+import { runCommand } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import type { RunnerEnv } from "./spawn.ts";
-import { errorText, ifMissing, writeAtomic } from "./util.ts";
+import { errorText, ifMissing, short, writeAtomic } from "./util.ts";
 
 export interface LandHook {
   repo: string;
@@ -26,6 +30,16 @@ export interface LandHook {
   /** The declaring Pi session, null from the CLI. */
   origin: string | null;
   commands: string[][];
+  /** Git's error line of the landing's refused push (`PushOutcome.error`), null when none was refused. */
+  pushError: string | null;
+}
+
+/** What a landing's push did. */
+export interface PushOutcome {
+  /** The line the task record and `plans.finish` show: pushed, not pushed or refused. */
+  line: string;
+  /** Git's error line of a refused push, else null. */
+  error: string | null;
 }
 
 export interface LandHookEnd extends LandHook {
@@ -71,8 +85,12 @@ async function declare(id: string, hook: LandHook): Promise<boolean> {
   }
 }
 
-/** Starts the detached runner of `hook` in its repository with `env` plus `landHookEnv`, once per landing. */
+/**
+ * Starts the detached runner of `hook` in its repository with `env` plus `landHookEnv`, once per landing. Nothing to
+ * run or tell (no commands, no refused push): no start.
+ */
 export async function startLandHook(hook: LandHook, env: RunnerEnv): Promise<void> {
+  if (hook.commands.length === 0 && hook.pushError === null) return;
   const id = landHookId(hook);
   await mkdir(landHooksDir(), { recursive: true });
   if (!(await declare(id, hook))) return;
@@ -83,6 +101,26 @@ export async function startLandHook(hook: LandHook, env: RunnerEnv): Promise<voi
     await rm(declarationPath(id), { force: true });
     throw error;
   }
+}
+
+/** The upstream of `branch` in `repo` (its tracking remote and the ref there), null when it tracks none. */
+async function upstreamOf(repo: string, branch: string): Promise<{ remote: string; ref: string } | null> {
+  const tracking = await git(runCommand, repo, ["for-each-ref", "--format=%(upstream:remotename)%00%(upstream:remoteref)", `refs/heads/${branch}`]);
+  const [remote, ref] = tracking.split("\0");
+  return remote && ref ? { remote, ref } : null;
+}
+
+/** Pushes `branch`, landed at `commit`, to its upstream; null with `push: false`. */
+export async function pushLanded(repo: string, branch: string, commit: string, config: FactoryConfig): Promise<PushOutcome | null> {
+  if (!config.push) return null;
+  const upstream = await upstreamOf(repo, branch);
+  if (upstream === null) return { line: "not pushed: no upstream", error: null };
+  // Nobody could answer a credentials prompt.
+  const result = await runCommand(["git", "push", upstream.remote, `refs/heads/${branch}:${upstream.ref}`], { cwd: repo, env: { GIT_TERMINAL_PROMPT: "0" }, timeoutMs: hookTimeoutMs() });
+  if (result.exitCode === 0) return { line: `pushed ${branch} to ${upstream.remote} at ${short(commit)}`, error: null };
+  const lines = result.output.split("\n").map((line) => line.trim());
+  const error = lines.find((line) => /^(error|fatal):|^! /.test(line)) ?? (result.timedOut ? `git push timed out after ${hookTimeoutMs()} ms` : `git push exited ${result.exitCode}`);
+  return { line: `push refused: ${error}`, error };
 }
 
 /** The ended hooks `origin` declared. */

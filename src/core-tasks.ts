@@ -118,6 +118,8 @@ export interface TaskView {
   /** The last merge's `MergeData.files` and `MergeData.config`. */
   mergedFiles?: number;
   mergedConfig?: boolean;
+  /** What the last landing's push did. */
+  push?: string;
   /** The `flaky` names of the task's gate records (steps that failed and then passed on their rerun), in order. */
   flaky: string[];
   /** The task actions the core would accept now (`remove` maybe only with `force`). */
@@ -382,6 +384,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
     ...(snapshot?.stashConflicts ? { stashConflicts: snapshot.stashConflicts } : {}),
     mergedFiles: snapshot?.mergedFiles,
     mergedConfig: snapshot?.mergedConfig,
+    ...(snapshot?.push ? { push: snapshot.push } : {}),
     flaky: snapshot?.flaky ?? [],
     ...(waitingForSlot ? { waitingForSlot } : {}),
     silentSince: running && last?.state === "running" && !waitingForSlot && sessionPath !== null ? await silentSince(sessionPath, turnEnded, record.sessionId) : null,

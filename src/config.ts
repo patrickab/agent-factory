@@ -28,6 +28,8 @@ export interface FactoryConfig {
    */
   task_gates: string[][];
   protected: string[];
+  /** Whether a landing pushes its target to the branch's upstream (`land-hook.ts`); `push: false` opts out. */
+  push: boolean;
   /** Absent when `factory.yaml` has no `preview_slot` key: the repository has no previews. */
   preview_slot?: PreviewSlotConfig;
 }
@@ -52,7 +54,7 @@ export function hookTimeoutMs(): number {
 const KNOWN_HOOKS = ["after_create", "after_merge", "after_land"];
 
 /** The top-level keys of `factory.yaml`; any other is an error (a misspelt `task_gates` must not pass unnoticed). `preview` belongs to the backend. */
-const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "preview", "preview_slot"];
+const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "preview", "preview_slot"];
 
 function argvList(value: unknown, key: string): string[][] {
   if (value === undefined || value === null) return [];
@@ -92,7 +94,7 @@ function parsePreviewSlot(value: unknown): PreviewSlotConfig {
 /** `raw` is the parsed YAML document. A missing or empty file (`undefined`, `null`) means no hooks and no gates. */
 export function parseFactoryConfig(raw: unknown): FactoryConfig {
   if (raw === undefined || raw === null) {
-    return { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED };
+    return { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED, push: true };
   }
   if (!isRecord(raw)) throw new Error("factory.yaml: the document must be a mapping");
   const unknown = Object.keys(raw).filter((key) => !KNOWN_KEYS.includes(key));
@@ -107,6 +109,8 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
   if (!Array.isArray(globs) || !globs.every((glob) => typeof glob === "string" && glob !== "")) {
     throw new Error("factory.yaml: protected must be a list of globs");
   }
+  const push = raw.push ?? true;
+  if (typeof push !== "boolean") throw new Error("factory.yaml: push must be true or false");
   return {
     hooks: {
       after_create: argvList(hooks.after_create, "hooks.after_create"),
@@ -117,6 +121,7 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
     merge_gates: raw.merge_gates === undefined ? argvList(raw.gates, "gates") : argvList(raw.merge_gates, "merge_gates"),
     task_gates: argvList(raw.task_gates, "task_gates"),
     protected: globs,
+    push,
     ...(raw.preview_slot === undefined ? {} : { preview_slot: parsePreviewSlot(raw.preview_slot) }),
   };
 }

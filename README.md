@@ -25,6 +25,7 @@ The views (what agents read, what people see): `VIEWS.md`. Every action's parame
 | **attention** | A rest that needs the supervisor: a question, a block, a rejection, waiting for approve, an interruption, tasks that can never start |
 | **origin** | The Pi session that started a task or declared a wave: its notices go there |
 | **card** | The readable form of an event, for people (`VIEWS.md`) |
+| **push** | A landing (`plans.finish`, a lone task's merge) pushes the target to its branch's upstream before `hooks.after_land`; no upstream: skipped and said in the answer; a failed push leaves the landing and is an attention notice; `push: false` in `factory.yaml` opts out (e.g. branches taking merge requests only) |
 | **release** | The factory's code as one landed commit with its packages installed, `<factory home>/releases/<commit>/`, published at each landing by `hooks.after_land` (`src/release.ts`); `releases/current` names the newest landed one and only moves forward. The `factory` CLI is the symlink `~/.local/bin/factory` -> `releases/current/src/cli.ts`: a CLI call and pi-host (at its restart) resolve the current release at their start, and every runner keeps the release of the process that started it to its end |
 
 Invariants every step keeps:

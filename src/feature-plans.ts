@@ -18,7 +18,7 @@ import { feature, repair, spec, type Handlers } from "./feature.ts";
 import { baseProof, failingProof, proofView } from "./gates-prove.ts";
 import { checkedOutBranch, git, mergeTrees, nulList } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
-import { startLandHook, type LandHookEnd } from "./land-hook.ts";
+import { pushLanded, startLandHook, type LandHookEnd } from "./land-hook.ts";
 import { MERGE_ATTEMPTS, mergeTask, moveBranch, TARGET_MOVED_EXIT, type MergeResult } from "./merge.ts";
 import type { Notice } from "./notify.ts";
 import { withLock } from "./lock.ts";
@@ -250,14 +250,13 @@ async function landPlan(plan: PlanState, context: CallContext) {
   // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.
   const commit = result.merge.commit as string;
   await appendPlanEvent(plan.plan, { kind: "landed", target, commit });
-  if (config.hooks.after_land.length > 0) {
-    const hook = { repo: plan.repo, branch: target, commit, plan: plan.plan, origin: origin ?? null, commands: config.hooks.after_land };
-    await startLandHook(hook, env ?? process.env).catch((error: unknown) => {
-      throw new FactoryError("failed", `plans.finish: ${plan.branch} landed on ${target} at ${commit}, but hooks.after_land did not start: ${errorText(error)}`);
-    });
-  }
+  const push = await pushLanded(plan.repo, target, commit, config);
+  const hook = { repo: plan.repo, branch: target, commit, plan: plan.plan, origin: origin ?? null, commands: config.hooks.after_land, pushError: push?.error ?? null };
+  await startLandHook(hook, env ?? process.env).catch((error: unknown) => {
+    throw new FactoryError("failed", `plans.finish: ${plan.branch} landed on ${target} at ${commit} (${push?.line ?? "push: false"}), but hooks.after_land did not start: ${errorText(error)}`);
+  });
   await reportLanding(plan, waves, { target, commit }, context);
-  return { plan: plan.plan, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], alreadyLanded: false };
+  return { plan: plan.plan, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], alreadyLanded: false, push: push?.line ?? null };
 }
 
 /** The ids of the plan's specifications of its repository that no merged wave of the plan serves. */
@@ -299,18 +298,21 @@ async function reportLanding(plan: PlanState, waves: WaveFile[], landed: { targe
   }
 }
 
-/** An ended `hooks.after_land` of a Pi session, told once: key `land-hook:<id>:ended`. */
+/** An ended landing's push and `hooks.after_land` of a Pi session, told once: key `land-hook:<id>:ended`. */
 function landHookNotice(hook: LandHookEnd): Notice {
   const landing = hook.plan === null ? `${hook.branch} at ${short(hook.commit)}` : `plan ${hook.plan}`;
-  const title = `hooks.after_land of ${landing} exited ${hook.exitCode}`;
-  const tone = hook.exitCode === 0 ? "quiet" : "attention";
+  const failedPush = hook.pushError === null ? [] : [`push of ${hook.branch} in ${hook.repo} failed: ${hook.pushError}`];
+  const ranCommands = hook.commands.length === 0 ? [] : [`hooks.after_land of ${landing} exited ${hook.exitCode}`];
+  const title = [...failedPush, ...ranCommands].join("; ") || `${landing} pushed`;
+  const isSuccess = hook.exitCode === 0 && hook.pushError === null;
+  const tone = isSuccess ? "quiet" : "attention";
   const rows = [
     { label: "landed", text: `${hook.branch} at ${short(hook.commit)}` },
     { label: "log", text: hook.log },
   ];
   const key = `land-hook:${hook.id}:ended`;
   const build = () => card("action", tone, title, { text: hook.tail, rows });
-  return hook.exitCode === 0 ? lineNotice(key, hook.origin, title, build) : { ...notice(key, hook.origin, title, build), needsAnswer: true };
+  return isSuccess ? lineNotice(key, hook.origin, title, build) : { ...notice(key, hook.origin, title, build), needsAnswer: true };
 }
 
 /** The plan of the store `params.plan` and its waves, oldest first; `not_found` when the store is no plan. */
@@ -412,7 +414,7 @@ export const PLANS = feature({
           "- Call once the owner approved the merge",
           "- Brings the target into the central branch first (fast-forward or one merge commit), proves that tip green, then lands it on the target: rebase onto a moved target, autostash of a dirty checkout",
           "- The store and the central worktree stay",
-          "- Answers {plan, branch, target, commit, stashConflicts, alreadyLanded}; alreadyLanded: the target held the tip, nothing ran",
+          "- Answers {plan, branch, target, commit, stashConflicts, alreadyLanded, push}; alreadyLanded: the target held the tip, nothing ran; push: what the push of the target to its upstream did (pushed, not pushed: no upstream, push refused: git's error line), null with push: false; a refused push also comes as a notice",
           "- Answers {plan, branch, target, commit, proof} while the proof of commit (the synced tip) runs: the plan lands by itself once it passes",
           "- A landing notes the plan's card on its last ended wave and starts the specifications that waited on it",
           "- Refused while a wave of the plan is not merged or cancelled",

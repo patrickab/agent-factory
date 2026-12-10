@@ -167,6 +167,8 @@ export interface Snapshot {
   /** The last successful merge's `MergeData.files` and `MergeData.config`. */
   mergedFiles?: number;
   mergedConfig?: boolean;
+  /** What the last landing's push did (`factory-push`). */
+  push?: string;
   /** The coder's commit message for the next merge (`factory-commit-message`), null when the task title is used; a successful merge clears it. */
   commitMessage: CommitMessage | null;
   /** The coder's open question while the task is `waiting_answer`, else absent. */
@@ -202,6 +204,8 @@ export interface EntryData {
   "factory-question": QuestionData;
   "factory-timeout": Timeout;
   "factory-note": NoteData;
+  /** A lone task's landing: what the push of its target did (`land-hook.ts` `PushOutcome.line`). */
+  "factory-push": { line: string };
 }
 
 export type EntryType = keyof EntryData;
@@ -277,6 +281,7 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
   "factory-commit-message": (snapshot, commitMessage) => snapshot && { ...snapshot, commitMessage },
   "factory-question": (snapshot, { text }) => snapshot && { ...snapshot, question: text },
   "factory-note": (snapshot, note) => snapshot && { ...snapshot, notes: [...(snapshot.notes ?? []), note] },
+  "factory-push": (snapshot, { line }) => snapshot && { ...snapshot, push: line },
   "factory-timeout": (snapshot, timeout) => snapshot && { ...snapshot, timeouts: [...(snapshot.timeouts ?? []), timeout] },
 };
 
