@@ -1,7 +1,7 @@
 /** A plan's own agents (architect, plan scouts) as clients see them. */
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { sessionSummary } from "./core-tasks.ts";
+import { sessionSummary } from "./task-views.ts";
 import type { AgentRow, ArchitectTurnView, ArchitectView, PlanView, Usage } from "./answers.ts";
 import { architectDir, architectLockPath, architectsRoot, readArchitectLog } from "./architect.ts";
 import { addUsage, NO_USAGE, roundDollars } from "./util.ts";

@@ -23,7 +23,7 @@ import { lockRunner, startRunner, unlockFile } from "./lock.ts";
 import { onPath, stopProcesses, type RunnerEnv } from "./spawn.ts";
 import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type TaskRecord } from "./tasks.ts";
 import { lookPiSlots } from "./pi-slots.ts";
-import { TASK_WAVE_ENV, waveDir } from "./wave-poke.ts";
+import { TASK_WAVE_ENV, waveDir } from "./wave-store.ts";
 import { FactoryError, isBusy, outputTail, short } from "./util.ts";
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory, and a runner would not start.

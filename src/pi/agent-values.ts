@@ -10,7 +10,7 @@ import { REVIEW_DIFF_ENV } from "../review.ts";
 import { AGENT_ROLE_ENV } from "../role-settings.ts";
 import { TASK_SESSION_ENV } from "../runner.ts";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_ID_ENV, SCOUT_MAP_STORE_ENV } from "../scouts.ts";
-import { TASK_WAVE_ENV } from "../wave-poke.ts";
+import { TASK_WAVE_ENV } from "../wave-store.ts";
 
 /** Set only in the environment of a host's pi: the absolute path of the assignment file. */
 export const ASSIGNMENT_ENV = "FACTORY_PI_SLOT_ASSIGNMENT";

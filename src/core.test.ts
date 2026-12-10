@@ -1,6 +1,6 @@
 /**
  * The core's own part (`core.ts`): `callAction`'s errors, over the fixture of `core-test-kit.ts`.
- * The areas' tests: `core-settings.test.ts`, `core-tasks.test.ts`, `core-wait.test.ts`, `core-waves.test.ts`.
+ * The areas' tests: `actions-tasks.test.ts`, `actions-waves.test.ts`.
  */
 import { describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";

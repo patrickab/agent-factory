@@ -248,7 +248,7 @@ describe("how a run ends", () => {
     const saved = process.env.PI_CODING_AGENT_DIR;
     process.env.PI_CODING_AGENT_DIR = agent;
     try {
-      const { createWave } = await import("../waves.ts");
+      const { createWave } = await import("../wave-store.ts");
       const { writeTask } = await import("../tasks.ts");
       const { factoryHome } = await import("../settings.ts");
       const wave = `33000000-${String(counter).padStart(4, "0")}-4000-8000-000000000001`;

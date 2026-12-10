@@ -7,7 +7,7 @@ import { proofView, type ProofView } from "./gates-prove.ts";
 import { worktreePath } from "./launch.ts";
 import { pendingNotices } from "./notify.ts";
 import type { WaveView } from "./answers.ts";
-import { readWave } from "./waves.ts";
+import { readWave } from "./wave-store.ts";
 
 useCoreFixture();
 
@@ -91,7 +91,7 @@ test("waves.start on an unproven tip builds at once: a failing proof blocks it b
   git(repo, "commit", "--quiet", "-m", "fix");
   const tip = git(repo, "rev-parse", "main");
   await callAction("waves.retry", { id: wave.id });
-  await until(async () => (await readWave(wave.id)).fold.tasks[0]?.taskId != null, 60_000);
+  await until(async () => (await readWave(wave.id)).fold.tasks[0]?.started === true, 60_000);
 
   const { fold } = await readWave(wave.id);
   expect(fold.proof).toBeDefined();

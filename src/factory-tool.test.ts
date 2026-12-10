@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
+import { PARAM_DESCRIPTIONS } from "./action.ts";
 import { ACTIONS, type ActionName } from "./core.ts";
 import type { ToolRole } from "./context-launcher.ts";
 import { agentActions, callFactoryTool, factoryToolParameters, hasView, offeredActions } from "./factory-tool.ts";
 import { FactoryError } from "./util.ts";
-import { PARAM_DESCRIPTIONS } from "./feature.ts";
 
 test.each([
   { actions: ["tasks.get", "waves.get"] as ActionName[], key: "id", expected: { type: "string", description: PARAM_DESCRIPTIONS.id } },

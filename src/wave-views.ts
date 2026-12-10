@@ -1,35 +1,111 @@
 /**
  * The wave as clients see it (`waves.get`, `waves.list`, `sessions.cost`), and what the wave's runner, the plugin and
  * the notifier ask of the core about waves.
+ * - A listing reads the task records once for all its waves (`ListingReads`), not once per wave and task
  */
-import type { AgentLaunch, AgentRow, BrainstormAnswer, BrainstormLook, MinorFinding, OrchestratorView, PlanView, ScoutRow, Usage, WaveDeclaration, WavesListAnswer, WaveView } from "./answers.ts";
+import type { AgentLaunch, AgentRow, BrainstormAnswer, BrainstormLook, MinorFinding, OrchestratorView, PlanView, ScoutRow, State, Usage, WaveDeclaration, WavesListAnswer, WaveView } from "./answers.ts";
 import { sessionBrainstormLook } from "./brainstorm.ts";
 import { brainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "./brainstorm-graph.ts";
-import { isPlanLanded, servedSpecifications } from "./feature-plans.ts";
+import { isPlanLanded, servedSpecifications } from "./plan-store.ts";
 import { agentTable, agentTotals, doneWaveTasks, factoryTree, type TreeInput } from "./view-rows.ts";
 import { readMapReport, type MapReport } from "./map-use.ts";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, turnSubject } from "./orchestrator.ts";
 import { sessionEntries } from "./runner.ts";
-import { nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
-import { refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type SessionSummary, type TaskView } from "./core-tasks.ts";
-import { isFinal, messageText, minorFindings } from "./state.ts";
+import { BASE_RED } from "./pipeline.ts";
+import { refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type SessionSummary, type TaskView } from "./task-views.ts";
+import { isFinal, messageText, minorFindings, type Spent } from "./state.ts";
 import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
 import { taskMarkdown } from "./task-shape.ts";
 import { addUsage, cacheHitRate, FactoryError, isRecord, piUsage, roundDollars } from "./util.ts";
-import { appendWaveEvent, awaitsOrchestratorAnswer, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type WaveEvent, type EndedFold, type WaveFile, type WaveFold } from "./waves.ts";
-import { stackOf, stuckKeys, waveCounts, waveTaskState } from "./wave-tasks.ts";
-import { liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-poke.ts";
+import { awaitsOrchestratorAnswer, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type WaveEvent, type EndedFold, type WaveFile, type WaveFold } from "./wave-record.ts";
+import { appendWaveEvent, findWave, listWaves, readWave, readWaveFolds, liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-store.ts";
+import { stackOf, stuckKeys, waveCounts, waveTaskState, type TaskStates } from "./wave-tasks.ts";
 import { lastReviewerWrite, reviewerSession } from "./review.ts";
 import { lockHeld } from "./lock.ts";
 import { scoutDirs, scoutUsage, scoutView, type ScoutCaller, type ScoutView } from "./scouts.ts";
 import { waveFeedback } from "./feedback.ts";
 import { slotWaitingFor } from "./test-slots.ts";
 import { lookPiSlots } from "./pi-slots.ts";
-import { type ListingReads, type WaveActionName, findWave, removalBlockers, waveTaskViews } from "./core-waves.ts";
 import { afterLook, queueStalled } from "./wave-start.ts";
 import { planView, sessionPlanViews } from "./plan-views.ts";
+
+/** The wave actions whose allowance `WaveView.actions` lists. */
+type WaveActionName = "waves.add" | "waves.retry" | "waves.cancel" | "waves.remove";
+
+/** What a listing reads once for all its waves: every task record by id. */
+export type ListingReads = { records?: ReadonlyMap<string, TaskRecord> };
+
+/**
+ * The views of the wave's started tasks by key, their unrounded usage, their coders' own usage and their wall time by state. A started task whose record is gone
+ * (removed) counts as `cancelled`: it never finishes.
+ */
+export async function waveTaskViews(
+  fold: WaveFold,
+  read: ListingReads = {},
+): Promise<{ states: TaskStates; views: Map<string, TaskView>; usages: Map<string, Usage | null>; ownUsages: Map<string, Usage | null>; firstTurns: Map<string, Usage | null>; spents: Map<string, Spent<State | "gates">["ms"]> }> {
+  const records = read.records ?? await tasksById();
+  const states = new Map<string, State | null>();
+  const views = new Map<string, TaskView>();
+  const usages = new Map<string, Usage | null>();
+  const ownUsages = new Map<string, Usage | null>();
+  const firstTurns = new Map<string, Usage | null>();
+  const spents = new Map<string, Spent<State | "gates">["ms"]>();
+  await Promise.all(
+    fold.tasks.map(async (task) => {
+      if (!task.started) return;
+      const record = records.get(task.id);
+      if (record === undefined) {
+        states.set(task.key, "cancelled");
+        return;
+      }
+      const { view, usage, ownUsage, firstTurnUsage, spent } = await taskLook(record, fold.stage);
+      views.set(task.key, view);
+      usages.set(task.key, usage);
+      ownUsages.set(task.key, ownUsage);
+      firstTurns.set(task.key, firstTurnUsage);
+      spents.set(task.key, spent);
+      states.set(task.key, view.state);
+    }),
+  );
+  return { states, views, usages, ownUsages, firstTurns, spents };
+}
+
+/**
+ * The waves among `files` not final that name the wave `id` in `after`, started or not: a merge or a passed review
+ * pokes them, a cancel makes those not started never start, and the wave is not removed under them.
+ */
+export function wavesAfter(id: string, files: readonly WaveFile[]): WaveFold[] {
+  return files.map((file) => file.fold).filter((fold) => !waveFinal(fold.stage) && fold.after.includes(id));
+}
+
+/** The waves after `fold` that keep it from being removed: those not started, and every one while it is not merged. */
+export function removalBlockers(fold: WaveFold, files: readonly WaveFile[]): WaveFold[] {
+  return wavesAfter(fold.id, files).filter((after) => !after.started || fold.stage !== "merged");
+}
+
+/** The task waits because its merge gate failed on its base too (`BASE_RED`). */
+export function isRedOnBase(task: TaskView): boolean {
+  return task.state === "waiting_approve" && task.reason?.startsWith(BASE_RED) === true;
+}
+
+/**
+ * No runner lives and nothing moves the wave on by itself: its stage is a resting one, it is interrupted, or it is
+ * stuck (`stuckKeys`: tasks that can never start and nothing else running, where its runner rests too; or queued after
+ * a cancelled wave). A queued wave that can still start does not rest: a merge of the waves it waits for starts it.
+ */
+export function waveLookRests({ view }: { view: WaveView }): boolean {
+  return view.interrupted || (!view.running && (view.stuck || (view.stage !== "queued" && waveRests(view.stage))));
+}
+
+/**
+ * It waits for the supervisor (invariant 8): resting `blocked` or interrupted, or stuck
+ * (building, whether or not its runner has rested yet, or queued after a cancelled wave).
+ */
+export function waveNeedsAttention(look: { view: WaveView }): boolean {
+  return look.view.stuck || (waveLookRests(look) && look.view.attention);
+}
 
 /**
  * A wave's view and the log it was folded from (a notice keys on it), its agents, when it left the queue and when it
@@ -74,8 +150,8 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const tasks = fold.tasks.map((task) => {
     usage = addUsage(usage, usages.get(task.key) ?? null);
     const state = waveTaskState(task, states);
-    const isStacked = task.taskId !== null && state !== "done" && state !== "cancelled";
-    return { key: task.key, title: task.title, after: task.after, stackedOn: isStacked ? stackOf(full, task.key, states) : [], model: task.model, role: task.role ?? "coder", taskId: task.taskId, sessionId: task.sessionId, state, interrupted: views.get(task.key)?.interrupted ?? false, usage: views.get(task.key)?.usage ?? null, context: views.get(task.key)?.context ?? null, time: Object.values(spents.get(task.key) ?? {}).reduce((total, ms) => total + ms, 0), id: task.taskId ?? task.id, merged: views.get(task.key)?.merged ?? null };
+    const isStacked = task.started && state !== "done" && state !== "cancelled";
+    return { key: task.key, title: task.title, after: task.after, stackedOn: isStacked ? stackOf(full, task.key, states) : [], model: task.model, role: task.role ?? "coder", taskId: task.started ? task.id : null, sessionId: task.sessionId, state, interrupted: views.get(task.key)?.interrupted ?? false, usage: views.get(task.key)?.usage ?? null, context: views.get(task.key)?.context ?? null, time: Object.values(spents.get(task.key) ?? {}).reduce((total, ms) => total + ms, 0), id: task.id, merged: views.get(task.key)?.merged ?? null };
   });
   for (const review of fold.reviews) usage = addUsage(usage, review.usage);
   const minors: MinorFinding[] = [
@@ -455,55 +531,56 @@ export async function noticeInputs(
   return { tasks, waves, ended, maps, peers, plans, others, brainstorm: await sessionBrainstormLook(origin) };
 }
 
-export const WAVE_VIEW_HANDLERS = {
-  "waves.get": async (params) => {
-    const file = await findWave(params.id);
-    const { view, agents } = await lookWave(file.declaration.id);
-    const { fold } = await readWave(view.id);
-    const taskReviews = fold.taskReviews.map((review) => ({ ...review, usage: { ...review.usage, cost: roundDollars(review.usage.cost) } }));
-    const tasks = view.tasks.map((task) => {
-      const folded = fold.tasks.find((candidate) => candidate.key === task.key)!;
-      const { files } = folded;
-      return { ...task, request: taskMarkdown(folded), ...(files === undefined ? {} : { files }) };
-    });
-    return { wave: { ...view, tasks, taskReviews, contracts: fold.contracts ?? [], feedback: await waveFeedback(file.declaration.plan, view.id) }, agents };
-  },
+/** `waves.get`'s answer: the wave's view with its contracts, feedback, rounded task reviews and each task's request and files. */
+export async function waveDetail(id: unknown) {
+  const file = await findWave(id);
+  const { view, agents } = await lookWave(file.declaration.id);
+  const { fold } = await readWave(view.id);
+  const taskReviews = fold.taskReviews.map((review) => ({ ...review, usage: { ...review.usage, cost: roundDollars(review.usage.cost) } }));
+  const tasks = view.tasks.map((task) => {
+    const folded = fold.tasks.find((candidate) => candidate.key === task.key)!;
+    const { files } = folded;
+    return { ...task, request: taskMarkdown(folded), ...(files === undefined ? {} : { files }) };
+  });
+  return { wave: { ...view, tasks, taskReviews, contracts: fold.contracts ?? [], feedback: await waveFeedback(file.declaration.plan, view.id) }, agents };
+}
 
-  "sessions.cost": async (params, { origin }) => {
-    const session = nonEmpty(params.origin) ?? origin;
-    if (session === undefined) throw new FactoryError("invalid", "sessions.cost needs origin, the session's id, outside a Pi session");
-    return sessionCost(session);
-  },
-  "waves.list": async (params, { cwd }): Promise<WavesListAnswer> => {
-    const tag = tagParam("waves.list", params.tag);
-    const repo = params.repo === undefined ? undefined : await primaryOf(params.repo as string, cwd);
-    const origin = params.origin === undefined ? undefined : nonEmpty(params.origin)?.trim();
-    if (params.origin !== undefined && origin === undefined) throw new FactoryError("invalid", "waves.list: origin must be a non-empty session id");
-    const plan = nonEmpty(params.plan);
-    const scope = params.all === true ? "all" : params.open === true ? "open" : "recent";
-    const chosen = params.id !== undefined ? [await findWave(params.id)] : await listWaves({ repo, tag, plan, scope });
-    const files = chosen.filter((file) => (origin === undefined || file.declaration.origin === origin) && (params.open !== true || !waveFinal(file.fold.stage)));
-    // Every open wave, for the waves after each listed one (`removalBlockers`, `afterLook`): a targeted or tag-narrowed answer misses them.
-    const isNarrowed = params.id !== undefined || plan !== undefined || tag !== undefined;
-    const all = isNarrowed ? await listWaves() : chosen;
-    // One read of the task records for every wave, not one per wave and task.
-    const read: ListingReads = { records: await tasksById() };
-    // A wave removed since the listing is left out.
-    const looks = await Promise.all(files.map((file) => lookWave(file.declaration.id, all, read).catch((error: unknown) => (error instanceof FactoryError && error.code === "not_found" ? null : Promise.reject(error)))));
-    const found = looks.filter((look) => look !== null);
-    const listed = found.map((look) => look.view);
-    const others = origin === undefined ? [] : await sessionAgents(origin);
-    const brainstorm = origin === undefined ? null : await sessionBrainstormLook(origin);
-    // A session's tree holds every wave it ever declared: those outside the listing from their folds.
-    const isSessionTotal = origin !== undefined && params.id === undefined && plan === undefined;
-    const ended = isSessionTotal ? await sessionEndedFolds(origin, new Set(files.map((file) => file.declaration.id)), { repo, tag }) : [];
-    const plans = await treePlanViews(origin, [...listed, ...ended]);
-    const maps = await mapReports([...listed, ...ended, ...plans.map((view) => ({ plan: view.plan }))]);
-    const tree = factoryTree({ waves: found, ended, plans, maps, others, brainstorm }, new Date().toISOString());
-    return { waves: listed, orchestrators: orchestratorViews(found), plans, tree, agents: agentTable(found, plans, others, ended), brainstorm: brainstorm === null ? null : await brainstormAnswer(brainstorm) };
-  },
+/** What `waves.list` narrows its listing by; `repo` a primary checkout. */
+export interface WaveListing {
+  repo?: string;
+  tag?: string;
+  origin?: string;
+  open?: boolean;
+  id?: string;
+  plan?: string;
+  all?: boolean;
+}
 
-} satisfies Record<string, Handler>;
+/** `waves.list`'s answer. */
+export async function listWaveAnswer(listing: WaveListing): Promise<WavesListAnswer> {
+  const { repo, tag, origin, plan } = listing;
+  const scope = listing.all === true ? "all" : listing.open === true ? "open" : "recent";
+  const chosen = listing.id !== undefined ? [await findWave(listing.id)] : await listWaves({ repo, tag, plan, scope });
+  const files = chosen.filter((file) => (origin === undefined || file.declaration.origin === origin) && (listing.open !== true || !waveFinal(file.fold.stage)));
+  // Every open wave, for the waves after each listed one (`removalBlockers`, `afterLook`): a targeted or tag-narrowed answer misses them.
+  const isNarrowed = listing.id !== undefined || plan !== undefined || tag !== undefined;
+  const all = isNarrowed ? await listWaves() : chosen;
+  // One read of the task records for every wave, not one per wave and task.
+  const read: ListingReads = { records: await tasksById() };
+  // A wave removed since the listing is left out.
+  const looks = await Promise.all(files.map((file) => lookWave(file.declaration.id, all, read).catch((error: unknown) => (error instanceof FactoryError && error.code === "not_found" ? null : Promise.reject(error)))));
+  const found = looks.filter((look) => look !== null);
+  const listed = found.map((look) => look.view);
+  const others = origin === undefined ? [] : await sessionAgents(origin);
+  const brainstorm = origin === undefined ? null : await sessionBrainstormLook(origin);
+  // A session's tree holds every wave it ever declared: those outside the listing from their folds.
+  const isSessionTotal = origin !== undefined && listing.id === undefined && plan === undefined;
+  const ended = isSessionTotal ? await sessionEndedFolds(origin, new Set(files.map((file) => file.declaration.id)), { repo, tag }) : [];
+  const plans = await treePlanViews(origin, [...listed, ...ended]);
+  const maps = await mapReports([...listed, ...ended, ...plans.map((view) => ({ plan: view.plan }))]);
+  const tree = factoryTree({ waves: found, ended, plans, maps, others, brainstorm }, new Date().toISOString());
+  return { waves: listed, orchestrators: orchestratorViews(found), plans, tree, agents: agentTable(found, plans, others, ended), brainstorm: brainstorm === null ? null : await brainstormAnswer(brainstorm) };
+}
 
 /** The folds of the ended waves (those with kept totals) the Pi session `origin` declared, narrowed by `filter`, but those in `shownIds`. */
 async function sessionEndedFolds(origin: string, shownIds: ReadonlySet<string>, filter: { repo?: string; tag?: string }): Promise<EndedFold[]> {

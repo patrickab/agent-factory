@@ -7,11 +7,11 @@
  */
 import { getMarkdownTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
-import type { OrchestratorView, TreeRow, WaveView } from "../answers.ts";
-import { callAction, type TaskView, type TimelineEntry } from "../core.ts";
+import type { TreeRow, WaveView } from "../answers.ts";
+import { callAction } from "../core.ts";
 import { readArchitectLog } from "../architect.ts";
 import { architectDetail, orchestratorDetail, reviewerDetail, taskDetail } from "../task-detail.ts";
-import type { WaveTaskReview } from "../waves.ts";
+import type { WaveTaskReview } from "../wave-record.ts";
 
 /** The part of the terminal's height the window takes. */
 const HEIGHT = 0.85;
@@ -36,19 +36,19 @@ export function detailTarget(text: string): DetailTarget {
 }
 
 async function readWave(id: string): Promise<WaveDetail> {
-  return ((await callAction("waves.get", { id })) as { wave: WaveDetail }).wave;
+  return (await callAction("waves.get", { id })).wave;
 }
 
 /** With a wave id: that wave's orchestrator, finished or not. Without: the only one among the open waves. */
 async function loadOrchestrator(id: string): Promise<Shown> {
   if (id !== "") {
     const wave = await readWave(id);
-    const { orchestrators } = (await callAction("waves.list", { tag: wave.tag })) as { orchestrators: OrchestratorView[] };
+    const { orchestrators } = await callAction("waves.list", { tag: wave.tag });
     const orchestrator = orchestrators.find((each) => each.wave === wave.id);
     if (orchestrator === undefined) throw new Error(`wave ${wave.tag} (${wave.id.slice(0, 8)}) has no orchestrator`);
     return { title: `Orchestrator of wave ${orchestrator.tag}`, text: orchestratorDetail(orchestrator) };
   }
-  const { orchestrators } = (await callAction("waves.list", { open: true })) as { orchestrators: OrchestratorView[] };
+  const { orchestrators } = await callAction("waves.list", { open: true });
   const [orchestrator] = orchestrators;
   if (orchestrator === undefined || orchestrators.length > 1) throw new Error(`no single orchestrator among the open waves (${orchestrators.map((each) => each.wave.slice(0, 8)).join(", ") || "none"})`);
   return { title: `Orchestrator of wave ${orchestrator.tag}`, text: orchestratorDetail(orchestrator) };
@@ -64,8 +64,8 @@ async function loadArchitect(store: string): Promise<Shown> {
 }
 
 async function loadTask(id: string, name?: string): Promise<Shown> {
-  const view = (await callAction("tasks.get", { id })) as TaskView;
-  const { entries } = (await callAction("tasks.timeline", { id: view.id })) as { entries: TimelineEntry[] };
+  const view = await callAction("tasks.get", { id });
+  const { entries } = await callAction("tasks.timeline", { id: view.id });
   return { title: view.title, text: taskDetail(view, entries, name) };
 }
 

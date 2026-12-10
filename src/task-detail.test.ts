@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
-import type { TimelineEntry } from "./core-tasks.ts";
+import type { TimelineEntry } from "./task-views.ts";
 import { detailTarget } from "./pi/task-detail-tui.ts";
 import { reviewerDetail, taskDetail } from "./task-detail.ts";
 import { FINDINGS, review, task, TASK_ID } from "./view-fixtures.ts";
-import type { WaveTaskReview } from "./waves.ts";
+import type { WaveTaskReview } from "./wave-record.ts";
 
 const at = (minute: number) => `2025-01-02T10:${String(minute).padStart(2, "0")}:00.000Z`;
 const entry = (minute: number, kind: TimelineEntry["kind"], data: object): TimelineEntry => ({ at: at(minute), kind, data });

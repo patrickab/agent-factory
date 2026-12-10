@@ -10,7 +10,8 @@ import { acquireSlot, type PiSlot, type SlotLease } from "./pi-slots.ts";
 import { type ReviewEachDeps } from "./review-each.ts";
 import { CommandRunner } from "./run.ts";
 import type { WaveDeclaration, WaveReason, WaveStage } from "./answers.ts";
-import { appendWaveEvents, waveFinal, type NewWaveEvent, type WaveFold } from "./waves.ts";
+import { waveFinal, type NewWaveEvent, type WaveFold } from "./wave-record.ts";
+import { appendWaveEvents } from "./wave-store.ts";
 import { recordWaveTotals } from "./wave-views.ts";
 
 /** How often the wait looks for the poke marker. */

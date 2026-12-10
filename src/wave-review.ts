@@ -5,17 +5,16 @@ import { type FactoryConfig } from "./config.ts";
 import { git, stackBase, taskBase, treeDiff, worktreeChanges } from "./git.ts";
 import { failingTests, innerReruns, runGates, type GateStep } from "./gates.ts";
 import { mergeTask, rebaseWorktree, squashSubjects, type FailedGateRun, type MergedTask, type SquashLanding } from "./merge.ts";
-import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
-import { lookWave } from "./wave-views.ts";
+import { lookWave, waveTaskViews } from "./wave-views.ts";
 import { conflictTask, REVIEWER_FIX_CAP, reviewerFixEvents } from "./wave-fixes.ts";
-import { recordWavePoints } from "./feature-points.ts";
+import { recordWavePoints } from "./plan-points.ts";
 import { fitFix, reviewFit } from "./review-each.ts";
 import { CONFLICT_TASKS, type GateData } from "./state.ts";
 import { errorText, ifMissing, oneLine, outputTail, short } from "./util.ts";
-import { waveDir } from "./wave-poke.ts";
+import type { NewWaveEvent, WaveFold } from "./wave-record.ts";
+import { waveDir, appendWaveEvents, noteToSupervisor } from "./wave-store.ts";
 import { testFiles } from "./task-shape.ts";
 import type { WaveDeclaration, WaveMerge, WaveReason } from "./answers.ts";
-import { appendWaveEvents, type NewWaveEvent, type WaveFold } from "./waves.ts";
 import { runner, stopping, log, type StageChoice, type Chooser, choice, targetConfig, holdReviewSlot, releaseReviewSlot, reviewEachDeps } from "./wave-process.ts";
 
 /** The wave as a `Task` for the pure steps: its branch merges into its target, its request is the reviewer's. */

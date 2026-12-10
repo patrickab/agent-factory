@@ -19,8 +19,8 @@ import { memoryStoreRoot } from "./store.ts";
 import type { TaskRecord } from "./tasks.ts";
 import type { Usage } from "./answers.ts";
 import { isRecord, piUsage } from "./util.ts";
-import { waveReviewsDir } from "./wave-poke.ts";
-import type { WaveFile } from "./waves.ts";
+import type { WaveFile } from "./wave-record.ts";
+import { waveReviewsDir } from "./wave-store.ts";
 
 export const SESSION_ROLES = ["coder", "documenter", "reviewer", "orchestrator", "scout", "architect"] as const satisfies readonly AgentRole[];
 export type SessionRole = (typeof SESSION_ROLES)[number];
@@ -152,7 +152,7 @@ async function waveSessions({ fold }: WaveFile, records: ReadonlyMap<string, Tas
     ...(await scoutSessions({ kind: "wave", id: fold.id }, fold.tag, fold.id, null)),
   ];
   for (const task of fold.tasks) {
-    const taskRecord = task.taskId === null ? undefined : records.get(task.taskId);
+    const taskRecord = task.started ? records.get(task.id) : undefined;
     if (taskRecord === undefined) continue;
     sessions.push({ ...at, task: task.key, role: task.role ?? "coder", path: await sessionFilePath(taskRecord.sessionDir, taskRecord.sessionId) });
     sessions.push(...(await scoutSessions({ kind: "task", id: taskRecord.id }, fold.tag, fold.id, task.key)));

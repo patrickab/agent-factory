@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { procStart } from "./lock.ts";
 import { acquireSlot, lookPiSlots, type SlotLease, type SlotOwner } from "./pi-slots.ts";
-import { detachOrphanedBranch } from "./core-waves.ts";
+import { detachOrphanedBranch } from "./wave-start.ts";
 import { writeTask } from "./tasks.ts";
 
 useCoreFixture();

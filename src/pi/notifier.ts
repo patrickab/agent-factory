@@ -18,10 +18,11 @@
 import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { callAction, noticeInputs } from "../core.ts";
+import { callAction } from "../core.ts";
+import { noticeInputs } from "../wave-views.ts";
 import type { WaveLook } from "../wave-views.ts";
 import type { TreeInput } from "../view-rows.ts";
-import { isPlanLanded } from "../feature-plans.ts";
+import { isPlanLanded } from "../plan-store.ts";
 import { isFinal } from "../state.ts";
 import { claimNotices, readDelivered, type Sending } from "../notified.ts";
 import { foldedNotices, isFoldable, openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice, type NoticeWave } from "../notify.ts";
@@ -33,10 +34,10 @@ import { architectNoticePlans } from "../plan-views.ts";
 import { settingsPath } from "../settings.ts";
 import { memoryStoreRoot } from "../store.ts";
 import { tasksDir } from "../tasks.ts";
-import type { TaskView } from "../core-tasks.ts";
+import type { TaskView } from "../task-views.ts";
 import { ifMissing, isRecord, short } from "../util.ts";
-import { waveFinal } from "../waves.ts";
-import { wavePath, wavesDir } from "../wave-poke.ts";
+import { waveFinal } from "../wave-record.ts";
+import { wavePath, wavesDir } from "../wave-store.ts";
 
 export interface NotifierOptions {
   /** This Pi session's id: notices of this origin only, and of the origin-less plan waves of `repo`. */

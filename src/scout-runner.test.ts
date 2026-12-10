@@ -5,7 +5,7 @@ import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
 import { writeStore } from "./store-test-kit.ts";
 import { scoutBrief } from "./scout-runner.ts";
-import { waitForScout } from "./core-scouts.ts";
+import { waitForScout } from "./scouts.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { SCOUT_REPORT_BUDGETS } from "./prompts.ts";
 import { scoutDir, scoutSnapshotRef, startScout, SCOUT_LENGTHS, type ScoutDeclaration } from "./scouts.ts";

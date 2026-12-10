@@ -7,22 +7,22 @@
  * - The worktree is removed (forced: gate output is scratch) before the `end` is written
  * - Its end, failing too, pokes the ended wave of a plan on its branch: a landing waits for it (`landPlan`)
  */
+import { byId } from "./action.ts";
 import { existsSync } from "node:fs";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { loadTaskFiles } from "./config.ts";
-import { byId, nonEmpty, primaryOf, type Handler } from "./core-shared.ts";
 import { runGates, type GateStep } from "./gates.ts";
-import { planBranch } from "./feature-plans.ts";
-import { checkedOutBranch, dropPackageSnapshots, git } from "./git.ts";
-import { localBranchExists, requireTarget, runAfterCreate, worktreePath } from "./launch.ts";
+import { planBranch } from "./plan-store.ts";
+import { dropPackageSnapshots, git } from "./git.ts";
+import { localBranchExists, runAfterCreate, worktreePath } from "./launch.ts";
 import { CommandRunner, runCommand, type CommandResult, type Exec } from "./run.ts";
 import { factoryHome, loadSettings } from "./settings.ts";
 import { lockFile, lockHeld, startRunner, unlockFile } from "./lock.ts";
 import { line, Log, record } from "memory-store";
 import type { RunnerEnv } from "./spawn.ts";
-import { pokeWave } from "./wave-poke.ts";
-import { gateStepPassed, listWaves, waveFinal, type WaveFile } from "./waves.ts";
+import { gateStepPassed, waveFinal, type WaveFile } from "./wave-record.ts";
+import { pokeWave, listWaves } from "./wave-store.ts";
 import { errorText, FactoryError, ifMissing, outputTail } from "./util.ts";
 
 export type ProofState = "running" | "passed" | "flaky" | "failing";
@@ -149,7 +149,7 @@ async function removeLeftovers(repo: string): Promise<void> {
 }
 
 /** Starts a proof of `branch`'s tip `commit` in `repo`; its runner pokes the waves waiting for it when it ends. */
-async function startProof(repo: string, branch: string, commit: string, origin: string | null, env: RunnerEnv): Promise<string> {
+export async function startProof(repo: string, branch: string, commit: string, origin: string | null, env: RunnerEnv): Promise<string> {
   await removeLeftovers(repo);
   const id = crypto.randomUUID();
   // Held by this process until the runner has it.
@@ -201,18 +201,6 @@ export async function redProof(repo: string, commit: string): Promise<ProofView 
   const isGreenOrRunning = proofs.some((view) => view.state !== "failing" && !view.interrupted);
   return isGreenOrRunning ? undefined : latestFailing(proofs);
 }
-
-export const PROOF_HANDLERS = {
-  "gates.prove": async (params, { cwd, env, origin }) => {
-    const repo = await primaryOf(params.repo as string, cwd);
-    const given = params.branch === undefined ? undefined : nonEmpty(params.branch)?.trim();
-    if (params.branch !== undefined && given === undefined) throw new FactoryError("invalid", "gates.prove: branch must not be empty");
-    const branch = given ?? (await checkedOutBranch(runCommand, cwd));
-    await requireTarget(repo, branch);
-    const commit = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
-    return { proof: await proofView(await startProof(repo, branch, commit, origin ?? null, env ?? process.env)) };
-  },
-} satisfies Record<string, Handler>;
 
 // ---- the runner ----
 

@@ -6,7 +6,7 @@
  *   path `<path>` (`withoutPaths`, also the rule of a wave's stage details), a uuid its short id
  * - `agentError`: an error as one line with the way out. `agentActions`: the action list, or one action's params and help text
  */
-import type { ActionSpec } from "./feature.ts";
+import type { ActionSpec } from "./action.ts";
 
 const UUID = /\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const HOME = /\/(?:home|Users)\/[^/\s"'`]+/g;

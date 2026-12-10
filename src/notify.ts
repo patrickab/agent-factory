@@ -11,14 +11,14 @@
 import { onlyAdds, type ContractChange } from "./contracts.ts";
 import { card, contractCard, lineNotice, notice, taskCard, unreachableTasks, waveCard, type FactoryCard } from "./cards.ts";
 import type { TaskView } from "./core.ts";
-import { needsAttention } from "./core-tasks.ts";
-import { waveNeedsAttention } from "./core-wait.ts";
-import { FEATURES } from "./features.ts";
-import { planNameOf } from "./feature-plans.ts";
+import { needsAttention } from "./task-views.ts";
+import { waveNeedsAttention } from "./wave-views.ts";
+import { NAMESPACES } from "./namespaces.ts";
+import { planNameOf } from "./plan-store.ts";
 import { isFinal } from "./state.ts";
 import { short } from "./util.ts";
 import type { WaveView } from "./answers.ts";
-import { awaitsRuling, awaitsWaveRuling, isAnsweredAt, isRoundsBlock, milestoneEnded, openOrchestratorQuestionIndex, tagPrefix, untoldContractChanges, untoldMessages, waveFinal, waveTasksMerged, type WaveEvent, type WaveFile } from "./waves.ts";
+import { awaitsRuling, awaitsWaveRuling, isAnsweredAt, isRoundsBlock, milestoneEnded, openOrchestratorQuestionIndex, tagPrefix, untoldContractChanges, untoldMessages, waveFinal, waveTasksMerged, type WaveEvent, type WaveFile } from "./wave-record.ts";
 
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
@@ -211,9 +211,9 @@ export function scoutNoticeKey(id: string): string {
 }
 
 /**
- * The notices of the events in `tasks`, `waves` and the items of the features (`looked`, by feature name: `scouts`,
+ * The notices of the events in `tasks`, `waves` and the items of the namespaces (`looked`, by namespace name: `scouts`,
  * `gates` the gate proofs, `plans` the ended `hooks.after_land` runs, `landedPlans` the stores of plans that landed: their failed-landing notes need no answer), delivered or not: waves first, then tasks, then
- * each feature's in the features' order (`features.ts`).
+ * each namespace's in the namespaces' order (`namespaces.ts`).
  * `receiver`: the session the notices of origin-less waves and tasks go to (a plan's, contract supervisor-notice-routing); null: they go to nobody.
  */
 export function pendingNotices(tasks: readonly TaskView[], waves: readonly NoticeWave[], looked: Readonly<Record<string, readonly unknown[]>> = {}, receiver: string | null = null): Notice[] {
@@ -259,7 +259,7 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     const silent = silenceNotice(`task:${task.id}`, task.silentSince, origin, (minutes) => `task ${short(task.id)} silent for ${minutes} min: tasks.message to nudge it, tasks.cancel, tasks.retry`, (title) => taskCard(task, title, "attention"));
     if (silent !== null) notices.push(silent);
   }
-  for (const feature of FEATURES) if (feature.notices !== undefined) notices.push(...feature.notices(looked[feature.name] ?? []));
+  for (const namespace of NAMESPACES) if (namespace.notices !== undefined) notices.push(...namespace.notices(looked[namespace.name] ?? []));
   return notices;
 }
 

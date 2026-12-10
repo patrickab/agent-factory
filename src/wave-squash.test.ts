@@ -6,13 +6,12 @@
 import { describe, expect } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { wavePath } from "./wave-poke.ts";
+import { wavePath, appendWaveEvent, readWave, rebuildWaveState } from "./wave-store.ts";
 import { git } from "./core-test-kit.ts";
 import { runWave } from "./wave-runner.ts";
 import { waveCommitsRef } from "./wave-review.ts";
 import { writeTask } from "./tasks.ts";
 import { BRANCH, caseDir, commit, getWave, waveHeldSlots, setState, TAG, taskRecord, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
-import { appendWaveEvent, readWave, rebuildWaveState } from "./waves.ts";
 
 const test = useWaveFixture();
 

@@ -13,7 +13,7 @@ import type { GateStep } from "../src/gates.ts";
 import { proofsDir } from "../src/gates-prove.ts";
 import { withLock } from "../src/lock.ts";
 import { writeAtomic } from "../src/util.ts";
-import { isWaveId, wavesDir } from "../src/wave-poke.ts";
+import { isWaveId, wavesDir } from "../src/wave-store.ts";
 
 const LOCK_WAIT_MS = 30_000;
 

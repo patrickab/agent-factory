@@ -9,7 +9,7 @@ import { lookPiSlots } from "./pi-slots.ts";
 import { architectDir, readArchitectLog, runArchitect, type ArchitectEvent } from "./architect.ts";
 import { readStore, writeStore } from "./store-test-kit.ts";
 import { openBrainstorm } from "./brainstorm.ts";
-import { listWaves } from "./waves.ts";
+import { listWaves } from "./wave-store.ts";
 import { readPlanState } from "./plan-state.ts";
 import { lockHeld } from "./lock.ts";
 import { loadSettings, resolveSettings } from "./settings.ts";

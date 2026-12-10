@@ -10,11 +10,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { present, scoutCard } from "../cards.ts";
 import { actionView } from "../factory-tool.ts";
-import { scoutEndTitle } from "../feature-scouts.ts";
 import { ACTIONS, callAction } from "../core.ts";
 import { claimNotices } from "../notified.ts";
 import { scoutNoticeKey } from "../notify.ts";
-import { FINAL_SCOUT_STATES, SCOUT_ID_ENV, type ScoutView } from "../scouts.ts";
+import { FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutEndTitle, type ScoutView } from "../scouts.ts";
 import { isRecord, short } from "../util.ts";
 import { callFactoryToolChild, toolError, toolFailureLine, toolText } from "./tool.ts";
 import { agentValue } from "./agent-values.ts";
@@ -34,7 +33,7 @@ export const SCOUT_TOOL_DESCRIPTION = [
 
 const POLL_MS = 1_000;
 const WAIT_MS = 15 * 60_000;
-const getScout = async (id: string) => ((await callAction("scouts.get", { id })) as { scout: ScoutView }).scout;
+const getScout = async (id: string) => (await callAction("scouts.get", { id })).scout;
 
 export interface ScoutToolOptions {
   /** Whether the session is a coder's: a task's own session. */
@@ -136,7 +135,7 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
  * `isReview`: a factory agent's scout, which always waits and explores the agent's own folder (its pi-slot).
  */
 export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, isReview = false): void {
-  const { properties, required } = ACTIONS["scouts.start"].params as { properties: Record<string, unknown>; required: string[] };
+  const { properties, required } = ACTIONS["scouts.start"].params;
   // A factory agent's scout runs on the scout role's tier: it picks none.
   const { wait: _wait, repo: _repo, tier: _tier, ...reviewProperties } = properties;
   const variant =

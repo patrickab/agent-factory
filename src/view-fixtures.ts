@@ -7,10 +7,10 @@
 import type { Item } from "memory-store";
 import type { TaskView } from "./core.ts";
 import type { AgentRow, ArchitectView, BrainstormAnswer, BrainstormLook, PlanAnswer, PlanSpecification, PlanState, PlanView, WavesListAnswer, WaveView } from "./answers.ts";
-import type { EndedFold } from "./waves.ts";
+import type { EndedFold } from "./wave-record.ts";
 import type { ProofView } from "./gates-prove.ts";
 import { brainstormGraph, type GraphAgentInput } from "./brainstorm-graph.ts";
-import { planNameOf, planStageFields, specificationState } from "./feature-plans.ts";
+import { planNameOf, planStageFields, specificationState } from "./plan-store.ts";
 import { agentTable, factoryTree, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";
@@ -58,21 +58,21 @@ export function task(over: Partial<TaskView> = {}): TaskView {
 }
 
 type WaveTask = WaveView["tasks"][number];
-export const waveTask = (key: string, state: WaveTask["state"], after: string[] = [], taskId: string | null = `${key.padEnd(8, "0").slice(0, 8)}-1111-4222-8333-944445555666`): WaveTask => ({
+export const waveTask = (key: string, state: WaveTask["state"], after: string[] = [], id = `${key.padEnd(8, "0").slice(0, 8)}-1111-4222-8333-944445555666`): WaveTask => ({
   key,
   title: `the ${key}`,
   after,
   stackedOn: [],
   model: "big",
   role: "coder",
-  taskId: state === "pending" ? null : taskId,
+  taskId: state === "pending" ? null : id,
   sessionId: state === "pending" ? null : SESSION,
   state,
   interrupted: false,
   usage: state === "pending" ? null : { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 1 },
   context: null,
   time: state === "pending" ? 0 : 480_000,
-  id: taskId ?? `${key.padEnd(8, "0").slice(0, 8)}-1111-4222-8333-944445555666`,
+  id,
   merged: null,
 });
 

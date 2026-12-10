@@ -23,8 +23,8 @@ import { unlockFile } from "./lock.ts";
 import { commitRestingWork } from "./merge.ts";
 import { runCommand } from "./run.ts";
 import { cacheHitRate, errorText, FactoryError, ifMissing, isRecord, jsonLines, piUsage, writeAtomic } from "./util.ts";
-import { pokeWave, TASK_WAVE_ENV } from "./wave-poke.ts";
-import { readWave, waveFinal } from "./waves.ts";
+import { waveFinal } from "./wave-record.ts";
+import { pokeWave, TASK_WAVE_ENV, readWave } from "./wave-store.ts";
 
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 const CHECK_INTERVAL_MS = 2000;

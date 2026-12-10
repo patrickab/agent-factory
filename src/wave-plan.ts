@@ -1,15 +1,15 @@
 /** The wave's part in its plan: landing a finished plan, the plan report. */
-import { lastEndedWave, planNameOf, wavesOfPlan } from "./feature-plans.ts";
+import { lastEndedWave, planNameOf, wavesOfPlan } from "./plan-store.ts";
 import type { PlanState } from "./answers.ts";
 import { appendPlanEvent, readPlanState } from "./plan-state.ts";
-import { writePlanReport } from "./feature-report.ts";
-import { noteToSupervisor } from "./core-waves.ts";
-import { MINORS_TASK, openMinorPoints } from "./feature-points.ts";
+import { writePlanReport } from "./plan-report.ts";
+import { MINORS_TASK, openMinorPoints } from "./plan-points.ts";
 import { loadSettings, resolveSettings } from "./settings.ts";
-import { WAVE_START_HANDLERS } from "./wave-start.ts";
+import { declareWave } from "./wave-start.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { errorText, FactoryError } from "./util.ts";
-import { readWave, waveFinal, type WaveFold } from "./waves.ts";
+import { waveFinal, type WaveFold } from "./wave-record.ts";
+import { readWave, noteToSupervisor } from "./wave-store.ts";
 import { log } from "./wave-process.ts";
 
 /**
@@ -61,7 +61,7 @@ async function declaresMinorsWave(fold: WaveFold, plan: PlanState): Promise<bool
       tasks: [{ key: MINORS_TASK, title, request: taskRequest, model: "small" }],
     };
     try {
-      const declared = (await WAVE_START_HANDLERS["waves.start"](params, { cwd: undefined, signal: undefined, env: process.env, origin: fold.origin ?? undefined })) as { wave: { id: string } };
+      const declared = await declareWave(params, { cwd: undefined, env: process.env, origin: fold.origin ?? undefined });
       return { kind: "minors_declared", wave: declared.wave.id };
     } catch (error) {
       await noteToSupervisor(fold.id, `the minors wave of plan ${planName} was not declared: ${errorText(error)}`, null, "plan_failed");

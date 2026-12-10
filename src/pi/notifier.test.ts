@@ -18,8 +18,8 @@ import { lockFile } from "../lock.ts";
 import { recordScoutState, recordScoutUsage, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
 import { saveSettings } from "../settings.ts";
 import { appendArchitectEvent } from "../architect.ts";
-import { appendWaveEvent, createWave, type NewWaveEvent } from "../waves.ts";
-import { waveLockPath } from "../wave-poke.ts";
+import type { NewWaveEvent } from "../wave-record.ts";
+import { appendWaveEvent, createWave, waveLockPath } from "../wave-store.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "factory-notifier-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));

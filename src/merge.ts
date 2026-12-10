@@ -1,7 +1,7 @@
 /**
  * The merge step of a passed task or wave: commit, rebase onto the target, merge gates, then the target's guarded move
  * (`moveBranch`: under the merge lock, the fast-forward where the target is checked out, else a compare-and-swap
- * `update-ref`). A plan's sync of its central branch (`feature-plans.ts`) moves that branch the same way.
+ * `update-ref`). A plan's sync of its central branch (`plan-store.ts`) moves that branch the same way.
  * - A cancel ends the wait for the merge lock, never the update
  * - `mergeTask` never throws: a failure is a `failed` result; a conflict or a failing gate is a result of its own
  * - No git step leaves a checkout half merged: uncommitted changes that do not apply back after a move or a rebase

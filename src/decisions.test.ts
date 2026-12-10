@@ -9,7 +9,7 @@ import { appendDecision, readDecisions } from "./decisions.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { lookWave } from "./wave-views.ts";
 import { pendingNotices, taskNotice } from "./notify.ts";
-import { appendWaveEvent, createWave, readWave } from "./waves.ts";
+import { appendWaveEvent, createWave, readWave } from "./wave-store.ts";
 
 useCoreFixture();
 
@@ -83,7 +83,7 @@ describe("decisions", () => {
     const card = (title: string) => ({ v: 1 as const, kind: "decision" as const, tone: "quiet" as const, title });
     await appendDecision(origin, card("first"));
     await appendDecision(origin, card("second"));
-    const listed = (await callAction("decisions.list", { origin })) as { decisions: { card: { title: string } }[] };
+    const listed = (await callAction("decisions.list", { origin }));
     expect(listed.decisions.map((entry) => entry.card.title)).toEqual(["first", "second"]);
     expect(await callAction("decisions.list", {}, { origin })).toEqual(listed);
     await expectError(callAction("decisions.list", {}), "invalid");

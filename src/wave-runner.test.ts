@@ -8,13 +8,12 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { git, noted, runnerHolding, until } from "./core-test-kit.ts";
-import { liveWaveRunners, pokeWave, waveLockPath, wavePokePath, waveReviewsDir } from "./wave-poke.ts";
+import { liveWaveRunners, pokeWave, waveLockPath, wavePokePath, waveReviewsDir, appendWaveEvent } from "./wave-store.ts";
 import { listTasks, writeTask } from "./tasks.ts";
 import { runWave } from "./wave-runner.ts";
 import { startWaveTasks } from "./wave-start.ts";
-import { BRANCH, caseDir, commit, getWave, holding, waveHeldSlots, setState, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, getWave, holding, waveHeldSlots, setState, taskId, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import type { WaveView } from "./answers.ts";
-import { appendWaveEvent } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
 
 const test = useWaveFixture();
@@ -152,7 +151,7 @@ describe("the wave's view", () => {
   /** a and b after a started, c after b declared. */
   const chainWave = async (): Promise<string> => {
     const repo = await waveRepo(undefined, "reviewing");
-    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "c", title: "feat: Task c", request: "do c", after: ["b"], id: crypto.randomUUID() }] });
+    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "c", title: "feat: Task c", request: "do c", after: ["b"], id: taskId(3) }] });
     return repo;
   };
   const startC = async (repo: string) => {

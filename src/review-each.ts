@@ -25,8 +25,8 @@ import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
 import { errorText, isBusy, NO_USAGE, oneLine } from "./util.ts";
 import { taskMarkdown } from "./task-shape.ts";
 import { loadSettings, resolveSettings, roleTier } from "./settings.ts";
-import { waveReviewsDir } from "./wave-poke.ts";
-import { appendWaveEvents, type NewWaveEvent, type WaveFold, type WaveTaskReview } from "./waves.ts";
+import type { NewWaveEvent, WaveFold, WaveTaskReview } from "./wave-record.ts";
+import { waveReviewsDir, appendWaveEvents } from "./wave-store.ts";
 import { stackOf, type TaskStates } from "./wave-tasks.ts";
 
 /** How often one runner process hands one verdict to its task before the wave blocks (`waves.retry` starts a new process). */
@@ -177,7 +177,7 @@ export async function reviewFit(fold: WaveFold, input: { root: string; round: nu
     contracts: text(contracts.lines),
     goal: fold.goal,
     request: fold.request,
-    tasks: fold.tasks.filter((task) => task.taskId !== null).map((task) => `- ${task.key}: ${task.title}`).join("\n"),
+    tasks: fold.tasks.filter((task) => task.started).map((task) => `- ${task.key}: ${task.title}`).join("\n"),
     gates: text(gatesSection(input.gates)),
     flaky: text(await proofFlakySection(fold)),
     instruction: text([
@@ -222,11 +222,11 @@ export function reviewedCommand(review: WaveTaskReview, sessionFilePath: string 
  * wave: a verdict whose hand-overs ran out of tries.
  */
 export async function reviewNext(fold: WaveFold, states: TaskStates, deps: ReviewEachDeps): Promise<boolean | string> {
-  const waiting = fold.tasks.filter((task) => task.taskId !== null && states.get(task.key) === "reviewing");
+  const waiting = fold.tasks.filter((task) => task.started && states.get(task.key) === "reviewing");
   if (waiting.length === 0) return false;
   const records = await tasksById();
   for (const task of waiting) {
-    const record = records.get(task.taskId as string);
+    const record = records.get(task.id);
     if (record === undefined) continue;
     const state = await lastFactoryState(record.sessionDir, record.sessionId);
     if (state?.state !== "reviewing") continue;

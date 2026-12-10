@@ -10,12 +10,11 @@ import { appendPlanEvent } from "./plan-state.ts";
 import type { FactoryTree, OrchestratorView, TreeRow, WaveView } from "./answers.ts";
 import { lookWave, recordWaveTotals, sessionAgents } from "./wave-views.ts";
 import { writeMapReport } from "./map-use.ts";
-import { planNameOf } from "./feature-plans.ts";
+import { planNameOf } from "./plan-store.ts";
 import { recordScoutState, recordScoutUsage, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
 import { saveSettings } from "./settings.ts";
 import { writeTask } from "./tasks.ts";
-import { waveReviewsDir } from "./wave-poke.ts";
-import { appendWaveEvent, createWave, RECENT_WAVES_MS } from "./waves.ts";
+import { waveReviewsDir, appendWaveEvent, createWave, RECENT_WAVES_MS } from "./wave-store.ts";
 
 useCoreFixture();
 

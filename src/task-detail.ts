@@ -11,10 +11,10 @@
  * - A wave's reviewer (`reviewerDetail`): its task reviews and the wave's own passes, oldest first, with their findings
  * - A plan's architect (`architectDetail`, its log): its turns, the last done turn's decisions and per specification its contracts
  */
-import type { TaskView, TimelineEntry } from "./core-tasks.ts";
+import type { TaskView, TimelineEntry } from "./task-views.ts";
 import type { AgentLaunch, Finding, OrchestratorView, TaskRole, WaveReview, WaveView } from "./answers.ts";
 import type { ArchitectEvent } from "./architect.ts";
-import type { WaveTaskReview } from "./waves.ts";
+import type { WaveTaskReview } from "./wave-record.ts";
 import { isFinal } from "./state.ts";
 import { dollars, kiloTokens } from "./util.ts";
 

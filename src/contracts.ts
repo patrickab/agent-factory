@@ -11,20 +11,24 @@
  * - `contractChanges` finds the changed parts by a line diff of each fact's text; a coder's note holds only those.
  *   A change that only adds reports no done tasks, so it makes no supervisor notice
  * - `withContractsLock` around an apply and every check, so a change is announced once
+ * - `contracts.apply` (`applyContract`) and the orchestrator's and architect's `contract_write` (`writeWaveContract`,
+ *   `writePlanContract`): one memory-store op on one fact; a contract the store lacks is created. An orchestrator's
+ *   write carries its wave as `orchestrator`, so the change reaches every other orchestrator listing it, never the writer
  * - Imports only Bun, `node:` and plain plugin modules: the task runner loads it
  */
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { nonEmpty } from "./action.ts";
+import { messageTask } from "./launch.ts";
 import { factoryHome } from "./settings.ts";
-import { facts, ls, memoryStoreRoot } from "./store.ts";
+import { apply, facts, ls, memoryStoreRoot } from "./store.ts";
 import { withLock } from "./lock.ts";
-import { errorText } from "./util.ts";
+import { errorText, FactoryError, isRecord } from "./util.ts";
 import { lastFactoryState } from "./runner.ts";
 import { listTasks, readTask, tasksById, writeTask, type ContractStamp, type TaskRecord } from "./tasks.ts";
 import type { ContractRef } from "./task-shape.ts";
-import { appendWaveEvent, listWaves } from "./waves.ts";
-import { pokeWave } from "./wave-poke.ts";
+import { appendWaveEvent, appendWaveEvents, listWaves, pokeWave } from "./wave-store.ts";
 
 export const CONTRACT_DIR = "run/contract";
 export const WAVE_CONTRACT_PREFIX = "wave-";
@@ -302,8 +306,8 @@ export async function reportContractChange(
     const isOrchestrated = fold.goal !== undefined;
     const done: string[] = [];
     for (const task of fold.tasks) {
-      // A task launched before its `task` event (its runner writes it next, or adopts the record) has its record under its declared id.
-      const record = records.get(task.taskId ?? task.id ?? "");
+      // A task launched before its `task` event (its runner writes it next, or adopts the record) has its record already.
+      const record = records.get(task.id);
       if (record === undefined) continue;
       if (isOrchestrated) {
         // The stamp keeps the coder's contractCheck from reporting the change again as a direct edit.
@@ -366,4 +370,138 @@ export async function contractCheck(sessionId: string): Promise<string | null> {
     await writeTask({ ...rest, ...(record.contracts === undefined ? {} : { contracts: stamps }) });
     return notes.join("\n\n");
   });
+}
+
+const OPS = ["add", "update", "retire", "write_doc"];
+
+/** What `contracts.apply` answers: the changed parts, the fact an op added or edited, and who was told. */
+export type AppliedContract = {
+  plan: string;
+  name: string;
+  changed: string[];
+  changes: ContractChange[];
+  fact?: { path: string; id: string };
+  notified: Listed[];
+  kept: Listed[];
+  done: Listed[];
+  orchestrators: ToldOrchestrator[];
+};
+
+/**
+ * The contracts of a wave declared with `contracts` (undefined: none, nothing is read). `core` comes first when the store
+ * holds it. Throws `invalid` for a bad name or no `plan`, `refused` for an unknown contract.
+ */
+export async function waveContracts(plan: string | undefined, raw: string[] | undefined): Promise<string[] | undefined> {
+  if (raw === undefined) return undefined;
+  if (plan === undefined) throw new FactoryError("refused", "waves.start: contracts need plan, the memory-store that holds them");
+  const bad = raw.find((name) => !isContractName(name));
+  if (bad !== undefined) throw new FactoryError("invalid", `waves.start: ${JSON.stringify(bad)} is no contract name (A-Z a-z 0-9 . _ -)`);
+  const given = [...new Set(raw)];
+  for (const name of given) {
+    if ((await contractKind(plan, name)) === null) throw new FactoryError("refused", `waves.start: memory-store ${plan} has no contract ${name} (${CONTRACT_DIR}/${name}/ or ${CONTRACT_DIR}/${name}.md)`);
+  }
+  // Each once, `core` first: named, or read from the store when it holds it.
+  const names = given.filter((name) => name !== "core");
+  if (given.includes("core") || (await contractKind(plan, "core")) !== null) names.unshift("core");
+  return names.length === 0 ? undefined : names;
+}
+
+/** The op with its path in the store: a fact inside the contract's directory, or the contract's one document. */
+async function storeOp(store: string, name: string, raw: unknown): Promise<Record<string, unknown>> {
+  if (!isRecord(raw) || typeof raw.op !== "string" || !OPS.includes(raw.op)) throw new FactoryError("invalid", `contracts.apply: op must be an object whose op is one of ${OPS.join(", ")}`);
+  const existing = await contractKind(store, name);
+  // A new contract is the one document (`write_doc`) or a directory of facts.
+  const kind = existing ?? (raw.op === "write_doc" ? "document" : "facts");
+  const dir = `${CONTRACT_DIR}/${name}/`;
+  const given = raw.path === undefined ? undefined : nonEmpty(raw.path);
+  if (raw.path !== undefined && given === undefined) throw new FactoryError("invalid", "contracts.apply: op.path must be a non-empty string");
+  if (kind === "document") {
+    const document = `${CONTRACT_DIR}/${name}.md`;
+    if (raw.op !== "write_doc") throw new FactoryError("refused", `contracts.apply: the contract ${name} is one document, only write_doc changes it`);
+    if (given !== undefined && given !== `${name}.md` && given !== document) throw new FactoryError("invalid", `contracts.apply: the contract ${name} is the one document ${document}`);
+    return { ...raw, path: document };
+  }
+  if (given === undefined) throw new FactoryError("invalid", "contracts.apply: op.path names the fact (its path inside the contract)");
+  const path = given.startsWith(dir) ? given : `${dir}${given}`;
+  if (path.split("/").some((part) => part === "" || part === "." || part === "..")) throw new FactoryError("invalid", `contracts.apply: ${given} is no fact path inside the contract ${name}`);
+  return { ...raw, path, ...(await factDefaults(store, name, raw, path)) };
+}
+
+/**
+ * The id an update or retire needs when the path holds one fact, and the description a new fact path needs; the
+ * library would overwrite an existing path's description, so it is only set on a path without facts.
+ */
+async function factDefaults(store: string, name: string, raw: Record<string, unknown>, path: string): Promise<Record<string, unknown>> {
+  const needsId = (raw.op === "update" || raw.op === "retire") && raw.id === undefined;
+  const needsDescription = raw.op === "add" && raw.description === undefined;
+  if (!needsId && !needsDescription) return {};
+  const present = await facts(store, path);
+  if (needsDescription) return present.length === 0 ? { description: `Contract ${name}: ${path.slice(`${CONTRACT_DIR}/${name}/`.length)}` } : {};
+  if (present.length === 0) throw new FactoryError("not_found", `contracts.apply: ${path} holds no fact to ${String(raw.op)}`);
+  if (present.length > 1) {
+    const choices = present.map((fact) => `${fact.id}: ${fact.text.split("\n")[0]}`).join("; ");
+    throw new FactoryError("invalid", `contracts.apply: ${path} holds several facts, give op.id, one of ${choices}`);
+  }
+  return { id: present[0].id };
+}
+
+/**
+ * `contracts.apply`: one memory-store op on one fact of the contract `name` of the store `plan`, under the contracts
+ * lock; a contract the store lacks is created. The waves listing it are told (`reportContractChange`).
+ */
+export async function applyContract(plan: string, name: string, op: unknown, author: { by?: string; orchestrator?: string }): Promise<AppliedContract> {
+  if (nonEmpty(plan) === undefined) throw new FactoryError("invalid", "contracts.apply needs plan, the plan store of the contract");
+  if (!isContractName(name)) throw new FactoryError("invalid", "contracts.apply needs name, a contract name (A-Z a-z 0-9 . _ -)");
+  return withContractsLock(async () => {
+    const storeChange = await storeOp(plan, name, op);
+    const before = await readContract(plan, name);
+    const [result] = await apply(plan, [storeChange]);
+    const fact = result.ok && result.id !== undefined && storeChange.op !== "write_doc" ? { fact: { path: result.path, id: result.id } } : {};
+    const after = await readContract(plan, name);
+    const changes = contractChanges(before, after);
+    const changed = [...new Set(changes.map((change) => change.path))].sort();
+    if (changes.length === 0) return { plan, name, changed, changes, ...fact, notified: [], kept: [], done: [], orchestrators: [] };
+    const note = contractNote(name, changes);
+    const stamp = stampOf(after);
+    const reported = await reportContractChange(plan, name, changes, stamp, author, (record, state) => notifyTask(record, name, stamp, note, state === "running"));
+    return { plan, name, changed, changes, ...fact, ...reported };
+  });
+}
+
+/**
+ * Stores the contract's new stamp on the task's record; a running task gets `note` at once (true), any other keeps it
+ * on its record for its next coder turn, as does a running one the message did not reach.
+ */
+async function notifyTask(found: TaskRecord, name: string, stamp: ContractStamp, note: string, running: boolean): Promise<boolean> {
+  const record = await readTask(found.id);
+  const contracts = { ...(record.contracts ?? {}), [name]: stamp };
+  if (running) {
+    await writeTask({ ...record, contracts });
+    // A message that cannot go now (the task merges, another action holds it) waits on the record for its next turn.
+    const sent = await messageTask(record, note).then(
+      () => true,
+      () => false,
+    );
+    if (sent) return true;
+  }
+  await writeTask({ ...record, contracts, contractNotes: [...(record.contractNotes ?? []), note] });
+  return false;
+}
+
+/** The contract of the wave's own decisions and file ownership: `wave-` + its tag in the contract alphabet. */
+export function waveContractName(tag: string): string {
+  return `${WAVE_CONTRACT_PREFIX}${tag.replace(/[^A-Za-z0-9._-]/g, "-")}`;
+}
+
+/** The orchestrator's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; the wave lists it from then on. */
+export async function writeWaveContract(waveId: string, plan: string, name: string, op: unknown): Promise<AppliedContract> {
+  const result = await applyContract(plan, name, op, { orchestrator: waveId });
+  const listing = { kind: "contract" as const, name, paths: result.changed, changes: result.changes, done: [], orchestrator: waveId };
+  await appendWaveEvents(waveId, (fold) => ((fold.contracts ?? []).includes(name) ? null : [listing]));
+  return result;
+}
+
+/** The architect's `contract_write`: `contracts.apply` on the plan's contract `name`, created if new; no wave lists it. */
+export async function writePlanContract(plan: string, name: string, op: unknown): Promise<AppliedContract> {
+  return applyContract(plan, name, op, {});
 }

@@ -71,17 +71,17 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. This f
 
 Where a model, tier or thinking level is chosen or whether a stage runs is decided; each is marked `DECISION GATE:` in the code.
 - Model of a role: `src/settings.ts` `roleModel`; rounds limit: `MAX_ROUNDS_LIMIT`/`maxRounds` setting
-- Coder tier per task: `src/core-settings.ts` `coderModels` (spec `model`); change: `src/core-plan.ts` (tasks.update)
-- Task models and settings: `src/launch.ts` (settings), `src/core-tasks.ts` (requireModels)
-- Task tier and thinking level chosen by the supervisor per call: `src/core-tasks.ts` `tasks.start` handler; `--thinking` passed in `src/runner.ts`; tiers allowed per role: `src/settings.ts` `TASK_TIERS`, `taskCoderTier`
-- Wave models, rounds, review and thinking: `src/wave-start.ts` waves.start; default level: `src/waves.ts` `DEFAULT_THINKING`
+- Coder tier per task: `src/settings.ts` `coderModels` (spec `model`); change: `src/wave-update.ts` (tasks.update)
+- Task models and settings: `src/launch.ts` (settings), `src/actions-tasks.ts` (tasks.start run)
+- Task tier and thinking level chosen by the supervisor per call: `src/actions-tasks.ts` `tasks.start`; `--thinking` passed in `src/runner.ts`; tiers allowed per role: `src/settings.ts` `TASK_TIERS`, `taskCoderTier`
+- Wave models, rounds, review and thinking: `src/wave-start.ts` `declareWave`; default level: `src/wave-record.ts` `DEFAULT_THINKING`
 - Orchestrator thinking and model: `src/orchestrator.ts` `TURN_THINKING`, turn launch
 - Architect model and thinking: `src/architect.ts` `architectTurnResult`
-- Reviewer and scout models: `src/review-each.ts`, `src/core-scouts.ts` `scoutModel`
-- Scout tier: the supervisor's `mini` or `small`, refused for a factory agent's scout: `src/core-scouts.ts` `scoutTier`
+- Reviewer and scout models: `src/review-each.ts`, `src/scouts.ts` `scoutAgent`
+- Scout tier: the supervisor's `mini` or `small`, refused for a factory agent's scout: `src/scouts.ts` `scoutTier`
 - Whether the architect runs: `src/architect.ts` `architectPending`, `startArchitect`; `src/architect-runner.ts` its one turn
-- Thinking level of an approved specification's wave: `src/feature-brainstorm.ts` `startApprovedPlan`
-- Which wave stage runs: `src/wave-runner.ts` `step`; orchestrator ruling: `src/waves.ts` `awaitsWaveRuling`
+- Thinking level of an approved specification's wave: `src/plan-store.ts` `startApprovedPlan`
+- Which wave stage runs: `src/wave-runner.ts` `step`; orchestrator ruling: `src/wave-record.ts` `awaitsWaveRuling`
 - Whether a task is reviewed or gets another round: `src/pipeline.ts`
 
 ## Tests
@@ -104,14 +104,15 @@ nobody relies on is deleted, not adapted. The kits fake `pi`, git remotes and ti
 a model or the network.
 
 ## Working on this repository
-- A new feature is one module (`src/feature-<name>.ts`) and one line in `src/features.ts`; its actions, renderers and
-  notices register from there. One registration serves the CLI and the Pi tool. A new action or field
-  updates its spec (summary and params); `README.md` and `VIEWS.md` change only when a concept changes
+- A new action is one `action()` call in its namespace module `src/actions-<namespace>.ts`; a new namespace is one line
+  in `src/namespaces.ts`; its actions, views and notices register from there. One registration serves the CLI and the
+  Pi tool. A new action or field updates its spec (summary and params); `README.md` and `VIEWS.md` change only when a
+  concept changes
 - Gates: `bun run types`, `bun scripts/changed-tests.ts` (`--all` for the whole suite)
 - Modules live flat in `src/` (and `src/pi/`)
 - Wave code is split by concern; a change goes to the module of its concern (each module's header says which). The
   wave runner's stage modules (`src/wave-process.ts`, `src/wave-build.ts`, `src/wave-review.ts`, `src/wave-plan.ts`)
-  are imported only by the runner, each other and tests, never by a core module, the CLI or the Pi plugin
+  are imported only by the runner, each other and tests, never by a namespace or domain module, the CLI or the Pi plugin
 - Run a single test file with `env bun test <file>`: an output filter on some machines rewrites plain `bun test` output
   to a wrong summary
 - Every enumeration has one home; everything else reads it, and a new member is added there and nowhere else. Every

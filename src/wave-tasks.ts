@@ -8,7 +8,7 @@ import { isFactoryTurn, isFinal, isResting } from "./state.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { checkTaskBody } from "./task-shape.ts";
 import { FactoryError, isRecord } from "./util.ts";
-import type { FoldedTask, WaveFold, WaveTaskEntry, WaveTaskReview } from "./waves.ts";
+import type { FoldedTask, WaveFold, WaveTaskEntry, WaveTaskReview } from "./wave-record.ts";
 
 const TASK_KEY = /^[A-Za-z0-9._-]+$/;
 
@@ -19,7 +19,7 @@ export type TaskStates = ReadonlyMap<string, State | null>;
 
 /** A wave task's state: `pending` before it started (`cancelled` when dropped), `running` once started but before its first state. */
 export function waveTaskState(task: FoldedTask, states: TaskStates): State | "pending" {
-  if (task.taskId === null) return task.dropped ? "cancelled" : "pending";
+  if (!task.started) return task.dropped ? "cancelled" : "pending";
   return states.get(task.key) ?? "running";
 }
 
@@ -33,14 +33,14 @@ export function startableKeys(fold: WaveFold, states: TaskStates): string[] {
     const task = byKey.get(key);
     return task !== undefined && passedReview(fold, task, states) !== null;
   };
-  return fold.tasks.filter((task) => task.taskId === null && !task.dropped && stackOf(fold, task.key, states).every(passed)).map((task) => task.key);
+  return fold.tasks.filter((task) => !task.started && !task.dropped && stackOf(fold, task.key, states).every(passed)).map((task) => task.key);
 }
 
 /** The approved review of a task that passed its review: `merging` or `reviewing`, its last review approved; else null. */
 export function passedReview(fold: WaveFold, task: FoldedTask, states: TaskStates): WaveTaskReview | null {
   const state = waveTaskState(task, states);
   if (state !== "merging" && state !== "reviewing") return null;
-  const last = fold.taskReviews.findLast((review) => review.taskId === task.taskId);
+  const last = fold.taskReviews.findLast((review) => review.taskId === task.id);
   return last?.verdict === "approved" ? last : null;
 }
 
@@ -76,7 +76,7 @@ export function strandedKeys(fold: WaveFold, states: TaskStates): string[] {
   return fold.tasks
     .filter((task) => {
       const state = waveTaskState(task, states);
-      const isLive = task.taskId !== null && state !== "done" && state !== "cancelled";
+      const isLive = task.started && state !== "done" && state !== "cancelled";
       return isLive && stackOf(fold, task.key, states).some(isDeadEnd);
     })
     .map((task) => task.key);
@@ -99,7 +99,7 @@ export function unreachableKeys(fold: WaveFold, states: TaskStates): string[] {
     memo.set(key, result);
     return result;
   };
-  return fold.tasks.filter((task) => task.taskId === null && !task.dropped && task.after.some(dead)).map((task) => task.key);
+  return fold.tasks.filter((task) => !task.started && !task.dropped && task.after.some(dead)).map((task) => task.key);
 }
 
 /**
@@ -111,7 +111,7 @@ export function stuckKeys(fold: WaveFold, states: TaskStates): string[] {
   const unreachable = unreachableKeys(fold, states);
   if (unreachable.length === 0 || startableKeys(fold, states).length > 0) return [];
   const active = fold.tasks.some((task) => {
-    if (task.taskId === null) return false;
+    if (!task.started) return false;
     const state = states.get(task.key) ?? null;
     return state === null || !isResting(state) || isFactoryTurn(state);
   });

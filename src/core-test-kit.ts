@@ -21,15 +21,14 @@ import { join, relative, resolve } from "node:path";
 import { callAction, FactoryError, type TaskView } from "./core.ts";
 import { liveRunners, stopRunners } from "./launch.ts";
 import { openBrainstorm } from "./brainstorm.ts";
-import { createPlanStore, planNameOf } from "./feature-plans.ts";
+import { createPlanStore, planNameOf } from "./plan-store.ts";
 import type { AgentTable, FactoryTree, PlanState, WaveView } from "./answers.ts";
 import { lastFactoryState } from "./runner.ts";
 import { handLockFile, lockFile, lockRunner } from "./lock.ts";
 import { lookPiSlots } from "./pi-slots.ts";
 import { stopProcesses } from "./spawn.ts";
 import { listTasks, type TaskRecord } from "./tasks.ts";
-import { stopWaveRunners } from "./wave-poke.ts";
-import { listWaves } from "./waves.ts";
+import { stopWaveRunners, listWaves } from "./wave-store.ts";
 
 // Without the preload (bunfig.toml), the factory home and memory-store root are the real ones and fixtures leak into them.
 const memoryStoreRoot = process.env.MEMORY_STORE_ROOT;

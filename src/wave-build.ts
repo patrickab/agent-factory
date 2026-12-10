@@ -1,18 +1,19 @@
 /** The wave runner's stages orchestrating and building: the orchestrator's turn, starting tasks, rulings, relays. */
 import { existsSync } from "node:fs";
 import { answerQuestion, relayChanges, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
-import { isRedOnBase, noteToSupervisor, waveTaskViews } from "./core-waves.ts";
+import { isRedOnBase, waveTaskViews } from "./wave-views.ts";
 import { afterLook, proofGate, startWaveTasks } from "./wave-start.ts";
 import { undoConflictBranch } from "./wave-fixes.ts";
 import { reviewNext } from "./review-each.ts";
 import type { Finding, WaveReason, WaveStage } from "./answers.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import { errorText, FactoryError, oneLine, short } from "./util.ts";
-import { clearPoke, wavePokePath } from "./wave-poke.ts";
+import { awaitsOrchestratorAnswer, awaitsRuling, isRoundsBlock, openOrchestratorQuestionIndex, orchestratedGoal, waveFinal, untoldContractChanges, untoldMessages, type NewWaveEvent, type WaveFold } from "./wave-record.ts";
+import { clearPoke, wavePokePath, appendWaveEvents, readWave, listWaves, noteToSupervisor } from "./wave-store.ts";
 import type { RunnerEnv } from "./spawn.ts";
-import { approveRestingTask, cancelTask, type TaskView } from "./core-tasks.ts";
+import { approveRestingTask, cancelTask } from "./task-steps.ts";
+import type { TaskView } from "./task-views.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
-import { appendWaveEvents, awaitsOrchestratorAnswer, awaitsRuling, isRoundsBlock, openOrchestratorQuestionIndex, orchestratedGoal, readWave, listWaves, waveFinal, untoldContractChanges, untoldMessages, type NewWaveEvent, type WaveFold } from "./waves.ts";
 import { allCancelled, readyForReview, stackOf, strandedKeys, stuckKeys, type TaskStates, waveTaskState } from "./wave-tasks.ts";
 import { MARKER_POLL_MS, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, reviewEachDeps } from "./wave-process.ts";
 import { wavePlanDocument } from "./wave-plan.ts";
@@ -79,7 +80,7 @@ async function orchestratingSituation(fold: WaveFold): Promise<OrchestratingSitu
   const running = await Promise.all(
     openWaves.map(async (wave) => {
       const { states: waveStates } = await waveTaskViews(wave.fold);
-      const started = wave.fold.tasks.filter((task) => task.taskId !== null);
+      const started = wave.fold.tasks.filter((task) => task.started);
       const withStates = started.map((task) => ({ wave: wave.fold.tag, key: task.key, state: waveTaskState(task, waveStates), files: task.files ?? [] }));
       return withStates.filter((task) => task.state !== "done" && task.state !== "cancelled");
     }),
@@ -225,7 +226,7 @@ async function stopStrandedTasks(fold: WaveFold, states: TaskStates, env: Runner
   const records = await tasksById();
   let cancelledAny = false;
   for (const key of stranded) {
-    const taskId = byKey.get(key)?.taskId as string;
+    const taskId = byKey.get(key)?.id as string;
     const record = records.get(taskId);
     // A task whose record is gone counts as cancelled already.
     if (record === undefined || isNoted(taskId)) continue;

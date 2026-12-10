@@ -6,34 +6,33 @@
  * - `actionView` never throws: the agent must not retry what already happened
  * - A decision's cause is read before the action runs; a log that fails never fails the answer
  */
+import { PARAM_DESCRIPTIONS, type AnyAction } from "./action.ts";
 import { agentError } from "./agent-view.ts";
 import { present, type FactoryCard } from "./cards.ts";
 import { ACTIONS, callAction, FactoryError, type ActionName, type CallOptions } from "./core.ts";
-import type { Params } from "./core-shared.ts";
 import { roleTools, type ToolRole } from "./context-launcher.ts";
 import { appendDecision, type Cause } from "./decisions.ts";
-import { PARAM_DESCRIPTIONS, type ActionSpec, type View } from "./feature.ts";
-import { FEATURES } from "./features.ts";
+import { NAMESPACES } from "./namespaces.ts";
 import { errorText, isRecord, short } from "./util.ts";
 
 type Schema = Record<string, unknown>;
 
 export const FACTORY_TOOL_NAME = "factory";
 
-/** The opening sentence, the blurb of each feature offering an action (features' order), how answers work. */
+/** The opening sentence, the blurb of each namespace offering an action (namespaces' order), how answers work. */
 export function factoryToolDescription(actions: readonly ActionName[]): string {
   const offered = new Set<string>(actions);
-  const offeringFeatures = FEATURES.filter((feature) => Object.keys(feature.actions).some((name) => offered.has(name)));
+  const offeringNamespaces = NAMESPACES.filter((namespace) => Object.keys(namespace.actions).some((name) => offered.has(name)));
   return [
     "Run coding work in the background: a task codes in its own git worktree of a repository with a committed factory.yaml, passes its gates and merges into its target.",
-    ...offeringFeatures.flatMap((feature) => feature.toolBlurb ?? []),
+    ...offeringNamespaces.flatMap((namespace) => namespace.toolBlurb ?? []),
     'Answers are short text: an id (8 chars are enough), the state, what matters in it, and "next:" with the actions valid now.',
     "Every answer and notice also carries a card for the user, never in your context; an action that settles a question, rejection or block is recorded as a decision on its own: pass nothing for it.",
   ].join(" ");
 }
 
 /** The action `name` with its view and cause reader; undefined for a name that is none. */
-const actionOf = (name: string): ActionSpec | undefined => (Object.hasOwn(ACTIONS, name) ? ACTIONS[name as ActionName] : undefined);
+const actionOf = (name: string): AnyAction | undefined => (Object.hasOwn(ACTIONS, name) ? ACTIONS[name as ActionName] : undefined);
 
 /** Whether an agent may call `name`: it has a view. */
 export function hasView(name: string): boolean {
@@ -94,7 +93,7 @@ export async function callFactoryTool(params: unknown, role: ToolRole, options: 
 }
 
 /** The cause `name` settles (its `decides`), read before it runs; null when it is no decision. */
-async function causeOf(name: string, params: Params, options: CallOptions): Promise<Cause | null> {
+async function causeOf(name: string, params: Record<string, unknown>, options: CallOptions): Promise<Cause | null> {
   const decides = actionOf(name)?.decides;
   if (decides === undefined) return null;
   try {
@@ -115,7 +114,9 @@ export function actionView(name: string, params: unknown, result: unknown, cause
   const failed = `${name} done${typeof made === "string" ? ` (${short(made)})` : ""}; its answer could not be shown, do not repeat it: look with tasks.get, waves.get or the lists`;
   const sent = isRecord(params) ? [params.request, params.text].filter((value) => typeof value === "string") : [];
   return present(() => {
-    const built = (ACTIONS[name as ActionName].view as View)((params ?? {}) as Params, result as never);
+    const view = actionOf(name)?.view;
+    if (view === undefined) throw new Error(`${name} has no view`);
+    const built = view(result, isRecord(params) ? params : {});
     if (cause === null) return built;
     const [first, ...more] = [built].flat();
     const { answers: _answers, ...rest } = first;

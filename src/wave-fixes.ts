@@ -1,6 +1,6 @@
 /**
  * The fix tasks the factory adds itself: a wave's conflict tasks and the reviewer's `fix:` tasks, and the fix task of a
- * plan's landing stop (`landPlan` in `feature-plans.ts` declares its fix wave).
+ * plan's landing stop (`landPlan` in `plan-store.ts` declares its fix wave).
  * - A markers commit holds both sides of a conflict between markers; its fix task resolves them on a branch started there
  */
 import { git, mergeTrees, taskBase } from "./git.ts";
@@ -8,7 +8,7 @@ import { runCommand } from "./run.ts";
 import type { PlanState, Tier } from "./answers.ts";
 import { CONFLICT_TASKS } from "./state.ts";
 import { FactoryError } from "./util.ts";
-import { type NewWaveEvent, type WaveConflict, type WaveFold, type WaveTaskEntry } from "./waves.ts";
+import type { NewWaveEvent, WaveConflict, WaveFold, WaveTaskEntry } from "./wave-record.ts";
 import { validateTaskSpecs, waveTaskState, type TaskStates } from "./wave-tasks.ts";
 
 /** How many commit subjects of each side a conflict task's request names. */

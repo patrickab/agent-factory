@@ -11,7 +11,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { card, fenced, type FactoryCard } from "../cards.ts";
 import { BRAINSTORM_RECORDS, type BrainstormRecordName } from "../answers.ts";
 import { brainstormSession, openBrainstorm, type Brainstorm, type BrainstormRoleName } from "../brainstorm.ts";
-import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../feature-brainstorm.ts";
+import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../plan-store.ts";
 import { errorText } from "../util.ts";
 import type { Action, Item } from "memory-store";
 

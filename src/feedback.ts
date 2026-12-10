@@ -13,8 +13,8 @@ const orNull = (value: string) => (value === "" ? null : value);
 
 /** The plan record of the plan store `plan` and its brainstorm; null when the store is no plan. */
 export async function storePlanRecord(plan: string): Promise<{ brainstorm: Brainstorm; record: Item } | null> {
-  // feature-plans reaches the brainstorm, whose feedback record reads FEEDBACK_KINDS at load: a static import is a cycle
-  const { planRecordOf } = await import("./feature-plans.ts");
+  // plan-store reaches the brainstorm, whose feedback record reads FEEDBACK_KINDS at load: a static import is a cycle
+  const { planRecordOf } = await import("./plan-store.ts");
   const { readPlanState } = await import("./plan-state.ts");
   const planState = await readPlanState(plan);
   if (planState === null) return null;

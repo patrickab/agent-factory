@@ -23,8 +23,7 @@ import { writeStore, type StoreSeed } from "./store-test-kit.ts";
 import type { Notice } from "./notify.ts";
 import { startNotifier } from "./pi/notifier.ts";
 import { listTasks } from "./tasks.ts";
-import { liveWaveRunners, stopWaveRunners } from "./wave-poke.ts";
-import { listWaves } from "./waves.ts";
+import { liveWaveRunners, stopWaveRunners, listWaves } from "./wave-store.ts";
 
 export type Role = "coder" | "reviewer";
 export interface ModelCall {

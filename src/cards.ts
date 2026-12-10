@@ -10,7 +10,7 @@
 import { scrub } from "./agent-view.ts";
 import type { ContractChange } from "./contracts.ts";
 import type { Notice } from "./notify.ts";
-import type { TaskView } from "./core-tasks.ts";
+import type { TaskView } from "./task-views.ts";
 import type { ProofView } from "./gates-prove.ts";
 import type { Finding, MinorFinding, SlotWait, Timeout, WaveUpdate, WaveView } from "./answers.ts";
 import { timeoutText } from "./run.ts";

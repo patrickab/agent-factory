@@ -2,9 +2,9 @@
  * `/factory-defaults`: shows the repository's tiers and roles, and stores a pick through `settings.set`.
  * Consumes `settings.get`/`settings.set` and the factory models list; provides the Pi command.
  */
+import { primaryOf } from "../action.ts";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { callAction } from "../core.ts";
-import { primaryOf } from "../core-shared.ts";
 import { loadModels } from "../models.ts";
 import { MODEL_ROLES, type ModelRole, type StoredSettings, type Tier, TIERS } from "../answers.ts";
 import { registeredRepos, WAVE_TIERS } from "../settings.ts";
@@ -31,7 +31,7 @@ export async function defaultsCommand(ctx: ExtensionCommandContext): Promise<voi
       ctx.ui.notify("factory-defaults: this directory is not in a registered repository", "warning");
       return;
     }
-    const { stored, resolved } = (await callAction("settings.get", { repo })) as { stored: StoredSettings; resolved: { models: Record<Tier, string>; roles: Record<ModelRole, Tier | Tier[]> } };
+    const { stored, resolved } = await callAction("settings.get", { repo });
     const source = (isStored: boolean) => (isStored ? "repository" : FACTORY_DEFAULT);
     const rows = new Map<string, Pick>();
     for (const tier of TIERS) rows.set(`${tier}: ${resolved.models[tier]} (${source(stored.models?.[tier] !== undefined)})`, { kind: "tier", tier });

@@ -4,7 +4,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { callAction } from "../core.ts";
 import { makeRepo, TASK_ENTRY, useCoreFixture } from "../core-test-kit.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
-import type { TaskView } from "../core-tasks.ts";
+import type { TaskView } from "../task-views.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { registerFactoryTool } from "./tool.ts";
 

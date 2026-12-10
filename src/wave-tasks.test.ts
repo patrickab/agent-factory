@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
 import type { State, TaskRole } from "./answers.ts";
-import type { WaveEvent } from "./waves.ts";
+import type { WaveEvent } from "./wave-record.ts";
 import { allCancelled, passedReview, stackOf, strandedKeys, checkFileOverlaps, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState } from "./wave-tasks.ts";
 import { folded, read, spec, states } from "./wave-test-kit.ts";
 import { restoreEnv } from "./core-test-kit.ts";

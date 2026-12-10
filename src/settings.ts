@@ -9,9 +9,10 @@ import { readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Schema } from "./feature.ts";
 import { MODEL_ROLES, type ModelRole, type Roles, type StoredSettings, type TaskRole, type Tier, type TierModels, TIERS } from "./answers.ts";
 import { errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
+import type { Schema } from "./action.ts";
+import type { WaveTaskEntry } from "./wave-record.ts";
 
 // DECISION GATE: Rounds limit: user settings `maxRounds` (default 2, at most MAX_ROUNDS_LIMIT)
 export const MAX_ROUNDS_LIMIT = 20;
@@ -211,6 +212,12 @@ export function roleTier(settings: ModelSettings, role: ModelRole, tier?: Tier):
 /** The model `role` runs on: the model of its `roleTier`. */
 export function roleModel(settings: ModelSettings, role: ModelRole, tier?: Tier): string {
   return settings.models[roleTier(settings, role, tier)];
+}
+
+// DECISION GATE: Coder model per task: factory, from the task spec's `model` tier, else the `coder` role's default
+/** The coder models of a wave's `specs`, by task; a task's tier the coder has not is refused. */
+export function coderModels(settings: ModelSettings, specs: readonly WaveTaskEntry[]): Record<string, string> {
+  return Object.fromEntries(specs.map((spec) => [`task ${spec.key} coder`, roleModel(settings, "coder", spec.model)]));
 }
 
 // DECISION GATE: Coder tier of a `tasks.start` task: factory, the supervisor's tier when its role's TASK_TIERS has it, else the `coder` role's default

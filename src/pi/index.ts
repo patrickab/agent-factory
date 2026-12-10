@@ -6,6 +6,7 @@
  *   `/factory cancel` included, until those handlers return
  * - `factory.yaml` and the role prompts come from the task's base commit, never from the tree the coder edits
  */
+import { primaryOf } from "../action.ts";
 import { dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
@@ -14,11 +15,10 @@ import { cardsToRule, clicked, dragged, initialWidgetState, MIN_WIDGET_LINES, sc
 import { detailTarget, showDetail, type DetailTarget } from "./task-detail-tui.ts";
 import { registerCardRenderers } from "./cards-tui.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
-import { retitleSessionTask, sessionWave } from "../core.ts";
-import { handOver } from "../core-plan.ts";
+import { retitleSessionTask, sessionWave } from "../task-steps.ts";
+import { handOver } from "../wave-update.ts";
 import { DONE_REFUSAL, refusesDone } from "../launch.ts";
 import { snapshotCommit, snapshotTree } from "../git.ts";
-import { primaryOf } from "../core-shared.ts";
 import { modelsCommand } from "../models.ts";
 import { defaultsCommand } from "./defaults-command.ts";
 import { isConventionalTitle, parseCommitMessage } from "../commitmsg.ts";

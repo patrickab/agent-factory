@@ -4,13 +4,12 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { waveCard } from "./cards.ts";
 import { callAction } from "./core.ts";
-import type { TaskView } from "./core-tasks.ts";
+import type { TaskView } from "./task-views.ts";
 import { approvedPlanStore, startPlanStore, caseDir, caseTests, expectError, fakeRecord, getWave, git, makeRepo, prompts, recordById, registeredRepo, reviewGate, spec, startWave, TAG, taskId, taskOf, until, useCoreFixture, waveId } from "./core-test-kit.ts";
 import { startWaveTasks } from "./wave-start.ts";
 import { listTasks, writeTask } from "./tasks.ts";
-import { liveWaveRunners, pokeWave, stopWaveRunners, wavePokePath } from "./wave-poke.ts";
+import { liveWaveRunners, pokeWave, stopWaveRunners, wavePokePath, appendWaveEvent, createWave, listWaves, readWave } from "./wave-store.ts";
 import type { WaveReason, WaveView } from "./answers.ts";
-import { appendWaveEvent, createWave, listWaves, readWave } from "./waves.ts";
 
 useCoreFixture();
 
@@ -220,10 +219,10 @@ describe("waves", () => {
     process.env.FAKE_PI_GATE = gate;
     const starting = startWaveTasks(id);
     await until(() => prompts().length === 3);
-    expect((await readWave(id)).fold.tasks.map((task) => task.taskId)).toEqual([null, null, null]);
+    expect((await readWave(id)).fold.tasks.map((task) => task.started)).toEqual([false, false, false]);
     writeFileSync(gate, "");
     expect(await starting).toEqual(["a", "b", "c"]);
-    expect((await readWave(id)).fold.tasks.every((task) => task.taskId !== null)).toBe(true);
+    expect((await readWave(id)).fold.tasks.every((task) => task.started)).toBe(true);
   });
 
   test("a stopping runner starts no further task: the launch in progress is undone, nothing of it is left", async () => {
@@ -244,7 +243,7 @@ describe("waves", () => {
     expect(await startWaveTasks(id, undefined, stopping.signal)).toEqual([]);
     expect(await listTasks()).toEqual([]);
     expect(git(repo, "branch", "--format=%(refname:short)")).toBe("main\nmain-factory-w9");
-    expect((await readWave(id)).fold.tasks.map((task) => task.taskId)).toEqual([null, null]);
+    expect((await readWave(id)).fold.tasks.map((task) => task.started)).toEqual([false, false]);
     expect(prompts()).toEqual([]);
   });
 

@@ -3,7 +3,7 @@ import { expect } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bash, events, scenario, verdict, write, writesNamed } from "./scenario-kit.ts";
-import { readWave } from "./waves.ts";
+import { readWave } from "./wave-store.ts";
 
 scenario(
   "S4 a wave of two chained tasks squashes onto the target, a parallel wave lands on top",
@@ -64,7 +64,7 @@ scenario(
       ],
     });
     const taskOf = async (key: string) => (await c.act("waves.get", { id: wave.id })).wave.tasks.find((task: { key: string }) => task.key === key);
-    await c.until(async () => (await readWave(wave.id)).fold.tasks.some((task) => task.key === "y" && task.taskId !== null));
+    await c.until(async () => (await readWave(wave.id)).fold.tasks.some((task) => task.key === "y" && task.started));
     expect((await taskOf("x")).state).not.toBe("done");
     writeFileSync(join(c.dir, "release"), "");
     const waited = await c.wait({ wave: wave.id });
@@ -74,7 +74,7 @@ scenario(
     expect(c.git("log", "--format=%s", "main")).toBe("feat: edit b\nfeat: add b\ninit");
     expect(c.git("show", "main:b.txt")).toBe("edited by y");
     const { fold } = await readWave(wave.id);
-    const yId = fold.tasks.find((task) => task.key === "y")?.taskId;
+    const yId = fold.tasks.find((task) => task.key === "y")?.id;
     const yReview = fold.taskReviews.find((review) => review.taskId === yId);
     expect(c.git("branch", "--contains", yReview?.base as string, "--list", fold.branch)).toBe("");
     expect(yDiffs).toHaveLength(1);

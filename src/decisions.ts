@@ -1,22 +1,22 @@
 /**
  * Decisions: a supervisor's action that settles something, the notice key it answers read from state at call time,
  * and the log of a session's decisions (`decisions/<origin>.jsonl`, append-only).
- * - A feature registers per action how its cause is read (`feature.ts` `decides`): a `Cause` makes the action a
+ * - An action declares how its cause is read (`action.ts` `decides`): a `Cause` makes the action a
  *   decision, null leaves it an action
  * - The keys are those of `notify.ts`, computed by its own functions: an answer names exactly the notice it settles
  * - A task of a wave that does not build answers its wave's notice (the wave's speaks for it then)
  */
 import { join } from "node:path";
 import type { FactoryCard } from "./cards.ts";
-import { findTask, pendingWaveTask, taskView, type TaskView } from "./core-tasks.ts";
-import { findWave } from "./core-waves.ts";
+import { findTaskOrPending, isPending } from "./task-steps.ts";
+import { taskView, type TaskView } from "./task-views.ts";
 import { lookWave } from "./wave-views.ts";
 import { Log, record } from "memory-store";
 import { orchestratorQuestionKey, taskNotice, waveNotice } from "./notify.ts";
 import { factoryHome } from "./settings.ts";
-import type { TaskRecord } from "./tasks.ts";
 import type { WaveStage } from "./answers.ts";
-import { listWaves, type WaveFile } from "./waves.ts";
+import type { WaveFile } from "./wave-record.ts";
+import { listWaves, findWave } from "./wave-store.ts";
 import { FactoryError } from "./util.ts";
 
 /** What a decision answers: the notice key it settles, absent when it settles nothing open. */
@@ -50,16 +50,9 @@ async function taskKey(view: TaskView): Promise<string | undefined> {
  * decision). A wave's pending task (no record yet) answers its wave's notice.
  */
 export async function taskCause(id: unknown, asked = false): Promise<Cause | null> {
-  let record: TaskRecord;
-  try {
-    record = await findTask(id);
-  } catch (error) {
-    if (!(error instanceof FactoryError) || error.code !== "refused" || typeof id !== "string") throw error;
-    const pending = await pendingWaveTask(id.trim());
-    if (pending === undefined) throw error;
-    return asked ? null : cause(await waveKey(await findWave(pending.wave)));
-  }
-  const view = await taskView(record);
+  const found = await findTaskOrPending(id);
+  if (isPending(found)) return asked ? null : cause(await waveKey(await findWave(found.wave)));
+  const view = await taskView(found);
   if (asked && view.state !== "waiting_answer" && view.state !== "blocked") return null;
   return cause(await taskKey(view));
 }

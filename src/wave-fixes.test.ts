@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { caseTests, getWave, git, makeRepo, recordById, taskOf, useCoreFixture, waveId } from "./core-test-kit.ts";
 import { startWaveTasks } from "./wave-start.ts";
 import { conflictTask } from "./wave-fixes.ts";
-import { appendWaveEvent, createWave, readWave } from "./waves.ts";
+import { appendWaveEvent, createWave, readWave } from "./wave-store.ts";
 
 useCoreFixture();
 

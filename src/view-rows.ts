@@ -14,11 +14,11 @@ import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
 import { type AgentRow, type AgentTable, type BrainstormLook, type FactoryTree, type GraphNode, PLAN_MAP_KEYS, type PlanMap, type PlanView, TASK_ROLES, type TaskRole, type TreeHeader, type TreeMark, type TreeRow, type WaveStage, type WaveView } from "./answers.ts";
 import { recordGraph } from "./brainstorm-graph.ts";
-import { planNameOf } from "./feature-plans.ts";
+import { planNameOf } from "./plan-store.ts";
 import type { MapReport } from "./map-use.ts";
 import type { WaveLook } from "./wave-views.ts";
 import { kiloTokens, roundDollars, splitTitle } from "./util.ts";
-import { waveFinal, type AgentTotal, type EndedFold, type Totals } from "./waves.ts";
+import { waveFinal, type AgentTotal, type EndedFold, type Totals } from "./wave-record.ts";
 
 /** A done task's own time (ms, all its states) and cost (dollars). */
 type DoneTask = { time: number; cost: number };

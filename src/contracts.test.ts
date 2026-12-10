@@ -1,16 +1,17 @@
-/** Contracts (`contracts.ts`, `core-contracts.ts`): `waves.start` contracts, the launch prefix, `contracts.apply`, the runner's check, over the memory-store library under the case's root. */
+/** Contracts (`contracts.ts`): `waves.start` contracts, the launch prefix, `contracts.apply`, the runner's check, over the memory-store library under the case's root. */
 import { beforeEach, describe, expect, test } from "bun:test";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { contractChanges, contractCheck, contractKind, contractsForLaunch, contractsPrefix, onlyAdds, readContract, stampOf, type ContractChange, type ContractFacts } from "./contracts.ts";
-import { waveContracts, writeWaveContract } from "./core-contracts.ts";
+import { waveContracts, writeWaveContract } from "./contracts.ts";
 import { callAction } from "./core.ts";
 import { caseDir, expectError, fakeRecord, git, makeRepo, prompts, RUN, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { read } from "./store.ts";
 import { readStore, writeStore } from "./store-test-kit.ts";
 import { readTask, writeTask, type TaskRecord } from "./tasks.ts";
 import type { WaveView } from "./answers.ts";
-import { appendWaveEvent, createWave, readWave, untoldContractChanges } from "./waves.ts";
+import { untoldContractChanges } from "./wave-record.ts";
+import { appendWaveEvent, createWave, readWave } from "./wave-store.ts";
 
 useCoreFixture();
 
@@ -216,7 +217,7 @@ describe("a contract change on an orchestrated wave", () => {
     await writeTask(record);
     writeSession(record, [TASK_ENTRY, { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state: "waiting_answer", round: 1, reason: "start" } }]);
 
-    const answer = (await callAction("contracts.apply", { plan: STORE, name: "api", op: { op: "update", path: "answer", id: "f0", text: "{changed}" } })) as Record<string, { wave: string }[]>;
+    const answer = await callAction("contracts.apply", { plan: STORE, name: "api", op: { op: "update", path: "answer", id: "f0", text: "{changed}" } });
     expect(answer.orchestrators.map((told) => told.wave)).toEqual([wave]);
     expect([answer.notified, answer.kept, answer.done]).toEqual([[], [], []]);
     expect((await readTask(id)).contractNotes).toBeUndefined();

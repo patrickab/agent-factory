@@ -13,7 +13,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { CONTRACT_DIR, contractsByStability, readContract } from "./contracts.ts";
 import { git } from "./git.ts";
-import { planRecordOf } from "./feature-plans.ts";
+import { planRecordOf } from "./plan-store.ts";
 import { readPlanState } from "./plan-state.ts";
 import { lockFile, startRunner } from "./lock.ts";
 import { compose, deliveredUses, goalMap } from "./context-launcher.ts";

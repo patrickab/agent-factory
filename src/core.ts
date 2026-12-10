@@ -1,36 +1,41 @@
 /**
  * The factory core, the one module clients import: `ACTIONS` and `callAction`, plain JSON in and out. The actions
- * come from the features (`features.ts`); this module checks the params and runs the handler.
+ * come from the namespace modules (`namespaces.ts`); this module checks the params once and runs the action.
  * - Runners an action starts get the caller's `env` (default `process.env`): the host passes one without its secrets
  * - Imports resolve from the checkout's `node_modules`
  */
-import type { Handler, Params } from "./core-shared.ts";
-import type { ActionSpec, Feature } from "./feature.ts";
-import { FEATURES } from "./features.ts";
+import type { AnyAction, Namespace } from "./action.ts";
+import { NAMESPACES } from "./namespaces.ts";
 import { checkValue } from "./settings.ts";
 import { MemoryStoreError } from "memory-store";
 import { errorText, FactoryError, isRecord, oneLine, type FactoryErrorCode } from "./util.ts";
 
 export { FactoryError, type FactoryErrorCode, type FactoryErrorDetail } from "./util.ts";
-export type { ActionSpec } from "./feature.ts";
-export type { TaskActionName, TaskView, TimelineEntry, TimelineKind } from "./core-tasks.ts";
-export { retitleSessionTask, sessionWave } from "./core-waves.ts";
-export { noticeInputs } from "./wave-views.ts";
+export type { ActionSpec } from "./action.ts";
+export type { TaskActionName, TaskView, TimelineEntry, TimelineKind } from "./task-views.ts";
 export type { OrchestratorView } from "./answers.ts";
 
-/** Every feature's actions (`features.ts`), in the features' order. Two features naming one action fail on load. */
+type ActionsOf<Item> = Item extends Namespace<infer Actions> ? Actions : never;
+type NamespaceActions = ActionsOf<(typeof NAMESPACES)[number]>;
+
+/** The name of an action of a namespace in `NAMESPACES`. */
+export type ActionName = NamespaceActions extends infer Actions ? (Actions extends unknown ? keyof Actions & string : never) : never;
+
+type ActionNamed<N extends ActionName> = NamespaceActions extends infer Actions ? (Actions extends Record<N, infer Named> ? Named : never) : never;
+
+/** What the action `N` answers. */
+export type ActionResult<N extends ActionName> = Awaited<ReturnType<ActionNamed<N>["run"]>>;
+
+/** Every namespace's actions, in the namespaces' order. Two namespaces naming one action fail on load. */
 export const ACTIONS = Object.freeze(
-  FEATURES.reduce<Record<string, ActionSpec>>((actions, feature) => {
-    for (const [name, spec] of Object.entries(feature.actions)) {
-      if (Object.hasOwn(actions, name)) throw new Error(`two features register the action ${name}`);
-      actions[name] = spec;
+  NAMESPACES.reduce<Record<string, AnyAction>>((actions, { actions: declared }) => {
+    for (const [name, declaredAction] of Object.entries<AnyAction>(declared)) {
+      if (Object.hasOwn(actions, name)) throw new Error(`two namespaces register the action ${name}`);
+      actions[name] = declaredAction;
     }
     return actions;
   }, {}),
-) as Readonly<Record<ActionName, ActionSpec>>;
-
-/** The name of an action of a feature in `FEATURES`. */
-export type ActionName = (typeof FEATURES)[number] extends infer F ? (F extends Feature<infer A> ? A : never) : never;
+) as Readonly<Record<ActionName, AnyAction>>;
 
 /**
  * `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the
@@ -49,12 +54,12 @@ function isActionName(name: string): name is ActionName {
 }
 
 /** The params checked against the action's schema: required keys and the default `repo`, each value by `checkValue`; unknown keys dropped. */
-function checkParams(name: ActionName, raw: unknown, cwd: string | undefined): Params {
+function checkParams(name: ActionName, raw: unknown, cwd: string | undefined): Record<string, unknown> {
   if (raw !== undefined && raw !== null && !isRecord(raw)) throw new FactoryError("invalid", `${name} needs its params as an object`);
-  const { required, properties } = ACTIONS[name].params as ActionSpec["params"];
-  const given: Params = { ...(raw ?? {}) };
+  const { required, properties } = ACTIONS[name].params;
+  const given: Record<string, unknown> = { ...(raw ?? {}) };
   if (given.repo === undefined && required.includes("repo") && cwd !== undefined) given.repo = cwd;
-  const params: Params = {};
+  const params: Record<string, unknown> = {};
   for (const [key, schema] of Object.entries(properties)) {
     const value = given[key];
     if (value === undefined || value === null) {
@@ -66,17 +71,6 @@ function checkParams(name: ActionName, raw: unknown, cwd: string | undefined): P
   return params;
 }
 
-let handlers: Record<ActionName, Handler> | undefined;
-
-/**
- * Every action's handler, from the features. Assembled on the first call, not on load: a handler module may import a
- * module that imports this one, and may not have finished when this one runs.
- */
-function handlersByName(): Record<ActionName, Handler> {
-  handlers ??= Object.assign({}, ...FEATURES.map((feature) => feature.handlers)) as Record<ActionName, Handler>;
-  return handlers;
-}
-
 const FACTORY_ERROR_CODES: readonly string[] = ["invalid", "not_found", "busy", "refused", "failed"] satisfies FactoryErrorCode[];
 
 function isFactoryErrorCode(code: string): code is FactoryErrorCode {
@@ -84,12 +78,14 @@ function isFactoryErrorCode(code: string): code is FactoryErrorCode {
 }
 
 /** Runs the action `name` with `params` (`CallOptions`). Resolves with plain JSON, rejects with a `FactoryError`. */
+export async function callAction<N extends ActionName>(name: N, params?: unknown, options?: CallOptions): Promise<ActionResult<N>>;
+export async function callAction(name: string, params?: unknown, options?: CallOptions): Promise<unknown>;
 export async function callAction(name: string, params: unknown, options: CallOptions = {}): Promise<unknown> {
   const { cwd, signal, env, origin } = options;
   if (!isActionName(name)) throw new FactoryError("invalid", `unknown action "${name}"`);
   const checked = checkParams(name, params, cwd);
   try {
-    return await handlersByName()[name](checked, { cwd, signal, env, origin });
+    return await ACTIONS[name].run(checked, { cwd, signal, env, origin });
   } catch (error) {
     if (error instanceof FactoryError) throw error;
     if (error instanceof MemoryStoreError) throw new FactoryError(isFactoryErrorCode(error.code) ? error.code : "failed", error.message);

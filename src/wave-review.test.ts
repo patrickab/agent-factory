@@ -8,10 +8,9 @@ import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { git, noted, until } from "./core-test-kit.ts";
 import { lookPiSlots } from "./pi-slots.ts";
-import { liveWaveRunners } from "./wave-poke.ts";
+import { liveWaveRunners, appendWaveEvent, readWave } from "./wave-store.ts";
 import { runWave } from "./wave-runner.ts";
 import { BRANCH, caseDir, commit, eachWave, getWave, waveHeldSlots, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
-import { appendWaveEvent, readWave } from "./waves.ts";
 import { NO_USAGE } from "./util.ts";
 
 const test = useWaveFixture();

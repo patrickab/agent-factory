@@ -14,10 +14,11 @@
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each specification's contracts
  */
+import { WAVE_TASK_FIELDS } from "../action.ts";
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { findWave, noteToSupervisor } from "../core-waves.ts";
-import { waveContractName, writePlanContract, writeWaveContract } from "../core-contracts.ts";
+import { findWave, noteToSupervisor } from "../wave-store.ts";
+import { waveContractName, writePlanContract, writeWaveContract } from "../contracts.ts";
 import { CONTRACT_DIR, contractKind, decisionsFactText, type WaveDecision } from "../contracts.ts";
 import type { SpecificationContracts } from "../answers.ts";
 import { ARCHITECT_DONE_TOOL, ARCHITECT_PLAN_ENV } from "../architect.ts";
@@ -26,7 +27,6 @@ import { mapToolContext, registerMapTools } from "./map-tools.ts";
 import { headCommit } from "repo-map";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
 import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
-import { WAVE_TASK_FIELDS } from "../feature.ts";
 import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { FactoryError, isRecord } from "../util.ts";
@@ -72,13 +72,6 @@ function stubEarlierToolResults(pi: ExtensionAPI): void {
 async function rulingCall(wave: string, params: Record<string, unknown>): Promise<void> {
   const { origin } = (await findWave(wave)).declaration;
   await callFactoryTool(params, "supervisor", { origin: origin ?? undefined });
-}
-
-/** The id of the wave's task `key`: its task's, or its pending spec's before it started. */
-async function waveTaskId(wave: string, key: string): Promise<string> {
-  const task = (await findWave(wave)).fold.tasks.find((candidate) => candidate.key === key);
-  if (task === undefined) throw new FactoryError("refused", `no task ${key} in the wave`);
-  return task.taskId ?? task.id;
 }
 
 /** Runs each write after the one before: Pi runs a block's calls at once, and a write may name a key written earlier in it. */
@@ -248,7 +241,6 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       const fields = Object.fromEntries(CHANGE_TASK_FIELDS.filter((field) => record[field] !== undefined).map((field) => [field, record[field]]));
       if (key === undefined || Object.keys(fields).length === 0) return toolError(`change_task: give the key and at least one of ${CHANGE_TASK_FIELDS.join(", ")}`);
       try {
-        await waveTaskId(ids.wave, key);
         await rulingCall(ids.wave, { action: "tasks.update", wave: ids.wave, key, ...fields });
         return toolText(`Task ${key} has the new ${Object.keys(fields).join(", ")}; the coder of a started task was told what changed.`);
       } catch (error) {
@@ -267,9 +259,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       const message = nonEmptyString(isRecord(params) ? params.message : undefined);
       if (key === undefined || message === undefined) return toolError("retry_task: key and message must not be empty");
       try {
-        const id = await waveTaskId(ids.wave, key);
-        await rulingCall(ids.wave, { action: "tasks.retry", id });
-        await rulingCall(ids.wave, { action: "tasks.message", id, text: message });
+        await rulingCall(ids.wave, { action: "tasks.retry", wave: ids.wave, key, message });
         return toolText(`Task ${key} retried with your message.`);
       } catch (error) {
         return failed(error);
@@ -287,8 +277,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       const message = nonEmptyString(isRecord(params) ? params.message : undefined);
       if (key === undefined || message === undefined) return toolError("message_task: key and message must not be empty");
       try {
-        const id = await waveTaskId(ids.wave, key);
-        await rulingCall(ids.wave, { action: "tasks.message", id, text: message });
+        await rulingCall(ids.wave, { action: "tasks.message", wave: ids.wave, key, text: message });
         return toolText(`Task ${key}'s coder got your message.`);
       } catch (error) {
         return failed(error);
