@@ -25,10 +25,6 @@ export function scrub(text: string, keepPaths = false): string {
   return (keepPaths ? homeless : withoutPaths(homeless)).replace(UUID, "$1");
 }
 
-export function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
-}
-
 // ---- errors ----
 
 function wayOut(error: { code: string; message: string; detail?: { force?: boolean } }): string {

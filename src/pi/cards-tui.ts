@@ -8,8 +8,8 @@
 import { BRAINSTORM_DIFF } from "./brainstorm-session.ts";
 import { getMarkdownTheme, type ExtensionAPI, type Theme, type ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
 import { Markdown, Text, truncateToWidth, wrapTextWithAnsi, type Component } from "@earendil-works/pi-tui";
-import { duration, type CardFinding, type CardTask, type FactoryCard } from "../cards.ts";
-import { dollars } from "../util.ts";
+import type { CardFinding, CardTask, FactoryCard } from "../cards.ts";
+import { dollars, duration, splitTitle } from "../util.ts";
 
 /** The factory's icon, on every card and every `factory` tool call. */
 export const FACTORY_ICON = "◆";
@@ -19,8 +19,6 @@ const STATUS_KEY = "factory-cards";
 const ROWS = 4;
 const TEXT_LINES = 8;
 const SEVERITIES: readonly CardFinding["severity"][] = ["blocker", "major", "minor"];
-/** `type(scope)!: text` of a conventional commit title; the prefix without its colon. */
-const CONVENTIONAL_TITLE = /^([a-z]+(?:\([^)]*\))?!?):\s*(.*)$/s;
 const COLUMN_GAP = "  ";
 
 export type CardTheme = Pick<Theme, "fg" | "bold">;
@@ -62,12 +60,6 @@ export function contentText(content: unknown): string {
 function indented(text: string, width: number, indent = "  "): string[] {
   const room = Math.max(1, width - indent.length);
   return text.split("\n").flatMap((line) => wrapTextWithAnsi(line, room).map((part) => indent + part));
-}
-
-/** A title split at its conventional prefix; no prefix leaves `prefix` empty. */
-function splitTitle(title: string): { prefix: string; text: string } {
-  const match = CONVENTIONAL_TITLE.exec(title);
-  return match ? { prefix: match[1]!, text: match[2]! } : { prefix: "", text: title };
 }
 
 type TitleEntry = { title: string; note?: string };

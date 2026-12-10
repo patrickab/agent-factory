@@ -38,7 +38,7 @@ import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, 
 import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
-import { addUsage, cents, FactoryError, isRecord, jsonLines, piUsage, short, writeAtomic } from "./util.ts";
+import { addUsage, FactoryError, isRecord, jsonLines, piUsage, plural, roundDollars, short, writeAtomic } from "./util.ts";
 import { appendWaveEvents, listWaves, readWave, waveFinal, type NewWaveEvent } from "./waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { pokeWave } from "./wave-poke.ts";
@@ -371,7 +371,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
     settings: snapshot?.task.settings ?? null,
     agents,
     rounds: agents === null ? [] : rounds.map(({ round, trigger, reviewed }) => ({ round, trigger, coder: agents.coder, reviewer: reviewed && isOwnReviewer ? agents.reviewer : null })),
-    usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
+    usage: usage === null ? null : { ...usage, cost: roundDollars(usage.cost) },
     lastMessage,
     context,
     failure: last?.state === "blocked" ? last.failure : null,
@@ -493,10 +493,6 @@ async function requireNoRunner(record: TaskRecord): Promise<void> {
 async function sendToRestingTask(record: TaskRecord, message: string, env: RunnerEnv | undefined): Promise<void> {
   await requireNoRunner(record);
   await sendCommand(record, message, env);
-}
-
-function plural(count: number, word: string): string {
-  return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
 /** `1 unmerged commit (not on main)`, the count always named. */

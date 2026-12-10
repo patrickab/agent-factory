@@ -1,5 +1,5 @@
 /** `decisions.list`: a session's decisions in order (`decisions.ts`, contract `cards`). */
-import { plural } from "./agent-view.ts";
+import { plural } from "./util.ts";
 import { card } from "./cards.ts";
 import { nonEmpty } from "./core-shared.ts";
 import { readDecisions, type DecisionEntry } from "./decisions.ts";

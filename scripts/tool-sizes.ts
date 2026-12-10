@@ -3,7 +3,7 @@
  * - Size of a tool = characters of `name` + `description` + `JSON.stringify(parameters)`
  * - Enumerates through a stand-in pi, no model; runs in a temp HOME, agent dir and repo it removes at the end
  * - `brainstorm` is left out: it registers only with a brainstorm store or a marked session
- * Run: `bun scripts/tool-sizes.ts`
+ * Run: `bun scripts/tool-sizes.ts`; the report goes to stdout, no file is written (redirect it to keep one)
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -146,7 +146,7 @@ function render(reports: RoleReport[]): string {
   const lines = [
     "# Tool sizes",
     "",
-    "Characters of `name` + `description` + `JSON.stringify(parameters)` of every tool the factory registers, per role; regenerate with `bun scripts/tool-sizes.ts`.",
+    "Characters of `name` + `description` + `JSON.stringify(parameters)` of every tool the factory registers, per role; printed by `bun scripts/tool-sizes.ts`.",
     "",
     "## Totals",
     "",

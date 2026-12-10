@@ -11,7 +11,7 @@ import { createInterface } from "node:readline";
 import { unlockFile } from "./lock.ts";
 import { AGENT_VALUE_NAMES, ASSIGNMENT_ENV } from "./pi/agent-values.ts";
 import { codeStamp, hostPaths, type Assignment, type CallerLine, type HostLine, type PiEvent, type RunEnd } from "./pi-slot-host.ts";
-import { AGENT_ROLE_ENV, extensionArgs, ROLE_SETTINGS } from "./role-settings.ts";
+import { AGENT_ROLE_ENV, CACHE_RETENTION, extensionArgs } from "./role-settings.ts";
 import { moveSession, sessionFolder } from "./session-move.ts";
 import { FactoryError, writeAtomic } from "./util.ts";
 
@@ -49,8 +49,7 @@ const pi = Bun.spawn(["pi", "--mode", "rpc", "--session-dir", paths.sessions, ..
 function piEnv(): Record<string, string | undefined> {
   const env: Record<string, string | undefined> = { ...process.env };
   for (const name of AGENT_VALUE_NAMES) delete env[name];
-  // Every role has the same retention, so the warm pi can carry it.
-  return { ...env, [ASSIGNMENT_ENV]: paths.assignment, PI_CACHE_RETENTION: ROLE_SETTINGS.coder.cacheRetention };
+  return { ...env, [ASSIGNMENT_ENV]: paths.assignment, PI_CACHE_RETENTION: CACHE_RETENTION };
 }
 
 function writeToPi(command: PiEvent): void {

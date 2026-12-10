@@ -11,7 +11,7 @@ import { orchestratorHome, turnSubject } from "./orchestrator.ts";
 import { turnSession } from "./plan-views.ts";
 import { choice, line, Log, number, record, text, type Item } from "memory-store";
 import { reviewerSession } from "./review.ts";
-import { ROLE_SETTINGS, type AgentRole, type RoleSettings } from "./role-settings.ts";
+import { CACHE_RETENTION, type AgentRole } from "./role-settings.ts";
 import { sessionEntries, sessionFilePath } from "./runner.ts";
 import { scoutDirs, type ScoutCaller } from "./scouts.ts";
 import { messageText } from "./state.ts";
@@ -25,7 +25,7 @@ import type { WaveFile } from "./waves.ts";
 export const SESSION_ROLES = ["coder", "documenter", "reviewer", "orchestrator", "scout", "architect"] as const satisfies readonly AgentRole[];
 export type SessionRole = (typeof SESSION_ROLES)[number];
 
-const CACHE_LIFETIME_MS: Record<RoleSettings["cacheRetention"], number> = { short: 5 * 60_000, long: 60 * 60_000 };
+const CACHE_LIFETIME_MS: Record<typeof CACHE_RETENTION, number> = { short: 5 * 60_000, long: 60 * 60_000 };
 
 export interface ColdResume {
   at: string;
@@ -77,7 +77,7 @@ function causeOf(before: readonly Entry[], role: SessionRole): string {
 
 /** The cold resumes among the requests of one session file's entries, in file order. */
 export function coldResumes(entries: readonly Entry[], role: SessionRole): ColdResume[] {
-  const lifetimeMs = CACHE_LIFETIME_MS[ROLE_SETTINGS[role].cacheRetention];
+  const lifetimeMs = CACHE_LIFETIME_MS[CACHE_RETENTION];
   const resumes: ColdResume[] = [];
   entries.forEach((entry, index) => {
     if (!isRequest(entry) || index === 0) return;

@@ -1,6 +1,6 @@
 /** The tasks: start, look at, steer and remove them (`core-tasks.ts`). */
 import { TASK_LANES, TASK_ROLES, THINKING_LEVELS, TIERS } from "./answers.ts";
-import { plural } from "./agent-view.ts";
+import { plural } from "./util.ts";
 import { card, decision, taskCard, taskState, waveCard } from "./cards.ts";
 import { TASK_HANDLERS, type PendingCancel, type TaskView } from "./core-tasks.ts";
 import { isFinal } from "./state.ts";

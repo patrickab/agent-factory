@@ -1,6 +1,6 @@
 /** The waves: a planned set of tasks on one branch, reviewed and merged once (`wave-start.ts`, `core-waves.ts`, `wave-views.ts`). */
 import { card, decision, waveCard, waveState } from "./cards.ts";
-import { plural } from "./agent-view.ts";
+import { plural } from "./util.ts";
 import type { Params } from "./core-shared.ts";
 import { WAVE_HANDLERS } from "./core-waves.ts";
 import { type SessionCost, WAVE_VIEW_HANDLERS } from "./wave-views.ts";

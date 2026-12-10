@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { sessionSummary } from "./core-tasks.ts";
 import type { AgentRow, ArchitectTurnView, ArchitectView, PlanView, Usage } from "./answers.ts";
 import { architectDir, architectLockPath, architectsRoot, readArchitectLog } from "./architect.ts";
-import { addUsage, cents, NO_USAGE } from "./util.ts";
+import { addUsage, NO_USAGE, roundDollars } from "./util.ts";
 import { lockHeld } from "./lock.ts";
 import { scoutUsage } from "./scouts.ts";
 import { byStarted, readScouts, rowUsage, scoutAgentRow } from "./wave-views.ts";
@@ -25,7 +25,7 @@ export async function planView(store: string): Promise<PlanView | null> {
   return {
     plan: store,
     architect,
-    usage: { ...usage, cost: cents(usage.cost) },
+    usage: { ...usage, cost: roundDollars(usage.cost) },
     agents: byStarted([...architectRows, ...scouts.map((scout) => scoutAgentRow(scout, null))]),
   };
 }
@@ -52,7 +52,7 @@ export async function architectView(store: string): Promise<ArchitectView | null
   const usage = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.usage), null);
   const firstTurn = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.firstTurnUsage), null);
   const agent = events.findLast((event) => event.kind === "launch")?.agent ?? null;
-  return { agent, usage: usage === null ? null : { ...usage, cost: cents(usage.cost) }, context: summaries.at(-1)!.context, firstTurn, time, turns };
+  return { agent, usage: usage === null ? null : { ...usage, cost: roundDollars(usage.cost) }, context: summaries.at(-1)!.context, firstTurn, time, turns };
 }
 
 function architectAgentRow(store: string, architect: ArchitectView): AgentRow {

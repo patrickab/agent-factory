@@ -17,7 +17,7 @@ import { recordGraph } from "./brainstorm-graph.ts";
 import { planNameOf } from "./feature-plans.ts";
 import type { MapReport } from "./map-use.ts";
 import type { WaveLook } from "./wave-views.ts";
-import { cents, kiloTokens } from "./util.ts";
+import { kiloTokens, roundDollars, splitTitle } from "./util.ts";
 import { waveFinal, type AgentTotal, type EndedFold, type Totals } from "./waves.ts";
 
 /** A done task's own time (ms, all its states) and cost (dollars). */
@@ -35,26 +35,24 @@ export type TreeWave = Pick<WaveLook, "view" | "agents" | "began" | "ended">;
 const RECENT_PLANS = 10;
 const ATTENTION_TASK_STATES: readonly string[] = ["blocked", "waiting_approve"];
 const SCOUT_ROW_STATUSES: readonly string[] = ["queued", "running", "interrupted"];
-/** `type(scope)!: text`: the prefix without its colon, then the text. */
-const CONVENTIONAL_TITLE = /^([a-z]+(?:\([^()]*\))?!?):\s*(.*)$/i;
 
 /** A row's fields that most rows leave empty. */
 const EMPTY_ROW = { mark: null, time: null, context: null, tier: null, count: null, type: null, prefix: "", description: "", step: "", facts: [], cost: null, status: "", open: true, detail: null, map: null, rows: [] } satisfies Omit<TreeRow, "id" | "kind" | "name">;
 
-function oneLine(text: string): string {
+/** A row's text: every whitespace run collapsed, scrubbed. */
+function rowText(text: string): string {
   return scrub(text.replace(/\s+/g, " ").trim());
 }
 
-/** A title split into its conventional prefix and its text. */
-function splitTitle(title: string): Pick<TreeRow, "prefix" | "description"> {
-  const line = oneLine(title);
-  const match = CONVENTIONAL_TITLE.exec(line);
-  return match === null ? { prefix: "", description: line } : { prefix: match[1]!, description: match[2]! };
+/** A title as a row's conventional prefix and its description. */
+function titleFields(title: string): Pick<TreeRow, "prefix" | "description"> {
+  const { prefix, text } = splitTitle(rowText(title));
+  return { prefix, description: text };
 }
 
 function sumCost(costs: readonly (number | null)[]): number | null {
   const known = costs.filter((cost) => cost !== null);
-  return known.length === 0 ? null : cents(known.reduce((sum, cost) => sum + cost, 0));
+  return known.length === 0 ? null : roundDollars(known.reduce((sum, cost) => sum + cost, 0));
 }
 
 /** `WaveView.stuck`, or building with tasks that can never start (`unreachableTasks`). */
@@ -98,14 +96,14 @@ function waveStatus(view: WaveView): string {
 }
 
 function taskRow(task: WaveView["tasks"][number], agents: readonly AgentRow[]): TreeRow {
-  const base = { ...EMPTY_ROW, ...splitTitle(task.title), id: `task:${task.id}`, kind: "task" as const, type: task.role, mark: taskMark(task), name: oneLine(task.key) };
+  const base = { ...EMPTY_ROW, ...titleFields(task.title), id: `task:${task.id}`, kind: "task" as const, type: task.role, mark: taskMark(task), name: rowText(task.key) };
   if (task.state === "pending") {
     const facts = task.after.length > 0 ? [`after ${task.after.join(", ")}`] : [];
     return { ...base, tier: null, facts, status: "pending" };
   }
   const agent = agents.find((row) => row.id === `${task.role}:${task.id}`);
   const numbers = agent === undefined ? { tier: null, status: task.state } : agentNumbers(agent);
-  const facts = task.stackedOn.length > 0 ? [`stacked on ${task.stackedOn.map(oneLine).join(", ")}`] : [];
+  const facts = task.stackedOn.length > 0 ? [`stacked on ${task.stackedOn.map(rowText).join(", ")}`] : [];
   return { ...base, ...numbers, facts, detail: { kind: "task", id: task.id } };
 }
 
@@ -115,9 +113,9 @@ function waveChildren({ view, agents }: TreeWave): TreeRow[] {
     const agent = agents.find((candidate) => candidate.type === kind);
     if (agent === undefined) continue;
     const facts = kind === "orchestrator" && agent.usage !== null ? [`${kiloTokens(agent.usage.output)} out`] : [];
-    rows.push({ ...EMPTY_ROW, ...agentNumbers(agent), id: agent.id, kind, mark: waveAgentMark(agent), name: kind, description: oneLine(agent.description), facts, detail: { kind, id: view.id } });
+    rows.push({ ...EMPTY_ROW, ...agentNumbers(agent), id: agent.id, kind, mark: waveAgentMark(agent), name: kind, description: rowText(agent.description), facts, detail: { kind, id: view.id } });
   }
-  const why = needsSupervisor(view) ? oneLine(view.detail ?? view.reason ?? "") : "";
+  const why = needsSupervisor(view) ? rowText(view.detail ?? view.reason ?? "") : "";
   if (why !== "") rows.push({ ...EMPTY_ROW, id: `why:${view.id}`, kind: "why", name: "", description: why });
   const isTaskFinished = (task: WaveView["tasks"][number]) => task.state === "done" || task.state === "cancelled";
   rows.push(...view.tasks.filter((task) => !isTaskFinished(task)).map((task) => taskRow(task, agents)));
@@ -146,7 +144,7 @@ function waveRow(wave: TreeWave, tags: ReadonlyMap<string, string>, now: number)
   const { view, began, ended } = wave;
   const rejections = view.reviews.filter((review) => review.verdict === "rejected").length;
   const isQueued = view.stage === "queued";
-  const waveNames = (ids: readonly string[]) => ids.map((id) => oneLine(tags.get(id) ?? id.slice(0, 8))).join(", ");
+  const waveNames = (ids: readonly string[]) => ids.map((id) => rowText(tags.get(id) ?? id.slice(0, 8))).join(", ");
   const facts = [
     isQueued && view.after.length > 0 ? `after ${waveNames(view.after)}` : "",
     view.stackedOn.length > 0 ? `stacked on ${waveNames(view.stackedOn)}` : "",
@@ -155,14 +153,14 @@ function waveRow(wave: TreeWave, tags: ReadonlyMap<string, string>, now: number)
   ].filter((fact) => fact !== "");
   return {
     ...EMPTY_ROW,
-    ...splitTitle(view.title),
+    ...titleFields(view.title),
     id: `wave:${view.id}`,
     kind: "wave",
     type: "wave",
     mark: waveMark(view),
     time: (ended === null ? now : Date.parse(ended)) - Date.parse(began ?? view.createdAt),
     count: { done: view.counts.done, total: view.counts.total, of: "tasks" },
-    name: oneLine(basename(view.repo)),
+    name: rowText(basename(view.repo)),
     facts,
     cost: view.usage?.cost ?? null,
     status: waveStatus(view),
@@ -176,16 +174,16 @@ function foldRow(fold: EndedFold): TreeRow {
   const rejections = fold.reviews.filter((review) => review.verdict === "rejected").length;
   return {
     ...EMPTY_ROW,
-    ...splitTitle(fold.title),
+    ...titleFields(fold.title),
     id: `wave:${fold.id}`,
     kind: "wave",
     type: "wave",
     mark: fold.stage === "merged" ? "done" : "cancelled",
     time: Date.parse(fold.totals.ended) - Date.parse(fold.totals.began),
     count: { done: fold.totals.tasks, total: fold.tasks.length, of: "tasks" },
-    name: oneLine(basename(fold.repo)),
+    name: rowText(basename(fold.repo)),
     facts: rejections > 0 ? [`${rejections} rejections`] : [],
-    cost: cents(fold.totals.cost),
+    cost: roundDollars(fold.totals.cost),
     status: fold.stage,
     open: false,
   };
@@ -194,10 +192,10 @@ function foldRow(fold: EndedFold): TreeRow {
 /** What moves a wave now (its active agents, its working tasks), else why it waits. */
 function waveStep({ view, agents }: TreeWave): string {
   const isTaskAgent = (agent: AgentRow) => TASK_ROLES.includes(agent.type as TaskRole);
-  const activeAgents = agents.filter((agent) => agent.active && !isTaskAgent(agent)).map((agent) => oneLine(agent.description));
-  const workingTasks = view.tasks.filter((task) => taskMark(task) === "working").map((task) => oneLine(task.key));
+  const activeAgents = agents.filter((agent) => agent.active && !isTaskAgent(agent)).map((agent) => rowText(agent.description));
+  const workingTasks = view.tasks.filter((task) => taskMark(task) === "working").map((task) => rowText(task.key));
   const moving = [...activeAgents, ...workingTasks].filter((part) => part !== "");
-  return moving.length > 0 ? moving.join(", ") : oneLine(view.detail ?? view.reason ?? "");
+  return moving.length > 0 ? moving.join(", ") : rowText(view.detail ?? view.reason ?? "");
 }
 
 /** A wave as the groups and plans read it, looked or known only by its fold. */
@@ -233,7 +231,7 @@ function foldEntry(fold: EndedFold): WaveEntry {
 
 function scoutRow(scout: AgentRow): TreeRow {
   const mark: TreeMark = scout.active ? "working" : scout.status === "interrupted" ? "attention" : "waiting";
-  return { ...EMPTY_ROW, ...agentNumbers(scout), id: scout.id, kind: "scout", mark, name: "scout", description: oneLine(scout.description) };
+  return { ...EMPTY_ROW, ...agentNumbers(scout), id: scout.id, kind: "scout", mark, name: "scout", description: rowText(scout.description) };
 }
 
 function liveScouts(plan: PlanView): AgentRow[] {
@@ -257,8 +255,8 @@ function architectRow(plan: PlanView): TreeRow {
     kind: "architect",
     mark,
     name: "architect",
-    description: oneLine(agent.description),
-    facts: [oneLine(plan.plan)],
+    description: rowText(agent.description),
+    facts: [rowText(plan.plan)],
     detail: { kind: "architect", id: plan.plan },
   };
 }
@@ -266,7 +264,7 @@ function architectRow(plan: PlanView): TreeRow {
 /** A task outside a wave, from its agent's row. */
 function outsideTaskRow(agent: AgentRow): TreeRow {
   const mark: TreeMark = agent.active ? "working" : agent.status === "done" ? "done" : agent.status === "cancelled" ? "cancelled" : agent.status === "waiting_answer" ? "question" : [...ATTENTION_TASK_STATES, "interrupted"].includes(agent.status) ? "attention" : "waiting";
-  return { ...EMPTY_ROW, ...agentNumbers(agent), ...splitTitle(agent.description), id: agent.id, kind: "task", mark, name: "task", detail: { kind: "task", id: agent.id.slice(agent.id.indexOf(":") + 1) } };
+  return { ...EMPTY_ROW, ...agentNumbers(agent), ...titleFields(agent.description), id: agent.id, kind: "task", mark, name: "task", detail: { kind: "task", id: agent.id.slice(agent.id.indexOf(":") + 1) } };
 }
 
 /**
@@ -282,7 +280,7 @@ function brainstormRow(look: BrainstormLook): TreeRow {
     const isOnPath = (child: GraphNode) => id.split("/").includes(child.id);
     const children = graph.nodes.filter((child) => child.from.includes(node.id) && !isOnPath(child));
     const rows = children.map((child) => nodeRow(id, child));
-    return { ...EMPTY_ROW, id, kind: "brainstorm-item", name: node.id, description: oneLine(node.title), status: node.status, open: false, rows };
+    return { ...EMPTY_ROW, id, kind: "brainstorm-item", name: node.id, description: rowText(node.title), status: node.status, open: false, rows };
   };
   const rows = graph.nodes.filter((node) => node.from.length === 0).map((node) => nodeRow("brainstorm", node));
   // A node only on a cycle has no root above it, so it stands at the top as well.
@@ -382,8 +380,8 @@ function planRow(plan: Plan, maps: Readonly<Record<string, MapReport>>): TreeRow
     mark,
     time: plan.time,
     count: { done: delivered.size, total: specifications.size, of: "specifications" },
-    name: oneLine(plan.name),
-    description: oneLine(repositories.join(", ")),
+    name: rowText(plan.name),
+    description: rowText(repositories.join(", ")),
     cost: plan.cost,
     status: mark,
     open: false,
@@ -411,7 +409,7 @@ function nowRows(waves: readonly WaveEntry[], plans: readonly PlanView[], tasks:
   const rows: OpenRow[] = [];
   for (const wave of waves) {
     if (wave.look === null || waveFinal(wave.stage) || wave.stage === "queued") continue;
-    const planFact = wave.plan === null ? [] : [oneLine(planNameOf(wave.plan))];
+    const planFact = wave.plan === null ? [] : [rowText(planNameOf(wave.plan))];
     const row = { ...wave.row, step: waveStep(wave.look), facts: [...planFact, ...wave.row.facts] };
     rows.push({ row, needsRuling: wave.needsRuling, since: wave.createdAt });
   }
@@ -475,9 +473,9 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
   const header: TreeHeader = {
     active: agents.filter((agent) => agent.active).length,
     cost: sumCost(costs) ?? 0,
-    costPerTask: perTaskCost === null ? null : cents(perTaskCost),
+    costPerTask: perTaskCost === null ? null : roundDollars(perTaskCost),
     timePerTask: perAveragedTask(sumOverAveraged((plan) => plan.doneTaskTime)),
-    allInCostPerTask: allInCost === null ? null : cents(allInCost),
+    allInCostPerTask: allInCost === null ? null : roundDollars(allInCost),
     planTimePerTask: perAveragedTask(sumOverAveraged((plan) => plan.time ?? 0)),
     averagedPlans: averaged.length,
   };
@@ -515,5 +513,5 @@ export function agentTable(waves: readonly Pick<WaveLook, "agents">[], plans: re
       entry.time += total.time;
     }
   }
-  return { rows, foot: [...foot.values()].map((entry) => ({ ...entry, cost: cents(entry.cost) })) };
+  return { rows, foot: [...foot.values()].map((entry) => ({ ...entry, cost: roundDollars(entry.cost) })) };
 }

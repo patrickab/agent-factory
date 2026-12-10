@@ -9,7 +9,7 @@ import { waveContracts } from "./core-contracts.ts";
 import { requireSpecifications, syncConflictText, syncPlanBranch } from "./feature-plans.ts";
 import { readPlanState } from "./plan-state.ts";
 import { launchSpec } from "./core-plan.ts";
-import { nonEmpty, oneLine, primaryOf, tagParam, type Handler } from "./core-shared.ts";
+import { nonEmpty, primaryOf, tagParam, type Handler } from "./core-shared.ts";
 import { coderModels } from "./core-settings.ts";
 import { cancelTask, findTask, taskView } from "./core-tasks.ts";
 import { checkedOutBranch, git, taskBase } from "./git.ts";
@@ -21,7 +21,7 @@ import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleMode
 import { listTasks, type TaskRecord } from "./tasks.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { taskMarkdown } from "./task-shape.ts";
-import { errorText, FactoryError, isRecord, short } from "./util.ts";
+import { errorText, FactoryError, isRecord, oneLine, short } from "./util.ts";
 import { appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave, removeWave, waveTasksMerged, waveClosed, isThinkingLevel, type NewWaveEvent, type WaveFile, type WaveFold } from "./waves.ts";
 import { passedReview, stackOf, startableKeys, startsTasks, unreachableKeys, validateTaskSpecs, checkFileOverlaps, type TaskStates } from "./wave-tasks.ts";
 import { liveWaveRunners, pokeWave, stopWaveRunners, waveDir } from "./wave-poke.ts";

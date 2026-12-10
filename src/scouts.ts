@@ -18,7 +18,7 @@ import { factoryHome } from "./settings.ts";
 import { stopProcesses, type RunnerEnv } from "./spawn.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
 import { messageText } from "./state.ts";
-import { addUsage, cents, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage } from "./util.ts";
+import { addUsage, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage, roundDollars } from "./util.ts";
 
 export const SCOUT_LIMIT = 4;
 
@@ -281,7 +281,7 @@ export async function scoutView(dir: string): Promise<ScoutView> {
     error: fold.error,
     running,
     interrupted: !FINAL_SCOUT_STATES.includes(fold.state) && !running,
-    usage: fold.usage === null ? null : { ...fold.usage, cost: cents(fold.usage.cost) },
+    usage: fold.usage === null ? null : { ...fold.usage, cost: roundDollars(fold.usage.cost) },
     runningSince: fold.runningSince,
     endedAt: fold.endedAt,
     report,

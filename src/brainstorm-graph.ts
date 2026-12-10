@@ -11,7 +11,7 @@
  */
 import type { Item } from "memory-store";
 import { type AgentRow, BRAINSTORM_RECORDS, type BrainstormGraph, type BrainstormLook, type BrainstormRecordName, type GraphNode, type GraphNodeKind, type GraphStatus, type State, type WaveStage } from "./answers.ts";
-import { cacheHitRate, cents } from "./util.ts";
+import { cacheHitRate, roundDollars } from "./util.ts";
 
 export type GraphTaskInput = { id: string; title: string; state: State | "pending" };
 export type GraphWaveInput = { id: string; tag: string; title: string; planName: string; stage: WaveStage; specifications: string[]; tasks: GraphTaskInput[] };
@@ -115,7 +115,7 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
   const sumsAgents = (node: GraphNode) => node.kind === "plan" || node.kind === "wave" || node.kind === "task";
   for (const { node } of draft.filter(({ node }) => sumsAgents(node))) {
     const agents = [...descendantsOf(node.id)].map((id) => nodeById.get(id)!).filter((member) => member.kind === "agent");
-    node.cost = cents(agents.reduce((sum, agent) => sum + agent.cost, 0));
+    node.cost = roundDollars(agents.reduce((sum, agent) => sum + agent.cost, 0));
     node.tokens = { input: agents.reduce((sum, agent) => sum + agent.tokens.input, 0), output: agents.reduce((sum, agent) => sum + agent.tokens.output, 0) };
   }
 
@@ -123,7 +123,7 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
   const sumsWork = (node: GraphNode) => node.kind === "idea" || node.kind === "decision" || node.kind === "specification";
   for (const { node } of draft.filter(({ node }) => sumsWork(node))) {
     const workItems = [...descendantsOf(node.id)].filter((id) => workNodes.has(id)).map((id) => nodeById.get(id)!);
-    node.cost = cents(workItems.reduce((sum, workNode) => sum + workNode.cost, 0));
+    node.cost = roundDollars(workItems.reduce((sum, workNode) => sum + workNode.cost, 0));
     node.tokens = { input: workItems.reduce((sum, workNode) => sum + workNode.tokens.input, 0), output: workItems.reduce((sum, workNode) => sum + workNode.tokens.output, 0) };
   }
 

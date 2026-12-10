@@ -1,7 +1,7 @@
 /** Models, repositories, branches, settings and factory.yaml (`core-settings.ts`). */
 import { SETTINGS_HANDLERS } from "./core-settings.ts";
 import { card, fenced, type CardRow } from "./cards.ts";
-import { plural } from "./agent-view.ts";
+import { plural } from "./util.ts";
 import type { Params } from "./core-shared.ts";
 import { feature, REPO, spec } from "./feature.ts";
 import { schemaOf } from "./settings.ts";

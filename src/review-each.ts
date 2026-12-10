@@ -10,7 +10,6 @@
 import { join } from "node:path";
 import { compose, deliveredUses, taskMap, type ContextInputs } from "./context-launcher.ts";
 import { recordMapUse } from "./map-use.ts";
-import { oneLine } from "./core-shared.ts";
 import { type FactoryConfig, loadTaskFiles, protectedPaths } from "./config.ts";
 import { readFile } from "node:fs/promises";
 import { contractsByStability, readContract, stampOf, type ContractFacts } from "./contracts.ts";
@@ -23,7 +22,7 @@ import { lastFactoryState, sessionEntries, sessionFilePath } from "./runner.ts";
 import type { Finding } from "./answers.ts";
 import { approvedFrom, type Task, followUpMessages, type GateData, rejectingLines, type ReviewData, type ReviewStatus } from "./state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
-import { errorText, isBusy, NO_USAGE } from "./util.ts";
+import { errorText, isBusy, NO_USAGE, oneLine } from "./util.ts";
 import { taskMarkdown } from "./task-shape.ts";
 import { loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import { waveReviewsDir } from "./wave-poke.ts";

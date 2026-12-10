@@ -9,7 +9,7 @@
 import { readdir, realpath } from "node:fs/promises";
 import type { FactoryCard } from "./cards.ts";
 import { withContractsLock } from "./contracts.ts";
-import { byId, oneLine, type Handler } from "./core-shared.ts";
+import { byId, type Handler } from "./core-shared.ts";
 import { approveRestingTask, cancelTask, droppedWork, refusal, retryRestingTask, taskLook, taskView, withTaskLock, type TaskView } from "./core-tasks.ts";
 import { git } from "./git.ts";
 import { syncConflictText, syncPlanBranch } from "./feature-plans.ts";
@@ -22,7 +22,7 @@ import type { State, Usage, WaveDeclaration, WaveStage, WaveView } from "./answe
 import { isFinal, type Spent } from "./state.ts";
 import { listTasks, sessionTask, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
 import { testFiles } from "./task-shape.ts";
-import { errorText, FactoryError, ifMissing, isBusy, short } from "./util.ts";
+import { errorText, FactoryError, ifMissing, isBusy, oneLine, short } from "./util.ts";
 import { appendWaveEvents, listWaves, readWave, removeWave, waveFinal, type NewWaveEvent, type WaveFile, type WaveFold } from "./waves.ts";
 import { type TaskStates } from "./wave-tasks.ts";
 import { isWaveId, liveWaveRunners, lockWave, pokeWave, stopWaveRunners, waveLockPath, wavesDir } from "./wave-poke.ts";

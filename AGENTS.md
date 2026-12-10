@@ -109,45 +109,10 @@ a model or the network.
   updates its spec (summary and params); `README.md` and `VIEWS.md` change only when a concept changes
 - Gates: `bun run types`, `bun scripts/changed-tests.ts` (`--all` for the whole suite)
 - Modules live flat in `src/` (and `src/pi/`)
-- Wave code is split by concern; a change goes to the file of its concern:
-  - `src/waves.ts`: a wave's record, events and the fold to its state (pure)
-  - `src/wave-tasks.ts`: when a wave's tasks may start, and the checks of task specs (pure)
-  - `src/core-waves.ts`: `waves.retry`/`approve`/`cancel`/`remove` handlers and what every wave module shares
-  - `src/wave-start.ts`: `waves.start`/`waves.add`, starting queued waves and a wave's tasks
-  - `src/wave-views.ts`: `waves.get`/`waves.list`/`sessions.cost` and what the runner, plugin and notifier read
-  - `src/plan-views.ts`: a plan's architect and plan scouts as clients see them (`PlanView`)
-  - `src/wave-fixes.ts`: conflict tasks and the reviewer's `fix:` tasks
-  - `src/wave-runner.ts`: the runner's entry (`bun wave-runner.ts <wave id>`) and its step loop
-  - `src/wave-process.ts`: the runner process's state (`CommandRunner`, stop flag), log, stage changes, held review pi-slot
-  - `src/wave-build.ts`: the stages orchestrating and building: orchestrator turn, rulings, relays
-  - `src/wave-review.ts`: the stages reviewing and merging
-  - `src/wave-plan.ts`: a plan's advance, landing and report after a wave ends
-  - Rule: `wave-process`, `wave-build`, `wave-review` and `wave-plan` are imported only by the runner, each other and
-    tests, never by a core module, the CLI or the Pi plugin
+- Wave code is split by concern; a change goes to the module of its concern (each module's header says which). The
+  wave runner's stage modules (`src/wave-process.ts`, `src/wave-build.ts`, `src/wave-review.ts`, `src/wave-plan.ts`)
+  are imported only by the runner, each other and tests, never by a core module, the CLI or the Pi plugin
 - Run a single test file with `env bun test <file>`: an output filter on some machines rewrites plain `bun test` output
   to a wrong summary
-- Every enumeration has one home; everything else reads it. A new member is added there and nowhere else:
-  - `src/answers.ts` holds every type and enumeration a client's answer reaches (`waves.list`, `brainstorm.get`,
-    `plans.get`); it imports nothing, so a type those answers come to reach moves there
-  - task states: `State` in `src/answers.ts`; resting and final states, session entries: `RESTING_STATES`,
-    `FINAL_STATES`, `EntryData` in `src/state.ts`
-  - launch contexts (each role's system prompt, first message and tools): `ContextRole`, `CONTEXTS`, `roleTools`, `ToolRole` in `src/context-launcher.ts`
-  - agent roles and their pi settings (cache retention, extensions): `AGENT_ROLES`, `ROLE_SETTINGS`,
-    `FACTORY_EXTENSIONS` in `src/role-settings.ts`
-  - wave stages and block reasons: `WaveStage`, `WaveReason` in `src/answers.ts`; resting, final and attention stages,
-    log events: `RESTING_WAVE_STAGES`, `WAVE_FINAL_STAGES`, `WAVE_ATTENTION_STAGES`, `WaveEvent` in `src/waves.ts`
-  - the tree's row kinds, types and marks: `TreeRowKind`, `TreeRowType`, `TreeMark` in `src/answers.ts`; the agents
-    table's columns: `AGENT_COLUMNS` in `src/session-widget.ts`
-  - actions and the decisions they record: each feature's `actions` (`decides`) in `src/feature-<name>.ts`, listed
-    by `src/features.ts`
-  - settings: `SETTINGS` in `src/settings.ts`; `factory.yaml` keys: `KNOWN_KEYS` in `src/config.ts`
-  - notice events: `TASK_EVENTS` and `waveNotice` in `src/notify.ts`, a feature's own in its `notices`
-  - card kinds and tones: `CardKind`, `CardTone` in `src/cards.ts`; error codes: `FactoryErrorCode` in `src/util.ts`
-  - feedback kinds: `FEEDBACK_KINDS` in `src/answers.ts`; proof states: `ProofState` in `src/gates-prove.ts`;
-    scout states: `ScoutState` in `src/answers.ts`; scout caller kinds: `ScoutCallerKind` in `src/scouts.ts`
-  - preview slot states: `PREVIEW_SLOT_STATES` in `src/preview-slots.ts`
-  - model tiers and roles: `TIERS`, `MODEL_ROLES` in `src/answers.ts`
-  - test kinds: `TEST_KINDS` in `src/task-shape.ts`; task roles: `TASK_ROLES` in `src/answers.ts`; task lanes: `TASK_LANES` in `src/answers.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
-  - agent values (variables an agent's tools read from its pi): `AGENT_VALUE_NAMES` in `src/pi/agent-values.ts`
-  - thinking levels: `THINKING_LEVELS` in `src/answers.ts`; level per orchestrator turn: `TURN_THINKING` in
-    `src/orchestrator.ts`
+- Every enumeration has one home; everything else reads it, and a new member is added there and nowhere else. Every
+  type and enumeration a client's answer reaches lives in `src/answers.ts`, which imports nothing

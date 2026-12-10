@@ -30,7 +30,7 @@ import { factoryHome } from "./settings.ts";
 import { create, ls } from "./store.ts";
 import type { PlanAnswer, PlanSpecification, PlanStageFields, PlanState, SpecificationState, WaveStage, WaveState, WaveTaskState } from "./answers.ts";
 import { passed } from "./state.ts";
-import { cents, errorText, FactoryError, outputTail, short } from "./util.ts";
+import { errorText, FactoryError, outputTail, roundDollars, short } from "./util.ts";
 import { listWaves, waveFinal, type WaveFile } from "./waves.ts";
 import { appendPlanEvent, readPlanState } from "./plan-state.ts";
 import { gateFailureFix, targetConflictFix, worktreeConflictFix, type LandingFix } from "./wave-fixes.ts";
@@ -444,7 +444,7 @@ export function servedSpecifications(declared: string[] | undefined, specificati
 /** A wave counts whole in every specification it serves, so their costs need not add up to the plan's total. */
 export function specificationState(specification: PlanSpecification, waves: readonly { tag: string; cost: number; specifications: string[] }[]): SpecificationState {
   const serving = waves.filter((wave) => wave.specifications.includes(specification.id));
-  return { cost: cents(serving.reduce((sum, wave) => sum + wave.cost, 0)), waves: serving.map((wave) => wave.tag) };
+  return { cost: roundDollars(serving.reduce((sum, wave) => sum + wave.cost, 0)), waves: serving.map((wave) => wave.tag) };
 }
 
 /** The plan's specifications with their state and every wave of the plan with its tasks, computed from the waves' logs. */

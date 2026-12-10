@@ -7,7 +7,7 @@
  * - `lineNotice`: a notice that only informs reaches the agent as one line; it reads details through actions
  * - Cost is in cents. A card has no undefined field and no empty list: it survives a JSON round trip unchanged
  */
-import { plural, scrub } from "./agent-view.ts";
+import { scrub } from "./agent-view.ts";
 import type { ContractChange } from "./contracts.ts";
 import type { Notice } from "./notify.ts";
 import type { TaskView } from "./core-tasks.ts";
@@ -16,7 +16,7 @@ import type { Finding, MinorFinding, SlotWait, Timeout, WaveUpdate, WaveView } f
 import { timeoutText } from "./run.ts";
 import type { ScoutView } from "./scouts.ts";
 import { isFinal } from "./state.ts";
-import { dollars, short } from "./util.ts";
+import { dollars, duration, oneLine, plural, short, toCents } from "./util.ts";
 
 export type CardKind = "wave" | "task" | "scout" | "proof" | "contract" | "decision" | "action" | "brainstorm" | "plan";
 export type CardTone = "attention" | "quiet";
@@ -92,10 +92,6 @@ export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft
   return { v: 1, kind, tone, title, ...compact({ ...fields, specifications }) } as FactoryCard;
 }
 
-function cents(usage: { cost: number } | null | undefined): number | undefined {
-  return usage ? Math.round(usage.cost * 100) : undefined;
-}
-
 /** `text` as a fenced block (output, logs): code, never markdown. */
 export function fenced(text: string | null | undefined, lang = ""): string | undefined {
   if (text === null || text === undefined || text.trim() === "") return undefined;
@@ -105,12 +101,6 @@ export function fenced(text: string | null | undefined, lang = ""): string | und
 const row = (label: string, text: string | null | undefined | false): CardRow[] => (typeof text === "string" && text !== "" ? [{ label, text }] : []);
 /** What a runner waits for (`waitingForSlot`), empty when nothing. */
 export const slotWait = (kind: SlotWait | undefined): string => (kind === undefined ? "" : kind === "pi-slot" ? "waits for a pi-slot" : `waits for a ${kind} slot`);
-
-/** Milliseconds as whole minutes: `41m`, `1h06m`. */
-export function duration(ms: number): string {
-  const minutes = Math.round(ms / 60_000);
-  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}m`;
-}
 
 /** The actions valid now, the last row of a card an agent acts on. */
 const next = (actions: readonly string[]): CardRow => ({ label: "next", text: actions.length === 0 ? "none, it runs" : actions.join(", ") });
@@ -150,7 +140,7 @@ export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet"
     tag: task.tag,
     id: short(task.id),
     state: taskState(task),
-    cost: cents(task.usage),
+    cost: task.usage ? toCents(task.usage.cost) : undefined,
     rows: [
       ...row("task", task.title),
       ...row("wave", task.wave !== null && short(task.wave)),
@@ -220,7 +210,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
     tag: view.tag,
     id: short(view.id),
     state: waveState(view),
-    cost: cents(view.usage),
+    cost: view.usage ? toCents(view.usage.cost) : undefined,
     progress: { done: view.counts.done, total: view.counts.total },
     tasks: view.tasks.map(cardTask),
     rows: [
@@ -263,7 +253,7 @@ export function scoutCard(scout: ScoutView, title: string, tone: CardTone = "qui
   return card("scout", tone, title, {
     id: short(scout.id),
     state: scout.interrupted ? "interrupted" : scout.state,
-    cost: cents(scout.usage),
+    cost: scout.usage ? toCents(scout.usage.cost) : undefined,
     rows: [
       ...row("concern", scout.concern),
       ...(scout.questions ?? []).flatMap((question) => row("question", question)),
@@ -378,7 +368,6 @@ const LINE_ROW_LABELS = ["open points", "plan"];
 /** A card as one line: its head, the rows labelled `LINE_ROW_LABELS`, then `next:`. */
 export function cardLine(built: FactoryCard): string {
   const rows = built.rows ?? [];
-  const oneLine = (value: string) => value.replace(/\s*\n\s*/g, " ");
   const kept = rows.filter((row) => LINE_ROW_LABELS.includes(row.label)).map((row) => ` · ${row.label}: ${oneLine(row.text)}`);
   const next = rows.filter((row) => row.label === "next").map((row) => `  next: ${oneLine(row.text)}`);
   return oneLine([cardHead(built), ...kept, ...next].join(""));

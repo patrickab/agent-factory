@@ -2,7 +2,6 @@
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type FactoryConfig } from "./config.ts";
-import { oneLine } from "./core-shared.ts";
 import { git, removeUntracked, stackBase, taskBase, treeDiff, worktreeChanges } from "./git.ts";
 import { failingOnBase, failingTests, innerReruns, rerunnable, runGateStep } from "./flaky-rerun.ts";
 import { mergeTask, rebaseWorktree, squashSubjects, type MergedTask, type SquashLanding } from "./merge.ts";
@@ -13,7 +12,7 @@ import { recordWavePoints } from "./feature-points.ts";
 import { fitFix, reviewFit } from "./review-each.ts";
 import { type CommandResult } from "./run.ts";
 import { CONFLICT_TASKS, INFRA_EXIT, gateData, passed, type GateData } from "./state.ts";
-import { errorText, ifMissing, outputTail, short } from "./util.ts";
+import { errorText, ifMissing, oneLine, outputTail, short } from "./util.ts";
 import { waveDir } from "./wave-poke.ts";
 import { testFiles } from "./task-shape.ts";
 import type { WaveDeclaration, WaveMerge, WaveReason } from "./answers.ts";

@@ -4,21 +4,19 @@
  * - Runners an action starts get the caller's `env` (default `process.env`): the host passes one without its secrets
  * - Imports resolve from the checkout's `node_modules`
  */
-import { oneLine, type Handler, type Params } from "./core-shared.ts";
+import type { Handler, Params } from "./core-shared.ts";
 import type { ActionSpec, Feature } from "./feature.ts";
 import { FEATURES } from "./features.ts";
 import { checkValue } from "./settings.ts";
 import { MemoryStoreError } from "memory-store";
-import { errorText, FactoryError, isRecord, type FactoryErrorCode } from "./util.ts";
+import { errorText, FactoryError, isRecord, oneLine, type FactoryErrorCode } from "./util.ts";
 
-export { oneLine } from "./core-shared.ts";
 export { FactoryError, type FactoryErrorCode, type FactoryErrorDetail } from "./util.ts";
 export type { ActionSpec } from "./feature.ts";
 export type { TaskActionName, TaskView, TimelineEntry, TimelineKind } from "./core-tasks.ts";
-export { retitleSessionTask, sessionWave, waveTaskViews, type WaveActionName } from "./core-waves.ts";
-export { pokeQueuedAfter, startQueuedWave, startWaveTasks, waveBranchName } from "./wave-start.ts";
+export { retitleSessionTask, sessionWave } from "./core-waves.ts";
 export { noticeInputs } from "./wave-views.ts";
-export type { OrchestratorView, PlanView } from "./answers.ts";
+export type { OrchestratorView } from "./answers.ts";
 
 /** Every feature's actions (`features.ts`), in the features' order. Two features naming one action fail on load. */
 export const ACTIONS = Object.freeze(

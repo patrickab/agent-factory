@@ -17,7 +17,7 @@ import { refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type Ses
 import { isFinal, messageText, minorFindings } from "./state.ts";
 import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
 import { taskMarkdown } from "./task-shape.ts";
-import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage } from "./util.ts";
+import { addUsage, cacheHitRate, FactoryError, isRecord, piUsage, roundDollars } from "./util.ts";
 import { appendWaveEvent, awaitsOrchestratorAnswer, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type WaveEvent, type EndedFold, type WaveFile, type WaveFold } from "./waves.ts";
 import { stackOf, stuckKeys, waveCounts, waveTaskState } from "./wave-tasks.ts";
 import { liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-poke.ts";
@@ -39,7 +39,7 @@ export type WaveLook = { view: WaveView; events: WaveEvent[]; orchestratorUsage:
 
 /** The usage fields of a row: `usage` with `cost` in dollars rounded to cents, `cacheHit` from the unrounded usage. */
 export function rowUsage(usage: Usage | null): Pick<AgentRow, "usage" | "cacheHit"> {
-  return { usage: usage === null ? null : { ...usage, cost: cents(usage.cost) }, cacheHit: cacheHitRate(usage) };
+  return { usage: usage === null ? null : { ...usage, cost: roundDollars(usage.cost) }, cacheHit: cacheHitRate(usage) };
 }
 
 export function byStarted(rows: AgentRow[]): AgentRow[] {
@@ -103,8 +103,8 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
     "waves.remove": !running && [...views.values()].every((view) => refusal(view, "tasks.remove", null) === null) && removalBlockers(full, waves).length === 0,
   };
   const actions = (Object.keys(allowed) as WaveActionName[]).filter((name) => allowed[name]);
-  const reviews = fold.reviews.map((review) => ({ ...review, usage: { ...review.usage, cost: cents(review.usage.cost) } }));
-  const total = usage === null ? null : { ...usage, cost: cents(usage.cost) };
+  const reviews = fold.reviews.map((review) => ({ ...review, usage: { ...review.usage, cost: roundDollars(review.usage.cost) } }));
+  const total = usage === null ? null : { ...usage, cost: roundDollars(usage.cost) };
   const attention = interrupted || stuck || waveAttention(fold.stage);
   const time = waveTime(full, [...spents.values()], interrupted, new Date().toISOString());
   const silentSince = running ? await reviewerSilentSince(full, [...views.values()]) : null;
@@ -321,7 +321,7 @@ function orchestratorView({ id, tag }: WaveView, plan: string, { turns, summary,
     tag,
     plan,
     agent,
-    usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
+    usage: usage === null ? null : { ...usage, cost: roundDollars(usage.cost) },
     context,
     time: turnsTime(turns),
     doing: subject !== null && typeof subject === "object" ? { task: subject.task } : subject,
@@ -409,7 +409,7 @@ export async function sessionCost(origin: string): Promise<SessionCost> {
     sessionPlanViews(origin).then((views) => views.map((view) => view.usage.cost)),
     scoutUsage({ kind: "session", id: origin }).then((usage) => [usage?.cost ?? 0]),
   ]);
-  const sum = (costs: number[]) => cents(costs.reduce((total, cost) => total + cost, 0));
+  const sum = (costs: number[]) => roundDollars(costs.reduce((total, cost) => total + cost, 0));
   const parts = { waves: sum(waves), tasks: sum(tasks), plans: sum(plans), scouts: sum(scouts) };
   return { cost: sum(Object.values(parts)), ...parts };
 }
@@ -460,7 +460,7 @@ export const WAVE_VIEW_HANDLERS = {
     const file = await findWave(params.id);
     const { view, agents } = await lookWave(file.declaration.id);
     const { fold } = await readWave(view.id);
-    const taskReviews = fold.taskReviews.map((review) => ({ ...review, usage: { ...review.usage, cost: cents(review.usage.cost) } }));
+    const taskReviews = fold.taskReviews.map((review) => ({ ...review, usage: { ...review.usage, cost: roundDollars(review.usage.cost) } }));
     const tasks = view.tasks.map((task) => {
       const folded = fold.tasks.find((candidate) => candidate.key === task.key)!;
       const { files } = folded;

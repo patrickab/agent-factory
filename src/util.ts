@@ -1,6 +1,6 @@
 /**
  * Small helpers every factory module shares: the error clients see, error text, record check, the end of a command's
- * output, usage sums, and reading the factory's own files; the file helpers are memory-store's. Imports only `node:` and memory-store, so every
+ * output, usage sums, units and text forms (cents, durations, titles), and reading the factory's own files; the file helpers are memory-store's. Imports only `node:` and memory-store, so every
  * module may import it.
  */
 import { readFile } from "node:fs/promises";
@@ -42,9 +42,38 @@ export function outputTail(output: string, chars: number = ERROR_TAIL_CHARS): st
   return output.trim().slice(-chars) || "killed";
 }
 
-/** Cost in cents. */
-export function cents(cost: number): number {
-  return Math.round(cost * 100) / 100;
+/** Integer cents: a card's `cost`. */
+export function toCents(dollars: number): number {
+  return Math.round(dollars * 100);
+}
+
+/** Dollars rounded to two decimals: the views' `cost`. */
+export function roundDollars(dollars: number): number {
+  return Math.round(dollars * 100) / 100;
+}
+
+/** Milliseconds as whole minutes, rounded: `41m`, `1h06m`. */
+export function duration(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}m`;
+}
+
+/** One line: each newline with the whitespace around it becomes one space (git output in an error). */
+export function oneLine(text: string): string {
+  return text.replace(/\s*\n\s*/g, " ").trim();
+}
+
+export function plural(count: number, word: string): string {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
+/** `type(scope)!: text` of a conventional title; the prefix without its colon. */
+const CONVENTIONAL_TITLE = /^([a-z]+(?:\([^()]*\))?!?):\s*(.*)$/is;
+
+/** A title split at its conventional prefix; no prefix leaves `prefix` empty. */
+export function splitTitle(title: string): { prefix: string; text: string } {
+  const match = CONVENTIONAL_TITLE.exec(title);
+  return match === null ? { prefix: "", text: title } : { prefix: match[1]!, text: match[2]! };
 }
 
 /** An id as the views show it: its first 8 characters. */

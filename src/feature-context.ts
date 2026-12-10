@@ -1,5 +1,5 @@
 /** `contexts.get`: the recorded first contexts of an agent, by its handle (contract `agent-context`). */
-import { plural } from "./agent-view.ts";
+import { plural } from "./util.ts";
 import { architectDir, readArchitectLog } from "./architect.ts";
 import { card } from "./cards.ts";
 import { readAgentContexts, readDirContexts, type AgentContext, type AgentSession } from "./context-launcher.ts";

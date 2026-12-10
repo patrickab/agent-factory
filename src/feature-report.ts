@@ -29,7 +29,7 @@ import { facts, memoryStoreRoot } from "./store.ts";
 import { AGENT_ROLES } from "./role-settings.ts";
 import { readToolFailures, type ToolFailure } from "./tool-failures.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
-import { addUsage, cacheHitRate, cents, dollars, errorText, FactoryError, kiloTokens, short, writeAtomic } from "./util.ts";
+import { addUsage, cacheHitRate, dollars, errorText, FactoryError, kiloTokens, roundDollars, short, writeAtomic } from "./util.ts";
 import { git } from "./git.ts";
 import { runCommand } from "./run.ts";
 import { listWaves, type WaveFile } from "./waves.ts";
@@ -105,7 +105,7 @@ async function waveReport({ declaration, fold }: WaveFile, all: readonly WaveFil
     id: declaration.id,
     tag: declaration.tag,
     stage: view.stage,
-    orchestrator: { output: orchestratorUsage?.output ?? 0, cost: cents(orchestratorUsage?.cost ?? 0), launches: distinctLaunches(orchestratorLaunches) },
+    orchestrator: { output: orchestratorUsage?.output ?? 0, cost: roundDollars(orchestratorUsage?.cost ?? 0), launches: distinctLaunches(orchestratorLaunches) },
     reviewer: { launches: distinctLaunches(reviews.map((review) => review.agent)) },
     scouts: scoutViews.map(({ id, concern, agent }) => ({ id, concern, agent })),
     cost: view.usage?.cost ?? 0,
@@ -169,7 +169,7 @@ type ColdResumeSummary = { role: SessionRole; count: number; extraCost: number }
 function coldResumeSummary(items: readonly ColdResumeItem[]): ColdResumeSummary {
   return SESSION_ROLES.flatMap((role) => {
     const ofRole = items.filter((item) => item.role === role);
-    return ofRole.length === 0 ? [] : [{ role, count: ofRole.length, extraCost: cents(ofRole.reduce((sum, item) => sum + (item.extraCost), 0)) }];
+    return ofRole.length === 0 ? [] : [{ role, count: ofRole.length, extraCost: roundDollars(ofRole.reduce((sum, item) => sum + (item.extraCost), 0)) }];
   });
 }
 
@@ -250,7 +250,7 @@ const reportPlan: Handler = async (params) => {
   const waveReports = waveResults.map((result) => result.report);
   const map = await mapReport(plan.plan, waveResults);
   // Each wave's cost holds its own orchestrator session; `orchestrator` names their sum.
-  const orchestrator = cents(waveReports.reduce((sum, wave) => sum + wave.orchestrator.cost, 0));
+  const orchestrator = roundDollars(waveReports.reduce((sum, wave) => sum + wave.orchestrator.cost, 0));
   const points = await planPoints(plan.plan);
   const open = points.filter((point) => point.state === "open");
   // The plan's architect and scouts belong to no wave: counted once beside them.
@@ -262,10 +262,10 @@ const reportPlan: Handler = async (params) => {
   return {
     plan: plan.plan,
     ...planStageFields(plan),
-    cost: cents(waveReports.reduce((sum, wave) => sum + wave.cost, planCost)),
+    cost: roundDollars(waveReports.reduce((sum, wave) => sum + wave.cost, planCost)),
     orchestrator: { cost: orchestrator },
     architect: { cost: architectCost, launches: launchesOf(await readArchitectLog(plan.plan)) },
-    scouts: { cost: cents(planCost - architectCost) },
+    scouts: { cost: roundDollars(planCost - architectCost) },
     cache: firstTurnCache([...waveAgents, ...(planAgents?.agents ?? [])]),
     coldResumes: coldResumeSummary(await readColdResumes(plan.plan)),
     toolFailures: await toolFailureSummary(plan.plan, waveWindows),
@@ -400,7 +400,7 @@ function squashCommits({ fold }: WaveFile): CardCommit[] {
 /** A specification of the repository `repo` served by `serving`: their summed cost in dollars, the merged ones' tasks and squash commits. */
 function specificationOf(id: string, title: string, repo: string, serving: readonly LandedWave[]): CardSpecification {
   const merged = serving.filter((entry) => entry.wave.fold.merge !== null);
-  return { id, title, repo: basename(repo), cost: cents(serving.reduce((sum, entry) => sum + entry.cost, 0)), tasks: merged.flatMap((entry) => entry.tasks), landed: merged.flatMap((entry) => squashCommits(entry.wave)) };
+  return { id, title, repo: basename(repo), cost: roundDollars(serving.reduce((sum, entry) => sum + entry.cost, 0)), tasks: merged.flatMap((entry) => entry.tasks), landed: merged.flatMap((entry) => squashCommits(entry.wave)) };
 }
 
 /** One card specification per specification of the plan, then one in the plan's repository for the merged waves serving none. */

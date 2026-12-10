@@ -1,14 +1,13 @@
 /** The wave runner's stages orchestrating and building: the orchestrator's turn, starting tasks, rulings, relays. */
 import { existsSync } from "node:fs";
 import { answerQuestion, relayChanges, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
-import { oneLine } from "./core-shared.ts";
 import { isRedOnBase, noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { afterLook, proofGate, startWaveTasks } from "./wave-start.ts";
 import { undoConflictBranch } from "./wave-fixes.ts";
 import { reviewNext } from "./review-each.ts";
 import type { Finding, WaveReason, WaveStage } from "./answers.ts";
 import { callFactoryTool } from "./factory-tool.ts";
-import { errorText, FactoryError, short } from "./util.ts";
+import { errorText, FactoryError, oneLine, short } from "./util.ts";
 import { clearPoke, wavePokePath } from "./wave-poke.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { approveRestingTask, cancelTask, type TaskView } from "./core-tasks.ts";

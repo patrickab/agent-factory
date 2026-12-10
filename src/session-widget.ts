@@ -14,7 +14,7 @@
  *
  * The height (`windowed`, `scrolled`, `dragged`): Pi sets none, so the surface draws a window of the lines.
  */
-import { dollars, kiloTokens } from "./util.ts";
+import { dollars, duration, kiloTokens, plural } from "./util.ts";
 import type { AgentTable, FactoryTree, TreeRow } from "./answers.ts";
 
 export type WidgetTone = "title" | "text" | "muted" | "dim" | "accent" | "success" | "warning" | "error" | "cost";
@@ -62,18 +62,6 @@ export function cardsToRule(branch: Iterable<unknown>): number {
 const ELLIPSIS = "…";
 
 const MARK_TONE: Record<WidgetMark, WidgetTone> = { working: "accent", done: "success", cancelled: "dim", attention: "warning", question: "warning", waiting: "dim" };
-
-function count(n: number, one: string, many = `${one}s`): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-/** `42s`, `8m`, `1h05m`; nothing for no time at all. */
-function duration(ms: number): string {
-  if (ms <= 0) return "";
-  const minutes = Math.floor(ms / 60_000);
-  if (minutes < 1) return `${Math.max(0, Math.floor(ms / 1000))}s`;
-  return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}m`;
-}
 
 /** Columns, counted per code point: every character the widget draws itself is one column wide. */
 function columns(text: string): number {
@@ -214,9 +202,12 @@ const NAME_PERCENTILE = 0.9;
 const FACT_SEPARATOR = " · ";
 const HEADER_NAME = "Factory";
 
+const MINUTE_MS = 60_000;
+
+/** `42s` below a minute, `8m`, `1h05m` from one on. */
 function timeText(ms: number | null): string {
   if (ms === null) return "";
-  return duration(ms) || "0s";
+  return ms < MINUTE_MS ? `${Math.max(0, Math.floor(ms / 1000))}s` : duration(ms);
 }
 
 /** A header duration: `2min 48s`, under a minute `48s`. */
@@ -254,7 +245,7 @@ function headerLine(view: WidgetView): GridLine {
     header.timePerTask === null ? null : `${minutesSeconds(header.timePerTask)}/task`,
     header.planTimePerTask === null ? null : `throughput ${minutesSeconds(header.planTimePerTask)}/task`,
   ].filter((text) => text !== null);
-  if (perTask.length > 0) description.push(...[`last ${count(header.averagedPlans, "plan")}`, ...perTask].map((text) => ({ tone: "muted" as const, text })));
+  if (perTask.length > 0) description.push(...[`last ${plural(header.averagedPlans, "plan")}`, ...perTask].map((text) => ({ tone: "muted" as const, text })));
   const joined = description.flatMap((segment, index) => (index === 0 ? [segment] : [{ tone: "muted" as const, text: FACT_SEPARATOR }, segment]));
   return {
     marks: [],
@@ -485,13 +476,13 @@ function agentsSection(table: AgentTable, state: WidgetState, width: number): Se
   const agentCount = table.foot.reduce((sum, entry) => sum + entry.count, 0);
   if (agentCount === 0) return [];
   const isOpen = isRowOpen(state, AGENTS_ROW, false);
-  const section = sectionLine(`${isOpen ? "▾ " : "▸ "}Agents${GAP}${count(agentCount, "agent")}`, AGENTS_ROW, width);
+  const section = sectionLine(`${isOpen ? "▾ " : "▸ "}Agents${GAP}${plural(agentCount, "agent")}`, AGENTS_ROW, width);
   if (!isOpen) return [section];
 
   const arrow = state.sort.descending ? " ▼" : " ▲";
   const head = Object.fromEntries(AGENT_COLUMNS.map((column) => [column, column === state.sort.column ? `${columnTitle(column)}${arrow}` : columnTitle(column)])) as Record<AgentColumn, string>;
   const body = sortedAgents(table.rows, state.sort).map(agentCells);
-  const foot = table.foot.map((entry): Record<AgentColumn, string> => ({ started: "", time: timeText(entry.time), type: entry.type, tier: "", wave: "", cost: dollars(entry.cost), context: "", cacheHit: "", status: count(entry.count, "agent") }));
+  const foot = table.foot.map((entry): Record<AgentColumn, string> => ({ started: "", time: timeText(entry.time), type: entry.type, tier: "", wave: "", cost: dollars(entry.cost), context: "", cacheHit: "", status: plural(entry.count, "agent") }));
   const widths = Object.fromEntries(AGENT_COLUMNS.map((column) => [column, Math.max(...[head, ...body, ...foot].map((cells) => columns(cells[column])))])) as Record<AgentColumn, number>;
   const starts: number[] = [];
   const lineOf = (cells: Record<AgentColumn, string>): string => {

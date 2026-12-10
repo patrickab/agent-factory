@@ -70,10 +70,5 @@ export function stringsParam(name: ActionName, key: string, value: unknown): str
   return (strings as string[]).map((item) => item.trim());
 }
 
-/** One sentence: a multi-line error (git output) on one line. */
-export function oneLine(text: string): string {
-  return text.replace(/\s*\n\s*/g, " ").trim();
-}
-
 /** One action's body (`core.ts` maps every action to one): the checked params, the caller's context. */
 export type Handler = (params: Params, context: CallContext) => Promise<unknown>;

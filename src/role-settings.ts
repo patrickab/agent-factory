@@ -12,24 +12,13 @@ import { agentDir } from "./settings.ts";
 export const AGENT_ROLES = ["coder", "documenter", "reviewer", "task-reviewer", "scout", "orchestrator", "architect"] as const;
 export type AgentRole = (typeof AGENT_ROLES)[number];
 
-export interface RoleSettings {
-  cacheRetention: "short" | "long";
-}
-
 // `agent_browser_web_search` comes with `agent_browser`'s extension; no role searches the web through it
 export const HIDDEN_FROM_EVERY_ROLE = ["pi_lens_activate_tools", "agent_browser_web_search"] as const;
 export const AGENT_ROLE_ENV = "FACTORY_AGENT_ROLE";
 export const VISIBILITY_TOOL = "factory_visibility";
 
-export const ROLE_SETTINGS: Readonly<Record<AgentRole, RoleSettings>> = {
-  coder: { cacheRetention: "short" },
-  documenter: { cacheRetention: "short" },
-  reviewer: { cacheRetention: "short" },
-  "task-reviewer": { cacheRetention: "short" },
-  scout: { cacheRetention: "short" },
-  orchestrator: { cacheRetention: "long" },
-  architect: { cacheRetention: "short" },
-};
+/** The one cache retention of every agent's pi. */
+export const CACHE_RETENTION: "short" | "long" = "short";
 
 /** Every tool a factory extension registers. */
 export const FACTORY_TOOLS: ReadonlySet<string> = new Set([
@@ -62,11 +51,6 @@ export function visibleTools(role: AgentRole, loaded: readonly string[]): string
 export function extensionArgs(): string[] {
   const extensionFlags = FACTORY_EXTENSIONS.map(installedSource).flatMap((source) => ["-e", source]);
   return ["-ne", ...extensionFlags, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes"];
-}
-
-/** What every launcher puts into its pi's environment, over inherited values. */
-export function agentEnv(role: AgentRole): Record<string, string> {
-  return { [AGENT_ROLE_ENV]: role, PI_CACHE_RETENTION: ROLE_SETTINGS[role].cacheRetention };
 }
 
 /** `npm:<name>` as `<agent dir>/npm/node_modules/<name>` when installed (pi would install it again at every start), else `source`. */

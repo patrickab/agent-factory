@@ -16,9 +16,11 @@ hooks:
     - [bash, -c, 'exec "$HOME/git/gigachad-bot/redeploy.sh" landed factory "$FACTORY_REPO" "$FACTORY_BRANCH" "$FACTORY_COMMIT"']
   after_merge:
     - [bun, install, --frozen-lockfile]
-# After every coder turn and at a task's merge into its wave's branch: types only, in the gates queue.
+# After every coder turn and at a task's merge into its wave's branch: types, and README.md's size, in the gates queue.
+# The README holds concepts and invariants only; mechanism goes into module headers, so it stays within 12 KB.
 gates:
   - [bun, run, types]
+  - [bash, -c, 'size=$(wc -c < README.md) && if [ "$size" -gt 12288 ]; then echo "README.md is $size bytes, over the limit of 12288 bytes"; exit 1; fi']
 # At the merge of a fast-lane task and of a wave task into its wave's branch, after the gates: the test files the
 # change reaches (changed tests and tests importing a changed module, transitively). The factory sets FACTORY_BASE
 # to the commit the rebased change sits on.

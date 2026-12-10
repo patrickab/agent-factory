@@ -1,7 +1,7 @@
 /** `contracts.apply`: parts of a contract changed, the waves listing it told (`core-contracts.ts`). */
 import { card, changeRow, decision } from "./cards.ts";
 import type { ContractChange } from "./contracts.ts";
-import { plural } from "./agent-view.ts";
+import { plural } from "./util.ts";
 import { CONTRACT_HANDLERS } from "./core-contracts.ts";
 import { contractCause } from "./decisions.ts";
 import { feature, spec } from "./feature.ts";

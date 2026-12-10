@@ -34,6 +34,11 @@ describe("coldResumes", () => {
     expect(coldResumes(entries, "coder").map((resume) => resume.entry)).toEqual(cold);
   });
 
+  test("an orchestrator idle 10 minutes that lost its cache is a cold resume", () => {
+    const entries = [header, request("a1", 1, { cacheWrite: 1000 }), user("u2", 10), request("a2", 11, { cacheWrite: 1000 })];
+    expect(coldResumes(entries, "orchestrator").map((resume) => resume.entry)).toEqual(["a2"]);
+  });
+
   test("computes the numbers of a cold resume", () => {
     const entries = [header, request("a1", 1, { cacheRead: 400, cacheWrite: 600 }), user("u2", 10), request("a2", 11, { input: 50, cacheRead: 200, cacheWrite: 900 })];
     const [resume] = coldResumes(entries, "coder");
