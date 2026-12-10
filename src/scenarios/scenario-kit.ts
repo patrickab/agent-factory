@@ -66,10 +66,13 @@ const MIN_WAIT_MS = 1000;
 
 const ROOT = join(import.meta.dirname, "..", "..");
 /**
- * The directory of the real `pi`, found once on the user's PATH: a version manager's shim (in a `shims` directory)
- * picks its version from HOME, which a case replaces with its own. First on a case's PATH.
+ * The directory of the real `pi`, found once on the user's PATH and first on a case's PATH. Not a version manager's
+ * shim (in a `shims` directory): it picks its version from HOME, which a case replaces with its own. Not this
+ * repository's `node_modules/.bin`, which `bun run` puts first: its `pi` is the version the types are built against,
+ * not the one the user runs.
  */
-const PI_DIR = (process.env.PATH ?? "").split(":").find((dir) => basename(dir) !== "shims" && existsSync(join(dir, "pi")));
+const isUsersPiDir = (dir: string): boolean => basename(dir) !== "shims" && !dir.endsWith("node_modules/.bin") && existsSync(join(dir, "pi"));
+const PI_DIR = (process.env.PATH ?? "").split(":").find(isUsersPiDir);
 
 export const write = (path: string, content: string): ToolCall => ({ name: "write", args: { path, content } });
 export const bash = (command: string): ToolCall => ({ name: "bash", args: { command } });
