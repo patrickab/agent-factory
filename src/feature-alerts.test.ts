@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { caseDir, fakeRecord, RUN, scratch, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
@@ -31,8 +31,6 @@ function age(minutes: number): void {
     return JSON.stringify({ ...entry, at: new Date(Date.parse(entry.at) - minutes * MINUTE_MS).toISOString() });
   });
   writeFileSync(notifiedPath(), `${aged.join("\n")}\n`);
-  // The state cache holds each item's `at`: without deleting it reads keep the old times.
-  rmSync(notifiedPath().replace(/\.jsonl$/, ".state.json"), { force: true });
 }
 
 async function askingTask(): Promise<TaskRecord> {
