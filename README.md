@@ -69,6 +69,20 @@ Invariants every step keeps:
 - The pi ends on eviction, after 30 min idle, or on stale code
 - `FACTORY_PI_SLOTS` overrides the cap (default by memory: 2, 10 or 20)
 
+## Preview slots
+
+A pool of warm preview slots lets a coder or reviewer look at the running app of a repository (`src/preview-slots.ts`, one module; the tools `src/pi/preview-tools.ts` and the action `src/feature-previews.ts` only call it).
+
+- **Pool**: 4 slots at 64 GB of memory or more (decimal GB), 2 at 32 GB, else 1; `FACTORY_PREVIEW_SLOTS` overrides. Slot n serves port `8500 + 10n` (8510, 8520, ...; `FACTORY_PREVIEW_PORT_BASE` moves the base) and database `factory_preview_<n>`. A base that would hit 2999, 8001 or 8100-8199 is an error
+- **Repository side**: the `preview_slot` key of `factory.yaml` (table below). Its `runner` is started in the slot's worktree with `PREVIEW_PORT` and `PREVIEW_DB` in its environment; it must serve HTTP on `127.0.0.1:$PREVIEW_PORT`, use only that database and run in the foreground (the factory stops its process group). A repository without the key has no previews: a claim is refused
+- **Claim and release**: pi tools `preview_claim` and `preview_release`, seen by coders, documenters and the wave reviewer (task and fit pass), not by orchestrator, architect or scouts. A claim serves a snapshot commit of the caller's working tree (uncommitted work included; `preview_slot` is read from that commit) and answers the URL and commit once the port answers HTTP. A second claim switches the held slot to the new state. While every slot is held the claim queues, first in first out
+- **Release**: `preview_release`, or automatically when the agent settles (`agent_settled`) or its pi dies (the hold is a pid lock). The runner keeps serving after a release
+- **Switch**: the slot's folder is reset to the snapshot, keeping git-ignored files (`node_modules`, `.next`). The runner restarts only when it is dead, the repository or argv changed, or the diff touches `restart_files`; otherwise it keeps serving (hot reload). A runner that exits or does not answer within 5 minutes makes the claim fail with the tail of `runner.log`; the slot is `failed`
+- **Browser**: agents look at the preview with `agent_browser` (extension `pi-agent-browser-native`; its web search is hidden)
+- **Visual check**: when a task's changed paths match `preview_slot.ui_paths` at the wave's base, its reviewer is told to claim a slot, look at the changed UI before approving and release it; a preview that does not come up is a finding, not a refusal of the verdict
+- **State**: `<factory home>/preview-slots/` (`<n>/slot.json`, `<n>/hold`, `<n>/runner.log`, `pool.lock`, `waiting/`); slot states are `PREVIEW_SLOT_STATES`
+- **List**: `factory previews.list` (read-only, cheap) answers `{slots, queued}`; each slot has `slot`, `url`, `state` (`starting`, `ready`, `failed`, `idle`: no live runner), `repo`, `commit` (null before any claim) and `holder` (`{task, role}`, null when free; `task` is the wave id for a wave reviewer's pass). Fields only grow; clients ignore unknown ones
+
 ## How a task runs
 
 1. `tasks.start` spawns the runner (`src/runner.ts`), which takes a pi-slot (see above): a checkout of the task's branch
@@ -290,7 +304,8 @@ Read from a commit of the target branch, never from the coder's tree. Example: `
 | `task_gates` | optional, empty by default: extra commands at a wave task's merge into the wave's branch and at a fast-lane task's merge, after `gates`; env `FACTORY_BASE` = the commit its change sits on |
 | `merge_gates` | every check and the whole suite(s), once per wave at its review (again at its merge only when the target moved) and at a lone standard task's merge (default: `gates`); `gates.prove` runs them on a branch |
 | `protected` | globs the coder must not change (default `.factory/**`) |
-| `preview` | read by clients only |
+| `preview` | read by clients only (the backend's key; the factory does not read it) |
+| `preview_slot` | optional; the repository's previews, absent = none. `runner`: argv started in the slot's worktree (required); `restart_files`: globs whose change in a switch restarts the runner (name lockfiles here: a lockfile change re-copies `node_modules`); `ui_paths`: globs whose change gets a task a visual check by its reviewer |
 
 A gate step that exits 0 passes, 75 means a broken environment (the task blocks), anything else fails. A failed step
 runs once more; passing then it is recorded `flaky`. A step that reruns its own failures ends its output with

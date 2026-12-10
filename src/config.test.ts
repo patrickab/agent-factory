@@ -13,6 +13,23 @@ describe("parseFactoryConfig", () => {
     expect(parseFactoryConfig({ preview: { processes: [] } }).gates).toEqual([]);
   });
 
+  test("preview_slot parses with lists defaulted, is unset when absent", () => {
+    expect(parseFactoryConfig({ preview_slot: { runner: ["bash", "run.sh", 1] } }).preview_slot).toEqual({ runner: ["bash", "run.sh", "1"], restart_files: [], ui_paths: [] });
+    const full = { runner: ["x"], restart_files: ["bun.lock"], ui_paths: ["ui/**"] };
+    expect(parseFactoryConfig({ preview_slot: full }).preview_slot).toEqual(full);
+    expect("preview_slot" in parseFactoryConfig({ gates: [] })).toBe(false);
+  });
+
+  test.each([
+    ["missing runner", {}],
+    ["empty runner", { runner: [] }],
+    ["non-list restart_files", { runner: ["x"], restart_files: "a" }],
+    ["non-list ui_paths", { runner: ["x"], ui_paths: { a: 1 } }],
+    ["unknown inner key", { runner: ["x"], port: 1 }],
+  ])("a malformed preview_slot (%s) throws naming preview_slot", (_name, preview_slot) => {
+    expect(() => parseFactoryConfig({ preview_slot })).toThrow("preview_slot");
+  });
+
   test("an unknown hooks key is an error naming it, the three known ones parse", () => {
     expect(() => parseFactoryConfig({ hooks: { after_lands: [["x"]] } })).toThrow("hooks.after_lands");
     const hooks = { after_create: [["a"]], after_merge: [["b"]], after_land: [["c"]] };

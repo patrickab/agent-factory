@@ -1,7 +1,8 @@
 /**
  * The folder side of the pi-slot pool (`pi-slots.ts` calls it while it holds the slot's lease).
  * - `prepareSlotFolder` leaves a slot folder at exactly a checkout: tracked files of that branch or commit, no other
- *   file but the overlay `.venv`, the `node_modules` snapshots and the submodule files
+ *   file but the overlay `.venv`, the `node_modules` snapshots and the submodule files; `keepIgnored` (a preview slot,
+ *   `preview-slots.ts`) also keeps every other git-ignored file, so a runner's caches survive the switch
  * - Commits nothing: uncommitted changes in a reused or removed folder are discarded
  * - `<git dir>/pi-slot.packages.json` records per package directory the lockfile hash its `node_modules` matches:
  *   a snapshot is cloned again once it differs from the checkout's lockfile; `hooks.after_create` runs after any clone,
@@ -28,7 +29,7 @@ const PACKAGE_SEARCH_DEPTH = "4";
 /** Package directory (relative, "." for the root) to the sha1 of the lockfile its `node_modules` matches. */
 type PackagesRecord = Record<string, string>;
 
-export async function prepareSlotFolder(repo: string, dir: string, checkout: SlotCheckout): Promise<void> {
+export async function prepareSlotFolder(repo: string, dir: string, checkout: SlotCheckout, options: { keepIgnored?: boolean } = {}): Promise<void> {
   await assertCheckoutExists(repo, checkout);
   const isNewFolder = !(await isRegisteredWorktree(repo, dir));
   if (isNewFolder) {
@@ -37,7 +38,7 @@ export async function prepareSlotFolder(repo: string, dir: string, checkout: Slo
     await step("copy submodule files", () => copySubmoduleFiles(repo, dir));
   } else {
     await step("abort leftover rebase", () => abortLeftoverRebase(runCommand, dir));
-    await step("reset to checkout", () => resetToCheckout(repo, dir, checkout));
+    await step("reset to checkout", () => resetToCheckout(repo, dir, checkout, options.keepIgnored ?? false));
     await step("remove .venv", () => rm(join(dir, ".venv"), { recursive: true, force: true }));
   }
   await step("agent-venv", () => createOverlayVenv(repo, dir));
@@ -85,10 +86,11 @@ async function isRegisteredWorktree(repo: string, dir: string): Promise<boolean>
   return listing.split("\n").some((line) => line.startsWith("worktree ") && resolve(line.slice("worktree ".length)) === folder);
 }
 
-async function resetToCheckout(repo: string, dir: string, checkout: SlotCheckout): Promise<void> {
+async function resetToCheckout(repo: string, dir: string, checkout: SlotCheckout, keepIgnored: boolean): Promise<void> {
   await git(runCommand, dir, ["reset", "--quiet", "--hard"]);
   const keptPaths = ["/.venv", "node_modules", ...(await submodulePaths(repo)).map((path) => `/${path}`)];
-  await git(runCommand, dir, ["clean", "-ffdxq", ...keptPaths.flatMap((path) => ["-e", path])]);
+  const cleanFlags = keepIgnored ? "-ffdq" : "-ffdxq";
+  await git(runCommand, dir, ["clean", cleanFlags, ...keptPaths.flatMap((path) => ["-e", path])]);
   const target = "branch" in checkout ? [checkout.branch] : ["--detach", checkout.commit];
   await git(runCommand, dir, ["checkout", "--quiet", "--force", ...target]);
 }

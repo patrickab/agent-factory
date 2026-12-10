@@ -143,6 +143,7 @@ a model or the network.
   - card kinds and tones: `CardKind`, `CardTone` in `src/cards.ts`; error codes: `FactoryErrorCode` in `src/util.ts`
   - feedback kinds: `FEEDBACK_KINDS` in `src/feedback.ts`; proof states: `ProofState` in `src/gates-prove.ts`;
     scout states and caller kinds: `ScoutState`, `ScoutCallerKind` in `src/scouts.ts`
+  - preview slot states: `PREVIEW_SLOT_STATES` in `src/preview-slots.ts`
   - model roles: `MODEL_ROLES` in `src/settings.ts`
   - test kinds: `TEST_KINDS` in `src/task-shape.ts`; task roles: `TASK_ROLES` in `src/task-shape.ts`; task lanes: `TASK_LANES` in `src/task-shape.ts`; map tools: `MAP_TOOLS` in `src/pi/map-tools.ts`
   - agent values (variables an agent's tools read from its pi): `AGENT_VALUE_NAMES` in `src/pi/agent-values.ts`

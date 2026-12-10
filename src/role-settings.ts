@@ -16,7 +16,8 @@ export interface RoleSettings {
   cacheRetention: "short" | "long";
 }
 
-export const HIDDEN_FROM_EVERY_ROLE = ["pi_lens_activate_tools"] as const;
+// `agent_browser_web_search` comes with `agent_browser`'s extension; no role searches the web through it
+export const HIDDEN_FROM_EVERY_ROLE = ["pi_lens_activate_tools", "agent_browser_web_search"] as const;
 export const AGENT_ROLE_ENV = "FACTORY_AGENT_ROLE";
 export const VISIBILITY_TOOL = "factory_visibility";
 
@@ -44,6 +45,7 @@ export const FACTORY_EXTENSIONS: readonly string[] = [
   "npm:pi-lens",
   "npm:@jangmanj/pi-hashline",
   "npm:pi-rtk-optimizer",
+  "npm:pi-agent-browser-native",
   "builtin:codemode",
   "builtin:tool-search",
 ];

@@ -26,3 +26,18 @@ gates: []
 task_gates: []
 # merge_gates: once per wave before its review (and at a lone task's merge). Every check and the whole suite(s).
 merge_gates: []
+# preview_slot: optional; lets agents look at a running copy of the repo.
+# Without it the repo has no previews.
+# runner is started in the slot's worktree (cwd = its root) with env
+# PREVIEW_PORT and PREVIEW_DB. It must serve HTTP on 127.0.0.1:$PREVIEW_PORT,
+# use only the database $PREVIEW_DB and run in the foreground until killed
+# (SIGTERM).
+# restart_files: globs; a switch whose diff touches one restarts the runner,
+#   else the running one hot-reloads. A switch that changes a lockfile
+#   re-copies node_modules in the slot: list the lockfiles here.
+# ui_paths: globs; a task whose diff touches one gets a visual check by its
+#   reviewer.
+# preview_slot:
+#   runner: [bash, scripts/preview.sh]
+#   restart_files: [bun.lock, "src/server/**"]
+#   ui_paths: ["src/ui/**"]
