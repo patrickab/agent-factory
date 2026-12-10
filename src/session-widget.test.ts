@@ -1,14 +1,16 @@
 /** The session widget (`session-widget.ts`): its lines, clicks, scrolling and header over trees of the view fixtures. */
 import { describe, expect, test } from "bun:test";
 import { AGENTS_ROW, clicked, columnTitle, dragged, initialWidgetState, MIN_WIDGET_LINES, scrolled, windowed, widgetLines, type AgentColumn, type WidgetClick, type WidgetState, type WidgetView } from "./session-widget.ts";
-import { agent, NOW, planView, wave, waveLook, waveTask } from "./view-fixtures.ts";
-import { agentTable, factoryTree, type FactoryTree, type TreeInput, type TreeRow } from "./view-rows.ts";
+import { agent, NOW, PLAN, planView, wave, waveLook, waveTask } from "./view-fixtures.ts";
+import { agentTable, factoryTree, LISTED_WINDOW, type FactoryTree, type TreeInput, type TreeRow } from "./view-rows.ts";
 
 const identity = (_tone: string, text: string) => text;
 const canvas = (width: number) => ({ width, frame: 0, paint: identity });
-const NO_AGENTS = { rows: [], foot: [] };
+const NO_AGENTS = { rows: [], window: LISTED_WINDOW, foot: [], totals: [] };
 const ALL: WidgetState = { ...initialWidgetState(), depth: "all" };
-const EMPTY_INPUT: TreeInput = { waves: [], plans: [], maps: {}, others: [], ended: [], unknown: [], brainstorm: null };
+/** The fixture's plan store, claimed by the brainstorm plan `metrics`. */
+const PLAN_IDENTITIES = { [PLAN]: { key: "agent-factory/metrics", name: "metrics" } };
+const EMPTY_INPUT: TreeInput = { waves: [], plans: [], maps: {}, planIdentities: PLAN_IDENTITIES, others: [], ended: [], unknown: [], brainstorm: null, window: LISTED_WINDOW };
 /** The groups in the order drawn, with their section ids and default open state. */
 const GROUPS = [
   { group: "now", title: "Now", id: "#now", open: true },
@@ -172,6 +174,12 @@ describe("widgetLines", () => {
     expect(depths[0]!.toggled.size).toBe(0);
   });
 
+  test("a plan row stands under the identity its tree input carries, not under its store's name", () => {
+    const planRows = rowLines(sampleTree(), ALL, 200).filter(({ row }) => row.kind === "plan");
+    expect(planRows.map(({ row }) => row.id)).toEqual(["plans/plan:agent-factory/metrics"]);
+    expect(planRows[0]!.line).toContain("metrics");
+  });
+
   test("an empty view draws nothing, or the header and an idle Now while cards wait", () => {
     const empty = factoryTree(EMPTY_INPUT, NOW);
     expect(widgetLines(view(empty, 0), initialWidgetState(), canvas(120))).toEqual([]);
@@ -180,22 +188,24 @@ describe("widgetLines", () => {
     expect(lines[0]!.clicks.map((range) => range.click)).toEqual([{ kind: "depth" }]);
   });
 
-  test("the header's durations read `<x>min <y>s`, under a minute `<y>s`", () => {
+  test("the header names the per-task window's plans and tasks; its durations read `<x>min <y>s`, under a minute `<y>s`", () => {
     const empty = factoryTree(EMPTY_INPUT, NOW);
-    const header = { ...empty.header, timePerTask: 168_000, planTimePerTask: 48_000, averagedPlans: 10 };
+    const header = { ...empty.header, perTask: { ...empty.header.perTask, plans: 10, tasks: 7, time: 168_000, throughput: 48_000 } };
     const [headerLine] = widgetLines(view({ ...empty, header }, 1), initialWidgetState(), canvas(200));
+    expect(headerLine!.text).toContain("last 10 plans");
+    expect(headerLine!.text).toContain("7 tasks");
     expect(headerLine!.text).toContain("2min 48s/task");
     expect(headerLine!.text).toContain("throughput 48s/task");
   });
 });
 
 describe("the Agents section", () => {
-  const agents = agentTable([], [], [
+  const agents = agentTable({ ...EMPTY_INPUT, window: { kind: "all" }, others: [
     agent({ id: "orchestrator:w", type: "orchestrator", started: "2025-01-02T10:00:00.000Z", time: 90_000, status: "orchestrating", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 2 } }),
     agent({ id: "coder:a", type: "coder", started: "2025-01-02T10:01:00.000Z", time: 30_000, status: "running", usage: null }),
     agent({ id: "scout:s", type: "scout", started: "2025-01-02T10:02:00.000Z", time: 30_000, status: "done", wave: null, tag: null, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.5 } }),
     agent({ id: "coder:b", type: "coder", started: "2025-01-02T10:03:00.000Z", time: 10_000, status: "done", usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 0.5 } }),
-  ], []);
+  ] }, NOW);
   const tree = factoryTree({ ...EMPTY_INPUT, waves: [waveLook()] }, NOW);
   const agentsView: WidgetView = { tree, agents, rulings: 0 };
   const WIDE = canvas(400);
@@ -211,10 +221,14 @@ describe("the Agents section", () => {
     return head.clicks.find((range) => range.from <= at && at < range.to)!.click;
   };
 
-  test("the section counts the foot's agents and shows when only the foot holds some", () => {
-    const footOnly = { rows: [], foot: [{ type: "coder" as const, count: 3, cost: 1, time: 1000 }] };
-    const lines = widgetLines({ tree, agents: footOnly, rulings: 0 }, initialWidgetState(), WIDE).map((line) => line.text);
-    expect(lines.some((text) => text.includes("Agents") && text.includes("3 agents"))).toBe(true);
+  test("the section counts its rows and names their window; without rows it is not drawn", () => {
+    const section = draw(initialWidgetState())[1]!.text;
+    expect(section).toContain("Agents");
+    expect(section).toContain("4 agents");
+    expect(section).toContain("all time");
+    const totalsOnly = { ...NO_AGENTS, totals: [{ type: "coder" as const, count: 3, cost: 1, time: 1000 }] };
+    const lines = widgetLines({ tree, agents: totalsOnly, rulings: 0 }, initialWidgetState(), WIDE).map((line) => line.text);
+    expect(lines.some((text) => text.includes("Agents"))).toBe(false);
   });
 
   test("closed: one section line below the header; open: head, agents by started, foot per type in aligned columns", () => {
@@ -229,6 +243,7 @@ describe("the Agents section", () => {
     const statusColumn = table[0]!.indexOf("status");
     for (const text of table.slice(1)) expect(text[statusColumn - 1]).toBe(" ");
     expect(table.slice(1, -agents.foot.length).map((text) => text.slice(statusColumn).trim())).toEqual(agents.rows.map((row) => row.status));
+    expect(table.slice(-agents.foot.length).map((text) => text.slice(statusColumn).trim())).toEqual(agents.foot.map((entry) => `${entry.count} ${entry.count === 1 ? "agent" : "agents"}`));
     const waveColumn = table[0]!.indexOf("wave");
     const scoutLine = table[1 + agents.rows.findIndex((row) => row.id === "scout:s")]!;
     expect(scoutLine.slice(waveColumn).split(/\s+/)[0]).toBe("-");

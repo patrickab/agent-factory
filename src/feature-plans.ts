@@ -40,6 +40,15 @@ export function planNameOf(store: string): string {
   return store.slice(store.indexOf("/") + 1);
 }
 
+/** The plan name each store in the plan records' `factory_plans` belongs to: that of the first record claiming it. */
+export function planNamesByStore(planRecords: readonly Item[]): Map<string, string> {
+  const planNames = new Map<string, string>();
+  for (const record of planRecords) {
+    for (const store of record.factory_plans as string[]) if (!planNames.has(store)) planNames.set(store, String(record.plan_name));
+  }
+  return planNames;
+}
+
 /** The plan record of `plan` in the brainstorm of `plan.brainstormRepo`. */
 export async function planRecordOf(plan: PlanState): Promise<{ brainstorm: Brainstorm; record: Item }> {
   const brainstorm = findBrainstorm(plan.brainstormRepo);

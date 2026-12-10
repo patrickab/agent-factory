@@ -1,22 +1,25 @@
 /**
  * The factory's numbers against the truth on disk: every cost, count and per-task number of waves.list,
- * sessions.cost, plans.report, the plan card and the brainstorm graph equals a sum this file makes over the fixture
+ * plans.report, the plan card and the brainstorm graph equals a sum this file makes over the fixture
  * home's session files on its own, sharing no code with `metrics.ts`; a removed session file shows as unknown.
  * - The fixture: a building wave (orchestrator, reviewer mid-review, two coders, a documenter, a wave and a task
  *   scout), an ended wave inside the listing window and one outside it with its kept record, a cancelled wave, a
- *   fast-lane task with its own review, a session scout, two plans (one landed, with an architect turn and a scout)
+ *   fast-lane task with its own review, a session scout, two plans (one landed, with an architect turn, a scout and
+ *   a scout started before the listing window)
+ * - A third plan: a store in a second repository named like the landed plan's (`plan-landed`) but claimed by the
+ *   plan record `plan-other`, with a building wave: its own plan row, keyed by its brainstorm plan
  * - A wave task's handed review entry is the wave reviewer's call, never the task's: the ledger leaves it out
  */
 import { expect } from "bun:test";
 import { mkdirSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { appendArchitectEvent, architectDir } from "./architect.ts";
 import { markBrainstormSession, openBrainstorm } from "./brainstorm.ts";
 import type { FactoryCard } from "./cards.ts";
 import { callAction } from "./core.ts";
 import { git, TASK_ENTRY, writeSession, type Listing } from "./core-test-kit.ts";
 import { planCard } from "./feature-report.ts";
-import { createPlanStore, planNameOf } from "./feature-plans.ts";
+import { createPlanStore } from "./feature-plans.ts";
 import type { Unknown } from "./metrics.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { appendPlanEvent } from "./plan-state.ts";
@@ -26,7 +29,7 @@ import { writeTask } from "./tasks.ts";
 import type { TreeRow } from "./view-rows.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { caseDir, commit, endedScout, sessionCall, useWaveFixture, writeJsonl } from "./wave-test-kit.ts";
-import { recordWaveKept, type SessionCost } from "./wave-views.ts";
+import { recordWaveKept } from "./wave-views.ts";
 import { appendWaveEvent, createWave, RECENT_WAVES_MS, type WaveView } from "./waves.ts";
 
 const test = useWaveFixture();
@@ -69,9 +72,11 @@ type Truth = { owner: string; cost: number };
 /** What the fixture holds, each number summed from its files. */
 type Home = {
   origin: string;
-  stores: { landed: string; open: string };
-  planRecords: { landed: string; open: string };
-  waves: { building: string; recent: string; old: string; cancelled: string };
+  /** The brainstorm repository's folder: the first part of a plan row's key. */
+  brainstormKey: string;
+  stores: { landed: string; open: string; other: string };
+  planRecords: { landed: string; open: string; other: string };
+  waves: { building: string; recent: string; old: string; cancelled: string; other: string };
   truths: Truth[];
   /** Per wave, per task key: its own run, its scouts and its review records. */
   taskCosts: Record<string, Record<string, number>>;
@@ -80,6 +85,8 @@ type Home = {
   landedDoneTasks: { cost: number; time: number }[];
   landedPlanTime: number;
   reviewerFiles: { wave: string; path: string }[];
+  /** The agents outside the listing window: the old wave's and the landed plan's early scout (its run's id). */
+  outsideWindow: { wave: string; scout: string };
   /** A building coder's session file, its run's id and its dollars. */
   removable: { path: string; id: string; owner: string; cost: number };
 };
@@ -88,6 +95,7 @@ const owned = (home: Home, owners: readonly string[]) => home.truths.filter((tru
 const total = (home: Home) => owned(home, [...new Set(home.truths.map((truth) => truth.owner))]);
 const landedPlanCost = (home: Home) => owned(home, [home.waves.recent, home.waves.old, home.stores.landed]);
 const openPlanCost = (home: Home) => owned(home, [home.waves.building]);
+const otherPlanCost = (home: Home) => owned(home, [home.waves.other]);
 const waveIds = (home: Home) => Object.values(home.waves);
 
 async function truthHome(): Promise<Home> {
@@ -101,15 +109,21 @@ async function truthHome(): Promise<Home> {
   mkdirSync(repo);
   git(repo, "init", "--quiet", "-b", "main");
   commit(repo, "factory.yaml", "gates: []\n", "init");
+  const otherRepo = join(caseDir, `other-${crypto.randomUUID().slice(0, 8)}`);
+  mkdirSync(otherRepo);
+  git(otherRepo, "init", "--quiet", "-b", "main");
+  commit(otherRepo, "factory.yaml", "gates: []\n", "init");
   const landed = (await createPlanStore(repo, "plan-landed", repo, undefined)).plan;
   const open = (await createPlanStore(repo, "plan-open", repo, undefined)).plan;
+  // Named like the landed plan's store after the slash, claimed by another plan record of the same brainstorm.
+  const other = (await createPlanStore(otherRepo, "plan-landed", repo, undefined)).plan;
   const brainstorm = await openBrainstorm(repo);
-  const planRecordOf = async (store: string) => {
-    const record = await brainstorm.logs.plan.add({ plan_name: planNameOf(store), approved: "yes" }, "user");
+  const planRecordOf = async (planName: string, store: string) => {
+    const record = await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes" }, "user");
     await brainstorm.logs.plan.edit(record.id, { factory_plans: [store] }, "factory", record.seq);
     return record.id;
   };
-  const planRecords = { landed: await planRecordOf(landed), open: await planRecordOf(open) };
+  const planRecords = { landed: await planRecordOf("plan-landed", landed), open: await planRecordOf("plan-open", open), other: await planRecordOf("plan-other", other) };
   await markBrainstormSession(origin, repo);
 
   const truths: Truth[] = [];
@@ -173,6 +187,13 @@ async function truthHome(): Promise<Home> {
   taskCosts[building] = { a: fileCost(buildingTasks.a!.path) + fileCost(taskScout) + 0.13, b: fileCost(buildingTasks.b!.path), docs: fileCost(buildingTasks.docs!.path) };
   counts[building] = { done: 1, total: 3 };
 
+  // The other plan's building wave.
+  const otherWave = await declare("truth/other", other, ago(35));
+  await stage(otherWave, ago(34), "building");
+  const otherTasks = await addTasks(otherWave, other, [{ key: "o", entries: [taskEntry(ago(33)), stateAt(ago(33), "running"), sessionCall(ago(32), 0.17)] }]);
+  taskCosts[otherWave] = { o: fileCost(otherTasks.o!.path) };
+  counts[otherWave] = { done: 0, total: 1 };
+
   // The landed plan: an ended wave inside the listing window and one outside it.
   const endedWave = async (tag: string, at: (minutes: number) => string, costs: { work: number; taskReview: number; review: number }) => {
     const wave = await declare(tag, landed, at(120));
@@ -195,6 +216,8 @@ async function truthHome(): Promise<Home> {
   own(landed, writeJsonl(join(architectDir(landed), "turn-1", "0_architect.jsonl"), [architectPrompt, sessionCall(ago(129), 0.53)]));
   await appendArchitectEvent(landed, { kind: "end", id: "turn-1", state: "done", decisions: [], specifications: [] });
   own(landed, await endedScout({ kind: "plan", id: landed }, repo, landed, ago(128), [sessionCall(ago(128), 0.04)]));
+  const earlyScout = await endedScout({ kind: "plan", id: landed }, repo, landed, beforeWindow(125), [sessionCall(beforeWindow(125), 0.05)]);
+  own(landed, earlyScout);
   await appendPlanEvent(landed, { kind: "landed", target: "main", commit: git(repo, "rev-parse", "main") });
 
   // A cancelled wave outside any plan.
@@ -215,14 +238,16 @@ async function truthHome(): Promise<Home> {
 
   return {
     origin,
-    stores: { landed, open },
+    brainstormKey: basename(repo),
+    stores: { landed, open, other },
     planRecords,
-    waves: { building, recent: recent.wave, old: old.wave, cancelled },
+    waves: { building, recent: recent.wave, old: old.wave, cancelled, other: otherWave },
     truths,
     taskCosts,
     counts,
     landedDoneTasks: [old.doneTask, recent.doneTask],
     landedPlanTime: Date.parse(ago(90)) - Date.parse(beforeWindow(120)),
+    outsideWindow: { wave: old.wave, scout: `scout:${basename(dirname(dirname(earlyScout)))}` },
     reviewerFiles: [recent, old].map(({ wave, reviewer }) => ({ wave, path: reviewer })),
     removable: { path: buildingTasks.b!.path, id: `coder:${buildingTasks.b!.id}`, owner: building, cost: fileCost(buildingTasks.b!.path) },
   };
@@ -243,8 +268,19 @@ const isClose = ([, actual, expected]: Check) => typeof actual === "number" && M
 /** The numbers of one `waves.list` answer against the home's truths. */
 function listingChecks(home: Home, name: string, listing: GraphListing): Check[] {
   const { header } = listing.tree;
-  const footCost = listing.agents.foot.reduce((sum, entry) => sum + (entry.cost ?? 0), 0);
-  const footCount = listing.agents.foot.reduce((sum, entry) => sum + entry.count, 0);
+  const { rows, foot, totals } = listing.agents;
+  const totalsCost = totals.reduce((sum, entry) => sum + (entry.cost ?? 0), 0);
+  const totalsCount = totals.reduce((sum, entry) => sum + entry.count, 0);
+  const footChecks = foot.flatMap((entry): Check[] => {
+    const ofType = rows.filter((row) => row.type === entry.type);
+    return [
+      [`${name}: foot ${entry.type} count`, entry.count, ofType.length],
+      [`${name}: foot ${entry.type} cost`, entry.cost, ofType.reduce((sum, row) => sum + row.usage!.cost, 0)],
+      [`${name}: foot ${entry.type} time`, entry.time, ofType.reduce((sum, row) => sum + row.time!, 0)],
+    ];
+  });
+  const footTypes = new Set(foot.map((entry) => entry.type));
+  const { perTask } = header;
   const done = home.landedDoneTasks;
   const graphCost = (id: string) => listing.brainstorm.graph.nodes.find((node) => node.id === id)?.cost;
   const waveChecks = waveIds(home).flatMap((id): Check[] => {
@@ -257,18 +293,24 @@ function listingChecks(home: Home, name: string, listing: GraphListing): Check[]
   });
   return [
     [`${name}: header cost`, header.cost, total(home)],
-    [`${name}: agents foot cost`, footCost, total(home)],
-    [`${name}: agents foot count`, footCount, home.truths.length],
+    [`${name}: agents totals cost`, totalsCost, total(home)],
+    [`${name}: agents totals count`, totalsCount, home.truths.length],
+    ...footChecks,
+    [`${name}: foot types`, rows.filter((row) => !footTypes.has(row.type)).length, 0],
     ...waveChecks,
-    [`${name}: landed plan row cost`, treeRow(listing, `plan:${planNameOf(home.stores.landed)}`)?.cost, landedPlanCost(home)],
-    [`${name}: open plan row cost`, treeRow(listing, `plan:${planNameOf(home.stores.open)}`)?.cost, openPlanCost(home)],
+    [`${name}: landed plan row cost`, treeRow(listing, `plan:${home.brainstormKey}/plan-landed`)?.cost, landedPlanCost(home)],
+    [`${name}: open plan row cost`, treeRow(listing, `plan:${home.brainstormKey}/plan-open`)?.cost, openPlanCost(home)],
+    [`${name}: other plan row cost`, treeRow(listing, `plan:${home.brainstormKey}/plan-other`)?.cost, otherPlanCost(home)],
     [`${name}: graph landed plan cost`, graphCost(home.planRecords.landed), landedPlanCost(home)],
     [`${name}: graph open plan cost`, graphCost(home.planRecords.open), openPlanCost(home)],
-    [`${name}: averaged plans`, header.averagedPlans, 1],
-    [`${name}: cost per task`, header.costPerTask, done.reduce((sum, task) => sum + task.cost, 0) / done.length],
-    [`${name}: time per task`, header.timePerTask, done.reduce((sum, task) => sum + task.time, 0) / done.length],
-    [`${name}: all-in cost per task`, header.allInCostPerTask, landedPlanCost(home) / done.length],
-    [`${name}: plan time per task`, header.planTimePerTask, home.landedPlanTime / done.length],
+    [`${name}: graph other plan cost`, graphCost(home.planRecords.other), otherPlanCost(home)],
+    [`${name}: per-task window`, perTask.window.kind === "plans" ? perTask.window.n : null, 10],
+    [`${name}: per-task plans`, perTask.plans, 1],
+    [`${name}: per-task tasks`, perTask.tasks, done.length],
+    [`${name}: cost per task`, perTask.cost, done.reduce((sum, task) => sum + task.cost, 0) / done.length],
+    [`${name}: time per task`, perTask.time, done.reduce((sum, task) => sum + task.time, 0) / done.length],
+    [`${name}: all-in cost per task`, perTask.allInCost, landedPlanCost(home) / done.length],
+    [`${name}: plan time per task`, perTask.throughput, home.landedPlanTime / done.length],
   ];
 }
 
@@ -286,9 +328,9 @@ test("every cost, count and per-task number equals an independent sum over the s
   const all = await list(home, { all: true });
   expect(windowed.waves.map((wave) => wave.id)).not.toContain(home.waves.old);
   expect(all.waves.map((wave) => wave.id)).toContain(home.waves.old);
-  const sessionCost = (await callAction("sessions.cost", { origin: home.origin })) as SessionCost;
   const landedReport = await report(home.stores.landed);
   const openReport = await report(home.stores.open);
+  const otherReport = await report(home.stores.other);
   const card: FactoryCard = await planCard(home.stores.landed);
   const reviewerChecks = await Promise.all(
     home.reviewerFiles.map(async ({ wave, path }): Promise<Check> => {
@@ -300,18 +342,18 @@ test("every cost, count and per-task number equals an independent sum over the s
   const checks: Check[] = [
     ...listingChecks(home, "{origin}", windowed),
     ...listingChecks(home, "{origin, all}", all),
-    ["sessions.cost", sessionCost.cost, total(home)],
-    ["sessions.cost waves", sessionCost.waves, owned(home, waveIds(home))],
-    ["sessions.cost tasks", sessionCost.tasks, owned(home, ["tasks"])],
-    ["sessions.cost plans", sessionCost.plans, owned(home, [home.stores.landed])],
-    ["sessions.cost scouts", sessionCost.scouts, owned(home, ["scouts"])],
     ...reportChecks(home, home.stores.landed, landedReport, landedPlanCost(home)),
     ...reportChecks(home, home.stores.open, openReport, openPlanCost(home)),
+    ...reportChecks(home, home.stores.other, otherReport, otherPlanCost(home)),
     ["plan card cents", card.cost, Math.round(landedPlanCost(home) * 100)],
     ...reviewerChecks,
   ];
   expect(checks.filter((check) => !isClose(check))).toEqual([]);
-  expect([windowed.tree.unknown, all.tree.unknown, sessionCost.unknown, landedReport.unknown, openReport.unknown]).toEqual([[], [], [], [], []]);
+  const isOutsideWindow = (row: { id: string; wave: string | null }) => row.wave === home.outsideWindow.wave || row.id === home.outsideWindow.scout;
+  expect(all.agents.rows.filter(isOutsideWindow)).toHaveLength(3);
+  expect(windowed.agents.rows.filter(isOutsideWindow)).toEqual([]);
+  expect([windowed.agents.rows.length, all.agents.rows.length]).toEqual([home.truths.length - 3, home.truths.length]);
+  expect([windowed.tree.unknown, all.tree.unknown, landedReport.unknown, openReport.unknown, otherReport.unknown]).toEqual([[], [], [], [], []]);
 });
 
 test("a removed session file is an unknown named in every answer, its run left out of the sums", async () => {
@@ -320,13 +362,11 @@ test("a removed session file is an unknown named in every answer, its run left o
   const remaining = total(home) - home.removable.cost;
   const missing = expect.arrayContaining([expect.objectContaining({ kind: "agent", id: home.removable.id })]);
   const { tree } = await list(home);
-  const sessionCost = (await callAction("sessions.cost", { origin: home.origin })) as SessionCost;
   const openReport = await report(home.stores.open);
   const { unknown: waveUnknown } = (await callAction("waves.get", { id: home.removable.owner })) as { unknown: Unknown[] };
-  expect([tree.unknown, sessionCost.unknown, openReport.unknown, waveUnknown]).toEqual([missing, missing, missing, missing]);
+  expect([tree.unknown, openReport.unknown, waveUnknown]).toEqual([missing, missing, missing]);
   const checks: Check[] = [
     ["header cost", tree.header.cost, remaining],
-    ["sessions.cost", sessionCost.cost, remaining],
   ];
   expect(checks.filter((check) => !isClose(check))).toEqual([]);
 });

@@ -10,7 +10,6 @@ import { appendPlanEvent } from "./plan-state.ts";
 import { lookWave, recordWaveKept, sessionAgents, type OrchestratorView } from "./wave-views.ts";
 import type { FactoryTree, TreeRow } from "./view-rows.ts";
 import { writeMapReport } from "./map-use.ts";
-import { planNameOf } from "./feature-plans.ts";
 import { recordScoutState, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
 import { saveSettings } from "./settings.ts";
 import type { Usage } from "./util.ts";
@@ -271,17 +270,17 @@ describe("waves", () => {
 
     const all = await list({});
     expect(all.tree.now.map((row) => [row.id, row.name])).toEqual([[`now/wave:${id}`, basename(repo)]]);
-    expect(all.tree.plans.map((row) => [row.id, row.rows.map((child) => child.id)])).toEqual([[`plans/plan:${planNameOf(store)}`, [`plans/wave:${id}`]]]);
+    expect(all.tree.plans.map((row) => [row.id, row.rows.map((child) => child.id)])).toEqual([[`plans/plan:${store}`, [`plans/wave:${id}`]]]);
     const waveAgents = (await lookWave(id)).agents.map((agent) => agent.id);
     expect(all.agents.rows.map((agent) => agent.id)).toEqual(waveAgents);
     expect(waveAgents).toContain(`coder:${inWave.id}`);
 
-    const sessionA = await list({ origin: "session-a" });
+    const sessionA = await list({ origin: "session-a", all: true });
     expect(sessionA.agents.rows.map((agent) => [agent.id, agent.wave])).toContainEqual([`coder:${outsideA.id}`, null]);
 
-    const sessionB = await list({ origin: "session-b" });
+    const sessionB = await list({ origin: "session-b", all: true });
     expect(sessionB.waves).toEqual([]);
-    expect(sessionB.tree).toMatchObject({ header: { costPerTask: null, timePerTask: null } });
+    expect(sessionB.tree).toMatchObject({ header: { perTask: { cost: null, time: null } } });
     expect(sessionB.tree.now.map((row) => row.id)).toEqual([`now/coder:${outsideB.id}`]);
     expect(sessionB.agents.rows.map((agent) => agent.id)).toEqual([`coder:${outsideB.id}`]);
   });
@@ -331,13 +330,13 @@ describe("waves", () => {
     const listing = (await callAction("waves.list", { origin: "session-a" }, { cwd: repo })) as Listing;
     expect(listing.waves.map((wave) => wave.id)).toEqual([recent]);
     const planRow = listing.tree.history.find((row) => row.kind === "plan")!;
-    expect(planRow).toMatchObject({ id: `history/plan:${planNameOf(store)}`, cost: 1.5, map: { pagesDelivered: 4, pagesCurrent: 3, pagesCited: 5, confirms: 2, replacements: 1, refusedWrites: 0 } });
+    expect(planRow).toMatchObject({ id: `history/plan:${store}`, cost: 1.5, map: { pagesDelivered: 4, pagesCurrent: 3, pagesCited: 5, confirms: 2, replacements: 1, refusedWrites: 0 } });
     expect(planRow.rows.map((row) => [row.id, row.description, row.count])).toEqual([[`history/wave:${old}`, "t/old", { done: 2, total: 2, of: "tasks" }]]);
-    expect(listing.tree.history.map((row) => row.id)).toEqual([`history/wave:${recent}`, `history/plan:${planNameOf(store)}`]);
+    expect(listing.tree.history.map((row) => row.id)).toEqual([`history/wave:${recent}`, `history/plan:${store}`]);
     expect(listing.tree.header.cost).toBe(1.5);
   });
 
-  test("waves.list {origin}: the header and the agents foot cover the session's whole history whatever the listing window; time per task is the mean over the ended plans' done tasks", async () => {
+  test("waves.list {origin}: the header and the agents totals cover the session's whole history whatever the listing window, the rows keep it; time per task is the mean over the ended plans' done tasks", async () => {
     const repo = await registeredRepo();
     const origin = `session-totals-${caseSerial()}`;
     const store = `team/plan-${caseSerial()}`;
@@ -375,9 +374,13 @@ describe("waves", () => {
     const all = await list({ all: true });
     expect(windowed.waves.map((wave) => wave.id)).toEqual([open]);
     expect(windowed.tree.header).toEqual(all.tree.header);
-    const footCount = windowed.agents.foot.reduce((sum, entry) => sum + entry.count, 0);
-    expect([footCount, all.agents.rows.length]).toEqual([4, 4]);
-    expect(windowed.tree.header.timePerTask).toBe(2 * 60_000);
+    const totalsCount = windowed.agents.totals.reduce((sum, entry) => sum + entry.count, 0);
+    const totalsCost = windowed.agents.totals.reduce((sum, entry) => sum + entry.cost!, 0);
+    expect(windowed.agents.totals).toEqual(all.agents.totals);
+    expect([totalsCount, all.agents.rows.length]).toEqual([4, 4]);
+    expect(totalsCost).toBeCloseTo(windowed.tree.header.cost!, 9);
+    expect(windowed.agents.rows.filter((row) => row.wave === old)).toEqual([]);
+    expect(windowed.tree.header.perTask).toMatchObject({ plans: 1, tasks: 1, time: 2 * 60_000 });
   });
 
   test("waves.list {origin}: an ended wave outside the window reads the same from its kept record, computed without one, as looked; one that cannot be computed is unknown", async () => {
@@ -404,7 +407,7 @@ describe("waves", () => {
       const { cost, count, time } = listing.tree.history[0]!.rows.find((row) => row.id.endsWith(old))!;
       return { cost, count, time };
     };
-    const numbers = (listing: Listing) => ({ header: listing.tree.header, foot: listing.agents.foot, old: oldRow(listing) });
+    const numbers = (listing: Listing) => ({ header: listing.tree.header, totals: listing.agents.totals, old: oldRow(listing) });
     const computed = await list({});
     await recordWaveKept(old);
     const kept = await list({});
@@ -412,7 +415,7 @@ describe("waves", () => {
     expect(numbers(kept)).toEqual(numbers(computed));
     expect(numbers(kept).old).toEqual(numbers(looked).old);
     expect(kept.tree.header.cost).toBe(0.75);
-    expect(kept.agents.foot).toEqual(looked.agents.foot);
+    expect(kept.agents.totals).toEqual(looked.agents.totals);
 
     // An orchestrator session that cannot be read: the wave without kept record cannot be computed.
     mkdirSync(join(orchestratorHome(broken).dir, `0_${orchestratorHome(broken).sessionId}.jsonl`), { recursive: true });

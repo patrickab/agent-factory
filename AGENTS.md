@@ -114,7 +114,7 @@ a model or the network.
   - `src/wave-tasks.ts`: when a wave's tasks may start, and the checks of task specs (pure)
   - `src/core-waves.ts`: `waves.retry`/`approve`/`cancel`/`remove` handlers and what every wave module shares
   - `src/wave-start.ts`: `waves.start`/`waves.add`, starting queued waves and a wave's tasks
-  - `src/wave-views.ts`: `waves.get`/`waves.list`/`sessions.cost` and what the runner, plugin and notifier read
+  - `src/wave-views.ts`: `waves.get`/`waves.list`, the one assembly of the tree's input (`treeInput`) and what the runner, plugin and notifier read
   - `src/plan-views.ts`: a plan's architect and plan scouts as clients see them (`PlanView`)
   - `src/wave-fixes.ts`: conflict tasks and the reviewer's `fix:` tasks
   - `src/wave-runner.ts`: the runner's entry (`bun wave-runner.ts <wave id>`) and its step loop

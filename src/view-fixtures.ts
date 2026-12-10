@@ -4,7 +4,7 @@ import type { EndedFold, WaveView } from "./waves.ts";
 import type { ProofView } from "./gates-prove.ts";
 import type { AgentRow } from "./wave-views.ts";
 import type { ArchitectView, PlanView } from "./plan-views.ts";
-import { agentTable, factoryTree, type TreeWave } from "./view-rows.ts";
+import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";
 export const WAVE_ID = "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd";
@@ -281,6 +281,7 @@ export function planView(over: Partial<PlanView> = {}): PlanView {
 }
 
 const LISTED = [waveLook(), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })];
+const LISTED_INPUT: TreeInput = { waves: LISTED, plans: [planView()], maps: {}, planIdentities: { [PLAN]: { key: PLAN, name: "waves" } }, others: [], ended: [], unknown: [], brainstorm: null, window: LISTED_WINDOW };
 
 export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   "models.get": { params: {}, result: { models: ["anthropic/opus", "openai/gpt"] } },
@@ -345,8 +346,8 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
       waves: LISTED.map((look) => look.view),
       orchestrators: [],
       plans: [planView()],
-      tree: factoryTree({ waves: LISTED, plans: [planView()], maps: {}, others: [], ended: [], unknown: [], brainstorm: null }, NOW),
-      agents: agentTable(LISTED, [planView()], [], []),
+      tree: factoryTree(LISTED_INPUT, NOW),
+      agents: agentTable(LISTED_INPUT, NOW),
     },
   },
   "waves.retry": { params: { id: "3f2a" }, result: { wave: wave({ stage: "reviewing" }) } },
@@ -368,7 +369,6 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
   },
   "tasks.update": { params: { id: "4ae7325b", request: "SECRET-REQUEST" }, result: { wave: wave(), key: "docs", changed: true } },
   "waves.update": { params: { id: WAVE_ID, request: "SECRET-REQUEST" }, result: { wave: wave(), changed: true } },
-  "sessions.cost": { params: {}, result: { cost: 4.5, waves: 3.25, tasks: 0.5, plans: 0.6, scouts: 0.15 } },
   "decisions.list": {
     params: {},
     result: {
