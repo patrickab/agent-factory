@@ -4,7 +4,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/core.ts"
+    ".": "./src/core.ts",
+    "./answers": "./src/answers.ts"
   },
   "bin": {
     "factory": "./src/cli.ts"

@@ -366,7 +366,7 @@ export function specificationState(specification: PlanSpecification, waves: read
 }
 
 /** The plan's specifications with their state and every wave of the plan with its tasks, computed from the waves' logs. */
-const getPlan: Handler = async (params): Promise<PlanView> => {
+const getPlan: Handler = async (params): Promise<PlanAnswer> => {
   const { plan, waves } = await planWaves("plans.get", params);
   const specifications = await planSpecifications(plan.plan);
   const states = await Promise.all(
@@ -382,7 +382,8 @@ const getPlan: Handler = async (params): Promise<PlanView> => {
   return { plan: plan.plan, ...planStageFields(plan), specifications: specificationStates, waves: states };
 };
 
-type PlanView = { plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[] } & PlanStageFields;
+/** The answer of `plans.get`. */
+export type PlanAnswer = { plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[] } & PlanStageFields;
 
 function waveMarkdown(wave: WaveState): string[] {
   const taskLine = (task: WaveTaskState) => {
@@ -393,7 +394,7 @@ function waveMarkdown(wave: WaveState): string[] {
 }
 
 /** The plan as one markdown document: per specification what was asked, then where it stands. */
-function planMarkdown(state: PlanView): string {
+function planMarkdown(state: PlanAnswer): string {
   const specificationStateMarkdown = (specification: PlanSpecification & SpecificationState) => [
     specificationMarkdown(specification),
     "### State",
@@ -474,7 +475,7 @@ export const PLANS = feature({
       { plan: { type: "string", description: "The plan's store" } },
       ["plan"],
       false,
-      (_params, state: PlanView) => {
+      (_params, state: PlanAnswer) => {
         const stages = new Map(state.waves.map((wave) => [wave.tag, wave.stage]));
         const unserved = state.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `${wave.stage}, $${wave.cost}, serves no specification` }));
         const stageRow = { label: "stage", text: planStageText(state) };

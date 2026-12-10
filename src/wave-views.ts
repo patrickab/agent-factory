@@ -5,7 +5,7 @@
 import { sessionBrainstormLook, type BrainstormLook } from "./brainstorm.ts";
 import { brainstormGraph, type BrainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "./brainstorm-graph.ts";
 import { isPlanLanded, servedSpecifications } from "./feature-plans.ts";
-import { agentTable, agentTotals, doneWaveTasks, factoryTree, type TreeInput } from "./view-rows.ts";
+import { agentTable, agentTotals, doneWaveTasks, factoryTree, type AgentTable, type FactoryTree, type TreeInput } from "./view-rows.ts";
 import { readMapReport, type MapReport } from "./map-use.ts";
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -515,7 +515,7 @@ export const WAVE_VIEW_HANDLERS = {
     if (session === undefined) throw new FactoryError("invalid", "sessions.cost needs origin, the session's id, outside a Pi session");
     return sessionCost(session);
   },
-  "waves.list": async (params, { cwd }) => {
+  "waves.list": async (params, { cwd }): Promise<WavesListAnswer> => {
     const tag = tagParam("waves.list", params.tag);
     const repo = params.repo === undefined ? undefined : await primaryOf(params.repo as string, cwd);
     const origin = params.origin === undefined ? undefined : nonEmpty(params.origin)?.trim();
@@ -591,8 +591,14 @@ async function planStatusOf(stores: readonly string[]): Promise<PlanStatus> {
   return isEveryStoreLanded ? "landed" : "building";
 }
 
+/** The answer of `brainstorm.get` and the `brainstorm` of `waves.list`: the brainstorm's logs and its relation graph. */
+export type BrainstormAnswer = BrainstormLook & { graph: BrainstormGraph };
+
+/** The answer of `waves.list`; `brainstorm` is null without a brainstorm session's `origin`. */
+export type WavesListAnswer = { waves: WaveView[]; orchestrators: OrchestratorView[]; plans: PlanView[]; tree: FactoryTree; agents: AgentTable; brainstorm: BrainstormAnswer | null };
+
 /** The brainstorm answer of `waves.list` and `brainstorm.get`: its logs and the relation graph over its plans' waves and tasks. */
-export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormLook & { graph: BrainstormGraph }> {
+export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormAnswer> {
   const planItems = [...look.logs.plan.items, ...look.logs.specification.items];
   const planNames = [...new Set(planItems.map((item) => String(item.plan_name)))];
   const storesOf = factoryStoresByPlanName(look, planNames);
