@@ -339,12 +339,12 @@ export async function merge(fold: WaveFold): Promise<Chooser | null> {
       const range = { from: before ?? result.merge.commit ?? "", to: result.merge.commit ?? "" };
       // The ref and the count from git: the commits the target's new tip stands for.
       const squashed = squash ? await landedSquash(fold).catch(() => null) : null;
-      const { stashConflicts, files, config } = result.merge;
+      const { files, config } = result.merge;
       const subjects = squashed?.subjects ?? (await git(runner.cleanup, root, ["log", "--reverse", "--format=%s", `${range.from}..${range.to}`]).catch((error) => {
         log(fold.id, `git log of the merged subjects failed: ${errorText(error)}`);
         return "";
       })).split("\n").filter(Boolean);
-      return landed({ ...(squashed ?? range), subjects, files, config, ...(stashConflicts ? { stashConflicts } : {}) }, gate);
+      return landed({ ...(squashed ?? range), subjects, files, config }, gate);
     }
     case "conflict":
       return conflicted(fold, "merge", result.files, gate);

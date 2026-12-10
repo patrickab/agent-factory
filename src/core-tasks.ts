@@ -113,8 +113,6 @@ export interface TaskView {
   notes: NoteData[];
   /** The commit the last successful merge landed, null before one. */
   merged: string | null;
-  /** The last merge's `MergeData.stashConflicts`. */
-  stashConflicts?: string[];
   /** The last merge's `MergeData.files` and `MergeData.config`. */
   mergedFiles?: number;
   mergedConfig?: boolean;
@@ -381,7 +379,6 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
     minors: snapshot?.minors ?? [],
     notes: snapshot?.notes ?? [],
     merged: snapshot?.mergedCommit ?? null,
-    ...(snapshot?.stashConflicts ? { stashConflicts: snapshot.stashConflicts } : {}),
     mergedFiles: snapshot?.mergedFiles,
     mergedConfig: snapshot?.mergedConfig,
     ...(snapshot?.push ? { push: snapshot.push } : {}),

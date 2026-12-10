@@ -262,7 +262,7 @@ describe("waves", () => {
     const repo = await registeredRepo();
     const { plan: { plan: store }, specificationIds: [served] } = await approvedPlanStore(repo, [{ title: "feat: marker", requirements: ["REQ-MARKER"] }]);
     const wave = await startWave(repo, undefined, { goal: "GOAL", plan: store, specifications: [served] });
-    await until(async () => (await getWave(wave.id)).stage !== "orchestrating");
+    await until(async () => (await readWave(wave.id)).events.some((event) => event.kind === "orchestrated"));
     const brief = readFileSync(join(orchestratorHome(wave.id).dir, "brief.md"), "utf8");
     for (const text of ["REQ-MARKER", served]) expect(brief).toContain(text);
     await stopWaveRunners(wave.id);

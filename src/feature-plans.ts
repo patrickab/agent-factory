@@ -3,8 +3,11 @@
  * fold (`plan-state.ts`); nothing lives in the factory home. Gate proofs read `planBranch`.
  * - `syncPlanBranch` is the one home of bringing the plan's target into its central branch: `waves.start`, `waves.retry`
  *   and `plans.finish` run it before they prove or retry anything on the central branch
+ * - A landing stop (conflict, worktree changes that do not apply, red proof or merge gate) declares the plan's fix wave
+ *   `<plan name>/fix-<n>` instead of failing (`declareFixWave`, fix texts and markers commits in `wave-fixes.ts`)
  */
-import { basename, join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { card, lineNotice, notice } from "./cards.ts";
 import { loadTaskFiles } from "./config.ts";
 import { nonEmpty, primaryOf, type CallContext, type Handler } from "./core-shared.ts";
@@ -15,14 +18,14 @@ import type { Item } from "memory-store";
 import { noteToSupervisor, waveTaskViews } from "./core-waves.ts";
 import { lookWave } from "./wave-views.ts";
 import { feature, repair, spec, type Handlers } from "./feature.ts";
-import { baseProof, failingProof, proofView } from "./gates-prove.ts";
+import { baseProof, failingProof, proofView, redProof } from "./gates-prove.ts";
 import { checkedOutBranch, git, mergeTrees, nulList } from "./git.ts";
 import { createWorktree, localBranchExists, requireTarget } from "./launch.ts";
 import { pushLanded, startLandHook, type LandHookEnd } from "./land-hook.ts";
-import { MERGE_ATTEMPTS, mergeTask, moveBranch, TARGET_MOVED_EXIT, type MergeResult } from "./merge.ts";
+import { CHECKOUT_RESET_EXIT, MERGE_ATTEMPTS, mergeTask, moveBranch, TARGET_MOVED_EXIT, type GateFailure, type MergeResult } from "./merge.ts";
 import type { Notice } from "./notify.ts";
 import { withLock } from "./lock.ts";
-import { runCommand } from "./run.ts";
+import { runCommand, type CommandResult } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { create, ls } from "./store.ts";
 import type { PlanAnswer, PlanSpecification, PlanStageFields, PlanState, SpecificationState, WaveStage, WaveState, WaveTaskState } from "./answers.ts";
@@ -30,6 +33,8 @@ import { passed } from "./state.ts";
 import { cents, errorText, FactoryError, outputTail, short } from "./util.ts";
 import { listWaves, waveFinal, type WaveFile } from "./waves.ts";
 import { appendPlanEvent, readPlanState } from "./plan-state.ts";
+import { gateFailureFix, targetConflictFix, worktreeConflictFix, type LandingFix } from "./wave-fixes.ts";
+import { WAVE_START_HANDLERS } from "./wave-start.ts";
 
 export async function planBranch(store: string): Promise<string | undefined> {
   return (await readPlanState(store))?.branch;
@@ -124,30 +129,37 @@ type PlanSync = { tip: string; conflicts: string[] };
  * has no commits of its own, else one merge commit (first parent central, second the target) built without a worktree.
  * - The branch moves through the merge step's guarded move (`moveBranch`): the plan's worktree follows it
  * - A central branch that moved meanwhile (a wave merged into it) is read again, `MERGE_ATTEMPTS` times at most
+ * - The plan worktree's uncommitted changes that do not apply on the synced tip fail it; the worktree was reset
  */
 export async function syncPlanBranch(plan: PlanState): Promise<PlanSync> {
+  const { tip, conflicts, resetMove } = await syncCentral(plan);
+  if (resetMove !== null) throw syncMoveError(plan, resetMove);
+  return { tip, conflicts };
+}
+
+function syncMoveError(plan: PlanState, moved: CommandResult): FactoryError {
+  return new FactoryError("failed", `moving ${plan.branch} to ${plan.target} merged into it failed: ${outputTail(moved.output)}`);
+}
+
+/** `syncPlanBranch` that answers the move `CHECKOUT_RESET_EXIT` ended (`resetMove`, central unchanged) instead of failing. */
+async function syncCentral(plan: PlanState): Promise<PlanSync & { resetMove: CommandResult | null }> {
   const { repo, branch, target } = plan;
-  const tipOf = (name: string) => git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${name}^{commit}`]);
   const isAncestor = async (ancestor: string, descendant: string) => (await runCommand(["git", "merge-base", "--is-ancestor", ancestor, descendant], { cwd: repo })).exitCode === 0;
   for (let attempt = 1; ; attempt++) {
-    const [central, targetTip] = await Promise.all([tipOf(branch), tipOf(target)]);
-    if (await isAncestor(targetTip, central)) return { tip: central, conflicts: [] };
+    const [central, targetTip] = await Promise.all([tipOf(plan, branch), tipOf(plan, target)]);
+    if (await isAncestor(targetTip, central)) return { tip: central, conflicts: [], resetMove: null };
     let synced = targetTip;
     if (!(await isAncestor(central, targetTip))) {
       const base = await git(runCommand, repo, ["merge-base", central, targetTip]);
       const { tree, conflicts } = await mergeTrees(runCommand, repo, base, central, targetTip);
-      if (conflicts.length > 0) return { tip: central, conflicts };
+      if (conflicts.length > 0) return { tip: central, conflicts, resetMove: null };
       synced = await git(runCommand, repo, ["commit-tree", "--no-gpg-sign", tree, "-p", central, "-p", targetTip, "-m", `Merge ${target} into ${branch}`]);
     }
     const moved = await moveBranch({ exec: runCommand, cleanup: runCommand, cwd: repo, branch, commit: synced, before: central, name: synced });
     if (moved.exitCode === TARGET_MOVED_EXIT && attempt < MERGE_ATTEMPTS) continue;
-    if (!passed(moved)) throw new FactoryError("failed", `moving ${branch} to ${target} merged into it failed: ${outputTail(moved.output)}`);
-    const [, stashConflictText = ""] = moved.stdout.split(/\n(.*)/s);
-    const stashConflicts = nulList(stashConflictText);
-    if (stashConflicts.length > 0) {
-      throw new FactoryError("failed", `${branch} moved to ${synced}, but the plan's worktree ${plan.worktree} had uncommitted changes that conflict with it on ${stashConflicts.join(", ")}; resolve them there`);
-    }
-    return { tip: synced, conflicts: [] };
+    if (moved.exitCode === CHECKOUT_RESET_EXIT) return { tip: central, conflicts: [], resetMove: moved };
+    if (!passed(moved)) throw syncMoveError(plan, moved);
+    return { tip: synced, conflicts: [], resetMove: null };
   }
 }
 
@@ -190,11 +202,34 @@ export async function isPlanLanded(store: string): Promise<boolean> {
   return (await wavesOfPlan(plan)).every((wave) => wave.declaration.createdAt <= landedAt);
 }
 
+/** How many fix waves a plan's landing stops declare; past it a stop fails the landing. */
+export const PLAN_FIX_WAVES = 3;
+
+/** The next fix wave of a plan: `<plan name>/fix-<n>`, after the plan's merged wave that ended last. */
+type FixSlot = { n: number; tag: string; after: string };
+
+/** The plan's next fix wave; null past `PLAN_FIX_WAVES` or without a merged wave to start after. */
+function nextFixSlot(plan: PlanState, waves: WaveFile[]): FixSlot | null {
+  const prefix = `${planNameOf(plan.plan)}/fix-`;
+  const n = waves.filter((wave) => wave.declaration.tag.startsWith(prefix)).length + 1;
+  const lastMerged = lastEndedWave(waves.filter((wave) => wave.fold.stage === "merged"));
+  if (n > PLAN_FIX_WAVES || lastMerged === undefined) return null;
+  return { n, tag: `${prefix}${n}`, after: lastMerged.declaration.id };
+}
+
+/** A landing that did not land and declared no fix wave: recorded, then thrown. */
+async function failLanding(plan: PlanState, why: string): Promise<never> {
+  const reason = `plans.finish: ${plan.branch} did not land on ${plan.target}: ${why}`;
+  await appendPlanEvent(plan.plan, { kind: "landing_failed", reason });
+  throw new FactoryError("failed", reason);
+}
+
 /**
  * `alreadyLanded` when the target holds the central tip: an earlier caller landed it, nothing runs again. Else the
- * target is synced into the central branch first (`syncPlanBranch`; a conflict fails the landing). `proof` (with the
- * synced `commit`) while that tip's proof runs: its runner pokes the plan's last wave when it passes, whose runner
- * lands the plan then.
+ * target is synced into the central branch first (`syncPlanBranch`). `proof` (with the synced `commit`) while that
+ * tip's proof runs: its runner pokes the plan's last wave when it ends, whose runner lands the plan then.
+ * - A stop (a conflict with the target, worktree changes that do not apply, a red proof or merge gate) declares the
+ *   plan's fix wave (`declareFixWave`) and answers `fixWave`; past `PLAN_FIX_WAVES` it fails the landing
  */
 async function landPlan(plan: PlanState, context: CallContext) {
   const { env, origin } = context;
@@ -216,16 +251,26 @@ async function landPlan(plan: PlanState, context: CallContext) {
     const landedAt = plan.landed?.at;
     const isLandedAlready = landedAt !== undefined && waves.every((wave) => wave.declaration.createdAt <= landedAt);
     if (!isLandedAlready) await appendPlanEvent(plan.plan, { kind: "landed", target, commit: landedTip });
-    return { plan: plan.plan, branch: plan.branch, target, commit: landedTip, stashConflicts: [], alreadyLanded: true };
+    return { plan: plan.plan, branch: plan.branch, target, commit: landedTip, alreadyLanded: true };
   }
-  const { tip, conflicts } = await syncPlanBranch(plan);
-  if (conflicts.length > 0) {
-    const reason = `plans.finish: ${plan.branch} did not land on ${target}: ${syncConflictText(plan, conflicts)}`;
-    await appendPlanEvent(plan.plan, { kind: "landing_failed", reason });
-    throw new FactoryError("failed", reason);
+  const slot = nextFixSlot(plan, waves);
+  const sync = await syncCentral(plan);
+  if (sync.conflicts.length > 0) {
+    if (slot === null) return failLanding(plan, syncConflictText(plan, sync.conflicts));
+    return declareFixWave(plan, slot, await targetConflictFix(plan, sync.tip, await tipOf(plan, target)), context);
   }
-  const proofId = await baseProof(plan.repo, plan.branch, tip, origin ?? null, env ?? process.env);
+  if (sync.resetMove !== null) {
+    if (slot === null) throw syncMoveError(plan, sync.resetMove);
+    return declareFixWave(plan, slot, await worktreeChangesFix(plan, slot, sync.resetMove), context);
+  }
+  const { tip } = sync;
+  const red = (await redProof(plan.repo, tip))?.failing;
+  if (red && slot !== null) return declareFixWave(plan, slot, gateFailureFix(plan, tip, red), context);
+  // Without an origin: a failing proof is the fix wave's to handle, not a supervisor notice.
   // baseProof answers a passed proof of the tip or a running one; a failed one is never reused, so a new proof runs.
+  const proofId = await baseProof(plan.repo, plan.branch, tip, null, env ?? process.env);
+  // Recorded, so the failing re-proof's poke finds this plan end handled (`landFinishedPlan`) and lands nothing again.
+  if (red && proofId !== null) return failLanding(plan, `the last proof of ${plan.branch} at ${tip} failed at ${red.step}: ${red.tail} (full output ${red.log}); proof ${proofId.slice(0, 8)} proves it again, plans.finish lands it once it passes`);
   if (proofId !== null && (await proofView(proofId)).state === "running") {
     const failed = (await failingProof(plan.repo, tip))?.failing;
     if (failed) {
@@ -241,11 +286,9 @@ async function landPlan(plan: PlanState, context: CallContext) {
   const baseSha = await git(runCommand, plan.repo, ["merge-base", tip, `refs/heads/${target}`]);
   const task = { title: `merge plan ${plan.plan}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha };
   const { result } = await mergeTask({ exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
-  if (result.kind !== "merged") {
-    const reason = `plans.finish: ${plan.branch} did not land on ${target}: ${landingFailure(result)}`;
-    await appendPlanEvent(plan.plan, { kind: "landing_failed", reason });
-    throw new FactoryError("failed", reason);
-  }
+  if (result.kind === "conflict" && slot !== null) return declareFixWave(plan, slot, await targetConflictFix(plan, tip, await tipOf(plan, target), result.files), context);
+  if (result.kind === "gate_failed" && slot !== null) return declareFixWave(plan, slot, gateFailureFix(plan, tip, await gateFailure(plan, slot, result.gate)), context);
+  if (result.kind !== "merged") return failLanding(plan, landingFailure(result));
 
   // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.
   const commit = result.merge.commit as string;
@@ -256,7 +299,64 @@ async function landPlan(plan: PlanState, context: CallContext) {
     throw new FactoryError("failed", `plans.finish: ${plan.branch} landed on ${target} at ${commit} (${push?.line ?? "push: false"}), but hooks.after_land did not start: ${errorText(error)}`);
   });
   await reportLanding(plan, waves, { target, commit }, context);
-  return { plan: plan.plan, branch: plan.branch, target, commit, stashConflicts: result.merge.stashConflicts ?? [], alreadyLanded: false, push: push?.line ?? null };
+  return { plan: plan.plan, branch: plan.branch, target, commit, alreadyLanded: false, push: push?.line ?? null };
+}
+
+function tipOf({ repo }: PlanState, branch: string): Promise<string> {
+  return git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
+}
+
+/**
+ * The fix of worktree changes the sync's move could not carry: they are kept as a commit under
+ * `refs/factory/plans/<plan name>/worktree-<n>`, the worktree is reset clean and synced again, then they are merged
+ * onto the synced tip with their markers (`worktreeConflictFix`).
+ */
+async function worktreeChangesFix(plan: PlanState, slot: FixSlot, resetMove: CommandResult): Promise<LandingFix> {
+  const files = nulList(resetMove.stdout);
+  const kept = await git(runCommand, plan.worktree, ["stash", "create"]);
+  const ref = `refs/factory/plans/${planNameOf(plan.plan)}/worktree-${slot.n}`;
+  await git(runCommand, plan.repo, ["update-ref", "-m", `factory: the uncommitted changes of ${plan.worktree}`, ref, kept]);
+  await git(runCommand, plan.worktree, ["reset", "-q", "--hard"]);
+  const resynced = await syncCentral(plan);
+  const isSynced = resynced.conflicts.length === 0 && resynced.resetMove === null;
+  if (!isSynced) throw new FactoryError("failed", `plans.finish: ${plan.branch} did not sync with ${plan.target} after its worktree's changes were kept under ${ref}; merge ${plan.target} into ${plan.branch} by hand`);
+  return worktreeConflictFix(plan, resynced.tip, kept, ref, files);
+}
+
+/** A failed merge gate of the landing, its whole output written to a log of its own. */
+async function gateFailure(plan: PlanState, slot: FixSlot, gate: GateFailure): Promise<{ step: string; tail: string; log: string }> {
+  const log = join(factoryHome(), "landings", `${plan.plan.replaceAll("/", "-")}-fix-${slot.n}.log`);
+  await mkdir(dirname(log), { recursive: true });
+  await writeFile(log, gate.result.output, "utf8");
+  return { step: gate.argv.join(" "), tail: outputTail(gate.result.output), log };
+}
+
+/**
+ * Declares the plan's fix wave `slot` for a landing stop: the central branch moves to the fix's markers commit first
+ * (guarded `moveBranch`), then `waves.start` with one task `fix` after the plan's last merged wave (no sync, no proof),
+ * reporting to the landing caller's origin. Records `landing_failed` naming the wave; answers `fixWave`.
+ */
+async function declareFixWave(plan: PlanState, slot: FixSlot, fix: LandingFix, { env, origin }: CallContext) {
+  const { repo, branch, target } = plan;
+  const central = await tipOf(plan, branch);
+  if (fix.markers !== null) {
+    const moved = await moveBranch({ exec: runCommand, cleanup: runCommand, cwd: repo, branch, commit: fix.markers, before: central, name: fix.markers });
+    if (!passed(moved)) throw new FactoryError("failed", `plans.finish: moving ${branch} to the markers commit ${fix.markers} of its fix wave ${slot.tag} failed: ${outputTail(moved.output)}`);
+  }
+  const title = `fix: ${fix.stop}`;
+  const params = {
+    repo,
+    tag: slot.tag,
+    title,
+    request: `Fix of a stop of plan ${plan.plan}'s landing on ${target}: approve once it is resolved; reject only for a blocker or major finding.`,
+    plan: plan.plan,
+    after: [slot.after],
+    tasks: [{ key: "fix", title, request: fix.request }],
+  };
+  const declared = (await WAVE_START_HANDLERS["waves.start"](params, { cwd: undefined, signal: undefined, env: env ?? process.env, origin })) as { wave: { id: string } };
+  const reason = `plans.finish: ${branch} did not land on ${target}: ${fix.stop}; its fix wave ${slot.tag} owns it, the plan lands again once it is final`;
+  await appendPlanEvent(plan.plan, { kind: "landing_failed", reason });
+  return { plan: plan.plan, branch, target, commit: fix.markers ?? central, fixWave: { id: declared.wave.id, tag: slot.tag } };
 }
 
 /** The ids of the plan's specifications of its repository that no merged wave of the plan serves. */
@@ -414,20 +514,30 @@ export const PLANS = feature({
           "- Call once the owner approved the merge",
           "- Brings the target into the central branch first (fast-forward or one merge commit), proves that tip green, then lands it on the target: rebase onto a moved target, autostash of a dirty checkout",
           "- The store and the central worktree stay",
-          "- Answers {plan, branch, target, commit, stashConflicts, alreadyLanded, push}; alreadyLanded: the target held the tip, nothing ran; push: what the push of the target to its upstream did (pushed, not pushed: no upstream, push refused: git's error line), null with push: false; a refused push also comes as a notice",
+          "- Answers {plan, branch, target, commit, alreadyLanded, push}; alreadyLanded: the target held the tip, nothing ran; push: what the push of the target to its upstream did (pushed, not pushed: no upstream, push refused: git's error line), null with push: false; a refused push also comes as a notice",
           "- Answers {plan, branch, target, commit, proof} while the proof of commit (the synced tip) runs: the plan lands by itself once it passes",
           "- A landing notes the plan's card on its last ended wave and starts the specifications that waited on it",
           "- Refused while a wave of the plan is not merged or cancelled",
           "- Refused while a specification of the plan's repository has no merged wave serving it; records the landing as failed, naming them: merge a wave for each or remove it from the plan",
-          "- A failed proof of the tip is answered with its commit, gate and log; a new proof runs and the plan lands by itself once it passes",
-          "- Fails on a conflict merging the target into the central branch (merge it by hand in the central worktree), a rebase conflict, a failed merge gate or uncommitted changes in the central worktree",
+          "- A stop declares the plan's fix wave <plan name>/fix-<n> (one `fix:` task, after the plan's last merged wave), records the landing as failed naming it and answers {plan, branch, target, commit, fixWave: {id, tag}}; the plan lands again once that wave is final. The stops:",
+          "  - a conflict merging the target into the central branch, or of the landing's rebase: central moves to the target merged in with its conflict markers (commit)",
+          "  - uncommitted changes of the plan's worktree that do not apply on the synced tip: kept under refs/factory/plans/<plan name>/worktree-<n>, the worktree reset clean and synced, central moves to them merged onto the synced tip with their markers",
+          "  - a failed proof of the tip (none passes or runs) or a failed merge gate of the landing: central stays",
+          `- Past ${PLAN_FIX_WAVES} fix waves, or without a merged wave, a stop fails: a failed proof is answered with its commit, gate and log while a new proof runs; a conflict, a failed merge gate or uncommitted changes in the central worktree fail the landing`,
         ].join("\n"),
       },
       { plan: { type: "string", description: "The plan's store" } },
       ["plan"],
       true,
-      (_params, finished: { plan: string; branch: string; target: string; commit: string; proof?: string }) =>
-        finished.proof !== undefined
+      (_params, finished: { plan: string; branch: string; target: string; commit: string; proof?: string; fixWave?: { id: string; tag: string } }) =>
+        finished.fixWave !== undefined
+          ? card("action", "quiet", `plan ${finished.plan} waits for its fix wave ${finished.fixWave.tag}`, {
+              rows: [
+                { label: "fix wave", text: `${finished.fixWave.tag} (${short(finished.fixWave.id)}): the plan lands again once it is final` },
+                { label: "commit", text: `${finished.branch} at ${short(finished.commit)}` },
+              ],
+            })
+          : finished.proof !== undefined
           ? card("action", "quiet", `plan ${finished.plan} waits for its proof`, {
               rows: [
                 { label: "proof", text: `lands by itself once proof ${short(finished.proof)} passes` },

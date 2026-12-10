@@ -56,8 +56,6 @@ export interface MergeData {
   commit: string | null;
   error: string | null;
   depsSynced: boolean;
-  /** A landing in a checkout whose uncommitted changes did not apply back after it: the conflicting paths (the changes stay in `git stash list`); absent otherwise. */
-  stashConflicts?: string[];
   /** A landing: how many files it changed, and whether `factory.yaml` was one of them; absent otherwise. */
   files?: number;
   config?: boolean;
@@ -172,7 +170,7 @@ export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean;
  * The commit range that reached the target. A `squash` wave's (one commit, `to`) also names `ref`, the ref that keeps
  * its task commits, and `commits`, how many; absent otherwise.
  */
-export type WaveMerge = { at: string; from: string; to: string; ref?: string; commits?: number; subjects?: string[] } & Pick<MergeData, "stashConflicts" | "files" | "config">;
+export type WaveMerge = { at: string; from: string; to: string; ref?: string; commits?: number; subjects?: string[] } & Pick<MergeData, "files" | "config">;
 /** One `update` event as `waves.get` shows it: the task's `key` (null: the wave's own) and the fields it changed. */
 export type WaveUpdate = { at: string; key: string | null; fields: string[] };
 /** A scout as a view row: `usage.cost` in cents, `context` the tokens its session holds now. */

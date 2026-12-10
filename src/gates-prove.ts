@@ -5,6 +5,7 @@
  *   an `end` it is `running` while its runner holds `<id>.runner.lock`, else `interrupted`
  * - `FACTORY_BASE` is the empty tree: the whole tree is the change. One rerun per step: passing then, the proof is `flaky`
  * - The worktree is removed (forced: gate output is scratch) before the `end` is written
+ * - Its end, failing too, pokes the ended wave of a plan on its branch: a landing waits for it (`landPlan`)
  */
 import { existsSync } from "node:fs";
 import { readdir, rm, writeFile } from "node:fs/promises";
@@ -175,11 +176,26 @@ export async function baseProof(repo: string, branch: string, commit: string, or
   return startProof(repo, branch, commit, origin, env);
 }
 
+async function proofsOfCommit(repo: string, commit: string): Promise<ProofView[]> {
+  const views = await Promise.all((await proofIds()).map((id) => proofView(id).catch(() => undefined)));
+  return views.filter((view): view is ProofView => view?.repo === repo && view.commit === commit);
+}
+
+function latestFailing(proofs: ProofView[]): ProofView | undefined {
+  const failing = proofs.filter((view) => view.state === "failing");
+  return failing.sort((first, second) => first.createdAt.localeCompare(second.createdAt)).at(-1);
+}
+
 /** The latest failing proof of `commit` in `repo`, if one ended. */
 export async function failingProof(repo: string, commit: string): Promise<ProofView | undefined> {
-  const views = await Promise.all((await proofIds()).map((id) => proofView(id).catch(() => undefined)));
-  const failing = views.filter((view): view is ProofView => view?.repo === repo && view.commit === commit && view.state === "failing");
-  return failing.sort((first, second) => first.createdAt.localeCompare(second.createdAt)).at(-1);
+  return latestFailing(await proofsOfCommit(repo, commit));
+}
+
+/** The latest failing proof of `commit` in `repo` while no proof of it passed or runs (`baseProof` would start one). */
+export async function redProof(repo: string, commit: string): Promise<ProofView | undefined> {
+  const proofs = await proofsOfCommit(repo, commit);
+  const isGreenOrRunning = proofs.some((view) => view.state !== "failing" && !view.interrupted);
+  return isGreenOrRunning ? undefined : latestFailing(proofs);
 }
 
 export const PROOF_HANDLERS = {
@@ -270,12 +286,14 @@ export async function runProof(id: string): Promise<void> {
   for (const wave of waves) {
     if (!waveFinal(wave.fold.stage) && wave.fold.proof === id) await pokeFromProof(id, wave.fold.id);
   }
-  // A failing proof pokes no plan: its own proof notice reaches the supervisor.
-  if (end.state !== "failing") await pokeProvenPlans(id, declaration.branch, waves);
+  await pokeEndedPlans(id, declaration.branch, waves);
 }
 
-/** One ended wave per plan whose central branch is `branch`: its runner lands the plan whose landing waited for this proof. */
-async function pokeProvenPlans(id: string, branch: string, waves: WaveFile[]): Promise<void> {
+/**
+ * One ended wave per plan whose central branch is `branch`: its runner lands the plan whose landing waited for this
+ * proof, or declares the plan's fix wave when it failed.
+ */
+async function pokeEndedPlans(id: string, branch: string, waves: WaveFile[]): Promise<void> {
   const pokedPlans = new Set<string>();
   for (const wave of waves) {
     const store = wave.declaration.plan;

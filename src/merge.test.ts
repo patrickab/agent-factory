@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "./config.ts";
 import { abortLeftoverRebase, snapshotTree, taskBase, taskGit, treeDiff } from "./git.ts";
 import { STACK_SUBJECT } from "./launch.ts";
-import { commitRestingWork, MERGE_ATTEMPTS, mergeTask, rebaseWorktree, squashCommit, type MergeInput, type MergeOutcome } from "./merge.ts";
+import { CHECKOUT_RESET_EXIT, commitRestingWork, MERGE_ATTEMPTS, mergeTask, moveBranch, rebaseWorktree, squashCommit, type MergeInput, type MergeOutcome } from "./merge.ts";
 import { joinQueue, leaveQueue } from "./queue.ts";
 import { caseSerial, caseTests, restoreEnv, TASK_AGENTS, until } from "./core-test-kit.ts";
 import { CommandRunner, type Exec } from "./run.ts";
@@ -194,10 +194,9 @@ describe("mergeTask", () => {
 
   // The user's uncommitted change to `lines.txt` in the primary checkout, the task's change to it (or none).
   const lines = "1\n2\n3\n4\n5\n";
-  for (const [name, task, user, after, conflicts] of [
-    ["does not overlap", null, "1\n2\n3\n4\nuser\n", "1\n2\n3\n4\nuser\n", undefined],
-    ["overlaps and applies after the merge", "task\n2\n3\n4\n5\n", "1\n2\n3\n4\nuser\n", "task\n2\n3\n4\nuser\n", undefined],
-    ["conflicts with the merge", "task\n2\n3\n4\n5\n", "user\n2\n3\n4\n5\n", null, ["lines.txt"]],
+  for (const [name, task, user, after] of [
+    ["does not overlap", null, "1\n2\n3\n4\nuser\n", "1\n2\n3\n4\nuser\n"],
+    ["overlaps and applies after the merge", "task\n2\n3\n4\n5\n", "1\n2\n3\n4\nuser\n", "task\n2\n3\n4\nuser\n"],
   ] as const) {
     test(`an uncommitted change in the target's checkout that ${name}: merged, the change kept`, async () => {
       writeFileSync(join(repo(), "lines.txt"), lines);
@@ -211,13 +210,43 @@ describe("mergeTask", () => {
       const outcome = await mergeTask(input(worktree, await taskIn(worktree), noGates));
 
       expect(mergeData(outcome)).toMatchObject({ ok: true, commit: gitIn(repo(), "rev-parse", "HEAD") });
-      expect(mergeData(outcome).stashConflicts).toEqual(conflicts === undefined ? undefined : [...conflicts]);
       expect(readFileSync(join(repo(), "feature.txt"), "utf8")).toBe("feature\n");
-      if (after !== null) expect(readFileSync(join(repo(), "lines.txt"), "utf8")).toBe(after);
-      expect(gitIn(repo(), "stash", "list") !== "").toBe(conflicts !== undefined);
-      if (conflicts !== undefined) expect(gitIn(repo(), "show", "stash@{0}:lines.txt")).toBe(user.trim());
+      expect(readFileSync(join(repo(), "lines.txt"), "utf8")).toBe(after);
+      expect(gitIn(repo(), "stash", "list")).toBe("");
     });
   }
+
+  test("a move into a checkout whose uncommitted changes conflict resets it: nothing moved, the changes kept, no stash", async () => {
+    writeFileSync(join(repo(), "lines.txt"), lines);
+    gitIn(repo(), "add", "-A");
+    gitIn(repo(), "commit", "--quiet", "-m", "lines");
+    const before = gitIn(repo(), "rev-parse", "HEAD");
+    const worktree = addWorktree("task-x");
+    const task = await taskIn(worktree);
+    writeFileSync(join(worktree, "lines.txt"), "task\n2\n3\n4\n5\n");
+    gitIn(worktree, "commit", "--quiet", "-am", "task");
+    const landing = gitIn(worktree, "rev-parse", "HEAD");
+    writeFileSync(join(repo(), "lines.txt"), "user\n2\n3\n4\n5\n");
+    gitIn(repo(), "add", "lines.txt");
+    writeFileSync(join(repo(), "README.md"), "unstaged\n");
+
+    const moved = await moveBranch({ exec: runner.run, cleanup: runner.cleanup, cwd: repo(), branch: "main", commit: landing, before, name: landing });
+
+    expect(moved.exitCode).toBe(CHECKOUT_RESET_EXIT);
+    expect(moved.stdout).toBe("lines.txt\0");
+    for (const named of ["main", repo(), before, "lines.txt"]) expect(moved.output).toContain(named);
+    expect(gitIn(repo(), "rev-parse", "HEAD", "main")).toBe(`${before}\n${before}`);
+    expect(gitIn(repo(), "status", "--porcelain")).toBe("M README.md\nM  lines.txt");
+    expect(readFileSync(join(repo(), "lines.txt"), "utf8")).toBe("user\n2\n3\n4\n5\n");
+    expect(gitIn(repo(), "stash", "list")).toBe("");
+
+    const outcome = await mergeTask(input(worktree, task, noGates));
+
+    expect(mergeData(outcome)).toMatchObject({ ok: false, commit: null });
+    expect(mergeData(outcome).error).toContain(before);
+    expect(gitIn(repo(), "rev-parse", "main")).toBe(before);
+    expect(gitIn(repo(), "stash", "list")).toBe("");
+  });
 
   test("a squash of one commit lands as that commit, its ref on it", async () => {
     const worktree = addWorktree("wave-s");
@@ -558,9 +587,16 @@ describe("mergeTask: what a merge must not get wrong", () => {
     writeFileSync(join(repo(), "factory.yaml"), "gates: [[main]]\n");
     gitIn(repo(), "commit", "--quiet", "-am", "main gates");
     writeFileSync(join(worktree, "more.txt"), "more\n");
-    expect(mergeData(await mergeTask(input(worktree, task, protectsFactoryYaml))).ok).toBe(false);
+    const stopped = mergeData(await mergeTask(input(worktree, task, protectsFactoryYaml)));
+    expect(stopped.ok).toBe(false);
     expect(gitIn(repo(), "log", "-1", "--format=%s", "main")).toBe("main gates");
-    expect(gitIn(worktree, "stash", "list")).not.toBe("");
+    // The rebase was undone: the branch at its commit before it, the protected change restored, no stash entry.
+    const headBefore = gitIn(worktree, "rev-parse", "HEAD");
+    expect(gitIn(worktree, "show", "-s", "--format=%s", "HEAD")).toBe("Task title");
+    for (const named of ["task-pp", headBefore, "factory.yaml"]) expect(stopped.error).toContain(named);
+    expect(gitIn(worktree, "status", "--porcelain")).toBe("M factory.yaml");
+    expect(readFileSync(join(worktree, "factory.yaml"), "utf8")).toBe("gates: [[task]]\n");
+    expect(gitIn(worktree, "stash", "list")).toBe("");
   });
 
   test("a cancel while queued for merge ends the merge: nothing moved, its ticket gone", async () => {

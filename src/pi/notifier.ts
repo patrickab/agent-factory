@@ -1,5 +1,7 @@
 /**
- * Delivery of notifications into the Pi session that started a task or declared a wave (`notify.ts` decides what).
+ * Delivery of notifications into the Pi session that started a task or declared a wave (`notify.ts` decides what),
+ * and into every supervisor session of a repository for its plans' waves declared without origin (contract
+ * supervisor-notice-routing): the first session that claims such a notice delivers it, an unclaimed one waits for the next
  * - Looks whenever the watched files change; a slow look (`FALLBACK_MS`) catches a runner that died, which changes no file
  * - A look claims its notices (`claimNotices`) before it sends them: each reaches one session once, also after a
  *   restart and when two sessions race. Looks never overlap
@@ -37,8 +39,10 @@ import { waveFinal } from "../waves.ts";
 import { wavePath, wavesDir } from "../wave-poke.ts";
 
 export interface NotifierOptions {
-  /** This Pi session's id: notices of this origin only. */
+  /** This Pi session's id: notices of this origin only, and of the origin-less plan waves of `repo`. */
   origin: string;
+  /** The primary checkout of the session's cwd; absent: outside a repository. */
+  repo?: string;
   /** `text` is the agent's; `notice` holds its key and card (`details` of the message). */
   send: (text: string, notice: Notice, startsTurn: boolean) => void;
   /** Checked on every look: a session that became a task's own delivers nothing. */
@@ -101,7 +105,7 @@ async function landedPlansOf(waves: readonly NoticeWave[]): Promise<string[]> {
 }
 
 export function startNotifier(options: NotifierOptions): Notifier {
-  const { origin, send } = options;
+  const { origin, repo, send } = options;
   const { lastTurnAt } = options;
   let stopped = false;
   let running: Promise<void> | undefined;
@@ -231,7 +235,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     for (const id of finishedWaves.keys()) if (fileStamp(wavePath(id)) === null) finishedWaves.delete(id);
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
     const before = new Map([...sessionPaths].filter(([id]) => !skip.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
-    const { tasks, waves, ended, maps, peers, plans, others, brainstorm } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers });
+    const { tasks, waves, ended, maps, peers, plans, others, brainstorm } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers }, repo ?? null);
     sessionIds = new Set([...tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
     for (const task of tasks) {
       if (task.sessionPath === null) continue;
@@ -253,7 +257,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     const open = openWork(tasks, waves);
     const peerNotes = [...peerNotices(origin, open, waves, peers), ...(await settingsNotes(new Set(open.map((work) => work.repo)))), ...factoryNote()];
     // First: a look's last message starts its turn, a peer note never does.
-    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, plans: await endedLandHooksOf(origin), brainstorm: await architectNoticePlans(origin), landedPlans }).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
+    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, plans: await endedLandHooksOf(origin), brainstorm: await architectNoticePlans(origin), landedPlans }, origin).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
     const due = notices.filter((notice) => !delivered.has(notice.key));
     if (stopped) return;
     const claimed = await claimNotices(due);

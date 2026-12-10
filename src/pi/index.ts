@@ -18,6 +18,7 @@ import { retitleSessionTask, sessionWave } from "../core.ts";
 import { handOver } from "../core-plan.ts";
 import { DONE_REFUSAL, refusesDone } from "../launch.ts";
 import { snapshotCommit, snapshotTree } from "../git.ts";
+import { primaryOf } from "../core-shared.ts";
 import { modelsCommand } from "../models.ts";
 import { defaultsCommand } from "./defaults-command.ts";
 import { isConventionalTitle, parseCommitMessage } from "../commitmsg.ts";
@@ -57,7 +58,7 @@ import { TASK_SESSION_ENV } from "../runner.ts";
 import { recordToolFailures } from "../tool-failures.ts";
 import { agentValue, isFactoryPi } from "./agent-values.ts";
 import { brainstormDiffMessage, registerBrainstormTools } from "./brainstorm-session.ts";
-import { errorText, isRecord } from "../util.ts";
+import { errorText, FactoryError, isRecord } from "../util.ts";
 import { sessionTask, type TaskRecord } from "../tasks.ts";
 
 /** Tag of the system prompt section that carries `.factory/agents/coder.md`. */
@@ -68,6 +69,16 @@ const WAVES_WIDGET = "factory-waves";
 const ROWS_LEFT_TO_PI = 8;
 /** The tree input before any wave, plan agent or agent exists. */
 const EMPTY_TREE_INPUT: TreeInput = { waves: [], ended: [], plans: [], maps: {}, others: [], brainstorm: null };
+
+/** The primary checkout of `cwd`'s repository; undefined outside a repository. */
+async function sessionRepo(cwd: string): Promise<string | undefined> {
+  try {
+    return await primaryOf(cwd, undefined);
+  } catch (error) {
+    if (error instanceof FactoryError && error.code === "not_found") return undefined;
+    throw error;
+  }
+}
 
 /** The text of the last assistant message of a session branch, empty when there is none. */
 function lastAssistantText(entries: Iterable<{ type: string }>): string {
@@ -402,6 +413,8 @@ export default function (pi: ExtensionAPI) {
 
   let notifier: Notifier | undefined;
   pi.on("session_start", async (_event, ctx) => {
+    // Resolved before the old notifier stops: no await between its stop and the new one's start.
+    const repo = isFactoryPi() ? undefined : await sessionRepo(ctx.cwd);
     notifier?.stop();
     notifier = undefined;
     hideWidget();
@@ -417,6 +430,7 @@ export default function (pi: ExtensionAPI) {
       if (ctx.mode === "tui") widget.ctx = ctx;
       notifier = startNotifier({
         origin: ctx.sessionManager.getSessionId(),
+        repo,
         lastTurnAt: lastAssistantTimestamp(ctx.sessionManager.getBranch()),
         send: (text, notice, startsTurn) => pi.sendMessage({ customType: "factory-notice", content: text, display: true, details: { key: notice.key, card: notice.card } }, { triggerTurn: startsTurn }),
         factoryCheckout: join(import.meta.dirname, "..", ".."),

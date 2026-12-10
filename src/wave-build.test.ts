@@ -3,15 +3,17 @@
  * `wave-test-kit.ts`.
  */
 import { describe, expect } from "bun:test";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "./core.ts";
 import { git, noted, until } from "./core-test-kit.ts";
-import { liveWaveRunners, pokeWave } from "./wave-poke.ts";
+import { liveWaveRunners, pokeWave, wavePokePath } from "./wave-poke.ts";
 import { runWave } from "./wave-runner.ts";
 import { startQueuedWave } from "./wave-start.ts";
-import { BRANCH, caseDir, commit, getWave, holding, setState, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, getWave, holding, setState, taskRecord, TAG, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { writeStore } from "./store-test-kit.ts";
 import type { WaveView } from "./answers.ts";
-import { appendWaveEvent, createWave } from "./waves.ts";
+import { appendWaveEvent, createWave, readWave } from "./waves.ts";
 
 const test = useWaveFixture();
 
@@ -170,5 +172,39 @@ describe("a task stacked on a cancelled one", () => {
     await until(async () => (await liveWaveRunners(WAVE())).length === 0);
     expect(await stateOf("b")).toBe("reviewing");
     expect(await notes()).toEqual([]);
+  }, 30_000);
+});
+
+describe("an orchestrator that adds no task", () => {
+  /** A started wave of a plan with a goal and no task, its orchestrator closing every turn with `summary` and no task. */
+  async function goalWave(summary: string): Promise<void> {
+    const repo = join(caseDir, "repo");
+    git(caseDir, "init", "--quiet", "-b", "main", repo);
+    commit(repo, "a.txt", "a\n", "init");
+    git(repo, "branch", BRANCH);
+    const base = git(repo, "rev-parse", "main");
+    const stores = join(caseDir, "stores");
+    writeStore(stores, "plan-goal", { memories: {}, docs: {} });
+    Object.assign(process.env, { MEMORY_STORE_ROOT: stores, FAKE_ORCHESTRATION: summary });
+    await createWave({ id: WAVE(), repo, tag: TAG, plan: "plan-goal", title: "feat: w", request: "r", goal: "GOAL", branch: BRANCH, target: "main", base, origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await appendWaveEvent(WAVE(), { kind: "start", base });
+  }
+
+  const turns = async () => (await timeline()).filter((event) => event.kind === "orchestrated").length;
+  const questions = async () => (await readWave(WAVE())).events.flatMap((event) => (event.kind === "note" && event.by === "orchestrator" && event.taskId === null ? [event.text] : []));
+
+  test("waits orchestrating on the factory's question from its closing, takes no turn until waves.message, then its next turn", async () => {
+    await goalWave("NOTHING-TO-PLAN");
+    await runWave(WAVE());
+    const waiting = await getWave();
+    expect([waiting.stage, waiting.interrupted, waiting.tasks, await turns(), await questions()]).toEqual(["orchestrating", false, [], 1, ["NOTHING-TO-PLAN"]]);
+    // Its question open: another look takes no turn.
+    await runWave(WAVE());
+    expect(await turns()).toBe(1);
+    await holding(() => callAction("waves.message", { id: WAVE(), text: "ANSWER" }));
+    expect(existsSync(wavePokePath(WAVE()))).toBe(true);
+    await runWave(WAVE());
+    const answered = await getWave();
+    expect([answered.stage, answered.interrupted, await turns(), await questions()]).toEqual(["orchestrating", false, 2, ["NOTHING-TO-PLAN", "NOTHING-TO-PLAN"]]);
   }, 30_000);
 });

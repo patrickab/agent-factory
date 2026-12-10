@@ -106,10 +106,6 @@ const row = (label: string, text: string | null | undefined | false): CardRow[] 
 /** What a runner waits for (`waitingForSlot`), empty when nothing. */
 export const slotWait = (kind: SlotWait | undefined): string => (kind === undefined ? "" : kind === "pi-slot" ? "waits for a pi-slot" : `waits for a ${kind} slot`);
 
-/** A landing whose fast-forward left the target's checkout with its uncommitted changes conflicting (`MergeData.stashConflicts`). */
-const stashRow = (files: string[] | undefined): CardRow[] =>
-  row("checkout", files && `the uncommitted changes in the target's checkout conflict with the merge in ${files.join(", ")}: resolve them there (git stash list holds them)`);
-
 /** Milliseconds as whole minutes: `41m`, `1h06m`. */
 export function duration(ms: number): string {
   const minutes = Math.round(ms / 60_000);
@@ -163,7 +159,6 @@ export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet"
       ...row("why", task.state === "blocked" || (task.state !== null && isFinal(task.state)) ? task.reason : null),
       ...row("review", review !== null && `${review.round}: ${review.status === "ok" ? "rejected" : `failed (${review.status})`}`),
       ...row("merged", task.merged !== null && short(task.merged)),
-      ...stashRow(task.stashConflicts),
       ...row("push", task.push),
       ...row("slot", slotWait(task.waitingForSlot)),
       ...row("flaky", task.flaky.join(", ")),
@@ -231,7 +226,7 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
     rows: [
       ...row("wave", view.title),
       ...row("specifications", (view.specifications ?? []).join(", ")),
-      ...row("origin", view.origin === null && "none: this wave reports to nobody"),
+      ...row("origin", view.origin === null && (view.plan === null ? "none: this wave reports to nobody" : `none: the plan's wave reports to the supervisor sessions of ${view.repo}`)),
       ...row("active", view.stages.join(", ")),
       ...row("interrupted", view.interrupted && `${view.stage}, no runner lives`),
       ...row("why", [view.reason, multiline ? null : view.detail].filter((part) => part !== null).join(": ")),
@@ -246,7 +241,6 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
       ...row("gates failed", failedGate?.phase),
       ...row("red on base", failedGate?.baseRed?.join(", ")),
       ...row("merged", view.merge !== null && `${short(view.merge.from)}..${short(view.merge.to)} into ${view.target}`),
-      ...stashRow(view.merge?.stashConflicts),
       ...row("history", view.merge?.ref !== undefined && `${view.merge.ref} (${plural(view.merge.commits ?? 0, "commit")})`),
       ...row("slot", slotWait(view.waitingForSlot)),
       ...row("flaky", [...new Set(view.gates.flatMap((gate) => gate.flaky ?? []))].join(", ")),

@@ -6,6 +6,7 @@
  *   notice covers it
  * - A wave's or task's notice carries its plan and the `at` of the state its key names: the notifier folds an
  *   informing one older than the session's last turn into one line per plan (`isFoldable`, `foldedNotices`)
+ * - An origin-less wave and task notify the `receiver` of `pendingNotices`, who names it as the notice's origin
  */
 import { onlyAdds, type ContractChange } from "./contracts.ts";
 import { card, contractCard, lineNotice, notice, taskCard, unreachableTasks, waveCard, type FactoryCard } from "./cards.ts";
@@ -17,7 +18,7 @@ import { planNameOf } from "./feature-plans.ts";
 import { isFinal } from "./state.ts";
 import { short } from "./util.ts";
 import type { WaveView } from "./answers.ts";
-import { awaitsRuling, awaitsWaveRuling, isRoundsBlock, milestoneEnded, tagPrefix, untoldContractChanges, untoldMessages, waveFinal, waveTasksMerged, type WaveEvent, type WaveFile } from "./waves.ts";
+import { awaitsRuling, awaitsWaveRuling, isAnsweredAt, isRoundsBlock, milestoneEnded, openOrchestratorQuestionIndex, tagPrefix, untoldContractChanges, untoldMessages, waveFinal, waveTasksMerged, type WaveEvent, type WaveFile } from "./waves.ts";
 
 /**
  * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
@@ -147,18 +148,6 @@ function unreadNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   return [...messages, ...contracts];
 }
 
-type OrchestratorNote = { kind: "note"; taskId: string | null; by?: string };
-const isOrchestratorQuestion = (entry: { kind: string }): boolean => entry.kind === "note" && (entry as OrchestratorNote).by === "orchestrator" && (entry as OrchestratorNote).taskId === null;
-
-/** Whether a `message` event follows the event at `index`. */
-const isAnsweredAt = (events: readonly { kind: string }[], index: number): boolean => events.slice(index + 1).some((entry) => entry.kind === "message");
-
-/** The index of the orchestrator's last own question that no `message` event follows; -1 when none. */
-export function openOrchestratorQuestionIndex(events: readonly { kind: string }[]): number {
-  const index = events.findLastIndex(isOrchestratorQuestion);
-  return index === -1 || isAnsweredAt(events, index) ? -1 : index;
-}
-
 /** The notice key of the orchestrator's last own question that no `message` event follows. */
 export function orchestratorQuestionKey(waveId: string, events: readonly { kind: string }[]): string | undefined {
   const index = openOrchestratorQuestionIndex(events);
@@ -225,8 +214,9 @@ export function scoutNoticeKey(id: string): string {
  * The notices of the events in `tasks`, `waves` and the items of the features (`looked`, by feature name: `scouts`,
  * `gates` the gate proofs, `plans` the ended `hooks.after_land` runs, `landedPlans` the stores of plans that landed: their failed-landing notes need no answer), delivered or not: waves first, then tasks, then
  * each feature's in the features' order (`features.ts`).
+ * `receiver`: the session the notices of origin-less waves and tasks go to (a plan's, contract supervisor-notice-routing); null: they go to nobody.
  */
-export function pendingNotices(tasks: readonly TaskView[], waves: readonly NoticeWave[], looked: Readonly<Record<string, readonly unknown[]>> = {}): Notice[] {
+export function pendingNotices(tasks: readonly TaskView[], waves: readonly NoticeWave[], looked: Readonly<Record<string, readonly unknown[]>> = {}, receiver: string | null = null): Notice[] {
   const notices: Notice[] = [];
   const openTaskIds = new Set(tasks.filter((task) => task.state === null || !isFinal(task.state)).map((task) => task.id));
   const landedPlans = new Set(looked.landedPlans as readonly string[] | undefined);
@@ -235,23 +225,25 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
   const interruptedWaves = new Set(waves.filter((wave) => wave.view.interrupted).map((wave) => wave.view.id));
   for (const wave of waves) {
     const { view } = wave;
-    if (view.origin === null) continue;
+    const origin = view.origin ?? receiver;
+    if (origin === null) continue;
     const interruptedTasks = view.interrupted ? tasks.filter((task) => task.wave === view.id && task.interrupted && !task.running) : [];
     // A merge or cancel is information; the one that ends its milestone (the waves of the session under the same tag prefix) tells the supervisor.
     const milestone = waves.map((other) => other.view).filter((other) => other.origin === view.origin && other.repo === view.repo && other.tag.startsWith(tagPrefix(view.tag)));
     const endsMilestone = waveFinal(view.stage) && milestoneEnded(milestone.map((other) => other.stage));
     // A plan's milestone wakes through the plan's own note once it lands; a plan-less milestone has no other signal.
     const wakesForMilestone = endsMilestone && view.plan === null;
-    const notice = waveNotice(wave, view.origin, interruptedTasks, wakesForMilestone ? milestone : []);
+    const notice = waveNotice(wave, origin, interruptedTasks, wakesForMilestone ? milestone : []);
     // A rejection or failed suites of an orchestrated wave go to its orchestrator first (`wave-runner.ts`).
     const awaitsOrchestrator = awaitsWaveRuling(view.stage, orchestratedWaves.has(view.id), wave.events as readonly WaveEvent[]);
-    notices.push(...(orchestratedWaves.has(view.id) ? unreadNotices(wave, view.origin) : contractNotices(wave, view.origin)), ...reviewerNotices(wave, view.origin, openTaskIds, landedPlans));
+    notices.push(...(orchestratedWaves.has(view.id) ? unreadNotices(wave, origin) : contractNotices(wave, origin)), ...reviewerNotices(wave, origin, openTaskIds, landedPlans));
     if (notice !== null && !awaitsOrchestrator) notices.push({ ...notice, needsAnswer: waveNeedsAttention(wave), ...(wakesForMilestone ? { startsTurn: true as const } : {}) });
-    const silent = silenceNotice(`wave:${view.id}`, view.silentSince, view.origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));
+    const silent = silenceNotice(`wave:${view.id}`, view.silentSince, origin, (minutes) => `the reviewer of wave ${view.tag} silent for ${minutes} min: waves.cancel ends the wave, or wait`, (title) => waveCard(view, title, "attention"));
     if (silent !== null) notices.push(silent);
   }
   for (const task of tasks) {
-    if (task.origin === null) continue;
+    const origin = task.origin ?? receiver;
+    if (origin === null) continue;
     // A wave's task speaks only while its wave builds; an unknown (removed) wave says nothing either.
     if (task.wave !== null && stages.get(task.wave) !== "building") continue;
     // An interrupted wave's one notice names its interrupted tasks: none of their own.
@@ -262,9 +254,9 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     // So does a block after its rounds, until the orchestrator has ruled on it.
     const key = orchestrated?.view.tasks.find((entry) => entry.taskId === task.id)?.key;
     if (orchestrated !== undefined && key !== undefined && isRoundsBlock(task) && awaitsRuling(orchestrated.events as readonly WaveEvent[], key, task.at ?? "")) continue;
-    const notice = taskNotice(task, task.origin);
+    const notice = taskNotice(task, origin);
     if (notice !== null) notices.push({ ...notice, needsAnswer: needsAttention(task) });
-    const silent = silenceNotice(`task:${task.id}`, task.silentSince, task.origin, (minutes) => `task ${short(task.id)} silent for ${minutes} min: tasks.message to nudge it, tasks.cancel, tasks.retry`, (title) => taskCard(task, title, "attention"));
+    const silent = silenceNotice(`task:${task.id}`, task.silentSince, origin, (minutes) => `task ${short(task.id)} silent for ${minutes} min: tasks.message to nudge it, tasks.cancel, tasks.retry`, (title) => taskCard(task, title, "attention"));
     if (silent !== null) notices.push(silent);
   }
   for (const feature of FEATURES) if (feature.notices !== undefined) notices.push(...feature.notices(looked[feature.name] ?? []));

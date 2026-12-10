@@ -40,8 +40,8 @@ afterEach(() => {
 
 const ID = (n: number) => `00000000-0000-4000-8000-${caseDigits(caseSerial() * 10 + n)}`;
 
-/** A task of `origin` whose session holds the state `state`. Answers the session file's path. */
-async function taskOf(n: number, origin: string | null, state: string): Promise<{ record: TaskRecord; file: string }> {
+/** A task of `origin` whose session holds the state `state`, `fields` over the record's. Answers the session file's path. */
+async function taskOf(n: number, origin: string | null, state: string, fields: Partial<TaskRecord> = {}): Promise<{ record: TaskRecord; file: string }> {
   const sessionDir = join(process.env.PI_CODING_AGENT_DIR!, "factory", "sessions", "repo");
   const record: TaskRecord = {
     id: ID(n),
@@ -56,6 +56,7 @@ async function taskOf(n: number, origin: string | null, state: string): Promise<
     wave: null,
     start: "",
     origin,
+    ...fields,
   };
   mkdirSync(sessionDir, { recursive: true });
   const file = join(sessionDir, `2026-01-01T00-00-00-000Z_${record.sessionId}.jsonl`);
@@ -397,4 +398,33 @@ describe("informing notices of states before the session's last turn", () => {
       expect(session.sent).toHaveLength(4);
     });
   }
+});
+
+describe("an origin-less plan wave reports to the supervisor sessions of its repository", () => {
+  test("its notices and its task's reach one session of the repository once, none of another, and wait while none is open", async () => {
+    process.env.MEMORY_STORE_ROOT = join(scratch, `stores-${caseSerial()}`);
+    const repo = join(scratch, "repo");
+    const plan = `app/plan-${caseSerial()}`;
+    const planWave = (n: number) => ({ id: ID(n), repo, tag: `p/w${n}`, plan, title: `wave ${n}`, request: "", branch: `wave-${n}`, target: "main", base: "0".repeat(40), contracts: [], origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await createWave(planWave(1));
+    await appendWaveEvent(ID(1), { kind: "stage", stage: "blocked", reason: "gates" });
+    await createWave(planWave(2));
+    await appendWaveEvent(ID(2), { kind: "stage", stage: "building", reason: null });
+    // Held by this process, as by a live runner: the building wave is not interrupted.
+    await lockFile(waveLockPath(ID(2)), "held by the test");
+    await taskOf(3, null, "blocked", { wave: ID(2), plan });
+    const sessionOf = (origin: string, sessionRepo: string) => {
+      const sent: { key: string; origin: string }[] = [];
+      const notifier = startNotifier({ origin, repo: sessionRepo, send: (_text, notice) => sent.push({ key: notice.key, origin: notice.origin }), isTaskSession: () => false, factoryCheckout: scratch, lastTurnAt: null });
+      stops.push(() => notifier.stop());
+      return { sent, look: () => notifier.look() };
+    };
+    const elsewhere = sessionOf("sess-C", join(scratch, "other"));
+    await elsewhere.look();
+    const [a, b] = [sessionOf("sess-A", repo), sessionOf("sess-B", repo)];
+    for (const session of [a, b, a, b, elsewhere]) await session.look();
+    const delivered = [...a.sent.map((each) => ({ ...each, receiver: "sess-A" })), ...b.sent.map((each) => ({ ...each, receiver: "sess-B" }))];
+    const keys = delivered.map((each) => each.key.split(":").slice(0, 2).join(":")).sort();
+    expect([keys, delivered.every((each) => each.origin === each.receiver), elsewhere.sent]).toEqual([[`task:${ID(3)}`, `wave:${ID(1)}`], true, []]);
+  });
 });

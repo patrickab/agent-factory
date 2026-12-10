@@ -18,7 +18,7 @@ import { isFinal, messageText, minorFindings } from "./state.ts";
 import { listTasks, tagInGroup, tasksById, type TaskRecord } from "./tasks.ts";
 import { taskMarkdown } from "./task-shape.ts";
 import { addUsage, cacheHitRate, cents, FactoryError, isRecord, piUsage } from "./util.ts";
-import { appendWaveEvent, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type WaveEvent, type EndedFold, type WaveFile, type WaveFold } from "./waves.ts";
+import { appendWaveEvent, awaitsOrchestratorAnswer, listWaves, readWave, readWaveFolds, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type WaveEvent, type EndedFold, type WaveFile, type WaveFold } from "./waves.ts";
 import { stackOf, stuckKeys, waveCounts, waveTaskState } from "./wave-tasks.ts";
 import { liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-poke.ts";
 import { lastReviewerWrite, reviewerSession } from "./review.ts";
@@ -68,7 +68,8 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const stackedOn = full.started && !waveFinal(fold.stage) ? (look?.stackedOn ?? []) : [];
   const queue = fold.stage === "queued" ? look : null;
   const stuck = (fold.stage === "building" && stuckKeys(full, states).length > 0) || (queue !== null && queue.never !== null);
-  const interrupted = (!waveRests(fold.stage) && !held && !stuck) || (queue !== null && (await queueStalled(full, queue, running)));
+  const isWaitingForAnswer = awaitsOrchestratorAnswer(fold, file.events);
+  const interrupted = (!waveRests(fold.stage) && !held && !stuck && !isWaitingForAnswer) || (queue !== null && (await queueStalled(full, queue, running)));
   let usage: Usage | null = null;
   const tasks = fold.tasks.map((task) => {
     usage = addUsage(usage, usages.get(task.key) ?? null);
@@ -413,9 +414,16 @@ export async function sessionCost(origin: string): Promise<SessionCost> {
   return { cost: sum(Object.values(parts)), ...parts };
 }
 
+/** Whether the wave reports to the session `origin` of the repository `repo`: its own, or a plan's declared without origin in `repo` (contract supervisor-notice-routing). */
+function reportsTo(declaration: WaveDeclaration, origin: string, repo: string | null): boolean {
+  if (declaration.origin === origin) return true;
+  return declaration.origin === null && declaration.plan !== null && declaration.repo === repo;
+}
+
 /**
- * What notifications (`notify.ts`) judge for the Pi session `origin`: the views of the tasks it started and of the
- * waves it declared, a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
+ * What notifications (`notify.ts`) judge for the Pi session `origin` of the repository `repo` (null: none): the views
+ * of the tasks it started and of the waves it declared, and of the origin-less plan waves of `repo` with their tasks
+ * (`reportsTo`), a wave with whether it builds stuck and its log. Only those records are read; the ids in `skip`
  * not even those (the notifier's finished, delivered ones). `peers`: the other sessions' work on the repositories of
  * its own, the tasks in `skip.peers` (final when read before) left out.
  * `others`: its agents outside its waves (`sessionAgents`). `ended`: the folds of its ended waves outside `waves` and `skip.waves`.
@@ -425,19 +433,22 @@ export async function sessionCost(origin: string): Promise<SessionCost> {
 export async function noticeInputs(
   origin: string,
   skip: { tasks?: ReadonlySet<string>; waves?: ReadonlySet<string>; peers?: ReadonlySet<string> } = {},
+  repo: string | null = null,
 ): Promise<{ tasks: TaskView[]; waves: WaveLook[]; ended: EndedFold[]; maps: TreeInput["maps"]; peers: { tasks: TaskView[]; waves: WaveFile[] }; plans: PlanView[]; others: AgentRow[]; brainstorm: BrainstormLook | null }> {
   const allRecords = await listTasks();
   const all = await listWaves();
+  const ownFiles = all.filter((file) => reportsTo(file.declaration, origin, repo)).map((file) => file.declaration);
+  const ownWaveIds = new Set(ownFiles.map((declaration) => declaration.id));
+  const isOwnRecord = (record: TaskRecord) => record.origin === origin || (record.origin === null && record.wave !== null && ownWaveIds.has(record.wave));
   const repos = new Set([...allRecords.filter((record) => record.origin === origin).map((record) => record.repo), ...all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration.repo)]);
-  const records = allRecords.filter((record) => record.origin === origin && !skip.tasks?.has(record.id));
-  const files = all.filter((file) => file.declaration.origin === origin && !skip.waves?.has(file.declaration.id));
-  const peerRecords = allRecords.filter((record) => record.origin !== origin && repos.has(record.repo) && !skip.peers?.has(record.id));
+  const records = allRecords.filter((record) => isOwnRecord(record) && !skip.tasks?.has(record.id));
+  const files = all.filter((file) => ownWaveIds.has(file.declaration.id) && !skip.waves?.has(file.declaration.id));
+  const peerRecords = allRecords.filter((record) => !isOwnRecord(record) && repos.has(record.repo) && !skip.peers?.has(record.id));
   const tasks = await Promise.all(records.map((record) => taskView(record)));
   const waves = await Promise.all(files.map((file) => lookWave(file.declaration.id, all)));
-  const peers = { tasks: await Promise.all(peerRecords.map((record) => taskView(record))), waves: all.filter((file) => file.declaration.origin !== origin && repos.has(file.declaration.repo)) };
+  const peers = { tasks: await Promise.all(peerRecords.map((record) => taskView(record))), waves: all.filter((file) => !ownWaveIds.has(file.declaration.id) && repos.has(file.declaration.repo)) };
   const shownIds = new Set([...all.map((file) => file.declaration.id), ...(skip.waves ?? [])]);
   const ended = await sessionEndedFolds(origin, shownIds, {});
-  const ownFiles = all.filter((file) => file.declaration.origin === origin).map((file) => file.declaration);
   const plans = await treePlanViews(origin, [...ownFiles, ...ended]);
   const maps = await mapReports([...ownFiles, ...ended, ...plans.map((view) => ({ plan: view.plan }))]);
   const others = await sessionAgents(origin);

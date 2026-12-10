@@ -715,6 +715,26 @@ export function untoldMessages(events: readonly WaveEvent[]): { text: string; qu
   return messages.slice(told);
 }
 
+type OrchestratorNote = { kind: "note"; taskId: string | null; by?: string };
+const isOrchestratorQuestion = (entry: { kind: string }): boolean => entry.kind === "note" && (entry as OrchestratorNote).by === "orchestrator" && (entry as OrchestratorNote).taskId === null;
+
+/** Whether a `message` event follows the event at `index`. */
+export const isAnsweredAt = (events: readonly { kind: string }[], index: number): boolean => events.slice(index + 1).some((entry) => entry.kind === "message");
+
+/** The index of the orchestrator's last own question that no `message` event follows; -1 when none. */
+export function openOrchestratorQuestionIndex(events: readonly { kind: string }[]): number {
+  const index = events.findLastIndex(isOrchestratorQuestion);
+  return index === -1 || isAnsweredAt(events, index) ? -1 : index;
+}
+
+/**
+ * Whether an orchestrating wave without a task waits on its orchestrator's open question (`waves.message` answers it):
+ * its runner takes no turn and rests, and the wave is not interrupted.
+ */
+export function awaitsOrchestratorAnswer(fold: Pick<WaveFold, "stage" | "tasks">, events: readonly WaveEvent[]): boolean {
+  return fold.stage === "orchestrating" && fold.tasks.length === 0 && openOrchestratorQuestionIndex(events) !== -1;
+}
+
 /** The contract changes no turn of the wave's orchestrator was told yet; never its own writes. */
 export function untoldContractChanges(events: readonly WaveEvent[], waveId: string): Extract<WaveEvent, { kind: "contract" }>[] {
   const told = events.reduce((sum, event) => sum + (event.kind === "told" ? (event.contracts ?? 0) : 0), 0);

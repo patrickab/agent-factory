@@ -51,6 +51,10 @@ A wave that names specifications (`specifications` of `waves.start`, `waves.upda
 
 The orchestrator's question is a notice naming `waves.message`; a message its orchestrator will not read because the wave reviews, merges or waits for approval is an attention notice that starts the supervisor's turn. The question and `plan_failed` carry the wave's state.
 
+An orchestrating wave without a task that waits on its orchestrator's question is not interrupted: its card's `why` row says it waits for the supervisor's answer (`waves.message`), and the question is the same notice.
+
+A wave without an origin has the row `origin`: a plan's wave reports to the supervisor sessions of its repository, any other to nobody. A landing stop that declared a fix wave answers `plans.finish` with a quiet card `plan <name> waits for its fix wave <tag>` (rows `fix wave`, `commit`); the supervisor hears of the stop only through that wave's notices.
+
 A merged wave's notice is one line without a turn; a plan wave's milestone-ending merge does not wake the supervisor, a plan-less milestone's merge does, without listing the milestone's waves. A wave's card lists its own tasks, each with its commit once merged. The landing of a plan wakes it with the plan card.
 
 `plans.report`'s card has a row `map` when the plan's map-use log has lines: the overviews delivered and how many were current, the directories cited in decisions, the confirms, replacements and refused writes, and per wave its orchestrator's reads before its first task. A scout's card lists in `written` the directories whose overview it wrote, until its report arrives.

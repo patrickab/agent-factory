@@ -15,7 +15,8 @@ import { log } from "./wave-process.ts";
 /**
  * The plan's last wave ended with a merge: `plans.finish` lands the plan, which notes its landing and runs the
  * approval again; a failure reaches the supervisor as a note. A landing that waits for its proof notes nothing: the
- * proof's runner pokes the wave again once it passes.
+ * proof's runner pokes the wave again once it ends. Nor does a landing stop that declared the plan's fix wave: the
+ * landing runs again once that wave is final, and the wave's own notices tell a fix that blocks.
  * Before landing, the plan's open minor findings get one minors wave; the plan lands once it is final.
  */
 export async function landFinishedPlan(fold: WaveFold): Promise<void> {

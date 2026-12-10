@@ -4,6 +4,8 @@
  * `update-ref`). A plan's sync of its central branch (`feature-plans.ts`) moves that branch the same way.
  * - A cancel ends the wait for the merge lock, never the update
  * - `mergeTask` never throws: a failure is a `failed` result; a conflict or a failing gate is a result of its own
+ * - No git step leaves a checkout half merged: uncommitted changes that do not apply back after a move or a rebase
+ *   reset the checkout to its commit before the step, the changes restored, no stash entry left; the step fails
  * - Reports the step that cannot be undone (`intent`) right before it, so a resume can tell whether it happened
  * - The factory's own commits run no commit hooks and are not signed (`--no-verify --no-gpg-sign`)
  */
@@ -44,6 +46,8 @@ const LOCK_BUSY_EXIT = 75;
 const QUEUE_POLL_MS = 2_000;
 /** Exit code of `MOVE_TARGET_SCRIPT` when the branch moved past the base of the commit it was to move to: read again and retry. */
 export const TARGET_MOVED_EXIT = 4;
+/** Exit code of `MOVE_TARGET_SCRIPT` when the checkout's uncommitted changes did not apply back: it was reset, nothing moved. */
+export const CHECKOUT_RESET_EXIT = 5;
 /** How often a merge rebases again after the main branch moved during its merge gates. */
 export const MERGE_ATTEMPTS = 3;
 /**
@@ -51,9 +55,10 @@ export const MERGE_ATTEMPTS = 3;
  * `$4` the task's commit, `$5` the main branch's commit as the merge read it. A main branch that is no longer an
  * ancestor of the task's commit (another merge landed meanwhile) exits `TARGET_MOVED_EXIT`, nothing moved. Checked
  * out in a worktree (the primary or another one, by `git worktree list`): fast-forward there, `--autostash` carrying
- * its uncommitted tracked changes over (git exits 0 when they do not apply back, leaving markers and the stash). Else
- * compare-and-swap of the ref. Prints the commit before and `primary`, `checkout` (another worktree) or `ref`, then on
- * the next line the checkout's unmerged paths NUL-separated.
+ * its uncommitted tracked changes over. When they do not apply back (git exits 0, leaving markers and the stash), the
+ * checkout is reset to the commit before and the stash popped there, which always applies: exit `CHECKOUT_RESET_EXIT`,
+ * stdout the conflicting paths NUL-separated, stderr naming branch, checkout, commit and files. Else compare-and-swap
+ * of the ref. Prints the commit before and `primary`, `checkout` (another worktree) or `ref`.
  */
 const MOVE_TARGET_SCRIPT =
   `git -C "$1" merge-base --is-ancestor "refs/heads/$2" "$4" || { echo "$2 moved past the task's base" >&2; exit ${TARGET_MOVED_EXIT}; }; ` +
@@ -61,7 +66,12 @@ const MOVE_TARGET_SCRIPT =
   'where=$(printf "%s\\n" "$list" | awk -v ref="branch refs/heads/$2" ' +
   "'/^worktree /{path=substr($0,10);n++} $0==ref{print (n==1?\"primary\":\"checkout\") \" \" path; exit}'); " +
   'if test -n "$where"; then kind=${where%% *}; dir=${where#* }; ' +
-  'before=$(git -C "$dir" rev-parse HEAD) && git -C "$dir" merge --ff-only --autostash "$3" >&2 && echo "$before $kind" && git -C "$dir" diff --name-only --diff-filter=U -z; exit; fi; ' +
+  'before=$(git -C "$dir" rev-parse HEAD) && git -C "$dir" merge --ff-only --autostash "$3" >&2 || exit; ' +
+  'files=$(git -C "$dir" diff --name-only --diff-filter=U) || exit; ' +
+  'test -z "$files" && { echo "$before $kind"; exit; }; ' +
+  'git -C "$dir" diff --name-only --diff-filter=U -z && git -C "$dir" reset -q --hard "$before" >&2 && git -C "$dir" stash pop -q --index >&2 || exit; ' +
+  'echo "$2 not moved: its checkout $dir was reset to $before with its uncommitted changes restored, they conflict with $4 on" $files >&2; ' +
+  `exit ${CHECKOUT_RESET_EXIT}; fi; ` +
   'git -C "$1" merge-base --is-ancestor "$5" "$4" || { echo "$4 does not descend from $5" >&2; exit 3; }; ' +
   'git -C "$1" update-ref -m "factory: merge $3" "refs/heads/$2" "$4" "$5" >&2 && echo "$5 ref"';
 
@@ -153,18 +163,24 @@ export async function commitRestingWork(exec: Exec, root: string, task: MergedTa
 /**
  * Rebases the branch of `root` onto `mainBranch`. A conflicting rebase is aborted with `cleanup` and its conflicting
  * files returned, else null. Any other failure throws. `--autostash` carries what is not committed (protected paths)
- * over the rebase.
+ * over the rebase; when it does not apply back, the branch is reset to its commit before with them restored, and throws.
  */
 export async function rebaseWorktree(exec: Exec, cleanup: Exec, root: string, mainBranch: string, stack: string | null = null): Promise<string[] | null> {
   // From a stack commit only the task's own commits are replayed: the predecessors' land on the target in their own form.
   const ontoArgs = stack === null ? [`refs/heads/${mainBranch}`] : ["--onto", `refs/heads/${mainBranch}`, stack];
+  const headBefore = await git(exec, root, ["rev-parse", "HEAD"]);
   const started = await exec(["git", "rebase", "--autostash", ...ontoArgs], { cwd: root });
   const rebase = await continueResolved(exec, cleanup, root, stack ?? `refs/heads/${mainBranch}`, mainBranch, started);
   if (passed(rebase)) {
-    // An autostash that did not apply cleanly leaves conflict markers, which the next commit would take.
+    // An autostash that did not apply cleanly leaves conflict markers and the stash: on the commit before it applies.
     const unmerged = nulList(await git(exec, root, ["diff", "--name-only", "--diff-filter=U", "-z"]));
-    if (unmerged.length > 0) throw new Error(`the autostash did not apply after the rebase onto ${mainBranch} (kept in git stash list): ${unmerged.join(", ")}`);
-    return null;
+    if (unmerged.length === 0) return null;
+    await git(cleanup, root, ["reset", "-q", "--hard", headBefore]);
+    await git(cleanup, root, ["stash", "pop", "-q", "--index"]);
+    const branch = await git(cleanup, root, ["branch", "--show-current"]);
+    throw new Error(
+      `the autostash did not apply after the rebase onto ${mainBranch}: ${branch} in ${root} was reset to ${headBefore} with its uncommitted changes restored, they conflict on ${unmerged.join(", ")}`,
+    );
   }
   const open = await rebaseInProgress(cleanup, root);
   const conflicts = open ?? [];
@@ -355,16 +371,13 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       if (!passed(moveResult)) return fail(`update of ${task.mainBranch} refused: ${tail(moveResult.output)}`);
       break;
     }
-    const [line, unmerged = ""] = moveResult.stdout.split(/\n(.*)/s);
-    const [before, moved] = line.trim().split(" ");
-    // Uncommitted changes in the target's checkout that conflict with the landing: it counts, the user resolves them.
-    const stashConflicts = nulList(unmerged);
+    const [before, moved] = moveResult.stdout.trim().split(" ");
     const commit = await git(cleanup, primary, ["rev-parse", `refs/heads/${task.mainBranch}`]);
     if (commit !== landing) return fail(`${task.mainBranch} is at ${commit} after the update, not at the task's commit ${landing}`);
     const changed = (await git(cleanup, primary, ["diff", "--name-only", before, commit])).split("\n").filter((path) => path !== "");
     const merged = (commit: string, error: string | null, depsSynced: boolean): MergeResult => ({
       kind: "merged",
-      merge: { ok: true, commit, error, depsSynced, files: changed.length, config: changed.includes("factory.yaml"), ...(stashConflicts.length > 0 ? { stashConflicts } : {}) },
+      merge: { ok: true, commit, error, depsSynced, files: changed.length, config: changed.includes("factory.yaml") },
     });
 
     // Hooks install into the primary only: another worktree, or a target checked out nowhere, gets none.
@@ -419,9 +432,9 @@ interface BranchMove {
 
 /**
  * Moves `branch` to `commit` under the merge lock (`MOVE_TARGET_SCRIPT`); exit `TARGET_MOVED_EXIT` when the branch
- * moved meanwhile, nothing moved. Each try takes the lock or gives up at once. The update is not killed by a cancel: a
- * fast-forward cut in half leaves the branch's checkout partly updated. The wait between tries is, and a lock that
- * stays taken ends in a timeout.
+ * moved meanwhile, `CHECKOUT_RESET_EXIT` when its checkout's uncommitted changes conflict with it, nothing moved. Each
+ * try takes the lock or gives up at once. The update is not killed by a cancel: a fast-forward cut in half leaves the
+ * branch's checkout partly updated. The wait between tries is, and a lock that stays taken ends in a timeout.
  */
 export async function moveBranch(move: BranchMove): Promise<CommandResult> {
   const { exec, cleanup, cwd, branch, commit, before, name } = move;

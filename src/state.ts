@@ -162,8 +162,6 @@ export interface Snapshot {
   flaky: string[];
   /** The commit the last successful merge landed for the task (`MergeData.commit`). */
   mergedCommit: string | null;
-  /** The last successful merge's `MergeData.stashConflicts`. */
-  stashConflicts?: string[];
   /** The last successful merge's `MergeData.files` and `MergeData.config`. */
   mergedFiles?: number;
   mergedConfig?: boolean;
@@ -266,7 +264,7 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
   "factory-review": (snapshot, { round, status, approved, findings }) =>
     snapshot && { ...snapshot, review: { round, status, approved, findings }, minors: [...snapshot.minors, ...minorFindings(round, findings)] },
   "factory-merge-intent": (snapshot, mergeIntent) => snapshot && { ...snapshot, mergeIntent },
-  "factory-merge": (snapshot, { ok, error, commit, stashConflicts, files, config }) =>
+  "factory-merge": (snapshot, { ok, error, commit, files, config }) =>
     snapshot && {
       ...snapshot,
       mergeIntent: null,
@@ -274,7 +272,7 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
       mergedCommit: ok && commit ? commit : snapshot.mergedCommit,
       // A message is the merge's own: a follow-up run on the done task gets asked for a new one.
       commitMessage: ok ? null : snapshot.commitMessage,
-      ...(ok ? { stashConflicts, mergedFiles: files, mergedConfig: config } : {}),
+      ...(ok ? { mergedFiles: files, mergedConfig: config } : {}),
     },
   "factory-state": (snapshot, { state, round, reason }, at) =>
     snapshot && { ...snapshot, state, round, reason, at, mergeIntent: null, question: state === "waiting_answer" ? snapshot.question : undefined, spent: closeSpan(snapshot.spent, snapshot.state, at) },

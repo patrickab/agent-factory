@@ -13,7 +13,7 @@ import { clearPoke, wavePokePath } from "./wave-poke.ts";
 import type { RunnerEnv } from "./spawn.ts";
 import { approveRestingTask, cancelTask, type TaskView } from "./core-tasks.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
-import { appendWaveEvents, awaitsRuling, isRoundsBlock, orchestratedGoal, readWave, listWaves, waveFinal, untoldContractChanges, untoldMessages, type NewWaveEvent, type WaveFold } from "./waves.ts";
+import { appendWaveEvents, awaitsOrchestratorAnswer, awaitsRuling, isRoundsBlock, openOrchestratorQuestionIndex, orchestratedGoal, readWave, listWaves, waveFinal, untoldContractChanges, untoldMessages, type NewWaveEvent, type WaveFold } from "./waves.ts";
 import { allCancelled, readyForReview, stackOf, strandedKeys, stuckKeys, type TaskStates, waveTaskState } from "./wave-tasks.ts";
 import { MARKER_POLL_MS, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, reviewEachDeps } from "./wave-process.ts";
 import { wavePlanDocument } from "./wave-plan.ts";
@@ -21,11 +21,13 @@ import { wavePlanDocument } from "./wave-plan.ts";
 /**
  * `orchestrating`: one turn of the wave's own orchestrator on its goal, after its coders' open questions. A goal changed after
  * a finished turn is told the goal before and the tasks. It builds once the orchestrator called `orchestration_done` with the wave
- * holding a task, stays orchestrating when the goal changed during the turn; else it is blocked
- * (`waves.retry` runs it again).
+ * holding a task, stays orchestrating when the goal changed during the turn; else it is blocked (`waves.retry` runs it again).
+ * A turn ending with `orchestration_done` and no task leaves the wave waiting on the orchestrator's open question (the
+ * factory asks it from the turn's closing when the turn asked none); the runner rests until `waves.message` answers it.
  */
 export async function orchestrate(fold: WaveFold): Promise<Next> {
   const { id } = fold;
+  if (awaitsOrchestratorAnswer(fold, (await readWave(id)).events)) return "rest";
   if (fold.tasks.length > 0) {
     const { views } = await waveTaskViews(fold);
     if (await answerQuestions(fold, views)) return "again";
@@ -52,11 +54,17 @@ export async function orchestrate(fold: WaveFold): Promise<Next> {
   if (run.edited.length > 0) choose = blocked("changed its worktree");
   else if (run.closing === null) choose = blocked("ended without orchestration_done");
   else {
-    const orchestrated: NewWaveEvent[] = [{ kind: "orchestrated", ...run.closing, goal }];
+    const { closing } = run;
+    const orchestrated: NewWaveEvent[] = [{ kind: "orchestrated", ...closing, goal }];
+    // Read after the turn: an `ask_supervisor` of the turn is in the log by now.
+    const hasAsked = openOrchestratorQuestionIndex((await readWave(id)).events) !== -1;
+    const reason = [closing.summary, ...(closing.deviations ?? [])].join("\n");
+    const question: NewWaveEvent[] = hasAsked ? [] : [{ kind: "note", text: reason, taskId: null, by: "orchestrator" }];
+    const waiting = choice("orchestrating", null, "the orchestrator added no task: it waits for the supervisor's answer (waves.message)", [...orchestrated, ...question]);
     choose = (now) => {
       if (now.goal !== fold.goal) return choice("orchestrating", null, null, orchestrated)(now);
       const isEmpty = now.tasks.length === 0;
-      return isEmpty ? blocked("added no task")(now) : choice("building", null, null, orchestrated)(now);
+      return isEmpty ? waiting(now) : choice("building", null, null, orchestrated)(now);
     };
   }
   await moveStage(fold, "orchestrating", choose);
