@@ -48,7 +48,7 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. This f
 
 ### Formats
 - No version fields, no legacy readers, no legacy folders in the code
-- A format change ships with a one-time script `scripts/(migrate|remove|drop|backfill)-<name>.ts` that rewrites the existing files on every store (`~/.pi/agent/factory`, `~/.pi/memory_store`); a wave never deletes it. Publishing the release of the landing that adds it (`src/release.ts`) runs it once ever, from the new release, before that release becomes current; it does not wait for older runners. A failing script keeps the old release current and is never run again: the supervisor repairs by hand. The supervisor deletes the script in a later commit
+- A format change ships with a one-time script `scripts/(migrate|remove|drop|backfill)-<name>.ts` that rewrites the existing files on every store (`~/.pi/agent/factory`, `~/.pi/memory_store`); a wave never deletes it. Promoting a release whose range adds it (`bun run promote`, `src/release.ts`) runs it once ever, from the new release, before that release is checked and becomes current; it does not wait for older runners. A failing script keeps the old release current and is never run again: the supervisor repairs by hand. Until the promotion the landed code runs nowhere, so stored formats and answers change additively: a reader of the release before must still read what the new one writes, or rollback is lost. The supervisor deletes the script in a later commit
 
 ### Cost
 - Every agent's cost is stored with who caused it. Views show one sum; the split stays in the data

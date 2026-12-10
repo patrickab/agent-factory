@@ -19,7 +19,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 | **contract** | Facts the tasks of a wave work by, in the plan's store; the architect and orchestrators write them, the supervisor changes them, a change reaches every wave listing it |
 | **scout** | A read-only agent that answers a concern from the repository's map and the code |
 | **card** | The readable form of an event, for people (`VIEWS.md`) |
-| **release** | The factory's code as one landed commit with its packages installed; the CLI and every runner run from a release, a landing publishes the next |
+| **release** | The factory's code as one landed commit with its packages installed; the CLI and every runner run from a release, only a promotion (`bun run promote`) moves the current one, a landing never does; `bun run rollback` returns to the one before, `bun run release-status` lists what waits |
 | **pi-slot** | A worktree folder with one warm pi; every agent runs in one, with the `short` prompt-cache retention |
 | **preview slot** | A pooled worktree serving the repository's app, so a coder or reviewer can look at a change in a browser |
 
@@ -94,7 +94,7 @@ git clone https://github.com/patrickab/agent-factory
 cd agent-factory
 bun install
 pi install "$PWD"                  # Pi loads the extension from this clone
-bun src/release.ts "$PWD" "$(git rev-parse HEAD)"            # the first release
+bun run promote                    # the first release; again after landings you want to run
 ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 ```
 
@@ -127,7 +127,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/locks/`, `contracts.lock` | plan, approval and report locks; the contracts lock |
 | `<home>/tool-failures.jsonl` | failed tool calls of agents without a plan |
 | `<home>/pi-slots/`, `preview-slots/`, `test-slots/`, `gates-slots/` | the pools' state and holds |
-| `<home>/releases/<commit>/`, `releases/current` | published releases, the current one |
+| `<home>/releases/<commit>/`, `releases/current` | promoted releases, the current one and the one before it |
 | `<home>/cache/sessions/` | a cache only |
 | `<root>/<repo>/overviews.jsonl` | the repository's map overviews |
 | `<root>/<repo>/brainstorm/run/` | the brainstorm's logs (idea, question, decision, plan, specification, point, feedback) |

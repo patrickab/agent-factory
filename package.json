@@ -13,6 +13,9 @@
   },
   "scripts": {
     "test": "bun test",
+    "promote": "bun src/release.ts promote .",
+    "rollback": "bun src/release.ts rollback .",
+    "release-status": "bun src/release.ts status .",
     "types": "tsc --noEmit"
   },
   "devDependencies": {

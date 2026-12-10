@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { git, GIT_ENV, restoreEnv } from "./core-test-kit.ts";
-import { publish } from "./release.ts";
+import { promote, rollback, status } from "./release.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "factory-release-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -17,6 +17,9 @@ let counter = 0;
 
 const releases = () => join(caseDir, "agent", "factory", "releases");
 const currentCommit = () => readlinkSync(join(releases(), "current"));
+const previousCommit = () => readlinkSync(join(releases(), "previous"));
+/** Promotes with a check that passes: the test repo has no CLI of its own. */
+const publish = (path: string, commit: string) => promote(path, commit, async () => {});
 
 /** Writes `files` into the repo and commits them; returns the commit. */
 function commit(files: Record<string, string>): string {
@@ -48,7 +51,7 @@ beforeEach(() => {
   Object.assign(process.env, { PI_CODING_AGENT_DIR: join(caseDir, "agent"), ...GIT_ENV });
 });
 
-test("Publish builds the commit's tree with its dependencies and points current at it", async () => {
+test("Promote builds the commit's tree with its dependencies and points current at it", async () => {
   const first = initialCommit();
   await publish(repo, first);
   const release = join(releases(), first);
@@ -94,4 +97,53 @@ appendFileSync(${JSON.stringify(runLog)}, process.cwd() + " " + readlinkSync(${J
   await publish(repo, third);
   expect(currentCommit()).toBe(third);
   expect(readFileSync(runLog, "utf8")).toBe(`${join(releases(), second)} ${first}\n`);
+});
+
+test("a release that fails its check is built, never current, and the error names the one-time scripts that ran", async () => {
+  const first = initialCommit();
+  await publish(repo, first);
+  const second = commit({ "scripts/migrate-example.ts": "export {};\n" });
+  const failure = await promote(repo, second, async () => { throw new Error("cannot read the state"); }).then(() => null, (error: Error) => error.message);
+  expect(failure).toContain("cannot read the state");
+  expect(failure).toContain(`current stays ${first}`);
+  expect(failure).toContain("scripts/migrate-example.ts");
+  expect(currentCommit()).toBe(first);
+  expect(existsSync(join(releases(), second))).toBe(true);
+});
+
+test("a promotion keeps the release it left as previous, and rollback swaps the two", async () => {
+  const first = initialCommit();
+  await publish(repo, first);
+  const second = commit({ "scripts/migrate-example.ts": "export {};\n" });
+  await publish(repo, second);
+  expect(previousCommit()).toBe(first);
+  const answer = await rollback(repo);
+  expect(currentCommit()).toBe(first);
+  expect(previousCommit()).toBe(second);
+  expect(answer).toContain("scripts/migrate-example.ts");
+});
+
+test("rollback without a previous release is refused", async () => {
+  await publish(repo, initialCommit());
+  expect(await rollback(repo).then(() => null, (error: Error) => error.message)).toContain("no previous release");
+});
+
+test("a promotion removes the releases older than previous", async () => {
+  const first = initialCommit();
+  await publish(repo, first);
+  const second = commit({ "app.txt": "second\n" });
+  await publish(repo, second);
+  const third = commit({ "app.txt": "third\n" });
+  await publish(repo, third);
+  expect(existsSync(join(releases(), first))).toBe(false);
+  expect(existsSync(join(releases(), second))).toBe(true);
+});
+
+test("status names the current release and the commits waiting for a promotion", async () => {
+  const first = initialCommit();
+  await publish(repo, first);
+  commit({ "app.txt": "second\n" });
+  const answer = await status(repo);
+  expect(answer).toContain(`current: ${first}`);
+  expect(answer).toContain("waiting: 1 commits");
 });
