@@ -2,6 +2,8 @@
  * The wave as clients see it (`waves.get`, `waves.list`, `sessions.cost`), and what the wave's runner, the plugin and
  * the notifier ask of the core about waves.
  * - A listing reads the task records once for all its waves (`ListingReads`), not once per wave and task
+ * - Every agent row comes from `agentRow`; an agent's sessions only from its caller's agent records (`agent-runs.ts`),
+ *   every other field from the caller's state
  */
 import type { AgentLaunch, AgentRow, BrainstormAnswer, BrainstormLook, MinorFinding, OrchestratorView, PlanView, ScoutRow, State, Usage, WaveDeclaration, WavesListAnswer, WaveView } from "./answers.ts";
 import { sessionBrainstormLook } from "./brainstorm.ts";
@@ -9,7 +11,6 @@ import { brainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphW
 import { isPlanLanded, servedSpecifications } from "./plan-store.ts";
 import { agentTable, agentTotals, doneWaveTasks, factoryTree, type TreeInput } from "./view-rows.ts";
 import { readMapReport, type MapReport } from "./map-use.ts";
-import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, turnSubject } from "./orchestrator.ts";
 import { sessionEntries } from "./runner.ts";
@@ -22,9 +23,10 @@ import { addUsage, cacheHitRate, FactoryError, isRecord, piUsage, roundDollars }
 import { awaitsOrchestratorAnswer, waveRests, waveAttention, waveFinal, waveClosed, waveTime, activeStages, type WaveEvent, type EndedFold, type WaveFile, type WaveFold } from "./wave-record.ts";
 import { appendWaveEvent, findWave, listWaves, readWave, readWaveFolds, liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-store.ts";
 import { stackOf, stuckKeys, waveCounts, waveTaskState, type TaskStates } from "./wave-tasks.ts";
-import { lastReviewerWrite, reviewerSession } from "./review.ts";
+import { lastReviewerWrite } from "./review.ts";
 import { lockHeld } from "./lock.ts";
-import { scoutDirs, scoutUsage, scoutView, type ScoutCaller, type ScoutView } from "./scouts.ts";
+import { scoutDirs, scoutUsage, scoutView, type ScoutView } from "./scouts.ts";
+import { agentSessions, readAgentRecords, sessionFile, type AgentCaller, type AgentRecord } from "./agent-runs.ts";
 import { waveFeedback } from "./feedback.ts";
 import { slotWaitingFor } from "./test-slots.ts";
 import { lookPiSlots } from "./pi-slots.ts";
@@ -113,9 +115,26 @@ export function waveNeedsAttention(look: { view: WaveView }): boolean {
  */
 export type WaveLook = { view: WaveView; events: WaveEvent[]; orchestratorUsage: Usage | null; orchestrator: WaveOrchestrator | null; agents: AgentRow[]; began: string | null; ended: string | null };
 
-/** The usage fields of a row: `usage` with `cost` in dollars rounded to cents, `cacheHit` from the unrounded usage. */
-export function rowUsage(usage: Usage | null): Pick<AgentRow, "usage" | "cacheHit"> {
-  return { usage: usage === null ? null : { ...usage, cost: roundDollars(usage.cost) }, cacheHit: cacheHitRate(usage) };
+/** What a row takes from its agent's sessions (or what records their spending); `usage` unrounded. */
+type SessionPart = { usage: Usage | null; context: number | null; firstTurn: Usage | null };
+/** What a row takes from its caller's state. */
+type CallerPart = Omit<AgentRow, "id" | "type" | "usage" | "cacheHit" | "context" | "firstTurn">;
+
+/** The one row builder of every agent: `handle` (`<type>:<id>`) names it and its type; `cost` rounded to cents, `cacheHit` from the unrounded usage. */
+export function agentRow(handle: string, caller: CallerPart, sessions: SessionPart): AgentRow {
+  const type = handle.slice(0, handle.indexOf(":")) as AgentRow["type"];
+  const { started, time, agent, wave, status, active, name, description } = caller;
+  const { usage, context, firstTurn } = sessions;
+  const rounded = usage === null ? null : { ...usage, cost: roundDollars(usage.cost) };
+  return { id: handle, type, started, time, agent, wave, usage: rounded, cacheHit: cacheHitRate(usage), context, firstTurn, status, active, name, description };
+}
+
+const sessionPart = (summary: SessionSummary): SessionPart => ({ usage: summary.usage, context: summary.context, firstTurn: summary.firstTurnUsage });
+
+/** The file of the latest session the records of `handle` name, null before its launch. */
+async function latestSessionFile(records: readonly AgentRecord[], handle: string): Promise<string | null> {
+  const session = agentSessions(records, handle).at(-1);
+  return session === undefined ? null : sessionFile(session);
 }
 
 export function byStarted(rows: AgentRow[]): AgentRow[] {
@@ -161,7 +180,8 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const notes = fold.tasks.flatMap((task) => (views.get(task.key)?.notes ?? []).map((note) => ({ ...note, task: task.key })));
   // The wave's own scouts (its reviewer's), then its tasks' (in their usage already).
   usage = addUsage(usage, await scoutUsage({ kind: "wave", id: fold.id }));
-  const orchestrator = await readWaveOrchestrator(full, file.events);
+  const waveRecords = await readAgentRecords({ kind: "wave", id });
+  const orchestrator = await readWaveOrchestrator(full, file.events, waveRecords);
   const orchestratorUsage = orchestrator?.summary.usage ?? null;
   usage = addUsage(usage, orchestratorUsage);
   const waveScoutReads = await readScouts({ kind: "wave", id: fold.id });
@@ -185,7 +205,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const time = waveTime(full, [...spents.values()], interrupted, new Date().toISOString());
   const silentSince = running ? await reviewerSilentSince(full, [...views.values()]) : null;
   const view: WaveView = { ...fold, stackedOn, stages, scouts: scouting || fold.stage === "orchestrating" ? scouts : [], reviews, minors, notes, running, interrupted, stuck, attention, tasks, counts: waveCounts(full, states), usage: total, time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) };
-  const agents = await waveAgents(full, view, { views, ownUsages, firstTurns, spents }, orchestrator, waveScoutReads);
+  const agents = await waveAgents(full, view, { views, ownUsages, firstTurns, spents }, orchestrator, waveScoutReads, waveRecords);
   const began = full.started ? (file.events.find((event) => event.kind === "start")?.at ?? full.createdAt) : null;
   const ended = waveFinal(full.stage) ? full.spent.since : null;
   return { view, events: file.events, orchestratorUsage, orchestrator, agents, began, ended };
@@ -208,10 +228,11 @@ async function waveAgents(
   tasks: Pick<Awaited<ReturnType<typeof waveTaskViews>>, "views" | "ownUsages" | "firstTurns" | "spents">,
   orchestrator: WaveOrchestrator | null,
   waveScoutReads: ScoutRead[],
+  waveRecords: readonly AgentRecord[],
 ): Promise<AgentRow[]> {
   const rows: AgentRow[] = [];
   if (orchestrator !== null) rows.push(orchestratorRow(view, orchestrator));
-  const reviewerSessionPath = await reviewerSession(waveReviewsDir(fold.id), fold.id);
+  const reviewerSessionPath = await latestSessionFile(waveRecords, `reviewer:${fold.id}`);
   if (reviewerSessionPath !== null) rows.push(reviewerRow(fold, view, tasks.views, await sessionSummary(reviewerSessionPath)));
   const scoutReads = [...waveScoutReads];
   for (const task of fold.tasks) {
@@ -229,21 +250,9 @@ function orchestratorRow(view: WaveView, orchestrator: WaveOrchestrator): AgentR
   const idle = waveFinal(view.stage) ? "done" : "idle";
   const status = subject === null ? idle : typeof subject === "object" ? "answering" : subject;
   const description = subject === null ? "idle" : typeof subject === "object" ? `answering ${subject.task}` : subject;
-  return {
-    id: `orchestrator:${view.id}`,
-    type: "orchestrator",
-    started: turns[0]?.began ?? summary.started ?? view.createdAt,
-    time: turnsTime(turns),
-    agent,
-    wave: view.tag,
-    ...rowUsage(summary.usage),
-    context: summary.context,
-    firstTurn: summary.firstTurnUsage,
-    status,
-    active: subject !== null,
-    name: "orchestrator",
-    description,
-  };
+  const started = turns[0]?.began ?? summary.started ?? view.createdAt;
+  const caller = { started, time: turnsTime(turns), agent, wave: view.tag, status, active: subject !== null, name: "orchestrator", description };
+  return agentRow(`orchestrator:${view.id}`, caller, sessionPart(summary));
 }
 
 /** The wave's reviewer: one session for its task reviews and its fit passes; its time the `wallMs` of each, its launch the latest pass's. */
@@ -256,76 +265,37 @@ function reviewerRow(fold: WaveFold, view: WaveView, taskViews: Map<string, Task
   const description = reviewedTask !== undefined ? `reviewing ${reviewedTask.key}` : fold.stage === "reviewing" ? "reviewing the wave" : "idle";
   const passes = [...fold.taskReviews, ...fold.reviews];
   const latestPass = passes.toSorted((a, b) => a.at.localeCompare(b.at)).at(-1);
-  return {
-    id: `reviewer:${fold.id}`,
-    type: "reviewer",
-    started: summary.started ?? fold.createdAt,
-    time: passes.reduce((total, pass) => total + pass.wallMs, 0),
-    agent: latestPass?.agent ?? null,
-    wave: fold.tag,
-    ...rowUsage(summary.usage),
-    context: summary.context,
-    firstTurn: summary.firstTurnUsage,
-    status: active ? "reviewing" : waveFinal(fold.stage) ? "done" : "idle",
-    active,
-    name: "reviewer",
-    description,
-  };
+  const status = active ? "reviewing" : waveFinal(fold.stage) ? "done" : "idle";
+  const time = passes.reduce((total, pass) => total + pass.wallMs, 0);
+  const caller = { started: summary.started ?? fold.createdAt, time, agent: latestPass?.agent ?? null, wave: fold.tag, status, active, name: "reviewer", description };
+  return agentRow(`reviewer:${fold.id}`, caller, sessionPart(summary));
 }
 
 /** A started task's agent (coder or documenter), named by its key: its own usage (`ownUsage`) and its time in state `running` (`runningMs`). */
 function coderRow(key: string, task: TaskView, ownUsage: Usage | null, firstTurn: Usage | null, runningMs: number, wave: string | null): AgentRow {
-  return {
-    id: `${task.role}:${task.id}`,
-    type: task.role,
-    started: task.createdAt,
-    time: runningMs,
-    agent: task.agents?.coder ?? null,
-    wave,
-    ...rowUsage(ownUsage),
-    context: task.context,
-    firstTurn,
-    status: task.interrupted ? "interrupted" : (task.state ?? "starting"),
-    active: task.state === "running" && !task.interrupted,
-    name: key,
-    description: task.title,
-  };
+  const status = task.interrupted ? "interrupted" : (task.state ?? "starting");
+  const caller = { started: task.createdAt, time: runningMs, agent: task.agents?.coder ?? null, wave, status, active: task.state === "running" && !task.interrupted, name: key, description: task.title };
+  return agentRow(`${task.role}:${task.id}`, caller, { usage: ownUsage, context: task.context, firstTurn });
 }
 
 export function scoutAgentRow({ view, context, firstTurn }: ScoutRead, wave: string | null): AgentRow {
   const endedAt = view.endedAt ?? new Date().toISOString();
-  return {
-    id: `scout:${view.id}`,
-    type: "scout",
-    started: view.createdAt,
-    time: view.runningSince === null ? 0 : Date.parse(endedAt) - Date.parse(view.runningSince),
-    agent: view.agent,
-    wave,
-    ...rowUsage(view.usage),
-    context,
-    firstTurn,
-    status: view.interrupted ? "interrupted" : view.state,
-    active: view.state === "running" && view.running,
-    name: "scout",
-    description: view.concern,
-  };
-}
-
-/** The session file of the scout in `dir`, null before it started one. */
-async function scoutSessionPath(dir: string): Promise<string | null> {
-  const sessionDir = join(dir, "session");
-  const name = (await readdir(sessionDir).catch(() => [] as string[])).find((entry) => entry.endsWith(".jsonl"));
-  return name === undefined ? null : join(sessionDir, name);
+  const time = view.runningSince === null ? 0 : Date.parse(endedAt) - Date.parse(view.runningSince);
+  const status = view.interrupted ? "interrupted" : view.state;
+  const caller = { started: view.createdAt, time, agent: view.agent, wave, status, active: view.state === "running" && view.running, name: "scout", description: view.concern };
+  return agentRow(`scout:${view.id}`, caller, { usage: view.usage, context, firstTurn });
 }
 
 /** A scout's view, the tokens its session holds now and its first turn's usage. */
 type ScoutRead = { view: ScoutView; context: number | null; firstTurn: Usage | null };
 
-/** The scouts started for `caller`, oldest first. */
-export async function readScouts(caller: ScoutCaller): Promise<ScoutRead[]> {
+/** The scouts started for `caller`, oldest first; their sessions from the caller's agent records. */
+export async function readScouts(caller: AgentCaller): Promise<ScoutRead[]> {
+  const records = await readAgentRecords(caller);
   const reads = (await scoutDirs(caller)).map(async (dir) => {
-    const { context, firstTurnUsage } = await sessionSummary(await scoutSessionPath(dir));
-    return { view: await scoutView(dir), context, firstTurn: firstTurnUsage };
+    const view = await scoutView(dir);
+    const { context, firstTurnUsage } = await sessionSummary(await latestSessionFile(records, `scout:${view.id}`));
+    return { view, context, firstTurn: firstTurnUsage };
   });
   return (await Promise.all(reads)).sort((a, b) => a.view.createdAt.localeCompare(b.view.createdAt));
 }
@@ -333,6 +303,11 @@ export async function readScouts(caller: ScoutCaller): Promise<ScoutRead[]> {
 function scoutRow({ view, context }: ScoutRead): ScoutRow {
   return { id: view.id, concern: view.concern, state: view.interrupted ? "interrupted" : view.state, usage: view.usage, context };
 }
+
+type OrchestratorCall = OrchestratorTurn["calls"][number];
+
+/** An orchestrator's `factory` call adding tasks to its wave (`waves.add`). */
+export const isWavesAddCall = (call: OrchestratorCall): boolean => call.name === "factory" && call.arguments.action === "waves.add" && Array.isArray(call.arguments.tasks);
 
 /** One turn of the orchestrator's session: the prompt that began it, its tool calls, its last answer, its usage, when it began and last wrote. */
 type OrchestratorTurn = { prompt: string; calls: { name: string; arguments: Record<string, unknown> }[]; answer: string; usage: Usage | null; began: string; last: string };
@@ -359,11 +334,11 @@ function orchestratorTurns(entries: Record<string, unknown>[]): OrchestratorTurn
 /** A wave's orchestrator session as read once per look: its turns, its summary, its running turn's subject, its last recorded launch. */
 type WaveOrchestrator = { turns: OrchestratorTurn[]; summary: SessionSummary; subject: ReturnType<typeof turnSubject>; agent: AgentLaunch | null };
 
-/** The orchestrator of `wave`, null before its first turn; `events`: the wave's log. */
-async function readWaveOrchestrator(wave: WaveDeclaration, events: WaveEvent[]): Promise<WaveOrchestrator | null> {
-  const { dir, sessionId } = orchestratorHome(wave.id);
-  const sessionPath = await reviewerSession(dir, sessionId);
+/** The orchestrator of `wave`, null before its first turn; `events`: the wave's log, `waveRecords`: its agent records. */
+async function readWaveOrchestrator(wave: WaveDeclaration, events: WaveEvent[], waveRecords: readonly AgentRecord[]): Promise<WaveOrchestrator | null> {
+  const sessionPath = await latestSessionFile(waveRecords, `orchestrator:${wave.id}`);
   if (sessionPath === null) return null;
+  const { dir } = orchestratorHome(wave.id);
   const turns = orchestratorTurns(await sessionEntries(sessionPath));
   const launch = events.findLast((event) => event.kind === "orchestrator_launch");
   return { turns, summary: await sessionSummary(sessionPath), subject: await runningTurnSubject(dir, turns), agent: launch?.agent ?? null };
@@ -402,7 +377,7 @@ function orchestratorView({ id, tag }: WaveView, plan: string, { turns, summary,
     time: turnsTime(turns),
     doing: subject !== null && typeof subject === "object" ? { task: subject.task } : subject,
     contracts: calls.filter((call) => call.name === "contract_write").map((call) => ({ name: String(call.arguments.name), op: call.arguments.op })),
-    tasks: calls.filter((call) => call.name === "add_task").map((call) => ({ key: String(call.arguments.key), title: String(call.arguments.title) })),
+    tasks: calls.filter(isWavesAddCall).flatMap((call) => (call.arguments.tasks as Record<string, unknown>[]).map((task) => ({ key: String(task.key), title: String(task.title) }))),
     questions,
   };
 }
@@ -444,21 +419,9 @@ async function taskAgents(record: TaskRecord): Promise<AgentRow[]> {
 /** The reviewer of a task outside a wave: each review a session of its own, one row for all of them. */
 function taskReviewerRow(task: TaskView, reviews: ReviewTotal): AgentRow {
   const isReviewing = task.state === "reviewing";
-  return {
-    id: `reviewer:${task.id}`,
-    type: "reviewer",
-    started: new Date(reviews.began).toISOString(),
-    time: reviews.wallMs,
-    agent: task.agents?.reviewer ?? null,
-    wave: null,
-    ...rowUsage(reviews.usage),
-    context: null,
-    firstTurn: null,
-    status: isReviewing ? "reviewing" : task.state !== null && isFinal(task.state) ? "done" : "idle",
-    active: isReviewing && task.running,
-    name: "reviewer",
-    description: task.title,
-  };
+  const status = isReviewing ? "reviewing" : task.state !== null && isFinal(task.state) ? "done" : "idle";
+  const caller = { started: new Date(reviews.began).toISOString(), time: reviews.wallMs, agent: task.agents?.reviewer ?? null, wave: null, status, active: isReviewing && task.running, name: "reviewer", description: task.title };
+  return agentRow(`reviewer:${task.id}`, caller, { usage: reviews.usage, context: null, firstTurn: null });
 }
 
 /** What the factory spent for one Pi session, in dollars: each part and their sum (`sessions.cost`). */

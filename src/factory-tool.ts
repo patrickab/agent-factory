@@ -1,23 +1,24 @@
 /**
- * The `factory` tool as Pi offers it (`pi/tool.ts`): name, description, schema and answer,
- * built from `ACTIONS`.
+ * The `factory` tool as Pi offers it: description, schema and answer, built from `ACTIONS`.
+ * - Core side: only the CLI child (`cli.ts`) and the core's own stages load it; the plugin (`src/pi/`) reads the
+ *   description and schema from `factory --tool-spec` and imports no core module
  * - Description and schema are functions of the actions offered: the caller's role declares them (`agentActions`),
- *   repair actions left out (`offeredActions`); those stay callable, reached by `help` and the CLI
+ *   the supervisor's without the repair actions (`offeredActions`); those stay callable, reached by `help` and the CLI
+ * - The orchestrator acts on its own wave only: its wave is set whatever it passed, a task named by key, and a decision
+ *   it settles is recorded under the wave's declaring session, as if that session took it
  * - `actionView` never throws: the agent must not retry what already happened
  * - A decision's cause is read before the action runs; a log that fails never fails the answer
  */
 import { PARAM_DESCRIPTIONS, type AnyAction } from "./action.ts";
-import { agentError } from "./agent-view.ts";
 import { present, type FactoryCard } from "./cards.ts";
 import { ACTIONS, callAction, FactoryError, type ActionName, type CallOptions } from "./core.ts";
-import { roleTools, type ToolRole } from "./context-launcher.ts";
+import { roleTools, type ToolRole } from "./agent-roles.ts";
 import { appendDecision, type Cause } from "./decisions.ts";
 import { NAMESPACES } from "./namespaces.ts";
-import { errorText, isRecord, short } from "./util.ts";
+import { findWave } from "./wave-store.ts";
+import { isRecord, short } from "./util.ts";
 
 type Schema = Record<string, unknown>;
-
-export const FACTORY_TOOL_NAME = "factory";
 
 /** The opening sentence, the blurb of each namespace offering an action (namespaces' order), how answers work. */
 export function factoryToolDescription(actions: readonly ActionName[]): string {
@@ -44,8 +45,9 @@ export function agentActions(role: ToolRole): ActionName[] {
   return [...roleTools(role).actions];
 }
 
-/** The actions the `factory` tool offers `role`: its callable ones but the repair actions. */
+/** The actions the `factory` tool offers `role`: its callable ones, the supervisor's but the repair actions. */
 export function offeredActions(role: ToolRole): ActionName[] {
+  if (role !== "supervisor") return agentActions(role);
   return agentActions(role).filter((name) => ACTIONS[name].repair !== true);
 }
 
@@ -75,21 +77,35 @@ export function factoryToolParameters(actions: readonly ActionName[]): { type: "
   return { type: "object", required: ["action"], properties };
 }
 
+/** `wave`: the orchestrator's own wave, required for its calls. */
+export type ToolCallOptions = CallOptions & { wave?: string };
+
 /**
  * Runs one `factory` tool call: `result` the full view, `card` and `text` its view (`actionView`). An action the agent
  * is not offered (a timeline, one its role does not declare) is as unknown as a made-up one.
  */
-export async function callFactoryTool(params: unknown, role: ToolRole, options: CallOptions): Promise<{ text: string; result: unknown; card: FactoryCard }> {
-  const { action, ...rest } = isRecord(params) ? params : {};
+export async function callFactoryTool(params: unknown, role: ToolRole, options: ToolCallOptions): Promise<{ text: string; result: unknown; card: FactoryCard }> {
+  const { action, ...passed } = isRecord(params) ? params : {};
   const name = String(action);
   if (!(agentActions(role) as string[]).includes(name)) throw new FactoryError("invalid", `unknown action "${name}"`);
-  const cause = await causeOf(name, rest, options);
-  const result = await callAction(name, rest, options);
+  const { rest, callOptions } = role === "orchestrator" ? await onOwnWave(name, passed, options) : { rest: passed, callOptions: options };
+  const cause = await causeOf(name, rest, callOptions);
+  const result = await callAction(name, rest, callOptions);
   const { card, text } = actionView(name, rest, result, cause);
-  if (cause !== null && options.origin !== undefined) {
-    await appendDecision(options.origin, card).catch(() => undefined);
+  if (cause !== null && callOptions.origin !== undefined) {
+    await appendDecision(callOptions.origin, card).catch(() => undefined);
   }
   return { text, result, card };
+}
+
+/** An orchestrator's call on its own wave (`waves.add`'s `id`, else `wave`, no task `id`), taken as its declaring session. */
+async function onOwnWave(name: string, params: Record<string, unknown>, options: ToolCallOptions): Promise<{ rest: Record<string, unknown>; callOptions: CallOptions }> {
+  const { wave } = options;
+  if (wave === undefined) throw new FactoryError("refused", "an orchestrator's call needs its wave");
+  const { id: _id, wave: _wave, ...named } = params;
+  const rest = name === "waves.add" ? { ...named, id: wave } : { ...named, wave };
+  const { origin } = (await findWave(wave)).declaration;
+  return { rest, callOptions: { cwd: options.cwd, signal: options.signal, env: options.env, origin: origin ?? undefined } };
 }
 
 /** The cause `name` settles (its `decides`), read before it runs; null when it is no decision. */
@@ -122,10 +138,4 @@ export function actionView(name: string, params: unknown, result: unknown, cause
     const { answers: _answers, ...rest } = first;
     return [{ ...rest, kind: "decision", ...(cause.answers === undefined ? {} : { answers: cause.answers }) }, ...more];
   }, failed, name.startsWith("repos."), sent);
-}
-
-/** A failed tool call as the agent's one line (`agentError`); an error that is not a `FactoryError` is `failed`. */
-export function factoryToolError(error: unknown): string {
-  if (error instanceof FactoryError) return agentError({ code: error.code, message: error.message, detail: error.detail });
-  return agentError({ code: "failed", message: errorText(error) });
 }

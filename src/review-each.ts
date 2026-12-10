@@ -16,9 +16,10 @@ import { contractsByStability, readContract, stampOf, type ContractFacts } from 
 import { proofView } from "./gates-prove.ts";
 import { changeId, git, taskBase, treeDiff, type TaskDiff } from "./git.ts";
 import { liveRunners, messageTask, type RunnerEnv } from "./launch.ts";
-import { composedPrompt, gatesSection, reviewerSession, runReviewer, STUB_PREFIX, VERDICT_TOOL, withRoleSlot, type ComposedPrompt, type ReviewerRun } from "./review.ts";
+import { composedPrompt, gatesSection, runReviewer, STUB_PREFIX, VERDICT_TOOL, withRoleSlot, type ComposedPrompt, type ReviewerRun } from "./review.ts";
 import type { Exec } from "./run.ts";
-import { lastFactoryState, sessionEntries, sessionFilePath } from "./runner.ts";
+import { sessionFile } from "./agent-runs.ts";
+import { lastFactoryState, sessionEntries } from "./runner.ts";
 import type { Finding } from "./answers.ts";
 import { approvedFrom, type Task, followUpMessages, type GateData, rejectingLines, type ReviewData, type ReviewStatus } from "./state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "./tasks.ts";
@@ -95,7 +96,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: (folder: string, config: 
   const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled };
   const run = await withRoleSlot(slotRequest, async (slot, folder) => {
     const composed = await prompt(folder, config);
-    return runReviewer({ slot, dir, sessionId: fold.id, agentRole: "reviewer", agent, rolePrompt: prompts.reviewer, prompt: composed.text, promptParts: composed.parts, diff, changed, diffName, base, values, cancelled: deps.cancelled, log: deps.log });
+    return runReviewer({ slot, dir, sessionId: fold.id, agentRole: "reviewer", handle: `reviewer:${fold.id}`, caller: { kind: "wave", id: fold.id }, agent, rolePrompt: prompts.reviewer, prompt: composed.text, promptParts: composed.parts, diff, changed, diffName, base, values, cancelled: deps.cancelled, log: deps.log });
   });
   if (run === null || run.status === "aborted") return null;
   return { ...run, verdict: run.status !== "ok" ? "failed" : approvedFrom(run.status, run.findings) ? "approved" : "rejected" };
@@ -120,7 +121,7 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const spec = fold.tasks.find((task) => task.key === key);
   if (spec === undefined) return null;
   const { exec } = deps;
-  const entries = (await sessionEntries(await sessionFilePath(record.sessionDir, record.sessionId))) as { type: string; customType?: string; data?: GateData }[];
+  const entries = (await sessionEntries(await sessionFile({ dir: record.sessionDir, id: record.sessionId }))) as { type: string; customType?: string; data?: GateData }[];
   const taskEntry = entries.find((entry) => entry.customType === "factory-task")?.data as Pick<Task, "baseSha"> | undefined;
   const commit = await git(exec, fold.repo, ["rev-parse", `refs/heads/${record.branch}`]);
   const base = await taskBase(exec, fold.repo, { mainBranch: fold.branch, baseSha: taskEntry?.baseSha ?? "" }, commit);
@@ -255,7 +256,7 @@ export async function reviewNext(fold: WaveFold, states: TaskStates, deps: Revie
       const why = sent.why ?? (await readFile(taskLogPath(record.id), "utf8").catch(() => "")).trim().split("\n").at(-1) ?? "";
       return `the verdict for task ${task.key} (round ${state.round}) could not be handed over after ${DELIVERIES} tries (${oneLine(why) || "no reason"}); waves.retry tries again`;
     }
-    const file = await reviewerSession(waveReviewsDir(fold.id), fold.id);
+    const file = await sessionFile({ dir: waveReviewsDir(fold.id), id: fold.id });
     // `busy`: the task's last runner has not released its lock yet; no try used up. A runner that started and ended
     // with the task still reviewing is one, found at the next look.
     let why: string | null = null;

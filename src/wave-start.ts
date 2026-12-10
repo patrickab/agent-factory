@@ -299,7 +299,7 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
 }
 
 /**
- * The tasks the new `specs` replace (the orchestrator's `add_task` with `replaces`), by the old key the new one: each old
+ * The tasks the new `specs` replace (the orchestrator's `waves.add` with `replaces`), by the old key the new one: each old
  * one a task of the wave not done, which `waves.add` cancels. Throws a `FactoryError` `refused`.
  */
 function replacements(specs: unknown, fold: WaveFold, states: TaskStates): Map<string, string> {
@@ -456,7 +456,7 @@ export async function addWaveTasks(waveId: string, tasks: unknown[], env: Runner
     const events: NewWaveEvent[] = [{ kind: "tasks", tasks: added, ...(dropped.length > 0 ? { dropped } : {}) }, ...retargetEvents(fold, replacing)];
     // A wave that never started (queued, or blocked at its start) waits for its waves again.
     const builds: WaveStage = fold.started ? "building" : "queued";
-    // The orchestrator's `add_task` leaves the wave orchestrating: it builds once the orchestrator is done.
+    // The orchestrator's `waves.add` leaves the wave orchestrating: it builds once the orchestrator is done.
     if (fold.stage !== builds && fold.stage !== "orchestrating") events.push({ kind: "stage", stage: builds, reason: null });
     return events;
   });

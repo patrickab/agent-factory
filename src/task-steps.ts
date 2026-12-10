@@ -5,23 +5,20 @@
  * - `cancelTask` stops a live runner first: two Pi processes never share a session; a wave's pending task is dropped
  *   in its wave's log instead (`cancelPendingWaveTask`)
  * - A task outside a wave never targets an open wave's branch (invariant 13)
- * - `sessionWave` and `retitleSessionTask` serve the task's Pi session (`pi/index.ts`)
  * - `messageTask` is the checked step; `launch.ts`' `messageTask` (imported as `deliverMessage`) only delivers
  */
 import { byId, nonEmpty } from "./action.ts";
 import type { WaveView } from "./answers.ts";
 import { brainstormSession, findBrainstorm } from "./brainstorm.ts";
-import { withContractsLock } from "./contracts.ts";
 import { messageTask as deliverMessage, requireRunnerStarted, sendCommand, stopRunners, liveRunners, unmergedWork, type RunnerEnv, type UnmergedWork } from "./launch.ts";
 import { unlockFile } from "./lock.ts";
 import { readFactoryStates, taskMainBranch } from "./runner.ts";
 import { cancelScouts } from "./scouts.ts";
 import { refusal, taskView, taskWaveStage, type TaskActionName, type TaskView } from "./task-views.ts";
-import { listTasks, lockTask, sessionTask, taskLockPath, writeTask, type TaskRecord } from "./tasks.ts";
-import { testFiles } from "./task-shape.ts";
+import { listTasks, lockTask, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { FactoryError, plural, short } from "./util.ts";
-import { waveFinal, type NewWaveEvent, type WaveFile } from "./wave-record.ts";
-import { appendWaveEvents, findWave, listWaves, pokeWave, readWave } from "./wave-store.ts";
+import { waveFinal, type NewWaveEvent } from "./wave-record.ts";
+import { appendWaveEvents, findWave, listWaves, pokeWave } from "./wave-store.ts";
 import { lookWave } from "./wave-views.ts";
 
 /** A wave's task that has not started: its id, its key and its wave. */
@@ -248,46 +245,4 @@ export async function messageTask(record: TaskRecord, text: string, env: RunnerE
   await requireAction(record, await taskView(record), "tasks.message");
   await deliverMessage(record, text, env);
   await pokeWaveOf(record, env);
-}
-
-/**
- * The wave of the task in the Pi session `sessionId` (null: none) and why the task's merge must not land now
- * (`mergeRefusal`, null when it may; invariant 2): a task of a wave whose review began (`reviewBegan`) would bring commits onto the wave's branch that
- * its gates and reviewer never saw, or that are lost once it merged. The plugin asks right before a task merges, so
- * no path (an action, a `/factory` command typed into the session, a resume) gets past it. A task outside a wave
- * merges as before. `testFiles`: the test files the wave's task names now, read at every call so a `tasks.update`
- * holds for the next round.
- */
-export async function sessionWave(sessionId: string): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[] } | null> {
-  const record = await sessionTask(sessionId);
-  if (record === undefined || record.wave === null) return null;
-  const id = record.wave;
-  let file: WaveFile;
-  try {
-    file = await readWave(id);
-  } catch (error) {
-    if (error instanceof FactoryError && error.code === "not_found") return { id, mergeRefusal: `its wave ${short(id)} is removed: nothing more reaches its branch`, testFiles: [] };
-    throw error;
-  }
-  const { stage, branch, reviewBegan, tasks } = file.fold;
-  const waveTask = tasks.find((task) => task.id === record.id);
-  const files = waveTask === undefined ? [] : testFiles(waveTask);
-  if (!reviewBegan) return { id, mergeRefusal: null, testFiles: files };
-  return { id, mergeRefusal: `its wave ${short(id)} is ${stage}, its review began: nothing more reaches its branch ${branch} (the reviewed tree is what merges); give the work to the wave with waves.add`, testFiles: files };
-}
-
-/** Sets the title of the task in the Pi session `sessionId`: its record and, for a wave's task, the wave's `update` event. */
-export async function retitleSessionTask(sessionId: string, title: string): Promise<void> {
-  // Read and written under the contracts lock, as every change of a started task's record: no stamp or note is lost.
-  const record = await withContractsLock(async () => {
-    const found = await sessionTask(sessionId);
-    if (found !== undefined) await writeTask({ ...found, title });
-    return found;
-  });
-  if (record === undefined) return;
-  if (record.wave === null) return;
-  await appendWaveEvents(record.wave, (fold) => {
-    const task = fold.tasks.find((candidate) => candidate.id === record.id);
-    return task === undefined ? null : [{ kind: "update", key: task.key, title }];
-  });
 }

@@ -1,43 +1,23 @@
 /**
- * Delivery of notifications into the Pi session that started a task or declared a wave (`notify.ts` decides what),
- * and into every supervisor session of a repository for its plans' waves declared without origin (contract
- * supervisor-notice-routing): the first session that claims such a notice delivers it, an unclaimed one waits for the next
- * - Looks whenever the watched files change; a slow look (`FALLBACK_MS`) catches a runner that died, which changes no file
- * - A look claims its notices (`claimNotices`) before it sends them: each reaches one session once, also after a
- *   restart and when two sessions race. Looks never overlap
- * - A notice is sent once per key, never again on a timer or after a restart: its key names the state it reports
- *   (round and `at`, stage event index, `silentSince`), so a changed state is a new key
+ * Delivery of notifications into the Pi session that started a task or declared a wave, and into every supervisor
+ * session of a repository for its plans' waves declared without origin (contract supervisor-notice-routing).
+ * A look is one `notices.pending` call through the CLI child (`factoryCall`, `actions-notices.ts`): the core decides
+ * and claims, this plugin watches files, sends what it is answered and feeds the widget (`onWaves`)
+ * - Looks whenever the watched files change; a slow look (`FALLBACK_MS`) catches a runner that died, which changes no
+ *   file. Looks never overlap
+ * - What only this process knows goes into each call: the final records it skips, the scouts a tool call waits for
+ *   (`skipScout`), the settings last answered, the factory checkout's first new head (its note is told once)
  * - A look's notices start one turn at most: only its last message starts one, when any of them needs an answer
- * - Informing wave and task notices of states older than the session's last turn before this start (`lastTurnAt`,
- *   read once: a state changed in a live turn is never folded) arrive folded, one line per plan (`foldedNotices`)
- * - Work of this origin found interrupted is retried once (`retryInterrupted`); a second interruption is reported
- * - Peer notes (`peerNotices`), one line each, never start a turn: what other sessions' work did on the repositories
- *   of this session's open work, the repository settings another session set (keys changed since the last look), and
- *   the first new commit of the factory checkout this plugin was loaded from (its tool runs the new code already)
+ * - A look that claimed retries of interrupted work makes them (`waves.retry`, `tasks.retry`) and looks again; a
+ *   failed retry is not repeated, the work's interruption is reported
  */
 import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
-import { callAction } from "../core.ts";
-import { noticeInputs } from "../wave-views.ts";
-import type { WaveLook } from "../wave-views.ts";
-import type { TreeInput } from "../view-rows.ts";
-import { isPlanLanded } from "../plan-store.ts";
-import { isFinal } from "../state.ts";
-import { claimNotices, readDelivered, type Sending } from "../notified.ts";
-import { foldedNotices, isFoldable, openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice, type NoticeWave } from "../notify.ts";
-import { card, notice as buildNotice } from "../cards.ts";
-import { callerKey, scoutDirs, scoutsDir, scoutView, type ScoutView } from "../scouts.ts";
-import { proofsDir, proofsOf } from "../gates-prove.ts";
-import { endedLandHooksOf, landHooksDir } from "../land-hook.ts";
-import { architectNoticePlans } from "../plan-views.ts";
-import { settingsPath } from "../settings.ts";
-import { memoryStoreRoot } from "../store.ts";
-import { tasksDir } from "../tasks.ts";
-import type { TaskView } from "../task-views.ts";
-import { ifMissing, isRecord, short } from "../util.ts";
-import { waveFinal } from "../wave-record.ts";
-import { wavePath, wavesDir } from "../wave-store.ts";
+import { factoryCall } from "./tool.ts";
+import type { ActionResult } from "../core.ts";
+import type { Notice } from "../notify.ts";
+import type { TreeInput, TreeWave } from "../view-rows.ts";
+import { fileStamp } from "../util.ts";
 
 export interface NotifierOptions {
   /** This Pi session's id: notices of this origin only, and of the origin-less plan waves of `repo`. */
@@ -72,12 +52,6 @@ function relevant(name: string | Buffer | null): boolean {
   return name === null || !String(name).endsWith(".log");
 }
 
-/** What changes when a file is written: size and mtime; null when it is gone. */
-function fileStamp(path: string): string | null {
-  const stat = statSync(path, { throwIfNoEntry: false });
-  return stat === undefined ? null : `${stat.size}:${stat.mtimeMs}`;
-}
-
 /** The commit checked out in `root`, from its files alone (no git process per look); null when it cannot be read. */
 export function checkoutHead(root: string): string | null {
   try {
@@ -97,17 +71,10 @@ export function checkoutHead(root: string): string | null {
   }
 }
 
-/** The stores of the plans whose waves hold a failed-landing note and that landed since. */
-async function landedPlansOf(waves: readonly NoticeWave[]): Promise<string[]> {
-  const failed = waves.filter(({ events }) => events.some((event) => event.kind === "note" && (event as { by?: string }).by === "plan_failed"));
-  const stores = [...new Set(failed.flatMap(({ view }) => (view.plan === null ? [] : [view.plan])))];
-  const landed = await Promise.all(stores.map((store) => isPlanLanded(store)));
-  return stores.filter((_store, index) => landed[index]);
-}
+type NoticeLook = ActionResult<"notices.pending">;
 
 export function startNotifier(options: NotifierOptions): Notifier {
-  const { origin, repo, send } = options;
-  const { lastTurnAt } = options;
+  const { origin, repo, send, lastTurnAt } = options;
   let stopped = false;
   let running: Promise<void> | undefined;
   let again = false;
@@ -120,66 +87,25 @@ export function startNotifier(options: NotifierOptions): Notifier {
   /** The session file of every task of this origin read so far, by id: stamped before the next read. */
   const sessionPaths = new Map<string, string>();
   /** This origin's waves that are final and delivered, by id: never read again, their look as last read. */
-  const finishedWaves = new Map<string, WaveLook>();
+  const finishedWaves = new Map<string, TreeWave>();
   /** This origin's scouts whose report is delivered: never read again. */
   const reportedScouts = new Set<string>();
-  const scoutCaller = { kind: "session" as const, id: origin };
+  /** The directory of each of this origin's scouts watched, by id. */
+  const scoutDirs = new Map<string, string>();
   /** Other sessions' tasks that were final when read: their merge is judged, never read again. */
   const settledPeers = new Set<string>();
-  /** Each repository's stored settings as last read, JSON by key: a later read names the keys that changed. */
-  const settingsSeen = new Map<string, Record<string, string>>();
+  /** Each repository's stored settings as the last look answered them: the next look names the keys that changed. */
+  let settingsSeen: NoticeLook["settings"] = {};
   const loadedHead = checkoutHead(options.factoryCheckout);
   /** The first head that differed from `loadedHead`: it keeps the factory note's key, so the note is sent once. */
   let firstNewHead: string | null = null;
 
-  /** The keys another session (`by` in the file) changed in the settings of `repos` since the last look. */
-  const settingsNotes = async (repos: ReadonlySet<string>): Promise<Notice[]> => {
-    const notes: Notice[] = [];
-    for (const repo of repos) {
-      const path = settingsPath(repo);
-      const raw: unknown = Bun.YAML.parse(await ifMissing(readFile(path, "utf8"), ""));
-      const { by, ...settings } = isRecord(raw) ? raw : {};
-      const now = Object.fromEntries(Object.entries(settings).map(([key, value]) => [key, JSON.stringify(value)]));
-      const seen = settingsSeen.get(repo);
-      settingsSeen.set(repo, now);
-      if (seen === undefined || by === origin) continue;
-      const changed = [...new Set([...Object.keys(seen), ...Object.keys(now)])].filter((key) => seen[key] !== now[key]);
-      if (changed.length > 0) notes.push(peerNote(origin, `settings:${repo}:${fileStamp(path)}`, `the settings of ${basename(repo)} changed: ${changed.join(", ")}`));
-    }
-    return notes;
-  };
-
-  /** This session's own note, once, when the factory checkout moved past the commit this plugin was loaded from. */
-  const factoryNote = (): Notice[] => {
+  /** The factory checkout's first commit past the one this plugin was loaded from; null while it has not moved. */
+  const factoryHead = (): string | null => {
     const head = checkoutHead(options.factoryCheckout);
-    if (head === null || head === loadedHead) return [];
+    if (head === null || head === loadedHead) return null;
     firstNewHead ??= head;
-    return [peerNote(origin, `factory:${firstNewHead}`, "the factory was updated: its tool runs the new code; the notices, the widget and the tool's schema stay old until this session reloads")];
-  };
-
-  const reported = (id: string) => {
-    reportedScouts.add(id);
-    const dir = join(scoutsDir(), callerKey(scoutCaller), id);
-    watchers.get(dir)?.close();
-    watchers.delete(dir);
-  };
-
-  /** The origin's scouts not reported yet; each one's directory watched. */
-  const openScouts = async (delivered: ReadonlyMap<string, Sending>): Promise<ScoutView[]> => {
-    const scouts: ScoutView[] = [];
-    for (const dir of await scoutDirs(scoutCaller)) {
-      const id = basename(dir);
-      if (reportedScouts.has(id) || options.skipScout?.(id)) continue;
-      if (delivered.has(scoutNoticeKey(id))) {
-        reported(id);
-        continue;
-      }
-      const scout = await scoutView(dir).catch(() => undefined);
-      if (scout === undefined) continue;
-      watchDir(dir, (name) => name === null || String(name) !== "runner.log");
-      scouts.push(scout);
-    }
-    return scouts;
+    return firstNewHead;
   };
 
   /** Watches `dir` unless it is watched already; true when it was not. */
@@ -200,87 +126,81 @@ export function startNotifier(options: NotifierOptions): Notifier {
     }
   };
 
-  /** Retries each interrupted wave and task not retried before (claimed once by its key) and tells the session; true when one was retried. */
-  const retryInterrupted = async (tasks: readonly TaskView[], waves: readonly NoticeWave[]): Promise<boolean> => {
-    const interruptedWaves = waves.filter((wave) => wave.view.interrupted);
-    // `waves.retry` retries the interrupted tasks of its wave.
-    const waveIds = new Set(interruptedWaves.map((wave) => wave.view.id));
-    const interruptedTasks = tasks.filter((task) => task.interrupted && !(task.wave !== null && waveIds.has(task.wave)));
-    const retries = [
-      ...interruptedWaves.map((wave) => ({ action: "waves.retry", id: wave.view.id, name: `wave ${wave.view.tag}` })),
-      ...interruptedTasks.map((task) => ({ action: "tasks.retry", id: task.id, name: `task ${short(task.id)}` })),
-    ];
-    const claimed = await claimNotices(retries.map((retry) => ({ ...buildNotice(`retry:${retry.id}`, origin, `${retry.name} was interrupted; retried once`, () => card("action", "quiet", `${retry.name} was interrupted; retried once`)), retry })));
-    let isRetried = false;
-    for (const { retry, ...notice } of claimed) {
-      // A failed retry is not tried again: its interruption is reported by this look.
+  const unwatch = (dir: string | undefined) => {
+    if (dir === undefined) return;
+    watchers.get(dir)?.close();
+    watchers.delete(dir);
+  };
+
+  /** Makes each claimed retry and tells the session of it; a failed retry is not tried again: the next look reports it. */
+  const retry = async (retries: NoticeLook["retries"]) => {
+    for (const { action, id, notice } of retries) {
       try {
-        await callAction(retry.action, { id: retry.id }, { origin });
+        await factoryCall(action, { id }, { cwd: process.cwd(), origin });
       } catch (error) {
         options.onError?.(error);
         continue;
       }
       send(notice.text, notice, false);
-      isRetried = true;
     }
-    return isRetried;
+  };
+
+  /** Sends a look's claimed notices: only the last starts a turn, when one of them needs an answer. */
+  const deliver = (notices: readonly Notice[]) => {
+    const startsTurn = notices.some((notice) => notice.needsAnswer || notice.startsTurn);
+    notices.forEach((notice, index) => send(notice.text, notice, startsTurn && index === notices.length - 1));
   };
 
   const once = async () => {
     if (stopped || options.isTaskSession()) return;
-    const skip = new Set<string>();
+    const skippedTasks = new Set<string>();
     for (const [id, seen] of finishedTasks) {
-      if (fileStamp(seen.path) === seen.stamp) skip.add(id);
+      if (fileStamp(seen.path) === seen.stamp) skippedTasks.add(id);
       else finishedTasks.delete(id);
     }
-    for (const id of finishedWaves.keys()) if (fileStamp(wavePath(id)) === null) finishedWaves.delete(id);
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
-    const before = new Map([...sessionPaths].filter(([id]) => !skip.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
-    const { tasks, waves, ended, maps, peers, plans, others, brainstorm } = await noticeInputs(origin, { tasks: skip, waves: new Set(finishedWaves.keys()), peers: settledPeers }, repo ?? null);
-    sessionIds = new Set([...tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
-    for (const task of tasks) {
+    const before = new Map([...sessionPaths].filter(([id]) => !skippedTasks.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
+    const skip = { tasks: [...skippedTasks], waves: [...finishedWaves.keys()], peers: [...settledPeers], scouts: [...reportedScouts, ...[...scoutDirs.keys()].filter((id) => options.skipScout?.(id))] };
+    const head = factoryHead();
+    const params = { origin, repo, skip, settings: settingsSeen, ...(lastTurnAt === null ? {} : { lastTurnAt }), ...(head === null ? {} : { factoryHead: head }) };
+    const look = await factoryCall("notices.pending", params, { cwd: process.cwd(), origin });
+    for (const dir of look.watch.dirs) watchDir(dir, relevant);
+    sessionIds = new Set([...look.tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);
+    for (const task of look.tasks) {
       if (task.sessionPath === null) continue;
       sessionPaths.set(task.id, task.sessionPath);
       // A session dir watched from now on: what was written to it during this read is read by the next look.
       if (watchDir(dirname(task.sessionPath), (name) => name === null || [...sessionIds].some((id) => basename(String(name)).includes(id)))) again = true;
     }
     // A user's edit of the brainstorm from another view shows at the next look at once.
-    if (brainstorm !== null && watchDir(join(memoryStoreRoot(), brainstorm.store, "run"), (name) => name === null || String(name).endsWith(".jsonl"))) again = true;
-    // Every look, not only the first: work interrupted while this session runs is retried too (once per key, claimed).
-    if (await retryInterrupted(tasks, waves)) {
+    if (look.watch.brainstorm !== null && watchDir(look.watch.brainstorm, (name) => name === null || String(name).endsWith(".jsonl"))) again = true;
+    if (look.retries.length > 0) {
+      await retry(look.retries);
       again = true; // the retried work is read afresh
       return;
     }
-    const landedPlans = await landedPlansOf(waves);
-    const proofs = await proofsOf(origin);
-    const delivered = await readDelivered();
-    const scouts = await openScouts(delivered);
-    const open = openWork(tasks, waves);
-    const peerNotes = [...peerNotices(origin, open, waves, peers), ...(await settingsNotes(new Set(open.map((work) => work.repo)))), ...factoryNote()];
-    // First: a look's last message starts its turn, a peer note never does.
-    const notices = [...peerNotes, ...pendingNotices(tasks, waves, { scouts, gates: proofs, plans: await endedLandHooksOf(origin), brainstorm: await architectNoticePlans(origin), landedPlans }, origin).filter((notice) => !scouts.some((scout) => notice.key === scoutNoticeKey(scout.id) && options.skipScout?.(scout.id)))];
-    const due = notices.filter((notice) => !delivered.has(notice.key));
-    if (stopped) return;
-    const claimed = await claimNotices(due);
-    // Only this session's claims are folded: a racing session's are its own to deliver.
-    const folded = claimed.filter((notice) => isFoldable(notice, lastTurnAt));
-    const complete = claimed.filter((notice) => !folded.includes(notice));
-    for (const line of foldedNotices(origin, folded)) send(line.text, line, false);
-    const startsTurn = complete.some((notice) => notice.needsAnswer || notice.startsTurn);
-    complete.forEach((notice, index) => send(notice.text, notice, startsTurn && index === complete.length - 1));
-    for (const task of peers.tasks) if (task.state !== null && isFinal(task.state)) settledPeers.add(task.id);
-    // Claimed here or by a racing session: delivered either way.
-    for (const scout of scouts) if (notices.some((notice) => notice.key === scoutNoticeKey(scout.id))) reported(scout.id);
+    settingsSeen = look.settings;
+    deliver(look.notices);
+    for (const id of look.settled.peers) settledPeers.add(id);
+    for (const scout of look.scouts.open) {
+      scoutDirs.set(scout.id, scout.dir);
+      watchDir(scout.dir, (name) => name === null || String(name) !== "runner.log");
+    }
+    for (const id of look.scouts.reported) {
+      reportedScouts.add(id);
+      unwatch(scoutDirs.get(id));
+      scoutDirs.delete(id);
+    }
     // Every notice of this look is delivered now (by this session or a racing one): the final ones need no look again.
-    for (const task of tasks) {
+    for (const task of look.tasks) {
       const seen = before.get(task.id);
       // Final when read, the file stamped before that read: a task first read here is read once more first.
-      if (seen !== undefined && seen.path === task.sessionPath && task.state !== null && isFinal(task.state)) {
-        finishedTasks.set(task.id, { sessionId: task.sessionId, path: seen.path, stamp: seen.stamp });
-      }
+      if (seen !== undefined && seen.path === task.sessionPath && task.isFinal) finishedTasks.set(task.id, { sessionId: task.sessionId, path: seen.path, stamp: seen.stamp });
     }
-    for (const wave of waves) if (waveFinal(wave.view.stage)) finishedWaves.set(wave.view.id, wave);
-    if (!stopped) options.onWaves?.({ waves: [...waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()], ended, plans, maps, others, brainstorm });
+    const settledWaves = new Set(look.settled.waves);
+    for (const id of finishedWaves.keys()) if (!settledWaves.has(id)) finishedWaves.delete(id);
+    for (const wave of look.tree.waves) if (settledWaves.has(wave.view.id)) finishedWaves.set(wave.view.id, wave);
+    if (!stopped) options.onWaves?.({ ...look.tree, waves: [...look.tree.waves.filter((wave) => !finishedWaves.has(wave.view.id)), ...finishedWaves.values()] });
   };
 
   const look = (): Promise<void> => {
@@ -306,13 +226,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     timer.unref?.();
   }
 
-  watchDir(tasksDir(), relevant);
-  // A wave's log lies in its home, out of this watch's reach: its appends are heard through `<id>.changed` here,
-  // which each append rewrites (`appendWaveEvents`).
-  watchDir(wavesDir(), relevant);
-  watchDir(join(scoutsDir(), callerKey(scoutCaller)), relevant);
-  watchDir(proofsDir(), relevant);
-  watchDir(landHooksDir(), relevant);
+  // The record dirs are watched from the first look's answer on.
   const fallback = setInterval(() => void look(), FALLBACK_MS);
   fallback.unref?.();
   void look();

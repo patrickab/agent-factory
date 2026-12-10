@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { coldResumes, type SessionRole } from "./cold-resumes.ts";
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import type { AgentRole } from "./agent-roles.ts";
+import { recordAgentLaunch, type AgentCaller } from "./agent-runs.ts";
+import { coldResumes, readColdResumes, recordColdResumes } from "./cold-resumes.ts";
+import { caseDir, useCoreFixture } from "./core-test-kit.ts";
+import type { WaveFile } from "./wave-record.ts";
+
+useCoreFixture();
 
 const MINUTE = 60_000;
 const T0 = Date.parse("2025-01-01T00:00:00Z");
@@ -48,7 +56,7 @@ describe("coldResumes", () => {
     expect(resume!.extraCost).toBeCloseTo(800 * (uncachedRate - 0.3e-6), 12);
   });
 
-  const causes: [string, SessionRole, Record<string, unknown>[], string][] = [
+  const causes: [string, AgentRole, Record<string, unknown>[], string][] = [
     ["tool_wait", "coder", [toolResult("t", 10)], "tool_wait"],
     ["factory-state retry", "coder", [{ type: "custom", customType: "factory-state", id: "f", timestamp: time(9), data: { reason: "retry" } }, user("u2", 10)], "retry"],
     ["orchestrator question", "orchestrator", [user("u2", 70, "The coder of task t1 (abc) of wave w/1 asks, and waits for your answer:\n\nWhy?\n\nAnswer from the code.")], "question"],
@@ -58,4 +66,39 @@ describe("coldResumes", () => {
     const entries = [header, request("a1", 1, { cacheWrite: 1000 }), ...between, request("a2", 71, { cacheWrite: 1000 })];
     expect(coldResumes(entries, role).map((resume) => resume.cause)).toEqual([cause]);
   });
+});
+
+test("recordColdResumes records the cold resumes of every session the plan's agent records name, each with its record's role", async () => {
+  const store = "repo/plan";
+  const wave = { kind: "wave", id: "wave-1" } as const;
+  const task = { kind: "task", id: "task-1" } as const;
+  const planWave = { fold: { id: "wave-1", tag: "plan/w1", tasks: [{ id: "task-1", key: "t1", started: true }] } } as unknown as WaveFile;
+  const coldSession = (sessionId: string) => [{ ...header, id: sessionId }, request("a1", 1, { cacheWrite: 1000 }), user("u2", 10), request("a2", 11, { cacheWrite: 1000 })];
+  const launch = async (handle: string, role: AgentRole, caller: AgentCaller, sessionId: string) => {
+    const session = { dir: join(caseDir, "sessions", sessionId), id: sessionId };
+    await mkdir(session.dir, { recursive: true });
+    await writeFile(join(session.dir, `0_${sessionId}.jsonl`), coldSession(sessionId).map((entry) => JSON.stringify(entry)).join("\n"));
+    await recordAgentLaunch({ handle, role, caller, session, at: time(0) });
+  };
+  await launch(`architect:${store}`, "architect", { kind: "plan", id: store }, "architect");
+  await launch("scout:plan-scout", "scout", { kind: "plan", id: store }, "plan-scout");
+  await launch("orchestrator:wave-1", "orchestrator", wave, "orchestrator");
+  await launch("reviewer:wave-1", "reviewer", wave, "reviewer");
+  await launch("coder:task-1", "coder", task, "coder");
+  await launch("scout:task-scout", "scout", task, "task-scout");
+
+  await recordColdResumes(store, [planWave]);
+
+  const recorded = (await readColdResumes(store)).map(({ sessionId, role, wave, task }) => ({ sessionId, role, wave, task }));
+  expect(recorded).toEqual(
+    expect.arrayContaining([
+      { sessionId: "architect", role: "architect", wave: "", task: "" },
+      { sessionId: "plan-scout", role: "scout", wave: "", task: "" },
+      { sessionId: "orchestrator", role: "orchestrator", wave: "plan/w1", task: "" },
+      { sessionId: "reviewer", role: "reviewer", wave: "plan/w1", task: "" },
+      { sessionId: "coder", role: "coder", wave: "plan/w1", task: "t1" },
+      { sessionId: "task-scout", role: "scout", wave: "plan/w1", task: "t1" },
+    ]),
+  );
+  expect(recorded).toHaveLength(6);
 });

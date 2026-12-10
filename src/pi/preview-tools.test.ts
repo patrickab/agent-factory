@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { assignAgentValues, caseDir, git, makeRepo, until, useCoreFixture } from "../core-test-kit.ts";
 import { listPreviewSlots, type PreviewHolder, releasePreviewSlot } from "../preview-slots.ts";
-import type { AgentRole } from "../role-settings.ts";
+import type { AgentRole } from "../agent-roles.ts";
 import { writeTask } from "../tasks.ts";
 import { REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
 import { previewHolder, registerPreviewTools } from "./preview-tools.ts";

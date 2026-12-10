@@ -11,34 +11,14 @@
  * - Registers the preview tools once for every role (`preview-tools.ts`); the role filter decides who sees them
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, VISIBILITY_TOOL, visibleTools } from "../role-settings.ts";
-import { ARCHITECT_PLAN_ENV } from "../architect.ts";
-import { ORCHESTRATOR_PLAN_ENV } from "../orchestrator.ts";
-import { SCOUT_MAP_STORE_ENV } from "../scouts.ts";
+import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, ROLES, type RoleRow, VISIBILITY_TOOL, visibleTools } from "../agent-roles.ts";
 import { sessionTask } from "../tasks.ts";
 import { recordToolFailures } from "../tool-failures.ts";
-import { agentValue, assignmentSystemPrompt, REVIEW_PLAN_ENV } from "./agent-values.ts";
+import { agentValue, assignmentSystemPrompt } from "./agent-values.ts";
 import { registerPreviewTools } from "./preview-tools.ts";
 import { toolError } from "./tool.ts";
 
-const ROLE_EXTENSION: Record<AgentRole, string> = {
-  coder: "./index.ts",
-  documenter: "./index.ts",
-  scout: "./scout-map-write.ts",
-  reviewer: "./reviewer-tool.ts",
-  "task-reviewer": "./reviewer-tool.ts",
-  orchestrator: "./reviewer-tool.ts",
-  architect: "./reviewer-tool.ts",
-};
-/** The agent value naming the plan of each role that has one; the coder kinds' plan is their task's. */
-const PLAN_ENV: Partial<Record<AgentRole, string>> = {
-  orchestrator: ORCHESTRATOR_PLAN_ENV,
-  architect: ARCHITECT_PLAN_ENV,
-  reviewer: REVIEW_PLAN_ENV,
-  "task-reviewer": REVIEW_PLAN_ENV,
-  scout: SCOUT_MAP_STORE_ENV,
-};
-const EXTENSIONS = [...new Set(Object.values(ROLE_EXTENSION))];
+const EXTENSIONS = [...new Set(AGENT_ROLES.map((role) => ROLES[role].extension))];
 
 /** The current agent's role; undefined while a host's pi has no assignment. */
 function assignedRole(): AgentRole | undefined {
@@ -146,8 +126,9 @@ export default async function (pi: ExtensionAPI) {
   recordToolFailures(pi, async (ctx) => {
     const role = assignedRole();
     if (role === undefined) return null;
-    const planEnv = PLAN_ENV[role];
-    const plan = planEnv === undefined ? (await sessionTask(ctx.sessionManager.getSessionId()))?.plan : agentValue(planEnv);
+    // Without a plan value, a coder kind's plan is its task's
+    const { planValue } = ROLES[role] as RoleRow;
+    const plan = planValue === undefined ? (await sessionTask(ctx.sessionManager.getSessionId()))?.plan : agentValue(planValue);
     return { role, plan: plan || null };
   });
 
@@ -158,7 +139,7 @@ export default async function (pi: ExtensionAPI) {
     EXTENSIONS,
     () => {
       const role = assignedRole();
-      return role === undefined ? undefined : ROLE_EXTENSION[role];
+      return role === undefined ? undefined : ROLES[role].extension;
     },
     (path, extensionPi) => extensions.get(path)!(extensionPi),
   );

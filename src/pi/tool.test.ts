@@ -1,12 +1,14 @@
-/** The Pi factory tool through its child call (`bun src/cli.ts <action> - --tool`) on the real core. */
+/** The Pi factory tool through its child call (`bun src/cli.ts <action> - --tool`) and `factoryCall` (`--call`) on the real core. */
 import { beforeEach, expect, test } from "bun:test";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { callAction } from "../core.ts";
 import { makeRepo, TASK_ENTRY, useCoreFixture } from "../core-test-kit.ts";
-import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
+import { factoryToolError } from "../agent-view.ts";
+import { callFactoryTool } from "../factory-tool.ts";
 import type { TaskView } from "../task-views.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
-import { registerFactoryTool } from "./tool.ts";
+import { FactoryError } from "../util.ts";
+import { factoryCall, registerFactoryTool } from "./tool.ts";
 
 useCoreFixture();
 // The suite may run inside a factory pi: only the session's branch says whether a call is a task session's.
@@ -61,3 +63,13 @@ test("an abort ends a waiting call", async () => {
   setTimeout(() => abort.abort(), 500);
   expect((await waiting).isError).toBe(true);
 }, 20_000);
+
+test("factoryCall answers an action's result, and a refused action throws a FactoryError with the core's code", async () => {
+  const repo = makeRepo();
+  await callAction("settings.set", { repo, settings: { maxRounds: 3 } });
+  expect(await factoryCall("settings.get", { repo }, { cwd: repo })).toEqual(await callAction("settings.get", { repo }));
+  const coreError = await callAction("tasks.get", { id: "no-such-task" }).catch((error: FactoryError) => error);
+  const childError = await factoryCall("tasks.get", { id: "no-such-task" }, { cwd: repo }).catch((error: unknown) => error);
+  expect(childError).toBeInstanceOf(FactoryError);
+  expect((childError as FactoryError).code).toBe((coreError as FactoryError).code);
+});

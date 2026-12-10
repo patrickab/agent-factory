@@ -1,51 +1,21 @@
 /**
  * The one home of every role's initial context: the ordered parts of its system prompt and of its first message.
  * - A launcher gathers inputs (data, or a section body rendered from data) and calls `compose`; the order of the parts
- *   and their headings live in `CONTEXTS`
+ *   and their headings live in the role table (`ROLES`, `agent-roles.ts`)
  * - The map parts come from the `repo-map` package: `taskMap` (a task's directories and their parents' overviews) or
  *   `goalMap` (the root page, a bounded module map and the pages a goal names); a map that cannot be read never fails a launch
  * - Imports only `node:`, plain modules and packages: the scout runner and the coder's Pi load it
- * - Each role's declaration also holds its tools and `factory` actions (`roleTools`); role-settings and core only as types
  */
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { appendFile, mkdir, readdir } from "node:fs/promises";
 import { basename, join, posix } from "node:path";
 import * as prompts from "./prompts.ts";
-import type { AgentRole } from "./role-settings.ts";
+import { ROLES, type AgentRole, type ContextRole, type RoleRow } from "./agent-roles.ts";
 import type { TaskLane } from "./answers.ts";
-import type { ActionName } from "./core.ts";
 import { errorText, readJsonl } from "./util.ts";
 import { headCommit, readModuleMap, renderPage, repoStoreName, type DirectoryPath, type Page } from "repo-map";
 import { pageOrNull } from "./map-gaps.ts";
 import { overviewState, type MapUse, type OverviewState } from "./map-use.ts";
-import {
-  CODER_REQUEST_LINE,
-  PROMPT_AGENT_COMMUNICATION,
-  PROMPT_ARCHITECT,
-  PROMPT_CODE_QUALITY,
-  PROMPT_CODER,
-  PROMPT_CORE,
-  PROMPT_DOCUMENTATION,
-  PROMPT_DOCUMENTER,
-  PROMPT_FAST_LANE,
-  PROMPT_ORCHESTRATOR,
-  PROMPT_READ_ONLY_SHELL,
-  PROMPT_REVIEWER,
-  PROMPT_SCOUT,
-  PROMPT_TASKS,
-  SCOUT_BRIEF_INSTRUCTION,
-} from "./prompts.ts";
-
-/** One launch context: a role, or a role's message kind where its first message differs. */
-export type ContextRole =
-  | "coder"
-  | "documenter"
-  | "reviewer"
-  | "reviewer-fit"
-  | "task-reviewer"
-  | "orchestrator"
-  | "architect"
-  | "scout";
 
 /** The named inputs a launcher supplies. */
 export type ContextInput =
@@ -86,200 +56,7 @@ export type ContextPart =
   | { file: readonly string[]; heading?: string; otherwise?: ContextPart }
   | { input: ContextInput; heading?: string };
 
-/** `fastSystem`: the system prompt of a fast-lane task, for the roles a task runs as. */
-type RoleContext = { system: readonly ContextPart[]; fastSystem?: readonly ContextPart[]; first: readonly ContextPart[]; tools: RoleTools };
-
 export type ContextInputs = { root: string; lane?: TaskLane } & Partial<Record<ContextInput, string>>;
-
-/** A role that sees tools: an agent role, or the user's own pi. */
-export type ToolRole = AgentRole | "supervisor";
-
-/**
- * - `actions`: the `factory` tool's actions the role may call
- * - `factoryTools`: tools of factory extensions the role sees; holds "factory" exactly when it has actions
- * - `otherTools`: tools of pi and other extensions; "every-loaded" = every loaded non-factory, non-hidden tool
- */
-export interface RoleTools {
-  actions: readonly ActionName[];
-  factoryTools: readonly string[];
-  otherTools: readonly string[] | "every-loaded";
-}
-
-const REPOSITORY_RULES: ContextPart = { file: ["AGENTS.md", "CLAUDE.md"], heading: "## The repository's rules ({file})" };
-const MODULE_MAP: ContextPart = { input: "moduleMap", heading: "## The module map" };
-const OVERVIEWS: ContextPart = { input: "overviews", heading: "## The overviews of your directories and their parents" };
-const ROOT_PAGE: ContextPart = { input: "rootPage", heading: "## The map's root page" };
-const GOAL_PAGES: ContextPart = { input: "pages", heading: "## The map pages of the directories named" };
-const ROLE_PROMPT: ContextPart = { input: "rolePrompt" };
-
-const TASK_FIRST: readonly ContextPart[] = [MODULE_MAP, OVERVIEWS, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
-const REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_REVIEWER, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES];
-
-export const LENS_READING_TOOLS = ["symbol_search", "module_report", "read_symbol", "read_enclosing", "project_report"] as const;
-// `bash` is behind the read-only guard of these roles (`pi/read-only-bash.ts`)
-const READING_AND_BASH_TOOLS = ["read", "grep", "find", "ls", "bash", ...LENS_READING_TOOLS];
-// A user extension's tool stays visible to the roles that edit files
-const EDITING_TOOLS: RoleTools = {
-  actions: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
-  factoryTools: ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note", "preview_claim", "preview_release"],
-  otherTools: "every-loaded",
-};
-const REVIEWER_TOOLS: RoleTools = {
-  actions: [],
-  factoryTools: ["read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict", "preview_claim", "preview_release"],
-  otherTools: [...READING_AND_BASH_TOOLS, "agent_browser"],
-};
-
-const CONTEXTS: Record<ContextRole, RoleContext> = {
-  // The repository's coder role prompt reaches coder and documenter as Pi's `factory_role` section (pi/index.ts), not from here.
-  coder: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_CODER, REPOSITORY_RULES],
-    fastSystem: [PROMPT_CORE, PROMPT_CODE_QUALITY, PROMPT_FAST_LANE, REPOSITORY_RULES],
-    first: TASK_FIRST,
-    tools: EDITING_TOOLS,
-  },
-  documenter: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, PROMPT_DOCUMENTER, REPOSITORY_RULES],
-    fastSystem: [PROMPT_CORE, PROMPT_DOCUMENTATION, PROMPT_FAST_LANE, REPOSITORY_RULES],
-    first: TASK_FIRST,
-    tools: EDITING_TOOLS,
-  },
-  reviewer: {
-    system: REVIEWER_SYSTEM,
-    first: [
-      MODULE_MAP,
-      OVERVIEWS,
-      { input: "contracts" },
-      { input: "request", heading: "## The task's request" },
-      { input: "followUps", heading: "## The supervisor's messages to the task (part of the task: they win over the request where they differ)" },
-      { input: "gates" },
-      { input: "flaky" },
-      { input: "instruction" },
-    ],
-    tools: REVIEWER_TOOLS,
-  },
-  "reviewer-fit": {
-    system: REVIEWER_SYSTEM,
-    first: [
-      MODULE_MAP,
-      OVERVIEWS,
-      { input: "contracts" },
-      { input: "goal", heading: "## The wave's goal" },
-      { input: "request", heading: "## The wave's request" },
-      { input: "tasks", heading: "## The wave's tasks" },
-      { input: "gates" },
-      { input: "flaky" },
-      { input: "instruction" },
-    ],
-    tools: REVIEWER_TOOLS,
-  },
-  "task-reviewer": {
-    system: REVIEWER_SYSTEM,
-    first: [MODULE_MAP, OVERVIEWS, { input: "instruction" }, { input: "gates" }],
-    tools: { actions: [], factoryTools: ["read_diff", "submit_verdict"], otherTools: READING_AND_BASH_TOOLS },
-  },
-  orchestrator: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ROOT_PAGE, MODULE_MAP],
-    first: [
-      { input: "planDocument", heading: "## The plan" },
-      { input: "earlierContracts", heading: "## The contracts of the waves you come after" },
-      { input: "ownContracts", heading: "## Your contracts" },
-      { input: "header" },
-      { input: "goal", heading: "## Goal" },
-      GOAL_PAGES,
-      { input: "specifications" },
-      { input: "why", heading: "## Why you get this turn" },
-      { input: "goalBefore", heading: "## The goal before (your last finished turn was given it)" },
-      { input: "tasks", heading: "## The wave's tasks" },
-      { input: "running", heading: "## What runs now" },
-      { input: "scouts", heading: "## The plan's scouts" },
-      { input: "instruction" },
-    ],
-    tools: {
-      actions: [],
-      factoryTools: [
-        "scout", "feedback", "contract_write", "map_read", "map_write",
-        "add_task", "change_task", "retry_task", "message_task", "ask_supervisor", "orchestration_done",
-      ],
-      otherTools: READING_AND_BASH_TOOLS,
-    },
-  },
-  architect: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_ARCHITECT, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES],
-    first: [
-      ROOT_PAGE,
-      MODULE_MAP,
-      GOAL_PAGES,
-      { input: "planDocument", heading: "## The plan" },
-      { input: "planContracts", heading: "## The plan's contracts" },
-      { input: "header" },
-      { input: "instruction" },
-    ],
-    tools: { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_AND_BASH_TOOLS },
-  },
-  scout: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, PROMPT_READ_ONLY_SHELL, REPOSITORY_RULES],
-    first: [
-      PROMPT_SCOUT,
-      MODULE_MAP,
-      OVERVIEWS,
-      { input: "paths" },
-      { input: "concern", heading: "## Concern" },
-      { input: "questions", heading: "## Questions" },
-      { input: "budget", heading: "## Report budget" },
-      SCOUT_BRIEF_INSTRUCTION,
-    ],
-    tools: { actions: [], factoryTools: ["git", "map_read", "map_write"], otherTools: READING_AND_BASH_TOOLS },
-  },
-};
-
-/**
- * The user's own pi: it loads the plugin directly, without the visibility filter.
- * The rest is reached by `help {about}` and the CLI; it holds every action the factory calls itself as "supervisor".
- * The `factory` tool leaves out the repair-marked ones (`offeredActions`); they stay callable.
- */
-export const SUPERVISOR_TOOLS: RoleTools = {
-  actions: [
-    "tasks.list",
-    "tasks.get",
-    "tasks.diff",
-    "tasks.start",
-    "tasks.approve",
-    "tasks.retry",
-    "tasks.cancel",
-    "tasks.message",
-    "tasks.wait",
-    "waves.start",
-    "waves.add",
-    "waves.get",
-    "waves.list",
-    "waves.retry",
-    "waves.cancel",
-    "waves.message",
-    "brainstorm.open",
-    "contracts.apply",
-    "decisions.list",
-    "help",
-    "tasks.update",
-    "waves.update",
-    "plans.finish",
-    "plans.get",
-    "points.close",
-    "plans.report",
-    "scouts.start",
-    "scouts.get",
-  ],
-  factoryTools: ["factory", "scout", "brainstorm"],
-  otherTools: "every-loaded",
-};
-
-/** The tools and `factory` actions a role may use. */
-export function roleTools(role: ToolRole): RoleTools {
-  if (role === "supervisor") return SUPERVISOR_TOOLS;
-  const context = (CONTEXTS as Partial<Record<string, RoleContext>>)[role];
-  if (context === undefined) throw new Error(`No tool role: ${String(role)}`);
-  return context.tools;
-}
 
 const withHeading = (heading: string | undefined, body: string): string => (heading === undefined ? body : `${heading}\n\n${body}`);
 
@@ -326,12 +103,12 @@ const joinTexts = (parts: readonly ContextPartRecord[]): string => parts.map((pa
 
 /** The `role`'s system prompt and first message from `inputs`, and their parts. */
 export async function compose(role: ContextRole, inputs: ContextInputs): Promise<{ system: string; first: string; parts: ContextPartRecord[] }> {
-  const context = CONTEXTS[role];
+  const row = (Object.values(ROLES) as RoleRow[]).find((each) => Object.hasOwn(each.firstMessages, role)) as RoleRow;
   const isFastLane = inputs.lane === "fast";
-  const system = isFastLane ? context.fastSystem : context.system;
+  const system = isFastLane ? row.fastSystem : row.system;
   if (system === undefined) throw new Error(`Role ${role} has no fast lane`);
   const systemParts = renderParts(system, inputs, true);
-  const firstParts = renderParts(context.first, inputs, false);
+  const firstParts = renderParts(row.firstMessages[role]!, inputs, false);
   return { system: joinTexts(systemParts), first: joinTexts(firstParts), parts: [...systemParts, ...firstParts] };
 }
 

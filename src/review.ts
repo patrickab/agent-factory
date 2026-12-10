@@ -7,6 +7,7 @@
  * - Every role child runs in a pi-slot (`withRoleSlot`) at a detached checkout, as an assignment of the slot's warm pi
  *   (`pi-slot-host.ts`); a run is its events and how it ended
  * - A role child's run that ends on the provider's rate limit runs again after a wait (`runRoleChild`)
+ * - Every run appends its agent record (`agent-runs.ts`) before it starts, a rerun and the verdict follow-up included
  * - A role child's system prompt is a file in its session dir, written when its session starts: a resumed session
  *   keeps the system prompt it started with
  * - A session's cwd is its folder (`session-move.ts`), pointed at the slot it runs in: a resume in another slot keeps
@@ -20,7 +21,8 @@ import { compose, contextPart, recordContext, taskMap, type ContextInput, type C
 import { startAgent, type AgentRun, type Assignment, type PiEvent, type RunEnd } from "./pi-slot-host.ts";
 import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "./pi-slots.ts";
 import type { SlotCheckout } from "./pi-slots-folder.ts";
-import type { AgentRole } from "./role-settings.ts";
+import type { AgentRole } from "./agent-roles.ts";
+import { recordAgentLaunch, sessionFile, type AgentCaller } from "./agent-runs.ts";
 import { runCommand, type Exec } from "./run.ts";
 import { lastSlotDir, moveSession, sessionFolder } from "./session-move.ts";
 import { agentDir } from "./settings.ts";
@@ -162,12 +164,6 @@ export function readReviewerOutput(events: readonly PiEvent[]): ReviewerOutput {
   return output;
 }
 
-/** The reviewer's session file `<time>_<id>.jsonl` in `dir`, null before its first run. */
-export async function reviewerSession(dir: string, id: string): Promise<string | null> {
-  const name = (await readdir(dir).catch(() => [] as string[])).find((entry) => entry.endsWith(`_${id}.jsonl`));
-  return name === undefined ? null : join(dir, name);
-}
-
 /** Where a task outside a wave keeps its reviewer sessions, request and diff files. */
 export function taskReviewsDir(sessionId: string): string {
   return join(agentDir(), "factory-reviews", sessionId);
@@ -204,6 +200,9 @@ export interface RoleLaunch {
   sessionId: string;
   /** The role whose tools and settings the child gets. */
   agentRole: AgentRole;
+  /** Its agent record's handle and caller (contract agent-records). */
+  handle: string;
+  caller: AgentCaller;
   /** Its tier, model and thinking level. */
   agent: AgentLaunch;
   /** The repository's own prompt for the role, after the factory's. */
@@ -285,7 +284,7 @@ export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSl
   if (lease === null) return null;
   try {
     if (session === undefined) return await run(lease.slot, lease.slot.dir);
-    await moveSession(session, await reviewerSession(session.dir, session.id), lease.slot.dir);
+    await moveSession(session, await sessionFile(session), lease.slot.dir);
     return await run(lease.slot, sessionFolder(session));
   } finally {
     await lease.release();
@@ -323,14 +322,16 @@ async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "architect" 
   const headName = await git(runCommand, folder, ["rev-parse", "--abbrev-ref", "HEAD"]);
   if (headName !== "HEAD") throw new FactoryError("failed", `the ${role}'s pi-slot ${folder} has branch ${headName} checked out; a role child runs at a detached checkout`);
   const systemPromptFile = join(input.dir, SYSTEM_PROMPT_FILE);
-  const sessionFile = await reviewerSession(input.dir, input.sessionId);
+  const existingSession = await sessionFile({ dir: input.dir, id: input.sessionId });
   const isFileMissing = await access(systemPromptFile).then(() => false, () => true);
-  const isFileDue = sessionFile === null || isFileMissing;
+  const isFileDue = existingSession === null || isFileMissing;
   const context = await compose(role, { root: folder, rolePrompt: input.rolePrompt, ...(isFileDue ? input.systemMap : undefined) });
   if (isFileDue) await writeFile(systemPromptFile, context.system);
   const systemPrompt = await readFile(systemPromptFile, "utf8");
   const session = { dir: input.dir, id: input.sessionId };
-  await recordContext(session, { type: "launch", at: new Date().toISOString(), role: input.agentRole, parts: launchParts(input, isFileDue, context.parts, systemPromptFile, systemPrompt) });
+  const at = new Date().toISOString();
+  await recordContext(session, { type: "launch", at, role: input.agentRole, parts: launchParts(input, isFileDue, context.parts, systemPromptFile, systemPrompt) });
+  await recordAgentLaunch({ handle: input.handle, role: input.agentRole, caller: input.caller, session, at });
   // The folder as it starts. `runCommand`: what a cancel does not stop, so a changed folder is always put back.
   const head = () => git(runCommand, folder, ["rev-parse", "HEAD"]);
   const start = { head: await head(), tree: await snapshotTree(runCommand, folder) };
@@ -418,7 +419,7 @@ export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun> {
     status,
     findings: status === "ok" ? checkedClaims(output.findings ?? [], input.changed) : [],
     sessionId: input.sessionId,
-    sessionFile: await reviewerSession(input.dir, input.sessionId),
+    sessionFile: await sessionFile({ dir: input.dir, id: input.sessionId }),
     agent: input.agent,
     usage: isFollowUpDue ? addUsage(firstOutput.usage, output.usage) : output.usage,
     wallMs: isFollowUpDue ? first.durationMs + last.durationMs : last.durationMs,
@@ -500,7 +501,7 @@ export async function runReview(input: ReviewInput): Promise<ReviewData> {
   const repo = (await primaryCheckout(input.exec, input.root)).primary;
   const owner = await taskOwner(input.root);
   const slotRequest = { repo, checkout: { commit: reviewed }, owner, child: true, cancelled: input.cancelled };
-  const launch = { dir: reviewsDir, sessionId: randomUUID(), base: input.diff.base, agentRole: "task-reviewer" as const, agent, rolePrompt: input.rolePrompt, prompt, promptParts: parts.filter((part) => !part.stable), diff: input.diff, changed: input.diff.paths, diffName: `round-${round}` };
+  const launch = { dir: reviewsDir, sessionId: randomUUID(), base: input.diff.base, agentRole: "task-reviewer" as const, handle: `reviewer:${owner.id}`, caller: { kind: "task" as const, id: owner.id }, agent, rolePrompt: input.rolePrompt, prompt, promptParts: parts.filter((part) => !part.stable), diff: input.diff, changed: input.diff.paths, diffName: `round-${round}` };
   // A task outside a wave: its Pi's stderr is the task's log.
   const log = (text: string) => console.error(`review: ${text}`);
   const run = (await withRoleSlot(slotRequest, (slot) => runReviewer({ ...launch, slot, cancelled: input.cancelled, log }))) ?? abortedRun(agent);

@@ -88,7 +88,7 @@ async function orchestratingSituation(fold: WaveFold): Promise<OrchestratingSitu
   return { before, tasks, running: running.flat() };
 }
 
-/** Starts the tasks the orchestrator adds (`add_task` pokes the wave) while its turn lasts; a failed launch is left to `build`. */
+/** Starts the tasks the orchestrator adds (its `waves.add` pokes the wave) while its turn lasts; a failed launch is left to `build`. */
 async function launchWhileOrchestrating(id: string, isOrchestrating: () => boolean): Promise<void> {
   while (isOrchestrating() && !stopping) {
     await clearPoke(id);

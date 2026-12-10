@@ -99,6 +99,7 @@ export interface FeedbackEntry {
   role: string;
 }
 export type ScoutState = "queued" | "running" | "done" | "failed" | "cancelled";
+export const FINAL_SCOUT_STATES: readonly ScoutState[] = ["done", "failed", "cancelled"];
 export const SLOT_NAMES = ["test", "gates"] as const;
 export type SlotName = (typeof SLOT_NAMES)[number];
 /** What a runner waits for: a test-slots queue or a pi-slot. */

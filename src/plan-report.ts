@@ -8,9 +8,9 @@ import { card, cardTask, type CardCommit, type CardSection, type CardSpecificati
 import { findTask } from "./task-steps.ts";
 import { taskTimeline } from "./task-views.ts";
 import { type AgentLaunch, type AgentRow, MODEL_ROLES, type ModelRole, type PlanSpecification, type PlanState, type State, type Usage, type WaveStage, type WaveTime } from "./answers.ts";
-import { lookWave, readScouts, type WaveLook, waveTaskViews } from "./wave-views.ts";
+import { isWavesAddCall, lookWave, readScouts, type WaveLook, waveTaskViews } from "./wave-views.ts";
 import { planView } from "./plan-views.ts";
-import { readColdResumes, recordColdResumes, SESSION_ROLES, type ColdResumeItem, type SessionRole } from "./cold-resumes.ts";
+import { readColdResumes, recordColdResumes, type ColdResumeItem } from "./cold-resumes.ts";
 import { planNameOf, planSpecifications, planStageFields, planStageText, planWaves, servedSpecifications, specificationState } from "./plan-store.ts";
 import { planPoints, type Point } from "./plan-points.ts";
 import { waveFeedback } from "./feedback.ts";
@@ -24,7 +24,7 @@ import { factoryHome } from "./settings.ts";
 import { readArchitectLog, type ArchitectEvent } from "./architect.ts";
 import type { Spent, TaskAgents } from "./state.ts";
 import { facts, memoryStoreRoot } from "./store.ts";
-import { AGENT_ROLES } from "./role-settings.ts";
+import { AGENT_ROLES, type AgentRole } from "./agent-roles.ts";
 import { readToolFailures, type ToolFailure } from "./tool-failures.ts";
 import { tasksById, type TaskRecord } from "./tasks.ts";
 import { addUsage, cacheHitRate, dollars, errorText, FactoryError, kiloTokens, roundDollars, short, writeAtomic } from "./util.ts";
@@ -72,12 +72,12 @@ function distinctLaunches(launches: readonly AgentLaunch[]): AgentLaunch[] {
   return launches.filter((launch, index) => launches.findIndex((earlier) => isSame(earlier, launch)) === index);
 }
 
-/** The `read` calls of the wave's orchestrator before its first `add_task` (all without one), its brief left out; null without a session. */
+/** The `read` calls of the wave's orchestrator before its first `waves.add` (all without one), its brief left out; null without a session. */
 function readsBeforeFirstTask(waveId: string, orchestrator: WaveLook["orchestrator"]): number | null {
   if (orchestrator === null) return null;
   const brief = join(orchestratorHome(waveId).dir, "brief.md");
   const calls = orchestrator.turns.flatMap((turn) => turn.calls);
-  const firstTask = calls.findIndex((call) => call.name === "add_task");
+  const firstTask = calls.findIndex(isWavesAddCall);
   const callsBefore = firstTask === -1 ? calls : calls.slice(0, firstTask);
   return callsBefore.filter((call) => call.name === "read" && call.arguments.path !== brief).length;
 }
@@ -162,11 +162,11 @@ function firstTurnCache(agents: readonly AgentRow[]): Record<ModelRole, number |
   return Object.fromEntries(MODEL_ROLES.map((role) => [role, rate(role)])) as Record<ModelRole, number | null>;
 }
 
-export type ColdResumeSummary = { role: SessionRole; count: number; extraCost: number }[];
+export type ColdResumeSummary = { role: AgentRole; count: number; extraCost: number }[];
 
 /** Per role with at least one cold resume, their count and extra cost in dollars. */
 function coldResumeSummary(items: readonly ColdResumeItem[]): ColdResumeSummary {
-  return SESSION_ROLES.flatMap((role) => {
+  return AGENT_ROLES.flatMap((role) => {
     const ofRole = items.filter((item) => item.role === role);
     return ofRole.length === 0 ? [] : [{ role, count: ofRole.length, extraCost: roundDollars(ofRole.reduce((sum, item) => sum + (item.extraCost), 0)) }];
   });
@@ -330,7 +330,7 @@ export async function writePlanReport(store: string): Promise<void> {
   await withLock(lock, `the report of ${store} is being written`, Infinity, async () => {
     const planWaveFiles = await listWaves({ plan: store });
     const records = await tasksById();
-    await recordColdResumes(store, planWaveFiles, records);
+    await recordColdResumes(store, planWaveFiles);
     const coldResumes = coldResumeSummary(await readColdResumes(store));
     const waves = await Promise.all(planWaveFiles.map((wave) => waveReport(wave, planWaveFiles, records)));
     const toolFailures = await toolFailureSummary(store, waves.map((wave) => wave.window));

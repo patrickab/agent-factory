@@ -19,6 +19,10 @@ import type { WaveEvent, WaveFold } from "./wave-record.ts";
 import { lockWave, stopWaveRunners, waveLockPath, appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave } from "./wave-store.ts";
 import { unlockFile } from "./lock.ts";
 import type { State, WaveDeclaration, WaveView } from "./answers.ts";
+import { recordAgentLaunch, type AgentCaller } from "./agent-runs.ts";
+import type { AgentRole } from "./agent-roles.ts";
+import type { AgentSession } from "./context-launcher.ts";
+import { orchestratorHome } from "./orchestrator.ts";
 
 export let caseDir: string;
 type Overrides = Parameters<typeof createWave>[0]["overrides"];
@@ -201,3 +205,14 @@ export function folded(tasks: ReturnType<typeof spec>[], started: string[] = [])
 }
 
 export const stage = (to: "building" | "orchestrating"): WaveEvent => ({ at: "t2", kind: "stage", stage: to, reason: null });
+
+/** Records a launch of the agent `handle` in `session` as its launch does, for a session a test writes by hand: readers find sessions only through records. */
+export async function seedAgentRecord(handle: string, role: AgentRole, caller: AgentCaller, session: AgentSession): Promise<void> {
+  await recordAgentLaunch({ handle, role, caller, session, at: new Date().toISOString() });
+}
+
+/** `seedAgentRecord` of the orchestrator of the wave `id`, its session in its home. */
+export async function seedOrchestratorRecord(id: string): Promise<void> {
+  const { dir, sessionId } = orchestratorHome(id);
+  await seedAgentRecord(`orchestrator:${id}`, "orchestrator", { kind: "wave", id }, { dir, id: sessionId });
+}

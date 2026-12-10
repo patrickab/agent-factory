@@ -10,10 +10,10 @@ import { join } from "node:path";
 import { compose, deliveredUses, taskMap, type DeliveredOverview } from "./context-launcher.ts";
 import { recordMapUse } from "./map-use.ts";
 import { SCOUT_REPORT_BUDGETS } from "./prompts.ts";
+import { callerKey } from "./agent-runs.ts";
 import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "./review.ts";
+import { FINAL_SCOUT_STATES } from "./answers.ts";
 import {
-  callerKey,
-  FINAL_SCOUT_STATES,
   readScout,
   recordScoutState,
   recordScoutUsage,
@@ -89,6 +89,8 @@ async function main(dir: string): Promise<void> {
         dir: join(dir, "session"),
         sessionId,
         agentRole: "scout",
+        handle: `scout:${declaration.id}`,
+        caller: declaration.caller,
         agent: declaration.agent,
         rolePrompt: undefined,
         prompt: brief.text,

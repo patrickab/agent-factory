@@ -5,7 +5,7 @@
 import { basename, join } from "node:path";
 import { readPage } from "repo-map";
 import { openBrainstorm } from "../brainstorm.ts";
-import { FACTORY_TOOLS } from "../role-settings.ts";
+import { FACTORY_TOOLS } from "../agent-roles.ts";
 import { describe, expect, test } from "bun:test";
 import { callAction } from "../core.ts";
 import { noticeInputs } from "../wave-views.ts";
@@ -206,81 +206,6 @@ describe("reviewer tools", () => {
       expect(contractPaths(root, "shared")).toEqual(["run/contract/shared/shape"]);
       expect(await waveContracts(id)).toContain("shared");
     });
-  });
-
-  test("the orchestrator's add_task calls of one block run in order: a task may wait for one added just before it", async () => {
-    const { id, release } = await heldWave();
-    const env = { FACTORY_ORCHESTRATOR_PLAN: "plan-order", FACTORY_ORCHESTRATOR_WAVE: id, FACTORY_ORCHESTRATOR_WORKTREE: caseDir };
-    const saved = { ...process.env };
-    Object.assign(process.env, env);
-    const unassign = assignAgentValues(env);
-    try {
-      const registered = new Map<string, { execute: Execute }>();
-      defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
-      const addTask = registered.get("add_task");
-      const task = (key: string, after: string[]) => ({ key, title: `feat: ${key}`, change: "c", tests: [], files: [`${key}.ts`], after });
-      const results = await Promise.all([call(addTask, task("first", [])), call(addTask, task("second", ["first"]))]);
-      expect(results.map((result) => result.isError)).toEqual([undefined, undefined]);
-      expect((await readWave(id)).fold.tasks.map((added) => added.key)).toEqual(["first", "second"]);
-    } finally {
-      unassign();
-      for (const key of Object.keys(env)) {
-        if (saved[key] === undefined) delete process.env[key];
-        else process.env[key] = saved[key];
-      }
-      await release();
-    }
-  });
-
-  /** Waves of one repo and target, declared with `plans`, their runner locks held; the orchestrator's tools registered for the first. */
-  async function orchestratorWorld(plans: (string | null)[]): Promise<{ ids: string[]; tools: Map<string, { execute: Execute }>; done: () => Promise<void> }> {
-    const repo = makeRepo();
-    const ids = plans.map(() => crypto.randomUUID());
-    for (const [index, id] of ids.entries()) {
-      const tag = `rt/a${index}`;
-      await createWave({ id, repo, tag, plan: plans[index], title: "wave", request: "r", branch: `main-rt-a${index}`, target: "main", base: "abc", origin: ORIGIN, createdAt: new Date().toISOString(), overrides: {} });
-      await lockFile(waveLockPath(id), "held by the test");
-    }
-    const env = { FACTORY_ORCHESTRATOR_PLAN: "plan-adv", FACTORY_ORCHESTRATOR_WAVE: ids[0], FACTORY_ORCHESTRATOR_WORKTREE: caseDir };
-    const saved = { ...process.env };
-    Object.assign(process.env, env);
-    const unassign = assignAgentValues(env);
-    const registered = new Map<string, { execute: Execute }>();
-    defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
-    const done = async () => {
-      unassign();
-      for (const key of Object.keys(env)) {
-        if (saved[key] === undefined) delete process.env[key];
-        else process.env[key] = saved[key];
-      }
-      for (const id of ids) await unlockFile(waveLockPath(id));
-    };
-    return { ids, tools: registered, done };
-  }
-
-  test("the orchestrator's add_task adds a structured task and refuses one with a request; change_task replaces only the given field", async () => {
-    const { ids: [wave], tools: registered, done } = await orchestratorWorld(["plan-adv"]);
-    try {
-      const unitTest = { file: "src/a.test.ts", kind: "lasting", proves: "a works" };
-      const added = { key: "a", title: "feat: a", change: "CHANGE-A", files: ["src/a.ts"], tests: [unitTest], contracts: [{ name: "shared" }] };
-      const addTask = registered.get("add_task");
-      expect((await call(addTask, added)).isError).toBeUndefined();
-      expect((await call(addTask, { key: "b", title: "feat: b", request: "r", files: ["src/b.ts"], tests: {} })).isError).toBe(true);
-      const taskA = async () => (await readWave(wave)).fold.tasks.find((task) => task.key === "a") as Record<string, unknown> | undefined;
-      expect(await taskA()).toMatchObject({ change: "CHANGE-A", tests: [unitTest], contracts: [{ name: "shared" }] });
-      expect((await readWave(wave)).fold.tasks.map((task) => task.key)).toEqual(["a"]);
-
-      const changeTask = registered.get("change_task");
-      const newTests = [{ ...unitTest, file: "src/test_acceptance_a.test.ts", kind: "acceptance" }];
-      expect((await call(changeTask, { key: "a", tests: newTests })).isError).toBeFalsy();
-      expect(await taskA()).toMatchObject({ change: "CHANGE-A", tests: newTests });
-      const before = await taskA();
-      expect((await call(changeTask, { key: "a" })).isError).toBe(true);
-      expect(await taskA()).toEqual(before);
-      expect((await call(changeTask, { key: "zz", change: "x" })).isError).toBe(true);
-    } finally {
-      await done();
-    }
   });
 
   test("a factory pi is offered every tool its extension registers by some role", () => {

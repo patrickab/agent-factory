@@ -4,13 +4,14 @@ import { join } from "node:path";
 import { callAction, type TaskView } from "./core.ts";
 import { caseDir, fakeRecord, git, ID_1, ID_2, makeRepo, noted, until, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { scoutTier, sendScout, waitForScout } from "./scouts.ts";
-import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutCallerKind, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
+import { cancelScout, cancelScouts, planScouts, readScout, recordScoutState, recordScoutUsage, scoutDir, scoutDirs, scoutLockPath, scoutView, writeScoutDeclaration, type ScoutDeclaration, type ScoutView } from "./scouts.ts";
 import type { AgentLaunch, Tier } from "./answers.ts";
 import { FactoryError } from "./util.ts";
 import { readPage } from "repo-map";
 import { acquireSlot, type SlotLease, type SlotOwner } from "./pi-slots.ts";
 import { createWave } from "./wave-store.ts";
 import { PROMPT_SCOUT } from "./prompts.ts";
+import type { AgentCaller } from "./agent-runs.ts";
 import { SCOUTS } from "./actions-scouts.ts";
 import { signalRunner } from "./spawn.ts";
 import { writeTask } from "./tasks.ts";
@@ -114,7 +115,7 @@ describe("scouts.start", () => {
   });
 
   test("only the supervisor picks a scout's tier, mini or small; a factory agent's scout runs on the scout role's", () => {
-    const cases: [ScoutCallerKind, unknown, Tier | undefined | null][] = [
+    const cases: [AgentCaller["kind"], unknown, Tier | undefined | null][] = [
       ["session", undefined, undefined],
       ["session", "mini", "mini"],
       ["session", "small", "small"],

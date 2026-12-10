@@ -3,8 +3,8 @@
 Background coding work for agents. A **task** is one request in its own git worktree and branch: a coder agent (Pi)
 works on it in rounds, the repository's gates check every round, and a passed round lands on the target branch. A
 **wave** is a planned set of tasks on a branch of its own: each task is reviewed, then how they fit together, and the
-wave lands on its target as a whole. Agents and hosts reach the factory through one core (`src/core.ts`): the Pi
-extension and the CLI `factory`. State is plain files; there is no daemon.
+wave lands on its target as a whole. Agents and hosts reach the factory through one core (`src/core.ts`): the CLI
+`factory`, and the Pi extension, which runs every action in a CLI child. State is plain files; there is no daemon.
 
 ## Concepts
 
@@ -92,7 +92,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run`, `memory-store`. Linux only
 - The target branch must hold a committed `factory.yaml` (`/factory init` drafts one); set the models first: `factory models.set '{"models":["provider/model"]}'`
-- A process that imports the core by path (gigachad-bot's pi-host) keeps the release it loaded until it restarts
+- Pi and gigachad-bot's pi-host run every action in a child of the CLI the extension was loaded from, as it is on disk; the extension's own hooks, tools and widget stay as loaded until the session restarts
 - Desktop alerts for work waiting on an answer: `systemctl --user import-environment DISPLAY WAYLAND_DISPLAY && cp systemd/factory-alerts.* ~/.config/systemd/user/ && systemctl --user enable --now factory-alerts.timer`
 
 ## Where state lives
@@ -114,6 +114,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/decisions/<origin>.jsonl` | the decisions recorded per origin session |
 | `<home>/notified.jsonl` | every notice delivered |
 | `<home>/brainstorm-sessions/<session id>.json` | the mark that makes a Pi session a factory session |
+| `<home>/agents/<caller>.jsonl` | one record per agent launch (handle, role, session), per caller: a task, wave, plan store or Pi session |
 | `<home>/repos/<path>.yaml`, `models.yaml`, `alerts.yaml` | a repository's settings, the factory models, desktop alerts off |
 | `<home>/locks/`, `contracts.lock` | plan, approval and report locks; the contracts lock |
 | `<home>/tool-failures.jsonl` | failed tool calls of agents without a plan |

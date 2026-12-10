@@ -10,7 +10,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { choice, line, Log, record } from "memory-store";
 import type { Overview } from "repo-map";
-import type { AgentRole } from "./role-settings.ts";
+import type { AgentRole } from "./agent-roles.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { ifMissing, writeAtomic } from "./util.ts";
 

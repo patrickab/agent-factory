@@ -94,6 +94,8 @@ describe("role children in pi-slots, with the host's fake pi", () => {
     dir: join(caseDir, "reviews"),
     sessionId: "wave-session",
     agentRole: "reviewer",
+    handle: "reviewer:w1",
+    caller: { kind: "wave", id: "w1" },
     agent: REVIEWER,
     rolePrompt: "Be strict.",
     prompt: "review it",

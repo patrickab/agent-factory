@@ -1,19 +1,16 @@
-/** A plan's own agents (architect, plan scouts) as clients see them. */
+/**
+ * A plan's own agents (architect, plan scouts) as clients see them; the architect's turn sessions from the plan's agent
+ * records (`agent-runs.ts`).
+ */
 import { readdir } from "node:fs/promises";
-import { join } from "node:path";
 import { sessionSummary } from "./task-views.ts";
 import type { AgentRow, ArchitectTurnView, ArchitectView, PlanView, Usage } from "./answers.ts";
-import { architectDir, architectLockPath, architectsRoot, readArchitectLog } from "./architect.ts";
+import { architectLockPath, architectsRoot, readArchitectLog } from "./architect.ts";
+import { agentSessions, readAgentRecords, sessionFile } from "./agent-runs.ts";
 import { addUsage, NO_USAGE, roundDollars } from "./util.ts";
 import { lockHeld } from "./lock.ts";
 import { scoutUsage } from "./scouts.ts";
-import { byStarted, readScouts, rowUsage, scoutAgentRow } from "./wave-views.ts";
-
-/** The Pi session file a turn wrote in its directory `dir`, null before it wrote one. */
-export async function turnSession(dir: string): Promise<string | null> {
-  const name = (await readdir(dir).catch(() => [] as string[])).find((entry) => entry.endsWith(".jsonl"));
-  return name === undefined ? null : join(dir, name);
-}
+import { agentRow, byStarted, readScouts, scoutAgentRow } from "./wave-views.ts";
 
 /** The plan's agents of `store`, null when it has neither an architect turn nor a scout. */
 export async function planView(store: string): Promise<PlanView | null> {
@@ -48,30 +45,22 @@ export async function architectView(store: string): Promise<ArchitectView | null
     const specifications = end?.kind === "end" && end.state === "done" ? end.specifications : [];
     turns.push({ id: start.id, at: start.at, origin: start.origin, state, error, specifications });
   }
-  const summaries = await Promise.all(starts.map(async (start) => sessionSummary(await turnSession(join(architectDir(store), start.id)))));
+  const handle = `architect:${store}`;
+  const records = (await readAgentRecords({ kind: "plan", id: store })).filter((record) => record.handle === handle);
+  const summaries = await Promise.all(agentSessions(records, handle).map(async (session) => sessionSummary(await sessionFile(session))));
   const usage = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.usage), null);
   const firstTurn = summaries.reduce<Usage | null>((sum, summary) => addUsage(sum, summary.firstTurnUsage), null);
   const agent = events.findLast((event) => event.kind === "launch")?.agent ?? null;
-  return { agent, usage: usage === null ? null : { ...usage, cost: roundDollars(usage.cost) }, context: summaries.at(-1)!.context, firstTurn, time, turns };
+  // A turn records its launch after its `turn` event: a latest turn without a later launch has no session yet.
+  const hasLatestTurnSession = (records.at(-1)?.at ?? "") >= starts.at(-1)!.at;
+  const context = hasLatestTurnSession ? summaries.at(-1)!.context : null;
+  return { agent, usage: usage === null ? null : { ...usage, cost: roundDollars(usage.cost) }, context, firstTurn, time, turns };
 }
 
 function architectAgentRow(store: string, architect: ArchitectView): AgentRow {
   const latest = architect.turns.at(-1)!;
-  return {
-    id: `architect:${store}`,
-    type: "architect",
-    started: architect.turns[0]!.at,
-    time: architect.time,
-    agent: architect.agent,
-    wave: null,
-    ...rowUsage(architect.usage),
-    context: architect.context,
-    firstTurn: architect.firstTurn,
-    status: latest.state,
-    active: latest.state === "running",
-    name: "architect",
-    description: latest.error ?? latest.state,
-  };
+  const caller = { started: architect.turns[0]!.at, time: architect.time, agent: architect.agent, wave: null, status: latest.state, active: latest.state === "running", name: "architect", description: latest.error ?? latest.state };
+  return agentRow(`architect:${store}`, caller, architect);
 }
 
 /** Every plan with an architect turn. */

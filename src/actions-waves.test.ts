@@ -9,12 +9,14 @@ import type { TaskView } from "./task-views.ts";
 import { approvedPlanStore, startPlanStore, caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "./core-test-kit.ts";
 import { loadSettings, resolveSettings, saveSettings, WAVE_TIERS } from "./settings.ts";
 import { orchestratorHome, turnSubject } from "./orchestrator.ts";
-import { sessionWave } from "./task-steps.ts";
+import { seedOrchestratorRecord } from "./wave-test-kit.ts";
+import { sessionWave } from "./pi/task-session.ts";
 import { failingProof, proofsDir, proofView } from "./gates-prove.ts";
 import { landHooksDir } from "./land-hook.ts";
 import { stopRunners } from "./launch.ts";
 import { writeStore } from "./store-test-kit.ts";
-import { lastFactoryState, sessionFilePath } from "./runner.ts";
+import { sessionFile } from "./agent-runs.ts";
+import { lastFactoryState } from "./runner.ts";
 import { listTasks, taskLockPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { DEFAULT_THINKING } from "./wave-record.ts";
 import { liveWaveRunners, stopWaveRunners, waveLockPath, appendWaveEvent, createWave, listWaves, readWave } from "./wave-store.ts";
@@ -286,6 +288,7 @@ describe("waves", () => {
     for (const [id, entries] of sessions) {
       mkdirSync(orchestratorHome(id).dir, { recursive: true });
       writeFileSync(join(orchestratorHome(id).dir, `0_${orchestratorHome(id).sessionId}.jsonl`), entries.map((entry) => JSON.stringify(entry)).join("\n"));
+      await seedOrchestratorRecord(id);
     }
     const report = (await callAction("plans.report", { plan: plan.plan }, { cwd: repo })) as { cost: number; orchestrator: { cost: number }; waves: { tag: string; cost: number }[] };
     const costOf = (tag: string) => report.waves.find((wave) => wave.tag === tag)?.cost;
@@ -525,7 +528,7 @@ describe("waves", () => {
     await stopWaveRunners(started.id);
     await stopRunners(record);
     // As if Pi had died before it answered: no session at all.
-    rmSync((await sessionFilePath(record.sessionDir, record.sessionId)) as string);
+    rmSync((await sessionFile({ dir: record.sessionDir, id: record.sessionId })) as string);
     delete process.env.FAKE_PI_HOLD;
     const wave = await getWave(started.id);
     expect([wave.stage, wave.interrupted, taskOf(wave, "a").interrupted]).toEqual(["building", true, true]);

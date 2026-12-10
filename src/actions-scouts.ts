@@ -4,10 +4,11 @@
  *   `scouts.get` and a waited `scouts.start` answer the whole report
  */
 import { action, namespace, nonEmpty, repoPath, stringsParam } from "./action.ts";
-import { notice, scoutCard } from "./cards.ts";
+import { FINAL_SCOUT_STATES } from "./answers.ts";
+import { notice, scoutCard, scoutEndTitle } from "./cards.ts";
 import { scoutNoticeKey, type Notice } from "./notify.ts";
 import { SCOUT_REPORT_HEAD_COUNT, SCOUT_REPORT_SECTIONS } from "./prompts.ts";
-import { callerOf, FINAL_SCOUT_STATES, realPath, SCOUT_ID_ENV, SCOUT_LENGTHS, scoutDirOf, scoutEndTitle, scoutTier, scoutView, sendScout, SUPERVISOR_SCOUT_TIERS, waitForScout, type ScoutView } from "./scouts.ts";
+import { callerOf, realPath, SCOUT_ID_ENV, SCOUT_LENGTHS, scoutDirOf, scoutTier, scoutView, sendScout, SUPERVISOR_SCOUT_TIERS, waitForScout, type ScoutView } from "./scouts.ts";
 import { FactoryError, short } from "./util.ts";
 
 function startTitle({ scout, timedOut, joined }: { scout: ScoutView; timedOut: boolean; joined: boolean }): string {

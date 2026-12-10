@@ -3,11 +3,18 @@
  * output, usage sums, units and text forms (cents, durations, titles), and reading the factory's own files; the file helpers are memory-store's. Imports only `node:` and memory-store, so every
  * module may import it.
  */
+import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { ifMissing, jsonLines } from "memory-store";
 import type { Usage } from "./answers.ts";
 
 export { ifMissing, isBusy, jsonLines, writeAtomic } from "memory-store";
+
+/** What changes when a file is written: size and mtime; null when it is gone. */
+export function fileStamp(path: string): string | null {
+  const stat = statSync(path, { throwIfNoEntry: false });
+  return stat === undefined ? null : `${stat.size}:${stat.mtimeMs}`;
+}
 
 /** How much of a failed command's output an error message keeps. */
 export const ERROR_TAIL_CHARS = 1000;

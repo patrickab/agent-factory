@@ -9,7 +9,8 @@ import type { AgentLaunch, Finding, MinorFinding, NoteData, Settings, SlotWait, 
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DONE_REFUSAL, liveRunners, MERGING_REFUSAL, refusesDone } from "./launch.ts";
-import { sessionEntries, sessionFilePath } from "./runner.ts";
+import { sessionFile } from "./agent-runs.ts";
+import { sessionEntries } from "./runner.ts";
 import { lastReviewerWrite, taskReviewsDir } from "./review.ts";
 import { factoryHome } from "./settings.ts";
 import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type ReviewData, type RoundData, type TaskAgents, type Trigger, type Snapshot, type Spent } from "./state.ts";
@@ -255,7 +256,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   const running = runners.length > 0;
   const isQueuedForPiSlot = running && (await lookPiSlots()).waiting.some((owner) => owner.kind === "task" && owner.id === record.id);
   const waitingForSlot = (await slotWaitingFor(runners)) ?? (isQueuedForPiSlot ? "pi-slot" : undefined);
-  const sessionPath = (await sessionFilePath(record.sessionDir, record.sessionId)) ?? null;
+  const sessionPath = await sessionFile({ dir: record.sessionDir, id: record.sessionId });
   const { snapshot, usage: sessionUsage, ownUsage, firstTurnUsage, reviews, lastMessage, context, rounds, turnEnded } = await sessionSummary(sessionPath);
   const agents = snapshot?.task.agents ?? null;
   const isOwnReviewer = record.wave === null;
@@ -395,8 +396,8 @@ const CUSTOM_KINDS: Record<string, TimelineKind | undefined> = {
 
 /** The entries of the session file's complete lines from byte `since` on; `next` is the end of the last one. */
 export async function taskTimeline(record: TaskRecord, since: number): Promise<{ entries: TimelineEntry[]; next: number }> {
-  const path = await sessionFilePath(record.sessionDir, record.sessionId);
-  if (path === undefined) {
+  const path = await sessionFile({ dir: record.sessionDir, id: record.sessionId });
+  if (path === null) {
     if (since > 0) throw new FactoryError("invalid", `task ${short(record.id)} has no session file yet, since must be 0`);
     return { entries: [], next: 0 };
   }

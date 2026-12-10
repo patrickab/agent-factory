@@ -1,6 +1,6 @@
 /**
  * Notifications: what the factory tells the Pi session that started a task or declared a wave, without being asked.
- * Pure: no I/O. Delivery is `notified.ts` and `pi/notifier.ts`.
+ * Pure: no I/O. Claimed in `actions-notices.ts` (`notified.ts`), delivered by `pi/notifier.ts`.
  * - A key names one event: the same event never gets a second key, a new one always does (a coder may ask twice)
  * - A wave's task notifies only while its wave builds; past `building`, and while the wave is interrupted, the wave's
  *   notice covers it

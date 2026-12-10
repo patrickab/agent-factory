@@ -1,14 +1,15 @@
 /**
  * A detail over the terminal UI, in a framed window that scrolls: a task (`taskDetail`), a wave's orchestrator
  * (`orchestratorDetail`) or reviewer (`reviewerDetail`), a plan's architect (`architectDetail`). Opened by a click on a
- * row of the waves widget (`TreeRow.detail`) and by `/factory show` (`detailTarget`). Reads with existing actions only.
+ * row of the waves widget (`TreeRow.detail`) and by `/factory show` (`detailTarget`). Reads with existing actions only,
+ * each through the CLI child (`factoryCall`), in the session's cwd.
  *
  * - Keys: j or ↑ up, k or ↓ down, PgUp PgDn, Home End; h and l the previous and next of `targets`; Esc or q closes
  */
 import { getMarkdownTheme, type ExtensionContext, type Theme } from "@earendil-works/pi-coding-agent";
 import { Markdown, matchesKey, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { TreeRow, WaveView } from "../answers.ts";
-import { callAction } from "../core.ts";
+import { factoryCall } from "./tool.ts";
 import { readArchitectLog } from "../architect.ts";
 import { architectDetail, orchestratorDetail, reviewerDetail, taskDetail } from "../task-detail.ts";
 import type { WaveTaskReview } from "../wave-record.ts";
@@ -35,27 +36,27 @@ export function detailTarget(text: string): DetailTarget {
   return { kind: "task", id: word };
 }
 
-async function readWave(id: string): Promise<WaveDetail> {
-  return (await callAction("waves.get", { id })).wave;
+async function readWave(id: string, cwd: string): Promise<WaveDetail> {
+  return (await factoryCall("waves.get", { id }, { cwd })).wave;
 }
 
 /** With a wave id: that wave's orchestrator, finished or not. Without: the only one among the open waves. */
-async function loadOrchestrator(id: string): Promise<Shown> {
+async function loadOrchestrator(id: string, cwd: string): Promise<Shown> {
   if (id !== "") {
-    const wave = await readWave(id);
-    const { orchestrators } = await callAction("waves.list", { tag: wave.tag });
+    const wave = await readWave(id, cwd);
+    const { orchestrators } = await factoryCall("waves.list", { tag: wave.tag }, { cwd });
     const orchestrator = orchestrators.find((each) => each.wave === wave.id);
     if (orchestrator === undefined) throw new Error(`wave ${wave.tag} (${wave.id.slice(0, 8)}) has no orchestrator`);
     return { title: `Orchestrator of wave ${orchestrator.tag}`, text: orchestratorDetail(orchestrator) };
   }
-  const { orchestrators } = await callAction("waves.list", { open: true });
+  const { orchestrators } = await factoryCall("waves.list", { open: true }, { cwd });
   const [orchestrator] = orchestrators;
   if (orchestrator === undefined || orchestrators.length > 1) throw new Error(`no single orchestrator among the open waves (${orchestrators.map((each) => each.wave.slice(0, 8)).join(", ") || "none"})`);
   return { title: `Orchestrator of wave ${orchestrator.tag}`, text: orchestratorDetail(orchestrator) };
 }
 
-async function loadReviewer(id: string): Promise<Shown> {
-  const wave = await readWave(id);
+async function loadReviewer(id: string, cwd: string): Promise<Shown> {
+  const wave = await readWave(id, cwd);
   return { title: `Reviewer of wave ${wave.tag}`, text: reviewerDetail(wave) };
 }
 
@@ -63,17 +64,17 @@ async function loadArchitect(store: string): Promise<Shown> {
   return { title: `Architect of ${store}`, text: architectDetail(store, await readArchitectLog(store)) };
 }
 
-async function loadTask(id: string, name?: string): Promise<Shown> {
-  const view = await callAction("tasks.get", { id });
-  const { entries } = await callAction("tasks.timeline", { id: view.id });
+async function loadTask(id: string, cwd: string, name?: string): Promise<Shown> {
+  const view = await factoryCall("tasks.get", { id }, { cwd });
+  const { entries } = await factoryCall("tasks.timeline", { id: view.id }, { cwd });
   return { title: view.title, text: taskDetail(view, entries, name) };
 }
 
-function load(target: DetailTarget): Promise<Shown> {
-  if (target.kind === "orchestrator") return loadOrchestrator(target.id);
-  if (target.kind === "reviewer") return loadReviewer(target.id);
+function load(target: DetailTarget, cwd: string): Promise<Shown> {
+  if (target.kind === "orchestrator") return loadOrchestrator(target.id, cwd);
+  if (target.kind === "reviewer") return loadReviewer(target.id, cwd);
   if (target.kind === "architect") return loadArchitect(target.id);
-  return loadTask(target.id, target.name);
+  return loadTask(target.id, cwd, target.name);
 }
 
 /** `lines` inside a rounded frame `width` wide, `title` in its top edge and `footer` in its bottom one. */
@@ -94,7 +95,7 @@ function framed(theme: Theme, lines: readonly string[], width: number, title: st
 
 /** Shows `target`; h and l step through `targets` (the rows the widget draws that have a detail, in their order). Resolves once the window is closed. */
 export async function showDetail(ctx: ExtensionContext, target: DetailTarget, targets: readonly DetailTarget[] = []): Promise<void> {
-  const first = await load(target);
+  const first = await load(target, ctx.cwd);
   await ctx.ui.custom<void>(
     (tui, theme, _keybindings, done) => {
       let shown = first;
@@ -110,7 +111,7 @@ export async function showDetail(ctx: ExtensionContext, target: DetailTarget, ta
       const step = (by: number) => {
         const next = targets[at + by];
         if (at < 0 || next === undefined) return;
-        load(next)
+        load(next, ctx.cwd)
           .then((loaded) => {
             shown = loaded;
             at += by;

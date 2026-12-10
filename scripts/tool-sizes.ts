@@ -103,7 +103,7 @@ function assign(role: string): void {
 }
 
 async function measureRoles(): Promise<RoleReport[]> {
-  const { AGENT_ROLES, VISIBILITY_TOOL, visibleTools } = await import("../src/role-settings.ts");
+  const { AGENT_ROLES, VISIBILITY_TOOL, visibleTools } = await import("../src/agent-roles.ts");
   const { ASSIGNMENT_ENV } = await import("../src/pi/agent-values.ts");
   process.env[ASSIGNMENT_ENV] = assignmentFile;
   const { default: factoryAgent } = await import("../src/pi/factory-agent.ts");

@@ -11,10 +11,12 @@ import type { FactoryTree, OrchestratorView, TreeRow, WaveView } from "./answers
 import { lookWave, recordWaveTotals, sessionAgents } from "./wave-views.ts";
 import { writeMapReport } from "./map-use.ts";
 import { planNameOf } from "./plan-store.ts";
-import { recordScoutState, recordScoutUsage, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
+import { recordScoutState, recordScoutUsage, scoutDir, writeScoutDeclaration } from "./scouts.ts";
+import type { AgentCaller } from "./agent-runs.ts";
 import { saveSettings } from "./settings.ts";
 import { writeTask } from "./tasks.ts";
 import { waveReviewsDir, appendWaveEvent, createWave, RECENT_WAVES_MS } from "./wave-store.ts";
+import { seedAgentRecord, seedOrchestratorRecord } from "./wave-test-kit.ts";
 
 useCoreFixture();
 
@@ -96,7 +98,7 @@ describe("waves", () => {
     const timestamp = new Date().toISOString();
     const calls = [
       { type: "toolCall", name: "contract_write", arguments: { name: "api", op: { fact: "f" } } },
-      { type: "toolCall", name: "add_task", arguments: { key: "k", title: "feat: K" } },
+      { type: "toolCall", name: "factory", arguments: { action: "waves.add", tasks: [{ key: "k", title: "feat: K" }] } },
     ];
     const session = [
       { type: "message", timestamp, message: { role: "user", content: [{ type: "text", text: "A wave needs orchestrating: its brief is in /x/brief.md, read it" }] } },
@@ -104,6 +106,7 @@ describe("waves", () => {
     ];
     mkdirSync(orchestratorHome(orchestrated).dir, { recursive: true });
     writeFileSync(join(orchestratorHome(orchestrated).dir, `0_${orchestratorHome(orchestrated).sessionId}.jsonl`), session.map((entry) => JSON.stringify(entry)).join("\n"));
+    await seedOrchestratorRecord(orchestrated);
     const { orchestrators } = (await callAction("waves.list", {}, { cwd: repo })) as { orchestrators: OrchestratorView[] };
     expect(orchestrators).toHaveLength(1);
     expect(orchestrators[0]).toMatchObject({ wave: orchestrated, tag: "plan/w1", usage: { cost: 0.5 }, doing: null, contracts: [{ name: "api" }], tasks: [{ key: "k" }] });
@@ -140,7 +143,9 @@ describe("waves", () => {
     writeFileSync(join(orchestrator.dir, `0_${orchestrator.sessionId}.jsonl`), orchestratorTurn.map((entry) => JSON.stringify(entry)).join("\n"));
     mkdirSync(waveReviewsDir(id), { recursive: true });
     writeFileSync(join(waveReviewsDir(id), `0_${id}.jsonl`), `${JSON.stringify(piMessage(at(3), "approved", "assistant", { input: 100, cacheRead: 0, cost: 2 }))}\n`);
-    const scout = async (caller: ScoutCaller, createdAt: string, cost: number) => {
+    await seedOrchestratorRecord(id);
+    await seedAgentRecord(`reviewer:${id}`, "reviewer", { kind: "wave", id }, { dir: waveReviewsDir(id), id });
+    const scout = async (caller: AgentCaller, createdAt: string, cost: number) => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
       await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan: null, writes: ["map/a/b"], length: "normal", commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt });
@@ -185,7 +190,7 @@ describe("waves", () => {
       { type: "custom", customType: "factory-state", timestamp: at(5), data: { state: "blocked", round: 1, reason: "gates" } },
     ]);
     writeSession(other, [TASK_ENTRY]);
-    const scout = async (caller: ScoutCaller, createdAt: string) => {
+    const scout = async (caller: AgentCaller, createdAt: string) => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
       await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan: null, writes: ["map/a/b"], length: "normal", commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt });
@@ -226,6 +231,8 @@ describe("waves", () => {
     await appendWaveEvent(id, { kind: "task_review", ...review, key: "t", taskId: record.id, tree: "tree", base: "abc", change: "change", contracts: null });
     mkdirSync(waveReviewsDir(id), { recursive: true });
     writeFileSync(join(waveReviewsDir(id), `0_${id}.jsonl`), `${JSON.stringify(assistant(at(3)))}\n`);
+    await seedOrchestratorRecord(id);
+    await seedAgentRecord(`reviewer:${id}`, "reviewer", { kind: "wave", id }, { dir: waveReviewsDir(id), id });
     const coderLaunch = { tier: "small" as const, model: "x/c", thinking: "high" as const };
     writeSession(record, [{ ...TASK_ENTRY, data: { ...TASK_ENTRY.data, agents: { ...TASK_AGENTS, coder: coderLaunch } } }, assistant(at(2))]);
     const scoutLaunch = { tier: "mini" as const, model: "x/s", thinking: null };
@@ -331,7 +338,7 @@ describe("waves", () => {
     const origin = `session-totals-${caseSerial()}`;
     const store = `team/plan-${caseSerial()}`;
     const longAgo = new Date(Date.now() - 2 * RECENT_WAVES_MS).toISOString();
-    const scout = async (caller: ScoutCaller, cost: number) => {
+    const scout = async (caller: AgentCaller, cost: number) => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
       await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan: null, writes: ["map/a/b"], length: "normal", commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt: longAgo });

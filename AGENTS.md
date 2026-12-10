@@ -73,7 +73,7 @@ Where a model, tier or thinking level is chosen or whether a stage runs is decid
 - Model of a role: `src/settings.ts` `roleModel`; rounds limit: `MAX_ROUNDS_LIMIT`/`maxRounds` setting
 - Coder tier per task: `src/settings.ts` `coderModels` (spec `model`); change: `src/wave-update.ts` (tasks.update)
 - Task models and settings: `src/launch.ts` (settings), `src/actions-tasks.ts` (tasks.start run)
-- Task tier and thinking level chosen by the supervisor per call: `src/actions-tasks.ts` `tasks.start`; `--thinking` passed in `src/runner.ts`; tiers allowed per role: `src/settings.ts` `TASK_TIERS`, `taskCoderTier`
+- Task tier and thinking level chosen by the supervisor per call: `src/actions-tasks.ts` `tasks.start`; the level set in `src/pi-slot-host-runner.ts`; tiers allowed per role: `src/settings.ts` `TASK_TIERS`, `taskCoderTier`
 - Wave models, rounds, review and thinking: `src/wave-start.ts` `declareWave`; default level: `src/wave-record.ts` `DEFAULT_THINKING`
 - Orchestrator thinking and model: `src/orchestrator.ts` `TURN_THINKING`, turn launch
 - Architect model and thinking: `src/architect.ts` `architectTurnResult`
@@ -108,6 +108,11 @@ a model or the network.
   in `src/namespaces.ts`; its actions, views and notices register from there. One registration serves the CLI and the
   Pi tool. A new action or field updates its spec (summary and params); `README.md` and `VIEWS.md` change only when a
   concept changes
+- A new agent role is one row in `ROLES` (`src/agent-roles.ts`) plus its tools module; every role list derives from
+  that table. Every launch of an agent goes through `runTaskCommand` or `runRoleChildOnce`, which append its agent
+  record; a reader finds an agent's sessions from its records, never from a role's own paths
+- No module under `src/pi/` runs an action in process: it calls the core through `factoryCall` or the `factory`
+  tool's child (`src/pi/tool.ts`)
 - Gates: `bun run types`, `bun scripts/changed-tests.ts` (`--all` for the whole suite)
 - Modules live flat in `src/` (and `src/pi/`)
 - Wave code is split by concern; a change goes to the module of its concern (each module's header says which). The

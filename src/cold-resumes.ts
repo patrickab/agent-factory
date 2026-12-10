@@ -1,29 +1,22 @@
 /**
  * Cold resumes of a plan's sessions (`run/cold-resumes.jsonl` of its store, a `Log` of `memory-store`): requests sent
  * after the prompt cache expired, so the session wrote its whole conversation into the cache again.
- * - `coldResumes` is the rule over one Pi session file's entries; `recordColdResumes` scans every session of a plan
+ * - `coldResumes` is the rule over one Pi session file's entries; `recordColdResumes` scans every session the agent
+ *   records of a plan's callers name (its own, its waves', their started tasks'), each with its record's role
  * - An item's `key` is `<sessionId>/<entry>`: a resume is added once, however often the scan runs
  */
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { architectDir, readArchitectLog } from "./architect.ts";
-import { orchestratorHome, turnSubject } from "./orchestrator.ts";
-import { turnSession } from "./plan-views.ts";
+import { turnSubject } from "./orchestrator.ts";
 import { choice, line, Log, number, record, text, type Item } from "memory-store";
-import { reviewerSession } from "./review.ts";
-import { CACHE_RETENTION, type AgentRole } from "./role-settings.ts";
-import { sessionEntries, sessionFilePath } from "./runner.ts";
-import { scoutDirs, type ScoutCaller } from "./scouts.ts";
+import { AGENT_ROLES, CACHE_RETENTION, type AgentRole } from "./agent-roles.ts";
+import { sessionEntries } from "./runner.ts";
+import { readAgentRecords, sessionFile, sessionRecords, type AgentCaller } from "./agent-runs.ts";
 import { messageText } from "./state.ts";
 import { memoryStoreRoot } from "./store.ts";
-import type { TaskRecord } from "./tasks.ts";
 import type { Usage } from "./answers.ts";
 import { isRecord, piUsage } from "./util.ts";
 import type { WaveFile } from "./wave-record.ts";
-import { waveReviewsDir } from "./wave-store.ts";
-
-export const SESSION_ROLES = ["coder", "documenter", "reviewer", "orchestrator", "scout", "architect"] as const satisfies readonly AgentRole[];
-export type SessionRole = (typeof SESSION_ROLES)[number];
 
 const CACHE_LIFETIME_MS: Record<typeof CACHE_RETENTION, number> = { short: 5 * 60_000, long: 60 * 60_000 };
 
@@ -58,7 +51,7 @@ const timeOf = (entry: Entry) => Date.parse(String(entry.timestamp));
 
 const ORCHESTRATOR_CAUSES = { relaying: "relay", ruling: "ruling", orchestrating: "orchestrating" } as const;
 
-function causeOf(before: readonly Entry[], role: SessionRole): string {
+function causeOf(before: readonly Entry[], role: AgentRole): string {
   if (message(before.at(-1) ?? {})?.role === "toolResult") return "tool_wait";
   if (role === "reviewer") return "next_review";
   if (role === "coder" || role === "documenter") {
@@ -76,7 +69,7 @@ function causeOf(before: readonly Entry[], role: SessionRole): string {
 }
 
 /** The cold resumes among the requests of one session file's entries, in file order. */
-export function coldResumes(entries: readonly Entry[], role: SessionRole): ColdResume[] {
+export function coldResumes(entries: readonly Entry[], role: AgentRole): ColdResume[] {
   const lifetimeMs = CACHE_LIFETIME_MS[CACHE_RETENTION];
   const resumes: ColdResume[] = [];
   entries.forEach((entry, index) => {
@@ -119,7 +112,7 @@ const coldResumeRecord = record("cold_resume", {
     wave: line(),
     waveId: line(),
     task: line(),
-    role: choice(SESSION_ROLES),
+    role: choice(AGENT_ROLES),
     sessionId: line(),
     entry: line(),
     model: line(),
@@ -135,50 +128,35 @@ export type ColdResumeItem = Item<typeof coldResumeRecord.fields>;
 
 const coldResumesLog = (store: string) => new Log(coldResumeRecord, join(memoryStoreRoot(), store, "run", "cold-resumes.jsonl"), {});
 
-/** One session of a plan and where it belongs. */
-type PlanSession = { path: string | null | undefined; role: SessionRole; wave: string | null; waveId: string | null; task: string | null };
+/** Where a caller's sessions belong in the plan. */
+type Placement = { wave: string | null; waveId: string | null; task: string | null };
+/** One session of a plan, where it belongs and the role its record names. */
+type PlanSession = Placement & { path: string | null; role: AgentRole };
 
-async function scoutSessions(caller: ScoutCaller, wave: string | null, waveId: string | null, task: string | null): Promise<PlanSession[]> {
-  const dirs = await scoutDirs(caller);
-  return Promise.all(dirs.map(async (dir) => ({ path: await turnSession(join(dir, "session")), role: "scout" as const, wave, waveId, task })));
+async function callerSessions(caller: AgentCaller, placement: Placement): Promise<PlanSession[]> {
+  const records = sessionRecords(await readAgentRecords(caller));
+  return Promise.all(records.map(async (record) => ({ ...placement, path: await sessionFile(record.session), role: record.role })));
 }
 
-async function waveSessions({ fold }: WaveFile, records: ReadonlyMap<string, TaskRecord>): Promise<PlanSession[]> {
-  const at = { wave: fold.tag, waveId: fold.id };
-  const orchestrator = orchestratorHome(fold.id);
-  const sessions: PlanSession[] = [
-    { ...at, task: null, role: "reviewer", path: await reviewerSession(waveReviewsDir(fold.id), fold.id) },
-    { ...at, task: null, role: "orchestrator", path: await reviewerSession(orchestrator.dir, orchestrator.sessionId) },
-    ...(await scoutSessions({ kind: "wave", id: fold.id }, fold.tag, fold.id, null)),
-  ];
-  for (const task of fold.tasks) {
-    const taskRecord = task.started ? records.get(task.id) : undefined;
-    if (taskRecord === undefined) continue;
-    sessions.push({ ...at, task: task.key, role: task.role ?? "coder", path: await sessionFilePath(taskRecord.sessionDir, taskRecord.sessionId) });
-    sessions.push(...(await scoutSessions({ kind: "task", id: taskRecord.id }, fold.tag, fold.id, task.key)));
+/** The sessions of the plan's callers: its own, each wave's and each started task's of a wave. */
+async function planSessions(store: string, waves: readonly WaveFile[]): Promise<PlanSession[]> {
+  const callers: [AgentCaller, Placement][] = [[{ kind: "plan", id: store }, { wave: null, waveId: null, task: null }]];
+  for (const { fold } of waves) {
+    callers.push([{ kind: "wave", id: fold.id }, { wave: fold.tag, waveId: fold.id, task: null }]);
+    const startedTasks = fold.tasks.filter((task) => task.started);
+    for (const task of startedTasks) callers.push([{ kind: "task", id: task.id }, { wave: fold.tag, waveId: fold.id, task: task.key }]);
   }
-  return sessions;
-}
-
-async function planSessions(store: string): Promise<PlanSession[]> {
-  const turnPaths = async (dir: string, ids: string[]) => Promise.all(ids.map((id) => turnSession(join(dir, id))));
-  const turnIds = (events: readonly { kind: string; id?: string }[]) => events.flatMap((event) => (event.kind === "turn" && event.id !== undefined ? [event.id] : []));
-  const architect = await turnPaths(architectDir(store), turnIds(await readArchitectLog(store)));
-  const outsideWaves = { wave: null, waveId: null, task: null };
-  return [
-    ...architect.map((path) => ({ ...outsideWaves, path, role: "architect" as const })),
-    ...(await scoutSessions({ kind: "plan", id: store }, null, null, null)),
-  ];
+  return (await Promise.all(callers.map(([caller, placement]) => callerSessions(caller, placement)))).flat();
 }
 
 /** Appends the cold resumes of every session of the plan `store` that its log does not hold yet. */
-export async function recordColdResumes(store: string, waves: readonly WaveFile[], records: ReadonlyMap<string, TaskRecord>): Promise<void> {
-  const sessions = [...(await Promise.all(waves.map((wave) => waveSessions(wave, records)))).flat(), ...(await planSessions(store))];
+export async function recordColdResumes(store: string, waves: readonly WaveFile[]): Promise<void> {
+  const sessions = await planSessions(store, waves);
   const log = coldResumesLog(store);
   const knownKeys = new Set((await log.state()).map((item) => item.key));
   const newItems: Partial<ColdResumeItem>[] = [];
   for (const session of sessions) {
-    if (!session.path) continue;
+    if (session.path === null) continue;
     const entries = await sessionEntries(session.path);
     const sessionId = String(entries.find((entry) => entry.type === "session")?.id ?? "");
     for (const resume of coldResumes(entries, session.role)) {

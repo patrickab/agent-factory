@@ -4,14 +4,15 @@
  * - Serves the caller protocol of `pi-slot-host.ts` on `host.sock`; a second connection gets `busy`
  * - Ends on SIGTERM, after `HOST_IDLE_MS` without a connection, or when its pi exits: pi first, then the lock
  */
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { sessionFile } from "./agent-runs.ts";
 import { unlockFile } from "./lock.ts";
 import { AGENT_VALUE_NAMES, ASSIGNMENT_ENV } from "./pi/agent-values.ts";
 import { codeStamp, hostPaths, type Assignment, type CallerLine, type HostLine, type PiEvent, type RunEnd } from "./pi-slot-host.ts";
-import { AGENT_ROLE_ENV, CACHE_RETENTION, extensionArgs } from "./role-settings.ts";
+import { AGENT_ROLE_ENV, CACHE_RETENTION, extensionArgs } from "./agent-roles.ts";
 import { moveSession, sessionFolder } from "./session-move.ts";
 import { FactoryError, writeAtomic } from "./util.ts";
 
@@ -125,10 +126,9 @@ async function abortRun(): Promise<void> {
 }
 
 /** The session file of `session`, its folder pointed at this slot; written with only its header when missing. */
-async function sessionFile(session: Assignment["session"]): Promise<string> {
+async function assignmentSessionFile(session: Assignment["session"]): Promise<string> {
   await mkdir(session.dir, { recursive: true });
-  const name = (await readdir(session.dir)).find((file) => file.endsWith(`_${session.id}.jsonl`));
-  const existing = name === undefined ? null : join(session.dir, name);
+  const existing = await sessionFile(session);
   await moveSession(session, existing, slotDir);
   if (existing !== null) return existing;
   const timestamp = new Date().toISOString();
@@ -141,7 +141,7 @@ async function applyAssignment(assignment: Assignment): Promise<void> {
   const values = { ...assignment.values, [AGENT_ROLE_ENV]: assignment.role };
   const file = { role: assignment.role, systemPrompt: assignment.systemPrompt, values, startedAt: Date.now() };
   await writeAtomic(paths.assignment, JSON.stringify(file));
-  const switched = await request({ type: "switch_session", sessionPath: await sessionFile(assignment.session) });
+  const switched = await request({ type: "switch_session", sessionPath: await assignmentSessionFile(assignment.session) });
   if ((switched.data as { cancelled?: boolean } | undefined)?.cancelled === true) throw new FactoryError("failed", "pi cancelled the switch to the assignment's session");
   const slash = assignment.agent.model.indexOf("/");
   if (slash < 0) throw new FactoryError("failed", `model ${assignment.agent.model} is not <provider>/<id>`);

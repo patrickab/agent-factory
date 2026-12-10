@@ -4,9 +4,10 @@
  *
  * - `scrub`: never a path, a home or a full uuid in an agent's text. A home directory becomes `~`, any other absolute
  *   path `<path>` (`withoutPaths`, also the rule of a wave's stage details), a uuid its short id
- * - `agentError`: an error as one line with the way out. `agentActions`: the action list, or one action's params and help text
+ * - `agentError`: an error as one line with the way out (`factoryToolError`: a thrown one). `agentActions`: the action list, or one action's params and help text
  */
 import type { ActionSpec } from "./action.ts";
+import { errorText, FactoryError } from "./util.ts";
 
 const UUID = /\b([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 const HOME = /\/(?:home|Users)\/[^/\s"'`]+/g;
@@ -51,6 +52,12 @@ function wayOut(error: { code: string; message: string; detail?: { force?: boole
 /** An error as one line: `code: message · next: the way out`. */
 export function agentError(error: { code: string; message: string; detail?: { force?: boolean } }): string {
   return scrub(`${error.code}: ${error.message.replace(/\s*\n\s*/g, " ")} · next: ${wayOut(error)}`);
+}
+
+/** A failed tool call as the agent's one line; an error that is not a `FactoryError` is `failed`. */
+export function factoryToolError(error: unknown): string {
+  if (error instanceof FactoryError) return agentError({ code: error.code, message: error.message, detail: error.detail });
+  return agentError({ code: "failed", message: errorText(error) });
 }
 
 // ---- the action list ----

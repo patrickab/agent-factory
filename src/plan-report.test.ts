@@ -15,6 +15,7 @@ import { storeFeedback, storePlanRecord } from "./feedback.ts";
 import { appendPlanEvent } from "./plan-state.ts";
 import type { AgentLaunch } from "./answers.ts";
 import { orchestratorHome } from "./orchestrator.ts";
+import { seedOrchestratorRecord } from "./wave-test-kit.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { writeTask } from "./tasks.ts";
 import { recordToolFailures } from "./tool-failures.ts";
@@ -53,6 +54,7 @@ async function planWithTwoWaves(): Promise<{ repo: string; store: string; orches
   const home = orchestratorHome(orchestrated);
   mkdirSync(home.dir, { recursive: true });
   writeFileSync(join(home.dir, `0_${home.sessionId}.jsonl`), session.map((entry) => JSON.stringify(entry)).join("\n"));
+  await seedOrchestratorRecord(orchestrated);
   return { repo, store, orchestrated, plain, lone };
 }
 
@@ -232,7 +234,7 @@ test("plans.report and run/report.md answer the plan's map use: log counts, cite
   await writePlanContract(store, waveContractName("plan/w1"), decisionsFact);
   const home = orchestratorHome(orchestrated);
   const read = (path: string) => ({ type: "toolCall", name: "read", arguments: { path } });
-  const calls = [read(join(home.dir, "brief.md")), read("src/a.ts"), read("src/b.ts"), { type: "toolCall", name: "add_task", arguments: { key: "k", title: "t" } }, read("src/c.ts")];
+  const calls = [read(join(home.dir, "brief.md")), read("src/a.ts"), read("src/b.ts"), { type: "toolCall", name: "factory", arguments: { action: "waves.add", tasks: [{ key: "k", title: "t" }] } }, read("src/c.ts")];
   const timestamp = new Date().toISOString();
   const session = [
     { type: "message", timestamp, message: { role: "user", content: [{ type: "text", text: "orchestrate" }] } },

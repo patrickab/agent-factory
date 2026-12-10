@@ -249,6 +249,11 @@ export function waveCard(view: WaveView, title: string, tone: CardTone = "quiet"
 }
 
 /** A scout: id, state, cost, concern; the report as text, else what it wrote so far. */
+/** `scout <id> reported`, or how it ended. */
+export function scoutEndTitle(scout: ScoutView): string {
+  return `scout ${short(scout.id)} ${scout.interrupted ? "was interrupted" : scout.state === "done" ? "reported" : scout.state}`;
+}
+
 export function scoutCard(scout: ScoutView, title: string, tone: CardTone = "quiet"): FactoryCard {
   return card("scout", tone, title, {
     id: short(scout.id),

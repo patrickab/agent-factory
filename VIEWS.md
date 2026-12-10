@@ -115,7 +115,7 @@ Notices (`factory-notice`) and the `factory` tool's calls and results are drawn 
 icon `◆`, title (toned when it needs a ruling), tag, state, cost, progress, rows, findings by severity (collapsed to
 counts), text. Lists of conventional titles (a card's `tasks`, a specification's `tasks` and `landed`, the specifications, the `landing` subject) are drawn in two aligned columns: the `type(scope)` prefix (muted, padded to the widest of the list), then the text. Collapsed, a plan card hides the specification bodies and the summary; expanded shows each specification's repository, its landed commits and tasks, and the summary sections. Readable is the default; **Alt+V** toggles every factory card of the session to the agent's text. In
 a session that declared waves, a widget above the editor (`src/session-widget.ts`) draws the tree and the agents table
-that `waves.list` also answers (one view model, `src/view-rows.ts`).
+that `waves.list` also answers (one view model, `src/view-rows.ts`), from the input `notices.pending` answers.
 
 **Grid**
 - One grid for the header line and every tree row, two spaces between cells, in this order:

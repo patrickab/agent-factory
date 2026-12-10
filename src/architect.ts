@@ -25,8 +25,9 @@ import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from 
 import { runCommand } from "./run.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import { ls } from "./store.ts";
+import { ROLES } from "./agent-roles.ts";
 
-export const ARCHITECT_PLAN_ENV = "FACTORY_ARCHITECT_PLAN";
+export const ARCHITECT_PLAN_ENV = ROLES.architect.planValue;
 export const ARCHITECT_DONE_TOOL = "architect_done";
 
 type Decision = { decision: string; reason: string };
@@ -139,7 +140,7 @@ async function architectTurnResult(input: ArchitectInput, turn: string, log: (te
     const brief = await architectBrief(input, slot.dir, sessionId);
     await writeFile(briefFile, brief.text);
     const prompt = `The plan needs your architecture: its brief is in ${briefFile}, read it with the read tool.`;
-    const launch = { slot, dir, sessionId, agentRole: "architect" as const, agent, rolePrompt: undefined, prompt, promptParts: brief.parts, values, log, cancelled: () => false };
+    const launch = { slot, dir, sessionId, agentRole: "architect" as const, handle: `architect:${input.plan}`, caller: { kind: "plan" as const, id: input.plan }, agent, rolePrompt: undefined, prompt, promptParts: brief.parts, values, log, cancelled: () => false };
     await appendArchitectEvent(input.plan, { kind: "launch", id: turn, agent });
     return await runRoleChild("architect", launch);
   });

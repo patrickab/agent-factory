@@ -1,62 +1,23 @@
 /** The contexts namespace: `contexts.get`, the recorded first contexts of an agent, by its handle (contract `agent-context`). */
 import { action, namespace } from "./action.ts";
-import { architectDir, readArchitectLog } from "./architect.ts";
+import { handleRecords, sessionRecords } from "./agent-runs.ts";
+import { MODEL_ROLES, TASK_ROLES } from "./answers.ts";
 import { card } from "./cards.ts";
-import { readAgentContexts, readDirContexts, type AgentContext, type AgentSession } from "./context-launcher.ts";
-import { findTask } from "./task-steps.ts";
-import { orchestratorHome } from "./orchestrator.ts";
-import { taskReviewsDir } from "./review.ts";
-import { scoutDirOf } from "./scouts.ts";
+import { readAgentContexts, type AgentContext } from "./context-launcher.ts";
 import { FactoryError, plural } from "./util.ts";
-import { waveReviewsDir, findWave } from "./wave-store.ts";
-import { join } from "node:path";
 
-const TASK_AGENT_TYPES = ["coder", "documenter"];
+const HANDLE_TYPES: readonly string[] = [...new Set([...MODEL_ROLES, ...TASK_ROLES])];
 
-/** The launches of every session in each of `dirs`. */
-async function dirsContexts(dirs: string[]): Promise<AgentContext[]> {
-  const perDir = await Promise.all(dirs.map(readDirContexts));
-  return perDir.flat().sort((left, right) => left.at.localeCompare(right.at));
-}
-
-/** A reviewer handle names a wave (its reviewer) or else a task outside a wave (its task reviewer). */
-async function reviewerContexts(id: string): Promise<AgentContext[]> {
-  const wave = await findWave(id).catch((error: unknown) => {
-    if (error instanceof FactoryError && error.code === "not_found") return null;
-    throw error;
-  });
-  if (wave !== null) {
-    const waveId = wave.declaration.id;
-    return readAgentContexts({ dir: waveReviewsDir(waveId), id: waveId });
-  }
-  const task = await findTask(id);
-  return readDirContexts(taskReviewsDir(task.sessionId));
-}
-
-/** The turn folders of a plan-level agent, one per recorded launch. */
-function turnDirs(root: string, events: { kind: string; id: string }[]): string[] {
-  return events.filter((event) => event.kind === "launch").map((event) => join(root, event.id));
-}
-
+/** The launches of every session the agent's records name, ordered by `at`. */
 async function agentContexts(handle: string): Promise<AgentContext[]> {
   const split = handle.indexOf(":");
-  if (split <= 0) throw new FactoryError("invalid", `contexts.get needs an agent handle <type>:<id>, got "${handle}"`);
+  const isHandle = split > 0 && split < handle.length - 1;
+  if (!isHandle) throw new FactoryError("invalid", `contexts.get needs an agent handle <type>:<id>, got "${handle}"`);
   const type = handle.slice(0, split);
-  const id = handle.slice(split + 1);
-  if (type === "orchestrator") {
-    const home = orchestratorHome((await findWave(id)).declaration.id);
-    return readAgentContexts({ dir: home.dir, id: home.sessionId });
-  }
-  if (type === "reviewer") return reviewerContexts(id);
-  if (type === "architect") return dirsContexts(turnDirs(architectDir(id), await readArchitectLog(id)));
-  if (type === "scout") return readDirContexts(join(await scoutDirOf(id), "session"));
-  if (TASK_AGENT_TYPES.includes(type)) {
-    const task = await findTask(id);
-    // The session dir is shared by many tasks: only this task's session.
-    const session: AgentSession = { dir: task.sessionDir, id: task.sessionId };
-    return readAgentContexts(session);
-  }
-  throw new FactoryError("invalid", `contexts.get: unknown agent type "${type}"; known: orchestrator, reviewer, architect, scout, ${TASK_AGENT_TYPES.join(", ")}`);
+  if (!HANDLE_TYPES.includes(type)) throw new FactoryError("invalid", `contexts.get: unknown agent type "${type}"; known: ${HANDLE_TYPES.join(", ")}`);
+  const sessions = sessionRecords(await handleRecords(handle)).map((record) => record.session);
+  const perSession = await Promise.all(sessions.map(readAgentContexts));
+  return perSession.flat().sort((left, right) => left.at.localeCompare(right.at));
 }
 
 function launchRow(context: AgentContext, index: number): { label: string; text: string } {

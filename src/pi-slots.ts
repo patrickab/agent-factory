@@ -20,7 +20,8 @@ import { lockHeld, unlockFile } from "./lock.ts";
 import { prepareSlotFolder, removeSlotFolder, type SlotCheckout } from "./pi-slots-folder.ts";
 import { pool, poolSize, sizeByMemory, tryHold, type MemoryLadder, type Pool } from "./pool.ts";
 import { runCommand } from "./run.ts";
-import { sessionEntries, sessionFilePath } from "./runner.ts";
+import { sessionFile } from "./agent-runs.ts";
+import { sessionEntries } from "./runner.ts";
 import { rebuild } from "./state.ts";
 import { readTask } from "./tasks.ts";
 import { factoryHome, repoDirName } from "./settings.ts";
@@ -105,8 +106,8 @@ async function saveDeadTaskWork(state: SlotState, deadHolder: SlotOwner | null):
   if (deadHolder?.kind !== "task") return;
   try {
     const record = await readTask(deadHolder.id).catch(() => undefined);
-    const sessionFile = record === undefined ? undefined : await sessionFilePath(record.sessionDir, record.sessionId);
-    const task = rebuild(await sessionEntries(sessionFile, "factory-task"))?.task;
+    const session = record === undefined ? null : await sessionFile({ dir: record.sessionDir, id: record.sessionId });
+    const task = rebuild(await sessionEntries(session, "factory-task"))?.task;
     if (task === undefined) {
       console.error(`pi-slot ${state.id}: no factory-task entry of task ${deadHolder.id}; its work stays uncommitted`);
       return;

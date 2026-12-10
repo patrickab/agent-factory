@@ -1,7 +1,8 @@
 /**
  * The detached process that runs a task's Pi session for one message in a pi-slot, then releases the slot:
  * `bun runner.ts <taskId> <sessionDir> <sessionId> <inboxPath> <role> <message>`.
- * - Holds the slot's lease (`acquireSlot`, queued at the cap) and runs the agent in the slot's warm pi (`startAgent`)
+ * - Holds the slot's lease (`acquireSlot`, queued at the cap) and runs the agent in the slot's warm pi (`startAgent`),
+ *   after appending its agent record (`agent-runs.ts`)
  * - Closes the run once it is idle, no inbox line is unsent and the task rests after it left its rest (a command or
  *   message starts at rest). A `/` command or message the factory plugin did not handle is refused
  * - Commits the task's work on its branch (`commitRestingWork`) before it releases the lease
@@ -10,10 +11,10 @@
  * - Imports node built-ins, flat `src/` modules and packages from the checkout's `node_modules`
  */
 import { TASK_ROLES, type TaskRole } from "./answers.ts";
-import { open, readdir, readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
+import { open, readFile, stat } from "node:fs/promises";
+import { recordAgentLaunch, sessionFile } from "./agent-runs.ts";
 import { contractCheck } from "./contracts.ts";
-import { compose, recordContext, type ContextRole } from "./context-launcher.ts";
+import { compose, recordContext } from "./context-launcher.ts";
 import { acquireSlot, lookPiSlots, type PiSlot } from "./pi-slots.ts";
 import { startAgent, type AgentRun, type Assignment, type PiEvent } from "./pi-slot-host.ts";
 import { lastSlotDir } from "./session-move.ts";
@@ -32,19 +33,13 @@ const INBOX_POLL_MS = 250;
 /** Set to `1` in the environment of the Pi a runner starts: that Pi holds a task's session (`tool.ts` reads it). */
 export const TASK_SESSION_ENV = "FACTORY_TASK_SESSION";
 
-/** The session file Pi writes for `sessionId` in `sessionDir` (`<timestamp>_<sessionId>.jsonl`), if it exists yet. */
-export async function sessionFilePath(sessionDir: string, sessionId: string): Promise<string | undefined> {
-  const name = (await ifMissing(readdir(sessionDir), [])).find((file) => file.endsWith(".jsonl") && file.includes(sessionId));
-  return name === undefined ? undefined : join(sessionDir, name);
-}
-
 /**
  * The entries of the session file at `path` (none: none), only the `custom` ones of `customType` when given. A torn line
  * is skipped. With `customType` a line is parsed only if it holds the type's name: most of a session is tool output, and
  * every state read would parse all of it.
  */
-export async function sessionEntries(path: string | undefined, customType?: string): Promise<Record<string, unknown>[]> {
-  const text = path === undefined ? "" : await ifMissing(readFile(path, "utf8"), "");
+export async function sessionEntries(path: string | null, customType?: string): Promise<Record<string, unknown>[]> {
+  const text = path === null ? "" : await ifMissing(readFile(path, "utf8"), "");
   if (customType === undefined) return jsonLines(text);
   const lines = text.split("\n").filter((line) => line.includes(`"${customType}"`));
   return jsonLines(lines.join("\n")).filter((entry) => entry.type === "custom" && entry.customType === customType);
@@ -52,19 +47,19 @@ export async function sessionEntries(path: string | undefined, customType?: stri
 
 /** The `factory-state` entries of the session file so far: how many, and the data of the last one. */
 export async function readFactoryStates(sessionDir: string, sessionId: string): Promise<{ count: number; last: StateData | undefined }> {
-  const states = await sessionEntries(await sessionFilePath(sessionDir, sessionId), "factory-state");
+  const states = await sessionEntries(await sessionFile({ dir: sessionDir, id: sessionId }), "factory-state");
   return { count: states.length, last: states.at(-1)?.data as StateData | undefined };
 }
 
 /** The branch the task merges into (`Task.mainBranch`), `undefined` before its `factory-task` entry is written. */
 export async function taskMainBranch(sessionDir: string, sessionId: string): Promise<string | undefined> {
-  return rebuild(await sessionEntries(await sessionFilePath(sessionDir, sessionId), "factory-task"))?.task.mainBranch;
+  return rebuild(await sessionEntries(await sessionFile({ dir: sessionDir, id: sessionId }), "factory-task"))?.task.mainBranch;
 }
 
 /** Commits the task's work in `worktree` on its branch, whatever state its pi left it in; a failure is only logged. */
 async function commitTaskWork(worktree: string, sessionDir: string, sessionId: string): Promise<void> {
   try {
-    const task = rebuild(await sessionEntries(await sessionFilePath(sessionDir, sessionId), "factory-task"))?.task;
+    const task = rebuild(await sessionEntries(await sessionFile({ dir: sessionDir, id: sessionId }), "factory-task"))?.task;
     if (task === undefined) return;
     const reason = await commitRestingWork(runCommand, worktree, task);
     if (reason !== null) console.error(`runner: the task's work stays uncommitted: ${reason}`);
@@ -80,7 +75,7 @@ type TaskLaunch = Partial<Pick<StartPayload, "settings" | "agents">>;
 export async function taskLaunch(sessionDir: string, sessionId: string, message: string): Promise<TaskLaunch | undefined> {
   const text = message.trimStart();
   if (text.startsWith(START_PREFIX)) return JSON.parse(text.slice(START_PREFIX.length)) as TaskLaunch;
-  return rebuild(await sessionEntries(await sessionFilePath(sessionDir, sessionId), "factory-task"))?.task;
+  return rebuild(await sessionEntries(await sessionFile({ dir: sessionDir, id: sessionId }), "factory-task"))?.task;
 }
 
 /** The data of the last `factory-state` entry of the session file, `undefined` before the first. */
@@ -208,6 +203,7 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
       const systemParts = composed.parts.filter((part) => part.stable);
       await recordContext(contextSession, { type: "launch", at: new Date().toISOString(), role, parts: systemParts });
     }
+    await recordAgentLaunch({ handle: `${role}:${taskId}`, role, caller: { kind: "task", id: taskId }, session: contextSession, at: new Date().toISOString() });
     let firstAnswerRecord: Promise<void> | undefined;
     let agent: AgentRun;
     try {

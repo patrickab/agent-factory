@@ -364,6 +364,25 @@ describe("a resumed task", () => {
       expect(await pi.emit("input", { text: "one more thing" })).toEqual(answer);
     }
   });
+
+  test("a session switched in process from a task's to one without a task holds no task", async () => {
+    const worktree = addTaskWorktree();
+    const baseSha = gitIn(repo, "rev-parse", "HEAD");
+    const branch: Entry[] = [
+      { customType: "factory-task", data: { title: "T", request: "R", settings, branch: "task", mainBranch: "main", baseSha } },
+      { customType: "factory-round", data: { round: 1, trigger: "start" } },
+      { customType: "factory-state", data: { state: "blocked", round: 1, reason: "gates_failed" } },
+    ];
+    const pi = session(worktree, branch);
+    await pi.emit("session_start");
+    const entriesBefore = pi.entries.length;
+    branch.splice(0);
+    await pi.emit("session_start");
+    await pi.emit("session_shutdown");
+    await pi.command("retry");
+    expect(pi.notes).toEqual(["error: factory: this session holds no task"]);
+    expect(pi.entries).toHaveLength(entriesBefore);
+  });
 });
 
 describe("a task and its target branch (B7)", () => {

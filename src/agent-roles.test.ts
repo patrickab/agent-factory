@@ -1,12 +1,11 @@
 import { expect, test } from "bun:test";
-import { AGENT_ROLES, visibleTools } from "./role-settings.ts";
-import { LENS_READING_TOOLS } from "./context-launcher.ts";
+import { AGENT_ROLES, LENS_READING_TOOLS, visibleTools } from "./agent-roles.ts";
 
 const TODAYS_TOOLS: Record<string, string[]> = {
   reviewer: ["read", "grep", "find", "ls", "bash", "read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict", "preview_claim", "preview_release", "agent_browser"],
   "task-reviewer": ["read", "grep", "find", "ls", "bash", "read_diff", "submit_verdict"],
   scout: ["read", "grep", "find", "ls", "bash", "git", "map_read", "map_write"],
-  orchestrator: ["read", "grep", "find", "ls", "bash", "scout", "feedback", "contract_write", "map_read", "map_write", "add_task", "change_task", "retry_task", "message_task", "ask_supervisor", "orchestration_done"],
+  orchestrator: ["read", "grep", "find", "ls", "bash", "factory", "scout", "feedback", "contract_write", "map_read", "map_write", "ask_supervisor", "orchestration_done"],
   architect: ["read", "grep", "find", "ls", "bash", "map_read", "contract_write", "architect_done"],
 };
 const EDITING_ROLES = ["coder", "documenter"];

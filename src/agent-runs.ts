@@ -1,0 +1,73 @@
+/**
+ * Agent records (contract agent-records): one record per launch of an agent, in its caller's log
+ * `<factory home>/agents/<callerKey>.jsonl`, so a reader finds an agent's sessions from records, not from a role's paths.
+ * - Written only by the two launch points before `startAgent`: `runTaskCommand` (`runner.ts`) and `runRoleChildOnce`
+ *   (`review.ts`); a rerun or follow-up in the same session appends another record
+ * - `handleRecords` is the one lookup of an agent by its handle (or a unique id prefix of it)
+ * - `sessionFile` is the one finder of a session's file, for launchers and readers alike
+ * - Light on purpose: the runner, the reviewer child, the pi-slot host and the scripts load it; no views, waves or scouts
+ */
+import { appendFile, mkdir, readdir } from "node:fs/promises";
+import { join } from "node:path";
+import type { AgentRole } from "./agent-roles.ts";
+import type { AgentSession } from "./context-launcher.ts";
+import { factoryHome } from "./settings.ts";
+import { FactoryError, ifMissing, readJsonl } from "./util.ts";
+
+/** `id`: the task's, the wave's, the session's, or the plan's store (null for a caller without one: the CLI). */
+export type AgentCaller = { kind: "task" | "wave" | "plan" | "session"; id: string | null };
+/** `handle`: `<type>:<id>` (`contexts.get`'s handle); `at`: the launch, ISO. */
+export type AgentRecord = { handle: string; role: AgentRole; caller: AgentCaller; session: AgentSession; at: string };
+
+/** The caller's file and directory name: `<kind>-<id URI-encoded>` (`none` for a caller without id). */
+export function callerKey(caller: AgentCaller): string {
+  return `${caller.kind}-${encodeURIComponent(caller.id ?? "none")}`;
+}
+
+const agentsDir = (): string => join(factoryHome(), "agents");
+const callerLog = (caller: AgentCaller): string => join(agentsDir(), `${callerKey(caller)}.jsonl`);
+
+/** Appends the record with one write, so launches from different processes never tear a line. */
+export async function recordAgentLaunch(record: AgentRecord): Promise<void> {
+  await mkdir(agentsDir(), { recursive: true });
+  await appendFile(callerLog(record.caller), `${JSON.stringify(record)}\n`);
+}
+
+/** The caller's records in file order; none without a log. */
+export async function readAgentRecords(caller: AgentCaller): Promise<AgentRecord[]> {
+  return readJsonl<AgentRecord>(callerLog(caller));
+}
+
+/** The first record of each distinct session, in order: a rerun or follow-up appends a record of the same session. */
+export function sessionRecords(records: readonly AgentRecord[]): AgentRecord[] {
+  const firsts = new Map<string, AgentRecord>();
+  for (const record of records) {
+    const key = `${record.session.dir}\0${record.session.id}`;
+    if (!firsts.has(key)) firsts.set(key, record);
+  }
+  return [...firsts.values()];
+}
+
+/** The distinct sessions the records of `handle` name, in order of their first launch. */
+export function agentSessions(records: readonly AgentRecord[], handle: string): AgentSession[] {
+  return sessionRecords(records.filter((record) => record.handle === handle)).map((record) => record.session);
+}
+
+/**
+ * Every record of the agent `<type>:<id>`, `id` its own or a unique prefix of it, over every caller's log; none without
+ * a match. A prefix that matches more than one handle is `invalid`.
+ */
+export async function handleRecords(handle: string): Promise<AgentRecord[]> {
+  const logs = (await ifMissing(readdir(agentsDir()), [])).filter((name) => name.endsWith(".jsonl"));
+  const records = (await Promise.all(logs.map((name) => readJsonl<AgentRecord>(join(agentsDir(), name))))).flat();
+  const handles = new Set(records.map((record) => record.handle));
+  const matches = handles.has(handle) ? [handle] : [...handles].filter((each) => each.startsWith(handle));
+  if (matches.length > 1) throw new FactoryError("invalid", `"${handle}" matches ${matches.length} agents (${matches.join(", ")}), give more of the id`);
+  return records.filter((record) => record.handle === matches[0]);
+}
+
+/** The session's file `<time>_<id>.jsonl` in its dir, null before it exists. */
+export async function sessionFile(session: AgentSession): Promise<string | null> {
+  const name = (await ifMissing(readdir(session.dir), [])).find((file) => file.endsWith(`_${session.id}.jsonl`));
+  return name === undefined ? null : join(session.dir, name);
+}

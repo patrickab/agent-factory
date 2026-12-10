@@ -22,15 +22,17 @@ import { byId, primaryOf } from "./action.ts";
 import { git, snapshotCommit } from "./git.ts";
 import { lockFile, lockHeld, lockRunner, startRunner, unlockFile } from "./lock.ts";
 import { choice, line, lines, Log, number, record, StaleEdit, text, type Item } from "memory-store";
-import { type AgentLaunch, type ScoutState, THINKING_LEVELS, type Tier, TIERS, type Usage } from "./answers.ts";
+import { type AgentLaunch, FINAL_SCOUT_STATES, type ScoutState, THINKING_LEVELS, type Tier, TIERS, type Usage } from "./answers.ts";
 import { lookPiSlots } from "./pi-slots.ts";
+import { ROLES } from "./agent-roles.ts";
+import { callerKey, type AgentCaller } from "./agent-runs.ts";
 import { runCommand } from "./run.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "./settings.ts";
 import { stopProcesses, type RunnerEnv } from "./spawn.ts";
 import type { PiEvent } from "./pi-slot-host.ts";
 import { messageText } from "./state.ts";
 import { readTask } from "./tasks.ts";
-import { addUsage, errorText, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage, roundDollars, short } from "./util.ts";
+import { addUsage, errorText, FactoryError, ifMissing, isRecord, NO_USAGE, piUsage, roundDollars } from "./util.ts";
 import type { WaveFile } from "./wave-record.ts";
 import { readWave } from "./wave-store.ts";
 
@@ -48,7 +50,7 @@ export const SCOUT_RUNNER_PATH = join(import.meta.dirname, "scout-runner.ts");
 export const SCOUT_ID_ENV = "FACTORY_SCOUT_ID";
 /** The scout child's environment: its directory, its map's store and the commit it stamps facts with. */
 export const SCOUT_DIR_ENV = "FACTORY_SCOUT_DIR";
-export const SCOUT_MAP_STORE_ENV = "FACTORY_SCOUT_MAP_STORE";
+export const SCOUT_MAP_STORE_ENV = ROLES.scout.planValue;
 export const SCOUT_COMMIT_ENV = "FACTORY_SCOUT_COMMIT";
 
 /** The ref that keeps a scout's snapshot of its caller's folder alive while the scout runs. */
@@ -56,18 +58,14 @@ export function scoutSnapshotRef(id: string): string {
   return `refs/factory/scouts/${id}`;
 }
 
-export type ScoutCallerKind = "task" | "wave" | "session" | "plan";
-/** `id`: the task's, the wave's, the session's, or the plan's store (null for a caller without one: the CLI). */
-export type ScoutCaller = { kind: ScoutCallerKind; id: string | null };
 
-export const FINAL_SCOUT_STATES: readonly ScoutState[] = ["done", "failed", "cancelled"];
 /** How long a scout's report may be; each has its budget text (`SCOUT_REPORT_BUDGETS`). */
 export const SCOUT_LENGTHS = ["brief", "normal", "full"] as const;
 export type ScoutLength = (typeof SCOUT_LENGTHS)[number];
 
 export interface ScoutDeclaration {
   id: string;
-  caller: ScoutCaller;
+  caller: AgentCaller;
   /** The primary checkout of `cwd`. */
   repo: string;
   /** Where the scout explores: the caller's working directory. */
@@ -109,12 +107,7 @@ export function scoutsDir(): string {
   return join(factoryHome(), "scouts");
 }
 
-/** The caller's directory name: `<kind>-<id URI-encoded>` (`none` for a session without id). */
-export function callerKey(caller: ScoutCaller): string {
-  return `${caller.kind}-${encodeURIComponent(caller.id ?? "none")}`;
-}
-
-export function scoutDir(caller: ScoutCaller, id: string): string {
+export function scoutDir(caller: AgentCaller, id: string): string {
   return join(scoutsDir(), callerKey(caller), id);
 }
 
@@ -127,7 +120,7 @@ async function listNames(dir: string): Promise<string[]> {
   return (await ifMissing(readdir(dir), [])).sort();
 }
 
-export async function scoutDirs(caller?: ScoutCaller): Promise<string[]> {
+export async function scoutDirs(caller?: AgentCaller): Promise<string[]> {
   const keys = caller === undefined ? await listNames(scoutsDir()) : [callerKey(caller)];
   const dirs: string[] = [];
   for (const key of keys) {
@@ -306,7 +299,7 @@ export async function scoutView(dir: string): Promise<ScoutView> {
 }
 
 /** The unrounded usage of all of `caller`'s scouts (cancelled and killed ones too), null without one. */
-export async function scoutUsage(caller: ScoutCaller): Promise<Usage | null> {
+export async function scoutUsage(caller: AgentCaller): Promise<Usage | null> {
   let sum: Usage | null = null;
   for (const dir of await scoutDirs(caller)) {
     const usage = await readScout(dir).then(
@@ -319,7 +312,7 @@ export async function scoutUsage(caller: ScoutCaller): Promise<Usage | null> {
 }
 
 /** How many of `caller`'s scouts run now: state `running` with a live holder of the lock. */
-export async function runningScouts(caller: ScoutCaller): Promise<number> {
+export async function runningScouts(caller: AgentCaller): Promise<number> {
   let count = 0;
   for (const dir of await scoutDirs(caller)) {
     const scout = await readScout(dir).catch(() => undefined);
@@ -340,7 +333,7 @@ export async function cancelScout(dir: string): Promise<void> {
 }
 
 /** Cancels every scout of `caller` that has not ended (a cancelled task or wave). */
-export async function cancelScouts(caller: ScoutCaller): Promise<void> {
+export async function cancelScouts(caller: AgentCaller): Promise<void> {
   for (const dir of await scoutDirs(caller)) await cancelScout(dir).catch(() => undefined);
 }
 
@@ -378,7 +371,7 @@ export class ScoutOutput {
 }
 
 /** A scout started for a plan, whoever started it. */
-export type PlanScout = { id: string; caller: ScoutCaller; concern: string; questions: string[]; state: ScoutState | "interrupted"; written: string[]; reportPath: string | null };
+export type PlanScout = { id: string; caller: AgentCaller; concern: string; questions: string[]; state: ScoutState | "interrupted"; written: string[]; reportPath: string | null };
 
 /** Every scout of `plan` (its store), oldest first. */
 export async function planScouts(plan: string): Promise<PlanScout[]> {
@@ -396,10 +389,6 @@ export async function planScouts(plan: string): Promise<PlanScout[]> {
 }
 
 /** `scout <id> reported`, or how else it ended. */
-export function scoutEndTitle(scout: ScoutView): string {
-  return `scout ${short(scout.id)} ${scout.interrupted ? "was interrupted" : scout.state === "done" ? "reported" : scout.state}`;
-}
-
 const SCOUT_WAIT_MS = 15 * 60_000;
 const WAIT_POLL_MS = 200;
 
@@ -425,7 +414,7 @@ async function waveOrUndefined(id: string): Promise<WaveFile | undefined> {
 }
 
 /** The caller of a scout started in `dir`, the store of its plan and the wave whose models it runs on. */
-export async function callerOf(dir: string, origin: string | undefined): Promise<{ caller: ScoutCaller; plan: string | null; wave: string | null }> {
+export async function callerOf(dir: string, origin: string | undefined): Promise<{ caller: AgentCaller; plan: string | null; wave: string | null }> {
   const owner = (await lookPiSlots()).slots.find(({ slot }) => inside(dir, slot.dir))?.owner;
   if (owner?.kind === "wave") {
     const wave = await waveOrUndefined(owner.id);
@@ -442,7 +431,7 @@ export const SUPERVISOR_SCOUT_TIERS = ["mini", "small"] as const satisfies reado
 
 // DECISION GATE: Scout tier: the supervisor (a session caller) picks mini or small; a factory agent's scout picks none and runs on the `scout` role's tier
 /** The tier `tier` a scout of a `caller` runs on; undefined: the `scout` role's. */
-export function scoutTier(caller: ScoutCallerKind, tier: unknown): Tier | undefined {
+export function scoutTier(caller: AgentCaller["kind"], tier: unknown): Tier | undefined {
   if (tier === undefined) return undefined;
   if (caller !== "session") throw new FactoryError("refused", `a ${caller}'s scout runs on the scout role's tier: only the supervisor picks a scout's tier`);
   if (!SUPERVISOR_SCOUT_TIERS.includes(tier as never)) throw new FactoryError("invalid", `scouts.start: tier must be one of ${SUPERVISOR_SCOUT_TIERS.join(", ")}`);
@@ -484,7 +473,7 @@ async function runningScoutOn(mapStore: string, concern: string): Promise<string
 }
 
 /** `tier`: the supervisor's pick (`scoutTier`); absent: the `scout` role's. `writes`: directories, as given. `length`: default normal. */
-export type ScoutRequest = { caller: ScoutCaller; plan: string | null; wave: string | null; dir: string; concern: string; questions: string[]; writes: string[]; length?: ScoutLength; tier?: Tier };
+export type ScoutRequest = { caller: AgentCaller; plan: string | null; wave: string | null; dir: string; concern: string; questions: string[]; writes: string[]; length?: ScoutLength; tier?: Tier };
 
 /** The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the scout's directory. */
 export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise<{ dir: string; joined: boolean }> {

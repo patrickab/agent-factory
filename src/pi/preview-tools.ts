@@ -9,7 +9,7 @@
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { claimPreviewSlot, type PreviewHolder, releasePreviewSlot } from "../preview-slots.ts";
-import type { AgentRole } from "../role-settings.ts";
+import type { AgentRole } from "../agent-roles.ts";
 import { sessionTask } from "../tasks.ts";
 import { errorText } from "../util.ts";
 import { agentValue, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";

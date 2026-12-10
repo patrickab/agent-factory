@@ -9,12 +9,12 @@
  *   as a `STUB_PREFIX` line through Pi's `context` hook; the same stubs at every request keep the cached prefix
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, and `notify_supervisor` (`registerReviewerTools`)
  * - `bash` refuses a command that writes (`read-only-bash.ts`)
- * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `scout`, `feedback`, `contract_write`,
- *   `map_read`, `map_write` (the repository's map, `map-tools.ts`), `add_task`, `change_task`, `retry_task`, `message_task`, `ask_supervisor` and `orchestration_done`; its earlier tool results stay in its context
+ * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `factory` (its own wave's tasks, `factory-tool.ts`),
+ *   `scout`, `feedback`, `contract_write`, `map_read`, `map_write` (the repository's map, `map-tools.ts`), `ask_supervisor`
+ *   and `orchestration_done`; its earlier tool results stay in its context
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each specification's contracts
  */
-import { WAVE_TASK_FIELDS } from "../action.ts";
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { findWave, noteToSupervisor } from "../wave-store.ts";
@@ -26,14 +26,13 @@ import { facts } from "../store.ts";
 import { mapToolContext, registerMapTools } from "./map-tools.ts";
 import { headCommit } from "repo-map";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../orchestrator.ts";
-import { TASK_BODY_PROPERTIES } from "../task-shape.ts";
-import { callFactoryTool, factoryToolError } from "../factory-tool.ts";
+import { factoryToolError } from "../agent-view.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../review.ts";
 import { FactoryError, isRecord } from "../util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { guardReadOnlyBash } from "./read-only-bash.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
-import { toolError, toolText } from "./tool.ts";
+import { registerFactoryTool, toolError, toolText } from "./tool.ts";
 import { agentValue, assignmentStartedAt, isFactoryPi, REVIEW_PLAN_ENV, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
 import { registerVariants } from "./factory-agent.ts";
 
@@ -47,8 +46,6 @@ export interface ReviewerIds {
 }
 
 const failed = (error: unknown) => toolError(factoryToolError(error));
-/** The body fields `change_task` passes on to `tasks.update`. */
-const CHANGE_TASK_FIELDS = Object.keys(TASK_BODY_PROPERTIES).filter((field) => field !== "request");
 const nonEmptyString = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
 /** The non-empty strings of an optional array param ([] when absent). */
 const stringList = (value: unknown): string[] => (Array.isArray(value) ? value.map(nonEmptyString).filter((item) => item !== undefined) : []);
@@ -66,12 +63,6 @@ function stubEarlierToolResults(pi: ExtensionAPI): void {
     });
     return changed ? { messages } : undefined;
   });
-}
-
-/** An action of the orchestrator as the wave's session would take it: a ruling it settles is recorded as its decision. */
-async function rulingCall(wave: string, params: Record<string, unknown>): Promise<void> {
-  const { origin } = (await findWave(wave)).declaration;
-  await callFactoryTool(params, "supervisor", { origin: origin ?? undefined });
 }
 
 /** Runs each write after the one before: Pi runs a block's calls at once, and a write may name a key written earlier in it. */
@@ -133,6 +124,9 @@ function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<type
 /** The plan's orchestrator's tools; `orchestration_done` ends its turn. */
 function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: string }): void {
   const serialized = inBlockOrder();
+  registerFactoryTool(pi);
+  // A warm pi serves the next agent: the factory tool's schema follows the assigned role.
+  pi.on("session_start", () => registerFactoryTool(pi));
   registerScoutTool(pi, createScoutTracker({ isCoder: () => true, holds: () => false }), true);
   registerFeedbackTool(pi, { role: "orchestrator", context: async () => ({ task: null, wave: ids.wave, plan: ids.plan }) });
   pi.registerTool({
@@ -184,105 +178,6 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     const worktree = requiredValue(ORCHESTRATOR_WORKTREE_ENV, "orchestrator");
     const agent = { role: "orchestrator" as const, author: { role: "orchestrator", id: ids.wave }, plan: ids.plan, session: ctx.sessionManager.getSessionId() };
     return mapToolContext(worktree, await headCommit(worktree), agent);
-  });
-  pi.registerTool({
-    name: "add_task",
-    label: "Add task",
-    description: [
-      "Add a task to the wave; it starts as soon as the tasks of after are done.",
-      "- tests is required: its empty lists mean no test",
-      "- Refused like waves.add: a title that is no conventional commit, files overlapping a task of the wave it does not wait for",
-    ].join("\n"),
-    promptSnippet: "Add a task to the wave; it starts at once",
-    parameters: {
-      type: "object",
-      required: ["key", "title", "change", "files", "tests"],
-      properties: {
-        key: WAVE_TASK_FIELDS.key,
-        title: WAVE_TASK_FIELDS.title,
-        change: TASK_BODY_PROPERTIES.change,
-        contracts: TASK_BODY_PROPERTIES.contracts,
-        tests: TASK_BODY_PROPERTIES.tests,
-        files: WAVE_TASK_FIELDS.files,
-        after: WAVE_TASK_FIELDS.after,
-        model: WAVE_TASK_FIELDS.model,
-        role: WAVE_TASK_FIELDS.role,
-        replaces: { ...WAVE_TASK_FIELDS.replaces, description: "A ruling on a blocked task: its key; that task is cancelled and this one takes its place in every after" },
-      },
-    } as never,
-    execute: (_toolCallId, params: unknown) => serialized(async () => {
-      if (!isRecord(params) || typeof params.change !== "string") return toolError("add_task: a task is written with change and tests, not with request");
-      try {
-        await rulingCall(ids.wave, { action: "waves.add", id: ids.wave, tasks: [params] });
-        return toolText("Task added; it starts once what it waits for is done. Go on with the next.");
-      } catch (error) {
-        return failed(error);
-      }
-    }),
-  });
-  pi.registerTool({
-    name: "change_task",
-    label: "Change task",
-    description: "Change fields of a task of this wave: each given field replaces that field whole. A pending task gets them; the coder of a started one is sent the changed parts. Refused without at least one field.",
-    promptSnippet: "Change a task's fields",
-    parameters: {
-      type: "object",
-      required: ["key"],
-      properties: {
-        key: { type: "string", description: "The task's key" },
-        change: TASK_BODY_PROPERTIES.change,
-        contracts: TASK_BODY_PROPERTIES.contracts,
-        tests: TASK_BODY_PROPERTIES.tests,
-      },
-    } as never,
-    execute: (_toolCallId, params: unknown) => serialized(async () => {
-      const record = isRecord(params) ? params : {};
-      const key = nonEmptyString(record.key);
-      const fields = Object.fromEntries(CHANGE_TASK_FIELDS.filter((field) => record[field] !== undefined).map((field) => [field, record[field]]));
-      if (key === undefined || Object.keys(fields).length === 0) return toolError(`change_task: give the key and at least one of ${CHANGE_TASK_FIELDS.join(", ")}`);
-      try {
-        await rulingCall(ids.wave, { action: "tasks.update", wave: ids.wave, key, ...fields });
-        return toolText(`Task ${key} has the new ${Object.keys(fields).join(", ")}; the coder of a started task was told what changed.`);
-      } catch (error) {
-        return failed(error);
-      }
-    }),
-  });
-  pi.registerTool({
-    name: "retry_task",
-    label: "Retry task",
-    description: "A ruling on a blocked task: another round of its coder, who gets your message.",
-    promptSnippet: "Give a blocked task another round",
-    parameters: { type: "object", required: ["key", "message"], properties: { key: { type: "string", description: "The blocked task's key" }, message: { type: "string", description: "What its coder does differently, self-contained" } } } as never,
-    execute: (_toolCallId, params: unknown) => serialized(async () => {
-      const key = nonEmptyString(isRecord(params) ? params.key : undefined);
-      const message = nonEmptyString(isRecord(params) ? params.message : undefined);
-      if (key === undefined || message === undefined) return toolError("retry_task: key and message must not be empty");
-      try {
-        await rulingCall(ids.wave, { action: "tasks.retry", wave: ids.wave, key, message });
-        return toolText(`Task ${key} retried with your message.`);
-      } catch (error) {
-        return failed(error);
-      }
-    }),
-  });
-  pi.registerTool({
-    name: "message_task",
-    label: "Message task",
-    description: "Send the coder of a started task of this wave a message, nothing else: no field changes, no retry. Refused like tasks.message: a task not started, merging or done, or a wave past building.",
-    promptSnippet: "Tell a started task's coder a change",
-    parameters: { type: "object", required: ["key", "message"], properties: { key: { type: "string", description: "The started task's key" }, message: { type: "string", description: "What changes for its coder, self-contained" } } } as never,
-    execute: (_toolCallId, params: unknown) => serialized(async () => {
-      const key = nonEmptyString(isRecord(params) ? params.key : undefined);
-      const message = nonEmptyString(isRecord(params) ? params.message : undefined);
-      if (key === undefined || message === undefined) return toolError("message_task: key and message must not be empty");
-      try {
-        await rulingCall(ids.wave, { action: "tasks.message", wave: ids.wave, key, text: message });
-        return toolText(`Task ${key}'s coder got your message.`);
-      } catch (error) {
-        return failed(error);
-      }
-    }),
   });
   pi.registerTool({
     name: "ask_supervisor",

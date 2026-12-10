@@ -12,7 +12,7 @@ import { createConnection, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { lockFile, lockHeld, startRunner } from "./lock.ts";
-import { FACTORY_EXTENSIONS, type AgentRole } from "./role-settings.ts";
+import { FACTORY_EXTENSIONS, type AgentRole } from "./agent-roles.ts";
 import { agentDir } from "./settings.ts";
 import { onPath, stopProcesses } from "./spawn.ts";
 import type { AgentLaunch } from "./answers.ts";

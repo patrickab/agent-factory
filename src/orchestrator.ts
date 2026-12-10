@@ -35,6 +35,7 @@ import { ls } from "./store.ts";
 import { planScouts, type PlanScout } from "./scouts.ts";
 import { waveContractName } from "./contracts.ts";
 import { lookPiSlots } from "./pi-slots.ts";
+import { ROLES } from "./agent-roles.ts";
 import { type AgentLaunch, THINKING_LEVELS, type ThinkingLevel } from "./answers.ts";
 import { messageText } from "./state.ts";
 import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "./contracts.ts";
@@ -44,7 +45,7 @@ import { untoldContractChanges, untoldMessages, DEFAULT_THINKING, type WaveFold 
 import { waveDir, appendWaveEvent, readWave } from "./wave-store.ts";
 
 export const ORCHESTRATION_DONE_TOOL = "orchestration_done";
-export const ORCHESTRATOR_PLAN_ENV = "FACTORY_ORCHESTRATOR_PLAN";
+export const ORCHESTRATOR_PLAN_ENV = ROLES.orchestrator.planValue;
 export const ORCHESTRATOR_WAVE_ENV = "FACTORY_ORCHESTRATOR_WAVE";
 /** The task whose coder's question the orchestrator's turn answers: its `ask_supervisor` passes that question on. */
 export const ORCHESTRATOR_QUESTION_TASK_ENV = "FACTORY_ORCHESTRATOR_QUESTION_TASK";
@@ -183,8 +184,8 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, folder: str
     before === null
       ? `Write the wave's contracts and tasks, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
       : isGoalChanged
-        ? `The goal changed: write the tasks for what was added or changed (add_task; add_task with replaces for a task not done that no longer fits; change_task for a task of yours whose fields change; message_task for a started task the changed goal affects without changing its fields; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
-        : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (add_task), then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`;
+        ? `The goal changed: write the tasks for what was added or changed (waves.add; waves.add with replaces for a task not done that no longer fits; tasks.update for a task of yours whose fields change; tasks.message for a started task the changed goal affects without changing its fields; contract_write for a contract that changes), add none for what the tasks cover already, then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`
+        : `The goal did not change: add the tasks the wave still lacks, from the code as it is now (waves.add), then end the turn with ${ORCHESTRATION_DONE_TOOL}. ${startNowFirst}`;
   const specifications = fold.specifications ?? [];
   const header = [
     `# Wave ${fold.tag}: ${fold.title}`,
@@ -265,7 +266,7 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
       const prompt = [turnPrompt.text, ...messageSection, ...contractSection].join("\n");
       const values = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: folder, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
       const systemMap = { rootPage: map.inputs.rootPage, moduleMap: map.inputs.moduleMap };
-      const launch = { slot, systemMap, dir, sessionId, agentRole: "orchestrator" as const, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
+      const launch = { slot, systemMap, dir, sessionId, agentRole: "orchestrator" as const, handle: `orchestrator:${fold.id}`, caller: { kind: "wave" as const, id: fold.id }, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
       const run = await runRoleChild("orchestrator", launch);
       // The root page (first) goes in the system prompt, sent only when its file is written; only an orchestrating turn's brief holds the goal pages.
       const rootPages = run?.isSystemPromptWritten ? map.delivered.slice(0, 1) : [];
@@ -347,8 +348,8 @@ export async function ruleOn(fold: WaveFold & { plan: string }, task: { id: stri
   const isRejected = fold.reason === "rejected";
   const waveSubject = !isRejected ? `Wave ${fold.tag} had its suites fail before its merge` : `Wave ${fold.tag} was rejected after its fix tasks`;
   const howToRule = !isRejected && task === null
-    ? "Read the output file the detail names and rule with add_task for a fix task that names the failing tests. What you leave unruled goes to the supervisor."
-    : "Rule with retry_task (another round, with your message), add_task with replaces (a new task in place of the blocked one) or add_task for a fix. What you leave unruled goes to the supervisor.";
+    ? "Read the output file the detail names and rule with waves.add of a fix task that names the failing tests. What you leave unruled goes to the supervisor."
+    : "Rule with tasks.retry (another round, with your message), waves.add with replaces (a new task in place of the blocked one) or waves.add of a fix task. What you leave unruled goes to the supervisor.";
   const closing = `Then end the turn with ${ORCHESTRATION_DONE_TOOL}, restating its closing in full for the code and the tasks as they stand after this ruling: the deviations, owner changes and breaking changes the wave's code does not contradict, and as decisions the ones this ruling took.`;
   const subject = task === null ? waveSubject : `Task ${task.key} (${task.id}) of wave ${fold.tag} is blocked after its rounds`;
   const prompt = [
@@ -373,7 +374,7 @@ export async function relayChanges(fold: WaveFold & { plan: string }, tasks: Orc
     "",
     ...tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`),
     "",
-    "Pass each change below on to the coders it affects: message_task with what it means for their task, change_task for a task whose fields change, add_task for work the wave lacks. Tell no coder a change that does not affect its task.",
+    "Pass each change below on to the coders it affects: tasks.message with what it means for their task, tasks.update for a task whose fields change, waves.add for work the wave lacks. Tell no coder a change that does not affect its task.",
   ].join("\n");
   const run = await orchestratorTurn(fold, { kind: "relay", prompt: async () => ({ text: prompt }), questionTask: null }, deps);
   return run === null ? null : run.isSettled;
