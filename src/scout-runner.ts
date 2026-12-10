@@ -9,6 +9,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { compose, deliveredUses, taskMap, type DeliveredOverview } from "./context-launcher.ts";
 import { recordMapUse } from "./map-use.ts";
+import { SCOUT_REPORT_BUDGETS } from "./prompts.ts";
 import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "./review.ts";
 import {
   callerKey,
@@ -37,14 +38,15 @@ const POLL_MS = 1_000;
 
 /**
  * The scout's brief: the declaration's parts, filled with the map of the directories it may write (module map and
- * overviews at its declaration's commit), concern and numbered questions; and the overviews it delivered.
+ * overviews at its declaration's commit), concern, numbered questions and the report budget of its length; and the
+ * overviews it delivered.
  */
 export async function scoutBrief(declaration: ScoutDeclaration, root: string): Promise<ComposedPrompt & { delivered: DeliveredOverview[] }> {
   const questions = declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n");
   const writable = declaration.writes.length === 0 ? "You write no overview." : `You write only the overviews of: ${declaration.writes.map((directory) => directory || "(the root)").join(", ")}.`;
   const paths = `${writable} Your folder holds your caller's folder as it is: commit ${declaration.commit} plus its uncommitted and new files; your map tools read and write the map at that commit.`;
   const map = await taskMap(root, declaration.writes, declaration.commit);
-  const inputs = { ...map.inputs, paths, concern: declaration.concern, questions };
+  const inputs = { ...map.inputs, paths, concern: declaration.concern, questions, budget: SCOUT_REPORT_BUDGETS[declaration.length] };
   return { ...composedPrompt(await compose("scout", { root, ...inputs })), delivered: map.delivered };
 }
 

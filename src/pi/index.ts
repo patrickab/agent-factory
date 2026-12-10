@@ -78,6 +78,16 @@ function lastAssistantText(entries: Iterable<{ type: string }>): string {
   return text;
 }
 
+/** The timestamp of the last assistant message of a session branch, null when there is none. */
+function lastAssistantTimestamp(entries: Iterable<{ type: string; timestamp: string }>): string | null {
+  let timestamp: string | null = null;
+  for (const entry of entries) {
+    const { message } = entry as { message?: { role?: unknown } };
+    if (entry.type === "message" && message?.role === "assistant") timestamp = entry.timestamp;
+  }
+  return timestamp;
+}
+
 /** The tool calls of the session's last assistant message: Pi records the message before it runs any of its calls. */
 function lastAssistantToolCalls(entries: Iterable<{ type: string }>): number {
   let calls = 0;
@@ -406,6 +416,7 @@ export default function (pi: ExtensionAPI) {
       if (ctx.mode === "tui") widget.ctx = ctx;
       notifier = startNotifier({
         origin: ctx.sessionManager.getSessionId(),
+        lastTurnAt: lastAssistantTimestamp(ctx.sessionManager.getBranch()),
         send: (text, notice, startsTurn) => pi.sendMessage({ customType: "factory-notice", content: text, display: true, details: { key: notice.key, card: notice.card } }, { triggerTurn: startsTurn }),
         factoryCheckout: join(import.meta.dirname, "..", ".."),
         skipScout: (id) => scouts.waiting.has(id),

@@ -1,32 +1,34 @@
 /**
  * The repository's brainstorm inside a factory session: a Pi session that holds no task and whose origin (session id) is
  * marked by `brainstorm.open` (`brainstormSession` of src/brainstorm.ts, a file under the factory home). Once marked, the session gets
- * the supervisor's brainstorm tools, and each user turn carries the brainstorm's changes since the last one: the owner's
- * and the supervisor's verbatim, the factory's as counts per plan, with the live decisions most related to the turn's new ideas.
- * The seqs read so far live only in the session branch: the `details.logs` of its last `brainstorm-diff` message.
+ * the supervisor's brainstorm tool, and each user turn carries the brainstorm's changes since the last one: the owner's and
+ * other supervisor sessions' verbatim, this session's own writes as one line each (id, op, field names), the factory's as counts per plan.
+ * Everything read lives in the session branch, so a reload keeps it: the seqs read so far are the `details.logs` of its last
+ * `brainstorm-diff` message; the seqs this session wrote are the `details.seqs` of its `brainstorm` tool results. `by` cannot
+ * tell supervisor sessions apart: all of them write as `supervisor`.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { card, fenced, type FactoryCard } from "../cards.ts";
-import { BRAINSTORM_RECORDS, brainstormSession, itemsByPriority, openBrainstorm, type Brainstorm, type BrainstormRecordName, type BrainstormRoleName } from "../brainstorm.ts";
+import { BRAINSTORM_RECORDS, brainstormSession, openBrainstorm, type Brainstorm, type BrainstormRecordName, type BrainstormRoleName } from "../brainstorm.ts";
 import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../feature-brainstorm.ts";
 import { errorText } from "../util.ts";
-import type { Item } from "memory-store";
+import type { Action, Item } from "memory-store";
 
 export const BRAINSTORM_DIFF = "brainstorm-diff";
+const BRAINSTORM_TOOL = "brainstorm";
 
-export type BranchEntry = { type: string; customType?: string; details?: unknown };
+export type BranchEntry = { type: string; customType?: string; details?: unknown; message?: unknown };
 type LogRange = { from_seq: number; to_seq: number };
 type TurnDiffDetails = { repo: string; logs: Record<string, LogRange>; card: FactoryCard };
+/** The `details` of a `brainstorm` tool result: per log, the seqs the call appended. */
+type OwnWriteDetails = { repo: string; seqs: Record<string, number[]> };
+type ToolResultMessage = { role?: string; toolName?: string; details?: unknown };
 
-const DIFF_HEADING = "The brainstorm's changes since your last turn (the user's edits through the views and other sessions' edits):";
+const DIFF_HEADING = "The brainstorm's changes since your last turn (the user's edits through the views and other sessions' edits; your own writes as one line each):";
 const FACTORY_COUNTS_HEADING = "# the factory's writes per plan (read them with the brainstorm tool's list)";
 
 /** The `by` of actions shown verbatim; every other `by` is the factory's, shown as counts. */
 const VERBATIM_AUTHORS: ReadonlySet<string> = new Set<BrainstormRoleName>(["user", "supervisor"]);
-
-const MAX_RELATED_DECISIONS = 5;
-/** Shorter words ("the", "and", "a") overlap between any two texts. */
-const MIN_TOKEN_LENGTH = 4;
 
 const registered = new WeakSet<ExtensionAPI>();
 
@@ -37,17 +39,23 @@ export async function registerBrainstormTools(pi: ExtensionAPI, origin: string):
   if (mark === null) return;
   registered.add(pi);
   const brainstorm = await openBrainstorm(mark.repo);
-  pi.registerTool(withApproval(brainstorm, origin, brainstorm.role("supervisor").tool("brainstorm")) as never);
+  pi.registerTool(withApproval(brainstorm, origin, brainstorm.role("supervisor").tool(BRAINSTORM_TOOL)) as never);
 }
 
 type BrainstormTool = ReturnType<ReturnType<Brainstorm["role"]>["tool"]>;
+type ToolAnswer = Awaited<ReturnType<BrainstormTool["execute"]>>;
+/** The brainstorm tool whose write results carry this session's own seqs. */
+type RecordingTool = Omit<BrainstormTool, "execute"> & {
+  execute(...args: Parameters<BrainstormTool["execute"]>): Promise<Omit<ToolAnswer, "details"> & { details: OwnWriteDetails | undefined }>;
+};
 type ToolParams = { record: string; op: string; id?: string; data?: Record<string, unknown> };
 
 /**
- * The tool, plus `startApprovedPlan` after a successful add or edit of a plan or specification, its outcome appended to
- * the text; an edit of a specification whose wave takes no new goal is refused before anything is written.
+ * The tool, recording in its result's `details` the seq its write appended, plus `startApprovedPlan` after a successful
+ * add or edit of a plan or specification, its outcome appended to the text; an edit of a specification whose wave takes
+ * no new goal is refused before anything is written.
  */
-function withApproval(brainstorm: Brainstorm, origin: string, tool: BrainstormTool): BrainstormTool {
+function withApproval(brainstorm: Brainstorm, origin: string, tool: BrainstormTool): RecordingTool {
   return {
     ...tool,
     async execute(...args: Parameters<BrainstormTool["execute"]>) {
@@ -56,17 +64,26 @@ function withApproval(brainstorm: Brainstorm, origin: string, tool: BrainstormTo
         const refusal = await requireSpecificationEditable(brainstorm, id).then(() => null, (error: unknown) => errorText(error));
         if (refusal !== null) return { content: [{ type: "text" as const, text: refusal }], details: undefined, isError: true };
       }
+      const isWrite = op !== "list" && (BRAINSTORM_RECORDS as readonly string[]).includes(record);
+      const log = isWrite ? brainstorm.log(record as BrainstormRecordName) : undefined;
+      const seqBefore = (await log?.lastSeq()) ?? 0;
       const answer = await tool.execute(...args);
-      if (answer.isError || (op !== "add" && op !== "edit")) return answer;
+      if (answer.isError || log === undefined) return answer;
+      // Each write op appends exactly one action; another session writing meanwhile may append beside it.
+      const isThisWrite = (action: Action) => action.by === "supervisor" && action.op === op && (op === "add" || action.id === id);
+      const ownAction = (await log.since(seqBefore)).find(isThisWrite);
+      const details: OwnWriteDetails = { repo: brainstorm.repo, seqs: { [record]: ownAction === undefined ? [] : [ownAction.seq] } };
+      const recorded = { ...answer, details };
+      if (op !== "add" && op !== "edit") return recorded;
       const written = op === "add" ? { plan_name: data?.plan_name } : (await brainstorm.log(record as BrainstormRecordName).state()).find((item) => item.id === id);
       const planName = approvalPlanName(record, (written ?? null) as Item | null);
-      if (planName === undefined) return answer;
+      if (planName === undefined) return recorded;
       const outcome = await startApprovedPlan(brainstorm.repo, planName, { origin }).then(
         ({ declared, updated, waiting }) =>
           `plan ${planName}: declared waves ${declared.join(", ") || "none"}; goals changed ${updated.join(", ") || "none"}; specifications waiting ${waiting.join(", ") || "none"}`,
         (error: unknown) => `plan ${planName} did not start (the item stays written): ${errorText(error)}`,
       );
-      return { ...answer, content: [...answer.content, { type: "text" as const, text: outcome }] };
+      return { ...recorded, content: [...recorded.content, { type: "text" as const, text: outcome }] };
     },
   };
 }
@@ -82,6 +99,22 @@ function seenSeqs(repo: string, branch: Iterable<BranchEntry>): Record<string, n
   return seen;
 }
 
+/** Per log, the seqs this session's own `brainstorm` tool calls appended, read from their results on the branch. */
+function ownSeqs(repo: string, branch: Iterable<BranchEntry>): Map<string, Set<number>> {
+  const own = new Map<string, Set<number>>();
+  for (const entry of branch) {
+    const message = entry.message as ToolResultMessage | undefined;
+    if (entry.type !== "message" || message?.role !== "toolResult" || message.toolName !== BRAINSTORM_TOOL) continue;
+    const details = message.details as OwnWriteDetails | undefined;
+    if (details?.repo !== repo) continue;
+    for (const [log, seqs] of Object.entries(details.seqs)) own.set(log, new Set([...(own.get(log) ?? []), ...seqs]));
+  }
+  return own;
+}
+
+/** One line for a write of this session: the supervisor already holds its values. */
+const ownWriteLine = (action: Action): string => `seq ${action.seq} ${action.op} ${action.id} by you: ${Object.keys(action.data ?? {}).join(", ")}`;
+
 function diffCard(logs: Record<string, LogRange>, text: string): FactoryCard {
   const names = Object.entries(logs).map(([log, range]) => {
     const added = range.to_seq - range.from_seq;
@@ -96,7 +129,7 @@ function diffMessage(repo: string, logs: Record<string, LogRange>, text: string)
 }
 
 /** The supervisor's view of each brainstorm log's changes since the seqs `seen`, with the seq range read per log. */
-async function supervisorDiffs(brainstorm: Brainstorm, seen: Record<string, number>): Promise<{ text: string; logs: Record<string, LogRange> }> {
+async function supervisorDiffs(brainstorm: Brainstorm, seen: Record<string, number>, own: Map<string, Set<number>>): Promise<{ text: string; logs: Record<string, LogRange> }> {
   const logs: Record<string, LogRange> = {};
   const parts: string[] = [];
   const planRecords = new Map((await brainstorm.logs.plan.state()).map((plan) => [plan.id, plan]));
@@ -106,8 +139,11 @@ async function supervisorDiffs(brainstorm: Brainstorm, seen: Record<string, numb
     const fromSeq = seen[name] ?? 0;
     const actions = await log.since(fromSeq);
     logs[name] = { from_seq: fromSeq, to_seq: Math.max(fromSeq, ...actions.map((action) => action.seq)) };
-    const diff = log.schema("supervisor").diff(actions.filter((action) => VERBATIM_AUTHORS.has(action.by)));
-    if (diff) parts.push(`# ${name}\n${diff}`);
+    const ownSeqsOfLog = own.get(name) ?? new Set<number>();
+    const shown = log.schema("supervisor");
+    const verbatimActions = actions.filter((action) => VERBATIM_AUTHORS.has(action.by));
+    const lines = verbatimActions.map((action) => (ownSeqsOfLog.has(action.seq) ? ownWriteLine(action) : shown.diff([action]))).filter((line) => line !== "");
+    if (lines.length > 0) parts.push(`# ${name}\n${lines.join("\n")}`);
     const factoryActions = actions.filter((action) => !VERBATIM_AUTHORS.has(action.by));
     if (factoryActions.length === 0) continue;
     const liveItems = new Map((await log.state()).map((item) => [item.id, item as Item]));
@@ -131,41 +167,13 @@ async function supervisorDiffs(brainstorm: Brainstorm, seen: Record<string, numb
   return { text: parts.join("\n\n"), logs };
 }
 
-/** The distinct lowercase words of an item's title and text. */
-function tokens(item: Item): Set<string> {
-  const words = `${item.title ?? ""} ${item.text ?? ""}`.toLowerCase().split(/[^\p{L}\p{N}]+/u);
-  return new Set(words.filter((word) => word.length >= MIN_TOKEN_LENGTH));
-}
-
-/** The decisions sharing the most words with `newIdeas` but naming none of them, for the supervisor to link or ask about; "" when none. */
-function relatedDecisionsSection(newIdeas: Item[], decisions: Item[]): string {
-  const newIdeaIds = newIdeas.map((idea) => idea.id);
-  const ideaTokens = new Set(newIdeas.flatMap((idea) => [...tokens(idea)]));
-  const unlinked = decisions.filter((decision) => VERBATIM_AUTHORS.has(decision.by) && !(decision.from as string[]).some((id) => newIdeaIds.includes(id)));
-  const scored = unlinked.map((decision) => ({ decision, overlap: [...tokens(decision)].filter((token) => ideaTokens.has(token)).length }));
-  const related = scored.filter(({ overlap }) => overlap > 0).sort((a, b) => b.overlap - a.overlap).slice(0, MAX_RELATED_DECISIONS);
-  if (related.length === 0) return "";
-  const lines = related.map(({ decision }) => {
-    const from = decision.from as string[];
-    return `- ${decision.id}: ${decision.title} (from: ${from.length > 0 ? from.join(", ") : "none"})`;
-  });
-  return [
-    `# decisions that may bear on the new ideas ${newIdeaIds.join(", ")}`,
-    "Link a decision that bears on a new idea by an edit of its `from` with a reason, or ask the owner.",
-    ...lines,
-  ].join("\n");
-}
-
-/** The marked brainstorm's turn diff for its supervisor, with the live decisions most related to the turn's new ideas. */
+/** The marked brainstorm's turn diff for its supervisor. */
 export async function brainstormDiffMessage(origin: string, branch: Iterable<BranchEntry>) {
   const mark = brainstormSession(origin);
   if (mark === null) return undefined;
   const brainstorm = await openBrainstorm(mark.repo);
-  const diff = await supervisorDiffs(brainstorm, seenSeqs(mark.repo, branch));
+  const entries = [...branch];
+  const diff = await supervisorDiffs(brainstorm, seenSeqs(mark.repo, entries), ownSeqs(mark.repo, entries));
   if (diff.text === "") return undefined;
-  const ideaActionsSince = await brainstorm.logs.idea.since(diff.logs.idea.from_seq);
-  const addedIdeaIds = new Set(ideaActionsSince.filter((action) => action.op === "add").map((action) => action.id!));
-  const newIdeas = (await brainstorm.logs.idea.state()).filter((idea) => addedIdeaIds.has(idea.id)) as Item[];
-  const section = relatedDecisionsSection(newIdeas, await itemsByPriority(brainstorm.logs.decision));
-  return diffMessage(mark.repo, diff.logs, section === "" ? diff.text : `${diff.text}\n\n${section}`);
+  return diffMessage(mark.repo, diff.logs, diff.text);
 }

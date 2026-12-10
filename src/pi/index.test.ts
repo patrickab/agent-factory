@@ -582,35 +582,26 @@ describe("a factory session's brainstorm", () => {
     expect(await userTurn(pi, "custom")).toBeUndefined();
   });
 
-  test("a new idea lists at most five live decisions sharing its words, most shared first, none naming it", async () => {
+  test("the session's own tool writes come as one line of field names; the user's and another session's supervisor writes verbatim", async () => {
     const brainstorm = await openBrainstorm(repo);
-    const decisions = [
-      { title: "colour theme", text: "tui palette" },
-      { title: "flaky gates", text: "retry once" },
-      { title: "gates", text: "run once" },
-      { title: "rerun steps", text: "when failing" },
-      { title: "gate", text: "" },
-      { title: "flaky", text: "" },
-      { title: "steps", text: "" },
-    ];
-    for (const decision of decisions) await brainstorm.logs.decision.add(decision, "user");
     await markBrainstormSession(ORIGIN, repo);
     const pi = await factorySession();
-    pi.stored.push({ type: "custom_message", ...(await userTurn(pi)) });
+    const toolResult = async (params: Record<string, unknown>) => {
+      const { details } = await pi.tool("brainstorm", params);
+      pi.stored.push({ type: "message", message: { role: "toolResult", toolName: "brainstorm", details } });
+    };
+    await toolResult({ record: "idea", op: "add", data: { title: "own title", text: "own text" } });
+    await toolResult({ record: "idea", op: "edit", id: "idea-1", based_on_seq: 1, data: { text: "own edited text" } });
+    await brainstorm.logs.idea.add({ title: "owner idea", text: "owner text" }, "user");
+    await brainstorm.logs.idea.add({ title: "other session idea", text: "other text" }, "supervisor");
 
-    const idea = await brainstorm.logs.idea.add({ title: "retry flaky gates once", text: "rerun failing gate steps" }, "user");
-    await brainstorm.logs.decision.add({ title: "retry flaky gates once", text: "rerun failing gate steps", from: [idea.id] }, "supervisor");
-    const withNewIdea = await userTurn(pi);
-    const section = withNewIdea.content.split("# decisions that may bear")[1] ?? "";
-    const listedIds = [...section.matchAll(/^- (decision-\d+):/gm)].map((match) => match[1]);
-    expect(listedIds.length).toBe(5);
-    expect(listedIds.slice(0, 3)).toEqual(["decision-2", "decision-4", "decision-3"]);
-    for (const absentId of ["decision-1", "decision-8"]) expect(listedIds).not.toContain(absentId);
-    expect(withNewIdea.details.card.text).toContain("# decisions that may bear");
-    pi.stored.push({ type: "custom_message", ...withNewIdea });
-
-    await brainstorm.logs.idea.add({ title: "unrelated wording", text: "nothing shared" }, "user");
-    expect((await userTurn(pi)).content).not.toContain("# decisions that may bear");
+    const { content } = await userTurn(pi);
+    for (const verbatim of ["owner idea", "owner text", "other session idea", "other text"]) expect(content).toContain(verbatim);
+    for (const ownValue of ["own title", "own text", "own edited text"]) expect(content).not.toContain(ownValue);
+    const ownEditLines = content.split("\n").filter((line: string) => line.includes("edit idea-1"));
+    expect(ownEditLines).toHaveLength(1);
+    expect(ownEditLines[0]).toContain("text");
+    expect(content).not.toContain("decisions that may bear");
   });
 
   test("the factory's writes come as counts per plan, the owner's verbatim", async () => {

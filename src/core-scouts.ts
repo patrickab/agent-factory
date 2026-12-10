@@ -15,7 +15,7 @@ import type { AgentLaunch } from "./state.ts";
 import { git, snapshotCommit } from "./git.ts";
 import { lockHeld } from "./lock.ts";
 import { runCommand } from "./run.ts";
-import { cancelScouts, directoryPath, readScout, scoutDirs, scoutLockPath, scoutSnapshotRef, FINAL_SCOUT_STATES, SCOUT_ID_ENV, scoutView, startScout, type ScoutCaller, type ScoutCallerKind, type ScoutView } from "./scouts.ts";
+import { cancelScouts, directoryPath, readScout, scoutDirs, scoutLockPath, scoutSnapshotRef, FINAL_SCOUT_STATES, SCOUT_ID_ENV, SCOUT_LENGTHS, scoutView, startScout, type ScoutCaller, type ScoutCallerKind, type ScoutLength, type ScoutView } from "./scouts.ts";
 import { loadSettings, resolveSettings, roleTier, type Tier } from "./settings.ts";
 import { readTask } from "./tasks.ts";
 import { errorText, FactoryError } from "./util.ts";
@@ -105,8 +105,8 @@ async function runningScoutOn(mapStore: string, concern: string): Promise<string
   return null;
 }
 
-/** `tier`: the supervisor's pick (`scoutTier`); absent: the `scout` role's. `writes`: directories, as given. */
-export type ScoutRequest = { caller: ScoutCaller; plan: string | null; wave: string | null; dir: string; concern: string; questions: string[]; writes: string[]; tier?: Tier };
+/** `tier`: the supervisor's pick (`scoutTier`); absent: the `scout` role's. `writes`: directories, as given. `length`: default normal. */
+export type ScoutRequest = { caller: ScoutCaller; plan: string | null; wave: string | null; dir: string; concern: string; questions: string[]; writes: string[]; length?: ScoutLength; tier?: Tier };
 
 /** The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the scout's directory. */
 export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise<{ dir: string; joined: boolean }> {
@@ -118,9 +118,9 @@ export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise
   const commit = await git(runCommand, request.dir, ["rev-parse", "HEAD"]).catch(() => {
     throw new FactoryError("refused", `${request.dir} has no commit to stamp the map's facts with`);
   });
-  const { caller, plan, wave, dir, concern, questions } = request;
+  const { caller, plan, wave, dir, concern, questions, length = "normal" } = request;
   const agent = await scoutAgent(repo, wave, request.tier);
-  const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, mapStore, plan, writes, commit, agent, createdAt: new Date().toISOString() };
+  const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, mapStore, plan, writes, length, commit, agent, createdAt: new Date().toISOString() };
   // The toplevel, not `dir`: snapshotTree stages `.` relative to its root, so a subdir would miss files.
   const toplevel = await git(runCommand, dir, ["rev-parse", "--show-toplevel"]);
   const snapshot = await snapshotCommit(runCommand, toplevel, `chore: the folder of scout ${declaration.id}`);
@@ -149,7 +149,9 @@ export const SCOUT_HANDLERS = {
     const writes = stringsParam("scouts.start", "writes", params.writes) ?? [];
     const { caller, plan, wave } = await callerOf(dir, origin);
     const tier = scoutTier(caller.kind, params.tier);
-    const sent = await sendScout({ caller, plan, wave, dir, concern, questions, writes, tier }, env);
+    const length = params.length as ScoutLength | undefined;
+    if (length !== undefined && !SCOUT_LENGTHS.includes(length)) throw new FactoryError("invalid", `scouts.start: length must be one of ${SCOUT_LENGTHS.join(", ")}`);
+    const sent = await sendScout({ caller, plan, wave, dir, concern, questions, writes, length, tier }, env);
     if (params.wait !== true) return { scout: await scoutView(sent.dir), timedOut: false, joined: sent.joined };
     return { ...(await waitForScout(sent.dir, signal)), joined: sent.joined };
   },

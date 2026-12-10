@@ -6,6 +6,8 @@
  * - A notice is sent once per key, never again on a timer or after a restart: its key names the state it reports
  *   (round and `at`, stage event index, `silentSince`), so a changed state is a new key
  * - A look's notices start one turn at most: only its last message starts one, when any of them needs an answer
+ * - Informing wave and task notices of states older than the session's last turn before this start (`lastTurnAt`,
+ *   read once: a state changed in a live turn is never folded) arrive folded, one line per plan (`foldedNotices`)
  * - Work of this origin found interrupted is retried once (`retryInterrupted`); a second interruption is reported
  * - Peer notes (`peerNotices`), one line each, never start a turn: what other sessions' work did on the repositories
  *   of this session's open work, the repository settings another session set (keys changed since the last look), and
@@ -20,7 +22,7 @@ import type { TreeInput } from "../view-rows.ts";
 import { isPlanLanded } from "../feature-plans.ts";
 import { isFinal } from "../state.ts";
 import { claimNotices, readDelivered, type Sending } from "../notified.ts";
-import { openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice, type NoticeWave } from "../notify.ts";
+import { foldedNotices, isFoldable, openWork, peerNote, peerNotices, pendingNotices, scoutNoticeKey, type Notice, type NoticeWave } from "../notify.ts";
 import { card, notice as buildNotice } from "../cards.ts";
 import { callerKey, scoutDirs, scoutsDir, scoutView, type ScoutView } from "../scouts.ts";
 import { proofsDir, proofsOf } from "../gates-prove.ts";
@@ -48,6 +50,8 @@ export interface NotifierOptions {
   factoryCheckout: string;
   /** A scout whose report a tool call is waiting for: the call delivers it. */
   skipScout?: (id: string) => boolean;
+  /** The time of the session's last assistant message before this start; null or absent: none, nothing is folded. */
+  lastTurnAt?: string | null;
 }
 
 export interface Notifier {
@@ -98,6 +102,7 @@ async function landedPlansOf(waves: readonly NoticeWave[]): Promise<string[]> {
 
 export function startNotifier(options: NotifierOptions): Notifier {
   const { origin, send } = options;
+  const lastTurnAt = options.lastTurnAt ?? null;
   let stopped = false;
   let running: Promise<void> | undefined;
   let again = false;
@@ -252,8 +257,12 @@ export function startNotifier(options: NotifierOptions): Notifier {
     const due = notices.filter((notice) => !delivered.has(notice.key));
     if (stopped) return;
     const claimed = await claimNotices(due);
-    const startsTurn = claimed.some((notice) => notice.needsAnswer || notice.startsTurn);
-    claimed.forEach((notice, index) => send(notice.text, notice, startsTurn && index === claimed.length - 1));
+    // Only this session's claims are folded: a racing session's are its own to deliver.
+    const folded = claimed.filter((notice) => isFoldable(notice, lastTurnAt));
+    const complete = claimed.filter((notice) => !folded.includes(notice));
+    for (const line of foldedNotices(origin, folded)) send(line.text, line, false);
+    const startsTurn = complete.some((notice) => notice.needsAnswer || notice.startsTurn);
+    complete.forEach((notice, index) => send(notice.text, notice, startsTurn && index === complete.length - 1));
     for (const task of peers.tasks) if (task.state !== null && isFinal(task.state)) settledPeers.add(task.id);
     // Claimed here or by a racing session: delivered either way.
     for (const scout of scouts) if (notices.some((notice) => notice.key === scoutNoticeKey(scout.id))) reported(scout.id);

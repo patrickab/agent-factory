@@ -19,6 +19,7 @@ import { recordScoutState, recordScoutUsage, scoutDir, scoutLockPath, writeScout
 import { saveSettings } from "../settings.ts";
 import { appendArchitectEvent } from "../architect.ts";
 import { appendWaveEvent, createWave, type NewWaveEvent } from "../waves.ts";
+import { waveLockPath } from "../wave-poke.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "factory-notifier-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -64,7 +65,7 @@ async function taskOf(n: number, origin: string | null, state: string): Promise<
 }
 
 /** The extension in a session `sessionId`; `branch` = the session's entries. */
-function piSession(sessionId: string, branch: { type: string; customType?: string; data?: unknown }[] = []) {
+function piSession(sessionId: string, branch: { type: string; customType?: string; data?: unknown; message?: unknown; timestamp?: string }[] = []) {
   const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
   const sent: { message: { customType: string; content: string; details?: unknown }; options: unknown }[] = [];
   const pi = {
@@ -90,10 +91,10 @@ function piSession(sessionId: string, branch: { type: string; customType?: strin
 }
 
 /** A notifier of `origin` started directly; `sent` holds what it delivered, `peers` the keys of its peer notes. */
-function notifierOf(origin: string, factoryCheckout = scratch) {
+function notifierOf(origin: string, factoryCheckout = scratch, lastTurnAt?: string) {
   const sent: string[] = [];
   const peers: string[] = [];
-  const notifier = startNotifier({ origin, send: (text, notice) => (notice.key.startsWith("peer:") ? peers : sent).push(text), isTaskSession: () => false, factoryCheckout });
+  const notifier = startNotifier({ origin, send: (text, notice) => (notice.key.startsWith("peer:") ? peers : sent).push(text), isTaskSession: () => false, factoryCheckout, lastTurnAt });
   stops.push(() => notifier.stop());
   return { sent, peers, look: () => notifier.look() };
 }
@@ -111,7 +112,7 @@ async function scoutOf(n: number, origin: string, report?: string): Promise<stri
   const dir = scoutDir(caller, ID(n));
   // Held by this process, as by a live runner: the scout is not interrupted.
   await lockFile(scoutLockPath(dir), "held by the test");
-  await writeScoutDeclaration(dir, { id: ID(n), caller, repo: join(scratch, "repo"), cwd: scratch, concern: "how a works", questions: [], mapStore: "app", plan: null, writes: ["map/a/b"], commit: "abc", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt: "2026-01-01T00:00:00.000Z" });
+  await writeScoutDeclaration(dir, { id: ID(n), caller, repo: join(scratch, "repo"), cwd: scratch, concern: "how a works", questions: [], mapStore: "app", plan: null, writes: ["map/a/b"], length: "normal", commit: "abc", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt: "2026-01-01T00:00:00.000Z" });
   await recordScoutState(dir, "running");
   if (report !== undefined) await scoutDone(dir, report);
   return dir;
@@ -355,4 +356,45 @@ test("a notifier tells a moved factory checkout once, however many commits follo
     counts.push(session.peers.length);
   }
   expect(counts).toEqual([0, 1, 1]);
+});
+
+describe("informing notices of states before the session's last turn", () => {
+  const LAST_TURN = "2999-01-01T00:00:00.000Z";
+  const MERGED: NewWaveEvent = { kind: "stage", stage: "merged", reason: null };
+
+  /** Waves 1 and 2 merged without a plan (wave 3 building keeps their milestone open), wave 4 merged in a plan, task 5 blocked. */
+  async function informedWork(origin: string): Promise<void> {
+    process.env.MEMORY_STORE_ROOT = join(scratch, `stores-${caseSerial()}`);
+    for (const n of [1, 2]) await waveOf(n, origin, [MERGED]);
+    await waveOf(3, origin);
+    // Held by this process, as by a live runner: the open wave is not interrupted.
+    await lockFile(waveLockPath(ID(3)), "held by the test");
+    await createWave({ id: ID(4), repo: join(scratch, "repo"), tag: "p/w4", plan: `app/plan-${caseSerial()}`, title: "wave 4", request: "", branch: "wave-4", target: "main", base: "0".repeat(40), contracts: [], origin, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await appendWaveEvent(ID(4), MERGED);
+    await taskOf(5, origin, "blocked");
+  }
+
+  test("arrive as one quiet line per plan, not again after a restart; one that needs an answer arrives complete", async () => {
+    await informedWork("sess-A");
+    const session = piSession("sess-A", [{ type: "message", message: { role: "assistant" }, timestamp: LAST_TURN }]);
+    await session.emit("session_start");
+    await until(() => session.sent.length === 3);
+    const lines = session.sent.map(({ message, options }) => ({ key: (message.details as { key: string }).key, text: message.content, triggersTurn: (options as { triggerTurn: boolean }).triggerTurn }));
+    const [planless, plan, task] = lines;
+    expect([planless.text.includes("team/w1"), planless.text.includes("team/w2"), planless.triggersTurn]).toEqual([true, true, false]);
+    expect([plan.text.includes("p/w4"), plan.text.includes("team/w1"), plan.triggersTurn]).toEqual([true, false, false]);
+    expect([task.key.startsWith(`task:${ID(5)}`), task.triggersTurn]).toEqual([true, true]);
+    const restarted = notifierOf("sess-A", scratch, LAST_TURN);
+    await restarted.look();
+    expect(restarted.sent).toEqual([]);
+  });
+
+  for (const [name, lastTurnAt] of [["a state newer than the last turn", "2000-01-01T00:00:00.000Z"], ["a session without a last turn", undefined]] as const) {
+    test(`${name} arrives one by one`, async () => {
+      await informedWork("sess-A");
+      const session = notifierOf("sess-A", scratch, lastTurnAt);
+      await session.look();
+      expect(session.sent).toHaveLength(4);
+    });
+  }
 });

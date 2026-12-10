@@ -1,10 +1,15 @@
-/** Scouts: read-only pi children that answer a concern from their repository's map (`core-scouts.ts`). */
+/**
+ * Scouts: read-only pi children that answer a concern from their repository's map (`core-scouts.ts`).
+ * - The supervisor's notice carries only the report's head (RESULT, ANSWERS; section names from `prompts.ts`);
+ *   `scouts.get` and a waited `scouts.start` answer the whole report
+ */
 import { notice, scoutCard } from "./cards.ts";
 import { SCOUT_HANDLERS, SUPERVISOR_SCOUT_TIERS } from "./core-scouts.ts";
 import { feature, spec } from "./feature.ts";
 import type { Handlers } from "./feature.ts";
 import { scoutNoticeKey, type Notice } from "./notify.ts";
-import { FINAL_SCOUT_STATES, type ScoutView } from "./scouts.ts";
+import { SCOUT_REPORT_HEAD_COUNT, SCOUT_REPORT_SECTIONS } from "./prompts.ts";
+import { FINAL_SCOUT_STATES, SCOUT_LENGTHS, type ScoutView } from "./scouts.ts";
 import { short } from "./util.ts";
 
 /** `scout <id> reported`, or how else it ended. */
@@ -20,12 +25,27 @@ function startTitle({ scout, timedOut, joined }: { scout: ScoutView; timedOut: b
   return `joined scout ${id}: it runs already, started by ${starter}; your questions are not asked, it answers its own below${scout.report !== null || timedOut ? ` (${outcome})` : ""}`;
 }
 
+const sectionNames = (sections: readonly { name: string }[]) => new Set(sections.map(({ name }) => name));
+const HEAD_SECTIONS = sectionNames(SCOUT_REPORT_SECTIONS.slice(0, SCOUT_REPORT_HEAD_COUNT));
+const LATER_SECTIONS = sectionNames(SCOUT_REPORT_SECTIONS.slice(SCOUT_REPORT_HEAD_COUNT));
+
+/** The report up to its first later section (RESULT, ANSWERS); whole when no head section comes before one. */
+function reportHead(report: string): string {
+  const lines = report.split("\n");
+  const firstLater = lines.findIndex((line) => LATER_SECTIONS.has(line.trim()));
+  if (firstLater === -1) return report;
+  const hasHead = lines.slice(0, firstLater).some((line) => HEAD_SECTIONS.has(line.trim()));
+  return hasHead ? lines.slice(0, firstLater).join("\n").trimEnd() : report;
+}
+
+/** The supervisor's notice of an ended scout: the report's head as text, its `report` row names the file for the rest. */
 function scoutNotice(scout: ScoutView): Notice | null {
   if (scout.caller.kind !== "session" || scout.caller.id === null) return null;
   const ended = FINAL_SCOUT_STATES.includes(scout.state);
   if (!ended && !scout.interrupted) return null;
   const title = scoutEndTitle(scout);
-  return notice(scoutNoticeKey(scout.id), scout.caller.id, title, () => scoutCard(scout, title));
+  const headOnly = { ...scout, report: scout.report === null ? null : reportHead(scout.report) };
+  return notice(scoutNoticeKey(scout.id), scout.caller.id, title, () => scoutCard(headOnly, title));
 }
 
 export const SCOUTS = feature({
@@ -34,12 +54,13 @@ export const SCOUTS = feature({
     "scouts.start": spec(
       { summary: "Send a read-only scout that answers a concern from the repository's map", help: [
         "- A read-only pi child in the caller's working directory (or `repo`) on the scout role's tier (small by default): answers from the repository's map, explores where the map is not current, may write only the overviews of `writes`",
-        "- Its report has the sections MISSING, DECISIONS, KEY FACTS, FILES, MEMORY",
+        "- Its report has the sections RESULT (the answer to the concern) and ANSWERS (one per question), then MISSING, DECISIONS, KEY FACTS, FILES, MEMORY",
+        "- `length`: brief, normal (default) or full (the complete report); the supervisor's notice carries RESULT and ANSWERS, the report file the rest",
         "- At most four scouts of one caller run at once; more queue",
         "- A concern a scout of the same repository is already working on is joined, whoever started it: the answer is that scout, and your `questions` are not asked",
         "- `wait: true`: answers once the scout reported, after 15 minutes at the latest with what it wrote so far; else answers at once and the scout reports back when done",
         "- Answers `{scout, timedOut, joined}`: `scout` with id, state, report (once done), the directories it wrote and `contextHandle`",
-        "- Refused: invalid for an empty concern; refused when a factory agent gives `tier`, when a scout starts a scout, or when the directory has no commit",
+        "- Refused: invalid for an empty concern or an unknown length; refused when a factory agent gives `tier`, when a scout starts a scout, or when the directory has no commit",
       ].join("\n") },
       {
         concern: { type: "string", description: "What the scout finds out" },
@@ -50,6 +71,7 @@ export const SCOUTS = feature({
           items: { type: "string" },
           description: 'Directories whose overview the scout may write (repository-relative, "" the root); default none',
         },
+        length: { type: "string", enum: [...SCOUT_LENGTHS], description: "How long the report may be: brief, normal (default) or full (complete, untruncated)" },
         repo: { type: "string", description: "The directory the scout explores. Default: the current directory" },
         tier: {
           type: "string",

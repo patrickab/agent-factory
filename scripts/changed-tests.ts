@@ -7,14 +7,22 @@
  * - Reached: a changed test, the test next to a changed source, every test that imports a changed file (transitively)
  * - A failed file runs once more alone and passes as flaky; every rerun file is named in the gate helper's trailer
  *   (the output's last line), so the helper does not run the whole step again
+ * - A failing run prints only each failed file's first error lines: the factory keeps just the output's tail
+ *   (`ERROR_TAIL_CHARS`); the full output goes to a log under the OS temp dir, which outlives a proof's worktree
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, normalize } from "node:path";
 import { rerunsTrailer } from "../src/flaky-rerun.ts";
 import { CommandRunner } from "../src/run.ts";
 
 const SOURCE = /\.(ts|tsx|mts|js|mjs)$/;
 const TEST = /\.test\.(ts|tsx|mts|js|mjs)$/;
+const FIRST_ERROR_LINES = 6;
+/** Where a failure starts in `bun test` output: its error message, or the `(fail)` line of a test that timed out. */
+const FAILURE_START = /^(error\b|\(fail\))/;
+/** What ends a failure: the next test's source excerpt or result, a separator, the summary. */
+const FAILURE_END = /^(\d+ \||\(pass\)|-{3,}|\s*\d+ (pass|fail)$)/;
 const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g;
 
 /** The repo-relative paths `content` (the file at `path`) imports relatively, resolved against `exists`. */
@@ -132,6 +140,18 @@ export async function runFiles(root: string, files: string[], jobs: number): Pro
   return { results: results.sort((a, b) => a.file.localeCompare(b.file)), flaky };
 }
 
+/** The first failure's opening lines in one file's `bun test` output, blank lines dropped; from the output's start when no failure is marked. */
+export function firstErrorLines(output: string): string[] {
+  const lines = output.split("\n").map((line) => line.trimEnd());
+  const start = Math.max(0, lines.findIndex((line) => FAILURE_START.test(line)));
+  const failure: string[] = [];
+  for (const line of lines.slice(start)) {
+    if (failure.length === FIRST_ERROR_LINES || (failure.length > 0 && FAILURE_END.test(line))) break;
+    if (line !== "") failure.push(line);
+  }
+  return failure;
+}
+
 /** The gate helper's trailer (`innerReruns`): the files that passed only alone (`flaky`) and those that failed alone too (`reran`); null when none reran. */
 export function gateMarks(results: readonly FileResult[], flaky: readonly string[]): string | null {
   return rerunsTrailer(flaky, results.filter((result) => !result.passed).map((result) => result.file));
@@ -156,8 +176,14 @@ if (import.meta.main) {
   const started = Date.now();
   const { results, flaky } = await runFiles(root, tests, jobs);
   const failed = results.filter((result) => !result.passed);
-  for (const result of failed) console.log(`\n== ${result.file}: failed\n${result.output.trimEnd()}`);
-  for (const result of results.filter((entry) => entry.passed)) console.log(`ok ${result.file} ${result.seconds.toFixed(1)}s${flaky.includes(result.file) ? " (flaky: failed beside the others, passed alone)" : ""}`);
+  if (failed.length > 0) {
+    const log = join(tmpdir(), `changed-tests-${Date.now()}-${process.pid}.log`);
+    writeFileSync(log, failed.map((result) => `== ${result.file}: failed\n${result.output.trimEnd()}\n`).join("\n"));
+    for (const result of failed) console.log(`\n== ${result.file}: failed\n${firstErrorLines(result.output).join("\n")}`);
+    console.log(`\nchanged-tests: full output of the failed files: ${log}`);
+  } else {
+    for (const result of results) console.log(`ok ${result.file} ${result.seconds.toFixed(1)}s${flaky.includes(result.file) ? " (flaky: failed beside the others, passed alone)" : ""}`);
+  }
   console.log(`changed-tests: ${results.length - failed.length} passed, ${failed.length} failed in ${((Date.now() - started) / 1000).toFixed(0)}s${failed.length > 0 ? `: ${failed.map((result) => result.file).join(" ")}` : ""}`);
   const leaking = results.filter((result) => result.leftProcess).map((result) => result.file);
   if (leaking.length > 0) console.log(`changed-tests: left a process holding the output: ${leaking.join(" ")}`);

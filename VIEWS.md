@@ -85,7 +85,7 @@ type CardTask = { key: string; title: string; state: string; commit?: CardCommit
 type CardSpecification = {
   id: string; title: string;     // the specification's
   cost?: number;                 // dollars, rounded to cents (the card's cost is cents)
-  goal?: string;                 // markdown, without its heading
+  repo?: string;                 // the repository's directory name
   tasks?: CardTask[];            // of the merged waves serving it
   landed?: CardCommit[];         // squash commit of each serving wave that landed squashed
 };
@@ -101,7 +101,7 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
   follow-up holds the same parts),
   `decision` (a supervisor's action that settles something: `answers` names the notice it settles, read from state
   when the action runs; logged per origin, `decisions.list`), `action` (any other result: lists, settings, models)
-- **Plan card** (`plan`, quiet): the landing note of a plan, built by `planCard` (`src/feature-report.ts`). Head: title, `landing` (target, commit, subject), cost, `time`. Then one entry per specification of the plan (title, dollar cost, goal, `landed` commits, `tasks` with their commits; one more `other` for merged waves serving no specification), `minors` (fixed, open), and `summary` sections (deviations, owner changes, breaking changes, migrations, follow-ups, decisions (the orchestrators', from the waves' contracts), frictions, open points; only those with items). Its agent text is the plan summary. No wave ids, task ids or sibling lists
+- **Plan card** (`plan`, quiet): the landing note of a plan, built by `planCard` (`src/feature-report.ts`). Head: title, `landing` (target, commit, subject), cost, `time`. Then one entry per specification of the plan (title, repository, dollar cost, `landed` commits, `tasks` with their commits; one more `other` for merged waves serving no specification), `minors` (fixed, open), and `summary` sections (deviations, owner changes, breaking changes, migrations, follow-ups, decisions (the orchestrators', from the waves' contracts; deduplicated, at most 10 with a count of the rest), frictions, open points; only those with items). Its agent text is the plan summary. No wave ids, task ids or sibling lists
 - **Tones**: `attention` for what needs a ruling (a question, blocked, a task waiting for approve, interrupted,
   tasks that can never start, failing gates); everything else, a merged wave included, is `quiet`
 
@@ -109,7 +109,7 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
 
 Notices (`factory-notice`) and the `factory` tool's calls and results are drawn as cards (`src/pi/cards-tui.ts`):
 icon `◆`, title (toned when it needs a ruling), tag, state, cost, progress, rows, findings by severity (collapsed to
-counts), text. Lists of conventional titles (a card's `tasks`, a specification's `tasks` and `landed`, the specifications, the `landing` subject) are drawn in two aligned columns: the `type(scope)` prefix (muted, padded to the widest of the list), then the text. Collapsed, a plan card hides the specification bodies and the summary; expanded shows each specification's goal, its landed commits and tasks, and the summary sections. Readable is the default; **Alt+V** toggles every factory card of the session to the agent's text. In
+counts), text. Lists of conventional titles (a card's `tasks`, a specification's `tasks` and `landed`, the specifications, the `landing` subject) are drawn in two aligned columns: the `type(scope)` prefix (muted, padded to the widest of the list), then the text. Collapsed, a plan card hides the specification bodies and the summary; expanded shows each specification's repository, its landed commits and tasks, and the summary sections. Readable is the default; **Alt+V** toggles every factory card of the session to the agent's text. In
 a session that declared waves, a widget above the editor (`src/session-widget.ts`) draws the tree and the agents table
 that `waves.list` also answers (one view model, `src/view-rows.ts`).
 

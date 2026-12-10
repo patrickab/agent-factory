@@ -154,12 +154,12 @@ export function cardLines(card: FactoryCard, options: CardRenderOptions, theme: 
   const specificationPrefixWidth = prefixWidth(specificationTitles);
   for (const [index, specification] of specifications.entries()) {
     lines.push(...columnLines(specificationTitles[index]!, specificationPrefixWidth, theme, width, "  "));
-    const hasBody = specification.goal !== undefined || specification.landed !== undefined || specification.tasks !== undefined;
+    const hasBody = specification.repo !== undefined || specification.landed !== undefined || specification.tasks !== undefined;
     if (!options.expanded) {
       if (hasBody) hidden = true;
       continue;
     }
-    if (specification.goal !== undefined) lines.push(...markdownLines(specification.goal, width, "    "));
+    if (specification.repo !== undefined) lines.push(...indented(`${theme.fg("muted", "repo:")} ${specification.repo}`, width, "    "));
     lines.push(...titleColumns((specification.landed ?? []).map((commit) => ({ title: commit.subject })), theme, width, "    "));
     lines.push(...taskColumns(specification.tasks ?? [], theme, width, "    "));
   }

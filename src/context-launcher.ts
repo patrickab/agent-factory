@@ -78,7 +78,8 @@ export type ContextInput =
   | "pages"
   | "paths"
   | "concern"
-  | "questions";
+  | "questions"
+  | "budget";
 
 export type ContextPart =
   | string
@@ -225,6 +226,7 @@ const CONTEXTS: Record<ContextRole, RoleContext> = {
       { input: "paths" },
       { input: "concern", heading: "## Concern" },
       { input: "questions", heading: "## Questions" },
+      { input: "budget", heading: "## Report budget" },
       SCOUT_BRIEF_INSTRUCTION,
     ],
     tools: { actions: [], factoryTools: ["git", "map_read", "map_write"], otherTools: READING_AND_BASH_TOOLS },

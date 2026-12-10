@@ -12,6 +12,7 @@ import { acquireSlot, type SlotLease, type SlotOwner } from "./pi-slots.ts";
 import { createWave } from "./waves.ts";
 import type { AgentLaunch } from "./state.ts";
 import { PROMPT_SCOUT } from "./prompts.ts";
+import { SCOUTS } from "./feature-scouts.ts";
 import { signalRunner } from "./spawn.ts";
 import { writeTask } from "./tasks.ts";
 
@@ -102,6 +103,15 @@ describe("scouts.start", () => {
         await lease?.release();
       }
     }
+  });
+
+  test("a scout stores the length it is given, normal by default; an unknown length is refused", async () => {
+    const repo = makeRepo();
+    const start = (concern: string, extra: Record<string, unknown>) => callAction("scouts.start", { concern, wait: true, ...extra }, { cwd: repo, origin: "session-1" }) as Promise<{ scout: ScoutView }>;
+    expect((await start("a", {})).scout.length).toBe("normal");
+    expect((await start("b", { length: "brief" })).scout.length).toBe("brief");
+    expect((await start("c", { length: "full" })).scout.length).toBe("full");
+    await expect(start("d", { length: "huge" })).rejects.toMatchObject({ code: "invalid" });
   });
 
   test("only the supervisor picks a scout's tier, mini or small; a factory agent's scout runs on the scout role's", () => {
@@ -293,6 +303,7 @@ describe("scout records", () => {
     mapStore: "map",
     plan: null,
     writes: ["src"],
+    length: "normal",
     commit: "c",
     agent: { tier: "small", model: "a/b", thinking: null },
     createdAt: "2026-01-01T00:00:00.000Z",
@@ -334,5 +345,19 @@ describe("scout records", () => {
     expect([view.endedAt, view.runningSince]).toEqual([endedAt, runningSince]);
     expect(runningSince).not.toBeNull();
     expect(view.usage).toEqual({ input: 3, output: 2, cacheRead: 1, cacheWrite: 0, cost: 0.5 });
+  });
+
+  test("the supervisor's notice carries RESULT and ANSWERS as text and names the report file for the rest", async () => {
+    const written = declaration({ caller: { kind: "session", id: "session-1" } });
+    const dir = scoutDir(written.caller, written.id);
+    await writeScoutDeclaration(dir, written);
+    writeFileSync(join(dir, "report.md"), "RESULT\nTHE-RESULT\n\nANSWERS\n1. THE-ANSWER\n\nMISSING\n1. THE-GAP\n\nKEY FACTS\n- THE-FACT\n");
+    await recordScoutState(dir, "done");
+    const [notice] = SCOUTS.notices!([await scoutView(dir)]);
+    expect(notice.text).toContain("THE-RESULT");
+    expect(notice.text).toContain("THE-ANSWER");
+    expect(notice.text).not.toContain("THE-GAP");
+    expect(notice.text).not.toContain("THE-FACT");
+    expect(JSON.stringify(notice.card)).toContain(join(dir, "report.md"));
   });
 });

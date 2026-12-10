@@ -7,7 +7,8 @@ import { writeStore } from "./store-test-kit.ts";
 import { scoutBrief } from "./scout-runner.ts";
 import { waitForScout } from "./core-scouts.ts";
 import { lookPiSlots } from "./pi-slots.ts";
-import { scoutDir, scoutSnapshotRef, startScout, type ScoutDeclaration } from "./scouts.ts";
+import { SCOUT_REPORT_BUDGETS } from "./prompts.ts";
+import { scoutDir, scoutSnapshotRef, startScout, SCOUT_LENGTHS, type ScoutDeclaration } from "./scouts.ts";
 
 useCoreFixture();
 
@@ -33,6 +34,7 @@ function declarationIn(repo: string): ScoutDeclaration {
     mapStore: basename(repo),
     plan: null,
     writes: ["map/area/one"],
+    length: "normal",
     commit,
     agent: { tier: "small", model: "a/m", thinking: null },
     createdAt: "2000-01-01T00:00:00Z",
@@ -50,6 +52,16 @@ test("the module map comes before the listing, concern and questions", async () 
   expect(order.every((index) => index >= 0)).toBe(true);
   expect(order).toEqual([...order].sort((x, y) => x - y));
   expect(brief).not.toContain("CURRENT-FACT");
+});
+
+test("the brief carries the report budget of the scout's length, after its questions", async () => {
+  const repo = makeRepo();
+  for (const length of SCOUT_LENGTHS) {
+    const brief = (await scoutBrief({ ...declarationIn(repo), length }, repo)).text;
+    const otherBudgets = SCOUT_LENGTHS.filter((other) => other !== length).map((other) => SCOUT_REPORT_BUDGETS[other]);
+    expect(brief.indexOf(SCOUT_REPORT_BUDGETS[length])).toBeGreaterThan(brief.indexOf("QUESTION"));
+    expect(otherBudgets.some((budget) => brief.includes(budget))).toBe(false);
+  }
 });
 
 test("a scout run end to end through startScout with the host's fake pi", async () => {
