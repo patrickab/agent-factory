@@ -83,6 +83,9 @@ const POOL_LOCK_WAIT_MS = 60_000;
 /** The slot this process holds, null when none. */
 let heldSlot: number | null = null;
 
+/** The tail of this process's claims: the next claim starts after it. */
+let claimsInFlight: Promise<unknown> = Promise.resolve();
+
 /** Pool size: FACTORY_PREVIEW_SLOTS when a positive integer, else 4 at >= 64e9 bytes, 2 at >= 32e9, else 1. */
 export function previewPoolSize(env: Record<string, string | undefined>, memoryBytes: number): number {
   const override = env.FACTORY_PREVIEW_SLOTS?.trim() ?? "";
@@ -128,7 +131,14 @@ async function isRunnerAlive(runner: RunnerProcess | null): Promise<boolean> {
 }
 
 /** Switches a slot to a snapshot commit of `folder`'s working tree for `holder`; queues while every slot is held; throws FactoryError. */
-export async function claimPreviewSlot(input: { folder: string; holder: PreviewHolder; signal?: AbortSignal }): Promise<PreviewClaim> {
+export function claimPreviewSlot(input: { folder: string; holder: PreviewHolder; signal?: AbortSignal }): Promise<PreviewClaim> {
+  // One claim at a time per process: overlapping claims would each take a slot and leak the first
+  const claim = claimsInFlight.then(() => claimSlot(input));
+  claimsInFlight = claim.catch(() => undefined);
+  return claim;
+}
+
+async function claimSlot(input: { folder: string; holder: PreviewHolder; signal?: AbortSignal }): Promise<PreviewClaim> {
   const { primary } = await primaryCheckout(runCommand, input.folder);
   const repo = resolve(primary);
   const toplevel = await git(runCommand, input.folder, ["rev-parse", "--show-toplevel"]);

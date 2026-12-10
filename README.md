@@ -305,7 +305,7 @@ Read from a commit of the target branch, never from the coder's tree. Example: `
 | `merge_gates` | every check and the whole suite(s), once per wave at its review (again at its merge only when the target moved) and at a lone standard task's merge (default: `gates`); `gates.prove` runs them on a branch |
 | `protected` | globs the coder must not change (default `.factory/**`) |
 | `preview` | read by clients only (the backend's key; the factory does not read it) |
-| `preview_slot` | optional; the repository's previews, absent = none. `runner`: argv started in the slot's worktree (required); `restart_files`: globs whose change in a switch restarts the runner (name lockfiles here: a lockfile change re-copies `node_modules`); `ui_paths`: globs whose change gets a task a visual check by its reviewer |
+| `preview_slot` | optional; the repository's previews, absent = none. Read from the snapshot of the claiming caller's working tree, not from the target branch. `runner`: argv started in the slot's worktree (required); `restart_files`: globs whose change in a switch restarts the runner (name lockfiles here: a lockfile change re-copies `node_modules`); `ui_paths`: globs whose change gets a task a visual check by its reviewer |
 
 A gate step that exits 0 passes, 75 means a broken environment (the task blocks), anything else fails. A failed step
 runs once more; passing then it is recorded `flaky`. A step that reruns its own failures ends its output with

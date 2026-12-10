@@ -2,7 +2,8 @@
  * The folder side of the pi-slot pool (`pi-slots.ts` calls it while it holds the slot's lease).
  * - `prepareSlotFolder` leaves a slot folder at exactly a checkout: tracked files of that branch or commit, no other
  *   file but the overlay `.venv`, the `node_modules` snapshots and the submodule files; `keepIgnored` (a preview slot,
- *   `preview-slots.ts`) also keeps every other git-ignored file, so a runner's caches survive the switch
+ *   `preview-slots.ts`) also keeps every other git-ignored file and the `.venv` of a reused folder, so a live runner
+ *   and its caches survive the switch
  * - Commits nothing: uncommitted changes in a reused or removed folder are discarded
  * - `<git dir>/pi-slot.packages.json` records per package directory the lockfile hash its `node_modules` matches:
  *   a snapshot is cloned again once it differs from the checkout's lockfile; `hooks.after_create` runs after any clone,
@@ -39,9 +40,13 @@ export async function prepareSlotFolder(repo: string, dir: string, checkout: Slo
   } else {
     await step("abort leftover rebase", () => abortLeftoverRebase(runCommand, dir));
     await step("reset to checkout", () => resetToCheckout(repo, dir, checkout, options.keepIgnored ?? false));
-    await step("remove .venv", () => rm(join(dir, ".venv"), { recursive: true, force: true }));
   }
-  await step("agent-venv", () => createOverlayVenv(repo, dir));
+  // A preview slot's runner may be serving from the `.venv` of a reused folder: leave it alone
+  const isRunnerVenvKept = !isNewFolder && options.keepIgnored === true;
+  if (!isRunnerVenvKept) {
+    await step("remove .venv", () => rm(join(dir, ".venv"), { recursive: true, force: true }));
+    await step("agent-venv", () => createOverlayVenv(repo, dir));
+  }
   await step("packages", () => refreshPackages(repo, dir, isNewFolder));
 }
 
