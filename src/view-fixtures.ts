@@ -339,7 +339,7 @@ function planSample(): PlanAnswer {
   return { plan: PLAN, ...planStageFields(plan), specifications, waves };
 }
 
-export type AnswerSamples = { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer };
+type AnswerSamples = { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer };
 
 /** One full answer of `waves.list`, `brainstorm.get` and `plans.get` each, over one fixture brainstorm, plan and waves. */
 export function answerSamples(): AnswerSamples {

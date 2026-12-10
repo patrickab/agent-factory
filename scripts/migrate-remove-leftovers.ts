@@ -14,19 +14,27 @@ import { memoryStoreRoot } from "../src/store.ts";
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const TEST_STORE = new RegExp(`^(repo|repo-\\d+|repo-goal-from|brainstorm-repo|plan-${UUID}|report-${UUID})$`);
+// Git worktrees of served repositories may track a `*.state.json` of their own.
+const IN_WORKTREE_FOLDER = /^(waves|pi-slots)\//;
 const DEAD_FACTORY_FOLDERS = ["agent-slots", "cwd", "render-failures"];
 
 const roots = [memoryStoreRoot(), factoryHome()].filter(existsSync);
-const testStores = readdirSync(memoryStoreRoot(), { withFileTypes: true })
-  .filter((entry) => entry.isDirectory() && TEST_STORE.test(entry.name))
-  .map((entry) => join(memoryStoreRoot(), entry.name));
+const testStores = roots.includes(memoryStoreRoot())
+  ? readdirSync(memoryStoreRoot(), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory() && TEST_STORE.test(entry.name))
+      .map((entry) => join(memoryStoreRoot(), entry.name))
+  : [];
 const deadFolders = DEAD_FACTORY_FOLDERS.map((name) => join(factoryHome(), name)).filter(existsSync);
 const leftovers = [...testStores, ...deadFolders];
 for (const path of leftovers) rmSync(path, { recursive: true, force: true });
 
 // Scanned after the folders are gone, so no file is listed twice; a Set because the roots may nest.
 const stateFiles = new Set(
-  roots.flatMap((root) => readdirSync(root, { recursive: true, encoding: "utf8" }).filter((path) => path.endsWith(".state.json")).map((path) => join(root, path))),
+  roots.flatMap((root) =>
+    readdirSync(root, { recursive: true, encoding: "utf8" })
+      .filter((path) => path.endsWith(".state.json") && !IN_WORKTREE_FOLDER.test(path))
+      .map((path) => join(root, path)),
+  ),
 );
 for (const path of stateFiles) rmSync(path, { force: true });
 

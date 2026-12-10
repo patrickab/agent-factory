@@ -8,7 +8,7 @@
  * - One-time scripts the range adds run once ever (`one-time-scripts.done`, appended before the run) before the switch
  * - No code removes a release: a runner keeps the release it started from. The whole Publish holds `publish.lock`
  */
-import { appendFile, mkdir, mkdtemp, readFile, readlink, rename, rm, symlink } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, symlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { git, isAncestor, nulList } from "./git.ts";
@@ -43,10 +43,17 @@ async function currentCommit(): Promise<string | null> {
   return ifMissing(readlink(join(releasesDir(), "current")), null);
 }
 
+/** Removes the folders and archives of builds a killed Publish left; safe because `publish.lock` admits one Publish. */
+async function removeAbandonedBuilds(): Promise<void> {
+  const names = await readdir(releasesDir());
+  await Promise.all(names.filter((name) => name.startsWith(".building-")).map((name) => rm(join(releasesDir(), name), { recursive: true, force: true })));
+}
+
 /** Builds the release of `commit` unless it exists: tree and node_modules in a temporary folder, renamed once complete. */
 async function buildRelease(repo: string, commit: string): Promise<string> {
   const release = join(releasesDir(), commit);
   if (existsSync(release)) return release;
+  await removeAbandonedBuilds();
   const building = await mkdtemp(join(releasesDir(), `.building-${commit}-`));
   try {
     const archive = `${building}.tar`;
