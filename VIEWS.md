@@ -14,7 +14,7 @@ from the state. Three forms come from it:
 ## The agent's text
 
 - First line: the title, the short id (8 characters; every action accepts it), the state, progress, tag, cost in
-  dollars. Then one `label: text` line per row, one line per finding, the text, and last `next:` with the actions
+  dollars (formatted by `dollars`, `?` when unknown). Then one `label: text` line per row, one line per finding, the text, and last `next:` with the actions
   valid now
 - Only what the next decision needs in that state: a question, a failure with its output's tail, the findings, the
   merged commit. Never a path (a home reads `~`), a timestamp or a session id
@@ -84,7 +84,7 @@ type CardCommit = { sha: string; subject: string };                      // sha:
 type CardTask = { key: string; title: string; state: string; commit?: CardCommit };  // commit: its merged commit
 type CardSpecification = {
   id: string; title: string;     // the specification's
-  cost?: number;                 // dollars, rounded to cents (the card's cost is cents)
+  cost?: number;                 // dollars, unrounded (the card's cost is cents); absent while unknown
   goal?: string;                 // markdown, without its heading
   tasks?: CardTask[];            // of the merged waves serving it
   landed?: CardCommit[];         // squash commit of each serving wave that landed squashed
@@ -122,8 +122,9 @@ that `waves.list` also answers (one view model, `src/view-rows.ts`).
 - Prefix: the conventional `type(scope)` prefix of a wave's or task's title, muted, padded to the widest drawn; the description holds the text after it. Absent when no row has one
 - Name: cut at the 90th percentile of the names drawn, with `…`; the full name is in the row's detail
 - Description: text, a row in `Now`'s step (what moves it: its active agents, running task keys, or why it waits), time of day, facts (a wave's specifications, `stacked on <tags>`; a task's `stacked on <keys>`, work started on reviewed changes that have not merged yet, it merges after them; a task's state only when it needs the supervisor), joined by ` · `; a plan's map numbers (`map <n> delivered, … refused`); cut first when the canvas is narrow, cost and status stay whole
-- Header: `Factory`, `<k> cards to rule on`, `last <n> plans` then per task over the done tasks of the last ≤10 ended plans: `<$>/task` (mean of the done tasks' own cost), `all-in <$>/task` (the plans' whole cost, orchestrators, reviewers, scouts and architects included, ÷ their done tasks), `<t>/task` (mean of the done tasks' own time), `throughput <t>/task` (Σ plan duration ÷ Σ done tasks); durations read `<x>min <y>s` (`48s` under a minute), the session's total cost, `<n> active` (agents at work); no time, count or type
-- With an origin the header covers the session's whole history whatever the listing window: its listed waves, its ended waves outside the listing by their kept totals, every plan of those waves' stores and the plans whose architect it gave a turn, its agents and tasks outside waves. Narrowing by id, plan, tag or repo narrows it too
+- Header: `Factory`, `<k> cards to rule on`, `last <n> plans` then per task over the done tasks of the last ≤10 ended plans: `<$>/task` (mean of the done tasks' own cost), `all-in <$>/task` (the plans' whole cost, orchestrators, reviewers, scouts and architects included, ÷ their done tasks), `<t>/task` (mean of the done tasks' own time), `throughput <t>/task` (Σ plan duration ÷ Σ done tasks); durations read `<x>min <y>s` (`48s` under a minute), the session's total cost, `<n> active` (agents at work); no time, count or type. A cost or time that is unknown reads `?`
+- With an origin the header covers the session's whole history whatever the listing window: its listed waves, its ended waves outside the listing by their kept record (computed from their session files when it is missing), every plan of those waves' stores and the plans whose architect it gave a turn, its agents and tasks outside waves. Narrowing by id, plan, tag or repo narrows it too
+- In the `waves.list` view data `tree.unknown` lists `{kind, id, why}` for each agent whose usage or ended wave whose kept record is unknown, left out of every number above; empty when all is known
 - In the `waves.list` view data the top-level `brainstorm` is `null` outside a factory session, else `{repo, store, logs, tree, graph}` (each log `{seq, items}`; `tree` the ids of the linked tree; `graph` `{nodes, roots}`, the relation graph over records, waves, tasks and their agents (a plan's waves come from its factory plans: `factory_plans`, written by the plan's approval, any repository) (kind `agent`, with launch, cache share and cost/tokens), each node with `status` and `needsOwner`, roots with `needsOwnerCount`; as `brainstorm.get` answers); the tree's rows of kind `brainstorm` and `brainstorm-item` carry it. Details: `run/views.md` of the plan store
 
 **Rows**

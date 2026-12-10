@@ -10,7 +10,7 @@ import { readdir, realpath } from "node:fs/promises";
 import type { FactoryCard } from "./cards.ts";
 import { withContractsLock } from "./contracts.ts";
 import { byId, oneLine, type Handler } from "./core-shared.ts";
-import { approveRestingTask, cancelTask, droppedWork, refusal, retryRestingTask, taskLook, taskView, withTaskLock, type TaskView } from "./core-tasks.ts";
+import { approveRestingTask, cancelTask, droppedWork, refusal, retryRestingTask, taskLook, taskView, withTaskLock, type TaskLook, type TaskView } from "./core-tasks.ts";
 import { git } from "./git.ts";
 import { syncConflictText, syncPlanBranch } from "./feature-plans.ts";
 import { readPlanState } from "./plan-state.ts";
@@ -21,14 +21,14 @@ import { BASE_RED } from "./pipeline.ts";
 import { isFinal, type Spent, type State } from "./state.ts";
 import { listTasks, sessionTask, tasksById, writeTask, type TaskRecord } from "./tasks.ts";
 import { testFiles } from "./task-shape.ts";
-import { errorText, FactoryError, ifMissing, isBusy, short, type Usage } from "./util.ts";
+import { errorText, FactoryError, ifMissing, isBusy, short } from "./util.ts";
 import { appendWaveEvents, listWaves, readWave, removeWave, waveFinal, type NewWaveEvent, type WaveDeclaration, type WaveFile, type WaveFold, type WaveStage, type WaveView } from "./waves.ts";
 import { type TaskStates } from "./wave-tasks.ts";
 import { isWaveId, liveWaveRunners, lockWave, pokeWave, stopWaveRunners, waveLockPath, wavesDir } from "./wave-poke.ts";
 import { unlockFile } from "./lock.ts";
 import { cancelScouts } from "./scouts.ts";
 import { recordNeverStart, reproveWave } from "./wave-start.ts";
-import { lookWave, recordWaveTotals } from "./wave-views.ts";
+import { lookWave, recordWaveKept } from "./wave-views.ts";
 import { undoConflictBranch } from "./wave-fixes.ts";
 
 export type WaveActionName = "waves.add" | "waves.retry" | "waves.cancel" | "waves.remove";
@@ -123,38 +123,34 @@ export async function pokeWaveRunner(id: string, env?: RunnerEnv): Promise<void>
 }
 
 /**
- * The views of the wave's started tasks by key, their unrounded usage, their coders' own usage and their wall time by state. A started task whose record is gone
- * (removed) counts as `cancelled`: it never finishes.
+ * The looks of the wave's started tasks by key (`taskLook`), with their views and wall time by state as maps of their
+ * own. A started task whose record is gone (removed) counts as `cancelled`, it never finishes, and is listed in
+ * `missing`: its agent's usage is unknown.
  */
 export async function waveTaskViews(
   fold: WaveFold,
   read: ListingReads = {},
-): Promise<{ states: TaskStates; views: Map<string, TaskView>; usages: Map<string, Usage | null>; ownUsages: Map<string, Usage | null>; firstTurns: Map<string, Usage | null>; spents: Map<string, Spent<State | "gates">["ms"]> }> {
+): Promise<{ states: TaskStates; looks: Map<string, TaskLook>; views: Map<string, TaskView>; spents: Map<string, Spent<State | "gates">["ms"]>; missing: WaveFold["tasks"] }> {
   const records = read.records ?? await tasksById();
   const states = new Map<string, State | null>();
-  const views = new Map<string, TaskView>();
-  const usages = new Map<string, Usage | null>();
-  const ownUsages = new Map<string, Usage | null>();
-  const firstTurns = new Map<string, Usage | null>();
-  const spents = new Map<string, Spent<State | "gates">["ms"]>();
+  const looks = new Map<string, TaskLook>();
+  const missing: WaveFold["tasks"] = [];
   await Promise.all(
     fold.tasks.map(async (task) => {
       if (task.taskId === null) return;
       const record = records.get(task.taskId);
       if (record === undefined) {
         states.set(task.key, "cancelled");
+        missing.push(task);
         return;
       }
-      const { view, usage, ownUsage, firstTurnUsage, spent } = await taskLook(record, fold.stage);
-      views.set(task.key, view);
-      usages.set(task.key, usage);
-      ownUsages.set(task.key, ownUsage);
-      firstTurns.set(task.key, firstTurnUsage);
-      spents.set(task.key, spent);
-      states.set(task.key, view.state);
+      const look = await taskLook(record, fold);
+      looks.set(task.key, look);
+      states.set(task.key, look.view.state);
     }),
   );
-  return { states, views, usages, ownUsages, firstTurns, spents };
+  const ofLooks = <T>(field: (look: TaskLook) => T) => new Map([...looks].map(([key, look]) => [key, field(look)]));
+  return { states, looks, views: ofLooks((look) => look.view), spents: ofLooks((look) => look.spent), missing };
 }
 
 /** What a listing reads once for all its waves: every task record by id. */
@@ -277,7 +273,7 @@ export const WAVE_HANDLERS = {
       else await recordNeverStart(fold).catch(() => undefined);
     }
     const failures = await cancelWaveWork(id, env);
-    await recordWaveTotals(id);
+    await recordWaveKept(id);
     if (failures.length > 0) throw new FactoryError("failed", `wave ${short(id)} is cancelled, but cleaning up after it failed (${failures.join("; ")}); cancel its tasks with tasks.cancel, put its branch back by hand`);
     return { wave: (await lookWave(id)).view };
   },

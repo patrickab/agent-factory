@@ -26,7 +26,8 @@ import { runCommand } from "./run.ts";
 import { factoryHome } from "./settings.ts";
 import { create, ls } from "./store.ts";
 import { passed, type State } from "./state.ts";
-import { cents, errorText, FactoryError, outputTail, short } from "./util.ts";
+import { dollars, errorText, FactoryError, outputTail, short } from "./util.ts";
+import { cost, sumKnown, unknownRuns, type Unknown } from "./metrics.ts";
 import { listWaves, waveFinal, type WaveFile, type WaveStage } from "./waves.ts";
 import { appendPlanEvent, readPlanState, type PlanState } from "./plan-state.ts";
 
@@ -335,10 +336,10 @@ export function planStageText({ stage, landed, landingFailure }: PlanStageFields
   return "open";
 }
 
-/** `waves`: the tags of the plan's waves that name the specification, oldest first. `cost`: the sum of their cost. */
-export type SpecificationState = { cost: number; waves: string[] };
+/** `waves`: the tags of the plan's waves that name the specification, oldest first. `cost`: the sum of their known costs (dollars), null when none is known. */
+export type SpecificationState = { cost: number | null; waves: string[] };
 type WaveTaskState = { key: string; title: string; state: State | "pending"; commit: string | null; files: string[] };
-type WaveState = { id: string; tag: string; title: string; stage: WaveStage; specifications: string[]; cost: number; tasks: WaveTaskState[] };
+type WaveState = { id: string; tag: string; title: string; stage: WaveStage; specifications: string[]; cost: number | null; tasks: WaveTaskState[] };
 
 /** The ids of `declared` that are specifications of the plan: an id removed from the brainstorm since serves none. */
 export function servedSpecifications(declared: string[] | undefined, specifications: readonly { id: string }[]): string[] {
@@ -347,36 +348,41 @@ export function servedSpecifications(declared: string[] | undefined, specificati
 }
 
 /** A wave counts whole in every specification it serves, so their costs need not add up to the plan's total. */
-export function specificationState(specification: PlanSpecification, waves: readonly { tag: string; cost: number; specifications: string[] }[]): SpecificationState {
+export function specificationState(specification: PlanSpecification, waves: readonly { tag: string; cost: number | null; specifications: string[] }[]): SpecificationState {
   const serving = waves.filter((wave) => wave.specifications.includes(specification.id));
-  return { cost: cents(serving.reduce((sum, wave) => sum + wave.cost, 0)), waves: serving.map((wave) => wave.tag) };
+  return { cost: sumKnown(serving.map((wave) => wave.cost)), waves: serving.map((wave) => wave.tag) };
 }
 
 /** The plan's specifications with their state and every wave of the plan with its tasks, computed from the waves' logs. */
 const getPlan: Handler = async (params): Promise<PlanView> => {
   const { plan, waves } = await planWaves("plans.get", params);
   const specifications = await planSpecifications(plan.plan);
+  const unknown: Unknown[] = [];
   const states = await Promise.all(
     waves.map(async ({ declaration, fold }): Promise<WaveState> => {
-      const { view } = await lookWave(declaration.id);
+      const look = await lookWave(declaration.id);
+      const { view } = look;
+      // A final wave's numbers are its kept record's.
+      const runs = fold.kept?.runs ?? look.runs;
+      unknown.push(...unknownRuns(runs));
       const { views } = await waveTaskViews(fold);
       const declaredFiles = new Map(fold.tasks.map((task) => [task.key, task.files ?? []]));
       const tasks = view.tasks.map(({ key, title, state }) => ({ key, title, state, commit: views.get(key)?.merged ?? null, files: declaredFiles.get(key) ?? [] }));
-      return { id: declaration.id, tag: declaration.tag, title: declaration.title, stage: view.stage, specifications: servedSpecifications(declaration.specifications, specifications), cost: view.usage?.cost ?? 0, tasks };
+      return { id: declaration.id, tag: declaration.tag, title: declaration.title, stage: view.stage, specifications: servedSpecifications(declaration.specifications, specifications), cost: cost(runs), tasks };
     }),
   );
   const specificationStates = specifications.map((specification) => ({ ...specification, ...specificationState(specification, states) }));
-  return { plan: plan.plan, ...planStageFields(plan), specifications: specificationStates, waves: states };
+  return { plan: plan.plan, ...planStageFields(plan), specifications: specificationStates, waves: states, unknown };
 };
 
-type PlanView = { plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[] } & PlanStageFields;
+type PlanView = { plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[]; unknown: Unknown[] } & PlanStageFields;
 
 function waveMarkdown(wave: WaveState): string[] {
   const taskLine = (task: WaveTaskState) => {
     const files = task.files.length > 0 ? ` (${task.files.join(", ")})` : "";
     return `  - ${task.key}: ${task.state}${task.commit === null ? "" : ` ${short(task.commit)}`}, ${task.title}${files}`;
   };
-  return [`- ${wave.tag}: ${wave.stage}, $${wave.cost}`, ...wave.tasks.map(taskLine)];
+  return [`- ${wave.tag}: ${wave.stage}, ${dollars(wave.cost)}`, ...wave.tasks.map(taskLine)];
 }
 
 /** The plan as one markdown document: per specification what was asked, then where it stands. */
@@ -384,7 +390,7 @@ function planMarkdown(state: PlanView): string {
   const specificationStateMarkdown = (specification: PlanSpecification & SpecificationState) => [
     specificationMarkdown(specification),
     "### State",
-    `cost: $${specification.cost}`,
+    `cost: ${dollars(specification.cost)}`,
     ...state.waves.filter((wave) => specification.waves.includes(wave.tag)).flatMap(waveMarkdown),
     "",
   ];
@@ -395,7 +401,7 @@ function planMarkdown(state: PlanView): string {
 
 export function specificationRow(specification: { id: string; title: string } & SpecificationState, stages: Map<string, WaveStage> = new Map()) {
   const waves = specification.waves.map((tag) => (stages.has(tag) ? `${tag} (${stages.get(tag)})` : tag));
-  return { label: specification.id, text: `${specification.title}: $${specification.cost}${waves.length > 0 ? `, ${waves.join(", ")}` : ""}` };
+  return { label: specification.id, text: `${specification.title}: ${dollars(specification.cost)}${waves.length > 0 ? `, ${waves.join(", ")}` : ""}` };
 }
 
 function landingFailure(result: Exclude<MergeResult, { kind: "merged" }>): string {
@@ -451,10 +457,11 @@ export const PLANS = feature({
       {
         summary: "Read a plan by specification: its specifications with their state and its waves",
         help: [
-          "- Answers {plan, stage, landed, landingFailure, minorsWaves, specifications, waves}:",
+          "- Answers {plan, stage, landed, landingFailure, minorsWaves, specifications, waves, unknown}:",
           "  - stage: open, landed or landing_failed; landed {target, commit, at} | null: the last landing; landingFailure {reason, at} | null: the last failed landing, cleared by a landing; minorsWaves: ids of the minors waves the plan declared",
-          "  - specifications: the brainstorm specifications of the plan for its repository in order, each as stored {id, title, repo, today, requirements, constraints, from} plus cost and waves (tags naming it, oldest first); a wave serving several counts whole in each",
-          "  - waves: every wave of the plan once: {id, tag, title, stage, specifications, cost (its orchestrator's turns included), tasks: {key, title, state, commit (of its last merge) | null, files (declared)}[]}",
+          "  - specifications: the brainstorm specifications of the plan for its repository in order, each as stored {id, title, repo, today, requirements, constraints, from} plus cost (its waves' known costs summed) and waves (tags naming it, oldest first); a wave serving several counts whole in each",
+          "  - costs in dollars, unrounded, null when unknown; unknown: {kind, id, why}[] each agent whose usage is unknown",
+          "  - waves: every wave of the plan once: {id, tag, title, stage, specifications, cost (its agents' runs, its orchestrator included; a final wave's from its kept record), tasks: {key, title, state, commit (of its last merge) | null, files (declared)}[]}",
         ].join("\n"),
       },
       { plan: { type: "string", description: "The plan's store" } },
@@ -462,7 +469,7 @@ export const PLANS = feature({
       false,
       (_params, state: PlanView) => {
         const stages = new Map(state.waves.map((wave) => [wave.tag, wave.stage]));
-        const unserved = state.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `${wave.stage}, $${wave.cost}, serves no specification` }));
+        const unserved = state.waves.filter((wave) => wave.specifications.length === 0).map((wave) => ({ label: wave.tag, text: `${wave.stage}, ${dollars(wave.cost)}, serves no specification` }));
         const stageRow = { label: "stage", text: planStageText(state) };
         const specificationRows = state.specifications.map((specification) => specificationRow(specification, stages));
         return card("action", "quiet", `plan ${state.plan}`, { rows: [stageRow, ...specificationRows, ...unserved], text: planMarkdown(state) });

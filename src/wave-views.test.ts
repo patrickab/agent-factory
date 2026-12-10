@@ -7,12 +7,13 @@ import { callAction } from "./core.ts";
 import { startPlanStore, caseDir, caseSerial, caseTests, expectError, fakeRecord, git, makeRepo, registeredRepo, RUN, spec, startWave, taskId, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, type Listing, writeSession } from "./core-test-kit.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { appendPlanEvent } from "./plan-state.ts";
-import { lookWave, recordWaveTotals, sessionAgents, type OrchestratorView } from "./wave-views.ts";
+import { lookWave, recordWaveKept, sessionAgents, type OrchestratorView } from "./wave-views.ts";
 import type { FactoryTree, TreeRow } from "./view-rows.ts";
 import { writeMapReport } from "./map-use.ts";
 import { planNameOf } from "./feature-plans.ts";
-import { recordScoutState, recordScoutUsage, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
+import { recordScoutState, scoutDir, writeScoutDeclaration, type ScoutCaller } from "./scouts.ts";
 import { saveSettings } from "./settings.ts";
+import type { Usage } from "./util.ts";
 import { writeTask } from "./tasks.ts";
 import { waveReviewsDir } from "./wave-poke.ts";
 import { appendWaveEvent, createWave, RECENT_WAVES_MS, type WaveView } from "./waves.ts";
@@ -20,6 +21,13 @@ import { appendWaveEvent, createWave, RECENT_WAVES_MS, type WaveView } from "./w
 useCoreFixture();
 
 const test = caseTests();
+
+/** The session file of the scout in `dir`: one model call of `usage`. */
+function writeScoutSession(dir: string, usage: Usage): void {
+  const call = { type: "message", timestamp: "2026-01-01T00:00:00.000Z", message: { role: "assistant", content: [], usage: { ...usage, cost: { total: usage.cost } } } };
+  mkdirSync(join(dir, "session"), { recursive: true });
+  writeFileSync(join(dir, "session", "0_scout.jsonl"), `${JSON.stringify(call)}\n`);
+}
 
 describe("waves", () => {
   test("waves.list {origin} answers the brainstorm of a session marked by brainstorm.open, null for an unmarked one", async () => {
@@ -145,14 +153,14 @@ describe("waves", () => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
       await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt });
-      await recordScoutUsage(dir, usage(1, 0, cost));
+      writeScoutSession(dir, usage(1, 0, cost));
       await recordScoutState(dir, "done");
     };
     await scout({ kind: "wave", id }, at(4), 0.1);
     await scout({ kind: "task", id: record.id }, at(5), 0.25);
 
     const building = await lookWave(id);
-    expect(building.agents.map((agent) => [agent.type, agent.wave, agent.agent?.tier ?? null, agent.usage?.cost, agent.active])).toEqual([
+    expect(building.agents.map((agent) => [agent.type, agent.tag, agent.agent?.tier ?? null, agent.usage?.cost, agent.active])).toEqual([
       ["orchestrator", "plan/w3", null, 0.5, false],
       ["coder", "plan/w3", TASK_AGENTS.coder.tier, 1, false],
       ["reviewer", "plan/w3", "small", 2, false],
@@ -190,7 +198,7 @@ describe("waves", () => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
       await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt });
-      await recordScoutUsage(dir, { ...reviewUsage, cost: 0.25 });
+      writeScoutSession(dir, { ...reviewUsage, cost: 0.25 });
     };
     await scout({ kind: "task", id: own.id }, at(4));
     await scout({ kind: "session", id: "session-a" }, at(6));
@@ -313,7 +321,9 @@ describe("waves", () => {
     await appendWaveEvent(recent, { kind: "stage", stage: "merged", reason: null });
     for (const id of [old, otherSession]) {
       await appendWaveEvent(id, { at: longAgo, kind: "stage", stage: "cancelled", reason: null });
-      await appendWaveEvent(id, { at: longAgo, kind: "totals", cost: 1.5, tasks: 2, doneTaskTime: 0, doneTaskCost: 0, agents: {}, began: longAgo, ended: longAgo });
+      const run = { id: `reviewer:${id}`, type: "reviewer" as const, origin: null, plan: null, wave: id, task: null, started: longAgo, time: 0, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 1.5 }, firstTurn: null, active: false };
+      const tasks = ["a", "b"].map((key) => ({ key, id: `${key}-${id}`, role: "coder" as const, state: "done" as const, time: 0 }));
+      await appendWaveEvent(id, { at: longAgo, kind: "kept", runs: [run], tasks, began: longAgo, ended: longAgo });
     }
     const report = { pagesDelivered: 4, pagesCurrent: 3, confirms: 2, replacements: 1, refusedWrites: 0, pagesCited: 5, orchestratorReadsBeforeFirstTask: [] };
     await writeMapReport(store, report);
@@ -322,7 +332,7 @@ describe("waves", () => {
     expect(listing.waves.map((wave) => wave.id)).toEqual([recent]);
     const planRow = listing.tree.history.find((row) => row.kind === "plan")!;
     expect(planRow).toMatchObject({ id: `history/plan:${planNameOf(store)}`, cost: 1.5, map: { pagesDelivered: 4, pagesCurrent: 3, pagesCited: 5, confirms: 2, replacements: 1, refusedWrites: 0 } });
-    expect(planRow.rows.map((row) => [row.id, row.description, row.count])).toEqual([[`history/wave:${old}`, "t/old", { done: 2, total: 0, of: "tasks" }]]);
+    expect(planRow.rows.map((row) => [row.id, row.description, row.count])).toEqual([[`history/wave:${old}`, "t/old", { done: 2, total: 2, of: "tasks" }]]);
     expect(listing.tree.history.map((row) => row.id)).toEqual([`history/wave:${recent}`, `history/plan:${planNameOf(store)}`]);
     expect(listing.tree.header.cost).toBe(1.5);
   });
@@ -336,7 +346,7 @@ describe("waves", () => {
       const scoutId = crypto.randomUUID();
       const dir = scoutDir(caller, scoutId);
       await writeScoutDeclaration(dir, { id: scoutId, caller, repo, cwd: repo, concern: "c", questions: [], mapStore: "map", plan: null, writes: ["map/a/b"], commit: "c", agent: { tier: "small", model: "test/scout", thinking: null }, createdAt: longAgo });
-      await recordScoutUsage(dir, { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost });
+      writeScoutSession(dir, { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost });
       await recordScoutState(dir, "done");
     };
     const [old, open] = [waveId(9, 1), waveId(9, 2)];
@@ -355,7 +365,6 @@ describe("waves", () => {
     await scout({ kind: "wave", id: old }, 0.1);
     await scout({ kind: "plan", id: store }, 0.2);
     await appendWaveEvent(old, { at: longAgo, kind: "stage", stage: "merged", reason: null });
-    await recordWaveTotals(old);
     await createWave({ id: open, repo, tag: "h/open", plan: null, title: "feat: open", request: "r", branch: "main-h-open", target: "main", base: "abc", origin, createdAt: new Date().toISOString(), overrides: {} });
     const standalone = { ...fakeRecord(taskId(2), repo), origin };
     await writeTask(standalone);
@@ -369,6 +378,47 @@ describe("waves", () => {
     const footCount = windowed.agents.foot.reduce((sum, entry) => sum + entry.count, 0);
     expect([footCount, all.agents.rows.length]).toEqual([4, 4]);
     expect(windowed.tree.header.timePerTask).toBe(2 * 60_000);
+  });
+
+  test("waves.list {origin}: an ended wave outside the window reads the same from its kept record, computed without one, as looked; one that cannot be computed is unknown", async () => {
+    const repo = await registeredRepo();
+    const origin = `session-kept-${caseSerial()}`;
+    const store = `team/plan-${caseSerial()}`;
+    const longAgo = new Date(Date.now() - 2 * RECENT_WAVES_MS).toISOString();
+    const [old, broken] = [waveId(6, 1), waveId(6, 2)];
+    for (const [id, tag] of [[old, "k/old"], [broken, "k/broken"]] as const) {
+      await createWave({ id, repo, tag, plan: store, title: `feat: ${tag}`, request: "r", branch: `main-${tag}`, target: "main", base: "abc", origin, createdAt: longAgo, overrides: {} });
+    }
+    const coder = { ...fakeRecord(taskId(1), repo), wave: old, origin, createdAt: longAgo };
+    await writeTask(coder);
+    const usageEntry = { type: "usage", kind: "cache_warm", timestamp: TASK_ENTRY.timestamp, usage: { input: 5, output: 0, cost: { total: 0.25 } } };
+    const doneEntry = { type: "custom", customType: "factory-state", timestamp: new Date(Date.parse(TASK_ENTRY.timestamp) + 60_000).toISOString(), data: { state: "done", round: 1, reason: "" } };
+    writeSession(coder, [TASK_ENTRY, { type: "message", timestamp: TASK_ENTRY.timestamp, message: { role: "assistant", content: [], usage: { input: 10, output: 1, cost: { total: 0.5 } } } }, usageEntry, doneEntry]);
+    await appendWaveEvent(old, { kind: "tasks", tasks: [{ key: "t", title: coder.title, request: "r", after: [], id: coder.id }] });
+    await appendWaveEvent(old, { kind: "task", key: "t", taskId: coder.id, sessionId: coder.sessionId });
+    await appendWaveEvent(old, { at: longAgo, kind: "stage", stage: "merged", reason: null });
+    await appendWaveEvent(broken, { at: longAgo, kind: "stage", stage: "cancelled", reason: null });
+
+    const list = async (params: object) => (await callAction("waves.list", { origin, ...params }, { cwd: repo })) as Listing;
+    const oldRow = (listing: Listing) => {
+      const { cost, count, time } = listing.tree.history[0]!.rows.find((row) => row.id.endsWith(old))!;
+      return { cost, count, time };
+    };
+    const numbers = (listing: Listing) => ({ header: listing.tree.header, foot: listing.agents.foot, old: oldRow(listing) });
+    const computed = await list({});
+    await recordWaveKept(old);
+    const kept = await list({});
+    const looked = await list({ all: true });
+    expect(numbers(kept)).toEqual(numbers(computed));
+    expect(numbers(kept).old).toEqual(numbers(looked).old);
+    expect(kept.tree.header.cost).toBe(0.75);
+    expect(kept.agents.foot).toEqual(looked.agents.foot);
+
+    // An orchestrator session that cannot be read: the wave without kept record cannot be computed.
+    mkdirSync(join(orchestratorHome(broken).dir, `0_${orchestratorHome(broken).sessionId}.jsonl`), { recursive: true });
+    const { tree } = await list({});
+    expect(tree.unknown).toEqual([expect.objectContaining({ kind: "wave", id: broken })]);
+    expect(tree.history[0]!.rows.map((row) => row.id)).toEqual([`history/wave:${old}`]);
   });
 
   test("waves.list {origin}: a wave folded from its kept log has a time on every row", async () => {
@@ -386,7 +436,7 @@ describe("waves", () => {
     await appendWaveEvent(recent, { kind: "task", key: "t", taskId: record.id, sessionId: record.sessionId });
     await appendWaveEvent(recent, { kind: "stage", stage: "merged", reason: null });
     await appendWaveEvent(old, { at: longAgo, kind: "stage", stage: "merged", reason: null });
-    await appendWaveEvent(old, { at: longAgo, kind: "totals", cost: 1, tasks: 4, doneTaskTime: 0, doneTaskCost: 0, agents: {}, began: longAgo, ended: longAgo });
+    await appendWaveEvent(old, { at: longAgo, kind: "kept", runs: [], tasks: [], began: longAgo, ended: longAgo });
 
     const { tree } = (await callAction("waves.list", { origin: "session-a" }, { cwd: repo })) as Listing;
     const allRows = (rows: TreeRow[]): TreeRow[] => rows.flatMap((row) => [row, ...allRows(row.rows)]);

@@ -4,7 +4,8 @@
  * Every node gets one `status`: a question's open or answered (answered while a live decision closes it), a plan's its
  * plan's status from its stores (`GraphPlanInput`), any other node's derived for its subtree; `needsOwner` marks an open
  * question or an unapproved plan. A link to an id of no node is listed in the node's `missing`. Ideas, decisions and
- * specifications get a cost from the work items they lead to.
+ * specifications get a cost from the agents of the work items they lead to; plans, waves and tasks from the agents
+ * below them: each the `runsUsage` (metrics.ts) of those agents' runs, every run once, null while none is known.
  * Work in a subtree: a started plan's records (landed with their plan, so records above an approved plan without waves
  * read building), a wave and its tasks (landed when its plan is landed, ignored when cancelled), a standalone task.
  * Pure: `brainstormAnswer` (wave-views.ts) gathers the input. `from` may hold cycles: every walk keeps a visited set.
@@ -12,7 +13,8 @@
 import type { Item } from "memory-store";
 import { BRAINSTORM_RECORDS, type BrainstormLook, type BrainstormRecordName } from "./brainstorm.ts";
 import type { State } from "./state.ts";
-import { cacheHitRate, cents } from "./util.ts";
+import { runsUsage } from "./metrics.ts";
+import { cacheHitRate } from "./util.ts";
 import type { AgentRow } from "./wave-views.ts";
 import type { WaveStage } from "./waves.ts";
 
@@ -23,18 +25,18 @@ type GraphTokens = { input: number; output: number };
 type GraphAgent = { role: AgentRow["type"]; tier: string | null; model: string | null; thinking: string | null; cacheShare: number | null; handle: string };
 /**
  * `state`: a wave's stage, a task's state, an agent's status; null for a brainstorm record.
- * `cost` and `tokens`: an agent's own; a plan's, wave's and task's sum of the agents below it.
+ * `cost` (dollars, unrounded) and `tokens`: an agent's own; a plan's, wave's and task's those of the agents below it; null: unknown.
  * `needsOwnerCount` (roots only): nodes needing the owner in the root's subtree, the root included.
  */
-export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string | null; status: GraphStatus; cost: number; tokens: GraphTokens; from: string[]; missing: string[]; needsOwner: boolean; needsOwnerCount?: number; agent?: GraphAgent };
+export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string | null; status: GraphStatus; cost: number | null; tokens: GraphTokens | null; from: string[]; missing: string[]; needsOwner: boolean; needsOwnerCount?: number; agent?: GraphAgent };
 export type BrainstormGraph = { nodes: GraphNode[]; roots: string[] };
 export type GraphTaskInput = { id: string; title: string; state: State | "pending" };
 export type GraphWaveInput = { id: string; tag: string; title: string; planName: string; stage: WaveStage; specifications: string[]; tasks: GraphTaskInput[] };
 /** A plan's status from its stores: `planned` names none, `building` names some not all landed, `landed` all landed. */
 export type PlanStatus = "planned" | "building" | "landed";
 export type GraphPlanInput = { planName: string; status: PlanStatus };
-/** An agent hangs under its plan's plan records (`planName`) or under the wave or task `parentId`. */
-export type GraphAgentInput = { row: AgentRow } & ({ planName: string } | { parentId: string });
+/** An agent's run hangs under its plan's plan records (`planName`) or under the wave or task `parentId`. */
+export type GraphAgentInput = { run: AgentRow } & ({ planName: string } | { parentId: string });
 export type BrainstormGraphInput = { logs: BrainstormLook["logs"]; plans: GraphPlanInput[]; waves: GraphWaveInput[]; tasks: (GraphTaskInput & { from: string[] })[]; agents: GraphAgentInput[] };
 
 type WorkItem = { isLanded: boolean; isCancelled: boolean };
@@ -62,7 +64,7 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
   const answeredQuestions = new Set(input.logs.decision.items.flatMap((decision) => idsOf(decision.from)));
 
   const draft: { node: GraphNode; parents: string[]; work: WorkItem | null }[] = [];
-  const newNode = (kind: GraphNodeKind, id: string, title: string, state: string | null, status: GraphStatus = "decided", needsOwner = false): GraphNode => ({ kind, id, title, state, status, cost: 0, tokens: { input: 0, output: 0 }, from: [], missing: [], needsOwner });
+  const newNode = (kind: GraphNodeKind, id: string, title: string, state: string | null, status: GraphStatus = "decided", needsOwner = false): GraphNode => ({ kind, id, title, state, status, cost: null, tokens: null, from: [], missing: [], needsOwner });
   const parkedIdeas = new Set<string>();
   const workStatusItems = new Map<string, WorkItem>();
   for (const name of BRAINSTORM_RECORDS) {
@@ -97,11 +99,17 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
     workStatusItems.set(task.id, work);
     draft.push({ node: newNode("task", task.id, task.title, task.state), parents: task.from, work });
   }
-  for (const { row, ...parent } of input.agents) {
-    const node = newNode("agent", row.id, row.description, row.status);
-    node.cost = row.usage?.cost ?? 0;
-    node.tokens = { input: row.usage?.input ?? 0, output: row.usage?.output ?? 0 };
-    node.agent = { role: row.type, tier: row.agent?.tier ?? null, model: row.agent?.model ?? null, thinking: row.agent?.thinking ?? null, cacheShare: cacheHitRate(row.firstTurn), handle: row.id };
+  const runs = new Map<string, AgentRow>();
+  const usageOf = (node: GraphNode, agentIds: Iterable<string>) => {
+    const usage = runsUsage([...agentIds].map((id) => runs.get(id)!));
+    node.cost = usage?.cost ?? null;
+    node.tokens = usage === null ? null : { input: usage.input, output: usage.output };
+  };
+  for (const { run, ...parent } of input.agents) {
+    const node = newNode("agent", run.id, run.description, run.status);
+    runs.set(run.id, run);
+    usageOf(node, [run.id]);
+    node.agent = { role: run.type, tier: run.agent?.tier ?? null, model: run.agent?.model ?? null, thinking: run.agent?.thinking ?? null, cacheShare: cacheHitRate(run.firstTurn), handle: run.id };
     draft.push({ node, parents: "planName" in parent ? planRecordIds(parent.planName) : [parent.parentId], work: null });
   }
 
@@ -128,18 +136,15 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
 
   const nodeById = new Map(draft.map(({ node }) => [node.id, node]));
   const sumsAgents = (node: GraphNode) => node.kind === "plan" || node.kind === "wave" || node.kind === "task";
-  for (const { node } of draft.filter(({ node }) => sumsAgents(node))) {
-    const agents = [...descendantsOf(node.id)].map((id) => nodeById.get(id)!).filter((member) => member.kind === "agent");
-    node.cost = cents(agents.reduce((sum, agent) => sum + agent.cost, 0));
-    node.tokens = { input: agents.reduce((sum, agent) => sum + agent.tokens.input, 0), output: agents.reduce((sum, agent) => sum + agent.tokens.output, 0) };
-  }
+  const agentsBelow = (id: string) => [...descendantsOf(id)].filter((member) => runs.has(member));
+  for (const { node } of draft.filter(({ node }) => sumsAgents(node))) usageOf(node, agentsBelow(node.id));
 
   const workNodes = new Set(draft.flatMap(({ node, work }) => (work === null ? [] : [node.id])));
   const sumsWork = (node: GraphNode) => node.kind === "idea" || node.kind === "decision" || node.kind === "specification";
   for (const { node } of draft.filter(({ node }) => sumsWork(node))) {
-    const workItems = [...descendantsOf(node.id)].filter((id) => workNodes.has(id)).map((id) => nodeById.get(id)!);
-    node.cost = cents(workItems.reduce((sum, workNode) => sum + workNode.cost, 0));
-    node.tokens = { input: workItems.reduce((sum, workNode) => sum + workNode.tokens.input, 0), output: workItems.reduce((sum, workNode) => sum + workNode.tokens.output, 0) };
+    const workItems = [...descendantsOf(node.id)].filter((id) => workNodes.has(id));
+    // A set: a work item reached on two paths counts its agents once.
+    usageOf(node, new Set(workItems.flatMap(agentsBelow)));
   }
 
   const statusOf = (node: GraphNode, subtree: GraphNode[]): GraphStatus => {

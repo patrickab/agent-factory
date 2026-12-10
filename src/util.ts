@@ -41,11 +41,6 @@ export function outputTail(output: string, chars: number = ERROR_TAIL_CHARS): st
   return output.trim().slice(-chars) || "killed";
 }
 
-/** Cost in cents. */
-export function cents(cost: number): number {
-  return Math.round(cost * 100) / 100;
-}
-
 /** An id as the views show it: its first 8 characters. */
 export function short(id: string | null | undefined): string {
   return (id ?? "").slice(0, 8);
@@ -56,9 +51,9 @@ export function kiloTokens(tokens: number): string {
   return `${Math.round(tokens / 1000)}k`;
 }
 
-/** `$2.10`. */
-export function dollars(cost: number): string {
-  return `$${cost.toFixed(2)}`;
+/** `$2.10`; `?` for an unknown cost. */
+export function dollars(cost: number | null): string {
+  return cost === null ? "?" : `$${cost.toFixed(2)}`;
 }
 
 /** `jsonLines` of the file `path`; none when it does not exist. */

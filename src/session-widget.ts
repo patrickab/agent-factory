@@ -214,6 +214,13 @@ const NAME_PERCENTILE = 0.9;
 const FACT_SEPARATOR = " · ";
 const HEADER_NAME = "Factory";
 
+/** What a cost or time of unknown value prints. */
+const UNKNOWN = "?";
+
+function costOrUnknown(cost: number | null): string {
+  return cost === null ? UNKNOWN : dollars(cost);
+}
+
 function timeText(ms: number | null): string {
   if (ms === null) return "";
   return duration(ms) || "0s";
@@ -267,7 +274,7 @@ function headerLine(view: WidgetView): GridLine {
     nameTone: "title",
     prefix: "",
     description: joined,
-    cost: dollars(header.cost),
+    cost: costOrUnknown(header.cost),
     status: { tone: "dim", text: `${header.active} active` },
     isWorking: false,
     click: { kind: "depth" },
@@ -446,6 +453,7 @@ const PERCENT = 100;
 
 function sortValue(row: AgentRowData, column: AgentColumn): string | number | null {
   if (column === "cost") return row.usage?.cost ?? null;
+  if (column === "wave") return row.tag;
   if (column === "tier") return row.agent?.tier ?? null;
   return row[column];
 }
@@ -468,11 +476,11 @@ function sortedAgents(rows: readonly AgentRowData[], sort: WidgetState["sort"]):
 function agentCells(row: AgentRowData): Record<AgentColumn, string> {
   return {
     started: clockTime(row.started),
-    time: timeText(row.time),
+    time: row.time === null ? UNKNOWN : timeText(row.time),
     type: row.type,
     tier: row.agent?.tier ?? "",
-    wave: row.wave ?? "-",
-    cost: row.usage === null ? "" : dollars(row.usage.cost),
+    wave: row.tag ?? "-",
+    cost: costOrUnknown(row.usage?.cost ?? null),
     context: row.context === null ? "" : kiloTokens(row.context),
     cacheHit: row.cacheHit === null ? "" : `${Math.round(row.cacheHit * PERCENT)}%`,
     status: row.status,
@@ -491,7 +499,7 @@ function agentsSection(table: AgentTable, state: WidgetState, width: number): Se
   const arrow = state.sort.descending ? " ▼" : " ▲";
   const head = Object.fromEntries(AGENT_COLUMNS.map((column) => [column, column === state.sort.column ? `${columnTitle(column)}${arrow}` : columnTitle(column)])) as Record<AgentColumn, string>;
   const body = sortedAgents(table.rows, state.sort).map(agentCells);
-  const foot = table.foot.map((entry): Record<AgentColumn, string> => ({ started: "", time: timeText(entry.time), type: entry.type, tier: "", wave: "", cost: dollars(entry.cost), context: "", cacheHit: "", status: count(entry.count, "agent") }));
+  const foot = table.foot.map((entry): Record<AgentColumn, string> => ({ started: "", time: entry.time === null ? UNKNOWN : timeText(entry.time), type: entry.type, tier: "", wave: "", cost: costOrUnknown(entry.cost), context: "", cacheHit: "", status: count(entry.count, "agent") }));
   const widths = Object.fromEntries(AGENT_COLUMNS.map((column) => [column, Math.max(...[head, ...body, ...foot].map((cells) => columns(cells[column])))])) as Record<AgentColumn, number>;
   const starts: number[] = [];
   const lineOf = (cells: Record<AgentColumn, string>): string => {

@@ -37,10 +37,11 @@ import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, 
 import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
-import { addUsage, cents, FactoryError, isRecord, jsonLines, piUsage, short, writeAtomic, type Usage } from "./util.ts";
-import { listWaves, readWave, THINKING_LEVELS, waveFinal, type WaveStage } from "./waves.ts";
+import { addUsage, FactoryError, isRecord, jsonLines, NO_USAGE, short, writeAtomic, type Usage } from "./util.ts";
+import { listWaves, readWave, THINKING_LEVELS, waveFinal, type WaveFold, type WaveStage } from "./waves.ts";
 import { pokeWave } from "./wave-poke.ts";
-import { cancelScouts, scoutUsage } from "./scouts.ts";
+import { callUsage, taskUsage } from "./metrics.ts";
+import { cancelScouts, scoutDirs, scoutSessionPath, scoutView, type ScoutCaller, type ScoutView } from "./scouts.ts";
 import { slotWaitingFor } from "./test-slots.ts";
 import { lookPiSlots, type SlotWait } from "./pi-slots.ts";
 
@@ -92,7 +93,7 @@ export interface TaskView {
   agents: TaskAgents | null;
   /** One per `factory-round` entry, oldest first; [] before the first. */
   rounds: TaskRound[];
-  /** Coder messages, reviews and the task's scouts together; `input` is uncached input tokens. Null before any. */
+  /** Its whole usage (`taskUsage`): its coder's calls, its scouts' and its review records; cost in dollars, unrounded. Null: unknown. */
   usage: Usage | null;
   /** The coder's last message (its text), null before one. The answer to the commit message ask does not count. */
   lastMessage: string | null;
@@ -174,26 +175,31 @@ export async function pendingWaveTask(wanted: string): Promise<{ id: string; key
 }
 
 /**
- * The stage of the record's wave, null outside one, `removed` when its wave is gone. `known`: the stage the caller
+ * The fold of the record's wave, null outside one, `removed` when its wave is gone. `known`: the fold the caller
  * read already (`waveTaskViews`).
  */
-async function taskWaveStage(record: TaskRecord, known?: WaveStage): Promise<WaveStage | "removed" | null> {
+async function taskWave(record: TaskRecord, known?: WaveFold): Promise<WaveFold | "removed" | null> {
   if (record.wave === null) return null;
   if (known !== undefined) return known;
   try {
-    return (await readWave(record.wave)).fold.stage;
+    return (await readWave(record.wave)).fold;
   } catch (error) {
     if (error instanceof FactoryError && error.code === "not_found") return "removed";
     throw error;
   }
 }
 
+/** The stage `refusal` reads of a task's wave (`taskWave`). */
+function stageOf(wave: WaveFold | "removed" | null): WaveStage | "removed" | null {
+  return wave === "removed" || wave === null ? wave : wave.stage;
+}
+
 /** What a task's session file says (`sessionSummary`): a function of its content only. `usage` unrounded. */
 export interface SessionSummary {
   snapshot?: Snapshot;
-  /** Coder messages and reviews. */
+  /** Its own model calls and the reviews handed to it. */
   usage: Usage | null;
-  /** The session's own assistant messages, without the reviews handed to it. */
+  /** The session's own model calls (`metrics.ts`), without the reviews handed to it. */
   ownUsage: Usage | null;
   /** The usage of the first assistant message carrying one; review entries are not the session's own turn. */
   firstTurnUsage: Usage | null;
@@ -236,15 +242,15 @@ export function summarize(entries: Record<string, unknown>[]): SessionSummary {
       const began = earlier?.began ?? Date.parse(String(entry.timestamp)) - review.wallMs;
       reviews = { began, wallMs: (earlier?.wallMs ?? 0) + review.wallMs, usage: addUsage(earlier?.usage ?? null, review.usage) };
     }
+    const requestUsage = callUsage(entry);
+    usage = addUsage(usage, requestUsage);
+    ownUsage = addUsage(ownUsage, requestUsage);
     if (entry.type !== "message" || !isRecord(entry.message)) continue;
     const message = entry.message;
     const text = messageText(message).trim();
     if (message.role === "user" && !isFactoryPrompt(text)) answeringCommitAsk = false;
     if (message.role !== "assistant") continue;
     if (text !== "" && !answeringCommitAsk) lastMessage = text;
-    const requestUsage = piUsage(message.usage);
-    usage = addUsage(usage, requestUsage);
-    ownUsage = addUsage(ownUsage, requestUsage);
     firstTurnUsage ??= requestUsage;
     if (requestUsage !== null) context = requestUsage.input + requestUsage.cacheRead + requestUsage.cacheWrite;
   }
@@ -296,11 +302,36 @@ export async function sessionSummary(sessionPath: string | null): Promise<Sessio
   return summary;
 }
 
+/** A scout's view, its own usage (contract runs: null once it began running without a session file), the tokens its session holds now and its first turn's usage. */
+export type ScoutRead = { view: ScoutView; usage: Usage | null; context: number | null; firstTurn: Usage | null };
+
+/** The scouts started for `caller`, oldest first. */
+export async function readScouts(caller: ScoutCaller): Promise<ScoutRead[]> {
+  const reads = (await scoutDirs(caller)).map(async (dir) => {
+    const sessionPath = await scoutSessionPath(dir);
+    const view = await scoutView(dir);
+    const { ownUsage, context, firstTurnUsage } = await sessionSummary(sessionPath);
+    const isUnknown = sessionPath === null && view.runningSince !== null;
+    return { view, usage: isUnknown ? null : (ownUsage ?? { ...NO_USAGE }), context, firstTurn: firstTurnUsage };
+  });
+  return (await Promise.all(reads)).sort((a, b) => a.view.createdAt.localeCompare(b.view.createdAt));
+}
+
+/** A task's review records (contract review-records): its wave's `task_review` events of it, or outside a wave the reviews handed to its session. */
+function taskReviewRecords(taskId: string, wave: WaveFold | null, sessionReviews: ReviewTotal | null): { usage: Usage | null }[] {
+  if (wave !== null) return wave.taskReviews.filter((review) => review.taskId === taskId);
+  return sessionReviews === null ? [] : [sessionReviews];
+}
+
+/** What `taskLook` answers. */
+export type TaskLook = { view: TaskView; ownUsage: Usage | null; firstTurnUsage: Usage | null; reviews: ReviewTotal | null; spent: Spent<State | "gates">["ms"]; scouts: ScoutRead[] };
+
 /**
- * The task as clients see it, its unrounded usage for sums (the view shows cents), its coder's own usage (no reviews,
- * no scouts), its reviews together and its wall time by state. `knownWaveStage`: its wave's stage, read already.
+ * The task as clients see it, its coder's own usage (no reviews, no scouts; null: unknown, its session file missing
+ * while no runner starts it), its reviews handed to its session together, its wall time by state and its scouts.
+ * `knownWave`: its wave's fold, read already.
  */
-export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): Promise<{ view: TaskView; usage: Usage | null; ownUsage: Usage | null; firstTurnUsage: Usage | null; reviews: ReviewTotal | null; spent: Spent<State | "gates">["ms"] }> {
+export async function taskLook(record: TaskRecord, knownWave?: WaveFold): Promise<TaskLook> {
   // Liveness before the state: a runner writes its last state before it exits, so a state read after a dead runner is
   // its last one; read the other way round, a runner that wrote `done` and exited in between looks interrupted.
   const runners = await liveRunners(record);
@@ -308,10 +339,14 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
   const isQueuedForPiSlot = running && (await lookPiSlots()).waiting.some((owner) => owner.kind === "task" && owner.id === record.id);
   const waitingForSlot = (await slotWaitingFor(runners)) ?? (isQueuedForPiSlot ? "pi-slot" : undefined);
   const sessionPath = (await sessionFilePath(record.sessionDir, record.sessionId)) ?? null;
-  const { snapshot, usage: sessionUsage, ownUsage, firstTurnUsage, reviews, lastMessage, context, rounds, turnEnded } = await sessionSummary(sessionPath);
+  const { snapshot, ownUsage: sessionOwnUsage, firstTurnUsage, reviews, lastMessage, context, rounds, turnEnded } = await sessionSummary(sessionPath);
   const agents = snapshot?.task.agents ?? null;
   const isOwnReviewer = record.wave === null;
-  const usage = addUsage(sessionUsage, await scoutUsage({ kind: "task", id: record.id }));
+  const ownUsage = sessionPath === null && !running ? null : (sessionOwnUsage ?? { ...NO_USAGE });
+  const wave = await taskWave(record, knownWave);
+  const scouts = await readScouts({ kind: "task", id: record.id });
+  const runs = [{ task: record.id, usage: ownUsage }, ...scouts.map((scout) => ({ task: record.id, usage: scout.usage }))];
+  const usage = taskUsage(runs, taskReviewRecords(record.id, wave === "removed" ? null : wave, reviews), record.id);
   // The task has a state once it wrote a `factory-state` entry.
   const last = snapshot?.at ? snapshot : null;
   const { sessionDir: _dir, contracts: _contracts, contractNotes: _notes, start: _start, ...fields } = record;
@@ -330,7 +365,7 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
     settings: snapshot?.task.settings ?? null,
     agents,
     rounds: agents === null ? [] : rounds.map(({ round, trigger, reviewed }) => ({ round, trigger, coder: agents.coder, reviewer: reviewed && isOwnReviewer ? agents.reviewer : null })),
-    usage: usage === null ? null : { ...usage, cost: cents(usage.cost) },
+    usage,
     lastMessage,
     context,
     failure: last?.state === "blocked" ? last.failure : null,
@@ -346,9 +381,9 @@ export async function taskLook(record: TaskRecord, knownWaveStage?: WaveStage): 
     silentSince: running && last?.state === "running" && !waitingForSlot && sessionPath !== null ? await silentSince(sessionPath, turnEnded, record.sessionId) : null,
     ...(snapshot?.timeouts ? { timeouts: snapshot.timeouts } : {}),
   };
-  const waveStage = await taskWaveStage(record, knownWaveStage);
+  const waveStage = stageOf(wave);
   const spent = snapshot ? spentUntil(snapshot, view.interrupted, new Date().toISOString()) : {};
-  return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, waveStage) === null) }, usage, ownUsage, firstTurnUsage, reviews, spent };
+  return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, waveStage) === null) }, ownUsage, firstTurnUsage, reviews, spent, scouts };
 }
 
 /** `TaskView.silentSince` of a task running in `sessionPath`. */
@@ -364,7 +399,7 @@ export async function taskView(record: TaskRecord): Promise<TaskView> {
 
 /**
  * Why the task refuses `action`, null when it takes it: the one check of each task action, which its handler throws and
- * `TaskView.actions` lists. `waveStage`: its wave's (`taskWaveStage`). A task of a wave that left `building` takes no
+ * `TaskView.actions` lists. `waveStage`: its wave's (`taskWave`). A task of a wave that left `building` takes no
  * more work but the answer to its question (invariant 2): from its review on, the gates and the reviewer have seen the
  * wave's branch, and a commit of the task would reach it unseen (or, once merged, be lost). A done task its wave still
  * counts on (neither merged, cancelled nor removed) is not removed: removed, it would count as cancelled and strand the
@@ -405,7 +440,7 @@ export function refusal(view: Omit<TaskView, "actions">, action: TaskActionName,
 
 /** Throws the task's refusal of `action`. */
 async function requireAction(record: TaskRecord, view: TaskView, action: TaskActionName): Promise<void> {
-  const refused = refusal(view, action, await taskWaveStage(record));
+  const refused = refusal(view, action, stageOf(await taskWave(record)));
   if (refused !== null) throw refused;
 }
 

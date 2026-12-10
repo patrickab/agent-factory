@@ -15,7 +15,7 @@ import { TASK_SESSION_ENV } from "../runner.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { taskLockPath, writeTask, type TaskRecord } from "../tasks.ts";
 import { lockFile } from "../lock.ts";
-import { recordScoutState, recordScoutUsage, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
+import { recordScoutState, scoutDir, scoutLockPath, writeScoutDeclaration } from "../scouts.ts";
 import { saveSettings } from "../settings.ts";
 import { appendArchitectEvent } from "../architect.ts";
 import { appendWaveEvent, createWave, type NewWaveEvent } from "../waves.ts";

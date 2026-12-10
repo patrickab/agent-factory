@@ -10,7 +10,7 @@ import { acquireSlot, type PiSlot, type SlotLease } from "./pi-slots.ts";
 import { type ReviewEachDeps } from "./review-each.ts";
 import { CommandRunner } from "./run.ts";
 import { appendWaveEvents, waveFinal, type NewWaveEvent, type WaveDeclaration, type WaveFold, type WaveReason, type WaveStage } from "./waves.ts";
-import { recordWaveTotals } from "./wave-views.ts";
+import { recordWaveKept } from "./wave-views.ts";
 
 /** How often the wait looks for the poke marker. */
 export const MARKER_POLL_MS = 200;
@@ -71,7 +71,7 @@ export async function moveStage(fold: WaveFold, from: WaveStage, choose: Chooser
   const recorded = written === null ? null : (chosen as StageChoice | null);
   if (recorded === null) log(id, `left ${from} meanwhile: the stage change is not recorded`);
   else log(id, `${from} -> ${recorded.to}${recorded.reason ? ` (${recorded.reason})` : ""}${recorded.detail === null ? "" : `: ${recorded.detail}`}`);
-  if (recorded !== null && waveFinal(recorded.to)) await recordWaveTotals(id);
+  if (recorded !== null && waveFinal(recorded.to)) await recordWaveKept(id);
   return recorded;
 }
 

@@ -20,7 +20,8 @@ import type { FactoryCard } from "./cards.ts";
 import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { Log, record, type Fold } from "memory-store";
 import { dirname, join } from "node:path";
-import type { ModelRole, Tier, StoredSettings } from "./settings.ts";
+import type { Tier, StoredSettings } from "./settings.ts";
+import type { Kept, WaveTime } from "./metrics.ts";
 import { closeSpan, isFinal, type AgentLaunch, type Finding, type MergeData, type MinorFinding, type NoteData, type Spent, type State } from "./state.ts";
 import type { SlotWait } from "./pi-slots.ts";
 import { withLock } from "./lock.ts";
@@ -237,28 +238,8 @@ export type WaveEvent =
   | { at: string; kind: "ruling"; key: string | null }
   /** A step of its runner ran into a limit (`timedOut`). */
   | ({ at: string; kind: "timeout" } & Timeout)
-  /** What the wave spent and finished, recorded once it reached a final stage (`recordWaveTotals`). */
-  | ({ at: string; kind: "totals" } & Totals);
-
-/** Per agent type: how many agents, their cost in dollars (unrounded) and their summed row time in ms. */
-export type AgentTotal = { count: number; cost: number; time: number };
-
-/** What an ended wave spent and finished, kept in its fold for the factory's totals without reading its tasks or agents. */
-export type Totals = {
-  /** Dollars, unrounded: the wave's whole cost (`WaveView.usage.cost`). */
-  cost: number;
-  /** Done tasks. */
-  tasks: number;
-  /** The done tasks' own time summed, ms: each task's time over all its states (`WaveView.tasks[].time`). */
-  doneTaskTime: number;
-  /** The done tasks' own cost summed, dollars (their `usage.cost`, scouts included). */
-  doneTaskCost: number;
-  /** By `AgentRow.type`; a type without an agent is absent. */
-  agents: Partial<Record<ModelRole | TaskRole, AgentTotal>>;
-  /** ISO wall interval: its start event (else its declaration) to its final stage. */
-  began: string;
-  ended: string;
-};
+  /** The wave's runs and task facts, recorded once it reached a final stage (`recordWaveKept`). */
+  | ({ at: string; kind: "kept" } & Kept);
 
 /** The orchestrator's ruling turns at most on one task's blocks, and on one wave's rejections and failed suites together; then the supervisor rules. */
 const ORCHESTRATOR_RULINGS = 2;
@@ -366,14 +347,14 @@ export interface WaveFold extends WaveDeclaration {
   spent: Spent<WaveStage>;
   /** The `timeout` events, oldest first. */
   timeouts: ({ at: string } & Timeout)[];
-  /** Its last `totals` event; absent before it ended. */
-  totals?: Totals;
+  /** Its last `kept` event; absent before it ended. */
+  kept?: Kept;
 }
 
-/** An ended wave's fold with its kept totals. */
-export type EndedFold = WaveFold & { totals: Totals };
+/** An ended wave's fold with its kept record. */
+export type EndedFold = WaveFold & { kept: Kept };
 
-/** A scout as a view row: `usage.cost` in cents, `context` the tokens its session holds now. */
+/** A scout as a view row: `usage` its own calls (cost in dollars, unrounded; null: unknown), `context` the tokens its session holds now. */
 export type ScoutRow = { id: string; concern: string; state: ScoutState | "interrupted"; usage: Usage | null; context: number | null };
 
 /** A wave as every client sees it (the contract's shape); the core builds it from the fold and the tasks. */
@@ -418,7 +399,7 @@ export interface WaveView extends Omit<WaveDeclaration, "overrides" | "after" | 
   /** What `tasks.update` and `waves.update` changed, oldest first. */
   updates: WaveUpdate[];
   usage: Usage | null;
-  /** Where its wall time went (`waveTime`), computed when read. */
+  /** Where its wall time went (`waveTime` of `metrics.ts`), computed when read. */
   time: WaveTime;
   timeouts: ({ at: string } & Timeout)[];
   /**
@@ -448,7 +429,7 @@ type WaveState = { declaration: WaveDeclaration; fold: WaveFold } | null;
 
 const WAVE_FOLD: Fold<WaveState> = {
   // A new version whenever `applyWaveEvent` or `WaveFold` changes: memory-store then replays each wave once.
-  version: "1",
+  version: "2",
   initial: null,
   // Steps in place: memory-store hands each fold a state of its own, parsed from its file or replayed from `initial`.
   step(state, action) {
@@ -818,9 +799,9 @@ function applyWaveEvent(fold: WaveFold, declaration: WaveDeclaration, event: Wav
       fold.taskReviews.push({ ...review, findings: review.findings.map((finding) => ({ ...finding })) });
       break;
     }
-    case "totals": {
-      const { kind: _kind, at: _at, ...totals } = event;
-      fold.totals = totals;
+    case "kept": {
+      const { kind: _kind, at: _at, ...kept } = event;
+      fold.kept = kept;
       break;
     }
     default:
@@ -907,27 +888,4 @@ function foldUpdate(fold: WaveFold, event: Extract<WaveEvent, { kind: "update" }
     }
   }
   fold.updates.push({ at: event.at, key: event.key ?? null, fields });
-}
-
-/** Wall time in ms. Parallel tasks sum, so the parts may exceed `total` (from its first `building` to its end or now). */
-export type WaveTime = { coding: number; gates: number; review: number; merge: number; waiting: number; total: number };
-
-/**
- * Where the wave's wall time went, until `now`. `tasks`: each started task's time by state (`spentUntil`). The wave's
- * `reviewing` and `merging` time not spent in its gates or reviews is its rebase and landing (`merge`); `queued` counts nowhere.
- */
-export function waveTime(fold: WaveFold, tasks: readonly Spent<State | "gates">["ms"][], interrupted: boolean, now: string): WaveTime {
-  const { queued: _queued, ...ms } = waveFinal(fold.stage) ? fold.spent.ms : closeSpan(fold.spent, interrupted ? "blocked" : fold.stage, now).ms;
-  const of = (stage: keyof typeof ms) => ms[stage] ?? 0;
-  const sum = (key: State | "gates") => tasks.reduce((total, task) => total + (task[key] ?? 0), 0);
-  const gates = fold.gates.reduce((total, gate) => total + gate.wallMs, 0);
-  const reviews = fold.reviews.reduce((total, review) => total + review.wallMs, 0);
-  return {
-    coding: sum("running"),
-    gates: sum("gates") + gates,
-    review: sum("reviewing") + reviews,
-    merge: sum("merging") + of("reviewing") + of("merging") - gates - reviews,
-    waiting: sum("waiting_answer") + sum("blocked") + of("blocked"),
-    total: Object.values(ms).reduce((total, part) => total + part, 0),
-  };
 }

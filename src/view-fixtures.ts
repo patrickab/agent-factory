@@ -110,7 +110,9 @@ export function wave(over: Partial<WaveView> = {}): WaveView {
   };
 }
 
-/** An ended wave as its fold keeps it: merged at `spent.since`, with its kept totals. */
+const FOLD_TASK_ID = `record00-1111-4222-8333-944445555666`;
+
+/** An ended wave as its fold keeps it: merged at `spent.since`, with its kept record of one done task and its coder. */
 export function waveFold(over: Partial<EndedFold> = {}): EndedFold {
   return {
     id: WAVE_ID,
@@ -143,7 +145,12 @@ export function waveFold(over: Partial<EndedFold> = {}): EndedFold {
     gatedCommit: null,
     spent: { since: "2025-01-02T10:30:00.000Z", ms: {} },
     timeouts: [],
-    totals: { cost: 1, tasks: 1, doneTaskTime: 1_200_000, doneTaskCost: 0.5, agents: { coder: { count: 1, cost: 1, time: 1_800_000 } }, began: "2025-01-02T10:00:00.000Z", ended: "2025-01-02T10:30:00.000Z" },
+    kept: {
+      runs: [{ id: `coder:${FOLD_TASK_ID}`, type: "coder", origin: SESSION, plan: null, wave: WAVE_ID, task: FOLD_TASK_ID, started: "2025-01-02T10:01:00.000Z", time: 1_800_000, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 1 }, firstTurn: null, active: false }],
+      tasks: [{ key: "record", id: FOLD_TASK_ID, role: "coder", state: "done", time: 1_200_000 }],
+      began: "2025-01-02T10:00:00.000Z",
+      ended: "2025-01-02T10:30:00.000Z",
+    },
     ...over,
   };
 }
@@ -217,10 +224,14 @@ export const NOW = "2025-01-02T11:00:00.000Z";
 
 export function agent(over: Partial<AgentRow> & Pick<AgentRow, "id" | "type">): AgentRow {
   return {
+    origin: SESSION,
+    plan: null,
+    wave: WAVE_ID,
+    task: null,
     started: "2025-01-02T10:01:00.000Z",
     time: 60_000,
     agent: { tier: "big", model: "test/big", thinking: null },
-    wave: "factory/w1",
+    tag: "factory/w1",
     usage: { input: 100, output: 2000, cacheRead: 300, cacheWrite: 0, cost: 1.5 },
     context: 4000,
     cacheHit: 0.75,
@@ -236,15 +247,19 @@ export function agent(over: Partial<AgentRow> & Pick<AgentRow, "id" | "type">): 
 /** A wave's look as the tree reads it: the default wave with an agent of each type (orchestrator, reviewer, a coder per started task, a scout). */
 export function waveLook(over: Partial<TreeWave> = {}): TreeWave {
   const view = over.view ?? wave();
-  const coders = view.tasks.filter((row) => row.state !== "pending").map((row) => agent({ id: `coder:${row.id}`, type: "coder", wave: view.tag, status: row.state, active: row.state === "running", name: row.key, description: row.title }));
+  const coders = view.tasks.filter((row) => row.state !== "pending").map((row) => agent({ id: `coder:${row.id}`, type: "coder", wave: view.id, task: row.id, tag: view.tag, status: row.state, active: row.state === "running", name: row.key, description: row.title }));
+  const place = { wave: view.id, tag: view.tag };
+  const agents = over.agents ?? [
+    agent({ id: `orchestrator:${view.id}`, type: "orchestrator", ...place, started: view.createdAt, status: "orchestrating", active: true, description: "orchestrating" }),
+    agent({ id: `reviewer:${view.id}`, type: "reviewer", ...place }),
+    ...coders,
+    agent({ id: "scout:5c0a1234-0000-4000-8000-000000000001", type: "scout", ...place, status: "running", active: true, description: "how a.txt is made" }),
+  ];
   return {
     view,
-    agents: [
-      agent({ id: `orchestrator:${view.id}`, type: "orchestrator", wave: view.tag, started: view.createdAt, status: "orchestrating", active: true, description: "orchestrating" }),
-      agent({ id: `reviewer:${view.id}`, type: "reviewer", wave: view.tag }),
-      ...coders,
-      agent({ id: "scout:5c0a1234-0000-4000-8000-000000000001", type: "scout", wave: view.tag, status: "running", active: true, description: "how a.txt is made" }),
-    ],
+    agents,
+    runs: agents,
+    unknown: [],
     began: view.createdAt,
     ended: null,
     ...over,
@@ -260,7 +275,7 @@ export function planView(over: Partial<PlanView> = {}): PlanView {
     plan: PLAN,
     architect,
     usage,
-    agents: [agent({ id: `architect:${PLAN}`, type: "architect", wave: null, started: at, time: 300_000, status: "done", description: "done", usage })],
+    agents: [agent({ id: `architect:${PLAN}`, type: "architect", origin: null, plan: PLAN, wave: null, tag: null, started: at, time: 300_000, status: "done", description: "done", usage })],
     ...over,
   };
 }
@@ -330,7 +345,7 @@ export const FIXTURES: Record<string, { params: unknown; result: unknown }> = {
       waves: LISTED.map((look) => look.view),
       orchestrators: [],
       plans: [planView()],
-      tree: factoryTree({ waves: LISTED, plans: [planView()], maps: {}, others: [], ended: [], brainstorm: null }, NOW),
+      tree: factoryTree({ waves: LISTED, plans: [planView()], maps: {}, others: [], ended: [], unknown: [], brainstorm: null }, NOW),
       agents: agentTable(LISTED, [planView()], [], []),
     },
   },

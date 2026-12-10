@@ -8,7 +8,8 @@
  * - `name`: the name of the row that opened it, in full, first on the facts line (a grid cuts long names)
  * - A wave's orchestrator (`orchestratorDetail`, an `OrchestratorView`): the contracts it wrote, the tasks it wrote,
  *   its questions with their answers, each in order of writing
- * - A wave's reviewer (`reviewerDetail`): its task reviews and the wave's own passes, oldest first, with their findings
+ * - A wave's reviewer (`reviewerDetail`): its task reviews and the wave's own passes, oldest first, with their findings;
+ *   its cost the review records' (`cost` of metrics.ts), which sum to its session's
  * - A plan's architect (`architectDetail`, its log): its turns, the last done turn's decisions and per specification its contracts
  */
 import type { TaskView, TimelineEntry } from "./core-tasks.ts";
@@ -18,6 +19,7 @@ import type { ArchitectEvent } from "./architect.ts";
 import type { WaveReview, WaveTaskReview, WaveView } from "./waves.ts";
 import { type AgentLaunch, isFinal, type Finding } from "./state.ts";
 import { dollars, kiloTokens } from "./util.ts";
+import { cost } from "./metrics.ts";
 
 /** Lines of a failed gate's output shown. */
 const GATE_TAIL_LINES = 15;
@@ -105,10 +107,9 @@ function reviewBlock(review: WaveReview, who: string): string {
 
 export function reviewerDetail(wave: Pick<WaveView, "tag" | "reviews"> & { taskReviews: readonly WaveTaskReview[] }): string {
   const all = [...wave.taskReviews, ...wave.reviews];
-  const cost = all.reduce((total, review) => total + review.usage.cost, 0);
   return [
     `# Reviewer of wave ${wave.tag}`,
-    `${all.length} reviews · ${dollars(cost)}`,
+    `${all.length} reviews · ${dollars(cost(all))}`,
     ...section("Task reviews", wave.taskReviews.map((review) => reviewBlock(review, `${review.key} · `))),
     ...section("Wave reviews", wave.reviews.map((review) => reviewBlock(review, ""))),
   ].join("\n\n");

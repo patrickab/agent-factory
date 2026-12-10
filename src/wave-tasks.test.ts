@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { FactoryError } from "./core.ts";
 import type { TaskRole } from "./task-shape.ts";
 import type { WaveEvent } from "./waves.ts";
-import { allCancelled, passedReview, stackOf, strandedKeys, checkFileOverlaps, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveCounts, waveTaskState } from "./wave-tasks.ts";
+import { allCancelled, passedReview, stackOf, strandedKeys, checkFileOverlaps, readyForReview, startableKeys, stuckKeys, unreachableKeys, validateTaskSpecs, waveTaskState } from "./wave-tasks.ts";
 import { folded, read, spec, states } from "./wave-test-kit.ts";
 import type { State } from "./state.ts";
 import { restoreEnv } from "./core-test-kit.ts";
@@ -134,7 +134,7 @@ describe("scheduling", () => {
       ["c", "cancelled"],
       ["d", "pending"],
     ]);
-    expect([unreachableKeys(f, done), startableKeys(f, states({ a: "done" })), waveCounts(f, done)]).toEqual([["d"], ["d"], { total: 1, done: 0 }]);
+    expect([unreachableKeys(f, done), startableKeys(f, states({ a: "done" }))]).toEqual([["d"], ["d"]]);
     expect(f.tasks[0]?.dropped).toBeUndefined();
   });
 
@@ -153,11 +153,6 @@ describe("scheduling", () => {
     expect(allCancelled(all, states({ a: "cancelled", b: "done" }))).toBe(false);
     expect(allCancelled(await folded([spec("a"), spec("b")], ["a"]), states({ a: "cancelled" }))).toBe(false);
     expect(allCancelled(await folded([]), states({}))).toBe(false);
-  });
-
-  test("waveCounts: cancelled tasks are in neither", async () => {
-    expect(waveCounts(await fold(), states({ a: "done", b: "cancelled" }))).toEqual({ total: 3, done: 1 });
-    expect(waveCounts(await fold(), states({}))).toEqual({ total: 4, done: 0 });
   });
 });
 
