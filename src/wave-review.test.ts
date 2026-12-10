@@ -136,6 +136,30 @@ describe("the wave runner", () => {
       expect([wave.stage, wave.reason, wave.gates.at(-1)?.baseRed]).toEqual(["blocked", "gates", undefined]);
       expect(noted("reviewed")).toHaveLength(1);
     }, 30_000);
+
+    describe("a ruling turn's orchestration_done is the closing the plan report reads", () => {
+      const earlier = { summary: "first", deviations: ["earlier deviation"], owner_changes: [], breaking: [], follow_ups: [] };
+      const ruled = { summary: "ruled", deviations: ["ruled deviation"], owner_changes: ["try the fix"], breaking: ["field x removed"], follow_ups: [] };
+      const lastClosing = async () => {
+        const last = (await readWave(WAVE())).events.findLast((event) => event.kind === "orchestrated");
+        return last?.kind === "orchestrated" ? [last.summary, last.deviations, last.owner_changes, last.breaking] : null;
+      };
+
+      const cases: [string, string | undefined, (string | string[])[]][] = [
+        ["with orchestration_done: its closing", JSON.stringify(ruled), ["ruled", ruled.deviations, ruled.owner_changes, ruled.breaking]],
+        ["without it: the earlier closing", undefined, ["first", earlier.deviations, [], []]],
+      ];
+      for (const [name, orchestration, expected] of cases) {
+        test(name, async () => {
+          await waveRepo(failing, "done", {}, "plan-store", "deliver b and c");
+          await appendWaveEvent(WAVE(), { kind: "orchestrated", goal: "deliver b and c", ...earlier });
+          if (orchestration !== undefined) process.env.FAKE_ORCHESTRATION = orchestration;
+          await runWave(WAVE());
+          expect((await rulings()).map((event) => event.key)).toEqual([null]);
+          expect(await lastClosing()).toEqual(expected);
+        }, 30_000);
+      }
+    });
   });
 
   test("a failing after_create hook blocks it (infra) and leaves no review folder: waves.retry prepares a fresh one", async () => {

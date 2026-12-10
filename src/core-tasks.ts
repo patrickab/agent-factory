@@ -2,7 +2,8 @@
  * The core's task actions (`tasks.*` but `tasks.wait`) and the task as clients see it (`TaskView`), read from the
  * task's session file.
  * - One check per task action (`refusal`): the handlers throw it, `TaskView.actions` lists the actions without one
- * - `cancel` stops a live runner first: two Pi processes never share a session
+ * - `cancel` stops a live runner first: two Pi processes never share a session; a wave's pending task (declared id)
+ *   is dropped in its wave's log instead, the only action that takes one
  * - A task of a wave is continued only while its wave builds (invariant 2); a task outside a wave never targets an
  *   open wave's branch (invariant 13)
  */
@@ -38,7 +39,8 @@ import { listTasks, lockTask, tagInGroup, taskLockPath, type TaskRecord } from "
 import { unlockFile } from "./lock.ts";
 import { requireConventionalTitle } from "./commitmsg.ts";
 import { addUsage, cents, FactoryError, isRecord, jsonLines, piUsage, short, writeAtomic, type Usage } from "./util.ts";
-import { listWaves, readWave, THINKING_LEVELS, waveFinal, type WaveStage } from "./waves.ts";
+import { appendWaveEvents, listWaves, readWave, THINKING_LEVELS, waveFinal, type NewWaveEvent, type WaveStage, type WaveView } from "./waves.ts";
+import { lookWave } from "./wave-views.ts";
 import { pokeWave } from "./wave-poke.ts";
 import { cancelScouts, scoutUsage } from "./scouts.ts";
 import { slotWaitingFor } from "./test-slots.ts";
@@ -150,8 +152,11 @@ export interface TimelineEntry {
   data: object;
 }
 
-/** The task whose id is `id` or starts with it. */
-export async function findTask(id: unknown): Promise<TaskRecord> {
+/** A wave's task that has not started: its declared id, its key and its wave. */
+export type PendingWaveTask = { id: string; key: string; wave: string };
+
+/** The task whose id is `id` or starts with it, else the wave's pending task so named (`pendingWaveTask`). */
+async function findTaskOrPending(id: unknown): Promise<TaskRecord | PendingWaveTask> {
   try {
     return byId(await listTasks(), (task) => task.id, id, "task");
   } catch (error) {
@@ -159,18 +164,54 @@ export async function findTask(id: unknown): Promise<TaskRecord> {
     if (!(error instanceof FactoryError) || error.code !== "not_found" || wanted === undefined) throw error;
     const pending = await pendingWaveTask(wanted);
     if (pending === undefined) throw error;
-    throw new FactoryError("refused", `task ${short(pending.id)} (${pending.key} of wave ${short(pending.wave)}) has not started yet: tasks.update changes it, waves.get shows it`);
+    return pending;
   }
 }
 
+const isPending = (found: TaskRecord | PendingWaveTask): found is PendingWaveTask => "key" in found;
+
+/** The task whose id is `id` or starts with it; a wave's pending task is refused. */
+export async function findTask(id: unknown): Promise<TaskRecord> {
+  const found = await findTaskOrPending(id);
+  if (!isPending(found)) return found;
+  throw new FactoryError("refused", `task ${short(found.id)} (${found.key} of wave ${short(found.wave)}) has not started yet: tasks.update changes it, tasks.cancel drops it, waves.get shows it`);
+}
+
 /** The pending task of a wave whose declared id is `wanted` or starts with it (the first such), else undefined. */
-export async function pendingWaveTask(wanted: string): Promise<{ id: string; key: string; wave: string } | undefined> {
+export async function pendingWaveTask(wanted: string): Promise<PendingWaveTask | undefined> {
   for (const file of await listWaves()) {
     for (const task of file.fold.tasks) {
       if (task.taskId === null && task.id?.startsWith(wanted)) return { id: task.id, key: task.key, wave: file.declaration.id };
     }
   }
   return undefined;
+}
+
+/** What `tasks.cancel` answers for a wave's pending task. */
+export interface PendingCancel {
+  wave: WaveView;
+  key: string;
+}
+
+/**
+ * Drops a wave's pending task in one compare-and-append: a `tasks` event with it `dropped`, and an `update` per task
+ * whose `after` names it, without that key, so they can start instead of being stranded. Then pokes the wave.
+ */
+async function cancelPendingWaveTask({ key, wave }: PendingWaveTask, env: RunnerEnv | undefined): Promise<PendingCancel> {
+  const shown = short(wave);
+  await appendWaveEvents(wave, (fold) => {
+    if (waveFinal(fold.stage)) throw new FactoryError("refused", `wave ${shown} is ${fold.stage}, its tasks cannot be cancelled`);
+    // Found pending by `pendingWaveTask`, and a fold never loses a task.
+    const task = fold.tasks.find((candidate) => candidate.key === key)!;
+    if (task.dropped) throw new FactoryError("refused", `task ${key} of wave ${shown} is cancelled already`);
+    if (task.taskId !== null || task.launching) throw new FactoryError("refused", `task ${key} of wave ${shown} has started meanwhile: cancel it by its task id (waves.get shows it) once it runs`);
+    const waiting = fold.tasks.filter((other) => other.after.includes(key));
+    const unblocked: NewWaveEvent[] = waiting.map((other) => ({ kind: "update", key: other.key, after: other.after.filter((name) => name !== key) }));
+    return [{ kind: "tasks", tasks: [], dropped: [key] }, ...unblocked];
+  });
+  // Best effort, as `pokeWaveOf`: the drop is written already.
+  await pokeWave(wave, env).catch(() => undefined);
+  return { wave: (await lookWave(wave)).view, key };
 }
 
 /**
@@ -682,7 +723,8 @@ export const TASK_HANDLERS = {
   },
 
   "tasks.cancel": async (params, { env }) => {
-    const record = await findTask(params.id);
+    const record = await findTaskOrPending(params.id);
+    if (isPending(record)) return cancelPendingWaveTask(record, env);
     await requireAction(record, await taskView(record), "tasks.cancel");
     await cancelTask(record, env);
     return taskView(record);

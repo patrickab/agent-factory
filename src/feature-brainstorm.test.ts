@@ -193,6 +193,37 @@ test("a specification building on one of another repository gets its wave once t
   expect((await planWaves(second, secondStore)).map((wave) => [wave.tag, wave.specifications])).toEqual([["p/specification-2", ["specification-2"]]]);
 });
 
+test("approval notes on the later declared wave the specifications of its repository it has no builds-on path to, once", async () => {
+  const cases: { name: string; links: Record<string, string[]>; noted: string[] }[] = [
+    { name: "unlinked", links: { a: [], b: [] }, noted: ["specification-1", "specification-2"] },
+    { name: "direct", links: { a: [], b: ["a"] }, noted: [] },
+    { name: "transitive", links: { a: [], c: ["a"], b: ["c"] }, noted: [] },
+  ];
+  for (const { name, links, noted } of cases) {
+    const repo = await approvalRepo(`unlinked-${name}`);
+    const brainstorm = await openBrainstorm(repo);
+    const ids: Record<string, string> = {};
+    for (const [key, from] of Object.entries(links)) {
+      const item = await brainstorm.logs.specification.add(specification("p", `feat: ${key}`, { from: from.map((dependency) => ids[dependency]) }), "user");
+      ids[key] = item.id;
+    }
+    await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
+    const planNotes = async () => {
+      const waves = await listWaves({ repo });
+      return waves.flatMap(({ declaration, events }) => events.filter((event) => event.kind === "note" && event.by === "plan").map((event) => ({ tag: declaration.tag, event })));
+    };
+
+    const { declared } = await startApprovedPlan(repo, "p", {});
+    const notes = await planNotes();
+    const expected = noted.length === 0 ? [] : [declared.at(-1)!];
+    expect(notes.map((note) => note.tag)).toEqual(expected);
+    for (const id of noted) expect(JSON.stringify(notes[0].event)).toContain(id);
+
+    expect((await startApprovedPlan(repo, "p", {})).declared).toEqual([]);
+    expect(await planNotes()).toHaveLength(notes.length);
+  }
+});
+
 test("brainstorm.open marks the calling session idempotently and refuses a call without a session", async () => {
   const repo = makeRepo();
   const first = (await callAction("brainstorm.open", { repo }, { cwd: repo, origin: "s1" })) as { repo: string; store: string; seqs: Record<string, number> };

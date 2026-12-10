@@ -245,10 +245,14 @@ async function ruleOnBlockedTask(fold: WaveFold, views: ReadonlyMap<string, Task
 /**
  * One ruling turn of the plan's orchestrator on the block of `task` (null: the wave's rejection or failed suites), recorded as a `ruling`
  * once it ended: what it left unruled then reaches the supervisor (`notify.ts`). A turn cut short runs again.
+ * - Its `orchestration_done` closing goes in an `orchestrated` event before the `ruling`, so the plan report reads the closing
+ *   as it stands after the ruling; a ruling without one leaves the earlier closing standing
  */
 export async function rule(fold: WaveFold, task: { id: string; key: string } | null, detail: string): Promise<void> {
-  const ran = await ruleOn({ ...fold, plan: fold.plan as string }, task, detail, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(fold.id, text) });
-  if (ran) await appendWaveEvents(fold.id, [{ kind: "ruling", key: task?.key ?? null }]);
+  const run = await ruleOn({ ...fold, plan: fold.plan as string }, task, detail, { cancelled: () => stopping || runner.cancelled, signal: stopped.signal, log: (text) => log(fold.id, text) });
+  if (run === null) return;
+  const orchestrated: NewWaveEvent[] = run.closing === null ? [] : [{ kind: "orchestrated", ...run.closing, goal: fold.goal as string }];
+  await appendWaveEvents(fold.id, [...orchestrated, { kind: "ruling", key: task?.key ?? null }]);
 }
 
 /**

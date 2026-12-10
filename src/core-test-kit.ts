@@ -73,7 +73,8 @@ for (const [name, path] of [["factory home", factoryHome()], ["memory-store root
  *   `unchanged`: one major finding on x.txt claiming it unchanged;
  *   the last one repeats) and notes the call (`reviewed`) with its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first
  *   writes that file, as a reviewer that edits
- * - orchestrator: as a reviewer, but with `$FAKE_ORCHESTRATION` it ends with that summary, no verdict
+ * - orchestrator: as a reviewer, but with `$FAKE_ORCHESTRATION` it ends with that summary, no verdict; a JSON object
+ *   there is the whole closing (`{summary, deviations, owner_changes, breaking, follow_ups}`)
  * - architect: notes `architecting` with its prompt; with `$FAKE_ARCHITECT` (`{contracts: {name, op}[], done: {decisions, specifications}}`) it runs
  *   the real `contract_write` per item and the real `architect_done` with `done`, emitting that call's
  *   `tool_execution_end`
@@ -178,7 +179,8 @@ const playReviewer = async (prompt, values, role, session) => {
   note("reviewed", { key, prompt, role, diff: values.FACTORY_REVIEW_DIFF ? readFileSync(values.FACTORY_REVIEW_DIFF, "utf8") : null, base: values.FACTORY_BASE, start, end: Date.now() });
   emit({ type: "session", id: session.id });
   const isOrchestrating = values.FAKE_ORCHESTRATION !== undefined && role === "orchestrator";
-  if (isOrchestrating) emit({ type: "tool_execution_end", toolName: "orchestration_done", isError: false, result: { details: { summary: values.FAKE_ORCHESTRATION } } });
+  const closing = (text) => (text.startsWith("{") ? JSON.parse(text) : { summary: text });
+  if (isOrchestrating) emit({ type: "tool_execution_end", toolName: "orchestration_done", isError: false, result: { details: closing(values.FAKE_ORCHESTRATION) } });
   else emit({ type: "tool_execution_end", toolName: "submit_verdict", isError: false, result: { details: { findings } } });
   emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
 };

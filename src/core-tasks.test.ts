@@ -5,12 +5,15 @@ import { basename, dirname, join } from "node:path";
 import { markBrainstormSession, openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "./core.ts";
 import { summarize, type TaskView, type TimelineEntry } from "./core-tasks.ts";
-import { caseDir, expectError, failure, fakeRecord, git, ID_1, ID_2, makeRepo, noted, prompts, recordOf, restingTask, runnerEnded, runnerHolding, startTask, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
+import { caseDir, expectError, failure, fakeRecord, git, ID_1, ID_2, makeRepo, RUN, noted, prompts, recordOf, restingTask, runnerEnded, runnerHolding, startTask, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "./core-test-kit.ts";
 import { stopRunners, taskInboxPath } from "./launch.ts";
 import { lastFactoryState, takeInboxLine } from "./runner.ts";
 import { listTasks, lockTask, taskLockPath, taskLogPath, writeTask, type TaskRecord } from "./tasks.ts";
 import { unlockFile } from "./lock.ts";
 import { lookPiSlots } from "./pi-slots.ts";
+import { liveWaveRunners, waveLockPath } from "./wave-poke.ts";
+import { startableKeys } from "./wave-tasks.ts";
+import { appendWaveEvent, createWave, readWave, type WaveView } from "./waves.ts";
 import { factoryHome, loadSettings, resolveSettings, saveSettings } from "./settings.ts";
 import { SNAPSHOT_VERSION, type AgentLaunch, type StartPayload, type TaskAgents } from "./state.ts";
 
@@ -453,5 +456,56 @@ describe("turn end", () => {
     ["end then custom entry", [assistantEnd, { type: "custom", customType: "factory-timeout", timestamp: "t2" }]],
   ])("%s", (_name, entries) => {
     expect(summarize(entries).turnEnded).toBe("t1");
+  });
+});
+
+describe("tasks.cancel of a wave's pending task", () => {
+  const taskSpec = (key: string, after: string[], index: number, n: number) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after, id: `8${n}${index}00000-${RUN}-4000-8000-000000000000` });
+
+  /** A wave written directly, its tasks pending, a live stand-in of its runner holding it, so the poke starts nothing. */
+  async function pendingWave(n: number): Promise<{ id: string; idOf: (key: string) => string; end: () => Promise<void> }> {
+    const id = `60000000-${RUN}-4000-8000-00000000000${n}`;
+    await createWave({ id, repo: makeRepo(true, `repo-${n}`), tag: `plan/w${n}`, plan: null, title: "feat: Wave", request: "review it", branch: `main-plan-w${n}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    const tasks = [taskSpec("a", [], 0, n), taskSpec("b", ["a"], 1, n), taskSpec("c", ["a", "d"], 2, n), taskSpec("d", [], 3, n)];
+    await appendWaveEvent(id, { kind: "tasks", tasks });
+    const runnerEnd = join(caseDir, `runner-end-${n}`);
+    const child = await runnerHolding(waveLockPath(id), id, { ...process.env, FAKE_RUNNER_END: runnerEnd });
+    await until(async () => (await liveWaveRunners(id)).length === 1);
+    const end = async () => {
+      writeFileSync(runnerEnd, "");
+      await child.exited;
+    };
+    return { id, idOf: (key) => tasks.find((task) => task.key === key)!.id, end };
+  }
+
+  test("drops it and removes its key from the after of the tasks that named it", async () => {
+    const { id, idOf, end } = await pendingWave(1);
+    try {
+      const answer = (await callAction("tasks.cancel", { id: idOf("a").slice(0, 8) })) as { key: string; wave: WaveView };
+      expect(answer.key).toBe("a");
+      const { wave } = (await callAction("waves.get", { id })) as { wave: WaveView };
+      expect(wave.tasks.map((task) => [task.key, task.state, task.after])).toEqual([
+        ["a", "cancelled", []],
+        ["b", "pending", []],
+        ["c", "pending", ["d"]],
+        ["d", "pending", []],
+      ]);
+      expect(startableKeys((await readWave(id)).fold, new Map())).toEqual(["b", "d"]);
+      await expectError(callAction("tasks.cancel", { id: idOf("a") }), "refused");
+    } finally {
+      await end();
+    }
+  });
+
+  test.each(["merged", "cancelled"] as const)("refused with nothing written in a %s wave", async (stage) => {
+    const { id, idOf, end } = await pendingWave(stage === "merged" ? 2 : 3);
+    try {
+      await appendWaveEvent(id, { kind: "stage", stage, reason: null });
+      const eventsBefore = (await readWave(id)).events.length;
+      await expectError(callAction("tasks.cancel", { id: idOf("a") }), "refused");
+      expect((await readWave(id)).events.length).toBe(eventsBefore);
+    } finally {
+      await end();
+    }
   });
 });

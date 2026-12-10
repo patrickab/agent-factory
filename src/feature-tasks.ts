@@ -2,8 +2,8 @@
 import { TASK_LANES, TASK_ROLES } from "./task-shape.ts";
 import { THINKING_LEVELS } from "./waves.ts";
 import { plural } from "./agent-view.ts";
-import { card, decision, taskCard, taskState } from "./cards.ts";
-import { TASK_HANDLERS, type TaskView } from "./core-tasks.ts";
+import { card, decision, taskCard, taskState, waveCard } from "./cards.ts";
+import { TASK_HANDLERS, type PendingCancel, type TaskView } from "./core-tasks.ts";
 import { isFinal } from "./state.ts";
 import { taskCause } from "./decisions.ts";
 import { feature, ID, REPO, spec, TAG, TAG_FILTER } from "./feature.ts";
@@ -88,11 +88,19 @@ export const TASKS = feature({
       (params) => taskCause(params.id),
     ),
     "tasks.cancel": spec(
-      { summary: "Stop a task", help: ["- Answers the task's TaskView", "- Refused when the task is in a final state already"].join("\n") },
+      {
+        summary: "Stop a task",
+        help: [
+          "- Answers the task's TaskView",
+          "- A wave's pending task (its declared id; waves.get shows it): dropped, it counts as cancelled; the tasks whose after names it lose that key, the wave runner poked. Answers `{wave, key}`",
+          "- Refused when the task is in a final state already; a pending task also when its wave is merged or cancelled, or it started meanwhile (cancel it by its task id once it runs)",
+        ].join("\n"),
+      },
       { id: ID },
       ["id"],
       true,
-      (_params, result: TaskView) => decision(taskCard(result, ""), `cancelled task ${short(result.id)}`),
+      (_params, result: TaskView | PendingCancel) =>
+        "key" in result ? decision(waveCard(result.wave, ""), `cancelled task ${result.key} of wave ${result.wave.tag}`) : decision(taskCard(result, ""), `cancelled task ${short(result.id)}`),
       (params) => taskCause(params.id),
     ),
     "tasks.remove": spec(

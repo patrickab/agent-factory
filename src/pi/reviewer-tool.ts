@@ -145,10 +145,10 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     name: ORCHESTRATION_DONE_TOOL,
     label: "Orchestration done",
     description: [
-      "End your orchestrating turn: the wave then builds.",
-      "- Call it exactly once, as your last action",
-      "- The decisions are stored as a fact of the wave's own contract, read by its coders, its reviewer, the next orchestrating session and the plan's report",
-      "- deviations, owner_changes, breaking and follow_ups: restate them in full for the goal as it stands on every call, since the latest call replaces the earlier ones; empty when nothing applies",
+      "End your orchestrating or ruling turn: after an orchestrating turn the wave builds.",
+      "- Call it exactly once, as your last action; a ruling turn (on a blocked task, a rejected wave or failed suites) ends with it too",
+      "- The decisions are stored as a fact of the wave's own contract, read by its coders, its reviewer, the next orchestrating session and the plan's report; after a ruling, the decisions it took",
+      "- deviations, owner_changes, breaking and follow_ups: restate them in full for the goal, the code and the tasks as they stand on every call (after a ruling: as the ruling leaves them), since the latest call replaces the earlier ones; empty when nothing applies",
     ].join("\n"),
     promptSnippet: "End the orchestrating turn with a summary and the wave's decisions",
     parameters: {
