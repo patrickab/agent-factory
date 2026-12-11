@@ -1,5 +1,5 @@
 /**
- * The factory tools of the role children: wave and task reviewer, orchestrator, architect (`factory-agent.ts`
+ * The factory tools of the role children: the wave's reviewer, orchestrator, architect (`factory-agent.ts`
  * loads it). A factory pi registers every role's tools once (`registerVariants`); a call reads the current agent's values
  * (`agentValue`), so a warm pi serves the next agent; `childRole` tells the roles apart by those values. A user's own
  * pi registers only `submit_verdict`.
@@ -349,7 +349,7 @@ const reviewerIds: ReviewerIds = {
 const CHILD_ROLES = ["reviewer", "orchestrator", "architect"] as const;
 type ChildRole = (typeof CHILD_ROLES)[number];
 
-/** Which role child the current values name; the task reviewer is a `reviewer` without a wave. */
+/** Which role child the current values name. */
 function childRole(): ChildRole {
   if (agentValue(ORCHESTRATOR_PLAN_ENV) && agentValue(ORCHESTRATOR_WAVE_ENV)) return "orchestrator";
   if (agentValue(ARCHITECT_PLAN_ENV)) return "architect";

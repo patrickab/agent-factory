@@ -149,7 +149,7 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
   }
 
   const { config } = await loadTaskFiles(runCommand, plan.worktree, tip);
-  const settings = { branch: target, merge: "auto" as const, maxRounds: 1, review: true };
+  const settings = { branch: target, maxRounds: 1 };
   // Synced, the central branch holds the target: its base is the target's tip, no stack commit.
   const baseSha = await git(runCommand, plan.repo, ["merge-base", tip, `refs/heads/${target}`]);
   const task = { title: `merge plan ${plan.plan}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha };

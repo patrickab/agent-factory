@@ -6,7 +6,7 @@
  * - A session file is parsed again only when it changed (`sessionSummary`)
  */
 import { action, ID, namespace, primaryOf, REPO, stringsParam, TAG, TAG_FILTER, tagParam, WAIT_TIMEOUT_MS } from "./action.ts";
-import { TASK_LANES, TASK_ROLES, THINKING_LEVELS, TIERS } from "../answers.ts";
+import { TASK_ROLES, THINKING_LEVELS, TIERS } from "../answers.ts";
 import { decision, proofCard, taskCard, taskState, waveCard, waveState } from "../views/cards.ts";
 import { card } from "../base/card.ts";
 import { requireConventionalTitle } from "../task/commitmsg.ts";
@@ -111,7 +111,7 @@ export const TASKS = namespace({
         `- tier by role: ${TASK_ROLES.map((role) => `${role} ${TASK_TIERS[role].join("|")}`).join("; ")}; default the last of coder's`,
         "  - mini for plain, local edits (a key, a label, a style value, a docs line); small when the change needs judgement",
         "- role: documenter for documentation, prompts, skills and pure writing; coder (default) for code",
-        "- lane fast: a reduced prompt, no review, no gates in its rounds; merged on `gates` and `task_gates` (the tests its change reaches), red ones or a conflict go back to it; standard (default)",
+        "- Runs in the fast lane: a reduced prompt, no review, no gates in its rounds; merged on `gates` and `task_gates` (the tests its change reaches), red ones or a conflict go back to it",
         "- overrides: settings over the repository's stored ones, checked against the task settings",
         "- from: ids of ideas or decisions of the repo's brainstorm; tag default: the system user; thinking default: Pi's",
         "- Refused when the target branch is an open wave's branch (give the work to the wave with waves.add), or a tier's model is unavailable",
@@ -124,7 +124,6 @@ export const TASKS = namespace({
         tag: { ...TAG, description: `${String(TAG.description)}. Default: the system user` },
         role: { type: "string", enum: [...TASK_ROLES], description: "The agent's role; default coder" },
         from: { type: "array", items: { type: "string" }, description: "Brainstorm ids this task comes from" },
-        lane: { type: "string", enum: [...TASK_LANES], description: "The task's lane; default standard" },
         tier: {
           type: "string",
           enum: [...TIERS],
@@ -138,18 +137,22 @@ export const TASKS = namespace({
         const title = requiredText("tasks.start", "title", params.title);
         requireConventionalTitle("tasks.start: title", title);
         const request = requiredText("tasks.start", "request", params.request);
-        const { role, lane, tier, thinking } = params;
+        const { role, tier, thinking } = params;
         const tag = tagParam("tasks.start", params.tag);
         const overrides = checkSettings(params.overrides, "task", "overrides.");
         const repo = await primaryOf(params.repo, cwd);
         const from = await fromParam(repo, params.from, origin ?? null);
-        return startLoneTask({ repo, title, request, overrides, cwd, role, lane, from, tier, thinking, tag, origin: origin ?? null, signal, env });
+        return startLoneTask({ repo, title, request, overrides, cwd, role, from, tier, thinking, tag, origin: origin ?? null, signal, env });
       },
       view: (result) => taskCard(result, `started task ${short(result.id)}`),
     }),
     "tasks.approve": action({
-      summary: "Merge a task waiting for approve",
-      help: ["- Answers the task's TaskView once its runner is merging", "- Refused unless the task is waiting_approve and not interrupted, or when its wave has left building; busy while its runner is still ending"].join("\n"),
+      summary: "Merge again a task whose merge found its base red, waiting for approve",
+      help: [
+        "- A merge gate whose failing tests fail on the base too (base is red) rests the task waiting_approve, the only way there",
+        "- Answers the task's TaskView once its runner is merging",
+        "- Refused unless the task is waiting_approve and not interrupted, or when its wave has left building; busy while its runner is still ending",
+      ].join("\n"),
       params: { id: ID },
       required: ["id"],
       mutates: true,

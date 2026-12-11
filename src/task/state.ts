@@ -34,7 +34,6 @@ export type ReviewStatus = "ok" | "malformed" | "aborted" | "failed" | "no_diff"
 /** A task's launches, written once by `launchTask`: they do not change between rounds. */
 export interface TaskAgents {
   coder: AgentLaunch;
-  reviewer: AgentLaunch;
 }
 
 export interface StartPayload {

@@ -66,7 +66,7 @@ for (const [name, path] of [["factory home", factoryHome()], ["memory-store root
  *   `$FAKE_SCOUT.writes` through the real `map_write`, then holds (`hold`) or ends with `report`; each assistant
  *   message costs `$FAKE_SCOUT.cost` and is also appended to its session file; for each path of `$FAKE_SCOUT.read` (relative to its cwd) it appends
  *   `read <path>: <content>` (or `read <path>: missing`) to the report
- * - reviewer, task reviewer: notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
+ * - reviewer: notes `reviewing <key>`, waits until the file `$FAKE_REVIEW_GATE` exists when set,
  *   sleeps `$FAKE_REVIEW_SLEEP` ms, answers the next of the verdicts in `$FAKE_VERDICT_<key>` (`approve`, `reject`,
  *   `unchanged`: one major finding on x.txt claiming it unchanged;
  *   the last one repeats) and notes the call (`reviewed`) with its `FACTORY_BASE`; `$FAKE_REVIEW_WRITE`: it first
@@ -165,7 +165,7 @@ const playArchitect = async (prompt, values) => {
   emit({ type: "message_end", message: { role: "assistant", usage: usage(0.5) } });
 };
 
-// A wave or task reviewer, or an orchestrator.
+// A wave reviewer, or an orchestrator.
 const playReviewer = async (prompt, values, role, session) => {
   const key = (/Review task (\\S+)/.exec(prompt) ?? [, "wave"])[1];
   note("reviewing", key);
@@ -578,9 +578,9 @@ export function fakeRecord(id: string, repo: string): TaskRecord {
 
 /** A session's first entry, as the plugin writes it: a state needs a task. */
 /** The launches of a test task's agents. */
-export const TASK_AGENTS: TaskAgents = { coder: { tier: "big", model: "test/coder", thinking: null }, reviewer: { tier: "huge", model: "test/reviewer", thinking: null } };
+export const TASK_AGENTS: TaskAgents = { coder: { tier: "big", model: "test/coder", thinking: null } };
 
-export const TASK_ENTRY = { type: "custom", customType: "factory-task", timestamp: "2026-01-01T00:00:00.000Z", data: { mainBranch: "main", settings: { branch: "main", merge: "auto", maxRounds: 2, review: true }, agents: TASK_AGENTS } };
+export const TASK_ENTRY = { type: "custom", customType: "factory-task", timestamp: "2026-01-01T00:00:00.000Z", data: { mainBranch: "main", settings: { branch: "main", maxRounds: 2 }, agents: TASK_AGENTS } };
 
 export function writeSession(record: TaskRecord, entries: object[]): string {
   mkdirSync(record.sessionDir, { recursive: true });

@@ -115,7 +115,7 @@ describe("waves", () => {
     const sessionTask = { ...fakeRecord(taskId(2), repo), origin: "session-launch", createdAt: at(5) };
     await writeTask(sessionTask);
     const fastCoder = { tier: "small" as const, model: "x/f", thinking: null };
-    const fastSettings = { ...TASK_ENTRY.data.settings, merge: "auto", review: false, lane: "fast" };
+    const fastSettings = { ...TASK_ENTRY.data.settings, lane: "fast" };
     writeSession(sessionTask, [{ ...TASK_ENTRY, data: { ...TASK_ENTRY.data, settings: fastSettings, agents: { ...TASK_AGENTS, coder: fastCoder } } }]);
 
     const { agents } = await lookWave(id);

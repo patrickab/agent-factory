@@ -20,8 +20,8 @@ function snapshotOf(settings: Partial<Settings> = {}, round = 1, runFirstRound =
     task: {
       title: "T",
       request: "R",
-      settings: { branch: "main", merge: "auto", maxRounds: 3, review: true, ...settings },
-      agents: { coder: { tier: "big", model: "test/coder", thinking: null }, reviewer: { tier: "huge", model: "test/reviewer", thinking: null } },
+      settings: { branch: "main", maxRounds: 3, ...settings },
+      agents: { coder: { tier: "big", model: "test/coder", thinking: null } },
       branch: "task",
       mainBranch: "main",
       baseSha: "abc",
@@ -80,10 +80,6 @@ function fakeSteps(overrides: Partial<PipelineSteps> = {}): PipelineSteps & { ca
       return commandResult(0);
     }),
     diff: async () => ({ base: "tree", paths: ["src/a.ts"], patch: "diff" }),
-    review: async () => {
-      calls.push("review");
-      return reviewOf("ok");
-    },
     merge: async () => {
       calls.push("merge");
       return { gates: [], result: { kind: "merged", merge: merged } };
@@ -101,19 +97,19 @@ const kinds = (entries: Draft[]) => entries.map((entry) => (entry.type === "cust
 const lastState = (entries: Draft[]) => entries.flatMap((entry) => (entry.type === "custom" && entry.customType === "factory-state" ? [entry.data] : [])).at(-1);
 
 describe("runRound", () => {
-  test("a passing auto round runs gates and review in order and ends merging, the merge itself is the caller's", async () => {
+  test("a passing auto round runs its gates in order and ends merging, the merge itself is the caller's", async () => {
     const steps = fakeSteps();
     const result = await runRound(snapshotOf(), steps);
-    expect(steps.calls).toEqual(["lint", "test", "review"]);
-    expect(kinds(result.entries)).toEqual(["factory-gate", "factory-gate", "factory-review", "factory-state"]);
+    expect(steps.calls).toEqual(["lint", "test"]);
+    expect(kinds(result.entries)).toEqual(["factory-gate", "factory-gate", "factory-state"]);
     expect(result.entries[0]).toMatchObject({ data: { round: 1, phase: "gates", argv: ["lint"], exitCode: 0 } });
     expect(lastState(result.entries)).toEqual({ state: "merging", round: 1, reason: "passed" });
     expect(result.continue).toBe(false);
   });
 
-  test.each(["auto", "review"] as const)("a message queued during a passing %s round opens a message round instead of the merge or the wait", async (merge) => {
+  test("a message queued during a passing round opens a message round instead of the merge", async () => {
     const steps = fakeSteps({ pendingMessages: () => true });
-    const result = await runRound(snapshotOf({ merge }), steps);
+    const result = await runRound(snapshotOf(), steps);
     expect(kinds(result.entries).slice(-2)).toEqual(["factory-round", "factory-state"]);
     expect(result.entries.at(-2)).toMatchObject({ data: { round: 2, trigger: "message" } });
     expect(lastState(result.entries)).toEqual({ state: "running", round: 2, reason: "message" });
@@ -122,29 +118,16 @@ describe("runRound", () => {
   });
 
   test("a message queued during a round that ends blocked opens a message round after the blocked state", async () => {
-    const steps = fakeSteps({ pendingMessages: () => true, review: async () => reviewOf("malformed") });
+    const steps = fakeSteps({ pendingMessages: () => true, checkout: checkoutRunning(async (argv) => commandResult(argv[0] === "lint" ? 75 : 0, "eslint is missing")) });
     const result = await runRound(snapshotOf(), steps);
     const states = result.entries.flatMap((entry) => (entry.type === "custom" && entry.customType === "factory-state" ? [(entry.data as { state: string; reason: string }).reason] : []));
-    expect(states).toEqual(["review_malformed", "message"]);
+    expect(states).toEqual(["infra: eslint is missing", "message"]);
     expect(result.continue).toBe(true);
-  });
-
-  test("merge review waits for approve without merging", async () => {
-    const steps = fakeSteps();
-    const result = await runRound(snapshotOf({ merge: "review" }), steps);
-    expect(steps.calls).not.toContain("merge");
-    expect(lastState(result.entries)).toEqual({ state: "waiting_approve", round: 1, reason: "passed" });
-  });
-
-  test("review off skips the reviewer", async () => {
-    const steps = fakeSteps();
-    await runRound(snapshotOf({ review: false }), steps);
-    expect(steps.calls).toEqual(["lint", "test"]);
   });
 
   test("a fast task runs no gates and ends merging", async () => {
     const steps = fakeSteps({ checkout: checkoutRunning(async () => commandResult(1)) });
-    const result = await runRound(snapshotOf({ lane: "fast", review: false }), steps);
+    const result = await runRound(snapshotOf({ lane: "fast" }), steps);
     expect(kinds(result.entries)).toEqual(["factory-state"]);
     expect(lastState(result.entries)).toEqual({ state: "merging", round: 1, reason: "passed" });
   });
@@ -216,54 +199,27 @@ describe("runRound", () => {
   const gaps = { headerless: ["src/a.ts"], staleOverviews: [{ directory: "src", reasons: [{ kind: "file_added" as const, path: "src/a.ts" }] }] };
   const mapCases = [
     { name: "a round with map gaps returns the task with trigger map", found: gaps, mapReturned: undefined, returned: true },
-    { name: "a later round with gaps again passes on to review", found: gaps, mapReturned: true as const, returned: false },
+    { name: "a later round with gaps again passes on", found: gaps, mapReturned: true as const, returned: false },
     { name: "a round without gaps passes on", found: { headerless: [], staleOverviews: [] }, mapReturned: undefined, returned: false },
   ];
   test.each(mapCases)("$name", async ({ found, mapReturned, returned }) => {
     const steps = fakeSteps({ mapGaps: async () => found });
     const result = await runRound({ ...snapshotOf(), mapReturned }, steps);
     if (!returned) {
-      expect(steps.calls).toContain("review");
       expect(lastState(result.entries)).toMatchObject({ state: "merging", reason: "passed" });
       return;
     }
-    expect(steps.calls).not.toContain("review");
     expect(result.entries.at(-2)).toMatchObject({ customType: "factory-round", data: { round: 2, trigger: "map" } });
     const feedback = (result.entries.at(-1) as { content: string }).content;
     expect([feedback.includes("src/a.ts"), feedback.includes("map_write")]).toEqual([true, true]);
     expect(result.continue).toBe(true);
   });
 
-  test("blocker and major findings go back to the coder, minor ones do not stop the merge", async () => {
-    const rejected = await runRound(snapshotOf(), fakeSteps({ review: async () => reviewOf("ok", ["minor", "major"]) }));
-    expect(kinds(rejected.entries).slice(-3)).toEqual(["factory-review", "factory-round", "custom_message"]);
-    expect(rejected.entries.at(-2)).toMatchObject({ data: { round: 2, trigger: "review" } });
-    const feedback = (rejected.entries.at(-1) as { content: string }).content;
-    expect([feedback.includes("major problem"), feedback.includes("minor problem")]).toEqual([true, false]);
-
-    const approved = await runRound(snapshotOf(), fakeSteps({ review: async () => reviewOf("ok", ["minor"]) }));
-    expect(lastState(approved.entries)).toMatchObject({ state: "merging" });
-  });
-
-  test.each(["malformed", "failed"] as const)("a %s review blocks the task without a coder round", async (status) => {
-    const steps = fakeSteps({ review: async () => reviewOf(status) });
-    const result = await runRound(snapshotOf(), steps);
-    expect(lastState(result.entries)).toEqual({ state: "blocked", round: 1, reason: `review_${status}` });
-    expect(steps.calls).not.toContain("merge");
-    expect(result.continue).toBe(false);
-  });
-
-  test("a review without a diff counts as passed", async () => {
-    const result = await runRound(snapshotOf(), fakeSteps({ review: async () => reviewOf("no_diff") }));
-    expect(lastState(result.entries)).toMatchObject({ state: "merging" });
-  });
-
   test.each(["start", "message", "retry"] as const)("a %s round without a change ends done/no_changes: no review, no merge, no approve", async (trigger) => {
     const steps = fakeSteps({ diff: async () => ({ base: "tree", tree: "tree", paths: [], patch: "" }) });
-    const result = await runRound({ ...snapshotOf({ merge: "review" }), reason: trigger }, steps);
+    const result = await runRound({ ...snapshotOf(), reason: trigger }, steps);
     expect(lastState(result.entries)).toEqual({ state: "done", round: 1, reason: "no_changes" });
     expect(kinds(result.entries)).not.toContain("factory-review");
-    expect(steps.calls).not.toContain("review");
     expect(steps.calls).not.toContain("merge");
     expect(result.continue).toBe(false);
   });
@@ -372,7 +328,7 @@ describe("runMerge", () => {
 });
 
 describe("review per task", () => {
-  test("a passed round of a wave's task rests reviewing: no review of its own, no merge", async () => {
+  test("a passed round of a wave's task rests reviewing for the wave's reviewer, no merge", async () => {
     const steps = fakeSteps({ inWave: async () => true });
     const result = await runRound(snapshotOf(), steps);
     expect(steps.calls).toEqual(["lint", "test"]);

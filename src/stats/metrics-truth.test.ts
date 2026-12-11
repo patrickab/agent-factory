@@ -4,7 +4,7 @@
  * home's session files on its own, sharing no code with `metrics.ts`; a removed session file shows as unknown.
  * - The fixture: a building wave (orchestrator, reviewer mid-review, two coders, a documenter, a wave and a task
  *   scout), an ended wave inside the listing window and one outside it with its kept record, a cancelled wave, a
- *   fast-lane task with its own review, a session scout, two plans (one landed, with an architect turn, a scout and
+ *   fast-lane task, a session scout, two plans (one landed, with an architect turn, a scout and
  *   a scout started before the listing window)
  * - A third plan: a store in a second repository named like the landed plan's (`plan-landed`) but claimed by the
  *   plan record `plan-other`, with a building wave: its own plan row, keyed by its brainstorm plan
@@ -51,13 +51,6 @@ function fileCost(path: string): number {
     return isAssistantCall ? entry.message!.usage!.cost.total : 0;
   };
   return entriesOf(path).reduce((sum, entry) => sum + callCost(entry), 0);
-}
-
-/** The dollars of the reviews handed to a task's session (`factory-review` entries). */
-function handedReviewCost(path: string): number {
-  return entriesOf(path)
-    .filter((entry) => entry.customType === "factory-review")
-    .reduce((sum, entry) => sum + entry.data!.usage!.cost, 0);
 }
 
 const usageOf = (cost: number) => ({ input: 10, output: 1, cacheRead: 5, cacheWrite: 0, cost });
@@ -227,12 +220,11 @@ async function truthHome(): Promise<Home> {
   await recordWaveKept(cancelled);
   counts[cancelled] = { done: 0, total: 0 };
 
-  // The session's fast-lane task with its own review, and its own scout.
+  // The session's fast-lane task and its own scout.
   const fastTask = recordOf("fast", null, null, ago(30));
   await writeTask(fastTask);
-  const fastPath = writeSession(fastTask, [taskEntry(ago(30), "fast"), stateAt(ago(30), "running"), sessionCall(ago(29), 0.21), stateAt(ago(25), "reviewing"), handedReview(ago(24), 0.12), stateAt(ago(23), "done")]);
+  const fastPath = writeSession(fastTask, [taskEntry(ago(30), "fast"), stateAt(ago(30), "running"), sessionCall(ago(29), 0.21), stateAt(ago(25), "merging"), stateAt(ago(23), "done")]);
   own("tasks", fastPath);
-  truths.push({ owner: "tasks", cost: handedReviewCost(fastPath) });
   own("scouts", await endedScout({ kind: "session", id: origin }, repo, null, ago(20), [sessionCall(ago(20), 0.01)]));
 
   return {

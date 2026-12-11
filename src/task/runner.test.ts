@@ -32,7 +32,7 @@ function startRunner(c: TaskRecord & { inbox: string }, script: string[] | null,
 function restingIn(c: TaskRecord, state: string) {
   mkdirSync(c.sessionDir, { recursive: true });
   const header = { type: "session", version: 3, id: c.sessionId, cwd: join(caseDir, "gone") };
-  const settings = { branch: "main", merge: "auto", maxRounds: 3, review: false };
+  const settings = { branch: "main", maxRounds: 3 };
   const data = { title: "t", request: "r", settings, agents: TASK_AGENTS, branch: c.branch, mainBranch: "main", baseSha: git(c.repo, "rev-parse", "main") };
   const taskEntry = { type: "custom", customType: "factory-task", timestamp: "2026-01-01T00:00:00.000Z", data };
   const stateEntry = { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:00:00.000Z", data: { state, round: 1, reason: "earlier" } };
@@ -124,7 +124,7 @@ describe("runner", () => {
 describe("taskLaunch", () => {
   test("takes the start payload's settings and agents, else the recorded factory-task entry's", async () => {
     const recorded = fakeRecord(ID_1, caseDir);
-    const settings = { branch: "main", merge: "auto", maxRounds: 3, review: false, lane: "fast" };
+    const settings = { branch: "main", maxRounds: 3, lane: "fast" };
     const agents = (thinking: string) => ({ coder: { tier: "small", model: "a/b", thinking }, reviewer: { tier: "huge", model: "c/d", thinking: null } });
     mkdirSync(recorded.sessionDir, { recursive: true });
     const header = JSON.stringify({ type: "session", version: 3, id: recorded.sessionId, cwd: caseDir });

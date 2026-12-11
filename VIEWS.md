@@ -153,7 +153,7 @@ session and one disk state both show the same tree and agents.
 
 **Agents section**
 - Right under the header: `Agents`, `<n> agents · <window>` (`<n>` is `agents.rows.length`; the window `last <duration of RECENT_WAVES_MS, 24 hours>`, `all time` with `all: true`), closed by default; drawn when `<n>` is not 0
-- `agents.rows`, oldest first: every agent of the listed waves, plus each plan agent (architect, plan scout) and each agent of the session outside a wave (task agent, its reviewer, task or session scout) that is active or started within `agents.window`; with `all: true` every one of them
+- `agents.rows`, oldest first: every agent of the listed waves, plus each plan agent (architect, plan scout) and each agent of the session outside a wave (task agent, task or session scout) that is active or started within `agents.window`; with `all: true` every one of them
 - Open: a head, one line per row, a foot line per type (`agents.foot`) that sums exactly those rows (count, cost, time)
 - `agents.totals` is the all-time count, cost and time per type over the session's runs (the runs `header.cost` sums); `waves.list` answers it, the widget draws only the foot
 - Columns: started, time, type, tier, wave, cost, context, cache, status
@@ -165,8 +165,8 @@ session and one disk state both show the same tree and agents.
 
 **Details** (`src/views/task-detail.ts`, window `src/pi/task-detail-tui.ts`)
 - `/factory show <task id> | orchestrator [wave id] | reviewer <wave id> | architect <plan store>`, or a click on the row
-- Task: brief, final message, then what was said to and by the coder in order (messages, questions, turn ends, failed gates, rejecting reviews); its facts line starts with the full name when opened from a row
+- Task: brief, final message, then what was said to and by the coder in order (messages, questions, turn ends, failed gates, a wave reviewer's rejections); its facts line starts with the full name when opened from a row
 - Orchestrator: contracts, tasks and questions with answers it wrote
-- Reviewer: task reviews and wave reviews with findings
+- Reviewer: wave reviews with findings
 - Architect: its turns with state and error, the last done turn's decisions with reasons and per specification the contracts it provides and consumes
 - j and k scroll, h and l step through the rows of the widget that have a detail, Esc closes

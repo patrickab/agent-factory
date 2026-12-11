@@ -20,11 +20,9 @@ export type Severity = "blocker" | "major" | "minor";
 export interface Settings {
   /** The branch the task's worktree starts from, is rebased onto and merges into. */
   branch: string;
-  merge: "auto" | "review";
   maxRounds: number;
-  review: boolean;
-  /** Given only by the start; absent: standard. */
-  lane?: TaskLane;
+  /** "fast" on every task launched without a wave (reduced prompt, no gates in its rounds); absent on a wave's task. */
+  lane?: "fast";
 }
 /** One agent launch as recorded: the tier picked, the model id that tier resolved to then, the thinking level passed. */
 export interface AgentLaunch {
@@ -71,8 +69,6 @@ export interface NoteData {
 /** Which system prompt a task's agent starts with; absent: coder. */
 export const TASK_ROLES = ["coder", "documenter"] as const;
 export type TaskRole = (typeof TASK_ROLES)[number];
-export const TASK_LANES = ["standard", "fast"] as const;
-export type TaskLane = (typeof TASK_LANES)[number];
 /** The model tiers a project names; `roles` say which role runs on which. */
 export const TIERS = ["mini", "small", "big", "huge"] as const;
 export type Tier = (typeof TIERS)[number];
@@ -110,11 +106,11 @@ export type SlotWait = SlotName | "pi-slot";
 export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | "merging" | "merged" | "blocked" | "cancelled";
 export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed" | "rejected" | "base_red";
 /**
- * The settings `waves.start` got, stored with the wave. Its tasks start with `models`, `maxRounds` and `review` from
- * them, `branch` = the wave's branch and `merge: "auto"`; `merge` is the wave's own (`review`: wait for approve), so is
- * `squash` (the wave lands as one commit, `merge.ts`; absent = off, stored only when on).
+ * The settings `waves.start` got, stored with the wave. Its tasks start with `models` and `maxRounds` from them,
+ * `branch` = the wave's branch; `squash` is the wave's own (the wave lands as one commit, `merge.ts`; absent = off,
+ * stored only when on).
  */
-export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds" | "review" | "squash">;
+export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds" | "squash">;
 /** The thinking levels of a wave's orchestrator, lowest first. */
 export const THINKING_LEVELS = ["low", "medium", "high"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];

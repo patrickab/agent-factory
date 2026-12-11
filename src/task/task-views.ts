@@ -12,9 +12,8 @@ import { basename, join } from "node:path";
 import { DONE_REFUSAL, liveRunners, MERGING_REFUSAL, refusesDone } from "./launch.ts";
 import { latestSessionFile, readAgentRecords, sessionFile, type AgentCaller } from "../agents/agent-runs.ts";
 import { sessionEntries } from "./session-inbox.ts";
-import { lastReviewerWrite, taskReviewsDir } from "./reviewer.ts";
 import { factoryHome } from "../base/settings.ts";
-import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type ReviewData, type RoundData, type TaskAgents, type Trigger, type Snapshot, type Spent } from "./state.ts";
+import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type RoundData, type TaskAgents, type Trigger, type Snapshot, type Spent } from "./state.ts";
 import { listTasks, tagInGroup, type TaskRecord } from "./tasks.ts";
 import { addUsage, FactoryError, isRecord, jsonLines, NO_USAGE, short, writeAtomic } from "../base/util.ts";
 import { callUsage, taskUsage } from "../agents/metrics.ts";
@@ -37,8 +36,8 @@ export interface TaskView {
   plan: string | null;
   /** The wave the task belongs to (`waves.start`, `waves.add`), null outside one. */
   wave: string | null;
-  /** `contexts.get` handles of its coder and of its reviewer (the wave's reviewer in a wave). */
-  contextHandles: { coder: string; reviewer: string };
+  /** `contexts.get` handles of its coder and of its wave's reviewer; reviewer null outside a wave. */
+  contextHandles: { coder: string; reviewer: string | null };
   /** The Pi session that started the task (a wave's task: the wave's); null when none did (CLI). */
   origin: string | null;
   sessionId: string;
@@ -58,8 +57,7 @@ export interface TaskView {
   /**
    * While a live runner holds it `running`: the last write of the agent at work, null while none is. The coder works
    * while its turn is open (its session's last entry is no finished assistant message); after the turn the factory's
-   * steps run (gates, hooks, merge), and only a reviewer of the task writing after the turn ended is at work. A wait
-   * for a slot is no silence.
+   * steps run (gates, hooks, merge), which are no silence. A wait for a slot is no silence either.
    */
   silentSince: string | null;
   /** The limits its steps ran into, oldest first; absent before the first. */
@@ -105,8 +103,6 @@ export interface TaskRound {
   round: number;
   trigger: Trigger;
   coder: AgentLaunch;
-  /** The task's own reviewer when it reviewed this round; null without a review, and for a wave task (the wave reviews it). */
-  reviewer: AgentLaunch | null;
 }
 
 const TASK_ACTIONS = ["tasks.approve", "tasks.retry", "tasks.cancel", "tasks.remove", "tasks.message"] as const;
@@ -130,53 +126,34 @@ export type TaskWave = { stage: WaveStage; isFinal: boolean; taskReviews: readon
 /** What a task's session file says (`sessionSummary`): a function of its content only. `usage` unrounded. */
 export interface SessionSummary {
   snapshot?: Snapshot;
-  /** Its own model calls and the reviews handed to it. */
-  usage: Usage | null;
-  /** The session's own model calls (`metrics.ts`), without the reviews handed to it. */
+  /** The session's own model calls (`metrics.ts`). */
   ownUsage: Usage | null;
-  /** The usage of the first assistant message carrying one; review entries are not the session's own turn. */
+  /** The usage of the first assistant message carrying one. */
   firstTurnUsage: Usage | null;
   /** The timestamp of the session's first entry, null without entries. */
   started: string | null;
-  /** The reviews handed to the session (`factory-review`) together, null before one. */
-  reviews: ReviewTotal | null;
   lastMessage: string | null;
   /** The tokens the session holds now: the input side of its last model request (input + cache read + cache write). */
   context: number | null;
-  /** One per `factory-round` entry, oldest first; `reviewed`: a `factory-review` entry for that round followed. */
-  rounds: (RoundData & { reviewed: boolean })[];
+  /** One per `factory-round` entry, oldest first. */
+  rounds: RoundData[];
   /** When the coder's turn ended (its last message is a finished assistant message; compaction and custom entries after it do not reopen the turn), null while it is open. */
   turnEnded: string | null;
 }
 
-/** Reviews together: when the first began (epoch ms: its entry's time minus its `wallMs`), their wall time and usage. */
-export type ReviewTotal = { began: number; wallMs: number; usage: Usage | null };
-
 /** The plugin's reducer (`rebuild`), and what no custom entry holds: usage and the coder's last message (not its answer to the commit message ask). */
 export function summarize(entries: Record<string, unknown>[]): SessionSummary {
-  let usage: Usage | null = null;
   let ownUsage: Usage | null = null;
   let firstTurnUsage: Usage | null = null;
-  let reviews: ReviewTotal | null = null;
   let lastMessage: string | null = null;
   let context: number | null = null;
   let answeringCommitAsk = false;
   const rounds: SessionSummary["rounds"] = [];
   for (const entry of entries) {
-    if (entry.type === "custom" && entry.customType === "factory-round") rounds.push({ ...(entry.data as RoundData), reviewed: false });
+    if (entry.type === "custom" && entry.customType === "factory-round") rounds.push(entry.data as RoundData);
     if (entry.type === "custom_message" && entry.customType === COMMIT_ASK_TYPE) answeringCommitAsk = true;
     if (entry.type === "custom" && entry.customType === "factory-round") answeringCommitAsk = false;
-    if (entry.type === "custom" && entry.customType === "factory-review") {
-      const review = entry.data as ReviewData;
-      const reviewedRound = rounds.findLast((round) => round.round === review.round);
-      if (reviewedRound) reviewedRound.reviewed = true;
-      usage = addUsage(usage, review.usage);
-      const earlier = reviews as ReviewTotal | null;
-      const began = earlier?.began ?? Date.parse(String(entry.timestamp)) - review.wallMs;
-      reviews = { began, wallMs: (earlier?.wallMs ?? 0) + review.wallMs, usage: addUsage(earlier?.usage ?? null, review.usage) };
-    }
     const requestUsage = callUsage(entry);
-    usage = addUsage(usage, requestUsage);
     ownUsage = addUsage(ownUsage, requestUsage);
     if (entry.type !== "message" || !isRecord(entry.message)) continue;
     const message = entry.message;
@@ -191,7 +168,7 @@ export function summarize(entries: Record<string, unknown>[]): SessionSummary {
   const lastMessageRecord = lastMessageEntry?.message as Record<string, unknown> | undefined;
   const isTurnEnded = lastMessageRecord?.role === "assistant" && lastMessageRecord.stopReason !== "toolUse";
   const started = entries.length === 0 ? null : String(entries[0].timestamp);
-  return { snapshot: rebuild(entries), usage, ownUsage, firstTurnUsage, started, reviews, lastMessage, context, rounds, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
+  return { snapshot: rebuild(entries), ownUsage, firstTurnUsage, started, lastMessage, context, rounds, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
 }
 
 /** Where the summary of the session file `sessionPath` is kept once its task finished: `cache/sessions/<file name>.json`. */
@@ -252,18 +229,18 @@ export async function readScouts(caller: AgentCaller): Promise<ScoutRead[]> {
   return (await Promise.all(reads)).sort((a, b) => a.view.createdAt.localeCompare(b.view.createdAt));
 }
 
-/** A task's review records (contract review-records): its wave's `task_review` events of it, or outside a wave the reviews handed to its session. */
-function taskReviewRecords(taskId: string, wave: TaskWave, sessionReviews: ReviewTotal | null): { usage: Usage | null }[] {
-  if (wave !== null && wave !== "removed") return wave.taskReviews.filter((review) => review.taskId === taskId);
-  return sessionReviews === null ? [] : [sessionReviews];
+/** A task's review records (contract review-records): its wave's `task_review` events of it; none outside a wave. */
+function taskReviewRecords(taskId: string, wave: TaskWave): { usage: Usage | null }[] {
+  if (wave === null || wave === "removed") return [];
+  return wave.taskReviews.filter((review) => review.taskId === taskId);
 }
 
 /** What `taskLook` answers. */
-export type TaskLook = { view: TaskView; ownUsage: Usage | null; firstTurnUsage: Usage | null; reviews: ReviewTotal | null; spent: Spent<State | "gates">["ms"]; scouts: ScoutRead[] };
+export type TaskLook = { view: TaskView; ownUsage: Usage | null; firstTurnUsage: Usage | null; spent: Spent<State | "gates">["ms"]; scouts: ScoutRead[] };
 
 /**
  * The task as clients see it, its coder's own usage (no reviews, no scouts; null: unknown, its session file missing
- * while no runner starts it), its reviews handed to its session together, its wall time by state and its scouts.
+ * while no runner starts it), its wall time by state and its scouts.
  * `wave`: what it reads of its wave (`TaskWave`).
  */
 export async function taskLook(record: TaskRecord, wave: TaskWave): Promise<TaskLook> {
@@ -274,20 +251,19 @@ export async function taskLook(record: TaskRecord, wave: TaskWave): Promise<Task
   const isQueuedForPiSlot = running && (await lookPiSlots()).waiting.some((owner) => owner.kind === "task" && owner.id === record.id);
   const waitingForSlot = (await slotWaitingFor(runners)) ?? (isQueuedForPiSlot ? "pi-slot" : undefined);
   const sessionPath = await sessionFile({ dir: record.sessionDir, id: record.sessionId });
-  const { snapshot, ownUsage: sessionOwnUsage, firstTurnUsage, reviews, lastMessage, context, rounds, turnEnded } = await sessionSummary(sessionPath);
+  const { snapshot, ownUsage: sessionOwnUsage, firstTurnUsage, lastMessage, context, rounds, turnEnded } = await sessionSummary(sessionPath);
   const agents = snapshot?.task.agents ?? null;
-  const isOwnReviewer = record.wave === null;
   const ownUsage = sessionPath === null && !running ? null : (sessionOwnUsage ?? { ...NO_USAGE });
   const scouts = await readScouts({ kind: "task", id: record.id });
   const runs = [{ task: record.id, usage: ownUsage }, ...scouts.map((scout) => ({ task: record.id, usage: scout.usage }))];
-  const usage = taskUsage(runs, taskReviewRecords(record.id, wave, reviews), record.id);
+  const usage = taskUsage(runs, taskReviewRecords(record.id, wave), record.id);
   // The task has a state once it wrote a `factory-state` entry.
   const last = snapshot?.at ? snapshot : null;
   const { sessionDir: _dir, contracts: _contracts, contractNotes: _notes, start: _start, ...fields } = record;
   const view: Omit<TaskView, "actions"> = {
     ...fields,
     role: record.role ?? "coder",
-    contextHandles: { coder: `${record.role ?? "coder"}:${record.id}`, reviewer: `reviewer:${record.wave ?? record.id}` },
+    contextHandles: { coder: `${record.role ?? "coder"}:${record.id}`, reviewer: record.wave === null ? null : `reviewer:${record.wave}` },
     sessionPath,
     state: last?.state ?? null,
     round: last?.round ?? null,
@@ -298,7 +274,7 @@ export async function taskLook(record: TaskRecord, wave: TaskWave): Promise<Task
     interrupted: (last === null || !isResting(last.state)) && !running,
     settings: snapshot?.task.settings ?? null,
     agents,
-    rounds: agents === null ? [] : rounds.map(({ round, trigger, reviewed }) => ({ round, trigger, coder: agents.coder, reviewer: reviewed && isOwnReviewer ? agents.reviewer : null })),
+    rounds: agents === null ? [] : rounds.map(({ round, trigger }) => ({ round, trigger, coder: agents.coder })),
     usage,
     lastMessage,
     context,
@@ -312,18 +288,17 @@ export async function taskLook(record: TaskRecord, wave: TaskWave): Promise<Task
     ...(snapshot?.push ? { push: snapshot.push } : {}),
     flaky: snapshot?.flaky ?? [],
     ...(waitingForSlot ? { waitingForSlot } : {}),
-    silentSince: running && last?.state === "running" && !waitingForSlot && sessionPath !== null ? await silentSince(sessionPath, turnEnded, record.sessionId) : null,
+    silentSince: running && last?.state === "running" && !waitingForSlot && sessionPath !== null ? await silentSince(sessionPath, turnEnded) : null,
     ...(snapshot?.timeouts ? { timeouts: snapshot.timeouts } : {}),
   };
   const spent = snapshot ? spentUntil(snapshot, view.interrupted, new Date().toISOString()) : {};
-  return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, wave) === null) }, ownUsage, firstTurnUsage, reviews, spent, scouts };
+  return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, wave) === null) }, ownUsage, firstTurnUsage, spent, scouts };
 }
 
 /** `TaskView.silentSince` of a task running in `sessionPath`. */
-async function silentSince(sessionPath: string, turnEnded: string | null, sessionId: string): Promise<string | null> {
-  if (turnEnded === null) return new Date((await stat(sessionPath)).mtimeMs).toISOString();
-  const reviewer = await lastReviewerWrite(taskReviewsDir(sessionId));
-  return reviewer !== null && reviewer > Date.parse(turnEnded) ? new Date(reviewer).toISOString() : null;
+async function silentSince(sessionPath: string, turnEnded: string | null): Promise<string | null> {
+  if (turnEnded !== null) return null;
+  return new Date((await stat(sessionPath)).mtimeMs).toISOString();
 }
 
 /**

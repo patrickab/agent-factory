@@ -84,7 +84,7 @@ export interface MergeInput {
   asIs?: boolean;
   /** Removed in a commit of their own before the merge gates, those of them the branch added: a wave's acceptance tests. */
   acceptanceTests?: readonly string[];
-  /** The gates of the merge queue. Default `config.merge_gates` (a wave's or fast-lane task: its `gates` and `task_gates`). */
+  /** The gates of the merge queue. Default `config.merge_gates` (a task: its `gates` and `task_gates`). */
   gates?: string[][];
   /** The gates the task's rounds ran: merge gates equal to them on an unmoved base would only repeat them. Default `config.gates`. */
   roundGates?: string[][];

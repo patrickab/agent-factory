@@ -37,9 +37,8 @@ export async function startWaveTasks(id: string, env?: RunnerEnv, signal?: Abort
   if (!startsTasks(fold.stage) || (await proofGate(fold)).state !== "passed") return [];
   const { states } = await waveTaskViews(fold);
   // The wave's resolved models and roles: stored settings changed since never reach its tasks.
-  const { models, roles, maxRounds, review } = declaration.overrides;
-  // A wave's task always merges into the wave branch by itself; `merge` of the overrides is the wave's.
-  const overrides: StoredSettings = { models, roles, maxRounds, review, merge: "auto" };
+  const { models, roles, maxRounds } = declaration.overrides;
+  const overrides: StoredSettings = { models, roles, maxRounds };
   const named = new Set(fold.tasks.filter((task) => task.started).map((task) => task.id));
   const orphans = (await listTasks()).filter((record) => record.wave === id && !named.has(record.id));
   // Prepared one after another (a conflict task's branch move must not race a worktree branching off it), then launched together.

@@ -14,8 +14,10 @@ import { lookPiSlots } from "../pool/pi-slots.ts";
 import { liveWaveRunners, waveLockPath, appendWaveEvent, createWave, readWave } from "../wave/wave-store.ts";
 import { startableKeys } from "../wave/wave-tasks.ts";
 import type { AgentLaunch, WaveView } from "../answers.ts";
-import { factoryHome, loadSettings, resolveSettings, saveSettings } from "../base/settings.ts";
-import { SNAPSHOT_VERSION, type StartPayload, type TaskAgents } from "../task/state.ts";
+import { factoryHome, saveSettings } from "../base/settings.ts";
+import { rebuild, SNAPSHOT_VERSION, type StartPayload, type TaskAgents } from "../task/state.ts";
+import { runRound, type PipelineSteps } from "../task/pipeline.ts";
+import { parseFactoryConfig } from "../base/config.ts";
 
 useCoreFixture();
 
@@ -37,7 +39,7 @@ const sessionCwd = (record: TaskRecord): string => {
 
 describe("task reads", () => {
   const sessionEntries = [
-    { type: "custom", customType: "factory-task", timestamp: "t1", data: { mainBranch: "main", settings: { branch: "main", merge: "auto", maxRounds: 2, review: true } } },
+    { type: "custom", customType: "factory-task", timestamp: "t1", data: { mainBranch: "main", settings: { branch: "main", maxRounds: 2 } } },
     { type: "message", timestamp: "t2", message: { role: "user", content: "add b.txt" } },
     { type: "custom", customType: "factory-round", timestamp: "t3", data: { round: 1, trigger: "start" } },
     {
@@ -46,7 +48,6 @@ describe("task reads", () => {
       message: { role: "assistant", content: [{ type: "thinking", thinking: "x" }, { type: "text", text: "done" }], usage: { input: 10, output: 5, cacheRead: 3000, cacheWrite: 20, cost: { total: 0.5 } } },
     },
     { type: "message", timestamp: "t5", message: { role: "assistant", content: [{ type: "toolCall" }], usage: { input: 1, output: 1, cacheRead: 500, cost: { total: 0.25 } } } },
-    { type: "custom", customType: "factory-review", timestamp: "t6", data: { round: 1, status: "ok", approved: true, findings: [], model: null, sessionFile: null, wallMs: 1, usage: { input: 100, output: 50, cacheRead: 0, cacheWrite: 0, cost: 1 } } },
     { type: "custom", customType: "factory-merge-intent", timestamp: "t7", data: { commit: "c", before: "b" } },
     { type: "custom_message", customType: "factory-feedback", content: "fix", timestamp: "t8" },
     { type: "message", timestamp: "t9", message: { role: "user", content: [{ type: "text", text: "/factory retry" }] } },
@@ -61,28 +62,26 @@ describe("task reads", () => {
       id: ID_1,
       state: "blocked",
       reason: "gates",
-      usage: { input: 111, output: 56, cacheRead: 3500, cacheWrite: 20, cost: 1.75 },
+      usage: { input: 11, output: 6, cacheRead: 3500, cacheWrite: 20, cost: 0.75 },
       actions: ["tasks.retry", "tasks.cancel", "tasks.remove", "tasks.message"],
     });
   });
 
-  test("tasks.get: the recorded agents, and per round the coder and the task's own reviewer when it reviewed that round", async () => {
+  test("tasks.get: the recorded agents, and per round the coder", async () => {
     const record = fakeRecord(ID_1, "/r");
     await writeTask(record);
     const coder: AgentLaunch = { tier: "small", model: "a/b", thinking: "low" };
-    const reviewer: AgentLaunch = { tier: "huge", model: "c/d", thinking: null };
-    const agents: TaskAgents = { coder, reviewer };
+    const agents: TaskAgents = { coder };
     writeSession(record, [
       { ...TASK_ENTRY, data: { ...TASK_ENTRY.data, agents } },
       { type: "custom", customType: "factory-round", timestamp: "t2", data: { round: 1, trigger: "start" } },
-      { type: "custom", customType: "factory-review", timestamp: "t3", data: { round: 1, status: "ok", approved: false, findings: [], model: "c/d", sessionFile: null, wallMs: 1, usage: null } },
       { type: "custom", customType: "factory-round", timestamp: "t4", data: { round: 2, trigger: "review" } },
     ]);
     const view = (await callAction("tasks.get", { id: ID_1 })) as TaskView;
     expect(view.agents).toEqual(agents);
     expect(view.rounds).toEqual([
-      { round: 1, trigger: "start", coder, reviewer },
-      { round: 2, trigger: "review", coder, reviewer: null },
+      { round: 1, trigger: "start", coder },
+      { round: 2, trigger: "review", coder },
     ]);
   });
   test("tasks.get of a finished task: a cached summary of another snapshot version (or none) is rebuilt and rewritten", async () => {
@@ -177,23 +176,57 @@ describe("task actions", () => {
     await until(async () => runnerEnded(await recordOf(plain)));
   });
 
-  test("tasks.start with the fast lane records its settings and refuses unknown lanes, tiers and thinking levels", async () => {
+  test("tasks.start records its settings and refuses unknown tiers and thinking levels", async () => {
     const repo = makeRepo();
     await saveSettings(repo, { models: { small: "a/b", big: "c/d" } });
-    for (const invalid of [{ lane: "slow" }, { tier: "tiny" }, { thinking: "max" }]) {
+    for (const invalid of [{ tier: "tiny" }, { thinking: "max" }]) {
       await expectError(callAction("tasks.start", { title: "feat: Add c", request: "add c.txt", ...invalid }, { cwd: repo }), "invalid");
     }
     expect(await listTasks()).toEqual([]);
-    const params = { title: "feat: Add b", request: "add b.txt", lane: "fast", tier: "small", thinking: "low", overrides: { review: true, merge: "review" } };
+    const params = { title: "feat: Add b", request: "add b.txt", tier: "small", thinking: "low" };
     const started = (await callAction("tasks.start", params, { cwd: repo })) as TaskView;
     const record = await recordOf(started);
     const payload = JSON.parse(record.start.slice("/factory start ".length)) as StartPayload;
-    expect(payload.settings).toMatchObject({ lane: "fast", review: false, merge: "auto" });
     expect(payload.settings).not.toHaveProperty("models");
     expect(payload.settings).not.toHaveProperty("thinking");
     expect(payload.agents.coder).toEqual({ tier: "small", model: "a/b", thinking: "low" });
-    expect(payload.agents.reviewer.tier).toBe(resolveSettings([await loadSettings(repo)]).roles.reviewer);
     await until(() => runnerEnded(record));
+  });
+
+  test("tasks.start runs its task in the fast lane: no reviewer, no round gates, a passed round goes to merging", async () => {
+    const repo = makeRepo();
+    const started = (await callAction("tasks.start", { title: "feat: Add b", request: "add b.txt" }, { cwd: repo })) as TaskView;
+    const record = await recordOf(started);
+    const payload = JSON.parse(record.start.slice("/factory start ".length)) as StartPayload;
+    expect(payload.settings).toEqual({ branch: "main", maxRounds: 2, lane: "fast" });
+    expect(Object.keys(payload.agents)).toEqual(["coder"]);
+    expect(started.contextHandles.reviewer).toBeNull();
+    await until(() => runnerEnded(record));
+
+    // The round's pipeline on the recorded task, its git and Pi steps passing; a gate that ran would fail the round.
+    const sessionEntries = [
+      { type: "custom", customType: "factory-task", data: { ...payload, branch: record.branch, mainBranch: "main", baseSha: "base" } },
+      { type: "custom", customType: "factory-round", data: { round: 1, trigger: "start" } },
+      { type: "custom", customType: "factory-state", data: { state: "running", round: 1, reason: "start" } },
+    ];
+    const snapshot = rebuild(sessionEntries)!;
+    const failingGate = async () => ({ exitCode: 1, killed: false, timedOut: false, durationMs: 1, stdout: "", stdoutTruncated: false, output: "red" });
+    const steps: PipelineSteps = {
+      status: () => undefined,
+      cancelled: () => false,
+      pendingMessages: () => false,
+      config: () => parseFactoryConfig({ gates: [["false"]] }),
+      checkout: { root: repo, exec: failingGate, cleanup: failingGate },
+      diff: async () => ({ base: "base", tree: "tree", paths: ["b.txt"], patch: "+b" }),
+      merge: () => Promise.reject(new Error("a round never merges")),
+      openRebase: async () => null,
+      askCommitMessage: () => false,
+      inWave: async () => record.wave !== null,
+      testFiles: async () => [],
+      mapGaps: async () => ({ headerless: [], staleOverviews: [] }),
+    };
+    const { entries } = await runRound(snapshot, steps);
+    expect(entries.at(-1)).toMatchObject({ customType: "factory-state", data: { state: "merging", reason: "passed" } });
   });
 
   test("start returns once the runner is spawned; get, approve, then remove", async () => {

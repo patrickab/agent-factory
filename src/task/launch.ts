@@ -12,7 +12,7 @@ import { dirname, join } from "node:path";
 import { compose } from "../agents/context-launcher.ts";
 import type { ContextPartRecord } from "../agents/agent-contexts.ts";
 import { taskMap, type DeliveredOverview } from "../agents/context-map.ts";
-import type { Settings, State, StoredSettings, TaskLane, TaskRole, ThinkingLevel, Tier } from "../answers.ts";
+import type { Settings, State, StoredSettings, TaskRole, ThinkingLevel, Tier } from "../answers.ts";
 import { dropPackageSnapshots, git, mergeTrees, primaryCheckout, worktreePath } from "../base/git.ts";
 import { inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, withdrawInboxLine } from "./session-inbox.ts";
 import { runCommand, type Exec } from "../base/run.ts";
@@ -148,8 +148,6 @@ export interface LaunchInput {
   role?: TaskRole;
   /** Brainstorm idea or decision ids the task comes from; recorded when not empty. */
   from?: readonly string[];
-  /** fast: reduced prompt, merged without review; absent: standard. */
-  lane?: TaskLane;
   /** The agent's thinking level; absent: Pi's default. */
   thinking?: ThinkingLevel;
   /** The wave the task belongs to: only `waves.start`/`waves.add` (the scheduler) give one, never `tasks.start`. */
@@ -186,16 +184,14 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   const overrides = input.overrides ?? {};
   await requireTarget(repo, input.target);
   const resolved = resolveSettings([stored, overrides]);
-  const { merge, maxRounds, review } = resolved;
-  // DECISION GATE: Task settings: factory, coder tier from the caller's tier, reviewer tier, rounds limit and review from resolved settings
+  const { maxRounds } = resolved;
+  // DECISION GATE: Task settings: factory, coder tier from the caller's tier, rounds limit from resolved settings
   const coderTier = input.wave === undefined ? taskCoderTier(resolved, input.role ?? "coder", input.tier) : roleTier(resolved, "coder", input.tier);
-  const reviewerTier = roleTier(resolved, "reviewer");
   const agents: TaskAgents = {
     coder: { tier: coderTier, model: resolved.models[coderTier], thinking: input.thinking ?? null },
-    reviewer: { tier: reviewerTier, model: resolved.models[reviewerTier], thinking: null },
   };
-  const settings: Settings =
-    input.lane === "fast" ? { branch: input.target, merge: "auto", maxRounds, review: false, lane: "fast" } : { branch: input.target, merge, maxRounds, review };
+  // A task outside a wave always runs in the fast lane.
+  const settings: Settings = input.wave === undefined ? { branch: input.target, maxRounds, lane: "fast" } : { branch: input.target, maxRounds };
 
   const startPayload: StartPayload = {
     request: input.request,

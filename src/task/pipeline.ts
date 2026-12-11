@@ -1,12 +1,14 @@
 /**
  * The pipeline of one round, as control flow over injected steps (`PipelineSteps`). No Pi, no git, no spawn of its own.
- * - A passed `auto` round ends in `merging` and does not merge: the caller merges once it knows the run was not aborted
+ * - A passed round ends in `reviewing` in a wave, else in `merging`, and does not merge: the caller merges once it
+ *   knows the run was not aborted
  * - A rebase conflict becomes a `conflict` round, a merge gate failing on the rebased branch a `gates` round
  * - A hook or gate that exits `INFRA_EXIT` (75, EX_TEMPFAIL) says the environment is broken, not the change: the task
  *   ends `blocked` without feedback to the coder
- * - A merge gate whose failing tests fail on the base of a wave or fast-lane task too is the base's failure: the task
+ * - A merge gate whose failing tests fail on the task's base too is the base's failure: the task
  *   rests `waiting_approve`, `base is red: <files>`, uncharged; an approve runs its merge again
- * - A fast-lane task runs no gates in its rounds: its merge runs `gates` and `task_gates` on the rebased branch
+ * - A fast-lane task (every task outside a wave) runs no gates in its rounds: its merge runs `gates` and `task_gates`
+ *   on the rebased branch
  */
 import { COMMIT_MESSAGE_PROMPT, commitMessageFallback, parseCommitMessage } from "./commitmsg.ts";
 import { protectedPaths, type FactoryConfig } from "../base/config.ts";
@@ -27,15 +29,14 @@ export interface PipelineSteps {
   /** The task's checkout the round's gates run in. */
   checkout: Pick<GateTree, "root" | "exec" | "cleanup">;
   diff(): Promise<TaskDiff>;
-  review(round: number, diff: TaskDiff, gates: GateData[]): Promise<ReviewData>;
   merge(config: FactoryConfig): Promise<MergeOutcome>;
   /** The conflicting files of a rebase in progress in the folder of the task's run, null when none is. */
   openRebase(): Promise<string[] | null>;
   /** True when a passed round asks the coder for the commit message before it ends. */
   askCommitMessage(): boolean;
   /**
-   * True when the task belongs to a wave: a passed round rests `reviewing` for the wave's reviewer instead of the
-   * task's own review, approve or merge.
+   * True when the task belongs to a wave: a passed round rests `reviewing` for the wave's reviewer instead of
+   * approve or merge.
    */
   inWave(): Promise<boolean>;
   /** The test files the task's wave names for it now; none outside a wave. */
@@ -133,7 +134,7 @@ export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps:
   }
 }
 
-/** Everything after a coder turn: hooks, gates, protected paths, named test files, map gaps, review, then `merging` or the wait for approve. */
+/** Everything after a coder turn: hooks, gates, protected paths, named test files, map gaps, then `reviewing` in a wave, else `merging`. */
 export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promise<RoundResult> {
   const { round, task } = snapshot;
   const drafts: Draft[] = [];
@@ -186,19 +187,9 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     }
 
     const byWave = await steps.inWave();
-    // DECISION GATE: Whether a task is reviewed on its own: factory, from the `review` setting, unless its wave reviews it
-    if (task.settings.review && !byWave) {
-      steps.status(`round ${round}: review`);
-      const review = await steps.review(round, diff, gates);
-      drafts.push(customDraft("factory-review", review));
-      if (steps.cancelled() || review.status === "aborted") return end("cancelled", "cancelled");
-      if (review.status === "ok" && !review.approved) return problem("review", reviewFeedback(round, review.findings));
-      if (review.status !== "ok" && review.status !== "no_diff") return end("blocked", `review_${review.status}`);
-    }
-
     // The message is about a change that is neither approved nor merged yet: it goes first.
     if (steps.pendingMessages()) return messageRound();
-    const passedInto: State = byWave ? "reviewing" : task.settings.merge === "review" ? "waiting_approve" : "merging";
+    const passedInto: State = byWave ? "reviewing" : "merging";
     if (steps.askCommitMessage()) {
       drafts.push(commitAskDraft(round));
       return { entries: drafts, continue: true, commitAsk: passedInto };

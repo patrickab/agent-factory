@@ -71,7 +71,6 @@ const EDITING_TOOLS = {
   factoryTools: ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note"],
   otherTools: "every-loaded",
 } satisfies RoleTools;
-const TASK_REVIEWER_TOOLS = { actions: [], factoryTools: ["read_diff", "submit_verdict"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
 const SCOUT_TOOLS = { actions: [], factoryTools: ["git", "map_read", "map_write"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
 // Its actions act on its own wave only (`factory-tool.ts`)
 const ORCHESTRATOR_TOOLS = {
@@ -86,7 +85,7 @@ const REVIEWER_TOOLS = {
   otherTools: READING_AND_BASH_TOOLS,
 } satisfies RoleTools;
 
-// `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi (a coder starting its task reviewer) the latter is no path.
+// `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is no path.
 const piModule = (file: string): string => join(import.meta.dirname, "..", "pi", file);
 const CODER_EXTENSION = piModule("index.ts");
 const REVIEWER_EXTENSION = piModule("reviewer-tool.ts");
@@ -134,13 +133,6 @@ export const ROLES = {
       ],
     },
     tools: REVIEWER_TOOLS,
-    extension: REVIEWER_EXTENSION,
-    planValue: REVIEW_PLAN_VALUE,
-  },
-  "task-reviewer": {
-    system: REVIEWER_SYSTEM,
-    firstMessages: { "task-reviewer": [MODULE_MAP, OVERVIEWS, { input: "instruction" }, { input: "gates" }] },
-    tools: TASK_REVIEWER_TOOLS,
     extension: REVIEWER_EXTENSION,
     planValue: REVIEW_PLAN_VALUE,
   },

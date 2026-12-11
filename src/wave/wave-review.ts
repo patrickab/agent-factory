@@ -24,7 +24,7 @@ function waveTask(declaration: WaveFold): MergedTask {
   return {
     title: declaration.title,
     request: declaration.request ?? "",
-    settings: { branch: declaration.target, merge: "auto", maxRounds: 1, review: true },
+    settings: { branch: declaration.target, maxRounds: 1 },
     branch: declaration.branch,
     mainBranch: declaration.target,
     baseSha: declaration.base,

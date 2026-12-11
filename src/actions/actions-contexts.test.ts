@@ -32,10 +32,9 @@ test("contexts.get answers each agent exactly its own launches, ordered by at", 
   const task = { kind: "task", id: TASK_ID } as const;
   const expected: Record<string, AgentContext[]> = {
     [`orchestrator:${WAVE_ID}`]: [await launch(`orchestrator:${WAVE_ID}`, wave, "orchestrator", "orchestrator", "2026-01-01T00:00:01Z", "brief", 0.5)],
-    [`reviewer:${WAVE_ID}`]: [await launch(`reviewer:${WAVE_ID}`, wave, WAVE_ID, "reviewer", "2026-01-01T00:00:02Z", "review", null)],
-    [`reviewer:${TASK_ID}`]: [
-      await launch(`reviewer:${TASK_ID}`, task, "round-1", "task-reviewer", "2026-01-01T00:00:03Z", "round 1", 0.1),
-      await launch(`reviewer:${TASK_ID}`, task, "round-2", "task-reviewer", "2026-01-01T00:00:04Z", "round 2", 0.2),
+    [`reviewer:${WAVE_ID}`]: [
+      await launch(`reviewer:${WAVE_ID}`, wave, "review-1", "reviewer", "2026-01-01T00:00:03Z", "review 1", 0.1),
+      await launch(`reviewer:${WAVE_ID}`, wave, "review-2", "reviewer", "2026-01-01T00:00:04Z", "review 2", 0.2),
     ],
     [`architect:${STORE}`]: [await launch(`architect:${STORE}`, { kind: "plan", id: STORE }, "turn-1", "architect", "2026-01-01T00:00:07Z", "arch", 0.6)],
     [`scout:${SCOUT_ID}`]: [await launch(`scout:${SCOUT_ID}`, { kind: "session", id: "s" }, "sc", "scout", "2026-01-01T00:00:08Z", "concern", 0.7)],
@@ -44,7 +43,7 @@ test("contexts.get answers each agent exactly its own launches, ordered by at", 
   };
   await launch(`coder:${NEIGHBOUR_ID}`, { kind: "task", id: NEIGHBOUR_ID }, "neighbour", "coder", "2026-01-01T00:00:00Z", "other task", 0.9);
   // Recorded later but launched earlier: the answer orders by at.
-  expected[`reviewer:${TASK_ID}`]!.unshift(await launch(`reviewer:${TASK_ID}`, task, "round-0", "task-reviewer", "2026-01-01T00:00:00Z", "round 0", null));
+  expected[`reviewer:${WAVE_ID}`]!.unshift(await launch(`reviewer:${WAVE_ID}`, wave, "review-0", "reviewer", "2026-01-01T00:00:00Z", "review 0", null));
   // A unique id prefix names its agent.
   expected[`coder:${TASK_ID.slice(0, 4)}`] = expected[`coder:${TASK_ID}`]!;
 

@@ -21,9 +21,9 @@ describe("models", () => {
 describe("settings", () => {
   test("settings.set stores over the defaults, settings.get reads it back; an invalid value changes nothing", async () => {
     const repo = makeRepo();
-    const set = (await callAction("settings.set", { repo, settings: { merge: "review", preview: true } })) as { resolved: object };
-    expect(set.resolved).toMatchObject({ merge: "review", preview: true });
+    const set = (await callAction("settings.set", { repo, settings: { squash: true, preview: true } })) as { resolved: object };
+    expect(set.resolved).toMatchObject({ squash: true, preview: true });
     await expectError(callAction("settings.set", { repo, settings: { preview: "yes" } }), "invalid");
-    expect(await callAction("settings.get", { repo })).toMatchObject({ stored: { merge: "review", preview: true }, resolved: set.resolved });
+    expect(await callAction("settings.get", { repo })).toMatchObject({ stored: { squash: true, preview: true }, resolved: set.resolved });
   });
 });

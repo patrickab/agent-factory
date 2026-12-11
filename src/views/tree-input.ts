@@ -4,7 +4,7 @@
  * its ended waves as kept folds, the plans with their map reports and identities. `noticeInputs`: what the notifier
  * judges for a session, its tree's input included.
  * - A final wave without a kept record is computed from its session files (`keptOf`); one that cannot be is `unknown`
- * - Rows come from `wave-views.ts`'s builders (`coderRow`, `scoutAgentRow`, `agentRow`) only
+ * - Rows come from `wave-views.ts`'s builders (`coderRow`, `scoutAgentRow`) only
  */
 import type { AgentRow, PlanView, Unknown, WaveDeclaration } from "../answers.ts";
 import { basename } from "node:path";
@@ -14,18 +14,17 @@ import { readPlanState } from "../plan/plan-state.ts";
 import { planView, sessionPlanViews } from "../plan/plan-views.ts";
 import { LISTED_WINDOW, type PlanIdentity, type TreeInput } from "./view-rows.ts";
 import { readMapReport, type MapReport } from "../agents/map-use.ts";
-import { readScouts, taskLook, type ReviewTotal, type TaskView } from "../task/task-views.ts";
-import { isFinal } from "../task/state.ts";
+import { readScouts, taskLook, type TaskView } from "../task/task-views.ts";
 import { listTasks, tagInGroup, type TaskRecord } from "../task/tasks.ts";
 import { errorText, oneLine } from "../base/util.ts";
 import { waveFinal, type EndedFold, type WaveFile, type WaveFold } from "../wave/wave-record.ts";
 import { listWaves, readWaveFolds } from "../wave/wave-store.ts";
-import { agentRow, byStarted, coderRow, lookWave, scoutAgentRow, taskView, taskWave, type RunPlace, type WaveLook } from "../wave/wave-views.ts";
+import { byStarted, coderRow, lookWave, scoutAgentRow, taskView, taskWave, type RunPlace, type WaveLook } from "../wave/wave-views.ts";
 import { keptOf } from "../wave/wave-kept.ts";
 
 /**
  * The agents of the Pi session `origin` that belong to no wave, by `started`: per task it started outside a wave the
- * coder, the reviewer (once it reviewed) and the task's scouts; the scouts the session sent itself.
+ * coder and the task's scouts; the scouts the session sent itself.
  */
 export async function sessionAgents(origin: string): Promise<AgentRow[]> {
   const records = (await listTasks()).filter((record) => record.origin === origin && record.wave === null);
@@ -35,22 +34,11 @@ export async function sessionAgents(origin: string): Promise<AgentRow[]> {
   return byStarted([...tasks.flat(), ...ownScouts]);
 }
 
-/** The agents of a task outside a wave: its coder, its reviewer once it reviewed, its scouts. */
+/** The agents of a task outside a wave: its coder and its scouts. */
 export async function taskAgents(record: TaskRecord): Promise<AgentRow[]> {
   const look = await taskLook(record, await taskWave(record));
   const place: RunPlace = { origin: record.origin, plan: null, wave: null, task: record.id };
-  const rows = [coderRow(record.tag, look, place, null)];
-  if (look.reviews !== null) rows.push(taskReviewerRow(look.view, look.reviews));
-  return [...rows, ...look.scouts.map((scout) => scoutAgentRow(scout, place, null))];
-}
-
-/** The reviewer of a task outside a wave: each review a session of its own, one row for all of them. */
-function taskReviewerRow(task: TaskView, reviews: ReviewTotal): AgentRow {
-  const isReviewing = task.state === "reviewing";
-  const status = isReviewing ? "reviewing" : task.state !== null && isFinal(task.state) ? "done" : "idle";
-  // `task` null: its review records count in the task's cost already (`taskUsage`).
-  const caller = { origin: task.origin, plan: null, wave: null, task: null, started: new Date(reviews.began).toISOString(), time: reviews.wallMs, agent: task.agents?.reviewer ?? null, tag: null, status, active: isReviewing && task.running, name: "reviewer", description: task.title };
-  return agentRow(`reviewer:${task.id}`, caller, { usage: reviews.usage, context: null, firstTurn: null });
+  return [coderRow(record.tag, look, place, null), ...look.scouts.map((scout) => scoutAgentRow(scout, place, null))];
 }
 
 /**

@@ -10,8 +10,8 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 | Term | Meaning |
 |---|---|
-| **task** | One request, one worktree, one branch, driven by a detached runner; a role `coder` (default) or `documenter`; the fast lane merges as soon as its agent ends, unreviewed |
-| **round** | A coder turn, then the gates and (with review on) the reviewer; a failed round goes back to the coder, up to `maxRounds` |
+| **task** | One request, one worktree, one branch, driven by a detached runner; a role `coder` (default) or `documenter`; a task outside a wave merges as soon as its agent ends, unreviewed |
+| **round** | A coder turn; in a wave, then the gates and the wave's reviewer; a failed round goes back to the coder, up to `maxRounds` |
 | **gates** | The commands of the target's `factory.yaml` that must pass on exactly the tree that lands |
 | **wave** | Tasks on the branch `<target>-<tag with / as ->`, started in the order of their `after`, reviewed and merged by the wave's runner; a wave with a `goal` gets an orchestrator that writes its tasks |
 | **plan, specification** | A plan is approved in the repository's brainstorm; each of its specifications is one wave's goal. Its waves build on the plan's central branch, which lands on the target once every wave is final |
@@ -38,7 +38,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 ## Lifecycles
 
-- **Task**: `running` → `reviewing` → `merging` → `done`; rests in `waiting_answer`, `waiting_approve` or `blocked`; ends `done` or `cancelled`
+- **Task**: `running` → `reviewing` (a wave's task only) → `merging` → `done`; rests in `waiting_answer`, `waiting_approve` (a merge gate whose failing tests fail on the base too) or `blocked`; ends `done` or `cancelled`
 - **Wave**: `queued` → `orchestrating` → `building` → `reviewing` → `merging` → `merged`; or `blocked` with a reason (`conflict`, `gates`, `base_red`, `dirty`, `infra`, `review_failed`, `rejected`), or `cancelled`
 - **Plan**: `declared` → waves merge → (`minors_declared`: one wave for the open minor points) → `landed`, or `landing_failed` (a fix wave runs, then the landing again)
 
@@ -76,9 +76,9 @@ The repository's contract with the factory, read from a commit of the target bra
 | `hooks.after_create` | argv lists run in every worktree the factory makes (install packages here) |
 | `hooks.after_merge` | run in the primary checkout after a merge into it that changed a lockfile |
 | `hooks.after_land` | run once per landing on a target, detached, in the primary checkout; env `FACTORY_REPO`, `FACTORY_BRANCH`, `FACTORY_COMMIT`, `FACTORY_PLAN` |
-| `gates` | fast checks (types, lint): after every coder turn and at a wave or fast-lane task's merge |
-| `task_gates` | optional: extra commands at a wave or fast-lane task's merge, after `gates`; env `FACTORY_BASE` = the commit the change sits on |
-| `merge_gates` | every check and the whole suites: once per wave at its review and at a lone task's merge (default: `gates`) |
+| `gates` | fast checks (types, lint): after every coder turn of a wave's task and at every task's merge |
+| `task_gates` | optional: extra commands at every task's merge, after `gates`; env `FACTORY_BASE` = the commit the change sits on |
+| `merge_gates` | every check and the whole suites: once per wave at its review (default: `gates`) |
 | `protected` | globs the coder must not change (default `.factory/**`) |
 | `push` | push a landed target to its upstream (default `true`) |
 | `preview` | read by clients only |
@@ -110,7 +110,6 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 |---|---|
 | `<home>/tasks/` | per task `<id>.json` (record), `.log` (runner output), `.lock`, `.inbox` |
 | `<home>/sessions/<repo>/` | Pi sessions of tasks outside a wave |
-| `<agent dir>/factory-reviews/<session id>/` | reviewer sessions of a task outside a wave |
 | `<home>/waves/` | per wave a link to its home, `<id>.lock`, `.log`, `.changed`, `.poke`; `index/<repo>.json` |
 | `<home>/homes/<tag>/<id 8>/` | the home of a wave without a plan store (same layout as in a plan store) |
 | `<home>/architects/<store>/` | the architect's lock, turn log and sessions |

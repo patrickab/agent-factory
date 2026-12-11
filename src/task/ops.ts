@@ -33,7 +33,6 @@ import { pushLanded, startLandHook } from "./land-hook.ts";
 import { mapGaps } from "./map-gaps.ts";
 import { mergeTask, prepareTaskBranch, rebaseWorktree } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
-import { runReview, taskReviewsDir } from "./reviewer.ts";
 import { CommandRunner } from "../base/run.ts";
 import type { MergeData, State } from "../answers.ts";
 import { applyEntry, conflictFeedback, customDraft, FEEDBACK_TYPE, isFinal, mergeFailedPrompt, parseStartPayload, RETRY_PROMPT, stateDraft, type CustomEntry, type Draft, type EntryData, type EntryType, type FeedbackDraft, type MergeIntentData, type Snapshot, type ReviewData, type Task, type Trigger } from "./state.ts";
@@ -78,8 +77,6 @@ export interface OpsDeps {
   /** Switches the coder to `provider/id`; false when that model is not available. */
   setModel(model: string): Promise<boolean>;
   hasPendingMessages(): boolean;
-  /** The user's messages after the request, for the reviewer. */
-  followUps(): string[];
   sessionId(): string;
   /** The session the task's context record belongs to: the session file's dir and the session id. */
   contextSession(): { dir: string; id: string };
@@ -185,20 +182,6 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
     config: () => taskFilesNow.config,
     checkout: { root, exec: runner.run, cleanup: runner.cleanup },
     diff: async () => treeDiff(runner.run, root, await taskBase(runner.run, root, task), await snapshotTree(runner.run, root)),
-    review: (round, diff, gates) =>
-      runReview({
-        exec: runner.run,
-        root,
-        round,
-        task,
-        followUps: deps.followUps(),
-        diff,
-        gates,
-        agent: task.agents.reviewer,
-        rolePrompt: taskFilesNow.prompts.reviewer,
-        reviewsDir: taskReviewsDir(deps.sessionId()),
-        cancelled: () => runner.cancelled,
-      }),
     merge: async (config) => {
       const round = session.snapshot?.round ?? 0;
       // Asked right before the merge, whatever started it: a task of a wave under review adds nothing to its branch.
@@ -210,14 +193,11 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
         if (!session.disposed) record(deps, "factory-merge-intent", data);
       };
       const message = session.snapshot?.commitMessage ?? commitMessageFallback(task.title);
-      // A wave's task: the type check and the repository's `task_gates` (the tests its change reaches); the wave runs
-      // the suites once, before its reviewer. A fast-lane task merges on the same, its rounds having run no gates.
-      const changeGates = { gates: [...config.gates, ...config.task_gates], baseEnv: true };
-      const isFastLane = task.settings.lane === "fast";
-      const gates = wave !== null ? changeGates : isFastLane ? { ...changeGates, roundGates: [] } : {};
-      // A standard standalone task's rounds ran the gates on its own tree: a red merge gate is its coder's to fix.
-      const rerunOnBase = wave !== null || isFastLane;
-      return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, rerunOnBase, ...gates });
+      // Every task merges on the type check and the repository's `task_gates` (the tests its change reaches): a wave
+      // runs the suites once, before its reviewer. A fast-lane task's rounds ran no gates, so none of them is skipped.
+      const roundGates = task.settings.lane === "fast" ? { roundGates: [] } : {};
+      const gates = { gates: [...config.gates, ...config.task_gates], baseEnv: true, ...roundGates };
+      return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, rerunOnBase: true, ...gates });
     },
     openRebase: () => rebaseInProgress(runner.run, root),
     // A follow-up run on a done task is a commit of its own: the task title already named the first one.

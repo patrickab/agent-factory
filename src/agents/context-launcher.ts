@@ -13,7 +13,7 @@ import * as prompts from "./prompts.ts";
 import { AGENT_ROLES, ROLES, type AgentRole, type ContextRole, type RoleRow } from "./agent-roles.ts";
 import { contextPart, type ContextPartRecord } from "./agent-contexts.ts";
 import { agentConfig, agentConfigPath } from "../base/settings.ts";
-import type { TaskLane } from "../answers.ts";
+import type { Settings } from "../answers.ts";
 
 /** The named inputs a launcher supplies. */
 export type ContextInput =
@@ -50,7 +50,7 @@ export type ContextPart =
   | { file: readonly string[]; heading?: string; otherwise?: ContextPart }
   | { input: ContextInput; heading?: string };
 
-export type ContextInputs = { root: string; lane?: TaskLane } & Partial<Record<ContextInput, string>>;
+export type ContextInputs = { root: string; lane?: Settings["lane"] } & Partial<Record<ContextInput, string>>;
 
 const withHeading = (heading: string | undefined, body: string): string => (heading === undefined ? body : `${heading}\n\n${body}`);
 

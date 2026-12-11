@@ -29,7 +29,7 @@ function gitIn(repo: string, ...args: string[]): string {
   return execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
 
-const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false };
+const settings: Settings = { branch: "main", maxRounds: 3 };
 const payload = (overrides: Partial<Settings> = {}, agents: TaskAgents = TASK_AGENTS) => JSON.stringify({ request: "Add task.txt", title: "Add task file", settings: { ...settings, ...overrides }, agents });
 
 let counter = 0;
@@ -76,7 +76,6 @@ function fake(cwd: string) {
     },
     setModel: async () => flags.modelAvailable,
     hasPendingMessages: () => false,
-    followUps: () => [],
     sessionId: () => "ops-test",
     contextSession: () => ({ dir: join(scratch, `sessions-${counter}`), id: "ops-test" }),
     wave: async () => null,
@@ -203,10 +202,10 @@ describe("the merge step", () => {
     expect(outcome.gates.map((gate) => gate.phase)).toEqual(["merge_gates", "merge_gates"]);
   });
 
-  test("a task outside a wave still runs merge_gates at its merge, without FACTORY_BASE", async () => {
-    const { ran, outcome } = await gatedMerge(null);
+  test("a task outside a wave merges on gates and task_gates with FACTORY_BASE too, not merge_gates", async () => {
+    const { ran, main, outcome } = await gatedMerge(null);
     expect(outcome.result.kind).toBe("merged");
-    expect(ran).toEqual(["merge_gates unset"]);
+    expect(ran).toEqual([`gates ${main}`, `task_gates ${main}`]);
   });
 });
 

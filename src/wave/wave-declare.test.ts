@@ -112,12 +112,12 @@ describe("waves", () => {
     expect(taskOf(wave, "other").model).toBeUndefined();
     const settingsOf = async (key: string) => {
       const { agents } = (await callAction("tasks.get", { id: taskOf(await getWave(wave.id), key).taskId })) as TaskView;
-      return agents && { coder: agents.coder.model, reviewer: agents.reviewer.model };
+      return agents && agents.coder.model;
     };
     // The coder's session names its settings once its runner started it.
     await until(async () => (await getWave(wave.id)).tasks.every((task) => task.taskId !== null) && (await settingsOf("cheap")) !== null && (await settingsOf("other")) !== null);
-    expect(await settingsOf("cheap")).toEqual({ coder: "c/d", reviewer: "a/b" });
-    expect(await settingsOf("other")).toEqual({ coder: "a/b", reviewer: "a/b" });
+    expect(await settingsOf("cheap")).toBe("c/d");
+    expect(await settingsOf("other")).toBe("a/b");
     expect((await readWave(wave.id)).declaration.overrides.models).toMatchObject(models);
   });
 

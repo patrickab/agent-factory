@@ -37,11 +37,11 @@ function fakePi() {
 let unassign = () => {};
 afterEach(() => unassign());
 
-test("a task reviewer sees only its tools: the rest is hidden and refused", async () => {
-  unassign = assignAgentValues({ [AGENT_ROLE_ENV]: "task-reviewer" });
+test("a scout sees only its tools: the rest is hidden and refused", async () => {
+  unassign = assignAgentValues({ [AGENT_ROLE_ENV]: "scout" });
   const { pi, tools, state, fire } = fakePi();
   await factoryAgent(pi);
-  const visible = visibleTools("task-reviewer", LOADED);
+  const visible = visibleTools("scout", [...tools.keys()]);
 
   await fire("before_agent_start", { systemPromptOptions: {} });
   expect(new Set(state.active)).toEqual(new Set([...visible, "factory_visibility"]));
@@ -58,7 +58,7 @@ test("a task reviewer sees only its tools: the rest is hidden and refused", asyn
 });
 
 test("a read without offset or limit gets offset 1; a ranged read stays as given", async () => {
-  unassign = assignAgentValues({ [AGENT_ROLE_ENV]: "task-reviewer" });
+  unassign = assignAgentValues({ [AGENT_ROLE_ENV]: "scout" });
   const { pi, fire } = fakePi();
   await factoryAgent(pi);
   const inputs: Record<string, number>[] = [{}, { offset: 5 }, { limit: 10 }];

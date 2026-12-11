@@ -3,21 +3,21 @@ import { expect } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { COMMIT_MESSAGE_PROMPT } from "../task/commitmsg.ts";
-import { bash, events, scenario, verdict, write, writesNamed, type Script } from "./scenario-kit.ts";
+import { bash, events, scenario, write, writesNamed, type Script } from "./scenario-kit.ts";
 
 scenario(
-  "S1 a task: the coder writes, the reviewer approves, the target fast-forwards to one commit",
-  ({ role }) => (role === "coder" ? [write("b.txt", "b\n")] : verdict()),
+  "S1 a task: the coder writes, the target fast-forwards to one commit",
+  () => [write("b.txt", "b\n")],
   async (c) => {
     const before = c.git("rev-parse", "main");
-    const task = await c.act("tasks.start", { title: "feat: add b", request: "add b.txt", overrides: { review: true } });
+    const task = await c.act("tasks.start", { title: "feat: add b", request: "add b.txt" });
     const waited = await c.act("tasks.wait", { ids: [task.id], timeoutMs: 30_000 });
     expect(waited.timedOut).toBe(false);
     const done = await c.act("tasks.get", { id: task.id });
     expect(done.state).toBe("done");
     expect(c.git("rev-parse", "main~1")).toBe(before);
     expect(c.git("show", "main:b.txt")).toBe("b");
-    expect(c.calls.map((call) => call.role)).toEqual(["coder", "reviewer"]);
+    expect(c.calls.map((call) => call.role)).toEqual(["coder"]);
     expect(done.usage.cost).toBeGreaterThan(0);
   },
 );
@@ -104,7 +104,7 @@ scenario(
   together(2, writesNamed),
   async (c) => {
     const before = c.git("rev-parse", "main");
-    const tasks = await Promise.all(["b.txt", "c.txt"].map((path) => c.act("tasks.start", { title: `feat: add ${path}`, request: `WRITE ${path}`, lane: "fast" })));
+    const tasks = await Promise.all(["b.txt", "c.txt"].map((path) => c.act("tasks.start", { title: `feat: add ${path}`, request: `WRITE ${path}` })));
     const waited = await c.wait({ ids: tasks.map((task) => task.id) });
     expect([waited.timedOut, waited.attention]).toEqual([false, []]);
     expect(c.git("rev-parse", "main~2")).toBe(before);
@@ -122,7 +122,7 @@ scenario(
   })(),
   async (c) => {
     const before = c.git("rev-parse", "main");
-    const task = await c.act("tasks.start", { title: "feat: add c", request: "add c.txt", lane: "fast" });
+    const task = await c.act("tasks.start", { title: "feat: add c", request: "add c.txt" });
     await c.wait({ ids: [task.id] });
     const done = await c.act("tasks.get", { id: task.id });
     expect([done.state, done.round]).toEqual(["done", 2]);
@@ -145,7 +145,7 @@ scenario(
     return [write("a.txt", "x\n")];
   },
   async (c) => {
-    const task = await c.act("tasks.start", { title: "feat: a is x", request: "change a.txt", lane: "fast" });
+    const task = await c.act("tasks.start", { title: "feat: a is x", request: "change a.txt" });
     writeFileSync(join(c.repo, "a.txt"), "main\n");
     c.git("commit", "--quiet", "-am", "main's a");
     targetChangedA.resolve();
@@ -165,7 +165,7 @@ scenario(
   ({ role }) => (role === "coder" ? [write("b.txt", "b\n")] : undefined),
   async (c) => {
     const before = c.git("rev-parse", "main");
-    const task = await c.act("tasks.start", { title: "feat: add b", request: "add b.txt", lane: "fast" });
+    const task = await c.act("tasks.start", { title: "feat: add b", request: "add b.txt" });
     await c.wait({ ids: [task.id] });
     const resting = await c.act("tasks.get", { id: task.id });
     expect([resting.state, resting.round]).toEqual(["waiting_approve", 1]);

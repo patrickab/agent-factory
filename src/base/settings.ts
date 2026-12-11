@@ -33,9 +33,7 @@ const ALL: Scope[] = ["repo", "task", "wave"];
 
 /** Every setting, once: its schema, its default (none: resolved elsewhere), the scopes that take it. */
 export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scopes: Scope[] }> = {
-  merge: { schema: { type: "string", enum: ["auto", "review"], description: "auto: merge a passed round. review: wait for approve" }, default: "auto", scopes: ["repo", "task"] },
   maxRounds: { schema: { type: "integer", minimum: 1, maximum: MAX_ROUNDS_LIMIT }, default: 2, scopes: ALL },
-  review: { schema: { type: "boolean", description: "Run the reviewer on every round" }, default: false, scopes: ALL },
   models: { schema: { type: "object", properties: Object.fromEntries(TIERS.map((tier) => [tier, MODEL])) }, scopes: ALL },
   roles: {
     schema: {

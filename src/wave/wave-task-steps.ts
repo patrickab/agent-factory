@@ -13,7 +13,7 @@ import { unlockFile } from "../base/lock.ts";
 import { checkedOutBranch } from "../base/git.ts";
 import { runCommand } from "../base/run.ts";
 import { requireModels } from "../base/models.ts";
-import { loadSettings, resolveSettings, roleModel, taskCoderTier } from "../base/settings.ts";
+import { loadSettings, resolveSettings, taskCoderTier } from "../base/settings.ts";
 import { readFactoryStates } from "../task/session-inbox.ts";
 import { cancelScouts } from "../agents/scouts.ts";
 import { droppedWork, sendToRestingTask } from "../task/task-steps.ts";
@@ -243,8 +243,8 @@ export async function removeTask(record: TaskRecord, force: boolean): Promise<{ 
 export async function startLoneTask({ cwd, ...input }: Omit<LaunchInput, "target" | "beforeRecord"> & { overrides: StoredSettings; cwd: string | undefined }): Promise<TaskView> {
   const { repo, role, tier } = input;
   const resolved = resolveSettings([await loadSettings(repo), input.overrides]);
-  // DECISION GATE: Task coder and reviewer models: factory, from the resolved settings' role tiers; the supervisor's per-call tier and thinking level
-  await requireModels({ coder: resolved.models[taskCoderTier(resolved, role ?? "coder", tier)], reviewer: roleModel(resolved, "reviewer") });
+  // DECISION GATE: Task coder model: factory, from the resolved settings' coder tiers; the supervisor's per-call tier and thinking level
+  await requireModels({ coder: resolved.models[taskCoderTier(resolved, role ?? "coder", tier)] });
   const target = await checkedOutBranch(runCommand, cwd);
   await requireNoOpenWaveBranch(repo, target);
   // Again once the branch exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.

@@ -82,7 +82,7 @@ Where a model, tier or thinking level is chosen or whether a stage runs is decid
 - Whether the architect runs: `src/plan/architect.ts` `architectPending`, `startArchitect`; `src/plan/architect-runner.ts` its one turn
 - Thinking level of an approved specification's wave: `src/plan/plan-approval.ts` `startApprovedPlan`
 - Which wave stage runs: `src/wave/wave-runner.ts` `step`; orchestrator ruling: `src/wave/wave-record.ts` `awaitsWaveRuling`
-- Whether a task is reviewed or gets another round: `src/task/pipeline.ts`
+- Whether a task gets another round: `src/task/pipeline.ts`
 
 ## Tests
 
@@ -124,7 +124,7 @@ a model or the network.
   | `src/base/` | Helpers every area shares: util, locks, detached jobs (`job.ts`), commands, spawn, git, memory store, `factory.yaml`, settings and `Schema`, models, the card model (`card.ts`) |
   | `src/pool/` | The machine-wide pools: the one pool, pi-slots and their host, test slots |
   | `src/agents/` | What an agent starts with and what it costs: the role table, agent records, launch contexts (composing, records, map parts), prompts, the run of every read-only role child (`role-child.ts`), scouts, metrics, map use |
-  | `src/task/` | One task: its state, record, round pipeline, gates, reviewer, merge, merge queue, steps that need no wave, runner |
+  | `src/task/` | One task: its state, record, round pipeline, gates, merge, merge queue, steps that need no wave, runner |
   | `src/wave/` | One wave: its record, store and fold, declaration, queue, task start rules and task steps, gate proofs, the runner and its build and review stages, orchestrator, contracts, the wave's own fix tasks, the wave's look |
   | `src/plan/` | One plan: its store and state, approval, landing and its fix waves, the wave runner's plan stage, architect, brainstorm, points, feedback |
   | `src/stats/` | What a run records for the retro: the plan report, cold resumes, tool failures |

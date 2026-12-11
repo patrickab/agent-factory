@@ -214,7 +214,7 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const view: WaveView = { ...fold, stackedOn, stages, scouts: scouting || fold.stage === "orchestrating" ? scouts : [], minors, notes, running, interrupted, stuck, attention, tasks, counts: taskCount(tasks), usage: runsUsage(runs), time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) };
   const began = full.started ? (file.events.find((event) => event.kind === "start")?.at ?? full.createdAt) : null;
   const ended = waveFinal(full.stage) ? full.spent.since : null;
-  return { view, events: file.events, orchestratorUsage: orchestrator?.summary.usage ?? null, orchestrator, agents, runs, unknown: unknownRuns(runs), began, ended };
+  return { view, events: file.events, orchestratorUsage: orchestrator?.summary.ownUsage ?? null, orchestrator, agents, runs, unknown: unknownRuns(runs), began, ended };
 }
 
 /** The run of a started task whose record is gone: its usage unknown. */

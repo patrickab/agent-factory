@@ -1,6 +1,6 @@
 /**
  * The extension's handlers and commands against a fake `pi` and `ctx`, on throwaway git repos in a temp dir. The coder
- * is the test: it edits files between the events Pi would send. No model and no reviewer child runs (`review: false`).
+ * is the test: it edits files between the events Pi would send. No model and no reviewer child runs.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
@@ -13,6 +13,7 @@ import { BRAINSTORM_DIFF } from "./brainstorm-session.ts";
 import { brainstormStore, markBrainstormSession, openBrainstorm } from "../plan/brainstorm.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { CODER_REQUEST_LINE } from "../agents/prompts.ts";
+import { BASE_RED } from "../task/pipeline.ts";
 import { until } from "../task/core-test-kit.ts";
 import { modelsCommand } from "../base/models.ts";
 import type { Settings } from "../answers.ts";
@@ -131,7 +132,7 @@ function session(cwd: string, branch: Entry[] = [], stored: Record<string, unkno
     toolNames: () => [...toolDefs.keys()],
     of: (customType: string) => entries.filter((entry) => entry.customType === customType).map((entry) => entry.data),
     start: (settings: Partial<Settings> = {}, agents: TaskAgents = TASK_AGENTS) =>
-      commandHandler(`start ${JSON.stringify({ request: "Add task.txt", title: "feat: add task file", settings: { branch: "main", merge: "auto", maxRounds: 3, review: false, ...settings }, agents })}`, ctx),
+      commandHandler(`start ${JSON.stringify({ request: "Add task.txt", title: "feat: add task file", settings: { branch: "main", maxRounds: 3, ...settings }, agents })}`, ctx),
     /** The boundary after a coder turn. Pi commits the drafts it returns, so they join the entries. */
     boundary: async () => {
       const result = ((await emit("agent_before_settle", { outcome: "completed", entries: [] })) ?? { entries: [] }) as { entries: Draft[]; continue?: boolean };
@@ -154,7 +155,7 @@ test("the answer to the commit message ask is the commit message, also when the 
     const pi = session(worktree, branch);
     const { readTask, writeTask } = await import("../task/tasks.ts");
     await writeTask({ id: "43000000-0000-4000-8000-0000000000aa", repo, branch: "task", title: "Add task file", sessionId: "test-session", sessionDir: scratch, createdAt: "2026-01-01T00:00:00.000Z", tag: "t/title", plan: null, wave, origin: null, start: "" });
-    await pi.command(`start ${JSON.stringify({ request: "Add task.txt", title: "Add task file", settings: { branch: "main", merge: "review", maxRounds: 3, review: false }, agents: TASK_AGENTS })}`);
+    await pi.command(`start ${JSON.stringify({ request: "Add task.txt", title: "Add task file", settings: { branch: "main", maxRounds: 3 }, agents: TASK_AGENTS })}`);
     writeFileSync(join(worktree, "task.txt"), "done\n");
     expect(await pi.boundary()).toBe(true);
     expect(pi.of("factory-commit-ask")).toHaveLength(1);
@@ -230,14 +231,14 @@ test("a coder that rewrites factory.yaml and its role prompt is still held to th
 });
 
 describe("how a run ends", () => {
-  test.each(["auto", "review"] as const)("an abort seen after a passing %s round: nothing is merged, no approve is offered, the task is stopped", async (merge) => {
+  test("an abort seen after a passing round: nothing is merged, the task is stopped", async () => {
     const worktree = addTaskWorktree();
     const pi = session(worktree);
-    await pi.start({ merge });
+    await pi.start();
     writeFileSync(join(worktree, "task.txt"), "task\n");
     await pi.boundary();
     await pi.settled(true);
-    expect(pi.states()).toEqual(["running/start", merge === "auto" ? "merging/passed" : "waiting_approve/passed", "blocked/stopped"]);
+    expect(pi.states()).toEqual(["running/start", "merging/passed", "blocked/stopped"]);
     expect(pi.of("factory-merge")).toEqual([]);
     expect(gitIn(repo, "log", "--format=%s")).toBe("base");
     expect(gitIn(worktree, "status", "--porcelain")).toBe("?? task.txt");
@@ -296,15 +297,23 @@ describe("how a run ends", () => {
   });
 });
 
+/** A resumed task of `worktree` whose merge found its base red: it rests waiting_approve, the coder's change uncommitted. */
+async function restingOnRedBase(worktree: string, maxRounds = 3) {
+  const baseSha = gitIn(repo, "rev-parse", "HEAD");
+  const pi = session(worktree, [
+    { customType: "factory-task", data: { title: "feat: add task file", request: "R", settings: { branch: "main", maxRounds }, agents: TASK_AGENTS, branch: "task", mainBranch: "main", baseSha } },
+    { customType: "factory-round", data: { round: 1, trigger: "start" } },
+    { customType: "factory-state", data: { state: "waiting_approve", round: 1, reason: `${BASE_RED}red.test.ts` } },
+  ]);
+  await pi.emit("session_start");
+  return pi;
+}
+
 describe("a task that waits for approve", () => {
   test("approve answers at once, merges in the background and swallows input meanwhile", async () => {
     const worktree = addTaskWorktree();
-    const pi = session(worktree);
-    await pi.start({ merge: "review" });
     writeFileSync(join(worktree, "task.txt"), "task\n");
-    await pi.boundary();
-    await pi.settled();
-    expect(pi.states().at(-1)).toBe("waiting_approve/passed");
+    const pi = await restingOnRedBase(worktree);
 
     pi.flags.idle = false;
     await pi.command("approve");
@@ -321,7 +330,7 @@ describe("a task that waits for approve", () => {
 });
 
 describe("a resumed task", () => {
-  const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false };
+  const settings: Settings = { branch: "main", maxRounds: 3 };
 
   test("retry on a rebase left open in the worktree keeps it and opens a conflict round with feedback", async () => {
     const worktree = addTaskWorktree();
@@ -390,12 +399,8 @@ describe("a task and its target branch (B7)", () => {
   /** A worktree task on `main` whose first round changed README.md and waits for approve, and a conflicting commit on main. */
   const conflicting = async (maxRounds = 3) => {
     const worktree = addTaskWorktree("main");
-    const pi = session(worktree);
-    await pi.start({ merge: "review", maxRounds });
     writeFileSync(join(worktree, "README.md"), "task version\n");
-    await pi.boundary();
-    await pi.settled();
-    expect(pi.states().at(-1)).toBe("waiting_approve/passed");
+    const pi = await restingOnRedBase(worktree, maxRounds);
     writeFileSync(join(repo, "README.md"), "main version\n");
     gitIn(repo, "commit", "--quiet", "-am", "main edit");
     return { worktree, pi };
@@ -403,18 +408,12 @@ describe("a task and its target branch (B7)", () => {
 
   test("the task branch is squashed before a rebase: a file one run changed and the next reverted never conflicts", async () => {
     const worktree = addTaskWorktree("main");
-    const pi = session(worktree);
-    await pi.start({ merge: "review" });
+    // The first run's commit changed README.md, the next run reverted it and added z.txt.
     writeFileSync(join(worktree, "README.md"), "task version\n");
-    await pi.boundary();
-    await pi.settled();
-    expect(await pi.emit("input", { text: "revert it" })).toBeUndefined();
-    await pi.emit("before_agent_start", userEvent());
+    gitIn(worktree, "commit", "--quiet", "-am", "first run");
     gitIn(worktree, "checkout", "main", "--", "README.md");
     writeFileSync(join(worktree, "z.txt"), "z\n");
-    await pi.boundary();
-    await pi.settled();
-    expect(pi.states().at(-1)).toBe("waiting_approve/passed");
+    const pi = await restingOnRedBase(worktree);
     writeFileSync(join(repo, "README.md"), "main version\n");
     gitIn(repo, "commit", "--quiet", "-am", "main edit");
 
@@ -446,8 +445,6 @@ describe("a task and its target branch (B7)", () => {
     gitIn(worktree, "-c", "core.editor=true", "rebase", "--continue");
     expect(await pi.boundary()).toBe(false);
     await pi.settled();
-    expect(pi.states().at(-1)).toBe("waiting_approve/passed");
-    await pi.command("approve");
     await pi.until("done/merged");
     expect(readFileSync(join(repo, "README.md"), "utf8")).toBe("main version\ntask version\n");
   });
@@ -493,7 +490,7 @@ test("an ordinary task still commits its untracked files, a gate's output too, a
 });
 
 describe("factory_note kind left", () => {
-  const settings: Settings = { branch: "main", merge: "auto", maxRounds: 3, review: false };
+  const settings: Settings = { branch: "main", maxRounds: 3 };
 
   test("is recorded for a point the request lists and refused otherwise", async () => {
     const worktree = addTaskWorktree();

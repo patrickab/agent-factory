@@ -1,27 +1,20 @@
 /**
  * The reviewer child: a Pi that sees the diff through `read_diff` and answers only through `submit_verdict`. One
- * launch per review (`runReviewer`), for a task's own review and a wave's reviewer session; a reviewer that ends
- * without a verdict call gets one follow-up message in the same session.
+ * launch per review of a wave's reviewer session (`runReviewer`); a reviewer that ends without a verdict call gets
+ * one follow-up message in the same session.
  * - The reviewer has no time limit: it runs until it answers or is cancelled
  * - It has a shell but never edits: a worktree it changed is put back and its verdict is void (`failed`)
  * - It runs as a read-only role child (`agents/role-child.ts`): slot, rate-limit rerun and agent record are there
  */
-import { randomUUID } from "node:crypto";
-import { mkdir, readdir, realpath, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { primaryCheckout, snapshotCommit, type TaskDiff } from "../base/git.ts";
-import { compose } from "../agents/context-launcher.ts";
-import { taskMap } from "../agents/context-map.ts";
+import type { TaskDiff } from "../base/git.ts";
 import type { PiEvent } from "../pool/pi-slot-host.ts";
-import { lookPiSlots, type SlotOwner } from "../pool/pi-slots.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
-import { rateLimitError, runRoleChild, withRoleSlot, type RoleLaunch, type RoleRun } from "../agents/role-child.ts";
-import type { Exec } from "../base/run.ts";
-import { agentDir } from "../base/settings.ts";
+import { rateLimitError, runRoleChild, type RoleLaunch, type RoleRun } from "../agents/role-child.ts";
 import type { AgentLaunch, Finding, Severity, Usage } from "../answers.ts";
-import { approvedFrom, type GateData, type ReviewData, type ReviewStatus, type Task } from "./state.ts";
-import { saveDeadTaskWork } from "./merge.ts";
-import { addUsage, FactoryError, NO_USAGE, piUsage } from "../base/util.ts";
+import type { GateData, ReviewStatus } from "./state.ts";
+import { addUsage, NO_USAGE, piUsage } from "../base/util.ts";
 
 export const VERDICT_TOOL = "submit_verdict";
 export const REVIEW_DIFF_ENV = "FACTORY_REVIEW_DIFF";
@@ -102,14 +95,6 @@ export function readDiffText(json: string, paths?: readonly string[]): string {
   return reviewPatch({ paths: chosen, patch }, PATCH_MAX_CHARS);
 }
 
-/** The request file as the reviewer gets it: the task's request, then every follow-up message of the user in order. */
-export function reviewRequest(task: Pick<Task, "title" | "request">, followUps: string[]): string {
-  const request = `# ${task.title}\n\n${task.request}\n`;
-  if (followUps.length === 0) return request;
-  const messages = followUps.map((text, index) => `### Message ${index + 1}\n\n${text}\n`);
-  return `${request}\n## Follow-up messages from the user\n\n${messages.join("\n")}`;
-}
-
 /** The findings of a `submit_verdict` call, or a string that says what is wrong with `value`. */
 export function parseFindings(value: unknown): Finding[] | string {
   if (!Array.isArray(value)) return "findings is not an array";
@@ -147,11 +132,6 @@ export function readReviewerOutput(events: readonly PiEvent[]): ReviewerOutput {
     if (event.type === "message_end" && event.message?.role === "assistant") output.usage = addUsage(output.usage, piUsage(event.message.usage));
   }
   return output;
-}
-
-/** Where a task outside a wave keeps its reviewer sessions, request and diff files. */
-export function taskReviewsDir(sessionId: string): string {
-  return join(agentDir(), "factory-reviews", sessionId);
 }
 
 /** When a reviewer last wrote a session file in `dir` (epoch ms), null before any. */
@@ -236,23 +216,6 @@ function abortedRun(agent: AgentLaunch): ReviewerRun {
   return { status: "aborted", findings: [], sessionId: null, sessionFile: null, agent, usage: NO_USAGE, wallMs: 0, edited: [] };
 }
 
-export interface ReviewInput {
-  exec: Exec;
-  root: string;
-  round: number;
-  task: Task;
-  /** The user's messages to the task after its request (`followUpMessages`): part of the task. */
-  followUps: string[];
-  diff: TaskDiff;
-  /** The gates this round passed before the review. */
-  gates: GateData[];
-  agent: AgentLaunch;
-  rolePrompt: string | undefined;
-  /** Holds this task's reviewer sessions, request and diff files. */
-  reviewsDir: string;
-  cancelled: () => boolean;
-}
-
 /**
  * The prompt lines on the gates the reviewed state passed (each step's command, time and output tail, which names a
  * test step's files): the reviewer reads them instead of running them again.
@@ -262,45 +225,4 @@ export function gatesSection(gates: GateData[]): string[] {
   const steps = gates.flatMap((gate) => [`### ${gate.argv.join(" ")}: passed in ${Math.round(gate.durationMs / 1000)}s`, "", "```", gate.outputTail.trim(), "```", ""]);
   const once = "The tests above are not to be run again: your shell is for the code before the change, a search, or one test file to probe a suspected defect, through `factory slot -- <command>`, once.";
   return ["", "## The gates this state passed", "", ...steps, once];
-}
-
-/** A task's own review (outside a wave): a fresh reviewer on the task's request and its diff. */
-export async function runReview(input: ReviewInput): Promise<ReviewData> {
-  const { round, agent, reviewsDir } = input;
-  const model = agent.model;
-  if (input.diff.patch.trim() === "") {
-    return { round, status: "no_diff", approved: false, findings: [], model, sessionFile: null, usage: NO_USAGE, wallMs: 0 };
-  }
-  await mkdir(reviewsDir, { recursive: true });
-  // The request goes into a file: as an argument a long one would exceed the argv limit.
-  const requestFile = join(reviewsDir, `round-${round}.request.md`);
-  await writeFile(requestFile, reviewRequest(input.task, input.followUps));
-  const reviewed = await snapshotCommit(input.exec, input.root, "chore: the reviewed state");
-  const map = await taskMap(input.root, input.diff.paths, reviewed);
-  const { first: prompt, parts } = await compose("task-reviewer", {
-    root: input.root,
-    ...map.inputs,
-    instruction:
-      `Review the change of a task. The task is in ${requestFile}: read it with the read tool; read_diff shows its diff. Its worktree is the current directory. ` +
-      `Look at the surrounding code where the diff alone is not enough, then finish with ${VERDICT_TOOL}. ` +
-      `Follow-up messages from the user in the task file are part of the task: a change one of them asks for is on-request.`,
-    gates: gatesSection(input.gates).join("\n").trim(),
-  });
-  const repo = (await primaryCheckout(input.exec, input.root)).primary;
-  const owner = await taskOwner(input.root);
-  const slotRequest = { repo, checkout: { commit: reviewed }, owner, child: true, cancelled: input.cancelled, saveDeadHolderWork: saveDeadTaskWork };
-  const launch = { dir: reviewsDir, sessionId: randomUUID(), base: input.diff.base, agentRole: "task-reviewer" as const, handle: `reviewer:${owner.id}`, caller: { kind: "task" as const, id: owner.id }, agent, rolePrompt: input.rolePrompt, prompt, promptParts: parts.filter((part) => !part.stable), diff: input.diff, changed: input.diff.paths, diffName: `round-${round}` };
-  // A task outside a wave: its Pi's stderr is the task's log.
-  const log = (text: string) => console.error(`review: ${text}`);
-  const run = (await withRoleSlot(slotRequest, (slot) => runReviewer({ ...launch, slot, cancelled: input.cancelled, log }))) ?? abortedRun(agent);
-  const { status, findings, sessionFile, usage, wallMs } = run;
-  return { round, status, approved: approvedFrom(status, findings), findings, model, sessionFile, usage, wallMs };
-}
-
-/** The task owner of the pi-slot `root` is or links to (a coder's session folder): the task whose run holds it. */
-async function taskOwner(root: string): Promise<SlotOwner> {
-  const slotDir = await realpath(root);
-  const owner = (await lookPiSlots()).slots.find(({ slot }) => slot.dir === slotDir)?.owner;
-  if (owner?.kind !== "task") throw new FactoryError("not_found", `no task works in ${root}`);
-  return owner;
 }

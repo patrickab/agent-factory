@@ -19,7 +19,6 @@ const FRAGMENTS_DIR = join(".agents", "prompts");
 const PROMPT_FRAGMENTS: Record<string, string[]> = {
   coder: ["core", "agent-communication", "code-quality", "documentation"],
   reviewer: ["core", "agent-communication", "code-quality", "documentation"],
-  "task-reviewer": ["core", "agent-communication", "code-quality", "documentation"],
   documenter: ["core", "agent-communication", "documentation"],
   scout: ["core", "agent-communication", "documentation"],
   orchestrator: ["core", "agent-communication", "code-quality"],

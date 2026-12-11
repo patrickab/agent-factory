@@ -1,16 +1,13 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { caseDir, fakeRecord, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
-import { runCommand } from "../base/run.ts";
+import { caseDir, git, makeRepo, noted, useCoreFixture } from "./core-test-kit.ts";
 import type { PiEvent } from "../pool/pi-slot-host.ts";
-import { acquireSlot, lookPiSlots, type PiSlot, type SlotOwner } from "../pool/pi-slots.ts";
+import { acquireSlot, type PiSlot, type SlotOwner } from "../pool/pi-slots.ts";
 import { runRoleChild, withRoleSlot } from "../agents/role-child.ts";
-import { parseFindings, reviewPatch, readReviewerOutput, runReview, runReviewer, type ReviewerLaunch } from "./reviewer.ts";
+import { parseFindings, reviewPatch, readReviewerOutput, runReviewer, type ReviewerLaunch } from "./reviewer.ts";
 import { lastSlotDir, sessionFolder } from "../base/session-move.ts";
 import type { Finding } from "../answers.ts";
-import type { Task } from "./state.ts";
-import { writeTask } from "./tasks.ts";
 import { saveDeadTaskWork } from "./merge.ts";
 
 useCoreFixture();
@@ -173,40 +170,6 @@ describe("role children in pi-slots, with the host's fake pi", () => {
       const run = await withRoleSlot(slotRequest(), (slot) => runReviewer(reviewerLaunch(slot, { values: { FAKE_RATE_LIMIT: "1" } })));
       expect(run).toMatchObject({ status: "ok", sessionId: "wave-session" });
       expect(noted<{ sessionId: string }>("rate_limited").map((call) => call.sessionId)).toEqual(["wave-session"]);
-    },
-    HOST_TEST_TIMEOUT_MS,
-  );
-
-  test(
-    "a task's own review runs on a commit of its folder's state and leaves the folder as it was",
-    async () => {
-      const record = fakeRecord("abc10000-0000-4000-8000-000000000001", repo);
-      git(repo, "branch", record.branch);
-      await writeTask(record);
-      const taskLease = await acquireSlot({ repo, checkout: { branch: record.branch }, owner: { kind: "task", id: record.id }, stop: () => false, saveDeadHolderWork: saveDeadTaskWork });
-      const folder = taskLease!.slot.dir;
-      writeFileSync(join(folder, "b.txt"), "uncommitted\n");
-      process.env.FAKE_VERDICT_wave = "reject";
-      const task: Task = { title: "Fix", request: "r", settings: { branch: "main", merge: "auto", maxRounds: 3, review: true }, agents: { coder: REVIEWER, reviewer: REVIEWER }, branch: record.branch, mainBranch: "main", baseSha: head() };
-      const review = await runReview({
-        exec: runCommand,
-        root: folder,
-        round: 1,
-        task,
-        followUps: [],
-        diff: { base: head(), paths: ["b.txt"], patch: "diff --git a/b.txt b/b.txt\n" },
-        gates: [],
-        agent: REVIEWER,
-        rolePrompt: undefined,
-        reviewsDir: join(caseDir, "task-reviews"),
-        cancelled: () => false,
-      });
-      expect(review).toMatchObject({ status: "ok", approved: false, findings: [FINDING, { severity: "minor" }] });
-      expect(git(folder, "rev-parse", "--abbrev-ref", "HEAD")).toBe(record.branch);
-      expect(git(folder, "status", "--porcelain")).toBe("?? b.txt");
-      const reviewerSlot = (await lookPiSlots()).slots.find(({ slot }) => slot.dir !== folder);
-      expect(existsSync(join(reviewerSlot!.slot.dir, "b.txt"))).toBe(true);
-      await taskLease!.release();
     },
     HOST_TEST_TIMEOUT_MS,
   );
