@@ -72,7 +72,7 @@ const READING_AND_BASH_TOOLS = ["read", "grep", "find", "ls", "bash", ...LENS_RE
 // A user extension's tool stays visible to the roles that edit files
 const EDITING_TOOLS: RoleTools = {
   actions: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
-  factoryTools: ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note", "preview_claim", "preview_release"],
+  factoryTools: ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note"],
   otherTools: "every-loaded",
 };
 const TASK_REVIEWER_TOOLS: RoleTools = { actions: [], factoryTools: ["read_diff", "submit_verdict"], otherTools: READING_AND_BASH_TOOLS };
@@ -86,8 +86,8 @@ const ORCHESTRATOR_TOOLS: RoleTools = {
 const ARCHITECT_TOOLS: RoleTools = { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_AND_BASH_TOOLS };
 const REVIEWER_TOOLS: RoleTools = {
   actions: [],
-  factoryTools: ["read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict", "preview_claim", "preview_release"],
-  otherTools: [...READING_AND_BASH_TOOLS, "agent_browser"],
+  factoryTools: ["read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict"],
+  otherTools: READING_AND_BASH_TOOLS,
 };
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi (a coder starting its task reviewer) the latter is no path.

@@ -12,7 +12,6 @@ import { GATES } from "./actions-gates.ts";
 import { HELP } from "./actions-help.ts";
 import { NOTICES } from "./actions-notices.ts";
 import { PLANS } from "./actions-plans.ts";
-import { PREVIEWS } from "./actions-previews.ts";
 import { SCOUTS } from "./actions-scouts.ts";
 import { SETTINGS } from "./actions-settings.ts";
 import { TASKS } from "./actions-tasks.ts";
@@ -31,6 +30,5 @@ export const NAMESPACES = [
   HELP,
   NOTICES,
   PLANS,
-  PREVIEWS,
   SCOUTS,
 ] as const;

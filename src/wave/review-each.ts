@@ -10,7 +10,7 @@
 import { join } from "node:path";
 import { compose, deliveredUses, taskMap, type ContextInputs } from "../agents/context-launcher.ts";
 import { recordMapUse } from "../stats/map-use.ts";
-import { type FactoryConfig, loadTaskFiles, protectedPaths } from "../base/config.ts";
+import { loadTaskFiles } from "../base/config.ts";
 import { readFile } from "node:fs/promises";
 import { contractsByStability, readContract, stampOf, type ContractFacts } from "./contracts.ts";
 import { proofView } from "../task/gates-prove.ts";
@@ -81,10 +81,10 @@ export type WaveReviewerRun = ReviewerRun & { verdict: "approved" | "rejected" |
  * with `diff` behind `read_diff`: the same directory, model and tools at every resume. `taskId` the task under review
  * (null: the wave's fit pass), its change from `base` on. Null when cut short.
  */
-async function runWaveReviewer(fold: WaveFold, prompt: (folder: string, config: FactoryConfig) => Promise<ComposedPrompt>, review: { diff: TaskDiff; changed: readonly string[]; diffName: string; commit: string; base: string }, taskId: string | null, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
+async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promise<ComposedPrompt>, review: { diff: TaskDiff; changed: readonly string[]; diffName: string; commit: string; base: string }, taskId: string | null, deps: ReviewEachDeps): Promise<WaveReviewerRun | null> {
   const dir = waveReviewsDir(fold.id);
   // The wave's base: the same role prompt at every resume of the session.
-  const { config, prompts } = await loadTaskFiles(deps.exec, fold.repo, fold.base);
+  const { prompts } = await loadTaskFiles(deps.exec, fold.repo, fold.base);
   const values: Record<string, string> = { FACTORY_REVIEW_WAVE: fold.id };
   if (taskId !== null) values.FACTORY_REVIEW_TASK = taskId;
   if (fold.plan !== null) values.FACTORY_REVIEW_PLAN = fold.plan;
@@ -95,7 +95,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: (folder: string, config: 
   const { diff, changed, diffName, base } = review;
   const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled };
   const run = await withRoleSlot(slotRequest, async (slot, folder) => {
-    const composed = await prompt(folder, config);
+    const composed = await prompt(folder);
     return runReviewer({ slot, dir, sessionId: fold.id, agentRole: "reviewer", handle: `reviewer:${fold.id}`, caller: { kind: "wave", id: fold.id }, agent, rolePrompt: prompts.reviewer, prompt: composed.text, promptParts: composed.parts, diff, changed, diffName, base, values, cancelled: deps.cancelled, log: deps.log });
   });
   if (run === null || run.status === "aborted") return null;
@@ -145,8 +145,7 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
   const gates = entries.filter((entry) => entry.customType === "factory-gate").map((entry) => entry.data!);
   const lastGates = gates.filter((gate) => gate.round === gates.at(-1)?.round);
   const text = (lines: string[]): string => lines.join("\n").trim();
-  const isUiChanged = (config: FactoryConfig): boolean => config.preview_slot !== undefined && protectedPaths(changed, config.preview_slot.ui_paths).length > 0;
-  const prompt = async (folder: string, config: FactoryConfig) => reviewerPrompt("reviewer", fold, folder, changed, {
+  const prompt = async (folder: string) => reviewerPrompt("reviewer", fold, folder, changed, {
     contracts: text(contracts.lines),
     request: taskMarkdown(spec),
     followUps: followUps.map((message, index) => `### Message ${index + 1}\n\n${message}`).join("\n\n"),
@@ -157,7 +156,6 @@ async function reviewTask(fold: WaveFold, key: string, record: TaskRecord, round
       `Its worktree is ${folder}: read its files there by absolute path. read_diff shows ${since === null ? "its whole change against its base" : `what changed since the tree you judged in its round ${since.round}`}; it is the only diff you get.`,
       `Earlier tool results in this session are stubs starting with ${STUB_PREFIX}: judge this task from read_diff and its files. Your own earlier verdicts on it stay above.`,
       `Only blocker and major findings send the task back to its coder; minor ones are kept and never start a round. Finish with ${VERDICT_TOOL}.`,
-      ...(isUiChanged(config) ? [`The task changes UI files: before approving, claim a preview slot with preview_claim, check the changed UI with agent_browser at the URL it answers, and release the slot with preview_release. A preview that does not come up is a finding.`] : []),
     ]),
   });
   deps.log(`review of task ${key}, round ${round}`);

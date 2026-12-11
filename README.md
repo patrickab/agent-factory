@@ -21,7 +21,6 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 | **card** | The readable form of an event, for people (`VIEWS.md`) |
 | **release** | The factory's code as one landed commit with its packages installed; the CLI and every runner run from a release, only a promotion (`bun run promote`) moves the current one, a landing never does; `bun run rollback` returns to the one before, `bun run release-status` lists what waits |
 | **pi-slot** | A worktree folder with one warm pi; every agent runs in one, with the `short` prompt-cache retention |
-| **preview slot** | A pooled worktree serving the repository's app, so a coder or reviewer can look at a change in a browser |
 
 ## Invariants every step keeps
 
@@ -82,7 +81,6 @@ The repository's contract with the factory, read from a commit of the target bra
 | `protected` | globs the coder must not change (default `.factory/**`) |
 | `push` | push a landed target to its upstream (default `true`) |
 | `preview` | read by clients only |
-| `preview_slot` | optional: the repository's previews (`runner`, `restart_files`, `ui_paths`); absent means none |
 
 Other keys are refused by name. A gate step that exits 0 passes, 75 means a broken environment, anything else fails;
 a failed step runs once more and passing then is `flaky`.
@@ -126,7 +124,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/repos/<path>.yaml`, `models.yaml`, `alerts.yaml` | a repository's settings, the factory models, desktop alerts off |
 | `<home>/locks/`, `contracts.lock` | plan, approval and report locks; the contracts lock |
 | `<home>/tool-failures.jsonl` | failed tool calls of agents without a plan |
-| `<home>/pi-slots/`, `preview-slots/`, `test-slots/`, `gates-slots/` | the pools' state and holds |
+| `<home>/pi-slots/`, `test-slots/`, `gates-slots/` | the pools' state and holds |
 | `<home>/releases/<commit>/`, `releases/current` | promoted releases, the current one and the one before it |
 | `<home>/cache/sessions/` | a cache only |
 | `<root>/<repo>/overviews.jsonl` | the repository's map overviews |
@@ -134,7 +132,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<root>/<repo>/<plan>/run/` | `plan.jsonl`, `plan-state.json`, `contract/`, `report.md`, `tool-failures.jsonl`, `map-use.jsonl` |
 | `<root>/<repo>/<plan>/run/waves/<tag>/<id 8>/` | a wave's home: `wave.jsonl`, `wave.fold`, `orchestrator/`, `reviews/`, `sessions/`, `suite-output.log` |
 | repository git dir | `factory-merge.lock`, `factory-merge-queue/`, a pi-slot worktree's `pi-slot.packages.json`; refs `refs/factory/{waves,scouts,plans}/...` |
-| `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, preview slots, gate proofs and plans' central branches (a plan's: `agent-worktree`'s choice when on PATH) |
+| `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs and plans' central branches (a plan's: `agent-worktree`'s choice when on PATH) |
 
 An agent's session dir also holds `system-prompt.md` and `contexts/<session id>.jsonl` (its launch context).
 

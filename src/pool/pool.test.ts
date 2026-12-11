@@ -5,7 +5,6 @@ import { join } from "node:path";
 import { until } from "../task/core-test-kit.ts";
 import { piSlotCap } from "./pi-slots.ts";
 import { pool, poolSize, type Pool } from "./pool.ts";
-import { previewPoolSize } from "./preview-slots.ts";
 
 const GIB = 2 ** 30;
 const POLL_MS = 10;
@@ -101,12 +100,6 @@ describe("the size rule", () => {
     { rule: "pi-slots", size: piSlotCap, memoryBytes: 48 * GIB, env: {}, expected: 20 },
     { rule: "pi-slots", size: piSlotCap, memoryBytes: 48 * GIB, env: { FACTORY_PI_SLOTS: "3" }, expected: 3 },
     { rule: "pi-slots", size: piSlotCap, memoryBytes: 48 * GIB, env: { FACTORY_PI_SLOTS: "0" }, expected: 20 },
-    { rule: "previews", size: previewPoolSize, memoryBytes: 16e9, env: {}, expected: 1 },
-    { rule: "previews", size: previewPoolSize, memoryBytes: 32e9, env: {}, expected: 2 },
-    { rule: "previews", size: previewPoolSize, memoryBytes: 63.9e9, env: {}, expected: 2 },
-    { rule: "previews", size: previewPoolSize, memoryBytes: 64e9, env: {}, expected: 4 },
-    { rule: "previews", size: previewPoolSize, memoryBytes: 16e9, env: { FACTORY_PREVIEW_SLOTS: " 3 " }, expected: 3 },
-    { rule: "previews", size: previewPoolSize, memoryBytes: 16e9, env: { FACTORY_PREVIEW_SLOTS: "x" }, expected: 1 },
   ];
   for (const { rule, size, memoryBytes, env, expected } of cases) {
     test(`${rule} ${memoryBytes} bytes ${JSON.stringify(env)} -> ${expected}`, () => {

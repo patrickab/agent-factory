@@ -2,8 +2,7 @@
  * The repo's side of a factory task: `factory.yaml` and the role prompts `.factory/agents/<role>.md`, as the task's
  * base commit holds them. The working tree is the coder's to edit, so it is never the source of the rules the coder
  * is held to.
- * - `preview` belongs to the backend and is not read here; `preview_slot` is the factory's own preview key
- *   (runner argv, `restart_files`, `ui_paths`; `parsePreviewSlot`)
+ * - `preview` belongs to the backend and is not read here
  */
 import { git } from "./git.ts";
 import type { Exec } from "./run.ts";
@@ -30,17 +29,6 @@ export interface FactoryConfig {
   protected: string[];
   /** Whether a landing pushes its target to the branch's upstream (`land-hook.ts`); `push: false` opts out. */
   push: boolean;
-  /** Absent when `factory.yaml` has no `preview_slot` key: the repository has no previews. */
-  preview_slot?: PreviewSlotConfig;
-}
-
-export interface PreviewSlotConfig {
-  /** Started in the slot's worktree with env PREVIEW_PORT and PREVIEW_DB. */
-  runner: string[];
-  /** Globs (repo-relative): a switch whose diff touches one restarts the runner. Name lockfiles here. */
-  restart_files: string[];
-  /** Globs (repo-relative): a task whose diff touches one gets a visual check by its reviewer. */
-  ui_paths: string[];
 }
 
 export const DEFAULT_PROTECTED = [".factory/**"];
@@ -54,7 +42,7 @@ export function hookTimeoutMs(): number {
 const KNOWN_HOOKS = ["after_create", "after_merge", "after_land"];
 
 /** The top-level keys of `factory.yaml`; any other is an error (a misspelt `task_gates` must not pass unnoticed). `preview` belongs to the backend. */
-const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "preview", "preview_slot"];
+const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "preview"];
 
 function argvList(value: unknown, key: string): string[][] {
   if (value === undefined || value === null) return [];
@@ -63,32 +51,6 @@ function argvList(value: unknown, key: string): string[][] {
     value.every((argv) => Array.isArray(argv) && argv.length > 0 && argv.every((part) => typeof part === "string" || typeof part === "number"));
   if (!valid) throw new Error(`factory.yaml: ${key} must be a list of argv lists`);
   return (value as (string | number)[][]).map((argv) => argv.map(String));
-}
-
-const PREVIEW_SLOT_KEYS = ["runner", "restart_files", "ui_paths"];
-
-function globList(value: unknown, key: string): string[] {
-  if (value === undefined || value === null) return [];
-  if (!Array.isArray(value) || !value.every((glob) => typeof glob === "string" && glob !== "")) {
-    throw new Error(`factory.yaml: ${key} must be a list of globs`);
-  }
-  return value;
-}
-
-function parsePreviewSlot(value: unknown): PreviewSlotConfig {
-  if (!isRecord(value)) throw new Error("factory.yaml: preview_slot must be a mapping");
-  const unknownKeys = Object.keys(value).filter((key) => !PREVIEW_SLOT_KEYS.includes(key));
-  if (unknownKeys.length > 0) {
-    throw new Error(`factory.yaml: unknown key ${unknownKeys.map((key) => `preview_slot.${key}`).join(", ")} (known: ${PREVIEW_SLOT_KEYS.join(", ")})`);
-  }
-  const { runner } = value;
-  const isArgv = Array.isArray(runner) && runner.length > 0 && runner.every((part) => typeof part === "string" || typeof part === "number");
-  if (!isArgv) throw new Error("factory.yaml: preview_slot.runner must be a non-empty argv list");
-  return {
-    runner: runner.map(String),
-    restart_files: globList(value.restart_files, "preview_slot.restart_files"),
-    ui_paths: globList(value.ui_paths, "preview_slot.ui_paths"),
-  };
 }
 
 /** `raw` is the parsed YAML document. A missing or empty file (`undefined`, `null`) means no hooks and no gates. */
@@ -122,7 +84,6 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
     task_gates: argvList(raw.task_gates, "task_gates"),
     protected: globs,
     push,
-    ...(raw.preview_slot === undefined ? {} : { preview_slot: parsePreviewSlot(raw.preview_slot) }),
   };
 }
 

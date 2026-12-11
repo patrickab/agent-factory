@@ -120,7 +120,7 @@ a model or the network.
   | --- | --- |
   | `src/` | The outside contract and entry points only: `core.ts`, `cli.ts`, `answers.ts`, `answer-samples.ts`, `release.ts` |
   | `src/base/` | Helpers every area shares: util, locks, commands, spawn, git, memory store, `factory.yaml`, settings, models |
-  | `src/pool/` | The machine-wide pools: the one pool, pi-slots and their host, test slots, preview slots |
+  | `src/pool/` | The machine-wide pools: the one pool, pi-slots and their host, test slots |
   | `src/agents/` | What an agent starts with and the read-only children: the role table, agent records, launch contexts, prompts, reviewer, scouts |
   | `src/task/` | One task: its state, record, round pipeline, gates and their proofs, merge, merge queue, runner |
   | `src/wave/` | One wave: its record, store and fold, task start rules, runner and stages, orchestrator, contracts |

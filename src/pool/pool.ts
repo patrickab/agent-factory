@@ -1,5 +1,5 @@
 /**
- * The one slot queue (contract slot-pool): pi-slots, preview slots and the test and gates queues are built on it.
+ * The one slot queue (contract slot-pool): pi-slots and the test and gates queues are built on it.
  * - State under the pool's `dir`: `pool.lock` serialises every choice, `waiting/` holds the queue markers,
  *   `<n>/hold` holds numbered slot n (`holdFree`)
  * - Only the head of the queue chooses, under `pool.lock`; `priority` takers (a factory gate run) go before every
