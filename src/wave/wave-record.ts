@@ -106,8 +106,8 @@ export type WaveEvent =
   | { at: string; kind: "proof"; base: string; proof?: string }
   /** The orchestrator ended a turn with `orchestration_done`. `goal`: the goal that turn was given. */
   | { at: string; kind: "orchestrated"; summary: string; goal: string; deviations?: string[]; owner_changes?: string[]; breaking?: string[]; follow_ups?: string[] }
-  /** The `GateStep`s of a suite (`review`, on `commit`) or a merge's gates; `baseRed`: its failing files red on the base too. */
-  | { at: string; kind: "gate"; phase: WaveGate["phase"]; steps: GateStep[]; commit?: string; baseRed?: string[] }
+  /** The `GateStep`s of a suite (`review`, on `commit`) or a merge's gates. */
+  | { at: string; kind: "gate"; phase: WaveGate["phase"]; steps: GateStep[]; commit?: string }
   | ({ kind: "review" } & WaveReview)
   | ({ kind: "task_review" } & WaveTaskReview)
   | ({ kind: "merge" } & WaveMerge)
@@ -282,7 +282,7 @@ export function gateStepPassed(step: GateStep): boolean {
 
 /** A `gate` event as the wave shows it: passed when every step passed, the output tail of the last step run. */
 function waveGate(event: Extract<WaveEvent, { kind: "gate" }>): WaveGate {
-  const { at, phase, steps, baseRed } = event;
+  const { at, phase, steps } = event;
   const last = steps.at(-1);
   const flaky = steps.flatMap((step) => step.flaky ?? []);
   return {
@@ -292,7 +292,6 @@ function waveGate(event: Extract<WaveEvent, { kind: "gate" }>): WaveGate {
     wallMs: steps.reduce((sum, step) => sum + step.durationMs, 0),
     log: last === undefined ? null : outputTail(last.outputTail),
     ...(flaky.length === 0 ? {} : { flaky }),
-    ...(baseRed === undefined ? {} : { baseRed }),
   };
 }
 

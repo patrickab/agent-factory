@@ -644,7 +644,7 @@ describe("waiting on waves and the wave actions", () => {
     await stop();
   });
 
-  test("a task of a wave past building is not continued (invariant 2): retry, a message and approve refused, actions say so; its question is answered", async () => {
+  test("a task of a wave past building is not continued (invariant 2): retry and a message refused, actions say so; its question is answered", async () => {
     const [cancelled, done, asking] = await writtenWave("/r", ["cancelled", "done", "waiting_answer"]);
     const actionsOf = async (record: TaskRecord) => ((await callAction("tasks.get", { id: record.id })) as TaskView).actions;
     // While the wave builds: as for any task.
@@ -661,15 +661,15 @@ describe("waiting on waves and the wave actions", () => {
       await expectError(callAction("tasks.retry", { id: cancelled.id }), "refused");
       await expectError(callAction("tasks.message", { id: done.id, text: "one more thing" }), "refused");
     }
-    writeSession(done, [TASK_ENTRY, stateEntry("waiting_approve")]);
+    writeSession(done, [TASK_ENTRY, stateEntry("blocked")]);
     expect(await actionsOf(done)).toEqual(["tasks.cancel", "tasks.remove"]);
-    await expectError(callAction("tasks.approve", { id: done.id }), "refused");
+    await expectError(callAction("tasks.retry", { id: done.id }), "refused");
     // Nothing reached a runner.
     expect(prompts()).toEqual([]);
     // Building again (waves.add): the task actions are back.
     await appendWaveEvent(WAVE(), { kind: "stage", stage: "building", reason: null });
     expect(await actionsOf(cancelled)).toEqual(["tasks.retry", "tasks.remove", "tasks.message"]);
-    expect(await actionsOf(done)).toEqual(["tasks.approve", "tasks.cancel", "tasks.remove", "tasks.message"]);
+    expect(await actionsOf(done)).toEqual(["tasks.retry", "tasks.cancel", "tasks.remove", "tasks.message"]);
   });
 
   test("tasks.remove refuses a done task while its wave is neither merged nor cancelled: removed, it would strand the tasks after it", async () => {

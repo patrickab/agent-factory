@@ -13,7 +13,6 @@ import { BRAINSTORM_DIFF } from "./brainstorm-session.ts";
 import { brainstormStore, markBrainstormSession, openBrainstorm } from "../plan/brainstorm.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { CODER_REQUEST_LINE } from "../agents/prompts.ts";
-import { BASE_RED } from "../task/pipeline.ts";
 import { until } from "../task/core-test-kit.ts";
 import { modelsCommand } from "../base/models.ts";
 import type { Settings } from "../answers.ts";
@@ -180,7 +179,7 @@ describe("/factory start", () => {
     await pi.start({}, { ...TASK_AGENTS, coder: { ...TASK_AGENTS.coder, model: "nobody/nothing" } });
     await pi.start({ branch: "absent" });
     await pi.start({ branch: "task" });
-    await pi.command("approve");
+    await pi.command("retry");
     expect([outside.notes, primary.notes, pi.notes].map((notes) => notes.length)).toEqual([1, 1, 5]);
     expect([...outside.entries, ...primary.entries, ...pi.entries, ...outside.messages, ...primary.messages, ...pi.messages]).toEqual([]);
   });
@@ -297,37 +296,17 @@ describe("how a run ends", () => {
   });
 });
 
-/** A resumed task of `worktree` whose merge found its base red: it rests waiting_approve, the coder's change uncommitted. */
-async function restingOnRedBase(worktree: string, maxRounds = 3) {
+/** A resumed task of `worktree` whose merge gate failed on its last round: it rests blocked, the coder's change uncommitted. */
+async function restingBlocked(worktree: string, maxRounds = 3) {
   const baseSha = gitIn(repo, "rev-parse", "HEAD");
   const pi = session(worktree, [
     { customType: "factory-task", data: { title: "feat: add task file", request: "R", settings: { branch: "main", maxRounds }, agents: TASK_AGENTS, branch: "task", mainBranch: "main", baseSha } },
     { customType: "factory-round", data: { round: 1, trigger: "start" } },
-    { customType: "factory-state", data: { state: "waiting_approve", round: 1, reason: `${BASE_RED}red.test.ts` } },
+    { customType: "factory-state", data: { state: "blocked", round: 1, reason: "max_rounds: gates" } },
   ]);
   await pi.emit("session_start");
   return pi;
 }
-
-describe("a task that waits for approve", () => {
-  test("approve answers at once, merges in the background and swallows input meanwhile", async () => {
-    const worktree = addTaskWorktree();
-    writeFileSync(join(worktree, "task.txt"), "task\n");
-    const pi = await restingOnRedBase(worktree);
-
-    pi.flags.idle = false;
-    await pi.command("approve");
-    expect(pi.notes).toHaveLength(1);
-    pi.flags.idle = true;
-    await pi.command("approve");
-    expect(pi.states().at(-1)).toBe("merging/approved");
-    expect(await pi.emit("input", { text: "one more thing" })).toEqual({ action: "handled" });
-    await pi.until("done/merged");
-
-    expect(pi.of("factory-merge")).toEqual([{ ok: true, commit: gitIn(repo, "rev-parse", "main"), error: null, depsSynced: false, files: 1, config: false }]);
-    expect(gitIn(repo, "log", "--format=%s", "main")).toBe("feat: add task file\nbase");
-  });
-});
 
 describe("a resumed task", () => {
   const settings: Settings = { branch: "main", maxRounds: 3 };
@@ -396,11 +375,11 @@ describe("a resumed task", () => {
 
 describe("a task and its target branch (B7)", () => {
   const userEvent = () => ({ messageType: "user", systemPromptOptions: { sections: {} as Record<string, string> } });
-  /** A worktree task on `main` whose first round changed README.md and waits for approve, and a conflicting commit on main. */
+  /** A worktree task on `main` whose first round changed README.md and rests blocked, and a conflicting commit on main. */
   const conflicting = async (maxRounds = 3) => {
     const worktree = addTaskWorktree("main");
     writeFileSync(join(worktree, "README.md"), "task version\n");
-    const pi = await restingOnRedBase(worktree, maxRounds);
+    const pi = await restingBlocked(worktree, maxRounds);
     writeFileSync(join(repo, "README.md"), "main version\n");
     gitIn(repo, "commit", "--quiet", "-am", "main edit");
     return { worktree, pi };
@@ -413,7 +392,7 @@ describe("a task and its target branch (B7)", () => {
     gitIn(worktree, "commit", "--quiet", "-am", "first run");
     gitIn(worktree, "checkout", "main", "--", "README.md");
     writeFileSync(join(worktree, "z.txt"), "z\n");
-    const pi = await restingOnRedBase(worktree);
+    const pi = await restingBlocked(worktree);
     writeFileSync(join(repo, "README.md"), "main version\n");
     gitIn(repo, "commit", "--quiet", "-am", "main edit");
 

@@ -1,5 +1,5 @@
 /**
- * The operations of a factory task (start, approve, retry, cancel, init) and the run bookkeeping they share with the
+ * The operations of a factory task (start, retry, cancel, init) and the run bookkeeping they share with the
  * event handlers in `index.ts`, over an explicit `OpsDeps`. An operation reports an expected failure (no task, wrong
  * state, invalid payload, not a worktree) as `{ ok: false }` and never throws for it; showing it is the caller's job.
  * - A task outside a wave whose merge lands (also found landed on resume) pushes its target and starts
@@ -41,7 +41,7 @@ import { errorText } from "../base/util.ts";
 
 /** Shows what the pipeline does: set while a round, a review or a merge runs. */
 export const STATUS_KEY = "factory";
-/** pi-host keeps a session with this status from idle eviction. A merge sets it: `/factory approve` starts no agent run. */
+/** pi-host keeps a session with this status from idle eviction. A merge sets it: it runs without an agent run. */
 export const LIVENESS_KEY = "session-liveness";
 
 export type OpResult = { ok: true; message?: string } | { ok: false; error: string };
@@ -197,7 +197,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       // runs the suites once, before its reviewer. A fast-lane task's rounds ran no gates, so none of them is skipped.
       const roundGates = task.settings.lane === "fast" ? { roundGates: [] } : {};
       const gates = { gates: [...config.gates, ...config.task_gates], baseEnv: true, ...roundGates };
-      return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, rerunOnBase: true, ...gates });
+      return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
     },
     openRebase: () => rebaseInProgress(runner.run, root),
     // A follow-up run on a done task is a commit of its own: the task title already named the first one.
@@ -213,7 +213,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
 
 /**
  * The merge of a task in `merging`, with the entries it ends in. Started without being awaited, from `agent_settled`
- * after a passed `auto` round and from `approveTask`. A rebase that conflicts, or a merge gate that fails on the
+ * after a passed `auto` round and from `applyReviewed`. A rebase that conflicts, or a merge gate that fails on the
  * rebased branch, sends its feedback, which starts the coder's round unless the run's rounds are used up.
  */
 export async function finishMerge(deps: OpsDeps, current: Snapshot): Promise<void> {
@@ -351,18 +351,6 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
     } finally {
       session.starting = false;
     }
-  });
-}
-
-/** Merges a task that waits for approve. Answers at once: the merge runs in the background. */
-export async function approveTask(deps: OpsDeps, current: Snapshot): Promise<OpResult> {
-  if (current.state !== "waiting_approve") return { ok: false, error: "the task is not waiting for approve" };
-  if (!deps.isIdle()) return { ok: false, error: "the session is busy" };
-  return guarded(async () => {
-    deps.session.runner.reset();
-    record(deps, "factory-state", { state: "merging", round: current.round, reason: "approved" });
-    void finishMerge(deps, deps.session.snapshot ?? current).catch(() => undefined);
-    return { ok: true };
   });
 }
 

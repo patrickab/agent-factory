@@ -38,8 +38,8 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 ## Lifecycles
 
-- **Task**: `running` → `reviewing` (a wave's task only) → `merging` → `done`; rests in `waiting_answer`, `waiting_approve` (a merge gate whose failing tests fail on the base too) or `blocked`; ends `done` or `cancelled`
-- **Wave**: `queued` → `orchestrating` → `building` → `reviewing` → `merging` → `merged`; or `blocked` with a reason (`conflict`, `gates`, `base_red`, `dirty`, `infra`, `review_failed`, `rejected`), or `cancelled`
+- **Task**: `running` → `reviewing` (a wave's task only) → `merging` → `done`; rests in `waiting_answer` or `blocked`; ends `done` or `cancelled`
+- **Wave**: `queued` → `orchestrating` → `building` → `reviewing` → `merging` → `merged`; or `blocked` with a reason (`conflict`, `gates`, `dirty`, `infra`, `review_failed`, `rejected`), or `cancelled`
 - **Plan**: `declared` → waves merge → (`minors_declared`: one wave for the open minor points) → `landed`, or `landing_failed` (a fix wave runs, then the landing again)
 
 | Who | Decides |

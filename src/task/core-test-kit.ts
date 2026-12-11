@@ -59,7 +59,7 @@ for (const [name, path] of [["factory home", factoryHome()], ["memory-store root
  *   of a start, with the folder's branch and HEAD), `fix` (a file changed in the pi's folder), else `<state>[:reason]` (a factory-state entry in the
  *   session file). In host mode `run` and `settle` emit nothing (the host frames the run) and `answer` answers the
  *   run's first prompt (once; a coder prompt without the step is answered `handled` when its run ends).
- *   `FAKE_PI_HOLD=1`: a start runs forever; `FAKE_PI_START_END`: the state a start rests in (default `waiting_approve`)
+ *   `FAKE_PI_HOLD=1`: a start runs forever; `FAKE_PI_START_END`: the state a start rests in (default `blocked`)
  * - `FAKE_RATE_LIMIT=<n>`: the first n calls of each other role note `rate_limited` and end on a 429 assistant error;
  *   counted per role over the log, so one warm pi in host mode shares each role's count across its assignments
  * - scout: notes `prompt` (each `@path` argument's file inlined, then the message arguments), writes
@@ -202,8 +202,7 @@ const playCoder = async (text, values, session) => {
   const reviewed = text.startsWith("/factory reviewed ") ? JSON.parse(text.slice("/factory reviewed ".length)) : null;
   const merge = ["answer", "wait", "merging:approved", "appended", "wait", "done:merged", "appended"];
   const scripts = {
-    start: values.FAKE_PI_HOLD === "1" ? ["task", "running:start", "answer", "run", "hold"] : ["task", "running:start", "answer", "run", "wait", (values.FAKE_PI_START_END ?? "waiting_approve") + ":passed", "settle"],
-    approve: merge,
+    start: values.FAKE_PI_HOLD === "1" ? ["task", "running:start", "answer", "run", "hold"] : ["task", "running:start", "answer", "run", "wait", (values.FAKE_PI_START_END ?? "blocked") + ":gates", "settle"],
     retry: ["answer", "wait", "run", "running:retry", "wait", "blocked:gates", "settle"],
     cancel: [...(lastState() === "running" ? ["blocked:interrupted"] : []), "cancelled:cancelled", "answer"],
     reviewed: reviewed?.review.approved ? merge : ["answer", "run", "running", "fix", "reviewing", "settle"],
@@ -530,11 +529,10 @@ export async function startTask(repo: string, title = "feat: add b"): Promise<Ta
   return recordOf((await callAction("tasks.start", { title, request: "add b.txt" }, { cwd: repo })) as TaskView);
 }
 
-/** Starts a task and waits for its runner to leave it at `state`. */
-export async function restingTask(repo: string, state: "waiting_approve" | "blocked"): Promise<TaskRecord> {
-  if (state === "blocked") process.env.FAKE_PI_START_END = "blocked";
+/** Starts a task and waits for its runner to leave it `blocked`. */
+export async function restingTask(repo: string): Promise<TaskRecord> {
   const record = await startTask(repo);
-  await until(async () => (await stateOf(record)) === state);
+  await until(async () => (await stateOf(record)) === "blocked");
   await until(() => runnerEnded(record));
   return record;
 }

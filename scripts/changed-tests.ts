@@ -3,8 +3,7 @@
  * The test gate (`task_gates`, `merge_gates`): runs the test files a change reaches, one `bun test` process per file,
  * several at once. The change starts at `$FACTORY_BASE`, else at the merge base with the default branch; `--all`, or
  * no base, runs every test file. The end-to-end scenarios (`src/scenarios/`) run in neither: they start the real `pi`
- * and take as long as the rest together, so they are the release's check: `bun run promote` runs them, by hand `bun run scenarios`. `$FACTORY_TESTS` (space-separated files) runs exactly those that exist: the factory's
- * check whether a failure is the base's.
+ * and take as long as the rest together, so they are the release's check: `bun run promote` runs them, by hand `bun run scenarios`.
  * - Reached: a changed test, the test next to a changed source, every test that imports a changed file (transitively)
  * - A failed file runs once more alone and passes as flaky; every rerun file is named in the gate helper's trailer
  *   (the output's last line), so the helper does not run the whole step again
@@ -166,8 +165,7 @@ if (import.meta.main) {
   const everything = process.argv.includes("--all");
   const base = everything ? null : process.env.FACTORY_BASE || defaultBase(root);
   // No base (no default branch to compare with): everything runs, the safe side.
-  const named = process.env.FACTORY_TESTS?.split(" ").filter((file) => file !== "" && existsSync(join(root, file)));
-  const tests = named ?? (base ? changedTests(root, base) : allTests(root)).filter((file) => !isScenario(file));
+  const tests = (base ? changedTests(root, base) : allTests(root)).filter((file) => !isScenario(file));
   if (tests.length === 0) {
     console.log(`changed-tests: the change since ${base?.slice(0, 12)} reaches no test`);
     process.exit(0);
@@ -176,7 +174,6 @@ if (import.meta.main) {
   console.log(`changed-tests: ${tests.length} test file(s)${base ? ` reached since ${base.slice(0, 12)}` : " (all)"}, ${jobs} at once`);
   // The tests run without FACTORY_BASE: it is this gate's input, and tests that check a command's environment would see it.
   delete process.env.FACTORY_BASE;
-  delete process.env.FACTORY_TESTS;
   const started = Date.now();
   const { results, flaky } = await runFiles(root, tests, jobs);
   const failed = results.filter((result) => !result.passed);

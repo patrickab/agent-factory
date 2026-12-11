@@ -171,35 +171,6 @@ scenario(
   120_000,
 );
 
-/** Fails, naming `red.test.ts` failed alone too (`changed-tests.ts`'s trailer), until `$HOME/green` exists: in the task's worktree and on its base. */
-const TASK_GATE_RED_ON_BASE = `task_gates:\n  - [sh, -c, 'echo "gate-reruns: {\\"flaky\\": [], \\"reran\\": [\\"red.test.ts\\"]}"; test -f "$HOME/green"']\n`;
-
-scenario(
-  "S6b a task whose merge gate fails on a test that fails on its base too is not charged: the wave blocks naming it, a retry merges",
-  writesNamed,
-  async (c) => {
-    await c.act("repos.add");
-    const { wave } = await c.act("waves.start", { tag: "s6", title: "feat: wave", request: "review", overrides: { maxRounds: 1 }, tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
-    const blockedWait = await c.wait({ wave: wave.id });
-    expect(blockedWait.timedOut).toBe(false);
-    expect(blockedWait.attention).toContain(wave.id);
-    const blocked = (await c.act("waves.get", { id: wave.id })).wave;
-    expect([blocked.stage, blocked.reason]).toEqual(["blocked", "infra"]);
-    expect(blocked.detail).toContain("red.test.ts");
-    const task = await c.act("tasks.get", { id: blocked.tasks[0].taskId });
-    expect([task.state, task.round]).toEqual(["waiting_approve", 1]);
-
-    writeFileSync(join(c.dir, "green"), "");
-    await c.act("waves.retry", { id: wave.id });
-    const mergedWait = await c.wait({ wave: wave.id });
-    expect([mergedWait.timedOut, mergedWait.attention]).toEqual([false, []]);
-    expect((await c.act("waves.get", { id: wave.id })).wave.stage).toBe("merged");
-    expect(c.git("show", "main:b.txt")).toBe("b.txt");
-  },
-  { factory: TASK_GATE_RED_ON_BASE },
-  120_000,
-);
-
 scenario(
   "S6 a task whose conflict resolution changed its diff is reviewed again",
   ({ role, prompt }) => {

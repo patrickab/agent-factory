@@ -15,7 +15,7 @@ export type BrainstormItem = { id: string; seq: number; at: string; by: string }
  * task of a wave passed its gates and waits for the wave's reviewer (`review-each.ts`), whose
  * verdict comes as `/factory reviewed`.
  */
-export type State = "running" | "waiting_approve" | "waiting_answer" | "blocked" | "merging" | "done" | "cancelled" | "reviewing";
+export type State = "running" | "waiting_answer" | "blocked" | "merging" | "done" | "cancelled" | "reviewing";
 export type Severity = "blocker" | "major" | "minor";
 export interface Settings {
   /** The branch the task's worktree starts from, is rebased onto and merges into. */
@@ -104,7 +104,7 @@ export type SlotWait = SlotName | "pi-slot";
 // Waves
 
 export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | "merging" | "merged" | "blocked" | "cancelled";
-export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed" | "rejected" | "base_red";
+export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed" | "rejected";
 /**
  * The settings `waves.start` got, stored with the wave. Its tasks start with `models` and `maxRounds` from them,
  * `branch` = the wave's branch. A declaration recorded with `squash` keeps the key; nothing reads it.
@@ -159,9 +159,8 @@ export type WaveReview = {
 };
 /**
  * `flaky`: the failing test names (else the commands) of the steps that failed and then passed on their rerun; absent when none.
- * `baseRed`: the failing files of a failed gate that fail on the wave's base too; absent when none or not checked.
  */
-export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean; wallMs: number; log: string | null; flaky?: string[]; baseRed?: string[] };
+export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean; wallMs: number; log: string | null; flaky?: string[] };
 /**
  * The commit range that reached the target: the wave's one commit, `to`, with `ref`, the ref that keeps its task
  * commits, and `commits`, how many. A wave recorded before every wave landed as one commit has neither.

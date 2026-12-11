@@ -7,7 +7,6 @@
  * - Imports nothing above wave/: the answers joining plans, the brainstorm and the tree live in `src/views/`
  */
 import type { AgentRow, AgentRun, MinorFinding, ScoutRow, State, Unknown, Usage, WaveDeclaration, WaveView } from "../answers.ts";
-import { BASE_RED } from "../task/pipeline.ts";
 import { readScouts, refusal, sessionSummary, taskLook, type ScoutRead, type SessionSummary, type TaskLook, type TaskView, type TaskWave } from "../task/task-views.ts";
 import { minorFindings, type Spent } from "../task/state.ts";
 import { tasksById, type TaskRecord } from "../task/tasks.ts";
@@ -92,11 +91,6 @@ export function wavesAfter(id: string, files: readonly WaveFile[]): WaveFold[] {
 /** The waves after `fold` that keep it from being removed: those not started, and every one while it is not merged. */
 export function removalBlockers(fold: WaveFold, files: readonly WaveFile[]): WaveFold[] {
   return wavesAfter(fold.id, files).filter((after) => !after.started || fold.stage !== "merged");
-}
-
-/** The task waits because its merge gate failed on its base too (`BASE_RED`). */
-export function isRedOnBase(task: TaskView): boolean {
-  return task.state === "waiting_approve" && task.reason?.startsWith(BASE_RED) === true;
 }
 
 /**

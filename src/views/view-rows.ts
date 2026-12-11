@@ -43,7 +43,7 @@ export const LISTED_WINDOW: Window = { kind: "listed", ms: RECENT_WAVES_MS };
 
 /** The ended plans the header's averages span, newest first. */
 const RECENT_PLANS = 10;
-const ATTENTION_TASK_STATES: readonly string[] = ["blocked", "waiting_approve"];
+const ATTENTION_TASK_STATES: readonly string[] = ["blocked"];
 const SCOUT_ROW_STATUSES: readonly string[] = ["queued", "running", "interrupted"];
 
 /** A row's fields that most rows leave empty. */

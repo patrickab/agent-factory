@@ -49,8 +49,7 @@ describe("runner", () => {
       [1, ["task", "answer", "run", "running", "wait", "merging", "settle", "wait", "done", "appended"], null, null, "done", true],
       // Rests blocked, settled later.
       [2, ["task", "answer", "run", "running", "wait", "blocked", "appended", "wait", "settle"], null, null, "blocked", true],
-      [3, null, "/factory approve", "waiting_approve", "done", false],
-      [4, null, "/factory cancel", "waiting_approve", "cancelled", false],
+      [4, null, "/factory cancel", "blocked", "cancelled", false],
       [5, null, "/factory retry", "blocked", "blocked", true],
     ] as const) {
       // A host keeps the environment of the runner that started it: a new script needs a new host.
@@ -145,13 +144,13 @@ describe("taskLaunch", () => {
 describe("sendCommand", () => {
   test("starts the runner detached, its output in the task's log, hands it the task lock, and it ends with the task", async () => {
     const record = await task();
-    restingIn(record, "waiting_approve");
+    restingIn(record, "blocked");
     await lockTask(record.id);
-    await sendCommand(record, "/factory approve");
+    await sendCommand(record, "/factory cancel");
     expect(existsSync(taskLogPath(record.id))).toBe(true);
     expect(readFileSync(taskLockPath(record.id), "utf8")).not.toStartWith(`${process.pid} `);
-    await until(async () => (await stateOf(record)) === "done");
-    expect(noted("prompt")).toEqual(["/factory approve"]);
+    await until(async () => (await stateOf(record)) === "cancelled");
+    expect(noted("prompt")).toEqual(["/factory cancel"]);
     await until(() => !existsSync(taskLockPath(record.id)));
   }, 15_000);
 });

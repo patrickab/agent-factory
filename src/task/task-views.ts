@@ -105,7 +105,7 @@ export interface TaskRound {
   coder: AgentLaunch;
 }
 
-const TASK_ACTIONS = ["tasks.approve", "tasks.retry", "tasks.cancel", "tasks.remove", "tasks.message"] as const;
+const TASK_ACTIONS = ["tasks.retry", "tasks.cancel", "tasks.remove", "tasks.message"] as const;
 export type TaskActionName = (typeof TASK_ACTIONS)[number];
 
 export type TimelineKind = "task" | "round" | "gate" | "review" | "merge" | "state" | "coder" | "user" | "question";
@@ -320,9 +320,6 @@ export function refusal(view: Omit<TaskView, "actions">, action: TaskActionName,
   // A resting task whose runner has not exited yet.
   const ending = view.running ? new FactoryError("busy", `the runner of ${task} is still ending, try again in a few seconds`) : null;
   switch (action) {
-    case "tasks.approve":
-      if (view.state !== "waiting_approve" || view.interrupted) return refused(`is ${stateText(view)}, approve needs waiting_approve`);
-      return ending ?? leftBuilding("approve");
     case "tasks.retry":
       if (!view.interrupted && view.state !== "blocked" && view.state !== "cancelled") return refused(`is ${stateText(view)}, retry needs blocked, cancelled or interrupted`);
       return ending ?? leftBuilding("retry");

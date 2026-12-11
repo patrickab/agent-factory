@@ -115,28 +115,6 @@ describe("the wave runner", () => {
       expect([wave.stage, wave.reason]).toEqual(["blocked", "gates"]);
     }, 30_000);
 
-    /** `merge_gates`: one step naming x.test.ts as failing in its trailer, exiting 1 on the base too unless `passesOnBase`. */
-    const trailerGate = (passesOnBase: boolean) => {
-      const step = `${passesOnBase ? '[ -n "$FACTORY_TESTS" ] && exit 0; ' : ""}echo 'gate-reruns: {"flaky":[],"reran":["x.test.ts"]}'; exit 1`;
-      return `gates: []\nmerge_gates:\n  - ["sh", "-c", ${JSON.stringify(step)}]\n`;
-    };
-
-    test("all failing files red on the base too: blocked base_red, baseRed on the gate, no ruling turn", async () => {
-      await waveRepo(trailerGate(false), "done", {}, "plan-store", "deliver b and c");
-      await runWave(WAVE());
-      const wave = await getWave();
-      expect([wave.stage, wave.reason, wave.gates.at(-1)?.baseRed]).toEqual(["blocked", "base_red", ["x.test.ts"]]);
-      expect(noted("reviewed")).toEqual([]);
-    }, 30_000);
-
-    test("failing files green on the base: blocked gates, no baseRed, one ruling turn", async () => {
-      await waveRepo(trailerGate(true), "done", {}, "plan-store", "deliver b and c");
-      await runWave(WAVE());
-      const wave = await getWave();
-      expect([wave.stage, wave.reason, wave.gates.at(-1)?.baseRed]).toEqual(["blocked", "gates", undefined]);
-      expect(noted("reviewed")).toHaveLength(1);
-    }, 30_000);
-
     describe("a ruling turn's orchestration_done is the closing the plan report reads", () => {
       const earlier = { summary: "first", deviations: ["earlier deviation"], owner_changes: [], breaking: [], follow_ups: [] };
       const ruled = { summary: "ruled", deviations: ["ruled deviation"], owner_changes: ["try the fix"], breaking: ["field x removed"], follow_ups: [] };

@@ -85,51 +85,26 @@ describe("runGates", () => {
 describe("runGates on a real tree", () => {
   const gitIn = (cwd: string, ...args: string[]) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 
-  /** A repo on branch `task`, one commit past `main`: the task's base is main's commit. */
-  function repo(): { root: string; base: string } {
+  /** A repo with `b.txt` committed. */
+  function repo(): string {
     const root = mkdtempSync(join(tmpdir(), "factory-gates-"));
     dirs.push(root);
     gitIn(root, "init", "--quiet", "--initial-branch=main");
     gitIn(root, "config", "user.email", "t@t");
     gitIn(root, "config", "user.name", "t");
-    writeFileSync(join(root, "a.txt"), "a\n");
-    gitIn(root, "add", ".");
-    gitIn(root, "commit", "--quiet", "-m", "base");
-    const base = gitIn(root, "rev-parse", "HEAD");
-    gitIn(root, "checkout", "--quiet", "-b", "task");
     writeFileSync(join(root, "b.txt"), "b\n");
     gitIn(root, "add", ".");
-    gitIn(root, "commit", "--quiet", "-m", "change");
-    return { root, base };
+    gitIn(root, "commit", "--quiet", "-m", "base");
+    return root;
   }
 
-  function realTree(root: string, base: string, over: Partial<GateTree> = {}): GateTree {
-    return { root, exec: runCommand, cleanup: runCommand, gatesQueue: [], base: { task: { mainBranch: "main", baseSha: base }, afterCreate: [] }, stop: () => false, ...over };
+  function realTree(root: string, over: Partial<GateTree> = {}): GateTree {
+    return { root, exec: runCommand, cleanup: runCommand, gatesQueue: [], stop: () => false, ...over };
   }
-
-  /** Names `files` failing in its trailer; on the base (`FACTORY_TESTS` set) only `redOnBase` fail. */
-  const step = (files: string[], redOnBase: string[]) => [
-    "sh",
-    "-c",
-    `if [ -n "$FACTORY_TESTS" ]; then reran='${JSON.stringify(redOnBase)}'; else reran='${JSON.stringify(files)}'; fi; echo "gate-reruns: {\\"flaky\\":[],\\"reran\\":$reran}"; exit 1`,
-  ];
-
-  test.each([
-    ["every failing file red on the base too: base_red", ["x.test.ts"], ["x.test.ts"], { verdict: "base_red", baseRed: ["x.test.ts"] }],
-    ["some red on the base: failed with those", ["x.test.ts", "y.test.ts"], ["x.test.ts"], { verdict: "failed", baseRed: ["x.test.ts"] }],
-    ["none red on the base: failed", ["x.test.ts"], [], { verdict: "failed", baseRed: [] }],
-  ] as const)("%s", async (_name, files, redOnBase, expected) => {
-    const { root, base } = repo();
-    const run = await runGates([step([...files], [...redOnBase])], realTree(root, base));
-    const actual: object = { verdict: run.verdict, baseRed: run.baseRed };
-    expect(actual).toEqual(expected);
-    // The base worktree is gone.
-    expect(gitIn(root, "worktree", "list").split("\n")).toHaveLength(1);
-  });
 
   test("clean removes the gates' untracked output, also of a failing step", async () => {
-    const { root, base } = repo();
-    const run = await runGates([["sh", "-c", "touch out.txt; exit 3"]], realTree(root, base, { clean: true }));
+    const root = repo();
+    const run = await runGates([["sh", "-c", "touch out.txt; exit 3"]], realTree(root, { clean: true }));
     expect(run.verdict).toBe("failed");
     expect(existsSync(join(root, "out.txt"))).toBe(false);
     expect(existsSync(join(root, "b.txt"))).toBe(true);

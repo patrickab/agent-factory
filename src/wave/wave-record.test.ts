@@ -98,13 +98,13 @@ describe("foldWave", () => {
     const fold = await read([
       { at: "t1", kind: "gate", phase: "review", steps: [step(0, 60, "types ok", ["a > b"]), step(0, 40, "tests ok")], commit: "c1" },
       { at: "t2", kind: "review", ...review },
-      { at: "t3", kind: "gate", phase: "merge", steps: [step(1, 50, "1 failed")], baseRed: ["x.test.ts"] },
+      { at: "t3", kind: "gate", phase: "merge", steps: [step(1, 50, "1 failed")] },
       { at: "t4", kind: "merge", from: "abc", to: "def" },
       { at: "t5", kind: "merge", from: "def", to: "fed" },
     ]);
     expect(fold.gates).toEqual([
       { at: "t1", phase: "review", passed: true, wallMs: 100, log: "tests ok", flaky: ["a > b"] },
-      { at: "t3", phase: "merge", passed: false, wallMs: 50, log: "1 failed", baseRed: ["x.test.ts"] },
+      { at: "t3", phase: "merge", passed: false, wallMs: 50, log: "1 failed" },
     ]);
     expect(fold.gatedCommit).toBe("c1");
     expect(fold.reviews).toEqual([{ at: "t2", ...review }]);

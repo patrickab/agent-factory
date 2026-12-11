@@ -14,7 +14,7 @@ import { findProof, proofNeedsAttention, proofRests, proofView, type ProofView }
 import type { WaveFile } from "./wave-record.ts";
 import { listWaves, readWave } from "./wave-store.ts";
 import { findTask } from "./wave-task-steps.ts";
-import { isRedOnBase, lookWave, taskView, waveLookRests, waveNeedsAttention } from "./wave-views.ts";
+import { lookWave, taskView, waveLookRests, waveNeedsAttention } from "./wave-views.ts";
 
 const WAIT_POLL_MS = 500;
 
@@ -43,8 +43,8 @@ export async function waitForTasks(watched: Watched, timeoutMs: number, signal: 
     const all = files.length === 0 ? [] : await listWaves();
     const read = { records: files.length === 0 ? new Map() : await tasksById() };
     const [tasks, looks, proofs] = await Promise.all([Promise.all(recorded.map((record) => taskView(record))), Promise.all(files.map((file) => lookWave(file.declaration.id, all, read))), Promise.all(proofIds.map(proofView))]);
-    // A watched wave answers for its cancelled task (it left the wave) and its task red on base (the wave blocks on it).
-    const isWavesToAnswer = (view: TaskView) => view.wave !== null && waveIds.has(view.wave) && (view.state === "cancelled" || isRedOnBase(view));
+    // A watched wave answers for its cancelled task: it left the wave.
+    const isWavesToAnswer = (view: TaskView) => view.wave !== null && waveIds.has(view.wave) && view.state === "cancelled";
     const attention = [
       ...tasks.filter((view) => needsAttention(view) && !isWavesToAnswer(view)).map((view) => view.id),
       ...looks.filter(waveNeedsAttention).map((look) => look.view.id),

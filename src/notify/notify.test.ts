@@ -11,7 +11,7 @@ const wave = (over: Partial<WaveView> = {}, events: { kind: string }[] = [{ kind
 const keys = (notices: { key: string }[]) => notices.map((notice) => notice.key);
 
 test("each attention state of a task or wave is one notice to its origin, the request stays out; resting or origin-less ones say nothing", () => {
-  const tasks: Partial<TaskView>[] = [{ state: "waiting_answer", question: "Which branch?" }, { state: "blocked" }, { state: "waiting_approve" }, { state: "running", interrupted: true }];
+  const tasks: Partial<TaskView>[] = [{ state: "waiting_answer", question: "Which branch?" }, { state: "blocked" }, { state: "running", interrupted: true }];
   for (const over of tasks) {
     const notices = pendingNotices([task(over)], []);
     expect(notices.map((notice) => notice.origin)).toEqual([SESSION]);

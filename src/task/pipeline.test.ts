@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "../base/config.ts";
-import { BASE_RED, reviewedDrafts, runMerge, runRound, type PipelineSteps } from "./pipeline.ts";
+import { reviewedDrafts, runMerge, runRound, type PipelineSteps } from "./pipeline.ts";
 import type { FailedGateRun } from "./merge.ts";
 import type { CommandResult } from "../base/run.ts";
 import type { MergeData, Settings } from "../answers.ts";
@@ -59,9 +59,9 @@ function checkoutRunning(run: (argv: string[]) => Promise<CommandResult>): Pipel
 }
 
 /** A merge gate run that failed on `test` with `output`. */
-function failedRun(exitCode: number, output: string, verdict: FailedGateRun["verdict"], baseRed: string[] = []): FailedGateRun {
+function failedRun(exitCode: number, output: string, verdict: FailedGateRun["verdict"]): FailedGateRun {
   const failing = { argv: ["test"], exitCode, killed: false, durationMs: 5, outputTail: output, output };
-  return { steps: [failing], verdict, failing, baseRed };
+  return { steps: [failing], verdict, failing };
 }
 
 const merged: MergeData = { ok: true, commit: "def", error: null, depsSynced: false };
@@ -113,7 +113,7 @@ describe("runRound", () => {
     expect(kinds(result.entries).slice(-2)).toEqual(["factory-round", "factory-state"]);
     expect(result.entries.at(-2)).toMatchObject({ data: { round: 2, trigger: "message" } });
     expect(lastState(result.entries)).toEqual({ state: "running", round: 2, reason: "message" });
-    expect(result.entries.some((entry) => entry.type === "custom" && ["merging", "waiting_approve"].includes((entry.data as { state?: string }).state ?? ""))).toBe(false);
+    expect(result.entries.some((entry) => entry.type === "custom" && ["merging", "reviewing"].includes((entry.data as { state?: string }).state ?? ""))).toBe(false);
     expect(result.continue).toBe(true);
   });
 
@@ -300,14 +300,6 @@ describe("runMerge", () => {
     expect(kinds(last)).toEqual(["custom_message", "factory-state"]);
     expect(lastState(last)?.state).toBe("blocked");
     expect(lastState(last)?.reason).toStartWith("conflict");
-  });
-
-  test("a merge gate whose failing tests fail on the base too charges no round: the task waits, naming them", async () => {
-    const run = failedRun(1, "FAILED a.test.ts", "base_red", ["a.test.ts"]);
-    const steps = fakeSteps({ merge: async () => ({ gates: [], result: { kind: "gate_failed", run } }) });
-    const entries = await runMerge(merging({ maxRounds: 1 }, 1, 1), config, steps);
-    expect(kinds(entries)).toEqual(["factory-state"]);
-    expect(lastState(entries)).toEqual({ state: "waiting_approve", round: 1, reason: `${BASE_RED}a.test.ts` });
   });
 
   test("a merge gate that fails on the rebased branch goes back to the coder as a gates round, nothing merged", async () => {

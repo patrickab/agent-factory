@@ -16,7 +16,6 @@ import type { GateStep } from "./gates.ts";
 /** `factoryTurn`: resting, but the next step is the factory's (a watcher does not count it as rest). */
 const STATES: Record<State, { rests: boolean; factoryTurn?: true; final?: true }> = {
   running: { rests: false },
-  waiting_approve: { rests: true },
   waiting_answer: { rests: true },
   blocked: { rests: true },
   merging: { rests: false },

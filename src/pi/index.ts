@@ -27,7 +27,7 @@ export default function (pi: ExtensionAPI) {
   task.registerTools();
 
   pi.registerCommand("factory", {
-    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) | show orchestrator [wave id] (what it wrote and answered) | show reviewer <wave id> (its reviews and findings) | show architect <plan store> (its turns, decisions and contracts per wave) | task: start <json> | approve | retry | cancel",
+    description: "Agent factory: init (draft factory.yaml) | models [add|remove|set ...] | waves (open all rows of the waves widget, close all, back to the default) | show <task id> (its brief, final message and messages) | show orchestrator [wave id] (what it wrote and answered) | show reviewer <wave id> (its reviews and findings) | show architect <plan store> (its turns, decisions and contracts per wave) | task: start <json> | retry | cancel",
     handler: async (args, ctx) => {
       const [verb = ""] = args.trim().split(/\s+/, 1);
       if (SUPERVISOR_VERBS.includes(verb)) return supervisor.command(verb, args.trim().slice(verb.length).trim(), ctx);

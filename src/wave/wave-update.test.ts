@@ -80,7 +80,7 @@ describe("tasks.update of a started task", () => {
 
   /** A building wave whose task `s` is a blocked coder's (it takes a message through a new runner). */
   async function startedTaskWave(n: number, task: WaveTaskEntry = { ...spec("s"), request: OLD_REQUEST }): Promise<{ id: string; record: TaskRecord }> {
-    const blocked = await restingTask(makeRepo(true, `coder-${n}`), "blocked");
+    const blocked = await restingTask(makeRepo(true, `coder-${n}`));
     const { id, ids } = await writtenWave(n, [task]);
     const record = { ...blocked, id: ids.get("s") as string, wave: id };
     await writeTask(record);

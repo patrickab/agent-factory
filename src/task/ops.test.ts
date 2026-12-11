@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadTaskFiles } from "../base/config.ts";
 import { landHooksDir, type LandHook } from "./land-hook.ts";
-import { applyReviewed, approveTask, askSupervisor, cancelTask, finishMerge, openRun, newTaskSession, pipelineSteps, record, resumeAnswered, startTask, type CoderMessage, type OpsDeps } from "./ops.ts";
+import { applyReviewed, askSupervisor, cancelTask, finishMerge, openRun, newTaskSession, pipelineSteps, record, resumeAnswered, startTask, type CoderMessage, type OpsDeps } from "./ops.ts";
 import { CommandRunner } from "../base/run.ts";
 import { readAgentContexts, recordContext } from "../agents/agent-contexts.ts";
 import { until } from "./core-test-kit.ts";
@@ -127,18 +127,6 @@ describe("startTask", () => {
     const firstParts = launch!.parts.slice(1);
     expect(firstParts.every((part) => !part.stable)).toBe(true);
     expect(firstParts.map((part) => part.text).join("\n\n")).toBe(pi.userMessages[0]!);
-  });
-});
-
-describe("approveTask before any await", () => {
-  test("merging is recorded before the call returns: a runner can never see the task still waiting once Pi answers", async () => {
-    const pi = fake(dir);
-    pi.holdTask("waiting_approve");
-    const answer = approveTask(pi.deps, pi.deps.session.snapshot!);
-    expect(pi.states()).toEqual(["waiting_approve/test", "merging/approved"]);
-    expect(pi.deps.session.snapshot?.state).toBe("merging");
-    expect(await answer).toEqual({ ok: true });
-    await until(() => pi.states().length === 3);
   });
 });
 

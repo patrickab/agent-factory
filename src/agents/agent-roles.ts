@@ -216,7 +216,6 @@ export const SUPERVISOR_TOOLS = {
     "tasks.get",
     "tasks.diff",
     "tasks.start",
-    "tasks.approve",
     "tasks.retry",
     "tasks.cancel",
     "tasks.message",

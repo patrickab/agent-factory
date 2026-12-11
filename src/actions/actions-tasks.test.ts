@@ -229,21 +229,16 @@ describe("task actions", () => {
     expect(entries.at(-1)).toMatchObject({ customType: "factory-state", data: { state: "merging", reason: "passed" } });
   });
 
-  test("start returns once the runner is spawned; get, approve, then remove", async () => {
+  test("start returns once the runner is spawned; get, then remove", async () => {
     const repo = makeRepo();
     const started = (await callAction("tasks.start", { title: "feat: Add b", request: "add b.txt", repo: "." }, { cwd: repo })) as TaskView;
     expect(started.repo).toBe(repo);
     const record = await recordOf(started);
-    await until(async () => (await stateOf(record)) === "waiting_approve");
+    await until(async () => (await stateOf(record)) === "blocked");
     await until(() => runnerEnded(record));
     const view = (await callAction("tasks.get", { id: record.id.slice(0, 6) })) as TaskView;
-    expect([view.state, view.round, view.reason, view.running]).toEqual(["waiting_approve", 1, "passed", false]);
-    expect(view.actions).toEqual(["tasks.approve", "tasks.cancel", "tasks.remove", "tasks.message"]);
-    await expectError(callAction("tasks.retry", { id: record.id }), "refused");
-
-    await callAction("tasks.approve", { id: record.id });
-    await until(async () => (await stateOf(record)) === "done");
-    await until(() => runnerEnded(record));
+    expect([view.state, view.round, view.reason, view.running]).toEqual(["blocked", 1, "gates", false]);
+    expect(view.actions).toEqual(["tasks.retry", "tasks.cancel", "tasks.remove", "tasks.message"]);
 
     expect(await callAction("tasks.remove", { id: record.id })).toEqual({ removed: record.id, dropped: null });
     expect(git(repo, "branch", "--list", record.branch)).toBe("");
@@ -253,10 +248,10 @@ describe("task actions", () => {
 
   test("busy: an action while another process holds the task lock", async () => {
     const repo = makeRepo();
-    const record = await restingTask(repo, "waiting_approve");
+    const record = await restingTask(repo);
     await lockTask(record.id);
     try {
-      await expectError(callAction("tasks.approve", { id: record.id }), "busy");
+      await expectError(callAction("tasks.retry", { id: record.id }), "busy");
     } finally {
       await unlockFile(taskLockPath(record.id));
     }
@@ -264,7 +259,7 @@ describe("task actions", () => {
 
   test("tasks.diff: patch and per-file counts of the branch", async () => {
     const repo = makeRepo();
-    const record = await restingTask(repo, "waiting_approve");
+    const record = await restingTask(repo);
     commitOnBranch(repo, record.branch, "a.txt", "a\nmore\n");
     const diff = (await callAction("tasks.diff", { id: record.id })) as { diff: string; files: object[] };
     expect(diff.files).toEqual([
@@ -275,8 +270,7 @@ describe("task actions", () => {
 
   test("retry from blocked sends /factory retry, the runner ends with the task blocked again", async () => {
     const repo = makeRepo();
-    const record = await restingTask(repo, "blocked");
-    await expectError(callAction("tasks.approve", { id: record.id }), "refused");
+    const record = await restingTask(repo);
     const view = (await callAction("tasks.retry", { id: record.id })) as TaskView;
     expect(view.id).toBe(record.id);
     await until(() => prompts().includes("/factory retry"));
@@ -317,12 +311,12 @@ describe("task actions", () => {
   }, 30_000);
 
   test("two tasks of a repository one after the other run in the same pi-slot, free after, each branch holding its work", async () => {
-    process.env.FAKE_PI_SCRIPT = JSON.stringify(["task", "running:start", "answer", "run", "fix", "waiting_approve:passed", "settle"]);
+    process.env.FAKE_PI_SCRIPT = JSON.stringify(["task", "running:start", "answer", "run", "fix", "blocked:gates", "settle"]);
     const repo = makeRepo();
     const first = await startTask(repo, "feat: Add b");
-    await until(async () => (await stateOf(first)) === "waiting_approve" && (await runnerEnded(first)));
+    await until(async () => (await stateOf(first)) === "blocked" && (await runnerEnded(first)));
     const second = await startTask(repo, "feat: Add c");
-    await until(async () => (await stateOf(second)) === "waiting_approve" && (await runnerEnded(second)));
+    await until(async () => (await stateOf(second)) === "blocked" && (await runnerEnded(second)));
     const { slots } = await lookPiSlots();
     expect(slots.map(({ slot, owner }) => [slot.repo, owner])).toEqual([[repo, null]]);
     expect([readlinkSync(sessionCwd(first)), readlinkSync(sessionCwd(second))]).toEqual([slots[0]!.slot.dir, slots[0]!.slot.dir]);
@@ -331,7 +325,7 @@ describe("task actions", () => {
 
   test("remove refuses unmerged commits unless force, and says it dropped them", async () => {
     const repo = makeRepo();
-    const record = await restingTask(repo, "waiting_approve");
+    const record = await restingTask(repo);
     commitOnBranch(repo, record.branch, "b.txt", "b\n");
     const refusal = await failure(callAction("tasks.remove", { id: record.id }));
     expect([refusal.code, refusal.detail]).toEqual(["refused", { force: true }]);
@@ -358,13 +352,13 @@ describe("task actions", () => {
 
   test("a task without a session and without a runner is interrupted; retry starts it", async () => {
     const repo = makeRepo();
-    const record = await restingTask(repo, "waiting_approve");
+    const record = await restingTask(repo);
     // As if its Pi had died before it answered: no session at all.
     rmSync(record.sessionDir, { recursive: true });
     const view = (await callAction("tasks.get", { id: record.id })) as TaskView;
     expect([view.state, view.interrupted, view.actions.includes("tasks.retry")]).toEqual([null, true, true]);
     await callAction("tasks.retry", { id: record.id });
-    await until(async () => (await stateOf(record)) === "waiting_approve");
+    await until(async () => (await stateOf(record)) === "blocked");
     expect(prompts().filter((line) => line === record.start)).toHaveLength(2);
   }, 30_000);
 });
@@ -372,7 +366,7 @@ describe("task actions", () => {
 describe("tasks.message", () => {
   test("a resting task gets the message through a new runner", async () => {
     const repo = makeRepo();
-    const record = await restingTask(repo, "blocked");
+    const record = await restingTask(repo);
     const view = (await callAction("tasks.message", { id: record.id, text: "please fix it" })) as TaskView;
     expect(view.id).toBe(record.id);
     await until(() => prompts().includes("please fix it"));
@@ -381,7 +375,7 @@ describe("tasks.message", () => {
 
   test("a message sent as the runner ends, after its last look at the inbox: the coder gets it once, a final task refuses it", async () => {
     for (const final of [false, true]) {
-      const record = await restingTask(makeRepo(true, `repo-${final}`), "blocked");
+      const record = await restingTask(makeRepo(true, `repo-${final}`));
       const end = join(caseDir, `runner-end-${final}`);
       // A runner that closed Pi's stdin: it holds the task lock and ends without reading the inbox again.
       const runner = await runnerHolding(taskLockPath(record.id), record.sessionId, { ...process.env, FAKE_RUNNER_END: end });
@@ -533,7 +527,7 @@ describe("a wave's task named by wave and key", () => {
   /** A blocked task as task `a` of a building wave, a live stand-in of the wave's runner holding it so a poke starts nothing. */
   async function blockedWaveTask(n: number): Promise<{ wave: string; record: TaskRecord; end: () => Promise<void> }> {
     const repo = makeRepo(true, `repo-key-${n}`);
-    const blocked = await restingTask(repo, "blocked");
+    const blocked = await restingTask(repo);
     const wave = `61000000-${RUN}-4000-8000-00000000000${n}`;
     await createWave({ id: wave, repo, tag: `plan/k${n}`, plan: null, title: "feat: Wave", request: "review it", branch: `main-plan-k${n}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
     await appendWaveEvent(wave, { kind: "tasks", tasks: [{ key: "a", title: "feat: Task a", request: "do a", after: [], id: blocked.id }] });

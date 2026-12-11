@@ -16,7 +16,6 @@ import { snapshotCommit, snapshotTree } from "../base/git.ts";
 import { DONE_REFUSAL, refusesDone } from "../task/launch.ts";
 import {
   applyReviewed,
-  approveTask,
   askSupervisor,
   cancelTask,
   conflictMessage,
@@ -127,7 +126,7 @@ export interface TaskSession {
   scouts: ScoutTracker;
   /** Registers the task tools once the session holds a task; a factory pi has them from the start. */
   registerTools(): void;
-  /** `/factory` with a task verb: start, init, approve, retry, cancel, reviewed. */
+  /** `/factory` with a task verb: start, init, retry, cancel, reviewed. */
   command(args: string, ctx: ExtensionContext): Promise<void>;
   sessionStart(ctx: ExtensionContext): Promise<void>;
   sessionTree(ctx: ExtensionContext): void;
@@ -302,7 +301,6 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
     if (verb === "init") return initConfig(ops);
     const current = session.snapshot;
     if (!current) return { ok: false, error: "this session holds no task" };
-    if (verb === "approve") return approveTask(ops, current);
     if (verb === "retry") return retryTask(ops, current);
     if (verb === "cancel") return cancelTask(ops, current);
     if (verb === "reviewed") return applyReviewed(ops, current, text.slice(verb.length).trim());
@@ -450,8 +448,8 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       const ended = roundEnd === current.state ? roundEnd : undefined;
       roundEnd = undefined;
       // `running`: no step ended the run. `merging`: the round passed and its merge is due. An aborted run keeps neither,
-      // and no approve or wave review either: the abort may have come while the round's steps ran, which they cannot see.
-      const open = current.state === "running" || ended === "merging" || ((ended === "waiting_approve" || ended === "reviewing") && event.aborted);
+      // and no wave review either: the abort may have come while the round's steps ran, which they cannot see.
+      const open = current.state === "running" || ended === "merging" || (ended === "reviewing" && event.aborted);
       if (open && session.runner.cancelled) endState(ops, current, "cancelled", "cancelled");
       else if (open && event.aborted) endState(ops, current, "blocked", "stopped");
       else if (ended === "merging") {

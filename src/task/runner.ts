@@ -58,7 +58,7 @@ export async function taskLaunch(sessionDir: string, sessionId: string, message:
 }
 
 /** The commands that start from a resting state and must leave it before the runner may end. */
-const LEAVES_REST = /^\/factory\s+(approve|retry|reviewed)(\s|$)/;
+const LEAVES_REST = /^\/factory\s+(retry|reviewed)(\s|$)/;
 
 const START_PREFIX = "/factory start ";
 

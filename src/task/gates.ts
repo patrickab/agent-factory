@@ -4,20 +4,14 @@
  * - A failed step runs once more; failing, then passing, it counts as passed and `flaky`. No rerun after exit
  *   `INFRA_EXIT`, a kill or a timeout, nor for a step whose trailer (`rerunsTrailer`, last output line) says it reran itself
  * - Each run holds a slot: the gates queue for a step of `gatesQueue`, else the test queue (`test-slots.ts`)
- * - With `base`, the trailer's failing files of a failed rerunnable step run once more in a detached worktree of the
- *   task's base (`after_create`, `FACTORY_BASE`, `FACTORY_TESTS`, removed after): `baseRed`
  * - Throws only for an empty root or its own git failure; a failing command is a verdict
  */
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { runAfterCreate } from "../base/config.ts";
-import { dropPackageSnapshots, git, removeUntracked, taskBase } from "../base/git.ts";
+import { removeUntracked } from "../base/git.ts";
 import type { CommandResult, Exec } from "../base/run.ts";
-import { INFRA_EXIT, OUTPUT_TAIL_CHARS, passed, type Task } from "./state.ts";
+import { INFRA_EXIT, OUTPUT_TAIL_CHARS, passed } from "./state.ts";
 import { slotPool, withSlot } from "../pool/test-slots.ts";
 
-export type GateVerdict = "passed" | "flaky" | "failed" | "infra" | "base_red";
+export type GateVerdict = "passed" | "flaky" | "failed" | "infra";
 
 export interface GateStep {
   argv: string[];
@@ -36,22 +30,18 @@ export interface GateRun {
   verdict: GateVerdict;
   /** The failing step with the whole output of its last run; never stored, callers write it to their logs. */
   failing: (GateStep & { output: string }) | null;
-  /** The failing step's trailer-named files that fail on the base too. */
-  baseRed: string[];
 }
 
 export interface GateTree {
   /** The worktree the steps run in. */
   root: string;
   exec: Exec;
-  /** Runs the git commands of the base rerun and the clean-up, which a cancel must not cut short. */
+  /** Runs the clean-up, which a cancel must not cut short. */
   cleanup: Exec;
   /** Added to every step's env. */
   env?: Record<string, string>;
   /** Steps equal to one of these take the gates queue, every other step a test slot. */
   gatesQueue: readonly string[][];
-  /** Present: a failed rerunnable step's trailer-named failing files run once more on the task's base. */
-  base?: { task: Pick<Task, "mainBranch" | "baseSha">; afterCreate: readonly string[][] };
   /** The worktree was clean before: untracked files after the steps are their output and are removed. */
   clean?: boolean;
   stop: () => boolean;
@@ -116,18 +106,17 @@ export async function runGates(list: readonly string[][], tree: GateTree): Promi
   const steps: GateStep[] = [];
   try {
     for (const argv of list) {
-      const { result, flaky } = await runStep(argv, tree, tree.root, tree.env ?? {});
+      const { result, flaky } = await runStep(argv, tree);
       const step = gateStep(argv, result, flaky);
       steps.push(step);
       if (passed(result)) continue;
-      const baseRed = tree.base !== undefined && rerunnable(result) ? await failingOnBase(tree, tree.base, argv, result.output) : [];
-      return { steps, verdict: failedVerdict(result, baseRed), failing: { ...step, output: result.output }, baseRed };
+      return { steps, verdict: failedVerdict(result), failing: { ...step, output: result.output } };
     }
   } finally {
     if (tree.clean) await removeUntracked(tree.cleanup, tree.root);
   }
   const isFlaky = steps.some((step) => step.flaky !== undefined);
-  return { steps, verdict: isFlaky ? "flaky" : "passed", failing: null, baseRed: [] };
+  return { steps, verdict: isFlaky ? "flaky" : "passed", failing: null };
 }
 
 /** A command's result as a gate step (`flaky` null: it did not pass on a rerun). */
@@ -137,18 +126,16 @@ export function gateStep(argv: string[], result: CommandResult, flaky: string[] 
   return step;
 }
 
-/** `infra` for exit `INFRA_EXIT` without a kill, `base_red` when every trailer-named failing file is red on the base too. */
-function failedVerdict(result: CommandResult, baseRed: readonly string[]): GateVerdict {
-  if (result.exitCode === INFRA_EXIT && !result.killed) return "infra";
-  const isAllRedOnBase = baseRed.length > 0 && baseRed.length === innerReruns(result.output).failing.length;
-  return isAllRedOnBase ? "base_red" : "failed";
+/** `infra` for exit `INFRA_EXIT` without a kill, else `failed`. */
+function failedVerdict(result: CommandResult): GateVerdict {
+  return result.exitCode === INFRA_EXIT && !result.killed ? "infra" : "failed";
 }
 
-/** One step in `cwd`, once more when it failed and may (`rerunnable`), did not rerun inside and `stop` allows. */
-async function runStep(argv: string[], tree: GateTree, cwd: string, env: Record<string, string>): Promise<{ result: CommandResult; flaky: string[] | null }> {
+/** One step, once more when it failed and may (`rerunnable`), did not rerun inside and `stop` allows. */
+async function runStep(argv: string[], tree: GateTree): Promise<{ result: CommandResult; flaky: string[] | null }> {
   const isGatesQueue = tree.gatesQueue.some((gate) => JSON.stringify(gate) === JSON.stringify(argv));
   const pool = isGatesQueue ? slotPool("gates") : slotPool();
-  const slotted = () => withSlot(pool, tree.stop, (slotEnv) => tree.exec(argv, { cwd, env: { ...slotEnv, ...env } }));
+  const slotted = () => withSlot(pool, tree.stop, (slotEnv) => tree.exec(argv, { cwd: tree.root, env: { ...slotEnv, ...tree.env } }));
   const first = await slotted();
   const inner = innerReruns(first.output);
   if (passed(first)) return { result: first, flaky: inner.flaky.length > 0 ? inner.flaky : null };
@@ -158,24 +145,4 @@ async function runStep(argv: string[], tree: GateTree, cwd: string, env: Record<
   if (!passed(second)) return { result, flaky: null };
   const names = [...new Set([...failingTests(first.output), ...innerReruns(second.output).flaky])].slice(0, MAX_NAMES);
   return { result, flaky: names.length > 0 ? names : [argv.join(" ")] };
-}
-
-/** The failed step's trailer-named failing files that fail again in a detached worktree of the task's base. */
-async function failingOnBase(tree: GateTree, base: NonNullable<GateTree["base"]>, argv: string[], output: string): Promise<string[]> {
-  const { failing } = innerReruns(output);
-  if (failing.length === 0) return [];
-  const baseCommit = await taskBase(tree.cleanup, tree.root, base.task);
-  const path = await mkdtemp(join(tmpdir(), "factory-base-"));
-  try {
-    await git(tree.cleanup, tree.root, ["worktree", "add", "--quiet", "--detach", path, baseCommit]);
-    await runAfterCreate(tree.exec, path, [...base.afterCreate]);
-    const env = { ...tree.env, FACTORY_BASE: baseCommit, FACTORY_TESTS: failing.join(" ") };
-    const { result } = await runStep(argv, tree, path, env);
-    const failingThere = innerReruns(result.output).failing;
-    return failing.filter((file) => failingThere.includes(file));
-  } finally {
-    await dropPackageSnapshots(tree.cleanup, path);
-    await tree.cleanup(["git", "worktree", "remove", "--force", "--force", path], { cwd: tree.root });
-    await rm(path, { recursive: true, force: true });
-  }
 }

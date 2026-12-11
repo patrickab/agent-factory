@@ -59,7 +59,7 @@ test.each([...AGENT_ROLES])("offeredActions(%s) is the role's declared list", (r
 
 test("an orchestrator's tasks.retry acts on its own wave's task by key, and its decision is the declaring session's", async () => {
   const repo = makeRepo(true, "repo-orchestrator-retry");
-  const blocked = await restingTask(repo, "blocked");
+  const blocked = await restingTask(repo);
   const declare = async (n: number, origin: string | null) => {
     const wave = `62000000-${RUN}-4000-8000-00000000000${n}`;
     await createWave({ id: wave, repo, tag: `plan/o${n}`, plan: null, title: "feat: Wave", request: "r", branch: `main-plan-o${n}`, target: "main", base: "abc", origin, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });

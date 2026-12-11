@@ -45,7 +45,7 @@ wave factory/w1  id 3f2a91c0  blocked   1/3 done  $18.40
 
 A merged wave with a plan shows no findings but two rows: `minors` (the points the plan's minors wave fixed and left; 0 for every other wave) and `open points` (of the wave, in the plan).
 
-A wave blocked by a failed suite (`gates` or `base_red`) shows the suite's output tail and the row `red on base`: the failing files that fail on the wave's base too.
+A wave blocked by a failed suite (`gates`) shows the suite's output tail.
 
 A wave that names specifications (`specifications` of `waves.start`, `waves.update`) shows them in the row `specifications`, on every card of the wave. Grouping by specification is `plans.get` and `plans.report`; a timeline keeps its order.
 
@@ -106,7 +106,7 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
   `decision` (a supervisor's action that settles something: `answers` names the notice it settles, read from state
   when the action runs; logged per origin, `decisions.list`), `action` (any other result: lists, settings, models)
 - **Plan card** (`plan`, quiet): the landing note of a plan, built by `planCard` (`src/views/plan-card.ts`). Head: title, `landing` (target, commit, subject), cost, `time`. Then one entry per specification of the plan (title, repository, dollar cost, `landed` commits, `tasks` with their commits; one more `other` for merged waves serving no specification), `minors` (fixed, open), and `summary` sections (deviations, owner changes, breaking changes, migrations, follow-ups, decisions (the orchestrators', from the waves' contracts; deduplicated, at most 10 with a count of the rest), frictions, open points; only those with items). Its agent text is the plan summary. No wave ids, task ids or sibling lists
-- **Tones**: `attention` for what needs a ruling (a question, blocked, a task waiting for approve, interrupted,
+- **Tones**: `attention` for what needs a ruling (a question, blocked, interrupted,
   tasks that can never start, failing gates); everything else, a merged wave included, is `quiet`
 
 ## Pi

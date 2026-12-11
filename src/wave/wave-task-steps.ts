@@ -1,6 +1,6 @@
 /**
  * The steps of a task that read or change its wave: the one lookup of a task (an id or a unique prefix, or a wave and
- * key), the task lock, and the checked steps start, approve, retry, cancel, remove and message take.
+ * key), the task lock, and the checked steps start, retry, cancel, remove and message take.
  * - Each step throws the task's `refusal` (`task-views.ts`) for its action before it acts
  * - `cancelTask` stops a live runner first: two Pi processes never share a session; a wave's pending task is dropped
  *   in its wave's log instead (`cancelPendingWaveTask`)
@@ -157,20 +157,7 @@ export async function requireNoOpenWaveBranch(repo: string, target: string): Pro
 }
 
 /**
- * `tasks.approve` but the poke of its wave: the checks, `/factory approve` to its session and the wait until its
- * runner wrote `merging`, so a wait right after it does not see the task resting still.
- */
-export async function approveRestingTask(record: TaskRecord, env?: RunnerEnv): Promise<void> {
-  const statesBefore = await withTaskLock(record, (view) => requireAction(record, view, "tasks.approve"), async () => {
-    const { count } = await readFactoryStates(record.sessionDir, record.sessionId);
-    await sendToRestingTask(record, "/factory approve", env);
-    return count;
-  });
-  await requireRunnerStarted(record, statesBefore);
-}
-
-/**
- * After a task of a wave runs again (`tasks.retry`, `tasks.message`, `tasks.approve`): a runner that rested sees it run,
+ * After a task of a wave runs again (`tasks.retry`, `tasks.message`): a runner that rested sees it run,
  * so a stuck wave is not taken for interrupted meanwhile. Best effort: the task's action has happened already, and a
  * failed poke leaves only what `waves.retry` sets right.
  */
@@ -201,12 +188,6 @@ export async function retryRestingTask(record: TaskRecord, env?: RunnerEnv): Pro
 export async function messageTask(record: TaskRecord, text: string, env: RunnerEnv | undefined): Promise<void> {
   await requireAction(record, await taskView(record), "tasks.message");
   await deliverMessage(record, text, env);
-  await pokeWaveOf(record, env);
-}
-
-/** `tasks.approve`: the checked approve, then its wave poked. */
-export async function approveTask(record: TaskRecord, env: RunnerEnv | undefined): Promise<void> {
-  await approveRestingTask(record, env);
   await pokeWaveOf(record, env);
 }
 

@@ -42,7 +42,7 @@ test(
 test(
   "a task's launch leaves the record of its own session file",
   async () => {
-    const task = await restingTask(await registeredRepo(), "waiting_approve");
+    const task = await restingTask(await registeredRepo());
     const caller = { kind: "task" as const, id: task.id };
     const session = { dir: task.sessionDir, id: task.sessionId };
 

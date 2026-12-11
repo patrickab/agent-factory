@@ -5,8 +5,6 @@
  * - A rebase conflict becomes a `conflict` round, a merge gate failing on the rebased branch a `gates` round
  * - A hook or gate that exits `INFRA_EXIT` (75, EX_TEMPFAIL) says the environment is broken, not the change: the task
  *   ends `blocked` without feedback to the coder
- * - A merge gate whose failing tests fail on the task's base too is the base's failure: the task
- *   rests `waiting_approve`, `base is red: <files>`, uncharged; an approve runs its merge again
  * - A fast-lane task (every task outside a wave) runs no gates in its rounds: its merge runs `gates` and `task_gates`
  *   on the rebased branch
  */
@@ -36,7 +34,7 @@ export interface PipelineSteps {
   askCommitMessage(): boolean;
   /**
    * True when the task belongs to a wave: a passed round rests `reviewing` for the wave's reviewer instead of
-   * approve or merge.
+   * merging.
    */
   inWave(): Promise<boolean>;
   /** The test files the task's wave names for it now; none outside a wave. */
@@ -44,9 +42,6 @@ export interface PipelineSteps {
   /** The map gaps the changed `paths` leave in the task's worktree as it is now. */
   mapGaps(paths: string[]): Promise<MapGaps>;
 }
-
-/** The reason of a task whose merge gate failed on tests that fail on its base too (`GateRun.baseRed`). */
-export const BASE_RED = "base is red: ";
 
 export interface RoundResult {
   entries: Draft[];
@@ -113,10 +108,9 @@ export async function runMerge(snapshot: Snapshot, config: FactoryConfig, steps:
       if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];
       return problem("conflict", conflictFeedback(round, snapshot.task.mainBranch, result.files, false, result.stack));
     case "gate_failed": {
-      const { verdict, failing, baseRed } = result.run;
+      const { verdict, failing } = result.run;
       if (steps.cancelled()) return [...drafts, stateDraft("cancelled", round, "cancelled")];
       if (verdict === "infra") return [...drafts, stateDraft("blocked", round, `infra: ${lastLine(failing.output)}`)];
-      if (baseRed.length > 0) return [...drafts, stateDraft("waiting_approve", round, `${BASE_RED}${baseRed.join(" ")}`)];
       return problem("gates", `After the rebase onto ${snapshot.task.mainBranch}: ${commandFeedback(round, failing.argv, failing)}`);
     }
     case "dirty":

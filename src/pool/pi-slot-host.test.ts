@@ -140,9 +140,9 @@ test(
     run.abort();
     expect(await run.idle()).toEqual({ kind: "cancelled", error: null });
     writeFileSync(gate, "");
-    run.message("/factory approve");
+    run.message("/factory retry");
     expect(await run.idle()).toEqual({ kind: "settled", error: null });
-    expect(rpcOf("prompt").map((command) => command.message)).toEqual(["/factory start {}", "/factory approve"]);
+    expect(rpcOf("prompt").map((command) => command.message)).toEqual(["/factory start {}", "/factory retry"]);
     await run.close();
   },
   HOST_TEST_TIMEOUT_MS,
@@ -223,7 +223,7 @@ test(
       const name = readdirSync(coder.session.dir).find((file) => file.endsWith(`_${coder.session.id}.jsonl`)) as string;
       const entries = readFileSync(join(coder.session.dir, name), "utf8").trim().split("\n").map((line) => JSON.parse(line));
       const states = entries.filter((entry) => entry.customType === "factory-state").map((entry) => entry.data.state);
-      expect(states).toEqual(["running", "waiting_approve"]);
+      expect(states).toEqual(["running", "blocked"]);
       expect(noted("pid")).toHaveLength(1);
     } finally {
       restoreEnv(savedEnv);

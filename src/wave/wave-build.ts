@@ -4,7 +4,7 @@
  */
 import { existsSync } from "node:fs";
 import { answerQuestion, relayChanges, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
-import { isRedOnBase, waveTaskViews } from "./wave-views.ts";
+import { waveTaskViews } from "./wave-views.ts";
 import { afterLook } from "./wave-queue.ts";
 import { proofGate } from "./wave-proof-gate.ts";
 import { startWaveTasks } from "./wave-task-start.ts";
@@ -15,9 +15,9 @@ import { errorText, FactoryError, oneLine, short } from "../base/util.ts";
 import { awaitsOrchestratorAnswer, awaitsRuling, isRoundsBlock, openOrchestratorQuestionIndex, orchestratedGoal, waveFinal, untoldContractChanges, untoldMessages, type NewWaveEvent, type WaveFold } from "./wave-record.ts";
 import { clearPoke, wavePokePath, appendWaveEvents, readWave, listWaves, noteToSupervisor } from "./wave-store.ts";
 import type { RunnerEnv } from "../base/spawn.ts";
-import { approveRestingTask, cancelTask } from "./wave-task-steps.ts";
+import { cancelTask } from "./wave-task-steps.ts";
 import type { TaskView } from "../task/task-views.ts";
-import { tasksById, type TaskRecord } from "../task/tasks.ts";
+import { tasksById } from "../task/tasks.ts";
 import { allCancelled, readyForReview, stackOf, strandedKeys, stuckKeys, type TaskStates, waveTaskState } from "./wave-tasks.ts";
 import { MARKER_POLL_MS, type FactoryToolCall, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, reviewEachDeps } from "./wave-process.ts";
 
@@ -162,9 +162,6 @@ export async function build(fold: WaveFold, callTool: FactoryToolCall): Promise<
   const next = await reviewNext(fold, states, { ...reviewEachDeps, env, log: (text) => log(id, text) });
   if (typeof next === "string") return move("blocked", "infra", next);
   if (next) return "again";
-  const baseRed = await mergeOnGreenBase(fold, views);
-  if (baseRed === "approved") return "wait";
-  if (baseRed !== null) return move("blocked", "infra", baseRed);
   const stuck = stuckKeys(fold, states);
   if (stuck.length === 0) return "wait";
   const detail = `${stuck.length === 1 ? "task" : "tasks"} ${stuck.join(", ")} can never start (a task waited for was cancelled or removed) and no task runs: waves.add (which drops them) or waves.cancel`;
@@ -264,24 +261,4 @@ export async function rule(fold: WaveFold, task: { id: string; key: string } | n
   if (run === null) return;
   const orchestrated: NewWaveEvent[] = run.closing === null ? [] : [{ kind: "orchestrated", ...run.closing, goal: fold.goal as string }];
   await appendWaveEvents(fold.id, [...orchestrated, { kind: "ruling", key: task?.key ?? null }]);
-}
-
-/**
- * The tasks resting with a red base (`BASE_RED`): each merges again (`tasks.approve`) once a task merged into the
- * branch after it rested (`waves.retry` approves them itself). Answers `approved`, else the detail to block the wave
- * with once no task runs, else null.
- */
-async function mergeOnGreenBase(fold: WaveFold, views: Map<string, TaskView>): Promise<"approved" | string | null> {
-  const tasks = [...views.entries()];
-  const redOnBase = tasks.filter(([, view]) => isRedOnBase(view));
-  if (redOnBase.length === 0) return null;
-  const lastMerge = tasks.flatMap(([, view]) => (view.state === "done" && view.at !== null ? [view.at] : [])).sort().at(-1) ?? "";
-  const greenAgain = redOnBase.filter(([, view]) => (view.at ?? "") < lastMerge);
-  if (greenAgain.length > 0) {
-    const records = await tasksById();
-    for (const [key, view] of greenAgain) await approveRestingTask(records.get(view.id) as TaskRecord).catch((error: unknown) => log(fold.id, `merging ${key} again failed: ${errorText(error)}`));
-    return "approved";
-  }
-  if (tasks.some(([, view]) => view.running)) return null;
-  return `${redOnBase.map(([key, view]) => `task ${key}: ${view.reason}`).join("; ")}; waves.retry runs their merge gates again`;
 }

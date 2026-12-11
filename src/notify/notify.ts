@@ -43,7 +43,6 @@ function stamped<T extends Notice>(notice: T, plan: string | null, at: string | 
 const TASK_EVENTS: Record<string, string> = {
   waiting_answer: "a coder asks",
   blocked: "is blocked",
-  waiting_approve: "waits for tasks.approve",
 };
 
 function taskEvent(task: TaskView): string | null {

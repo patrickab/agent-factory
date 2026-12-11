@@ -18,7 +18,6 @@ import { taskDiff } from "../task/task-steps.ts";
 import { taskTimeline, tasksIn } from "../task/task-views.ts";
 import { fromParam } from "../plan/brainstorm.ts";
 import {
-  approveTask,
   cancelCheckedTask,
   cancelPendingWaveTask,
   findTask,
@@ -146,23 +145,6 @@ export const TASKS = namespace({
       },
       view: (result) => taskCard(result, `started task ${short(result.id)}`),
     }),
-    "tasks.approve": action({
-      summary: "Merge again a task whose merge found its base red, waiting for approve",
-      help: [
-        "- A merge gate whose failing tests fail on the base too (base is red) rests the task waiting_approve, the only way there",
-        "- Answers the task's TaskView once its runner is merging",
-        "- Refused unless the task is waiting_approve and not interrupted, or when its wave has left building; busy while its runner is still ending",
-      ].join("\n"),
-      params: { id: ID },
-      required: ["id"],
-      mutates: true,
-      run: async (params, { env }) => {
-        const record = await findTask(params.id);
-        await approveTask(record, env);
-        return taskView(record);
-      },
-      view: (result) => taskCard(result, `approved task ${short(result.id)}`),
-    }),
     "tasks.retry": action({
       summary: "Run another round of a blocked, cancelled or interrupted task",
       help: [
@@ -241,7 +223,7 @@ export const TASKS = namespace({
       help: [
         "- A task or wave started from a Pi session reports back on its own; elsewhere block on tasks.wait instead of polling",
         "- Give exactly one of ids, tag and wave; ids may also name gate proofs",
-        "- A task rests with no runner in waiting_approve, waiting_answer, blocked, done or cancelled, or interrupted; it needs attention resting and not done (a cancelled task of a watched wave left the wave and needs none)",
+        "- A task rests with no runner in waiting_answer, blocked, done or cancelled, or interrupted; it needs attention resting and not done (a cancelled task of a watched wave left the wave and needs none)",
         "- A wave rests merged or cancelled; it needs attention blocked, interrupted, building with tasks that can never start while none of its tasks runs, or queued after a cancelled wave",
         "  - A queued wave that can still start keeps the wait going; its tasks resting while it builds, reviews or merges is not the end",
         "- Answers {tasks, waves, proofs, attention: ids needing attention, timedOut}",

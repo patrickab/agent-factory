@@ -1,6 +1,5 @@
 /**
- * `waves.retry`: a blocked or interrupted wave run again (`retryWave`), with its interrupted tasks and those waiting
- * on a red base.
+ * `waves.retry`: a blocked or interrupted wave run again (`retryWave`), with its interrupted tasks.
  * - The tip it works from comes from the caller's `RetryBase`: a plan's wave syncs its central branch first, a step of
  *   plan/, which lies above wave (`waveRetryBase` in `plan-store.ts`). A conflict blocks the wave and ends the retry
  * - A stage change is a compare-and-append on the log (`wave-store.ts`), then a poke
@@ -12,8 +11,8 @@ import { errorText, FactoryError, oneLine, short } from "../base/util.ts";
 import { waveFinal, type NewWaveEvent } from "./wave-record.ts";
 import { appendWaveEvents, findWave, pokeWaveRunner } from "./wave-store.ts";
 import { reproveWave } from "./wave-proof-gate.ts";
-import { approveRestingTask, retryRestingTask } from "./wave-task-steps.ts";
-import { isRedOnBase, lookWave, waveTaskViews } from "./wave-views.ts";
+import { retryRestingTask } from "./wave-task-steps.ts";
+import { lookWave, waveTaskViews } from "./wave-views.ts";
 
 /** The tip of the wave's target a retry works from; `conflict` when syncing a plan's central branch conflicts. */
 export type RetryBase = (declaration: WaveDeclaration) => Promise<{ commit: string; conflict: string | null }>;
@@ -57,18 +56,17 @@ export async function retryWave(waveId: string, env: RunnerEnv | undefined, retr
     const reproved = await reproveWave(file.fold, env ?? process.env);
     await moveWave(id, "blocked", to, "retry needs blocked or interrupted", reproved === null ? [] : [reproved]);
   }
-  // Its tasks a dead runner left running (`interrupted`) run again through `tasks.retry`'s internals, those waiting
-  // on a red base (`BASE_RED`) merge again through `tasks.approve`'s; a refusal is named in the answer and keeps no
-  // other from its retry.
+  // Its tasks a dead runner left running (`interrupted`) run again through `tasks.retry`'s internals; a refusal is
+  // named in the answer and keeps no other from its retry.
   const records = await tasksById();
   const { views } = await waveTaskViews(file.fold, { records });
   const outcomes = await Promise.all(
     [...views.values()]
-      .filter((task) => task.interrupted || isRedOnBase(task))
+      .filter((task) => task.interrupted)
       .map(async (task) => {
         try {
           const record = records.get(task.id) as TaskRecord;
-          await (task.interrupted ? retryRestingTask(record, env) : approveRestingTask(record, env));
+          await retryRestingTask(record, env);
           return { id: task.id, why: null };
         } catch (error) {
           return { id: task.id, why: oneLine(errorText(error)) };
