@@ -321,7 +321,7 @@ export type BrainstormRecordName = (typeof BRAINSTORM_RECORDS)[number];
 export type BrainstormLog = { seq: number; items: BrainstormItem[] };
 export type BrainstormLook = { repo: string; store: string; logs: Record<BrainstormRecordName, BrainstormLog> };
 export type GraphNodeKind = BrainstormRecordName | "wave" | "task" | "agent";
-export type GraphStatus = "parked" | "open" | "answered" | "decided" | "planned" | "building" | "landed";
+export type GraphStatus = "parked" | "open" | "answered" | "decided" | "planned" | "building" | "landed" | "cancelled";
 export type GraphTokens = { input: number; output: number };
 /** An agent node's launch (null while none is recorded), first-request cache share and its `contexts.get` handle. */
 export type GraphAgent = { role: AgentRow["type"]; tier: string | null; model: string | null; thinking: string | null; cacheShare: number | null; handle: string };

@@ -3,10 +3,12 @@
  * (`plan/brainstorm-graph.ts`) over its plans' waves, tasks and agents.
  * - Every wave of every plan store a plan record claims (`planNamesByStore`), whatever its age or stage
  * - A standalone task joins when it comes from a brainstorm record (`from`)
+ * - A plan reads cancelled when every store has waves, all of them cancelled, and none landed
  */
 import { ANSWER_VERSIONS, type BrainstormAnswer, type BrainstormLook } from "../answers.ts";
 import { brainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "../plan/brainstorm-graph.ts";
 import { isPlanLanded, planNamesByStore } from "../plan/plan-store.ts";
+import type { WaveFile } from "../wave/wave-record.ts";
 import { servedSpecifications } from "./plan-answer.ts";
 import { planView } from "../plan/plan-views.ts";
 import { taskLook } from "../task/task-views.ts";
@@ -22,10 +24,15 @@ function factoryStoresByPlanName(look: BrainstormLook, planNames: string[]): Map
   return stores;
 }
 
-async function planStatusOf(stores: readonly string[]): Promise<PlanStatus> {
+async function planStatusOf(stores: readonly string[], wavesOfStore: Map<string, WaveFile[]>): Promise<PlanStatus> {
   if (stores.length === 0) return "planned";
-  const isEveryStoreLanded = (await Promise.all(stores.map(isPlanLanded))).every(Boolean);
-  return isEveryStoreLanded ? "landed" : "building";
+  const isStoreLanded = await Promise.all(stores.map(isPlanLanded));
+  if (isStoreLanded.every(Boolean)) return "landed";
+  const isStoreAbandoned = (store: string, index: number) => {
+    const waves = wavesOfStore.get(store)!;
+    return !isStoreLanded[index] && waves.length > 0 && waves.every((wave) => wave.fold.stage === "cancelled");
+  };
+  return stores.every(isStoreAbandoned) ? "cancelled" : "building";
 }
 
 export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormAnswer> {
@@ -34,8 +41,10 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
   const storesOf = factoryStoresByPlanName(look, planNames);
   const specificationsOf = (planName: string) => look.logs.specification.items.filter((item) => item.plan_name === planName);
   // Every wave of every store, whatever its age or stage; looked at in parallel over one read of the task records.
-  const planWaveFiles = await Promise.all([...storesOf].flatMap(([planName, stores]) => stores.map(async (store) => (await listWaves({ plan: store })).map((file) => ({ planName, file })))));
-  const waveFiles = planWaveFiles.flat().sort((a, b) => a.file.declaration.createdAt.localeCompare(b.file.declaration.createdAt));
+  const allStores = [...storesOf.values()].flat();
+  const wavesOfStore = new Map(await Promise.all(allStores.map(async (store) => [store, await listWaves({ plan: store })] as const)));
+  const planWaveFiles = [...storesOf].flatMap(([planName, stores]) => stores.flatMap((store) => wavesOfStore.get(store)!.map((file) => ({ planName, file }))));
+  const waveFiles = planWaveFiles.sort((a, b) => a.file.declaration.createdAt.localeCompare(b.file.declaration.createdAt));
   const openWaves = await listWaves();
   const records = await tasksById();
   const read: ListingReads = { records };
@@ -50,7 +59,7 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
   }));
   const waves = waveLooks.map(({ wave }) => wave);
   const agents = waveLooks.flatMap((waveLook) => waveLook.agents);
-  const plans: GraphPlanInput[] = await Promise.all([...storesOf].map(async ([planName, stores]) => ({ planName, status: await planStatusOf(stores) })));
+  const plans: GraphPlanInput[] = await Promise.all([...storesOf].map(async ([planName, stores]) => ({ planName, status: await planStatusOf(stores, wavesOfStore) })));
   const standalone = [...records.values()].filter((record) => record.repo === look.repo && record.wave === null && (record.from?.length ?? 0) > 0);
   const tasks = await Promise.all(standalone.map(async (record) => {
     const { view } = await taskLook(record, await taskWave(record));

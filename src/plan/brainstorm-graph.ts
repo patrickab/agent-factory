@@ -7,7 +7,8 @@
  * specifications get a cost from the agents of the work items they lead to; plans, waves and tasks from the agents
  * below them: each the `runsUsage` (metrics.ts) of those agents' runs, every run once, null while none is known.
  * Work in a subtree: a started plan's records (landed with their plan, so records above an approved plan without waves
- * read building), a wave and its tasks (landed when its plan is landed, ignored when cancelled), a standalone task.
+ * read building; ignored when their plan is cancelled), a wave and its tasks (landed when its plan is landed, ignored
+ * when cancelled), a standalone task. A cancelled plan's specification without live work below reads cancelled.
  * Pure: `brainstormAnswer` (wave-views.ts) gathers the input. `from` may hold cycles: every walk keeps a visited set.
  */
 import type { Item } from "memory-store";
@@ -17,14 +18,21 @@ import { cacheHitRate } from "../base/util.ts";
 
 export type GraphTaskInput = { id: string; title: string; state: State | "pending" };
 export type GraphWaveInput = { id: string; tag: string; title: string; planName: string; stage: WaveStage; specifications: string[]; tasks: GraphTaskInput[] };
-/** A plan's status from its stores: `planned` names none, `building` names some not all landed, `landed` all landed. */
-export type PlanStatus = "planned" | "building" | "landed";
+/**
+ * A plan's status from its stores: `planned` names none, `building` names some not all landed, `landed` all landed,
+ * `cancelled` every store has waves, all cancelled, and none landed.
+ */
+export type PlanStatus = "planned" | "building" | "landed" | "cancelled";
 export type GraphPlanInput = { planName: string; status: PlanStatus };
 /** An agent's run hangs under its plan's plan records (`planName`) or under the wave or task `parentId`. */
 export type GraphAgentInput = { run: AgentRow } & ({ planName: string } | { parentId: string });
 export type BrainstormGraphInput = { logs: BrainstormLook["logs"]; plans: GraphPlanInput[]; waves: GraphWaveInput[]; tasks: (GraphTaskInput & { from: string[] })[]; agents: GraphAgentInput[] };
 
 type WorkItem = { isLanded: boolean; isCancelled: boolean };
+
+/** The work a plan's record stands for: none before a store, cancelled with an abandoned plan. */
+const planRecordWork = (planStatus: PlanStatus): WorkItem | null =>
+  planStatus === "planned" ? null : { isLanded: planStatus === "landed", isCancelled: planStatus === "cancelled" };
 
 const idsOf = (value: unknown): string[] => (Array.isArray(value) ? (value as string[]) : []);
 
@@ -64,11 +72,12 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
         const planStatus = planStatusOf(String(item.plan_name));
         planRecordStatuses.set(item.id, planStatus);
         // Status only, not `draft.work`: the plan's cost already sums its waves', which are work nodes themselves.
-        if (planStatus !== "planned") workStatusItems.set(item.id, { isLanded: planStatus === "landed", isCancelled: false });
+        const work = planRecordWork(planStatus);
+        if (work !== null) workStatusItems.set(item.id, work);
       }
       if (name === "specification") {
-        const planStatus = planStatusOf(String(item.plan_name));
-        if (planStatus !== "planned") workStatusItems.set(item.id, { isLanded: planStatus === "landed", isCancelled: false });
+        const work = planRecordWork(planStatusOf(String(item.plan_name)));
+        if (work !== null) workStatusItems.set(item.id, work);
       }
       draft.push({ node: newNode(name, item.id, title, null, status, needsOwner), parents: recordParents(name, item), work: null });
     }
@@ -148,7 +157,11 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
     const ownWork = liveWorkOf(subtree.filter((member) => member !== node));
     const liveWork = ownWork.length > 0 ? ownWork : liveWorkOf(subtree);
     if (liveWork.length > 0) return liveWork.every((work) => work.isLanded) ? "landed" : "building";
-    return subtree.some((member) => member.kind === "specification" || member.kind === "plan") ? "planned" : "decided";
+    const isCancelledWork = (member: GraphNode) => workStatusItems.get(member.id)?.isCancelled === true;
+    if (node.kind === "specification" && isCancelledWork(node)) return "cancelled";
+    // A cancelled plan and its specifications are no planning for the nodes above them.
+    const isLivePlanning = (member: GraphNode) => (member.kind === "specification" || member.kind === "plan") && !isCancelledWork(member);
+    return subtree.some(isLivePlanning) ? "planned" : "decided";
   };
   const subtreeOf = (node: GraphNode): GraphNode[] => [node, ...[...descendantsOf(node.id)].map((id) => nodeById.get(id)!)];
   for (const { node } of draft) {

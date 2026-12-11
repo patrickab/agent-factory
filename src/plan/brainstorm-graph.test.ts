@@ -79,6 +79,26 @@ describe("brainstormGraph", () => {
     });
   });
 
+  describe("a cancelled plan is no live work above it", () => {
+    const landedAndCancelled = logsOf({
+      idea: items({ id: "idea-1", title: "i" }),
+      plan: items({ id: "plan-1", plan_name: "landed", approved: "yes", from: ["idea-1"] }, { id: "plan-2", plan_name: "abandoned", approved: "yes", from: ["idea-1"] }),
+      specification: items({ id: "specification-1", title: "s", plan_name: "landed" }, { id: "specification-2", title: "s", plan_name: "abandoned" }),
+    });
+    const planWave = (id: string, planName: string, stage: WaveStage, specifications: string[]): GraphWaveInput => ({ id, tag: `${planName}/${id}`, title: "feat", planName, stage, specifications, tasks: [] });
+    test("an idea whose other plan landed reads landed; the cancelled plan and its specification read cancelled", () => {
+      const plans: GraphPlanInput[] = [{ planName: "landed", status: "landed" }, { planName: "abandoned", status: "cancelled" }];
+      const waves = [planWave("w1", "landed", "merged", ["specification-1"]), planWave("w2", "abandoned", "cancelled", ["specification-2"])];
+      const graph = brainstormGraph({ logs: landedAndCancelled, plans, waves, tasks: [], agents: [] });
+      expect(["idea-1", "plan-1", "plan-2", "specification-2"].map((id) => nodeOf(graph, id).status)).toEqual(["landed", "landed", "cancelled", "cancelled"]);
+    });
+    test("an idea whose only plan is cancelled reads decided", () => {
+      const logs = logsOf({ ...landedAndCancelled, plan: items({ id: "plan-2", plan_name: "abandoned", approved: "yes", from: ["idea-1"] }), specification: items({ id: "specification-2", title: "s", plan_name: "abandoned" }) });
+      const graph = brainstormGraph({ logs, plans: [{ planName: "abandoned", status: "cancelled" }], waves: [planWave("w2", "abandoned", "cancelled", ["specification-2"])], tasks: [], agents: [] });
+      expect(["idea-1", "plan-2", "specification-2"].map((id) => nodeOf(graph, id).status)).toEqual(["decided", "cancelled", "cancelled"]);
+    });
+  });
+
   test("counts a work item once over several paths and walks cycles", () => {
     const logs = logsOf({
       idea: items({ id: "idea-1", title: "i1" }, { id: "idea-3", title: "i3", from: ["idea-4"] }, { id: "idea-4", title: "i4", from: ["idea-3"] }),

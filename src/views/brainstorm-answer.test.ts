@@ -76,4 +76,28 @@ describe("waves", () => {
     const statusOf = (nodeId: string) => graph.nodes.find((node) => node.id === nodeId)!.status;
     expect([statusOf("plan-1"), statusOf("plan-2")]).toEqual(["landed", "building"]);
   });
+
+  test("a plan reads cancelled once every wave of its stores is cancelled, building while one is not", async () => {
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
+    const brainstormRepo = makeRepo(true, "brainstormed");
+    const factoryRepo = await registeredRepo();
+    const plans = (await openBrainstorm(brainstormRepo)).logs.plan;
+    const planWithWaves = async (planName: string, stages: ("cancelled" | "merged")[]) => {
+      const { plan: store } = await startPlanStore(factoryRepo);
+      const plan = await plans.add({ plan_name: planName, approved: "yes" }, "user");
+      await plans.edit(plan.id, { factory_plans: [store] }, "factory", plan.seq);
+      for (const stage of stages) {
+        const { id } = await startWave(factoryRepo, [spec("a")], { plan: store });
+        await appendWaveEvent(id, { at: new Date().toISOString(), kind: "stage", stage, reason: null });
+      }
+      return plan.id;
+    };
+    const abandoned = await planWithWaves("abandoned", ["cancelled"]);
+    const partlyMerged = await planWithWaves("partly-merged", ["cancelled", "merged"]);
+    type Graph = { nodes: { id: string; status: string }[] };
+    const { graph } = (await callAction("brainstorm.get", { repo: brainstormRepo })) as { graph: Graph };
+    const statusOf = (nodeId: string) => graph.nodes.find((node) => node.id === nodeId)!.status;
+    expect([statusOf(abandoned), statusOf(partlyMerged)]).toEqual(["cancelled", "building"]);
+  });
 });
