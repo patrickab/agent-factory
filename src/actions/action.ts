@@ -36,7 +36,7 @@ export interface ActionContext {
 }
 
 /** A JSON schema as an action's spec holds it: read by the help text and the `factory` tool's merged parameters. */
-type JsonSchema = Record<string, unknown>;
+export type JsonSchema = Record<string, unknown>;
 
 /** What an action's JSON holds. */
 export interface ActionSpec {

@@ -9,7 +9,7 @@
  * - `actionView` never throws: the agent must not retry what already happened
  * - A decision's cause is read before the action runs; a log that fails never fails the answer
  */
-import { PARAM_DESCRIPTIONS, type AnyAction } from "./action.ts";
+import { PARAM_DESCRIPTIONS, type AnyAction, type JsonSchema } from "./action.ts";
 import { present } from "../views/cards.ts";
 import type { FactoryCard } from "../base/card.ts";
 import { ROLES, roleTools, SUPERVISOR_TOOLS, type AgentRole, type ToolRole } from "../agents/agent-roles.ts";
@@ -17,8 +17,6 @@ import { appendDecision, type Cause } from "../notify/decisions.ts";
 import { ACTIONS, callAction, NAMESPACES, type ActionName, type CallOptions } from "./namespaces.ts";
 import { findWave } from "../wave/wave-store.ts";
 import { FactoryError, isRecord, short } from "../base/util.ts";
-
-type Schema = Record<string, unknown>;
 
 /** The opening sentence, the blurb of each namespace offering an action (namespaces' order), how answers work. */
 export function factoryToolDescription(actions: readonly ActionName[]): string {
@@ -55,18 +53,18 @@ export function offeredActions(role: ToolRole): ActionName[] {
   return agentActions(role).filter((name) => ACTIONS[name].repair !== true);
 }
 
-const withoutDescription = ({ description: _description, ...shape }: Schema): Schema => shape;
+const withoutDescription = ({ description: _description, ...shape }: JsonSchema): JsonSchema => shape;
 
 /**
  * `action` and every param key of `actions` once, described by `PARAM_DESCRIPTIONS` else its first action. Keys whose
  * shapes differ become `anyOf` the distinct shapes, so every action's arguments pass; the core checks each call exactly.
  */
-export function factoryToolParameters(actions: readonly ActionName[]): { type: "object"; required: ["action"]; properties: Record<string, Schema> } {
+export function factoryToolParameters(actions: readonly ActionName[]): { type: "object"; required: ["action"]; properties: Record<string, JsonSchema> } {
   const actionLines = actions.map((name) => `${name}: ${ACTIONS[name].summary}`);
-  const properties: Record<string, Schema> = {
+  const properties: Record<string, JsonSchema> = {
     action: { type: "string", enum: [...actions], description: actionLines.join("\n") },
   };
-  const declarations = new Map<string, Schema[]>();
+  const declarations = new Map<string, JsonSchema[]>();
   for (const name of actions) {
     for (const [key, schema] of Object.entries(ACTIONS[name].params.properties)) {
       declarations.set(key, [...(declarations.get(key) ?? []), schema]);
