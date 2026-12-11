@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { git, GIT_ENV, restoreEnv } from "./task/core-test-kit.ts";
@@ -141,13 +141,18 @@ test("rollback without a previous release is refused", async () => {
   expect(await rollback(repo).then(() => null, (error: Error) => error.message)).toContain("no previous release");
 });
 
-test("a promotion removes the releases older than previous", async () => {
+test("a promotion removes a release older than previous once it is 30 days old, an open session's younger one stays", async () => {
   const first = initialCommit();
   await publish(repo, first);
   const second = commit({ "app.txt": "second\n" });
   await publish(repo, second);
   const third = commit({ "app.txt": "third\n" });
   await publish(repo, third);
+  expect(existsSync(join(releases(), first))).toBe(true);
+  const old = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000);
+  utimesSync(join(releases(), first), old, old);
+  const fourth = commit({ "app.txt": "fourth\n" });
+  await publish(repo, fourth);
   expect(existsSync(join(releases(), first))).toBe(false);
   expect(existsSync(join(releases(), second))).toBe(true);
 });

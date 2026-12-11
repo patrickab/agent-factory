@@ -16,7 +16,7 @@
  *   promotion or rollback holds `publish.lock`
  * - Pi loads the plugin when a session starts: an open session runs the release it started with until `/reload`
  */
-import { appendFile, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, symlink } from "node:fs/promises";
+import { appendFile, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, stat, symlink } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { git, isAncestor, nulList } from "./base/git.ts";
@@ -129,13 +129,21 @@ async function readsLiveState(release: string): Promise<void> {
 
 const RELEASE_CHECKS: ReleaseChecks = { sound: passesScenarios, readsLiveState };
 
-/** Removes every release but `current` and `previous` that no process runs from; answers the removed commits. */
+/** How long a release stays after it was built: an open Pi session loads its plugin files from the release it started with. */
+const RELEASE_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
+/**
+ * Removes every release older than `RELEASE_KEPT_MS` but `current` and `previous` that no process runs from; answers
+ * the removed commits. Age, not use, decides: a Pi session that loaded the plugin does not name the release in its
+ * command line, so no process listing finds it.
+ */
 async function pruneReleases(): Promise<string[]> {
   const kept = new Set([await linkedCommit("current"), await linkedCommit("previous")]);
   const removed: string[] = [];
   for (const name of await readdir(releasesDir())) {
     if (!/^[0-9a-f]{40}$/.test(name) || kept.has(name)) continue;
     const release = join(releasesDir(), name);
+    if (Date.now() - (await stat(release)).mtimeMs < RELEASE_KEPT_MS) continue;
     const users = await runCommand(["pgrep", "-f", `${release}/`], { cwd: releasesDir() });
     if (users.exitCode === 0) continue;
     await rm(release, { recursive: true, force: true });
