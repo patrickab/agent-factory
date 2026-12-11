@@ -10,8 +10,8 @@
  *   under the log's own lock and rebuilds when it lags the log: readers never fold. The task states join it in the views
  * - `appendWaveEvents` is a compare-and-append (`Log.appendWith`): appends never interleave, and a line cut short by a
  *   crash is skipped by the primitive's reads
- * - Per repository an index of its waves, `wavesDir()/index/<repo>.json`: open ones null, ended ones when they ended,
- *   kept `RECENT_WAVES_MS`; `listWaves` reads it instead of every wave ever written. Updated after an append, under its
+ * - Per repository an index of its waves, `wavesDir()/index/<repo>.json`: open ones null, final ones the time of their
+ *   latest event, kept `RECENT_WAVES_MS` from it; `listWaves` reads it instead of every wave ever written. Updated after an append, under its
  *   own lock, never under the log's
  * - Every append rewrites the empty marker `wavesDir()/<id>.changed` (`waveChangedPath`): the notifier watches
  *   `wavesDir()`, while the log lies in the wave's home
@@ -137,7 +137,7 @@ export async function clearPoke(id: string): Promise<void> {
 /** How long an index update waits for the index lock before the index counts as busy. */
 const INDEX_LOCK_WAIT_MS = 10_000;
 
-/** How long an ended wave stays in the default listing and in its repository's index. */
+/** How long a final wave, from its last write, stays in the default listing and in its repository's index. */
 export const RECENT_WAVES_MS = 24 * 60 * 60 * 1000;
 
 const LOG_FILE = "wave.jsonl";
@@ -168,7 +168,7 @@ const WAVE_FOLD: Fold<WaveState> = {
 
 /**
  * Which waves `listWaves` reads.
- * - `scope`: `open` the index's open waves, `recent` (default) those and the ones ended within `RECENT_WAVES_MS`,
+ * - `scope`: `open` the index's open waves, `recent` (default) those and the final ones last written within `RECENT_WAVES_MS`,
  *   `all` every wave linked from `wavesDir()`
  * - `plan`, `ids`: those waves whatever `scope` says; `repo`, `tag` (and `plan`, `ids` when both are given) narrow
  */
@@ -313,7 +313,7 @@ export async function readWaveFolds(): Promise<WaveFold[]> {
   return folds.flat();
 }
 
-/** The ids of the open waves (and with `recent` those ended within the window) of `repo`, of every repository without one. */
+/** The ids of the open waves (and with `recent` the final ones last written within the window) of `repo`, of every repository without one. */
 async function indexedWaveIds(repo: string | undefined, scope: "open" | "recent"): Promise<string[]> {
   const indexFiles = repo !== undefined ? [indexPath(repo)] : (await ifMissing(readdir(join(wavesDir(), "index")), [])).filter((name) => name.endsWith(".json")).map((name) => join(wavesDir(), "index", name));
   const ids: string[] = [];
@@ -355,15 +355,23 @@ async function updateIndex(path: string, change: (entries: Record<string, string
   });
 }
 
-/** Sets the wave's index entry from its newest fold, when the index disagrees: null while open, else when its final stage began. */
+/** The wave's index entry from its newest fold: null while open, else the time of its latest event. */
+async function indexEntryOf(id: string, log: WaveLog): Promise<string | null> {
+  const { seq, fold } = await keptState(log, id);
+  if (!waveFinal(fold.stage)) return null;
+  const [latest] = await log.since(seq - 1);
+  // SAFETY: a final wave's latest action is a wave event appendWaveEvents wrote.
+  return (latest.data as unknown as WaveEvent).at;
+}
+
+/** Sets the wave's index entry when the index disagrees: a final wave counts from its last write, so a write after its end brings it back. */
 async function syncIndex(id: string, log: WaveLog): Promise<void> {
   const { fold } = await keptState(log, id);
-  const isOpenInIndex = (await readIndex(indexPath(fold.repo)))[id] === null;
-  if (waveFinal(fold.stage) !== isOpenInIndex) return;
+  const entry = await indexEntryOf(id, log);
+  if ((await readIndex(indexPath(fold.repo)))[id] === entry) return;
   await updateIndex(indexPath(fold.repo), async (entries) => {
     // Read again under the index's lock: of two appends racing here, the later one writes the newest fold's entry.
-    const newest = (await keptState(log, id)).fold;
-    entries[id] = waveFinal(newest.stage) ? newest.spent.since : null;
+    entries[id] = await indexEntryOf(id, log);
   });
 }
 

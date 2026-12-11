@@ -21,7 +21,8 @@ import { recordScoutState, scoutDir, scoutLockPath, writeScoutDeclaration } from
 import { saveSettings } from "../base/settings.ts";
 import { appendArchitectEvent } from "../plan/architect.ts";
 import type { NewWaveEvent } from "../wave/wave-record.ts";
-import { appendWaveEvent, createWave, waveLockPath } from "../wave/wave-store.ts";
+import { appendWaveEvent, createWave, noteToSupervisor, waveLockPath } from "../wave/wave-store.ts";
+import { card } from "../base/card.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "factory-notifier-test-"));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
@@ -156,7 +157,7 @@ describe("scout reports to the session that started them", () => {
 });
 
 describe("the widget's input", () => {
-  test("holds every wave's look (a merged one as last read) and its plans' agents", async () => {
+  test("holds every wave's look (a merged one as read again after a write) and its plans' agents", async () => {
     process.env.MEMORY_STORE_ROOT = join(scratch, `stores-${caseSerial()}`);
     const store = `app/plan-${caseSerial()}`;
     await appendArchitectEvent(store, { kind: "turn", id: ID(9), origin: "sess-A" });
@@ -167,12 +168,12 @@ describe("the widget's input", () => {
     const notifier = startNotifier({ origin: "sess-A", send: () => {}, isTaskSession: () => false, lastTurnAt: null, onWaves: (input) => inputs.push(input) });
     stops.push(() => notifier.stop());
     await notifier.look();
-    // Read again, the merged wave would show it cancelled.
+    // A write after the wave became final: it is read again, and shows it cancelled.
     await appendWaveEvent(ID(1), { kind: "stage", stage: "cancelled", reason: null });
     await notifier.look();
     const last = inputs.at(-1)!;
     const waves = Object.fromEntries(last.waves.map((wave) => [wave.view.id, wave]));
-    expect(waves[ID(1)]).toMatchObject({ view: { stage: "merged" }, ended: expect.any(String) });
+    expect(waves[ID(1)]).toMatchObject({ view: { stage: "cancelled" }, ended: expect.any(String) });
     expect(waves[ID(2)]).toMatchObject({ ended: null, agents: [] });
     expect(waves[ID(2)].began).toBe(waves[ID(2)].view.createdAt);
     expect(last.plans.map((plan) => plan.plan)).toEqual([store]);
@@ -203,7 +204,8 @@ describe("the widget's input", () => {
       return { looks: input.waves.map((wave) => wave.view.id).toSorted(), folds: input.ended.map((fold) => fold.id) };
     };
     expect(await expectSameAsListing()).toEqual({ looks: [ID(2), ID(3)], folds: [ID(1)] });
-    // Their looks are kept now and stand in for fresh ones.
+    // A look first read is read once more; from then on the kept looks stand in for fresh ones.
+    expect(await expectSameAsListing()).toEqual({ looks: [ID(2), ID(3)], folds: [ID(1)] });
     expect(await expectSameAsListing()).toEqual({ looks: [ID(2), ID(3)], folds: [ID(1)] });
   });
 });
@@ -424,5 +426,30 @@ describe("an origin-less plan wave reports to the supervisor sessions of its rep
     const delivered = [...a.sent.map((each) => ({ ...each, receiver: "sess-A" })), ...b.sent.map((each) => ({ ...each, receiver: "sess-B" }))];
     const keys = delivered.map((each) => each.key.split(":").slice(0, 2).join(":")).sort();
     expect([keys, delivered.every((each) => each.origin === each.receiver), elsewhere.sent]).toEqual([[`task:${ID(3)}`, `wave:${ID(1)}`], true, []]);
+  });
+});
+
+describe("a write to a final wave", () => {
+  test("a plan's landing note appended after the wave settled is delivered once and starts a turn", async () => {
+    process.env.MEMORY_STORE_ROOT = join(scratch, `stores-${caseSerial()}`);
+    const plan = `app/plan-${caseSerial()}`;
+    await createWave({ id: ID(1), repo: join(scratch, "repo"), tag: "p/w1", plan, title: "wave 1", request: "", branch: "wave-1", target: "main", base: "0".repeat(40), contracts: [], origin: "sess-A", createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
+    await appendWaveEvent(ID(1), { kind: "stage", stage: "merged", reason: null });
+    const sent: { key: string; startsTurn: boolean }[] = [];
+    const notifier = startNotifier({ origin: "sess-A", send: (_text, notice, startsTurn) => sent.push({ key: notice.key, startsTurn }), isTaskSession: () => false, lastTurnAt: null });
+    stops.push(() => notifier.stop());
+    // Read, read once more, then skipped as final and delivered.
+    for (let lookCount = 0; lookCount < 3; lookCount++) await notifier.look();
+    const mergeNotices = sent.length;
+    expect(mergeNotices).toBeGreaterThan(0);
+    const landing = `plan ${plan} landed on main at ${"c".repeat(40)}`;
+    await noteToSupervisor(ID(1), landing, null, "plan", card("plan", "quiet", landing));
+    await notifier.look();
+    await notifier.look();
+    const afterLanding = sent.slice(mergeNotices).map(({ key, startsTurn }) => ({ isNote: key.startsWith(`wave:${ID(1)}:note:`), startsTurn }));
+    expect(afterLanding).toEqual([{ isNote: true, startsTurn: true }]);
+    const fresh = notifierOf("sess-A");
+    await fresh.look();
+    expect(fresh.sent).toEqual([]);
   });
 });

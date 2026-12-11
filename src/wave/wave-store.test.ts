@@ -67,6 +67,18 @@ describe("wave records", () => {
     for (const [filter, ids] of cases) expect([filter, (await listWaves(filter)).map((wave) => wave.declaration.id)]).toEqual([filter, ids]);
   });
 
+  test("a wave that ended before the window is listed again once it is written to", async () => {
+    const [untouched, rewritten] = [uuid(21), uuid(22)];
+    const longAgo = new Date(Date.now() - 2 * RECENT_WAVES_MS).toISOString();
+    for (const [index, id] of [untouched, rewritten].entries()) {
+      await createWave(declaration(id, { tag: `t/${index}`, createdAt: `2026-01-01T00:00:0${index}.000Z` }));
+      await appendWaveEvent(id, { at: longAgo, kind: "stage", stage: "merged", reason: null });
+    }
+    expect((await listWaves()).map((wave) => wave.declaration.id)).toEqual([]);
+    await appendWaveEvent(rewritten, { kind: "note", text: "landed", taskId: null });
+    expect((await listWaves()).map((wave) => wave.declaration.id)).toEqual([rewritten]);
+  });
+
   test("concurrent compare-and-appends of two processes each decide from the fold with every earlier append in it", async () => {
     await createWave(declaration(ONE));
     const appendsPerProcess = 10;
