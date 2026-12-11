@@ -20,7 +20,8 @@ hooks:
 # Every other gate command takes one of its test slots (FACTORY_SLOTS, default cores / 4 - 1, at least 1) and gets FACTORY_TEST_JOBS =
 # cores / slots as its parallelism; hooks take none. Run tests by hand with `factory slot -- <cmd>`.
 # Agents run in pi-slot folders, at most FACTORY_PI_SLOTS across all repositories (default by memory: 2 below 24 GB, 10 below 48 GB, else 20).
-# gates: after every coder turn and at every merge. Fast checks only: lint, types, format.
+# gates: after every turn of a wave's task and at every merge.
+# Fast checks only: lint, types, format.
 gates: []
 # task_gates: optional extra commands at a task's merge, after gates (env FACTORY_BASE).
 task_gates: []

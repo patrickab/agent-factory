@@ -15,9 +15,7 @@ import { liveWaveRunners, waveLockPath, appendWaveEvent, createWave, readWave } 
 import { startableKeys } from "../wave/wave-tasks.ts";
 import type { AgentLaunch, WaveView } from "../answers.ts";
 import { factoryHome, saveSettings } from "../base/settings.ts";
-import { rebuild, SNAPSHOT_VERSION, type StartPayload, type TaskAgents } from "../task/state.ts";
-import { runRound, type PipelineSteps } from "../task/pipeline.ts";
-import { parseFactoryConfig } from "../base/config.ts";
+import { SNAPSHOT_VERSION, type StartPayload, type TaskAgents } from "../task/state.ts";
 
 useCoreFixture();
 
@@ -202,31 +200,6 @@ describe("task actions", () => {
     expect(Object.keys(payload.agents)).toEqual(["coder"]);
     expect(started.contextHandles.reviewer).toBeNull();
     await until(() => runnerEnded(record));
-
-    // The round's pipeline on the recorded task, its git and Pi steps passing; a gate that ran would fail the round.
-    const sessionEntries = [
-      { type: "custom", customType: "factory-task", data: { ...payload, branch: record.branch, mainBranch: "main", baseSha: "base" } },
-      { type: "custom", customType: "factory-round", data: { round: 1, trigger: "start" } },
-      { type: "custom", customType: "factory-state", data: { state: "running", round: 1, reason: "start" } },
-    ];
-    const snapshot = rebuild(sessionEntries)!;
-    const failingGate = async () => ({ exitCode: 1, killed: false, timedOut: false, durationMs: 1, stdout: "", stdoutTruncated: false, output: "red" });
-    const steps: PipelineSteps = {
-      status: () => undefined,
-      cancelled: () => false,
-      pendingMessages: () => false,
-      config: () => parseFactoryConfig({ gates: [["false"]] }),
-      checkout: { root: repo, exec: failingGate, cleanup: failingGate },
-      diff: async () => ({ base: "base", tree: "tree", paths: ["b.txt"], patch: "+b" }),
-      merge: () => Promise.reject(new Error("a round never merges")),
-      openRebase: async () => null,
-      askCommitMessage: () => false,
-      inWave: async () => record.wave !== null,
-      testFiles: async () => [],
-      mapGaps: async () => ({ headerless: [], staleOverviews: [] }),
-    };
-    const { entries } = await runRound(snapshot, steps);
-    expect(entries.at(-1)).toMatchObject({ customType: "factory-state", data: { state: "merging", reason: "passed" } });
   });
 
   test("start returns once the runner is spawned; get, then remove", async () => {

@@ -320,15 +320,15 @@ async function indexedWaveIds(repo: string | undefined, scope: "open" | "recent"
   const now = Date.now();
   for (const path of indexFiles) {
     for (const [id, endedAt] of Object.entries(await readIndex(path))) {
-      const isChosen = scope === "open" ? endedAt === null : !hasEndedBeforeWindow(endedAt, now);
+      const isChosen = scope === "open" ? endedAt === null : !isWrittenBeforeWindow(endedAt, now);
       if (isChosen) ids.push(id);
     }
   }
   return ids;
 }
 
-function hasEndedBeforeWindow(endedAt: string | null, now: number): boolean {
-  return endedAt !== null && Date.parse(endedAt) < now - RECENT_WAVES_MS;
+function isWrittenBeforeWindow(lastWriteAt: string | null, now: number): boolean {
+  return lastWriteAt !== null && Date.parse(lastWriteAt) < now - RECENT_WAVES_MS;
 }
 
 async function readIndex(path: string): Promise<Record<string, string | null>> {
@@ -341,7 +341,7 @@ async function readIndex(path: string): Promise<Record<string, string | null>> {
 }
 
 /**
- * Changes a repository's index under its own lock, dropping the entries ended before the window. Never taken under a
+ * Changes a repository's index under its own lock, dropping the entries last written before the window. Never taken under a
  * wave log's lock.
  */
 async function updateIndex(path: string, change: (entries: Record<string, string | null>) => void | Promise<void>): Promise<void> {
@@ -350,7 +350,7 @@ async function updateIndex(path: string, change: (entries: Record<string, string
     const entries = await readIndex(path);
     await change(entries);
     const now = Date.now();
-    const kept = Object.entries(entries).filter(([, endedAt]) => !hasEndedBeforeWindow(endedAt, now));
+    const kept = Object.entries(entries).filter(([, endedAt]) => !isWrittenBeforeWindow(endedAt, now));
     await writeAtomic(path, JSON.stringify(Object.fromEntries(kept)));
   });
 }

@@ -52,13 +52,12 @@ try {
     writeFileSync(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));
   };
 
-  // Pi's session entries: a model call, the factory's task and state entries, a review handed to a task.
+  // Pi's session entries: a model call, the factory's task and state entries.
   const usageOf = (cost: number) => ({ input: 10, output: 1, cacheRead: 5, cacheWrite: 0, cost });
   const modelCall = (timestamp: string, cost: number) => ({ type: "message", timestamp, message: { role: "assistant", content: [{ type: "text", text: "ok" }], usage: { ...usageOf(cost), cost: { total: cost } } } });
-  const agents = { coder: { tier: "big", model: "sample/coder", thinking: null }, reviewer: { tier: "huge", model: "sample/reviewer", thinking: null } };
-  const taskEntry = (timestamp: string) => ({ type: "custom", customType: "factory-task", timestamp, data: { mainBranch: "main", settings: { branch: "main", merge: "auto", maxRounds: 2, review: true }, agents } });
+  const agents = { coder: { tier: "big", model: "sample/coder", thinking: null } };
+  const taskEntry = (timestamp: string) => ({ type: "custom", customType: "factory-task", timestamp, data: { mainBranch: "main", settings: { branch: "main", maxRounds: 2 }, agents } });
   const stateAt = (timestamp: string, state: State) => ({ type: "custom", customType: "factory-state", timestamp, data: { state, round: 1, reason: "" } });
-  const handedReview = (timestamp: string, cost: number) => ({ type: "custom", customType: "factory-review", timestamp, data: { round: 1, status: "ok", approved: true, findings: [], model: null, sessionFile: null, wallMs: 1000, usage: usageOf(cost) } });
 
   const repo = join(temp, "repo");
   mkdirSync(repo);
@@ -111,7 +110,7 @@ try {
   // The landed plan's ended wave: a done task, reviewed, and the wave's kept record.
   const ended = await declareWave("sample/ended", landedPlan, ago(120));
   await stage(ended, ago(116), "building");
-  const endedTask = await addWaveTask(ended, landedPlan, "t", [taskEntry(ago(114)), stateAt(ago(114), "running"), modelCall(ago(113), COSTS.endedCoder), stateAt(ago(100), "reviewing"), handedReview(ago(99), COSTS.review), stateAt(ago(98), "done")]);
+  const endedTask = await addWaveTask(ended, landedPlan, "t", [taskEntry(ago(114)), stateAt(ago(114), "running"), modelCall(ago(113), COSTS.endedCoder), stateAt(ago(98), "done")]);
   const reviewer = { tier: "small" as const, model: "sample/reviewer", thinking: null };
   await appendWaveEvent(ended, { kind: "task_review", round: 1, at: ago(99), sessionId: ended, agent: reviewer, verdict: "approved", status: "ok", findings: [], usage: usageOf(COSTS.review), wallMs: 1000, key: "t", taskId: endedTask, tree: "tree", base: "abc", change: "change", contracts: null });
   writeJsonl(join(waveReviewsDir(ended), `0_${ended}.jsonl`), [modelCall(ago(99), COSTS.review)]);

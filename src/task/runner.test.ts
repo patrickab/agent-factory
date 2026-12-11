@@ -124,7 +124,7 @@ describe("taskLaunch", () => {
   test("takes the start payload's settings and agents, else the recorded factory-task entry's", async () => {
     const recorded = fakeRecord(ID_1, caseDir);
     const settings = { branch: "main", maxRounds: 3, lane: "fast" };
-    const agents = (thinking: string) => ({ coder: { tier: "small", model: "a/b", thinking }, reviewer: { tier: "huge", model: "c/d", thinking: null } });
+    const agents = (thinking: string) => ({ coder: { tier: "small", model: "a/b", thinking } });
     mkdirSync(recorded.sessionDir, { recursive: true });
     const header = JSON.stringify({ type: "session", version: 3, id: recorded.sessionId, cwd: caseDir });
     const data = { title: "t", request: "r", settings, agents: agents("high"), branch: "b", mainBranch: "main", baseSha: "0".repeat(40) };

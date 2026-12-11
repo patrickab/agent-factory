@@ -302,7 +302,10 @@ export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise
     case "merged": {
       const range = { from: before ?? result.merge.commit ?? "", to: result.merge.commit ?? "" };
       // The ref, the count and the subjects from git; a wave without commits sets no ref and lists none.
-      const squashed = await landedSquash(fold).catch(() => null);
+      const squashed = await landedSquash(fold).catch((error: unknown) => {
+        log(id, `looking for a landing failed: ${errorText(error)}`);
+        return null;
+      });
       const { files, config } = result.merge;
       return landed({ ...(squashed ?? { ...range, subjects: [] }), files, config }, gate);
     }
