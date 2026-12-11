@@ -1,23 +1,20 @@
 /**
  * The one role table: `ROLES` holds per agent role its launch contexts, its tools, its Pi extension and its plan
  * value; every role list of the factory derives from it, so a new role is one row plus its tools module.
- * - `compose` (`context-launcher.ts`) renders a row's context parts; `pi/factory-agent.ts` loads its extension
+ * - `compose` (`context-launcher.ts`) renders a row's context parts after the role's configured fragment files
+ *   (`agentConfig().prompts`/`fastPrompts`); `pi/factory-agent.ts` loads its extension
  * - A row's key order is `AGENT_ROLES`' order
- * - Imports only `node:`, `prompts.ts`, `settings.ts` (the agent dir, `FACTORY_EXTENSIONS`) and types: the scout
+ * - Imports only `node:`, `prompts.ts`, `settings.ts` (the agent configuration) and types: the scout
  *   runner, the coder's pi and the pi-slot host load it
  * - Tool names are literals: the modules registering them import the launchers, which import this module
+ * - Which extensions load and which of their tools readers see or nobody sees is configuration (`agentConfig`), not code
  */
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ContextPart } from "./context-launcher.ts";
 import {
   CODER_REQUEST_LINE,
-  PROMPT_AGENT_COMMUNICATION,
   PROMPT_ARCHITECT,
-  PROMPT_CODE_QUALITY,
   PROMPT_CODER,
-  PROMPT_CORE,
-  PROMPT_DOCUMENTATION,
   PROMPT_DOCUMENTER,
   PROMPT_FAST_LANE,
   PROMPT_ORCHESTRATOR,
@@ -27,12 +24,13 @@ import {
   PROMPT_TASKS,
   SCOUT_BRIEF_INSTRUCTION,
 } from "./prompts.ts";
-import { agentDir, FACTORY_EXTENSIONS } from "../base/settings.ts";
+import { agentConfig, factoryExtensions } from "../base/settings.ts";
 
 /**
  * - `actions`: the `factory` tool's actions the role may call; literals (`as const`, `satisfies`), which `actions/factory-tool.ts` checks are actions
  * - `factoryTools`: tools of factory extensions the role sees; holds "factory" exactly when it has actions
- * - `otherTools`: tools of pi and other extensions; "every-loaded" = every loaded non-factory, non-hidden tool
+ * - `otherTools`: tools of pi and other extensions; "every-loaded" = every loaded non-factory, non-hidden tool; a list
+ *   gets the configured reading tools beside it
  */
 export interface RoleTools {
   actions: readonly string[];
@@ -63,11 +61,10 @@ const GOAL_PAGES: ContextPart = { input: "pages", heading: "## The map pages of 
 const ROLE_PROMPT: ContextPart = { input: "rolePrompt" };
 
 const TASK_FIRST: readonly ContextPart[] = [MODULE_MAP, OVERVIEWS, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
-const REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_REVIEWER, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES];
+const REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_REVIEWER, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES];
 
-export const LENS_READING_TOOLS = ["symbol_search", "module_report", "read_symbol", "read_enclosing", "project_report"] as const;
 // `bash` is behind the read-only guard of these roles (`pi/read-only-bash.ts`)
-const READING_AND_BASH_TOOLS = ["read", "grep", "find", "ls", "bash", ...LENS_READING_TOOLS];
+const READING_AND_BASH_TOOLS = ["read", "grep", "find", "ls", "bash"];
 // A user extension's tool stays visible to the roles that edit files
 const EDITING_TOOLS = {
   actions: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"] as const,
@@ -98,15 +95,15 @@ const REVIEW_PLAN_VALUE = "FACTORY_REVIEW_PLAN";
 export const ROLES = {
   // The repository's coder role prompt reaches coder and documenter as Pi's `factory_role` section (pi/index.ts), not from here.
   coder: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_DOCUMENTATION, PROMPT_CODER, REPOSITORY_RULES],
-    fastSystem: [PROMPT_CORE, PROMPT_CODE_QUALITY, PROMPT_FAST_LANE, REPOSITORY_RULES],
+    system: [PROMPT_CODER, REPOSITORY_RULES],
+    fastSystem: [PROMPT_FAST_LANE, REPOSITORY_RULES],
     firstMessages: { coder: TASK_FIRST },
     tools: EDITING_TOOLS,
     extension: CODER_EXTENSION,
   },
   documenter: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, PROMPT_DOCUMENTER, REPOSITORY_RULES],
-    fastSystem: [PROMPT_CORE, PROMPT_DOCUMENTATION, PROMPT_FAST_LANE, REPOSITORY_RULES],
+    system: [PROMPT_DOCUMENTER, REPOSITORY_RULES],
+    fastSystem: [PROMPT_FAST_LANE, REPOSITORY_RULES],
     firstMessages: { documenter: TASK_FIRST },
     tools: EDITING_TOOLS,
     extension: CODER_EXTENSION,
@@ -148,7 +145,7 @@ export const ROLES = {
     planValue: REVIEW_PLAN_VALUE,
   },
   scout: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_DOCUMENTATION, PROMPT_READ_ONLY_SHELL, REPOSITORY_RULES],
+    system: [PROMPT_READ_ONLY_SHELL, REPOSITORY_RULES],
     firstMessages: {
       scout: [
         PROMPT_SCOUT,
@@ -166,7 +163,7 @@ export const ROLES = {
     planValue: "FACTORY_SCOUT_MAP_STORE",
   },
   orchestrator: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_CODE_QUALITY, PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ROOT_PAGE, MODULE_MAP],
+    system: [PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ROOT_PAGE, MODULE_MAP],
     firstMessages: {
       orchestrator: [
         { input: "planDocument", heading: "## The plan" },
@@ -189,7 +186,7 @@ export const ROLES = {
     planValue: "FACTORY_ORCHESTRATOR_PLAN",
   },
   architect: {
-    system: [PROMPT_CORE, PROMPT_AGENT_COMMUNICATION, PROMPT_ARCHITECT, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES],
+    system: [PROMPT_ARCHITECT, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES],
     firstMessages: {
       architect: [
         ROOT_PAGE,
@@ -264,8 +261,6 @@ export function roleTools(role: ToolRole): RoleTools {
   return ROLES[role].tools;
 }
 
-// `agent_browser_web_search` comes with `agent_browser`'s extension; no role searches the web through it
-export const HIDDEN_FROM_EVERY_ROLE = ["pi_lens_activate_tools", "agent_browser_web_search"] as const;
 export const AGENT_ROLE_ENV = "FACTORY_AGENT_ROLE";
 export const VISIBILITY_TOOL = "factory_visibility";
 
@@ -279,22 +274,17 @@ export const FACTORY_TOOLS: ReadonlySet<string> = new Set([
   VISIBILITY_TOOL,
 ]);
 
-/** The subset of `loaded` that the role's model sees. */
+/** The subset of `loaded` that the role's model sees; the configured hidden tools never. */
 export function visibleTools(role: AgentRole, loaded: readonly string[]): string[] {
   const { factoryTools, otherTools } = ROLES[role].tools;
-  const isOtherTool = (name: string) => !FACTORY_TOOLS.has(name) && !(HIDDEN_FROM_EVERY_ROLE as readonly string[]).includes(name);
-  const visibleOthers = otherTools === "every-loaded" ? loaded.filter(isOtherTool) : otherTools.filter((name) => loaded.includes(name));
+  const { readingTools, hiddenTools } = agentConfig();
+  const isShown = (name: string) => loaded.includes(name) && !hiddenTools.includes(name);
+  const visibleOthers = otherTools === "every-loaded" ? loaded.filter((name) => !FACTORY_TOOLS.has(name) && isShown(name)) : [...otherTools, ...readingTools].filter(isShown);
   return [...factoryTools.filter((name) => loaded.includes(name)), ...visibleOthers];
 }
 
 /** The pi argv part every factory pi gets: only the factory's extensions, no context files, skills, prompts or themes. */
 export function extensionArgs(): string[] {
-  const extensionFlags = FACTORY_EXTENSIONS.map(installedSource).flatMap((source) => ["-e", source]);
+  const extensionFlags = factoryExtensions().flatMap((source) => ["-e", source]);
   return ["-ne", ...extensionFlags, "--no-context-files", "--no-skills", "--no-prompt-templates", "--no-themes"];
-}
-
-/** `npm:<name>` as `<agent dir>/npm/node_modules/<name>` when installed (pi would install it again at every start), else `source`. */
-function installedSource(source: string): string {
-  const installed = source.startsWith("npm:") ? join(agentDir(), "npm", "node_modules", source.slice("npm:".length)) : null;
-  return installed !== null && existsSync(installed) ? installed : source;
 }

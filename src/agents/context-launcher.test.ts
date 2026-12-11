@@ -1,16 +1,62 @@
-/** Every role's initial context (`context-launcher.ts`) from a temp root. */
+/** Every role's initial context (`context-launcher.ts`) from a temp root and a temp agent dir. */
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compose } from "./context-launcher.ts";
 import { PROMPT_ORCHESTRATOR, SCOUT_BRIEF_INSTRUCTION } from "./prompts.ts";
+import { agentConfigPath } from "../base/settings.ts";
 
 let root: string;
+const savedAgentDir = process.env.PI_CODING_AGENT_DIR;
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), "context-launcher-"));
+  process.env.PI_CODING_AGENT_DIR = join(root, "agent");
 });
-afterEach(() => rmSync(root, { recursive: true, force: true }));
+afterEach(() => {
+  process.env.PI_CODING_AGENT_DIR = savedAgentDir;
+  rmSync(root, { recursive: true, force: true });
+});
+
+/** Writes the machine's agent configuration: `prompts` and `fastPrompts` of role -> fragment file names under root. */
+function configureFragments(prompts: Record<string, string[]>, fastPrompts: Record<string, string[]> = {}): void {
+  const absolute = (fragments: Record<string, string[]>) =>
+    Object.fromEntries(Object.entries(fragments).map(([role, names]) => [role, names.map((name) => join(root, name))]));
+  mkdirSync(join(root, "agent", "factory"), { recursive: true });
+  writeFileSync(agentConfigPath(), JSON.stringify({ prompts: absolute(prompts), fastPrompts: absolute(fastPrompts) }));
+}
+
+const fragmentRecords = (parts: { name: string; source: string; stable: boolean }[]) =>
+  parts.filter((part) => part.source.startsWith(root)).map(({ name, source, stable }) => ({ name, source, stable }));
+
+test("configured fragments lead the system prompt in order, per lane and per row; none without configuration", async () => {
+  writeRoot({ "core.md": "CORE\n", "quality.md": "QUALITY", "review.md": "REVIEW" });
+  expect(fragmentRecords((await compose("coder", { root })).parts)).toEqual([]);
+  configureFragments({ coder: ["quality.md", "core.md"], reviewer: ["review.md"] }, { coder: ["core.md"] });
+  const coder = await compose("coder", { root });
+  expect(coder.system.startsWith("QUALITY\n\nCORE\n\n")).toBe(true);
+  expect(fragmentRecords(coder.parts)).toEqual([
+    { name: "quality.md", source: join(root, "quality.md"), stable: true },
+    { name: "core.md", source: join(root, "core.md"), stable: true },
+  ]);
+  const fastCoder = await compose("coder", { root, lane: "fast" });
+  expect(fragmentRecords(fastCoder.parts).map((part) => part.name)).toEqual(["core.md"]);
+  const fit = await compose("reviewer-fit", { root });
+  expect(fit.system.startsWith("REVIEW\n\n")).toBe(true);
+  expect(fragmentRecords((await compose("scout", { root })).parts)).toEqual([]);
+});
+
+test("compose fails naming a missing fragment file or a fragment key that names no role", async () => {
+  const cases: [Record<string, string[]>, Record<string, string[]>, string][] = [
+    [{ coder: ["absent.md"] }, {}, "absent.md"],
+    [{ nobody: [] }, {}, "prompts.nobody"],
+    [{}, { reviewer: [] }, "fastPrompts.reviewer"],
+  ];
+  for (const [prompts, fastPrompts, named] of cases) {
+    configureFragments(prompts, fastPrompts);
+    await expect(compose("coder", { root })).rejects.toThrow(named);
+  }
+});
 
 function writeRoot(files: Record<string, string>): void {
   for (const [path, text] of Object.entries(files)) {

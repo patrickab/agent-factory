@@ -4,11 +4,15 @@
  *   `task` and `wave` overrides). `preview` is stored for clients and never acted on
  * - One YAML file per repository, named after its URI-encoded path, is also its registration (`registeredRepos`)
  * - `models` and `roles` resolve over `defaults.yaml`, merged per name; `roleModel` alone picks a role's model
+ * - `agentConfig`: the agent configuration (extensions, reading and hidden tools, prompt fragments), the `agents` key
+ *   of `defaults.yaml` with each key `<factoryHome>/agents.yaml` sets replaced whole; read on every call, so a test's
+ *   agent dir and a changed file reach the next launch. A wrong key fails naming the file and the key
+ * - `factoryExtensions` resolves and checks the configured extensions: a missing one fails the launch, never pi's install
  */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 import { MODEL_ROLES, type ModelRole, type Roles, type StoredSettings, type TaskRole, type Tier, type TierModels, TIERS } from "../answers.ts";
 import { errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
 
@@ -131,16 +135,94 @@ export function agentDir(): string {
   return dir.startsWith("~/") ? join(homedir(), dir.slice(2)) : dir;
 }
 
-/** Every factory pi loads these, in load order; the entry goes first so its `before_agent_start` runs before pi-hashline's edit-tool swap. */
-export const FACTORY_EXTENSIONS: readonly string[] = [
-  join(import.meta.dirname, "..", "pi", "factory-agent.ts"),
-  "npm:pi-lens",
-  "npm:@jangmanj/pi-hashline",
-  "npm:pi-rtk-optimizer",
-  "npm:pi-agent-browser-native",
-  "builtin:codemode",
-  "builtin:tool-search",
-];
+/**
+ * - `extensions`: pi `-e` sources after the factory entry: "npm:<package>", "builtin:<name>" or a path
+ * - `readingTools`: loaded tools every role with an `otherTools` list sees beside it
+ * - `hiddenTools`: tools no role sees
+ * - `prompts`, `fastPrompts`: per role the fragment files leading its (fast-lane) system prompt
+ */
+export interface AgentConfig {
+  extensions: string[];
+  readingTools: string[];
+  hiddenTools: string[];
+  prompts: Record<string, string[]>;
+  fastPrompts: Record<string, string[]>;
+}
+
+const AGENT_CONFIG_KEYS: readonly (keyof AgentConfig)[] = ["extensions", "readingTools", "hiddenTools", "prompts", "fastPrompts"];
+// The entry goes first so its `before_agent_start` runs before another extension's edit-tool swap.
+const FACTORY_ENTRY = join(import.meta.dirname, "..", "pi", "factory-agent.ts");
+
+export function agentConfigPath(): string {
+  return join(factoryHome(), "agents.yaml");
+}
+
+/** The shipped `agents` with each key the machine file sets replaced; `~/` expanded in every path. */
+export function agentConfig(): AgentConfig {
+  const shipped = readAgentKeys(DEFAULTS_PATH, (parsed) => (isRecord(parsed) ? parsed.agents : undefined), "agents.");
+  const missing = AGENT_CONFIG_KEYS.filter((key) => shipped[key] === undefined);
+  if (missing.length > 0) throw new Error(`the factory's defaults ${DEFAULTS_PATH}: ${missing.map((key) => `agents.${key}`).join(", ")} missing`);
+  const machine = existsSync(agentConfigPath()) ? readAgentKeys(agentConfigPath(), (parsed) => parsed, "") : {};
+  return { ...(shipped as AgentConfig), ...machine };
+}
+
+/** The agent keys of the YAML file at `path`, checked; an error names the file and `prefix` + the key. */
+function readAgentKeys(path: string, section: (parsed: unknown) => unknown, prefix: string): Partial<AgentConfig> {
+  try {
+    return checkAgentKeys(section(Bun.YAML.parse(readFileSync(path, "utf8"))), prefix);
+  } catch (error) {
+    throw new Error(`${path}: ${errorText(error)}`);
+  }
+}
+
+function checkAgentKeys(raw: unknown, prefix: string): Partial<AgentConfig> {
+  if (raw === null || raw === undefined) return {};
+  if (!isRecord(raw)) throw new Error(`${prefix || "the file"} must be a map of ${AGENT_CONFIG_KEYS.join(", ")}`);
+  const checked: Partial<AgentConfig> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    const name = `${prefix}${key}`;
+    if (key === "extensions") checked.extensions = stringList(value, name).map((source) => extensionSource(source, name));
+    else if (key === "readingTools" || key === "hiddenTools") checked[key] = stringList(value, name);
+    else if (key === "prompts" || key === "fastPrompts") checked[key] = fragmentFiles(value, name);
+    else throw new Error(`${name} is no agent key; the keys are ${AGENT_CONFIG_KEYS.join(", ")}`);
+  }
+  return checked;
+}
+
+function stringList(value: unknown, name: string): string[] {
+  const isStringList = Array.isArray(value) && value.every((item) => typeof item === "string");
+  if (!isStringList) throw new Error(`${name} must be a list of strings`);
+  return value;
+}
+
+function fragmentFiles(value: unknown, name: string): Record<string, string[]> {
+  if (!isRecord(value)) throw new Error(`${name} must be a map of role to fragment files`);
+  return Object.fromEntries(Object.entries(value).map(([role, files]) => [role, stringList(files, `${name}.${role}`).map((file) => configuredPath(file, `${name}.${role}`))]));
+}
+
+function extensionSource(source: string, name: string): string {
+  return source.startsWith("npm:") || source.startsWith("builtin:") ? source : configuredPath(source, name);
+}
+
+function configuredPath(path: string, name: string): string {
+  if (path.startsWith("~/")) return join(homedir(), path.slice(2));
+  if (!isAbsolute(path)) throw new Error(`${name}: ${path} must be an absolute or "~/" path`);
+  return path;
+}
+
+/** Pi's `-e` sources of every factory pi in load order: the factory entry, then the configured extensions, an `npm:` one as its installed directory. */
+export function factoryExtensions(): string[] {
+  return [FACTORY_ENTRY, ...agentConfig().extensions.map(installedExtension)];
+}
+
+// An `npm:` source is passed as its installed directory: pi would install it again at every start.
+function installedExtension(source: string): string {
+  if (source.startsWith("builtin:")) return source;
+  const isNpm = source.startsWith("npm:");
+  const path = isNpm ? join(agentDir(), "npm", "node_modules", source.slice("npm:".length)) : source;
+  if (!existsSync(path)) throw new FactoryError("failed", `the configured extension ${source} (${agentConfigPath()}) ${isNpm ? `is not installed at ${path}` : "does not exist"}`);
+  return path;
+}
 
 export function factoryHome(): string {
   return join(agentDir(), "factory");

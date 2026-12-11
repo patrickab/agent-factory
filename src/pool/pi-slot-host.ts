@@ -1,7 +1,8 @@
 /**
  * The caller side of a pi-slot's host: `startAgent` runs one agent in the slot's warm pi (`pi-slot-host-runner.ts`).
  * - Consumes: a lease of the pool (`slot.dir`, `slot.hostLock`, `release`); the host's socket protocol below
- * - Provides: `startAgent`, `AgentRun`, `codeStamp` (over `FACTORY_EXTENSIONS` of `base/settings.ts`) and the host's file layout
+ * - Provides: `startAgent`, `AgentRun`, `codeStamp` (over `factoryExtensions()` of `base/settings.ts`, so a configured
+ *   extension that is not installed or does not exist fails the launch, naming it) and the host's file layout
  * - One socket connection is one assignment, JSON lines both ways; a connection that closes without `close` is a close,
  *   so a dead holder frees the host at once
  */
@@ -12,7 +13,7 @@ import { createConnection, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { lockFile, lockHeld, startRunner } from "../base/lock.ts";
-import { agentDir, FACTORY_EXTENSIONS } from "../base/settings.ts";
+import { factoryExtensions } from "../base/settings.ts";
 import { onPath, stopProcesses } from "../base/spawn.ts";
 import type { AgentLaunch } from "../answers.ts";
 import { FactoryError, type FactoryErrorCode } from "../base/util.ts";
@@ -101,16 +102,15 @@ export function codeStamp(): string {
   if (pi === null) throw new FactoryError("failed", "pi is not on PATH");
   const piPath = realpathSync(pi);
   const head = Bun.spawnSync(["git", "-C", import.meta.dirname, "rev-parse", "HEAD"]).stdout.toString().trim();
-  return [`pi ${piPath} ${statSync(piPath).mtimeMs}`, `factory ${head}`, ...FACTORY_EXTENSIONS.map(extensionStamp)].join("\n");
+  return [`pi ${piPath} ${statSync(piPath).mtimeMs}`, `factory ${head}`, ...factoryExtensions().map(extensionStamp)].join("\n");
 }
 
-/** An `npm:` source by its installed version, a `builtin:` by its name, a path by its mtime. */
+/** A `builtin:` source by its name, an installed package by its version, any other path by its mtime. */
 function extensionStamp(source: string): string {
   if (source.startsWith("builtin:")) return source;
-  if (!source.startsWith("npm:")) return `${source} ${statSync(source).mtimeMs}`;
-  const manifest = join(agentDir(), "npm", "node_modules", source.slice("npm:".length), "package.json");
-  const version = existsSync(manifest) ? (JSON.parse(readFileSync(manifest, "utf8")) as { version: string }).version : "missing";
-  return `${source} ${version}`;
+  const manifest = join(source, "package.json");
+  if (!existsSync(manifest)) return `${source} ${statSync(source).mtimeMs}`;
+  return `${source} ${(JSON.parse(readFileSync(manifest, "utf8")) as { version: string }).version}`;
 }
 
 /** Runs `assignment` in the slot's warm pi, starting or replacing its host first when needed. */

@@ -1,33 +1,12 @@
 /**
- * The factory's prompt fragments, one constant each: the owner's fragments (their dotfiles deploy them to
- * `~/.agents/prompts/`) and the factory's own rules and fixed texts per role. Which role gets which, in which order,
- * is declared in `context-launcher.ts`.
+ * The factory's own prompt fragments, one constant each: its rules and fixed texts per role. Which role gets which,
+ * in which order, is declared in the role table (`agent-roles.ts`); the owner's fragments are configured files
+ * (`agentConfig().prompts`) that `compose` puts first.
  * - A child starts with `--no-context-files`: Pi's own discovery gives every role the whole global prompt, the part
  *   written for a user too. So a role reads exactly its declared fragments, and the repository's `AGENTS.md` reaches it
  *   from there
  */
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
 import type { ScoutLength } from "./scouts.ts";
-
-const PROMPTS_DIR = join(homedir(), ".agents", "prompts");
-const PROMPT_PATHS = {
-  core: join(PROMPTS_DIR, "core.md"),
-  agentCommunication: join(PROMPTS_DIR, "agent-communication.md"),
-  codeQuality: join(PROMPTS_DIR, "code-quality.md"),
-  documentation: join(PROMPTS_DIR, "documentation.md"),
-};
-
-/** A file's text, empty where it does not exist: a machine without the fragments starts its agents with the factory's rules only. */
-function promptText(path: string): string {
-  return existsSync(path) ? readFileSync(path, "utf8").trim() : "";
-}
-
-export const PROMPT_CORE = promptText(PROMPT_PATHS.core);
-export const PROMPT_AGENT_COMMUNICATION = promptText(PROMPT_PATHS.agentCommunication);
-export const PROMPT_CODE_QUALITY = promptText(PROMPT_PATHS.codeQuality);
-export const PROMPT_DOCUMENTATION = promptText(PROMPT_PATHS.documentation);
 
 // The rules every task agent keeps, whatever it writes: joined after each role's own lines.
 const PROMPT_TASK_AGENT_RULES = `- **Map**: your first message holds the tree of your directories and the overview of each of them and their ancestors; your contracts are there in full

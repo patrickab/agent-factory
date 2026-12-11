@@ -122,6 +122,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/notified.jsonl` | every notice delivered |
 | `<home>/brainstorm-sessions/<session id>.json` | the mark that makes a Pi session a factory session |
 | `<home>/agents/<caller>.jsonl` | one record per agent launch (handle, role, session), per caller: a task, wave, plan store or Pi session |
+| `<home>/agents.yaml` | per-machine override of `defaults.yaml`'s `agents` section |
 | `<home>/repos/<path>.yaml`, `models.yaml`, `alerts.yaml` | a repository's settings, the factory models, desktop alerts off |
 | `<home>/locks/`, `contracts.lock` | plan, approval and report locks; the contracts lock |
 | `<home>/tool-failures.jsonl` | failed tool calls of agents without a plan |
@@ -134,6 +135,8 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<root>/<repo>/<plan>/run/waves/<tag>/<id 8>/` | a wave's home: `wave.jsonl`, `wave.fold`, `orchestrator/`, `reviews/`, `sessions/`, `suite-output.log` |
 | repository git dir | `factory-merge.lock`, `factory-merge-pool/` (the merge queue), a pi-slot worktree's `pi-slot.packages.json`; refs `refs/factory/{waves,scouts,plans}/...` |
 | `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs and plans' central branches (a plan's: `agent-worktree`'s choice when on PATH) |
+
+The extensions every factory pi loads, the extension tools the reading roles see, the hidden tools and the prompt fragment files per role (`prompts`, `fastPrompts`) come from `defaults.yaml`'s `agents` section; `<home>/agents.yaml` replaces each key it sets whole. A configured extension or fragment file that is missing fails the launch, naming it.
 
 An agent's session dir also holds `system-prompt.md` and `contexts/<session id>.jsonl` (its launch context).
 

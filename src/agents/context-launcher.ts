@@ -2,14 +2,17 @@
  * The one home of every role's initial context: the ordered parts of its system prompt and of its first message.
  * - A launcher gathers inputs (data, or a section body rendered from data) and calls `compose`; the order of the parts
  *   and their headings live in the role table (`ROLES`, `agent-roles.ts`)
+ * - The role's configured fragment files (`agentConfig().prompts`, `fastPrompts` for the fast lane) lead its system
+ *   prompt; a missing file or a key naming no role fails the compose, never an empty part
  * - The map inputs come from `context-map.ts`; the launcher records the parts through `agent-contexts.ts`
- * - Imports only `node:`, plain modules and packages: the scout runner and the coder's Pi load it
+ * - Imports only `node:`, plain modules, `settings.ts` and packages: the scout runner and the coder's Pi load it
  */
 import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import * as prompts from "./prompts.ts";
-import { ROLES, type ContextRole, type RoleRow } from "./agent-roles.ts";
+import { AGENT_ROLES, ROLES, type AgentRole, type ContextRole, type RoleRow } from "./agent-roles.ts";
 import { contextPart, type ContextPartRecord } from "./agent-contexts.ts";
+import { agentConfig, agentConfigPath } from "../base/settings.ts";
 import type { TaskLane } from "../answers.ts";
 
 /** The named inputs a launcher supplies. */
@@ -82,13 +85,35 @@ function renderParts(parts: readonly ContextPart[], inputs: ContextInputs, stabl
 
 const joinTexts = (parts: readonly ContextPartRecord[]): string => parts.map((part) => part.text).join("\n\n");
 
+/** Throws when a key of the configured `fragments` names none of `roles`. */
+function checkFragmentRoles(fragments: Record<string, string[]>, roles: readonly string[], key: string): void {
+  const unknownRole = Object.keys(fragments).find((name) => !roles.includes(name));
+  if (unknownRole !== undefined) throw new Error(`${agentConfigPath()}: ${key}.${unknownRole} names no role; the roles are ${roles.join(", ")}`);
+}
+
+/** The fragment files configured for `rowRole`'s system prompt in its lane. */
+function configuredFragments(rowRole: AgentRole, isFastLane: boolean): string[] {
+  const { prompts: systemFragments, fastPrompts: fastFragments } = agentConfig();
+  const fastRoles = AGENT_ROLES.filter((each) => (ROLES[each] as RoleRow).fastSystem !== undefined);
+  checkFragmentRoles(systemFragments, AGENT_ROLES, "prompts");
+  checkFragmentRoles(fastFragments, fastRoles, "fastPrompts");
+  return (isFastLane ? fastFragments : systemFragments)[rowRole] ?? [];
+}
+
+function fragmentPart(path: string, rowRole: AgentRole): ContextPartRecord {
+  if (!existsSync(path)) throw new Error(`The prompt fragment ${path} configured for ${rowRole} (${agentConfigPath()}) does not exist`);
+  return contextPart(basename(path), path, true, readFileSync(path, "utf8").trim());
+}
+
 /** The `role`'s system prompt and first message from `inputs`, and their parts. */
 export async function compose(role: ContextRole, inputs: ContextInputs): Promise<{ system: string; first: string; parts: ContextPartRecord[] }> {
-  const row = (Object.values(ROLES) as RoleRow[]).find((each) => Object.hasOwn(each.firstMessages, role)) as RoleRow;
+  const rowRole = AGENT_ROLES.find((each) => Object.hasOwn(ROLES[each].firstMessages, role)) as AgentRole;
+  const row: RoleRow = ROLES[rowRole];
   const isFastLane = inputs.lane === "fast";
   const system = isFastLane ? row.fastSystem : row.system;
   if (system === undefined) throw new Error(`Role ${role} has no fast lane`);
-  const systemParts = renderParts(system, inputs, true);
+  const fragmentParts = configuredFragments(rowRole, isFastLane).map((path) => fragmentPart(path, rowRole));
+  const systemParts = [...fragmentParts, ...renderParts(system, inputs, true)].filter((part) => part.text !== "");
   const firstParts = renderParts(row.firstMessages[role]!, inputs, false);
   return { system: joinTexts(systemParts), first: joinTexts(firstParts), parts: [...systemParts, ...firstParts] };
 }

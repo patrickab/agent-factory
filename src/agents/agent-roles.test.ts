@@ -1,6 +1,12 @@
-import { expect, test } from "bun:test";
-import { AGENT_ROLES, LENS_READING_TOOLS, visibleTools } from "./agent-roles.ts";
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { AGENT_ROLES, visibleTools } from "./agent-roles.ts";
+import { restoreEnv } from "../task/core-test-kit.ts";
 
+const READING_TOOLS = ["symbol_search", "module_report", "read_symbol", "read_enclosing", "project_report"];
+const HIDDEN_TOOLS = ["pi_lens_activate_tools", "agent_browser_web_search"];
 const TODAYS_TOOLS: Record<string, string[]> = {
   reviewer: ["read", "grep", "find", "ls", "bash", "read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict"],
   "task-reviewer": ["read", "grep", "find", "ls", "bash", "read_diff", "submit_verdict"],
@@ -11,18 +17,42 @@ const TODAYS_TOOLS: Record<string, string[]> = {
 const EDITING_ROLES = ["coder", "documenter"];
 const EDITING_FACTORY_TOOLS = ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note"];
 const OTHER_ROLES_FACTORY_TOOLS = ["submit_verdict", "orchestration_done", "git", "read_diff", "contract_write"];
-const PI_TOOLS = ["read", "grep", "find", "ls", "bash", "edit", "write", "hashline_edit", "codemode", "tool_search", "lens_diagnostics", "agent_browser", ...LENS_READING_TOOLS];
-const NEVER_FOR_READERS = ["edit", "write", "hashline_edit", "codemode", "tool_search", "lens_diagnostics", "pi_lens_activate_tools", "agent_browser", "agent_browser_web_search"];
-const LOADED = [...new Set([...Object.values(TODAYS_TOOLS).flat(), ...EDITING_FACTORY_TOOLS, ...PI_TOOLS, "pi_lens_activate_tools", "agent_browser_web_search", "user_tool"])];
+const PI_TOOLS = ["read", "grep", "find", "ls", "bash", "edit", "write", "hashline_edit", "codemode", "tool_search", "lens_diagnostics", "agent_browser", ...READING_TOOLS];
+const NEVER_FOR_READERS = ["edit", "write", "hashline_edit", "codemode", "tool_search", "lens_diagnostics", ...HIDDEN_TOOLS, "agent_browser"];
+const LOADED = [...new Set([...Object.values(TODAYS_TOOLS).flat(), ...EDITING_FACTORY_TOOLS, ...PI_TOOLS, ...HIDDEN_TOOLS, "user_tool"])];
 
-test.each([...AGENT_ROLES])("visibleTools(%s)", (role) => {
+let agentDir: string;
+const savedEnv = { ...process.env };
+
+beforeEach(async () => {
+  agentDir = await mkdtemp(join(tmpdir(), "factory-agent-roles-"));
+  process.env.PI_CODING_AGENT_DIR = agentDir;
+});
+
+afterEach(async () => {
+  restoreEnv(savedEnv);
+  await rm(agentDir, { recursive: true, force: true });
+});
+
+async function writeMachineConfig(config: Record<string, unknown>): Promise<void> {
+  await mkdir(join(agentDir, "factory"), { recursive: true });
+  await writeFile(join(agentDir, "factory", "agents.yaml"), Bun.YAML.stringify(config));
+}
+
+test.each([...AGENT_ROLES])("visibleTools(%s) with configured reading and hidden tools", async (role) => {
+  await writeMachineConfig({ readingTools: READING_TOOLS, hiddenTools: HIDDEN_TOOLS });
   const visible = visibleTools(role, LOADED);
   if (EDITING_ROLES.includes(role)) {
     expect(new Set(visible)).toEqual(new Set([...EDITING_FACTORY_TOOLS, ...PI_TOOLS, "user_tool"]));
     expect(visible.filter((name) => OTHER_ROLES_FACTORY_TOOLS.includes(name))).toEqual([]);
     return;
   }
-  expect(visible).toEqual(expect.arrayContaining([...TODAYS_TOOLS[role]!, ...LENS_READING_TOOLS]));
+  expect(visible).toEqual(expect.arrayContaining([...TODAYS_TOOLS[role]!, ...READING_TOOLS]));
   expect(visible.filter((name) => NEVER_FOR_READERS.includes(name) || name === "user_tool")).toEqual([]);
   expect(visible).not.toContain("brainstorm");
+});
+
+test.each([...AGENT_ROLES].filter((role) => !EDITING_ROLES.includes(role)))("visibleTools(%s) without a machine file shows no extension tool", (role) => {
+  const visible = visibleTools(role, LOADED);
+  expect(new Set(visible)).toEqual(new Set(TODAYS_TOOLS[role]));
 });

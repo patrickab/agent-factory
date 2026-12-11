@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { ModelRole, StoredSettings, TaskRole, Tier } from "../answers.ts";
-import { checkSettings, loadDefaults, loadSettings, resolveSettings, roleModel, saveSettings, taskCoderTier } from "./settings.ts";
+import { agentConfig, checkSettings, factoryExtensions, loadDefaults, loadSettings, resolveSettings, roleModel, saveSettings, taskCoderTier } from "./settings.ts";
 import { FactoryError } from "./util.ts";
 import { restoreEnv } from "../task/core-test-kit.ts";
 
@@ -91,3 +91,50 @@ test("two concurrent saves leave one valid file; repos differing only in / and -
   expect(await loadSettings("/a/b-c")).toEqual({ merge: "review" });
 });
 
+const agentsPath = () => join(agentDir, "factory", "agents.yaml");
+
+async function writeAgentsFile(text: string): Promise<void> {
+  await mkdir(dirname(agentsPath()), { recursive: true });
+  await writeFile(agentsPath(), text);
+}
+
+test("the shipped defaults.yaml names no extension, tool or fragment file", () => {
+  expect(agentConfig()).toEqual({ extensions: [], readingTools: [], hiddenTools: [], prompts: {}, fastPrompts: {} });
+  expect(factoryExtensions()).toHaveLength(1);
+});
+
+test("a key of the machine file replaces the shipped value whole; the others stay", async () => {
+  await writeAgentsFile("readingTools: [symbol_search]\nprompts:\n  coder: [/rules/core.md, ~/rules/quality.md]\n");
+  expect(agentConfig()).toEqual({
+    extensions: [],
+    readingTools: ["symbol_search"],
+    hiddenTools: [],
+    prompts: { coder: ["/rules/core.md", join(homedir(), "rules", "quality.md")] },
+    fastPrompts: {},
+  });
+});
+
+test("an unknown key or a relative path in the machine file fails naming the file and the key", async () => {
+  const invalid: [string, string][] = [
+    ["readTools: [read]\n", "readTools"],
+    ["extensions: [lens/index.ts]\n", "extensions"],
+    ["fastPrompts:\n  coder: [rules/core.md]\n", "fastPrompts.coder"],
+    ["hiddenTools: read\n", "hiddenTools"],
+  ];
+  for (const [text, key] of invalid) {
+    await writeAgentsFile(text);
+    expect(() => agentConfig()).toThrow(agentsPath());
+    expect(() => agentConfig()).toThrow(key);
+  }
+});
+
+test("a configured extension that is not installed or does not exist makes factoryExtensions throw naming it", async () => {
+  const installed = join(agentDir, "npm", "node_modules", "installed-extension");
+  await mkdir(installed, { recursive: true });
+  await writeAgentsFile(`extensions: ["npm:installed-extension", "builtin:codemode", ${JSON.stringify(installed)}]\n`);
+  expect(factoryExtensions().slice(1)).toEqual([installed, "builtin:codemode", installed]);
+  for (const missing of ["npm:missing-extension", join(agentDir, "missing.ts")]) {
+    await writeAgentsFile(`extensions: [${JSON.stringify(missing)}]\n`);
+    expect(() => factoryExtensions()).toThrow(missing);
+  }
+});

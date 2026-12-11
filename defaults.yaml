@@ -1,6 +1,15 @@
 # The factory's default model tiers and the tier each role runs on; a repository's settings resolve over them.
 # roles.coder: the tiers a task's `model` may name, the last one its default. mini is no role's tier: only supervisor
 # scouts and `tasks.start` tasks name it.
+# agents: the agent configuration, all empty here. `<factoryHome>/agents.yaml`
+# sets the same keys at its top level, each replacing the value here whole.
+# Paths are absolute or "~/".
+#   extensions: pi `-e` sources after the factory entry, in load order:
+#     "npm:<package>", "builtin:<name>" or a path
+#   readingTools: loaded tools every reading role sees beside its own list
+#   hiddenTools: tools no role sees
+#   prompts: role -> fragment files leading its system prompt, in order
+#   fastPrompts: the same for a fast-lane system prompt (coder, documenter)
 models:
   mini: anthropic/claude-haiku-5-5
   small: anthropic/claude-sonnet-5-5
@@ -12,3 +21,9 @@ roles:
   orchestrator: huge
   scout: small
   architect: big
+agents:
+  extensions: []
+  readingTools: []
+  hiddenTools: []
+  prompts: {}
+  fastPrompts: {}
