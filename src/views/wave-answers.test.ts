@@ -3,7 +3,7 @@ import { describe, expect } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { callAction } from "../core.ts";
-import { caseSerial, caseTests, expectError, fakeRecord, makeRepo, registeredRepo, RUN, spec, taskId, TASK_ENTRY, useCoreFixture, waveId, type Listing, writeSession } from "../task/core-test-kit.ts";
+import { caseSerial, caseTests, expectError, fakeRecord, makeRepo, registeredRepo, RUN, taskEntry, taskId, TASK_ENTRY, useCoreFixture, waveId, type Listing, writeSession } from "../task/core-test-kit.ts";
 import { ORCHESTRATOR_TURN_LOCK, orchestratorHome } from "../wave/orchestrator.ts";
 import { lockFile } from "../base/lock.ts";
 import type { OrchestratorView, TreeRow, WaveView } from "../answers.ts";
@@ -277,7 +277,7 @@ describe("waves", () => {
       return id;
     };
     const id = await declare(1, ["api"]);
-    await appendWaveEvent(id, { kind: "tasks", tasks: [{ ...spec("a"), files: ["src/a.ts", "docs/"] }, spec("b")] });
+    await appendWaveEvent(id, { kind: "tasks", tasks: [{ ...taskEntry("a"), files: ["src/a.ts", "docs/"] }, taskEntry("b")] });
     await appendWaveEvent(id, { kind: "update", key: "b", request: "do b again" });
     const { wave } = (await callAction("waves.get", { id })) as { wave: { contracts: string[]; tasks: { key: string; request: string; files?: string[] }[] } };
     expect(wave.contracts).toEqual(["api"]);

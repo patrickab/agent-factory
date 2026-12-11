@@ -1,4 +1,5 @@
 /** The contexts namespace: `contexts.get`, the recorded first contexts of an agent, by its handle (contract `agent-context`). */
+import { str } from "@earendil-works/pi-schema";
 import { action, namespace } from "./action.ts";
 import { handleRecords, sessionRecords } from "../agents/agent-runs.ts";
 import { MODEL_ROLES, TASK_ROLES } from "../answers.ts";
@@ -40,8 +41,7 @@ export const CONTEXTS = namespace({
         "- Answers `{agent, contexts: {role, at, parts: {name, source, stable, chars, tokens, text}[], cacheShare}[]}` ordered by `at`; `contexts` is [] when none was recorded",
         "- Refused (invalid) for a handle without `<type>:` or an unknown type; not_found when the id names no such wave, task or scout",
       ].join("\n"),
-      params: { agent: { type: "string", description: "Handle <type>:<id>: an agents-table row id, a task's contextHandles or a scout's contextHandle" } },
-      required: ["agent"],
+      params: { agent: str({ description: "Handle <type>:<id>: an agents-table row id, a task's contextHandles or a scout's contextHandle" }) },
       mutates: false,
       run: async (params) => ({ agent: params.agent, contexts: await agentContexts(params.agent) }),
       view: (result) => {

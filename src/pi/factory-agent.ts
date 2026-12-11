@@ -10,6 +10,7 @@
  * - Records every failed tool call of any role in the plan's failure log (`tool-failures.ts`)
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { obj } from "@earendil-works/pi-schema";
 import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, ROLES, type RoleRow, VISIBILITY_TOOL, visibleTools } from "../agents/agent-roles.ts";
 import { sessionTask } from "../task/tasks.ts";
 import { recordToolFailures } from "../stats/tool-failures.ts";
@@ -92,7 +93,7 @@ export default async function (pi: ExtensionAPI) {
     name: VISIBILITY_TOOL,
     label: "Factory visibility",
     description: "Not callable: hides the tools this factory role does not use.",
-    parameters: { type: "object", properties: {} },
+    parameters: obj({}),
     exposure: "model-only",
     prepareLoadout(loadout) {
       // Without an assignment no agent runs: nothing is shown.

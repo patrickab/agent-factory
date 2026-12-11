@@ -1,4 +1,5 @@
 /** The contracts namespace: `contracts.apply`, parts of a contract changed and the waves listing it told (`contracts.ts`). */
+import { map, str, unknown } from "@earendil-works/pi-schema";
 import { action, namespace } from "./action.ts";
 import { changeRow, decision } from "../views/cards.ts";
 import { card } from "../base/card.ts";
@@ -23,14 +24,10 @@ export const CONTRACTS = namespace({
         "- Refused: an op other than write_doc on a one-document contract; an invalid op or path",
       ].join("\n"),
       params: {
-        plan: { type: "string", description: "The memory-store that holds the contract (the plan)" },
-        name: { type: "string", description: "run/contract/<name>/ or run/contract/<name>.md" },
-        op: {
-          type: "object",
-          description: "One memory-store op on the contract",
-        },
+        plan: str({ description: "The memory-store that holds the contract (the plan)" }),
+        name: str({ description: "run/contract/<name>/ or run/contract/<name>.md" }),
+        op: map(unknown(), { description: "One memory-store op on the contract" }),
       },
-      required: ["plan", "name", "op"],
       mutates: true,
       run: (params, { origin }) => applyContract(params.plan, params.name, params.op, origin === undefined ? {} : { by: origin }),
       view: (result, params) => {

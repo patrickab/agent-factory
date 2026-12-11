@@ -2,6 +2,7 @@
  * The plans namespace: `plans.finish`, `plans.get`, `plans.report` and `points.close` over the plan's domain
  * (`plan-landing.ts`, `plan-answer.ts`, `plan-report.ts`, `plan-points.ts`), and the notice of an ended landing's push and hook.
  */
+import { arr, bool, opt, str } from "@earendil-works/pi-schema";
 import { action, namespace } from "./action.ts";
 import { MODEL_ROLES, type ModelRole, type PlanAnswer, type PlanSpecification, type SpecificationState, type WaveStage, type WaveState, type WaveTaskState } from "../answers.ts";
 import { lineNotice, notice } from "../views/cards.ts";
@@ -17,7 +18,7 @@ import { planAnswer, planStageText } from "../views/plan-answer.ts";
 import { planCard } from "../views/plan-card.ts";
 import { dollars, FactoryError, nonEmpty, short } from "../base/util.ts";
 
-const PLAN = { type: "string", description: "The plan's store" } as const;
+const PLAN = str({ description: "The plan's store" });
 
 /** An ended landing's push and `hooks.after_land` of a Pi session, told once: key `land-hook:<id>:ended`. */
 function landHookNotice(hook: LandHookEnd): Notice {
@@ -105,7 +106,6 @@ export const PLANS = namespace({
         `- Past ${PLAN_FIX_WAVES} fix waves, or without a merged wave, a stop fails: a failed proof is answered with its commit, gate and log while a new proof runs; a conflict, a failed merge gate or uncommitted changes in the central worktree fail the landing`,
       ].join("\n"),
       params: { plan: PLAN },
-      required: ["plan"],
       mutates: true,
       repair: true,
       run: (params, { origin, env }) => {
@@ -146,7 +146,6 @@ export const PLANS = namespace({
         "  - waves: every wave of the plan once: {id, tag, title, stage, specifications, cost (its agents' runs, its orchestrator included; a final wave's from its kept record), tasks: {key, title, state, commit (of its last merge) | null, files (declared)}[]}",
       ].join("\n"),
       params: { plan: PLAN },
-      required: ["plan"],
       mutates: false,
       run: (params) => planAnswer(params.plan),
       view: (state) => {
@@ -176,8 +175,7 @@ export const PLANS = namespace({
         "- `points {open, closed}`: the open points with kind, place, wave and task; the count of closed ones",
         "- `map {pagesDelivered, pagesCurrent, confirms, replacements, refusedWrites, pagesCited, orchestratorReadsBeforeFirstTask {wave, reads}[]}`: the plan's use of the repository map, absent without any: delivered pages with an overview and how many were current, map_write outcomes, directories delivered or read that a wave decision names as `<directory>/`, per wave with an orchestrator its `read` calls before its first waves.add (its brief left out)",
       ].join("\n"),
-      params: { plan: { type: "string", description: "The plan's store, as plans.get names it" } },
-      required: ["plan"],
+      params: { plan: str({ description: "The plan's store, as plans.get names it" }) },
       mutates: false,
       run: (params) => planReport(params.plan),
       view: (report) =>
@@ -207,11 +205,10 @@ export const PLANS = namespace({
         "- Refused (`not_found`) when an id is not on the list (dropped ones count as absent); nothing is written then",
       ].join("\n"),
       params: {
-        plan: { type: "string", description: "The plan whose list holds the points" },
-        ids: { type: "array", items: { type: "string" }, description: "Whole point ids (8 hex chars)" },
-        drop: { type: "boolean", description: "true: remove the points for good. Default: mark them closed" },
+        plan: str({ description: "The plan whose list holds the points" }),
+        ids: arr(str(), { description: "Whole point ids (8 hex chars)" }),
+        drop: opt(bool({ description: "true: remove the points for good. Default: mark them closed" })),
       },
-      required: ["plan", "ids"],
       mutates: true,
       run: (params) => closePoints(params.plan, params.ids, params.drop === true),
       view: (result) =>

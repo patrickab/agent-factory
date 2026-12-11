@@ -6,6 +6,7 @@
  * - With `writes` in the context `map_write` refuses every other directory; nothing is written
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { obj, opt, str, type Schema, type Static } from "@earendil-works/pi-schema";
 import { readPage, renderPage, repoStoreName, writeOverview, type Author, type Overview, type WriteResult } from "repo-map";
 import { overviewState, recordMapUse, type MapUse } from "../agents/map-use.ts";
 import type { AgentRole } from "../agents/agent-roles.ts";
@@ -37,17 +38,43 @@ function renderOverview(directory: string, commit: string, overview: Overview): 
 }
 
 type MapToolResult = ReturnType<typeof toolText>;
-type MapTool = {
+type MapTool<Params> = {
   label: string;
   description: string;
   promptSnippet: string;
-  parameters: { type: "object"; required: string[]; properties: Record<string, unknown> };
-  run: (params: Record<string, string | undefined>, context: MapToolContext) => Promise<MapToolResult>;
+  parameters: Schema<Params>;
+  run: (params: Params, context: MapToolContext) => Promise<MapToolResult>;
 };
+type MapContextOf = (ctx: ExtensionContext) => Promise<MapToolContext>;
+/** Registers one map tool under `name`; `context` is asked at every call. */
+type MapToolRegistration = (pi: ExtensionAPI, name: MapToolName, context: MapContextOf) => void;
+
+/** `tool`'s registration: its schema's type reaches `run`. */
+function mapTool<Params>({ run, ...definition }: MapTool<Params>): MapToolRegistration {
+  return (pi, name, context) =>
+    pi.registerTool({
+      name,
+      ...definition,
+      async execute(_toolCallId, params: Params, _signal, _onUpdate, ctx) {
+        try {
+          return await run(params, await context(ctx));
+        } catch (error) {
+          return toolError(`${name}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+      },
+    });
+}
 
 const DIRECTORY_HINT = 'repository-relative, e.g. "src/pi"; "" is the root';
 
-async function readDirectoryPage(params: Record<string, string | undefined>, context: MapToolContext): Promise<MapToolResult> {
+const READ_PARAMS = obj({ directory: opt(str({ description: `The directory (${DIRECTORY_HINT}); default the root` })) });
+const WRITE_PARAMS = obj({
+  directory: str({ description: `The directory (${DIRECTORY_HINT})` }),
+  base: opt(str({ description: "The overview version you read; omit when it had none" })),
+  text: opt(str({ description: "The new overview; omit to confirm the current one" })),
+});
+
+async function readDirectoryPage(params: Static<typeof READ_PARAMS>, context: MapToolContext): Promise<MapToolResult> {
   const { store, cwd, commit, role, session, plan } = context;
   const directory = directoryPath(params.directory ?? "");
   const page = await readPage(cwd, directory, { store, commit });
@@ -55,9 +82,9 @@ async function readDirectoryPage(params: Record<string, string | undefined>, con
   return toolText(renderPage(page));
 }
 
-async function writeDirectoryOverview(params: Record<string, string | undefined>, context: MapToolContext): Promise<MapToolResult> {
+async function writeDirectoryOverview(params: Static<typeof WRITE_PARAMS>, context: MapToolContext): Promise<MapToolResult> {
   const { store, cwd, commit, role, session, plan, author, writes, scoutDir } = context;
-  const directory = directoryPath(params.directory ?? "");
+  const directory = directoryPath(params.directory);
   const recordWrite = (outcome: Extract<MapUse, { kind: "write" }>["outcome"]) =>
     recordMapUse(plan, [{ kind: "write", role, session, author: author.id, directory, outcome }]);
   if (writes !== undefined && !writes.includes(directory)) {
@@ -82,47 +109,26 @@ async function writeDirectoryOverview(params: Record<string, string | undefined>
   return toolText(`${directoryName(directory)}: ${isReplace ? "replaced" : "confirmed"}, version ${written.overview.version}`, { directory, version: written.overview.version });
 }
 
-const TOOLS: Record<MapToolName, MapTool> = {
-  map_read: {
+const TOOLS: Record<MapToolName, MapToolRegistration> = {
+  map_read: mapTool({
     label: "Map read",
     description:
       "Read a directory's page of the repository's map: its overview (version, author, stale reasons, text), its files with their header comments and its child directories with their overview's first line.",
     promptSnippet: "Read a directory's page of the repository's map",
-    parameters: { type: "object", required: [], properties: { directory: { type: "string", description: `The directory (${DIRECTORY_HINT}); default the root` } } },
+    parameters: READ_PARAMS,
     run: readDirectoryPage,
-  },
-  map_write: {
+  }),
+  map_write: mapTool({
     label: "Map write",
     description:
       "Write a directory's overview in the repository's map: what the directory is for, how its files and child directories connect, what holds across them; markdown, at most 4,000 characters.\n- `base`: the overview's version you read (map_read or your context shows it); omit when the page had no overview\n- Without `text`: confirms the current text as still true\n- Refused when the overview changed since `base`: the answer holds the newer one; nothing is written\n- A caller limited to its own directories (a scout's `writes`) is refused any other; nothing is written",
     promptSnippet: "Write or confirm a directory's overview in the repository's map",
-    parameters: {
-      type: "object",
-      required: ["directory"],
-      properties: {
-        directory: { type: "string", description: `The directory (${DIRECTORY_HINT})` },
-        base: { type: "string", description: "The overview version you read; omit when it had none" },
-        text: { type: "string", description: "The new overview; omit to confirm the current one" },
-      },
-    },
+    parameters: WRITE_PARAMS,
     run: writeDirectoryOverview,
-  },
+  }),
 };
 
 /** Registers the map tools `names`; `context` is asked at every call. */
-export function registerMapTools(pi: ExtensionAPI, names: readonly MapToolName[], context: (ctx: ExtensionContext) => Promise<MapToolContext>): void {
-  for (const name of names) {
-    const { run, ...definition } = TOOLS[name];
-    pi.registerTool({
-      name,
-      ...definition,
-      async execute(_toolCallId, params, _signal, _onUpdate, ctx) {
-        try {
-          return await run(params as Record<string, string | undefined>, await context(ctx));
-        } catch (error) {
-          return toolError(`${name}: ${error instanceof Error ? error.message : String(error)}`);
-        }
-      },
-    });
-  }
+export function registerMapTools(pi: ExtensionAPI, names: readonly MapToolName[], context: MapContextOf): void {
+  for (const name of names) TOOLS[name](pi, name, context);
 }

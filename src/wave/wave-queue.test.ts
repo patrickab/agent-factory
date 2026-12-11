@@ -3,7 +3,7 @@ import { describe, expect } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "../core.ts";
-import { caseDir, caseTests, expectError, getWave, git, recordById, registeredRepo, spec, startWave, taskOf, until, useCoreFixture, waveId } from "../task/core-test-kit.ts";
+import { caseDir, caseTests, expectError, getWave, git, recordById, registeredRepo, spec, startWave, taskEntry, taskOf, until, useCoreFixture, waveId } from "../task/core-test-kit.ts";
 import { liveWaveRunners, pokeWave, appendWaveEvent, createWave, readWave } from "./wave-store.ts";
 import type { WaveReason, WaveView } from "../answers.ts";
 
@@ -196,7 +196,7 @@ describe("waves", () => {
       const id = WAVE_N(9);
       git(repo, "branch", "main-factory-w3");
       await createWave({ id, repo, tag: "factory/w3", plan: null, title: "feat: w3", request: "r", branch: "main-factory-w3", target: "main", base: git(repo, "rev-parse", "main"), after: [p1], origin: null, createdAt: "2026-01-09T00:00:00.000Z", overrides: {} });
-      await appendWaveEvent(id, { kind: "tasks", tasks: [spec("a")] });
+      await appendWaveEvent(id, { kind: "tasks", tasks: [taskEntry("a")] });
       git(repo, "merge", "--quiet", "--no-edit", "main-factory-p1");
       await appendWaveEvent(p1, { kind: "stage", stage: "merged", reason: null });
       const stalled = await getWave(id);

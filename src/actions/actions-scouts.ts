@@ -4,7 +4,8 @@
  *   `scouts.get` and a waited `scouts.start` answer the whole report
  * - `scouts.start` finds the scout's caller, plan and wave overrides (`scoutCallerOf`, `wave/scout-caller.ts`) and hands them to `sendScout`
  */
-import { action, namespace, primaryOf, repoPath, stringsParam } from "./action.ts";
+import { arr, bool, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { action, namespace, primaryOf, repoPath } from "./action.ts";
 import { FINAL_SCOUT_STATES } from "../answers.ts";
 import { notice, scoutCard, scoutEndTitle } from "../views/cards.ts";
 import { scoutNoticeKey, type Notice } from "../notify/notify.ts";
@@ -62,31 +63,22 @@ export const SCOUTS = namespace({
         "- Refused: invalid for an empty concern or an unknown length; refused when a factory agent gives `tier`, when a scout starts a scout, or when the directory has no commit",
       ].join("\n"),
       params: {
-        concern: { type: "string", description: "What the scout finds out" },
-        questions: { type: "array", items: { type: "string" }, description: "Questions the report answers" },
-        wait: { type: "boolean", description: "true: answer with the report (15 minutes at the latest); default: answer at once" },
-        writes: {
-          type: "array",
-          items: { type: "string" },
-          description: 'Directories whose overview the scout may write (repository-relative, "" the root); default none',
-        },
-        length: { type: "string", enum: [...SCOUT_LENGTHS], description: "How long the report may be: brief, normal (default) or full (complete, untruncated)" },
-        repo: { type: "string", description: "The directory the scout explores. Default: the current directory" },
-        tier: {
-          type: "string",
-          enum: [...SUPERVISOR_SCOUT_TIERS],
-          description: "Supervisor only: mini for lookups, small (default) when the answer needs judgement",
-        },
+        concern: str({ description: "What the scout finds out" }),
+        questions: opt(arr(str({ minLength: 1 }), { description: "Questions the report answers" })),
+        wait: opt(bool({ description: "true: answer with the report (15 minutes at the latest); default: answer at once" })),
+        writes: opt(arr(str({ minLength: 1 }), { description: 'Directories whose overview the scout may write (repository-relative, "" the root); default none' })),
+        length: opt(oneOf(SCOUT_LENGTHS, { description: "How long the report may be: brief, normal (default) or full (complete, untruncated)" })),
+        repo: opt(str({ description: "The directory the scout explores. Default: the current directory" })),
+        tier: opt(oneOf(SUPERVISOR_SCOUT_TIERS, { description: "Supervisor only: mini for lookups, small (default) when the answer needs judgement" })),
       },
-      required: ["concern"],
       mutates: true,
       run: async (params, { cwd, env, origin, signal }) => {
         if (process.env[SCOUT_ID_ENV] !== undefined) throw new FactoryError("refused", "a scout starts no scout");
         const concern = nonEmpty(params.concern)?.trim();
         if (concern === undefined) throw new FactoryError("invalid", "scouts.start needs a concern that is not empty");
-        const questions = stringsParam("scouts.start", "questions", params.questions) ?? [];
+        const questions = params.questions ?? [];
         const dir = realPath(params.repo === undefined ? (cwd ?? process.cwd()) : repoPath(params.repo, cwd));
-        const writes = stringsParam("scouts.start", "writes", params.writes) ?? [];
+        const writes = params.writes ?? [];
         const { caller, plan, waveOverrides } = await scoutCallerOf(dir, origin);
         const tier = scoutTier(caller.kind, params.tier);
         const repo = await primaryOf(dir, undefined);
@@ -101,8 +93,7 @@ export const SCOUTS = namespace({
       help: [
         "- Answers `{scout}`: caller, concern, questions, state, usage, report (once done), the directories whose overview it wrote, `contextHandle` for contexts.get",
       ].join("\n"),
-      params: { id: { type: "string", description: "The scout's id or a unique prefix of it" } },
-      required: ["id"],
+      params: { id: str({ description: "The scout's id or a unique prefix of it" }) },
       mutates: false,
       run: async (params) => ({ scout: await scoutView(await scoutDirOf(params.id)) }),
       view: (result) => scoutCard(result.scout, `scout ${short(result.scout.id)}`),

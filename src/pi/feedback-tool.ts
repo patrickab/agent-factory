@@ -6,9 +6,10 @@
  *   and the result's `details` hold it, so it stays in the session without a store
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { FEEDBACK_KINDS, type FeedbackEntry, type FeedbackKind } from "../answers.ts";
+import { obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
+import { FEEDBACK_KINDS, type FeedbackEntry } from "../answers.ts";
 import { storeFeedback } from "../plan/feedback.ts";
-import { errorText, isRecord } from "../base/util.ts";
+import { errorText } from "../base/util.ts";
 import { toolError, toolText } from "./tool.ts";
 
 export const FEEDBACK_TOOL = "feedback";
@@ -25,6 +26,13 @@ export interface FeedbackToolGate {
   context(ctx: ExtensionContext): Promise<FeedbackContext | null>;
 }
 
+const FEEDBACK_PARAMS = obj({
+  kind: oneOf(FEEDBACK_KINDS, { description: "What the problem concerns" }),
+  what: str({ description: "What happened; required, not empty" }),
+  cost: opt(str({ description: 'What it cost, e.g. "2 avoidable reviewer and coder rounds"' })),
+  suggestion: opt(str({ description: "What would have avoided it" })),
+});
+
 export function registerFeedbackTool(pi: ExtensionAPI, gate: FeedbackToolGate): void {
   pi.registerTool({
     name: FEEDBACK_TOOL,
@@ -32,26 +40,16 @@ export function registerFeedbackTool(pi: ExtensionAPI, gate: FeedbackToolGate): 
     description:
       "Report one problem with the factory's work, when it happens: what cost runtime or context (read much and needed little, waited, repeated a command, had to guess or re-read).\n- Returns at once; your turn goes on\n- Refused in a session that holds no task",
     promptSnippet: "Report what cost runtime or context, one call per problem, when it happens",
-    parameters: {
-      type: "object",
-      required: ["kind", "what"],
-      properties: {
-        kind: { type: "string", enum: [...FEEDBACK_KINDS], description: "What the problem concerns" },
-        what: { type: "string", description: "What happened; required, not empty" },
-        cost: { type: "string", description: 'What it cost, e.g. "2 avoidable reviewer and coder rounds"' },
-        suggestion: { type: "string", description: "What would have avoided it" },
-      },
-    } as never,
-    async execute(_toolCallId, params: unknown, _signal, _onUpdate, ctx) {
+    parameters: FEEDBACK_PARAMS,
+    async execute(_toolCallId, params: Static<typeof FEEDBACK_PARAMS>, _signal, _onUpdate, ctx) {
       const fail = (text: string) => toolError(`${FEEDBACK_TOOL}: ${text}`);
-      const { kind, what, cost, suggestion } = isRecord(params) ? params : {};
-      if (typeof kind !== "string" || !FEEDBACK_KINDS.includes(kind as FeedbackKind)) return fail(`kind must be one of ${FEEDBACK_KINDS.join(", ")}`);
-      if (typeof what !== "string" || what.trim() === "") return fail("what must not be empty");
-      const optional = (value: unknown) => (typeof value === "string" && value.trim() !== "" ? value : null);
+      const { kind, what, cost, suggestion } = params;
+      if (what.trim() === "") return fail("what must not be empty");
+      const optional = (value: string | undefined) => (value !== undefined && value.trim() !== "" ? value : null);
       try {
         const whose = await gate.context(ctx);
         if (whose === null || (!whose.task && !whose.wave)) return fail("this session holds no task");
-        const entry: FeedbackEntry = { kind: kind as FeedbackKind, what, cost: optional(cost), suggestion: optional(suggestion), task: whose.task, wave: whose.wave, role: gate.role };
+        const entry: FeedbackEntry = { kind, what, cost: optional(cost), suggestion: optional(suggestion), task: whose.task, wave: whose.wave, role: gate.role };
         const stored = await storeFeedback(whose.plan, entry);
         return toolText(stored ? "Feedback recorded." : "Feedback recorded on the task.", entry);
       } catch (error) {

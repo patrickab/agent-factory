@@ -6,6 +6,7 @@
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { arr, bool, opt, str } from "@earendil-works/pi-schema";
 import { action, namespace, primaryOf, REPO } from "./action.ts";
 import type { StoredSettings } from "../answers.ts";
 import { fenced } from "../views/cards.ts";
@@ -15,7 +16,7 @@ import { initDraft } from "../base/draft.ts";
 import { localBranches } from "../base/git.ts";
 import { loadModels, requireModels, saveModels } from "../base/models.ts";
 import { runCommand } from "../base/run.ts";
-import { checkSettings, loadSettings, registeredRepos, resolveSettings, saveSettings, schemaOf, type ResolvedSettings } from "../base/settings.ts";
+import { loadSettings, registeredRepos, resolveSettings, saveSettings, settingsSchema, type ResolvedSettings } from "../base/settings.ts";
 import { errorText, FactoryError, ifMissing, plural } from "../base/util.ts";
 
 type SettingsAnswer = { stored: StoredSettings; resolved: ResolvedSettings; defaults: ResolvedSettings };
@@ -59,8 +60,7 @@ export const SETTINGS = namespace({
     "models.set": action({
       summary: "Replace the factory models",
       help: ["- `models` replaces the whole list", "- Answers `{models: string[]}`, the list now stored"].join("\n"),
-      params: { models: { type: "array", items: { type: "string" }, description: "Every provider/model id the factory may use" } },
-      required: ["models"],
+      params: { models: arr(str(), { description: "Every provider/model id the factory may use" }) },
       mutates: true,
       run: async (params) => {
         await saveModels(params.models);
@@ -88,7 +88,6 @@ export const SETTINGS = namespace({
         "- Refused (not_found) when `repo` is not inside a git repository",
       ].join("\n"),
       params: { repo: { ...REPO, description: "A path inside the repository to register" } },
-      required: ["repo"],
       mutates: true,
       run: async (params, { cwd }) => {
         const repo = await primaryOf(params.repo, cwd);
@@ -101,7 +100,6 @@ export const SETTINGS = namespace({
       summary: "The repository's local branches",
       help: ["- Answers `{branches: {name}[]}`", "- Refused (not_found) when `repo` is not inside a git repository"].join("\n"),
       params: { repo: REPO },
-      required: ["repo"],
       mutates: false,
       run: async (params, { cwd }) => {
         const repo = await primaryOf(params.repo, cwd);
@@ -119,7 +117,6 @@ export const SETTINGS = namespace({
         "- Refused (not_found) when `repo` is not inside a git repository",
       ].join("\n"),
       params: { repo: REPO },
-      required: ["repo"],
       mutates: false,
       run: async (params, { cwd }) => settingsOf(await primaryOf(params.repo, cwd)),
       view: (result) => card("action", "quiet", "settings", { rows: settingsRows(result) }),
@@ -131,14 +128,12 @@ export const SETTINGS = namespace({
         "- Answers `{stored, resolved, defaults}` as settings.get",
         "- Refused when a model in `settings.models` is not a factory model (see models.get) or no factory models are set; invalid when a value does not fit its setting",
       ].join("\n"),
-      params: { repo: REPO, settings: { type: "object", description: "The new stored settings, replacing the old whole", properties: schemaOf("repo") } },
-      required: ["repo", "settings"],
+      params: { repo: REPO, settings: { ...settingsSchema("repo"), description: "The new stored settings, replacing the old whole" } },
       mutates: true,
       run: async (params, { cwd, origin }) => {
         const repo = await primaryOf(params.repo, cwd);
-        const settings = checkSettings(params.settings, "repo", "settings.");
-        await requireModels(settings.models ?? {});
-        await saveSettings(repo, settings, origin);
+        await requireModels(params.settings.models ?? {});
+        await saveSettings(repo, params.settings, origin);
         return settingsOf(repo);
       },
       view: (result, params) => {
@@ -153,7 +148,6 @@ export const SETTINGS = namespace({
         "- Answers `{exists, text, draft, source}`: with a file `text` holds it; without one `draft` holds a drafted factory.yaml and `source` what it was drafted from",
       ].join("\n"),
       params: { repo: REPO },
-      required: ["repo"],
       mutates: false,
       run: async (params, { cwd }) => {
         const repo = await primaryOf(params.repo, cwd);
@@ -176,10 +170,9 @@ export const SETTINGS = namespace({
       ].join("\n"),
       params: {
         repo: REPO,
-        text: { type: "string", description: "The factory.yaml text to write" },
-        overwrite: { type: "boolean", description: "true: replace an existing factory.yaml" },
+        text: str({ description: "The factory.yaml text to write" }),
+        overwrite: opt(bool({ description: "true: replace an existing factory.yaml" })),
       },
-      required: ["repo", "text"],
       mutates: true,
       run: async (params, { cwd }) => {
         const repo = await primaryOf(params.repo, cwd);

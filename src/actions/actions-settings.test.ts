@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { callAction } from "../core.ts";
 import { expectError, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
+import { MAX_ROUNDS_LIMIT } from "../base/settings.ts";
 import { listTasks } from "../task/tasks.ts";
 
 useCoreFixture();
@@ -25,5 +26,14 @@ describe("settings", () => {
     expect(set.resolved).toMatchObject({ fixMinors: false, preview: true });
     await expectError(callAction("settings.set", { repo, settings: { preview: "yes" } }), "invalid");
     expect(await callAction("settings.get", { repo })).toMatchObject({ stored: { fixMinors: false, preview: true }, resolved: set.resolved });
+  });
+
+  test("settings.set refuses an unknown settings key and a maxRounds out of bounds, storing nothing", async () => {
+    const repo = makeRepo();
+    await callAction("repos.add", { repo });
+    for (const settings of [{ maxRounds: 3, colour: "red" }, { maxRounds: 0 }, { maxRounds: MAX_ROUNDS_LIMIT + 1 }]) {
+      await expectError(callAction("settings.set", { repo, settings }), "invalid");
+    }
+    expect((await callAction("settings.get", { repo })).stored).toEqual({});
   });
 });

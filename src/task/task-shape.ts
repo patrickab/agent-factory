@@ -4,8 +4,10 @@
  * - Provides the types, `TEST_KINDS` (the one home of the test kinds) and `checkTaskBody`, the one validator of a body
  * - Provides `testFiles`, the one reader of the test files a task names
  * - Provides `taskMarkdown`, the only code that turns a stored body into text
- * - Provides `TASK_BODY_PROPERTIES`, the JSON-schema properties every writer of a task shares
+ * - Provides `TASK_BODY_PROPERTIES`, the pi-schema properties every writer of a task shares; `checkTaskBody` adds the
+ *   rules across fields a schema does not hold (request or change, tests with change)
  */
+import { arr, obj, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { FactoryError, isRecord } from "../base/util.ts";
 
 export const TEST_KINDS = ["acceptance", "lasting"] as const;
@@ -108,38 +110,26 @@ export function taskMarkdown(task: TaskBody & { files?: readonly string[] }): st
   return blocks.join("\n\n");
 }
 
-const NON_EMPTY_STRING_SCHEMA = { type: "string", minLength: 1 };
+const NON_EMPTY_STRING = str({ minLength: 1 });
 
-const TEST_ENTRY_SCHEMA: Record<string, unknown> = {
-  type: "object",
-  properties: { file: NON_EMPTY_STRING_SCHEMA, kind: { type: "string", enum: [...TEST_KINDS] }, proves: NON_EMPTY_STRING_SCHEMA },
-  required: ["file", "kind", "proves"],
-};
-
-/** JSON-schema properties of a task's body, shared by every action and tool that writes a task. */
-export const TASK_BODY_PROPERTIES: Record<string, Record<string, unknown>> = {
-  request: {
-    type: "string",
-    description: "A task as one text instead of `change` and `tests` (the supervisor's own tasks)",
-  },
-  change: {
-    type: "string",
-    description:
-      "The one prose field: the outcome (what must hold afterwards, and why) and the place (files, section or function). Not how to edit: no steps, no code. Nothing another field holds: no file list, no contract text, no test, no 'done' section",
-  },
-  contracts: {
-    type: "array",
-    description: "What the task builds against: contracts of the plan by `name`, `fact` = the path of one fact inside it",
-    items: {
-      type: "object",
-      properties: { name: { type: "string", minLength: 1 }, fact: { type: "string", minLength: 1 } },
-      required: ["name"],
-    },
-  },
-  tests: {
-    type: "array",
-    description:
-      "Required with `change`: the tests the task writes or changes, `[]` = no test. `kind` acceptance: proves the task done, its file is removed before the merge; lasting: stays in the repository",
-    items: TEST_ENTRY_SCHEMA,
-  },
+/** pi-schema properties of a task's body, shared by every action and tool that writes a task. */
+export const TASK_BODY_PROPERTIES = {
+  request: opt(str({ description: "A task as one text instead of `change` and `tests` (the supervisor's own tasks)" })),
+  change: opt(
+    str({
+      description:
+        "The one prose field: the outcome (what must hold afterwards, and why) and the place (files, section or function). Not how to edit: no steps, no code. Nothing another field holds: no file list, no contract text, no test, no 'done' section",
+    }),
+  ),
+  contracts: opt(
+    arr(obj({ name: NON_EMPTY_STRING, fact: opt(NON_EMPTY_STRING) }), {
+      description: "What the task builds against: contracts of the plan by `name`, `fact` = the path of one fact inside it",
+    }),
+  ),
+  tests: opt(
+    arr(obj({ file: NON_EMPTY_STRING, kind: oneOf(TEST_KINDS), proves: NON_EMPTY_STRING }), {
+      description:
+        "Required with `change`: the tests the task writes or changes, `[]` = no test. `kind` acceptance: proves the task done, its file is removed before the merge; lasting: stays in the repository",
+    }),
+  ),
 };

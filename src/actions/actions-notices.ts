@@ -8,12 +8,13 @@
  * - Neither action has a view: no role's `factory` tool offers them
  * - Built by `noticesNamespace`: the namespaces' notices come in from `namespaces.ts`, which imports this module
  */
+import { arr, map, obj, opt, str, unknown } from "@earendil-works/pi-schema";
 import { action, namespace } from "./action.ts";
 import { claimNotices } from "../notify/notified.ts";
 import { scoutNoticeKey, type NamespaceNotices } from "../notify/notify.ts";
 import { lookNotices, type SeenSettings } from "../notify/notice-look.ts";
 
-const IDS = { type: "array", items: { type: "string" } } as const;
+const IDS = opt(arr(str()));
 
 /** The namespace; `namespaceNotices` (`namespaces.ts`) turns the items a look read into every namespace's notices. */
 export function noticesNamespace(namespaceNotices: NamespaceNotices) {
@@ -29,13 +30,12 @@ export function noticesNamespace(namespaceNotices: NamespaceNotices) {
           "- Answers `{retries, notices, tree, tasks, settled, scouts, watch, settings}`: every notice answered is claimed, so no other call answers it again",
         ].join("\n"),
         params: {
-          origin: { type: "string", minLength: 1 },
-          repo: { type: "string" },
-          lastTurnAt: { type: "string" },
-          skip: { type: "object", properties: { tasks: IDS, waves: IDS, peers: IDS, scouts: IDS } },
-          settings: { type: "object" },
+          origin: str({ minLength: 1 }),
+          repo: opt(str()),
+          lastTurnAt: opt(str()),
+          skip: opt(obj({ tasks: IDS, waves: IDS, peers: IDS, scouts: IDS })),
+          settings: opt(map(unknown())),
         },
-        required: ["origin"],
         mutates: true,
         run: async (params) =>
           lookNotices(
@@ -53,8 +53,7 @@ export function noticesNamespace(namespaceNotices: NamespaceNotices) {
       "notices.claim": action({
         summary: "Claim a waited scout's report notice for a session",
         help: "- Answers `{claimed}`: true only for the call that claimed the key; false when it was delivered already (as a factory report)",
-        params: { origin: { type: "string", minLength: 1 }, scout: { type: "string", minLength: 1 } },
-        required: ["origin", "scout"],
+        params: { origin: str({ minLength: 1 }), scout: str({ minLength: 1 }) },
         mutates: true,
         run: async (params) => {
           const claimed = await claimNotices([{ key: scoutNoticeKey(params.scout) }]);

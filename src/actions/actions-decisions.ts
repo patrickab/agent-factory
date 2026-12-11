@@ -1,4 +1,5 @@
 /** The decisions namespace: `decisions.list`, a session's decisions in order (`decisions.ts`, contract `cards`). */
+import { opt, str } from "@earendil-works/pi-schema";
 import { action, namespace } from "./action.ts";
 import { card } from "../base/card.ts";
 import { readDecisions } from "../notify/decisions.ts";
@@ -20,7 +21,7 @@ export const DECISIONS = namespace({
         "- Answers `{decisions: {at, card}[]}`; `card.answers` is the notice key it settles, when it settles one",
         "- Refused (invalid) without `origin` outside a Pi session",
       ].join("\n"),
-      params: { origin: { type: "string", description: "The session whose decisions to list. Default: the calling session" } },
+      params: { origin: opt(str({ description: "The session whose decisions to list. Default: the calling session" })) },
       mutates: false,
       run: async (params, { origin }) => {
         const session = nonEmpty(params.origin) ?? origin;

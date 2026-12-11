@@ -9,6 +9,7 @@
  */
 import { dirname } from "node:path";
 import type { AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentSettledEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, InputEvent, InputEventResult } from "@earendil-works/pi-coding-agent";
+import { arr, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import type { State } from "../answers.ts";
 import { isConventionalTitle, parseCommitMessage } from "../task/commitmsg.ts";
 import { withContractsLock } from "../wave/contracts.ts";
@@ -56,6 +57,18 @@ import { toolError, toolText } from "./tool.ts";
 /** Tag of the system prompt section that carries `.factory/agents/coder.md`. */
 const ROLE_SECTION = "factory_role";
 const OPTION_LETTERS = "abcd";
+
+const ASK_PARAMS = obj({
+  question: str({ description: "The question, self-contained: the supervisor has not seen your work" }),
+  options: opt(arr(str(), { minItems: 2, maxItems: 4, description: "The ways to choose between, short: shown as a, b, c; a one-letter answer reaches you as its text" })),
+});
+
+const NOTE_PARAMS = obj({
+  kind: oneOf(["handover", "contract_change", "risk", "left"], { description: "What the note is; see the tool description" }),
+  text: str({ description: "The note, self-contained: its reader has not seen your work" }),
+  task: opt(str({ description: "handover only, required there: the key of the wave's task it goes to" })),
+  point: opt(str({ description: "left only, required there: the id in brackets of the listed point you do not fix, without the brackets" })),
+});
 
 /**
  * The wave of the task in the Pi session `sessionId` (null: none) and why the task's merge must not land now
@@ -223,20 +236,12 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       description:
         "Ask whoever runs this factory task a question you cannot answer from the request or the code (a decision, missing information).\n- Your turn ends with the call; the answer arrives as the next message and you continue the same round\n- Refused next to another tool call in the same message, while a message is queued for you, and outside a running task\n- A choice: give `options` and say in the question which one you would take and why",
       promptSnippet: "Ask the task's supervisor a blocking question; the turn ends and the answer comes as the next message",
-      parameters: {
-        type: "object",
-        required: ["question"],
-        properties: {
-          question: { type: "string", description: "The question, self-contained: the supervisor has not seen your work" },
-          options: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 4, description: "The ways to choose between, short: shown as a, b, c; a one-letter answer reaches you as its text" },
-        },
-      } as never,
-      async execute(_toolCallId, params: unknown, _signal, _onUpdate, ctx) {
+      parameters: ASK_PARAMS,
+      async execute(_toolCallId, { question: asked, options }: Static<typeof ASK_PARAMS>, _signal, _onUpdate, ctx) {
         const fail = (text: string) => toolError(`factory_ask_supervisor: ${text}`);
         if (session.snapshot?.state !== "running") return fail("only the coder of a running task may ask");
-        const { question: asked, options } = isRecord(params) ? params : {};
-        if (typeof asked !== "string" || asked.trim() === "") return fail("question must not be empty");
-        const question = Array.isArray(options) && options.length > 0 ? [asked, ...options.slice(0, 4).map((option, index) => `${OPTION_LETTERS[index]}) ${option}`)].join("\n") : asked;
+        if (asked.trim() === "") return fail("question must not be empty");
+        const question = options !== undefined && options.length > 0 ? [asked, ...options.map((option, index) => `${OPTION_LETTERS[index]}) ${option}`)].join("\n") : asked;
         if (lastAssistantToolCalls(ctx.sessionManager.getBranch()) > 1) return fail("call it alone, with no other tool call in the same message: the turn could not end with it");
         if (ctx.hasPendingMessages()) return fail("a message is queued for you: read it first, then ask if the question still stands");
         askSupervisor(deps(ctx), session.snapshot, question);
@@ -249,27 +254,16 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       description:
         'Leave a note; your turn goes on. By kind:\n- "handover": a point of your task for the wave\'s task `task` (its key); it reaches that task whatever its state; refused for a task in no wave\n- "contract_change": a contract change you request, with its exact shape\n- "risk": an open risk\n- "left": a point your request lists by its id in brackets (`point`) that you do not fix, with why in `text`\nContract changes and risks reach the supervisor with the wave\'s report.',
       promptSnippet: "Hand a point to another task of the wave, request a contract change or name a risk",
-      parameters: {
-        type: "object",
-        required: ["kind", "text"],
-        properties: {
-          kind: { type: "string", enum: ["handover", "contract_change", "risk", "left"], description: "What the note is; see the tool description" },
-          text: { type: "string", description: "The note, self-contained: its reader has not seen your work" },
-          task: { type: "string", description: "handover only, required there: the key of the wave's task it goes to" },
-          point: { type: "string", description: "left only, required there: the id in brackets of the listed point you do not fix, without the brackets" },
-        },
-      } as never,
-      async execute(_toolCallId, params: unknown, _signal, _onUpdate, ctx) {
+      parameters: NOTE_PARAMS,
+      async execute(_toolCallId, { kind, text, task, point }: Static<typeof NOTE_PARAMS>, _signal, _onUpdate, ctx) {
         const fail = (text: string) => toolError(`factory_note: ${text}`);
         if (session.snapshot === undefined) return fail("only the coder of a task may note");
-        const { kind, text, task, point } = isRecord(params) ? params : {};
-        if (typeof text !== "string" || text.trim() === "") return fail("text must not be empty");
+        if (text.trim() === "") return fail("text must not be empty");
         if (point !== undefined && kind !== "left") return fail("point names a listed point of a left note only: leave it out");
         if (kind !== "handover") {
-          if (kind !== "contract_change" && kind !== "risk" && kind !== "left") return fail('kind must be "handover", "contract_change", "risk" or "left"');
           if (task !== undefined) return fail("task names the receiver of a handover only: leave it out");
           if (kind === "left") {
-            if (typeof point !== "string" || point.trim() === "") return fail("a left note needs point: the id of the listed point you leave");
+            if (point === undefined || point.trim() === "") return fail("a left note needs point: the id of the listed point you leave");
             if (!session.snapshot.task.request.includes(`[${point}]`)) return fail(`your request lists no point [${point}]`);
             record(deps(ctx), "factory-note", { kind, text, point });
             return toolText(`Noted: point ${point} stays open with your reason.`, { kind, text, point });
@@ -277,7 +271,7 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
           record(deps(ctx), "factory-note", { kind, text });
           return toolText("Noted: the supervisor gets it with the wave's report.", { kind, text });
         }
-        if (typeof task !== "string" || task.trim() === "") return fail("a handover needs task: the key of the wave's task it goes to");
+        if (task === undefined || task.trim() === "") return fail("a handover needs task: the key of the wave's task it goes to");
         const taskRecord = await sessionRecord(ctx);
         if (taskRecord?.wave == null) return fail("this task belongs to no wave: name the point in your last message");
         try {

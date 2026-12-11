@@ -20,8 +20,8 @@
     "types": "tsc --noEmit"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.5.2",
-    "@earendil-works/pi-tui": "1.5.2",
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-tui": "1.10.0",
     "@types/bun": "latest",
     "typescript": "^5.8.0"
   },
@@ -32,6 +32,7 @@
     "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425"
   },
   "dependencies": {
+    "@earendil-works/pi-schema": "1.10.0",
     "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425",
     "repo-map": "github:patrickab/repo-map#fbae91b0cd4913f84104052d59cd06e50b6c3d1b"
   }

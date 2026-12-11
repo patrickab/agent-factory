@@ -1,11 +1,13 @@
 /**
  * Small helpers every factory module shares: the error clients see, error text, record check, the end of a command's
  * output, usage sums, units and text forms (cents, durations, titles), the id lookup (`byId`), absolute paths
- * scrubbed from text (`withoutPaths`), and reading the factory's own files; the file helpers are memory-store's. Imports only `node:` and memory-store, so every
+ * scrubbed from text (`withoutPaths`), reading the factory's own files, and `checked`, the one formatter of a schema
+ * check's errors; the file helpers are memory-store's. Imports only `node:`, memory-store and pi-schema, so every
  * module may import it.
  */
 import { statSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import type { Validator } from "@earendil-works/pi-schema";
 import { ifMissing, jsonLines } from "memory-store";
 import type { Usage } from "../answers.ts";
 
@@ -35,6 +37,16 @@ export class FactoryError extends Error {
     this.code = code;
     this.detail = detail;
   }
+}
+
+/**
+ * `value` when `validator` accepts it, else `invalid`: `<name>: <field> <why>; ...`, the field a dotted JSON Pointer
+ * (`/tasks/0/key` reads `tasks.0.key`), the root `params`.
+ */
+export function checked<T>(validator: Validator<T>, value: unknown, name: string): T {
+  if (validator.check(value)) return value;
+  const problems = validator.errors(value).map((error) => `${error.path === "" ? "params" : error.path.slice(1).replaceAll("/", ".")} ${error.message}`);
+  throw new FactoryError("invalid", `${name}: ${problems.join("; ")}`);
 }
 
 export function errorText(error: unknown): string {

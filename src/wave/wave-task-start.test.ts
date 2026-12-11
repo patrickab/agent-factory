@@ -2,7 +2,7 @@
 import { describe, expect } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { caseDir, caseTests, fakeRecord, getWave, git, makeRepo, prompts, spec, taskId, taskOf, until, useCoreFixture, waveId } from "../task/core-test-kit.ts";
+import { caseDir, caseTests, fakeRecord, getWave, git, makeRepo, prompts, spec, taskEntry, taskId, taskOf, until, useCoreFixture, waveId } from "../task/core-test-kit.ts";
 import { startWaveTasks } from "./wave-task-start.ts";
 import { listTasks, writeTask } from "../task/tasks.ts";
 import { appendWaveEvent, createWave, readWave } from "./wave-store.ts";
@@ -33,7 +33,7 @@ describe("waves", () => {
     git(repo, "branch", "main-factory-w9");
     const id = waveId(2, 6);
     await createWave({ id, repo, tag: "factory/w9", plan: null, title: "feat: w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
-    await appendWaveEvent(id, { kind: "tasks", tasks: [spec("a"), spec("b"), spec("c")] });
+    await appendWaveEvent(id, { kind: "tasks", tasks: [taskEntry("a"), taskEntry("b"), taskEntry("c")] });
     const gate = join(caseDir, "gate");
     process.env.FAKE_PI_GATE = gate;
     const starting = startWaveTasks(id);
@@ -51,7 +51,7 @@ describe("waves", () => {
     git(repo, "branch", "main-factory-w9");
     const id = waveId(2, 4);
     await createWave({ id, repo, tag: "factory/w9", plan: null, title: "feat: w", request: "r", branch: "main-factory-w9", target: "main", base: git(repo, "rev-parse", "main"), origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {} });
-    await appendWaveEvent(id, { kind: "tasks", tasks: [spec("a"), spec("b")] });
+    await appendWaveEvent(id, { kind: "tasks", tasks: [taskEntry("a"), taskEntry("b")] });
     const stopped = new AbortController();
     stopped.abort();
     expect(await startWaveTasks(id, undefined, stopped.signal)).toEqual([]);

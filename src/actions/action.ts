@@ -1,13 +1,15 @@
 /**
  * An action as one typed value: `action()` declares its JSON (summary, help, params, mutates, repair) beside its run,
- * view and cause reader, its params typed from the schema (`ParamsOf`); `namespace()` groups actions as listed by
- * `namespaces.ts`. Also the param schemas several actions share, the param helpers and the text of action specs (`agentActions`).
- * - `callAction` (`namespaces.ts`) checks params against the schema once (`checkValue`); a run checks only what it cannot
+ * view and cause reader; `namespace()` groups actions as listed by `namespaces.ts`. Also the param schemas several
+ * actions share, the param helpers and the text of action specs (`agentActions`).
+ * - `params` is a pi-schema `Properties` record: a key is required unless `opt()`; the spec holds `obj(params)`, whose
+ *   `required` is absent when no key is required. `run`, `view` and `decides` get the params typed from it
+ * - `callAction` (`namespaces.ts`) checks params against the schema once; a run checks only what it cannot
  * - `run`, `view` and `decides` are functions: the JSON of an action (CLI `--json`, pi-host) carries only its spec
- * - Shared schemas are `as const`, so their literal types reach `ParamsOf`
  * - A `repo` param is a path inside the repository, relative to the caller's `cwd`; `primaryOf` is its primary checkout
  */
 import { isAbsolute, resolve } from "node:path";
+import { arr, obj, oneOf, opt, type Properties, type StaticObject, str } from "@earendil-works/pi-schema";
 import { TASK_ROLES } from "../answers.ts";
 import type { FactoryCard } from "../base/card.ts";
 import type { ActionName } from "./namespaces.ts";
@@ -16,10 +18,10 @@ import { primaryCheckout } from "../base/git.ts";
 import type { RunnerEnv } from "../task/launch.ts";
 import type { Notice } from "../notify/notify.ts";
 import { runCommand } from "../base/run.ts";
-import { type Schema, WAVE_TIERS } from "../base/settings.ts";
+import { WAVE_TIERS } from "../base/settings.ts";
 import { TASK_BODY_PROPERTIES } from "../task/task-shape.ts";
 import { isTaskTag } from "../task/tasks.ts";
-import { FactoryError, nonEmpty } from "../base/util.ts";
+import { FactoryError } from "../base/util.ts";
 import { agentError } from "../views/agent-view.ts";
 
 /**
@@ -33,11 +35,15 @@ export interface ActionContext {
   origin: string | undefined;
 }
 
+/** A JSON schema as an action's spec holds it: read by the help text and the `factory` tool's merged parameters. */
+type JsonSchema = Record<string, unknown>;
+
 /** What an action's JSON holds. */
 export interface ActionSpec {
   summary: string;
   help: string;
-  params: { type: "object"; required: string[]; properties: Record<string, Schema> };
+  /** `obj(params)`: `required` only when a key is required, no other key allowed. */
+  params: { type: "object"; required?: string[]; properties: Record<string, JsonSchema>; additionalProperties: false };
   mutates: boolean;
   /** A repair action: callable, but left out of the supervisor's `factory` tool (`offeredActions`). */
   repair?: true;
@@ -55,54 +61,25 @@ export interface Action<P, R> extends ActionSpec {
 /** An action as the core and the `factory` tool call it: params checked by the schema, result plain JSON. */
 export type AnyAction = Action<Record<string, unknown>, unknown>;
 
-/** The value a param schema admits (contract action-module). */
-type ValueOf<S> = S extends { enum: readonly (infer Member)[] }
-  ? Member
-  : S extends { type: "string" }
-    ? string
-    : S extends { type: "integer" | "number" }
-      ? number
-      : S extends { type: "boolean" }
-        ? boolean
-        : S extends { type: "array"; items: infer Item }
-          ? ValueOf<Item>[]
-          : S extends { type: "array" }
-            ? unknown[]
-            : S extends { type: "object"; properties: infer Properties }
-              ? { [Key in keyof Properties]?: ValueOf<Properties[Key]> }
-              : S extends { type: "object" }
-                ? Record<string, unknown>
-                : unknown;
-
-/** The params `properties` admits: the keys in `Required` required, the others optional. */
-export type ParamsOf<Properties, Required extends string = never> = {
-  [Key in keyof Properties as Key extends Required ? Key : never]: ValueOf<Properties[Key]>;
-} & {
-  [Key in keyof Properties as Key extends Required ? never : Key]?: ValueOf<Properties[Key]>;
-};
-
-interface ActionDeclaration<Properties, Required extends string, R> {
+interface ActionDeclaration<P extends Properties, R> {
   summary: string;
   help: string;
-  params: Properties;
-  /** The keys of `params` a call must give. */
-  required?: readonly Required[];
+  /** Each key required unless `opt()`. */
+  params: P;
   mutates: boolean;
   repair?: true;
-  run: (params: ParamsOf<Properties, Required>, context: ActionContext) => Promise<R>;
-  view?: (result: R, params: ParamsOf<Properties, Required>) => FactoryCard | FactoryCard[];
-  decides?: (params: ParamsOf<Properties, Required>, context: ActionContext) => Promise<Cause | null>;
+  run: (params: StaticObject<P>, context: ActionContext) => Promise<R>;
+  view?: (result: R, params: StaticObject<P>) => FactoryCard | FactoryCard[];
+  decides?: (params: StaticObject<P>, context: ActionContext) => Promise<Cause | null>;
 }
 
 /** An action; its JSON keeps the key order clients print: summary, help, params, mutates, repair. */
-export function action<const Properties extends Record<string, Schema>, R, const Required extends keyof Properties & string = never>(
-  declared: ActionDeclaration<Properties, Required, R>,
-): Action<ParamsOf<Properties, Required>, R> {
-  const { summary, help, params, required = [], mutates, repair, run, view, decides } = declared;
+export function action<const P extends Properties, R>(declared: ActionDeclaration<P, R>): Action<StaticObject<P>, R> {
+  const { summary, help, params, mutates, repair, run, view, decides } = declared;
   return {
     summary,
     help,
-    params: { type: "object", required: [...required], properties: params },
+    params: obj(params) as ActionSpec["params"],
     mutates,
     ...(repair === undefined ? {} : { repair }),
     run,
@@ -152,35 +129,27 @@ export const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
   overrides: "Settings over the repository's stored ones",
 };
 
-export const REPO = { type: "string", description: "A path inside the git repository. Default: the current directory" } as const;
-export const ID = { type: "string", description: "The task id or a unique prefix of it" } as const;
-export const WAVE_ID = { type: "string", description: "The wave id or a unique prefix of it" } as const;
-/** The fields of a wave task besides its body, shared by `waves.start` and `waves.add`. */
-export const WAVE_TASK_FIELDS = {
-  key: { type: "string", description: "Unique in the wave (A-Z a-z 0-9 . _ -)" },
-  title: { type: "string", description: "A conventional commit title" },
-  after: { type: "array", items: { type: "string" }, description: "Keys of the wave's tasks it waits for" },
-  model: { type: "string", enum: [...WAVE_TIERS], description: "The tier its coder runs on, one of the wave's roles.coder (default its last): small for easy tasks" },
-  role: { type: "string", enum: [...TASK_ROLES], description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" },
-  files: {
-    type: "array",
-    items: { type: "string" },
-    description: "Repository paths it changes, a directory ending in /. Refused: overlapping files with a task of the wave where neither waits for the other (after)",
-  },
-  replaces: { type: "string" },
-} satisfies Record<string, Schema>;
-/** One task of `waves.start` / `waves.add`. */
-export const WAVE_TASK_ITEM: Schema = {
-  type: "object",
-  required: ["key", "title"],
-  properties: {
-    ...WAVE_TASK_FIELDS,
-    ...TASK_BODY_PROPERTIES,
-    replaces: { ...WAVE_TASK_FIELDS.replaces, description: "waves.add only: the key of a task of the wave not done that this one takes the place of in every after; cancel that task next" },
-  },
+export const REPO = str({ description: "A path inside the git repository. Default: the current directory" });
+export const ID = str({ description: "The task id or a unique prefix of it" });
+export const WAVE_ID = str({ description: "The wave id or a unique prefix of it" });
+/** The fields of a wave task besides its body. */
+const WAVE_TASK_FIELDS = {
+  key: str({ description: "Unique in the wave (A-Z a-z 0-9 . _ -)" }),
+  title: str({ description: "A conventional commit title" }),
+  after: opt(arr(str(), { description: "Keys of the wave's tasks it waits for" })),
+  model: opt(oneOf(WAVE_TIERS, { description: "The tier its coder runs on, one of the wave's roles.coder (default its last): small for easy tasks" })),
+  role: opt(oneOf(TASK_ROLES, { description: "documenter for documentation, prompts, skills and pure writing; coder (default) for code" })),
+  files: opt(
+    arr(str(), {
+      description: "Repository paths it changes, a directory ending in /. Refused: overlapping files with a task of the wave where neither waits for the other (after)",
+    }),
+  ),
+  replaces: opt(str({ description: "waves.add only: the key of a task of the wave not done that this one takes the place of in every after; cancel that task next" })),
 };
-export const TAG = { type: "string", description: "A task tag: segments of A-Z a-z 0-9 . _ @ + - joined by /" } as const;
-export const TAG_FILTER = { type: "string", description: "Only the tasks whose tag is this one or lies under it (a holds a/b, not ab)" } as const;
+/** One task of `waves.start` / `waves.add`. */
+export const WAVE_TASK_ITEM = obj({ ...WAVE_TASK_FIELDS, ...TASK_BODY_PROPERTIES });
+export const TAG = str({ description: "A task tag: segments of A-Z a-z 0-9 . _ @ + - joined by /" });
+export const TAG_FILTER = str({ description: "Only the tasks whose tag is this one or lies under it (a holds a/b, not ab)" });
 
 // ---- param helpers ----
 
@@ -204,36 +173,28 @@ export async function primaryOf(repo: string, cwd: string | undefined): Promise<
 }
 
 /** A tag param, `invalid` unless it is segments joined by `/` (`isTaskTag`). */
-export function tagParam(name: ActionName, value: unknown): string | undefined {
-  if (value === undefined) return undefined;
-  if (typeof value !== "string" || !isTaskTag(value)) throw new FactoryError("invalid", `${name}: tag ${JSON.stringify(value)} is not segments of A-Z a-z 0-9 . _ @ + - joined by /`);
-  return value;
-}
-
-/** An array param of non-empty strings, `invalid` otherwise. */
-export function stringsParam(name: ActionName, key: string, value: unknown): string[] | undefined {
-  if (value === undefined) return undefined;
-  const strings = value as unknown[];
-  if (strings.some((item) => nonEmpty(item) === undefined)) throw new FactoryError("invalid", `${name}: ${key} must hold non-empty strings`);
-  return (strings as string[]).map((item) => item.trim());
+export function tagParam(name: ActionName, tag: string | undefined): string | undefined {
+  if (tag === undefined || isTaskTag(tag)) return tag;
+  throw new FactoryError("invalid", `${name}: tag ${JSON.stringify(tag)} is not segments of A-Z a-z 0-9 . _ @ + - joined by /`);
 }
 
 // ---- the action list ----
 
 /** `{repo, title, request, tag?}`: the required params first, the optional ones with `?`. */
 function paramSignature(spec: ActionSpec): string {
-  const names = Object.keys(spec.params.properties).map((key) => (spec.params.required.includes(key) ? key : `${key}?`));
+  const required = spec.params.required ?? [];
+  const names = Object.keys(spec.params.properties).map((key) => (required.includes(key) ? key : `${key}?`));
   return `{${names.join(", ")}}`;
 }
 
-function schemaType(schema: Schema): string {
+function schemaType(schema: JsonSchema): string {
   if (Array.isArray(schema.enum)) return schema.enum.map((value) => JSON.stringify(value)).join(" | ");
   const type = String(schema.type ?? "any");
-  if (type === "array" && schema.items !== null && typeof schema.items === "object") return `${schemaType(schema.items as Schema)}[]`;
+  if (type === "array" && schema.items !== null && typeof schema.items === "object") return `${schemaType(schema.items as JsonSchema)}[]`;
   return type;
 }
 
-function schemaLines(properties: Record<string, Schema>, required: readonly string[], indent: string): string[] {
+function schemaLines(properties: Record<string, JsonSchema>, required: readonly string[], indent: string): string[] {
   const lines: string[] = [];
   for (const [key, schema] of Object.entries(properties)) {
     const bounds = [typeof schema.minimum === "number" ? `min ${schema.minimum}` : null, typeof schema.maximum === "number" ? `max ${schema.maximum}` : null].filter(
@@ -241,10 +202,10 @@ function schemaLines(properties: Record<string, Schema>, required: readonly stri
     );
     const head = `${indent}${key}${required.includes(key) ? "" : "?"}: ${schemaType(schema)}${bounds.length > 0 ? ` (${bounds.join(", ")})` : ""}`;
     lines.push(typeof schema.description === "string" ? `${head} - ${schema.description}` : head);
-    const nested = (schema.type === "array" ? schema.items : schema) as Schema | undefined;
+    const nested = (schema.type === "array" ? schema.items : schema) as JsonSchema | undefined;
     if (nested && typeof nested.properties === "object" && nested.properties !== null) {
       const inner = Array.isArray(nested.required) ? (nested.required as string[]) : [];
-      lines.push(...schemaLines(nested.properties as Record<string, Schema>, inner, `${indent}  `));
+      lines.push(...schemaLines(nested.properties as Record<string, JsonSchema>, inner, `${indent}  `));
     }
   }
   return lines;
@@ -258,7 +219,7 @@ export function agentActions(actions: Readonly<Record<string, ActionSpec>>, name
   if (name === undefined) return Object.entries(actions).map(([action, spec]) => `${action} ${paramSignature(spec)} - ${spec.summary}`).join("\n");
   const spec = Object.hasOwn(actions, name) ? actions[name] : undefined;
   if (spec === undefined) return agentError({ code: "not_found", message: `no action ${name}` }).replace(/next: .*$/, "next: factory actions lists them");
-  const params = schemaLines(spec.params.properties, spec.params.required, "  ");
+  const params = schemaLines(spec.params.properties, spec.params.required ?? [], "  ");
   const help = ["", spec.help.trimEnd()];
   return [`${name} ${paramSignature(spec)} - ${spec.summary}${spec.mutates ? "" : " (reads only)"}`, ...(params.length > 0 ? params : ["  no params"]), ...help].join("\n");
 }

@@ -17,6 +17,7 @@
  */
 import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { arr, bool, int, map, nullable, obj, oneOf, opt, str, unknown, type Static } from "@earendil-works/pi-schema";
 import { findWave, noteToSupervisor } from "../wave/wave-store.ts";
 import { waveContractName, writePlanContract, writeWaveContract } from "../wave/contracts.ts";
 import { CONTRACT_DIR, contractKind, decisionsFactText, type WaveDecision } from "../wave/contracts.ts";
@@ -46,10 +47,56 @@ export interface ReviewerIds {
 }
 
 const failed = (error: unknown) => toolError(factoryToolError(error));
-const nonEmptyString = (value: unknown): string | undefined => (typeof value === "string" && value.trim() !== "" ? value : undefined);
-/** The non-empty strings of an optional array param ([] when absent). */
-const stringList = (value: unknown): string[] => (Array.isArray(value) ? value.map(nonEmptyString).filter((item) => item !== undefined) : []);
+const isBlank = (value: string) => value.trim() === "";
+/** The non-blank strings of an optional list param ([] when absent). */
+const stringList = (values: readonly string[] | undefined): string[] => (values ?? []).filter((value) => !isBlank(value));
 const CLOSING_PARAMS = ["deviations", "owner_changes", "breaking", "follow_ups"] as const;
+
+const DECISION = obj({ decision: str(), reason: str() });
+const CONTRACT_NAMES = arr(str());
+
+const CONTRACT_WRITE_PARAMS = obj({
+  name: str({ description: "The contract's name (A-Z a-z 0-9 . _ -)" }),
+  op: map(unknown(), {
+    description:
+      "{op: add | update | retire | write_doc, path?, id?, description?, text?}: path names the fact inside a directory contract; id is needed for update/retire only when the path holds several facts; description is optional, a new fact path gets a default; write_doc takes only text",
+  }),
+});
+
+const ORCHESTRATION_DONE_PARAMS = obj({
+  summary: str({ description: "What the wave builds and why, short" }),
+  decisions: arr(DECISION, { minItems: 1, description: "The wave's decisions, each with the reason a later reader needs not to undo it" }),
+  deviations: opt(arr(str(), { description: "Each requirement not met or met differently, with its reason" })),
+  owner_changes: opt(arr(str(), { description: "What the owner sees or does differently and how to try it, one line each" })),
+  breaking: opt(arr(str(), { description: "Removed or renamed actions, fields, events, stored formats" })),
+  follow_ups: opt(arr(str(), { maxItems: 2, description: "Work the goal leaves for later" })),
+});
+
+const QUESTION_PARAMS = obj({ question: str({ description: "The question, self-contained" }) });
+const NOTIFY_PARAMS = obj({ text: str({ description: "What the supervisor should know, short" }) });
+const READ_DIFF_PARAMS = obj({ paths: opt(arr(str(), { description: "Only these files or directories" })) });
+
+const VERDICT_PARAMS = obj({
+  findings: arr(
+    obj({
+      file: str({ description: "Path relative to the repository root" }),
+      line: nullable(int(), { description: "Line in the new version of the file, null when no single line applies" }),
+      severity: oneOf(["blocker", "major", "minor"], {
+        description: "blocker: breaks the task or the build. major: a real bug or a missed requirement. Only these reject. minor: everything else; stored, it never rejects",
+      }),
+      text: str({ description: "What breaks and why, one or two sentences" }),
+      unchanged: opt(bool({ description: "true when this finding is that the file is missing from the change or unchanged: the factory checks it against the change's paths" })),
+    }),
+    { description: "Every problem found, an empty list when the change is fine" },
+  ),
+});
+
+const ARCHITECT_DONE_PARAMS = obj({
+  decisions: arr(DECISION, { minItems: 1, description: "Your decisions, each with the reason a later reader needs not to undo it" }),
+  specifications: arr(obj({ specification: str(), provides: CONTRACT_NAMES, consumes: CONTRACT_NAMES }), {
+    description: "Per specification: its id (`specification-<n>`) and the names of the contracts it provides and consumes",
+  }),
+});
 
 /** Replaces each tool result `stubOf` names a text for by that text after `STUB_PREFIX`, through Pi's `context` hook. */
 function stubEarlierToolResults(pi: ExtensionAPI): void {
@@ -75,16 +122,14 @@ function inBlockOrder(): <T>(write: () => Promise<T>) => Promise<T> {
   };
 }
 
-/** The `{decision, reason}` items of `tool`'s decisions; throws naming the first incomplete one. */
-function decisionEntries(raw: unknown, tool: string): WaveDecision[] {
-  if (!Array.isArray(raw) || raw.length === 0) throw new Error(`${tool}: decisions must list at least one {decision, reason}, both non-empty`);
-  return raw.map((item, index) => {
-    const decision = nonEmptyString(isRecord(item) ? item.decision : undefined);
-    const reason = nonEmptyString(isRecord(item) ? item.reason : undefined);
-    const missing = [decision === undefined ? "decision" : "", reason === undefined ? "reason" : ""].filter(Boolean);
+/** `tool`'s decisions; throws naming the first incomplete one. */
+function decisionEntries(decisions: WaveDecision[], tool: string): WaveDecision[] {
+  if (decisions.length === 0) throw new Error(`${tool}: decisions must list at least one {decision, reason}, both non-empty`);
+  decisions.forEach(({ decision, reason }, index) => {
+    const missing = [isBlank(decision) ? "decision" : "", isBlank(reason) ? "reason" : ""].filter(Boolean);
     if (missing.length > 0) throw new Error(`${tool}: decision ${index + 1} lacks a non-empty ${missing.join(" and ")}`);
-    return { decision: decision as string, reason: reason as string };
   });
+  return decisions;
 }
 
 /** `contract_write`: one fact op on a contract of the plan through `write`; the orchestrator's and the architect's differ only in it. */
@@ -99,19 +144,12 @@ function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<type
       "- The waves listing the contract work by it from then on; pending tasks read it at their start",
     ].join("\n"),
     promptSnippet: "Write a contract of the plan",
-    parameters: {
-      type: "object",
-      required: ["name", "op"],
-      properties: {
-        name: { type: "string", description: "The contract's name (A-Z a-z 0-9 . _ -)" },
-        op: { type: "object", description: "{op: add | update | retire | write_doc, path?, id?, description?, text?}: path names the fact inside a directory contract; id is needed for update/retire only when the path holds several facts; description is optional, a new fact path gets a default; write_doc takes only text" },
-      },
-    } as never,
-    execute: (_toolCallId, params: unknown) => serialized(async () => {
-      const name = nonEmptyString(isRecord(params) ? params.name : undefined)?.replace(/\.md$/, "");
-      if (name === undefined) return toolError("contract_write: name must not be empty");
+    parameters: CONTRACT_WRITE_PARAMS,
+    execute: (_toolCallId, params: Static<typeof CONTRACT_WRITE_PARAMS>) => serialized(async () => {
+      const name = params.name.replace(/\.md$/, "");
+      if (isBlank(name)) return toolError("contract_write: name must not be empty");
       try {
-        const result = await write(name, isRecord(params) ? params.op : undefined);
+        const result = await write(name, params.op);
         const fact = isRecord(result) && isRecord(result.fact) ? result.fact : undefined;
         return toolText(fact === undefined ? `Contract ${name} written.` : `Contract ${name} written: ${String(fact.path)}, fact id ${String(fact.id)}.`, result);
       } catch (error) {
@@ -139,29 +177,13 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
       "- deviations, owner_changes, breaking and follow_ups: restate them in full for the goal, the code and the tasks as they stand on every call (after a ruling: as the ruling leaves them), since the latest call replaces the earlier ones; empty when nothing applies",
     ].join("\n"),
     promptSnippet: "End the orchestrating turn with a summary and the wave's decisions",
-    parameters: {
-      type: "object",
-      required: ["summary", "decisions"],
-      properties: {
-        summary: { type: "string", description: "What the wave builds and why, short" },
-        decisions: {
-          type: "array",
-          minItems: 1,
-          description: "The wave's decisions, each with the reason a later reader needs not to undo it",
-          items: { type: "object", required: ["decision", "reason"], properties: { decision: { type: "string" }, reason: { type: "string" } } },
-        },
-        deviations: { type: "array", items: { type: "string" }, description: "Each requirement not met or met differently, with its reason" },
-        owner_changes: { type: "array", items: { type: "string" }, description: "What the owner sees or does differently and how to try it, one line each" },
-        breaking: { type: "array", items: { type: "string" }, description: "Removed or renamed actions, fields, events, stored formats" },
-        follow_ups: { type: "array", maxItems: 2, items: { type: "string" }, description: "Work the goal leaves for later" },
-      },
-    } as never,
-    execute: (_toolCallId, params: unknown) => serialized(async () => {
-      const summary = nonEmptyString(isRecord(params) ? params.summary : undefined);
-      if (summary === undefined) return toolError(`${ORCHESTRATION_DONE_TOOL}: summary must not be empty`);
-      const closing = Object.fromEntries(CLOSING_PARAMS.map((name) => [name, stringList(isRecord(params) ? params[name] : undefined)]));
+    parameters: ORCHESTRATION_DONE_PARAMS,
+    execute: (_toolCallId, params: Static<typeof ORCHESTRATION_DONE_PARAMS>) => serialized(async () => {
+      const { summary } = params;
+      if (isBlank(summary)) return toolError(`${ORCHESTRATION_DONE_TOOL}: summary must not be empty`);
+      const closing = Object.fromEntries(CLOSING_PARAMS.map((name) => [name, stringList(params[name])]));
       try {
-        const entries = decisionEntries(isRecord(params) ? params.decisions : undefined, ORCHESTRATION_DONE_TOOL);
+        const entries = decisionEntries(params.decisions, ORCHESTRATION_DONE_TOOL);
         const { tag } = (await findWave(ids.wave)).declaration;
         const name = waveContractName(tag);
         const isNewFact = (await facts(ids.plan, `${CONTRACT_DIR}/${name}/decisions`)).length === 0;
@@ -184,10 +206,9 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     label: "Ask supervisor",
     description: "Ask the supervisor what the owner wants. It returns at once; the answer reaches you at the start of your next turn on the wave. In a turn on a coder's question it passes that question on: the supervisor answers the coder.",
     promptSnippet: "Ask the supervisor what the owner wants",
-    parameters: { type: "object", required: ["question"], properties: { question: { type: "string", description: "The question, self-contained" } } } as never,
-    async execute(_toolCallId, params: unknown) {
-      const question = nonEmptyString(isRecord(params) ? params.question : undefined);
-      if (question === undefined) return toolError("ask_supervisor: question must not be empty");
+    parameters: QUESTION_PARAMS,
+    async execute(_toolCallId, { question }: Static<typeof QUESTION_PARAMS>) {
+      if (isBlank(question)) return toolError("ask_supervisor: question must not be empty");
       try {
         // In a turn on a coder's question, that coder waits for the supervisor's answer.
         await noteToSupervisor(ids.wave, question, agentValue(ORCHESTRATOR_QUESTION_TASK_ENV) ?? null, "orchestrator");
@@ -212,12 +233,11 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
     description:
       "Tell the supervisor something about the plan while the wave can still be changed (a contract that does not fit, a task the wave lacks). One notice, as information; it returns at once and the review goes on.",
     promptSnippet: "Tell the supervisor something about the plan; the review goes on",
-    parameters: { type: "object", required: ["text"], properties: { text: { type: "string", description: "What the supervisor should know, short" } } } as never,
-    async execute(_toolCallId, params: unknown) {
-      const value = nonEmptyString(isRecord(params) ? params.text : undefined);
-      if (value === undefined) return toolError(`${NOTIFY_TOOL}: text must not be empty`);
+    parameters: NOTIFY_PARAMS,
+    async execute(_toolCallId, { text }: Static<typeof NOTIFY_PARAMS>) {
+      if (isBlank(text)) return toolError(`${NOTIFY_TOOL}: text must not be empty`);
       try {
-        await noteToSupervisor(ids.wave, value, ids.task);
+        await noteToSupervisor(ids.wave, text, ids.task);
         return toolText("The supervisor gets the notice. Go on with the review.");
       } catch (error) {
         return failed(error);
@@ -225,38 +245,6 @@ export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void 
     },
   });
 }
-
-const parameters = {
-  type: "object",
-  required: ["findings"],
-  properties: {
-    findings: {
-      type: "array",
-      description: "Every problem found, an empty list when the change is fine",
-      items: {
-        type: "object",
-        required: ["file", "line", "severity", "text"],
-        properties: {
-          file: { type: "string", description: "Path relative to the repository root" },
-          line: {
-            anyOf: [{ type: "integer" }, { type: "null" }],
-            description: "Line in the new version of the file, null when no single line applies",
-          },
-          severity: {
-            type: "string",
-            enum: ["blocker", "major", "minor"],
-            description: "blocker: breaks the task or the build. major: a real bug or a missed requirement. Only these reject. minor: everything else; stored, it never rejects",
-          },
-          text: { type: "string", description: "What breaks and why, one or two sentences" },
-          unchanged: {
-            type: "boolean",
-            description: "true when this finding is that the file is missing from the change or unchanged: the factory checks it against the change's paths",
-          },
-        },
-      },
-    },
-  },
-};
 
 /** The architect's tools; a successful `architect_done` ends its turn with its decisions and specifications as details. */
 function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
@@ -266,33 +254,16 @@ function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
     return mapToolContext(process.cwd(), await headCommit(process.cwd()), agent);
   });
   registerContractWriteTool(pi, serialized, (name, op) => writePlanContract(store(), name, op));
-  const names = { type: "array", items: { type: "string" } };
   pi.registerTool({
     name: ARCHITECT_DONE_TOOL,
     label: "Architect done",
     description: "End your turn: your decisions with their reasons, and per specification the contracts it provides and consumes. Refused for a contract the plan's store lacks: write it with contract_write first.",
     promptSnippet: "Store the architect's decisions and each specification's contracts, ending the turn",
-    parameters: {
-      type: "object",
-      required: ["decisions", "specifications"],
-      properties: {
-        decisions: {
-          type: "array",
-          minItems: 1,
-          description: "Your decisions, each with the reason a later reader needs not to undo it",
-          items: { type: "object", required: ["decision", "reason"], properties: { decision: { type: "string" }, reason: { type: "string" } } },
-        },
-        specifications: {
-          type: "array",
-          description: "Per specification: its id (`specification-<n>`) and the names of the contracts it provides and consumes",
-          items: { type: "object", required: ["specification", "provides", "consumes"], properties: { specification: { type: "string" }, provides: names, consumes: names } },
-        },
-      },
-    } as never,
-    execute: (_toolCallId, params: unknown) => serialized(async () => {
+    parameters: ARCHITECT_DONE_PARAMS,
+    execute: (_toolCallId, params: Static<typeof ARCHITECT_DONE_PARAMS>) => serialized(async () => {
       try {
-        const decisions = decisionEntries(isRecord(params) ? params.decisions : undefined, ARCHITECT_DONE_TOOL);
-        const specifications = await architectSpecifications(store(), isRecord(params) ? params.specifications : undefined);
+        const decisions = decisionEntries(params.decisions, ARCHITECT_DONE_TOOL);
+        const specifications = await architectSpecifications(store(), params.specifications);
         return { ...toolText(`Architecture recorded for ${specifications.length} specifications.`, { decisions, specifications }), terminate: true };
       } catch (error) {
         return failed(error);
@@ -302,18 +273,11 @@ function registerArchitectTools(pi: ExtensionAPI, store: () => string): void {
 }
 
 /** `architect_done`'s specifications, checked: contract names the store holds. */
-async function architectSpecifications(store: string, raw: unknown): Promise<SpecificationContracts[]> {
-  if (!Array.isArray(raw)) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: specifications must be a list of {specification, provides, consumes}`);
-  const isNameList = (value: unknown): value is string[] => Array.isArray(value) && value.every((name) => typeof name === "string");
-  const specifications: SpecificationContracts[] = [];
-  for (const item of raw) {
-    const specification = isRecord(item) ? item.specification : undefined;
-    if (typeof specification !== "string") throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: ${String(specification)} is no specification id`);
-    if (!isNameList(item.provides) || !isNameList(item.consumes)) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: ${specification} needs provides and consumes, lists of contract names`);
-    for (const name of [...item.provides, ...item.consumes]) {
+async function architectSpecifications(store: string, specifications: SpecificationContracts[]): Promise<SpecificationContracts[]> {
+  for (const { provides, consumes } of specifications) {
+    for (const name of [...provides, ...consumes]) {
       if ((await contractKind(store, name)) === null) throw new FactoryError("invalid", `${ARCHITECT_DONE_TOOL}: the store ${store} has no contract ${name}; write it with contract_write first`);
     }
-    specifications.push({ specification, provides: item.provides, consumes: item.consumes });
   }
   return specifications;
 }
@@ -366,9 +330,8 @@ function registerReviewTools(pi: ExtensionAPI): void {
       label: "Read diff",
       description: "The diff under review: every changed path first, then the patch (lockfiles last). paths: only these files or directories.",
       promptSnippet: "Read the diff under review",
-      parameters: { type: "object", properties: { paths: { type: "array", items: { type: "string" }, description: "Only these files or directories" } } },
-      async execute(_toolCallId, params) {
-        const { paths } = params as { paths?: string[] };
+      parameters: READ_DIFF_PARAMS,
+      async execute(_toolCallId, { paths }: Static<typeof READ_DIFF_PARAMS>) {
         const diffFile = agentValue(REVIEW_DIFF_ENV);
         if (!diffFile) return toolError("read_diff: this agent reviews no diff");
         return toolText(readDiffText(readFileSync(diffFile, "utf8"), paths), {});
@@ -380,9 +343,9 @@ function registerReviewTools(pi: ExtensionAPI): void {
     label: "Submit verdict",
     description: "Submit the final review verdict: every finding, an empty list when the change is fine. Call it exactly once, as your last action.",
     promptSnippet: "Submit the final review verdict as a terminating tool call",
-    parameters,
-    async execute(_toolCallId, params) {
-      return { ...toolText("Verdict recorded.", { findings: (params as { findings: unknown }).findings }), terminate: true };
+    parameters: VERDICT_PARAMS,
+    async execute(_toolCallId, { findings }: Static<typeof VERDICT_PARAMS>) {
+      return { ...toolText("Verdict recorded.", { findings }), terminate: true };
     },
   });
   if (isFactory) registerReviewerTools(pi, reviewerIds);

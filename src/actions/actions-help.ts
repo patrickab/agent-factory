@@ -2,6 +2,7 @@
  * The help namespace: one action's full text, or every action one line each, rendered by `agentActions` (`action.ts`).
  * - Gets the action table as a function (`namespaces.ts` builds it from the namespaces, this one among them), read at each run
  */
+import { opt, str } from "@earendil-works/pi-schema";
 import { action, agentActions, namespace, type ActionSpec } from "./action.ts";
 import { card } from "../base/card.ts";
 import { FactoryError } from "../base/util.ts";
@@ -19,7 +20,7 @@ export function helpNamespace(actionTable: () => Readonly<Record<string, ActionS
           "- Without `about`: answers every action one line each, and how to run one the factory tool does not offer: `factory <action> '<json params>'` in a shell",
           "- Refused (not_found) for an unknown action name",
         ].join("\n"),
-        params: { about: { type: "string", description: "The action to explain. Default: list every action" } },
+        params: { about: opt(str({ description: "The action to explain. Default: list every action" })) },
         mutates: false,
         run: async ({ about }): Promise<{ text: string }> => {
           const actions = actionTable();

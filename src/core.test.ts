@@ -22,6 +22,22 @@ describe("callAction", () => {
     await expectError(callAction("tasks.get", { id: "abc" }), "invalid");
   });
 
+  test("invalid names the offending param: an unknown key, a missing required one, a wrong type; null counts as absent", async () => {
+    const cases = [
+      { name: "tasks.get", params: { id: "x", bogus: 1 }, field: "bogus" },
+      { name: "tasks.get", params: {}, field: "id" },
+      { name: "tasks.get", params: { id: null }, field: "id" },
+      { name: "tasks.timeline", params: { id: "x", since: "1" }, field: "since" },
+      { name: "waves.add", params: { id: "x", tasks: [{ key: "k" }] }, field: "tasks.0.title" },
+    ];
+    for (const { name, params, field } of cases) {
+      const error = await failure(callAction(name, params));
+      expect(error.code).toBe("invalid");
+      expect(error.message).toContain(field);
+    }
+    expect(await callAction("tasks.list", { repo: null, tag: null })).toEqual({ tasks: [] });
+  });
+
   test("not_found: an unknown id, a path outside git", async () => {
     await expectError(callAction("tasks.get", { id: "zz" }), "not_found");
     await expectError(callAction("branches.list", {}, { cwd: caseDir }), "not_found");

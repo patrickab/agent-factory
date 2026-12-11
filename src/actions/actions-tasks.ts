@@ -5,13 +5,14 @@
  * - `tasks.start` checks its params here; `startLoneTask` checks its models and target and launches it
  * - A session file is parsed again only when it changed (`sessionSummary`)
  */
-import { action, ID, namespace, primaryOf, REPO, stringsParam, TAG, TAG_FILTER, tagParam, WAIT_TIMEOUT_MS } from "./action.ts";
+import { arr, bool, int, oneOf, opt, str } from "@earendil-works/pi-schema";
+import { action, ID, namespace, primaryOf, REPO, TAG, TAG_FILTER, tagParam, WAIT_TIMEOUT_MS } from "./action.ts";
 import { TASK_ROLES, THINKING_LEVELS, TIERS } from "../answers.ts";
 import { decision, proofCard, taskCard, taskState, waveCard, waveState } from "../views/cards.ts";
 import { card } from "../base/card.ts";
 import { requireConventionalTitle } from "../task/commitmsg.ts";
 import { taskCause, waveCause } from "../notify/decisions.ts";
-import { checkSettings, schemaOf, TASK_TIERS, WAVE_TIERS } from "../base/settings.ts";
+import { settingsSchema, TASK_TIERS, WAVE_TIERS } from "../base/settings.ts";
 import { isFinal } from "../task/state.ts";
 import { TASK_BODY_PROPERTIES } from "../task/task-shape.ts";
 import { taskDiff } from "../task/task-steps.ts";
@@ -43,9 +44,9 @@ function requiredText(action: string, key: string, value: string): string {
 }
 
 const TASK_BY_KEY = {
-  wave: { type: "string", description: "With key, instead of id" },
-  key: { type: "string", description: "A task's key in its wave" },
-} as const;
+  wave: opt(str({ description: "With key, instead of id" })),
+  key: opt(str({ description: "A task's key in its wave" })),
+};
 
 export const TASKS = namespace({
   name: "tasks",
@@ -53,7 +54,7 @@ export const TASKS = namespace({
     "tasks.list": action({
       summary: "List the tasks, all or a repository's",
       help: ["- repo: only that repository's tasks; tag: only tasks under that tag", "- Answers {tasks: TaskView[]}"].join("\n"),
-      params: { repo: { type: "string", description: "Only its tasks" }, tag: TAG_FILTER },
+      params: { repo: opt(str({ description: "Only its tasks" })), tag: opt(TAG_FILTER) },
       mutates: false,
       run: async (params, { cwd }) => {
         const tag = tagParam("tasks.list", params.tag);
@@ -75,7 +76,6 @@ export const TASKS = namespace({
       summary: "Show one task",
       help: ["- Answers the task's TaskView: state, round, the agents (tier, model, thinking) each round ran with, their contexts.get handles (contextHandles), the actions it takes now", "- Refused (not_found) for an unknown or ambiguous id"].join("\n"),
       params: { id: ID },
-      required: ["id"],
       mutates: false,
       run: async (params) => taskView(await findTask(params.id)),
       view: (result) => taskCard(result, `task ${short(result.id)}`),
@@ -83,8 +83,7 @@ export const TASKS = namespace({
     "tasks.timeline": action({
       summary: "Read a task's session as entries",
       help: ["- Poll with since = the last answer's next; default 0, from the start", "- Answers {entries, next}", "- Refused when since > 0 and the task has no session file yet"].join("\n"),
-      params: { id: ID, since: { type: "integer", minimum: 0, description: "The cursor an earlier answer returned as next" } },
-      required: ["id"],
+      params: { id: ID, since: opt(int({ minimum: 0, description: "The cursor an earlier answer returned as next" })) },
       mutates: false,
       run: async (params) => taskTimeline(await findTask(params.id), params.since ?? 0),
     }),
@@ -92,7 +91,6 @@ export const TASKS = namespace({
       summary: "Diff a task's branch against where it branched off its target",
       help: ["- Answers {diff: the patch, files: {path, added, removed}[]}", "- Refused when the task has not started yet or its branch does not exist"].join("\n"),
       params: { id: ID },
-      required: ["id"],
       mutates: false,
       run: async (params) => taskDiff(await findTask(params.id)),
       view: (result) => {
@@ -117,20 +115,15 @@ export const TASKS = namespace({
       ].join("\n"),
       params: {
         repo: REPO,
-        title: { type: "string", description: "A short title of the task" },
-        request: { type: "string", description: "The full, self-contained task for the task's agent" },
-        overrides: { type: "object", description: "Task settings over the repository's stored ones", properties: schemaOf("task") },
-        tag: { ...TAG, description: `${String(TAG.description)}. Default: the system user` },
-        role: { type: "string", enum: [...TASK_ROLES], description: "The agent's role; default coder" },
-        from: { type: "array", items: { type: "string" }, description: "Brainstorm ids this task comes from" },
-        tier: {
-          type: "string",
-          enum: [...TIERS],
-          description: "The agent's tier, allowed per role; default the last coder tier",
-        },
-        thinking: { type: "string", enum: [...THINKING_LEVELS], description: "Default Pi's" },
+        title: str({ description: "A short title of the task" }),
+        request: str({ description: "The full, self-contained task for the task's agent" }),
+        overrides: opt({ ...settingsSchema("task"), description: "Task settings over the repository's stored ones" }),
+        tag: opt({ ...TAG, description: `${String(TAG.description)}. Default: the system user` }),
+        role: opt(oneOf(TASK_ROLES, { description: "The agent's role; default coder" })),
+        from: opt(arr(str(), { description: "Brainstorm ids this task comes from" })),
+        tier: opt(oneOf(TIERS, { description: "The agent's tier, allowed per role; default the last coder tier" })),
+        thinking: opt(oneOf(THINKING_LEVELS, { description: "Default Pi's" })),
       },
-      required: ["repo", "title", "request"],
       mutates: true,
       run: async (params, { cwd, signal, env, origin }) => {
         const title = requiredText("tasks.start", "title", params.title);
@@ -138,7 +131,7 @@ export const TASKS = namespace({
         const request = requiredText("tasks.start", "request", params.request);
         const { role, tier, thinking } = params;
         const tag = tagParam("tasks.start", params.tag);
-        const overrides = checkSettings(params.overrides, "task", "overrides.");
+        const overrides = params.overrides ?? {};
         const repo = await primaryOf(params.repo, cwd);
         const from = await fromParam(repo, params.from, origin ?? null);
         return startLoneTask({ repo, title, request, overrides, cwd, role, from, tier, thinking, tag, origin: origin ?? null, signal, env });
@@ -153,7 +146,7 @@ export const TASKS = namespace({
         "- message: sent to the task after the retry, as tasks.message sends it",
         "- Refused in any other state, or when its wave has left building; busy while its runner is still ending",
       ].join("\n"),
-      params: { id: ID, ...TASK_BY_KEY, message: { type: "string", description: "Sent to the task after the retry" } },
+      params: { id: opt(ID), ...TASK_BY_KEY, message: opt(str({ description: "Sent to the task after the retry" })) },
       mutates: true,
       run: async (params, { env }) => {
         const record = await findTask(await namedTaskId(params, "tasks.retry"));
@@ -172,7 +165,6 @@ export const TASKS = namespace({
         "- Refused when the task is in a final state already; a pending task also when its wave is merged or cancelled, or it started meanwhile (cancel it by its task id once it runs)",
       ].join("\n"),
       params: { id: ID },
-      required: ["id"],
       mutates: true,
       run: async (params, { env }) => {
         const record = await findTaskOrPending(params.id);
@@ -191,8 +183,7 @@ export const TASKS = namespace({
         "- Answers {removed: the task id, dropped: what force dropped, or null}",
         "- Refused while it runs (cancel first), waits for an answer, or is done in a wave not yet merged or cancelled (waves.remove removes it with its wave)",
       ].join("\n"),
-      params: { id: ID, force: { type: "boolean", description: "Also drop commits its target branch lacks and uncommitted changes" } },
-      required: ["id"],
+      params: { id: ID, force: opt(bool({ description: "Also drop commits its target branch lacks and uncommitted changes" })) },
       mutates: true,
       run: async (params) => removeTask(await findTask(params.id), params.force === true),
       view: (result) => card("action", "quiet", `removed task ${short(result.removed)}`, { id: short(result.removed), rows: result.dropped ? [{ label: "dropped", text: result.dropped }] : [] }),
@@ -206,8 +197,7 @@ export const TASKS = namespace({
         "- Answers the task's TaskView",
         "- Refused before the task started, while it merges, when it is done in a wave (more work is waves.add), or when its wave has left building (but an answer to its question)",
       ].join("\n"),
-      params: { id: ID, ...TASK_BY_KEY, text: { type: "string", description: "The message, not empty" } },
-      required: ["text"],
+      params: { id: opt(ID), ...TASK_BY_KEY, text: str({ description: "The message, not empty" }) },
       mutates: true,
       run: async (params, { env }) => {
         const record = await findTask(await namedTaskId(params, "tasks.message"));
@@ -230,19 +220,15 @@ export const TASKS = namespace({
         "- Refused (invalid) without exactly one of ids, tag and wave; not_found for an unknown id or wave",
       ].join("\n"),
       params: {
-        ids: { type: "array", items: { type: "string" }, description: "Watch these tasks (ids or unique prefixes)" },
-        tag: {
-          ...TAG_FILTER,
-          description: "Watch the tasks and waves under this tag, those started during the wait too",
-        },
-        wave: { type: "string", description: "Watch this wave and its tasks" },
-        timeoutMs: { type: "integer", minimum: WAIT_TIMEOUT_MS.minimum, maximum: WAIT_TIMEOUT_MS.maximum, description: `How long to wait in ms. Default: ${WAIT_TIMEOUT_MS.default}` },
+        ids: opt(arr(str({ minLength: 1 }), { description: "Watch these tasks (ids or unique prefixes)" })),
+        tag: opt({ ...TAG_FILTER, description: "Watch the tasks and waves under this tag, those started during the wait too" }),
+        wave: opt(str({ description: "Watch this wave and its tasks" })),
+        timeoutMs: opt(int({ minimum: WAIT_TIMEOUT_MS.minimum, maximum: WAIT_TIMEOUT_MS.maximum, description: `How long to wait in ms. Default: ${WAIT_TIMEOUT_MS.default}` })),
       },
       mutates: false,
       run: async (params, { signal }) => {
-        const ids = stringsParam("tasks.wait", "ids", params.ids);
         const tag = tagParam("tasks.wait", params.tag);
-        const { wave } = params;
+        const { ids, wave } = params;
         if ([ids, tag, wave].filter((given) => given !== undefined).length !== 1) throw new FactoryError("invalid", "tasks.wait needs exactly one of ids, tag and wave");
         const timeoutMs = params.timeoutMs ?? WAIT_TIMEOUT_MS.default;
         if (ids !== undefined) return waitForTasks(await watchedIds(ids), timeoutMs, signal);
@@ -282,12 +268,12 @@ export const TASKS = namespace({
         "- Refused: the wave is merged or cancelled; the task was dropped; title, after or model of a started task (add a task with waves.add); a task of no wave (use tasks.message); a started task in another wave stage or task state",
       ].join("\n"),
       params: {
-        id: { ...ID, description: "The task, pending ones too; or name it by wave and key" },
+        id: opt({ ...ID, description: "The task, pending ones too; or name it by wave and key" }),
         ...TASK_BY_KEY,
-        title: { type: "string" },
+        title: opt(str()),
         ...TASK_BODY_PROPERTIES,
-        after: { type: "array", items: { type: "string" }, description: "Keys of the same wave" },
-        model: { type: "string", enum: [...WAVE_TIERS], description: "The tier a task's coder runs on" },
+        after: opt(arr(str(), { description: "Keys of the same wave" })),
+        model: opt(oneOf(WAVE_TIERS, { description: "The tier a task's coder runs on" })),
       },
       mutates: true,
       repair: true,

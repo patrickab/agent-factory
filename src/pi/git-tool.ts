@@ -5,6 +5,7 @@
  *   but a model that writes them expects chaining or redirection it does not get)
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { arr, obj, str, type Static } from "@earendil-works/pi-schema";
 import { toolError, toolText } from "./tool.ts";
 import { agentChildEnv } from "./agent-values.ts";
 
@@ -47,19 +48,16 @@ export function gitRefusal(args: readonly string[]): string | null {
   return null;
 }
 
+const GIT_PARAMS = obj({ args: arr(str(), { description: "The arguments after `git`, the subcommand first" }) });
+
 export function registerGitTool(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "git",
     label: "Git",
     description: `Run one read-only git command in the repository, e.g. args ["log", "--oneline", "-5", "--", "src/a.ts"]. No shell; ${ALLOWED_TEXT}.`,
     promptSnippet: "Read the git history: log, show, diff, blame, grep and other read-only git commands",
-    parameters: {
-      type: "object",
-      required: ["args"],
-      properties: { args: { type: "array", items: { type: "string" }, description: "The arguments after `git`, the subcommand first" } },
-    },
-    async execute(_toolCallId, params) {
-      const { args } = params as { args: string[] };
+    parameters: GIT_PARAMS,
+    async execute(_toolCallId, { args }: Static<typeof GIT_PARAMS>) {
       const refusal = gitRefusal(args);
       if (refusal !== null) return toolError(`git: refused, nothing ran: ${refusal}`);
       // GIT_OPTIONAL_LOCKS=0: `git status` does not refresh the index.

@@ -1,7 +1,9 @@
 /**
  * Per-repository task settings the plugin owns, so a task can start without a caller supplying them.
- * - `SETTINGS` is the one table of the settings: schema, default and the scopes it may be given in (`repo` stored,
- *   `task` and `wave` overrides). `preview` is stored for clients and never acted on
+ * - `SETTINGS` is the one table of the settings: pi-schema schema, default and the scopes it may be given in (`repo`
+ *   stored, `task` and `wave` overrides). `preview` is stored for clients and never acted on
+ * - `settingsSchema(scope)` is the closed params schema of a scope; `checkSettings` loads tolerantly: keys outside the
+ *   scope (another scope's, a removed one, `by`) are dropped before the scope's validator runs
  * - One YAML file per repository, named after its URI-encoded path, is also its registration (`registeredRepos`)
  * - `models` and `roles` resolve over `defaults.yaml`, merged per name; `roleModel` alone picks a role's model
  * - `agentConfig`: the agent configuration (extensions, reading and hidden tools, prompt fragments), the `agents` key
@@ -13,8 +15,9 @@ import { existsSync, readFileSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
+import { arr, bool, compile, int, obj, oneOf, opt, type Schema, str, type Validator } from "@earendil-works/pi-schema";
 import { MODEL_ROLES, type ModelRole, type Roles, type StoredSettings, type TaskRole, type Tier, type TierModels, TIERS } from "../answers.ts";
-import { errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
+import { checked, errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
 
 // DECISION GATE: Rounds limit: user settings `maxRounds` (default 2, at most MAX_ROUNDS_LIMIT)
 export const MAX_ROUNDS_LIMIT = 20;
@@ -23,29 +26,25 @@ export const WAVE_TIERS: readonly Tier[] = ["small", "big", "huge"];
 /** The tiers a `tasks.start` task may name, by its role. */
 export const TASK_TIERS: Record<TaskRole, readonly Tier[]> = { coder: ["mini", "small", "big"], documenter: ["mini", "small", "big"] };
 
-/** A JSON schema of a param or a setting, as `checkValue` reads it. */
-export type Schema = Record<string, unknown>;
-
 export type Scope = "repo" | "task" | "wave";
-const MODEL: Schema = { type: "string", pattern: "^[^/\\s]+/\\S+$", description: "provider/model; absent: Pi's session model" };
-const TIER: Schema = { type: "string", enum: [...WAVE_TIERS] };
+const MODEL = opt(str({ pattern: "^[^/\\s]+/\\S+$", description: "provider/model; absent: Pi's session model" }));
+const TIER = oneOf(WAVE_TIERS);
 const ALL: Scope[] = ["repo", "task", "wave"];
 
 /** Every setting, once: its schema, its default (none: resolved elsewhere), the scopes that take it. */
 export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scopes: Scope[] }> = {
-  maxRounds: { schema: { type: "integer", minimum: 1, maximum: MAX_ROUNDS_LIMIT }, default: 2, scopes: ALL },
-  models: { schema: { type: "object", properties: Object.fromEntries(TIERS.map((tier) => [tier, MODEL])) }, scopes: ALL },
+  maxRounds: { schema: int({ minimum: 1, maximum: MAX_ROUNDS_LIMIT }), default: 2, scopes: ALL },
+  models: { schema: obj(Object.fromEntries(TIERS.map((tier) => [tier, MODEL]))), scopes: ALL },
   roles: {
-    schema: {
-      type: "object",
-      description: "The tier each role runs on; coder: the tiers a task's model may name, the last one its default",
-      properties: { coder: { type: "array", items: TIER }, reviewer: TIER, orchestrator: TIER, scout: TIER, architect: TIER },
-    },
+    schema: obj(
+      { coder: opt(arr(TIER)), reviewer: opt(TIER), orchestrator: opt(TIER), scout: opt(TIER), architect: opt(TIER) },
+      { description: "The tier each role runs on; coder: the tiers a task's model may name, the last one its default" },
+    ),
     scopes: ALL,
   },
-  preview: { schema: { type: "boolean" }, default: false, scopes: ["repo"] },
+  preview: { schema: bool(), default: false, scopes: ["repo"] },
   fixMinors: {
-    schema: { type: "boolean", description: "Once every wave of a plan ended, one wave with a small-model fix: task for the plan's open minor findings" },
+    schema: bool({ description: "Once every wave of a plan ended, one wave with a small-model fix: task for the plan's open minor findings" }),
     default: true,
     scopes: ["repo"],
   },
@@ -54,54 +53,28 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
 export type ModelSettings = { models: TierModels; roles: Roles };
 export type ResolvedSettings = Required<Omit<StoredSettings, keyof ModelSettings>> & ModelSettings;
 
-/** The table's schemas of `scope`, for an action's parameters. */
-export function schemaOf(scope: Scope): Record<string, Schema> {
-  return Object.fromEntries(Object.entries(SETTINGS).flatMap(([key, row]) => (row.scopes.includes(scope) ? [[key, row.schema]] : [])));
+function scopeKeys(scope: Scope): string[] {
+  return Object.keys(SETTINGS).filter((key) => SETTINGS[key].scopes.includes(scope));
 }
 
-/**
- * `value` checked against `schema` (type, integer bounds, enum, pattern, `minLength`, items, an object's `properties`);
- * an object with `properties` loses unknown and absent keys. Throws `invalid` as `<name> must be ...`.
- */
-export function checkValue(schema: Schema, value: unknown, name: string): unknown {
-  const fail = (what: string): never => {
-    throw new FactoryError("invalid", `${name} must be ${what}`);
-  };
-  if (schema.type === "boolean" && typeof value !== "boolean") fail("a boolean");
-  if (schema.type === "integer") {
-    const { minimum: min, maximum: max } = schema as { minimum?: number; maximum?: number };
-    if (typeof value !== "number" || !Number.isInteger(value) || (min !== undefined && value < min) || (max !== undefined && value > max)) {
-      fail(`an integer${min !== undefined && max !== undefined ? ` from ${min} to ${max}` : min !== undefined ? ` of at least ${min}` : max !== undefined ? ` of at most ${max}` : ""}`);
-    }
-  }
-  if (schema.type === "string") {
-    const allowed = schema.enum as string[] | undefined;
-    if (allowed !== undefined && !allowed.includes(value as string)) fail(allowed.map((one) => JSON.stringify(one)).join(" or "));
-    if (typeof value !== "string") fail("a string");
-    if (schema.minLength === 1 && (value as string).trim() === "") fail("a non-empty string");
-    // The table's only pattern is a model's.
-    if (typeof schema.pattern === "string" && !new RegExp(schema.pattern).test(value as string)) fail('"provider/model"');
-  }
-  if (schema.type === "array") {
-    if (!Array.isArray(value)) fail("an array");
-    return isRecord(schema.items) ? (value as unknown[]).map((item, index) => checkValue(schema.items as Schema, item, `${name}[${index}]`)) : value;
-  }
-  if (schema.type !== "object") return value;
-  if (!isRecord(value)) return fail("an object");
-  if (schema.properties === undefined) return value;
-  const checked: Record<string, unknown> = {};
-  for (const [key, inner] of Object.entries(schema.properties as Record<string, Schema>)) {
-    if (value[key] !== undefined) checked[key] = checkValue(inner, value[key], `${name}.${key}`);
-  }
-  return checked;
+/** The settings `scope` takes, each optional, no other key: an action's param and the check of a stored file. */
+export function settingsSchema(scope: Scope): Schema<StoredSettings> {
+  return obj(Object.fromEntries(scopeKeys(scope).map((key) => [key, opt(SETTINGS[key].schema)]))) as Schema<StoredSettings>;
 }
+
+const scopeValidators = new Map<Scope, Validator<StoredSettings>>();
 
 /** The keys of `raw` that `scope` takes, checked; others dropped. Nothing is `{}`. `prefix` goes before a wrong key's name. */
 export function checkSettings(raw: unknown, scope: Scope, prefix = ""): StoredSettings {
   if (raw === null || raw === undefined) return {};
-  const keys = Object.keys(SETTINGS).filter((key) => SETTINGS[key].scopes.includes(scope));
-  const schema = { type: "object", properties: Object.fromEntries(keys.map((key) => [key, SETTINGS[key].schema])) };
-  return checkValue(schema, raw, prefix === "" ? "settings" : prefix.slice(0, -1)) as StoredSettings;
+  const keys = scopeKeys(scope);
+  const kept = isRecord(raw) ? Object.fromEntries(Object.entries(raw).filter(([key]) => keys.includes(key))) : raw;
+  let validator = scopeValidators.get(scope);
+  if (validator === undefined) {
+    validator = compile(settingsSchema(scope));
+    scopeValidators.set(scope, validator);
+  }
+  return checked(validator, kept, prefix === "" ? "settings" : prefix.slice(0, -1));
 }
 
 export const DEFAULTS_PATH = join(import.meta.dirname, "..", "..", "defaults.yaml");

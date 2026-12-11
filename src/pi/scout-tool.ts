@@ -138,7 +138,9 @@ export function createScoutTracker(options: ScoutToolOptions): ScoutTracker {
  * `isReview`: a factory agent's scout, which always waits and explores the agent's own folder (its pi-slot).
  */
 export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, isReview = false): void {
-  const { params: { properties, required } } = cliJsonSync<{ params: { properties: Record<string, Record<string, unknown>>; required?: string[] } }>(["actions", "scouts.start", "--json"], agentChildEnv());
+  // The action's own schema (closed, its required keys) with the properties this variant offers.
+  const { params: startSchema } = cliJsonSync<{ params: { properties: Record<string, Record<string, unknown>> } }>(["actions", "scouts.start", "--json"], agentChildEnv());
+  const { properties } = startSchema;
   // A factory agent's scout runs on the scout role's tier: it picks none.
   const { wait: _wait, repo: _repo, tier: _tier, ...reviewProperties } = properties;
   const variant =
@@ -158,7 +160,7 @@ export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, isRev
     label: "Scout",
     description: variant.description,
     promptSnippet: variant.promptSnippet,
-    parameters: { type: "object", required, properties: variant.properties } as never,
+    parameters: { ...startSchema, properties: variant.properties },
     async execute(_toolCallId, params: unknown, signal, _onUpdate, ctx) {
       if (isScoutPi()) return toolError("a scout starts no scout");
       try {

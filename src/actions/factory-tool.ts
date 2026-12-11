@@ -102,12 +102,16 @@ export async function callFactoryTool(params: unknown, role: ToolRole, options: 
   return { text, result, card };
 }
 
-/** An orchestrator's call on its own wave (`waves.add`'s `id`, else `wave`, no task `id`), taken as its declaring session. */
+/**
+ * An orchestrator's call on its own wave (`waves.add`'s `id`, else `wave` where the action declares it, no task `id`),
+ * taken as its declaring session.
+ */
 async function onOwnWave(name: string, params: Record<string, unknown>, options: ToolCallOptions): Promise<{ rest: Record<string, unknown>; callOptions: CallOptions }> {
   const { wave } = options;
   if (wave === undefined) throw new FactoryError("refused", "an orchestrator's call needs its wave");
   const { id: _id, wave: _wave, ...named } = params;
-  const rest = name === "waves.add" ? { ...named, id: wave } : { ...named, wave };
+  const ownWave = name === "waves.add" ? { id: wave } : Object.hasOwn(ACTIONS[name as ActionName].params.properties, "wave") ? { wave } : {};
+  const rest = { ...named, ...ownWave };
   const { origin } = (await findWave(wave)).declaration;
   return { rest, callOptions: { cwd: options.cwd, signal: options.signal, env: options.env, origin: origin ?? undefined } };
 }

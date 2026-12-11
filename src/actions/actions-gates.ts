@@ -2,6 +2,7 @@
  * The gates namespace: `gates.prove`, a branch's merge_gates proven in the background (`gates-prove.ts`), and the
  * notices of a proof that ended or was interrupted.
  */
+import { opt, str } from "@earendil-works/pi-schema";
 import { action, namespace, primaryOf, REPO } from "./action.ts";
 import { lineNotice, notice, proofCard } from "../views/cards.ts";
 import { proveBranch, type ProofView } from "../wave/gates-prove.ts";
@@ -38,8 +39,7 @@ export const GATES = namespace({
         "- Answers `{proof}`: id, branch, state, steps, flaky, failing, running, interrupted",
         "- Refused: an empty branch; fails when its runner does not start",
       ].join("\n"),
-      params: { repo: REPO, branch: { type: "string", description: "Default: the branch checked out in the caller's cwd" } },
-      required: ["repo"],
+      params: { repo: REPO, branch: opt(str({ description: "Default: the branch checked out in the caller's cwd" })) },
       mutates: true,
       run: async (params, { cwd, env, origin }) => {
         const repo = await primaryOf(params.repo, cwd);

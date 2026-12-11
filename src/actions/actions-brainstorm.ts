@@ -8,6 +8,7 @@
  * - `brainstorm.open` marks the calling session as a factory session of the repository's brainstorm (creating the store);
  *   it has a view, so the supervisor's `factory` tool offers it
  */
+import { map, num, opt, str, unknown } from "@earendil-works/pi-schema";
 import { action, namespace, primaryOf, REPO } from "./action.ts";
 import { BRAINSTORM_RECORDS, type BrainstormRecordName, type PlanView } from "../answers.ts";
 import { lookBrainstorm, openBrainstormSession, requireBrainstorm, type Brainstorm } from "../plan/brainstorm.ts";
@@ -90,14 +91,13 @@ export const BRAINSTORM = namespace({
       ].join("\n"),
       params: {
         repo: REPO,
-        record: { type: "string", description: "idea, question, decision, plan or specification" },
-        op: { type: "string", description: "add, edit or purge" },
-        id: { type: "string", description: "The brainstorm item id `<record>-<n>` (edit, purge)" },
-        based_on_seq: { type: "number", description: "The item's seq you last saw (edit)" },
-        data: { type: "object", description: "The record's field values (add; edit: only those to change)" },
-        reason: { type: "string", description: "Why the change is made, stored on the log line" },
+        record: str({ description: "idea, question, decision, plan or specification" }),
+        op: str({ description: "add, edit or purge" }),
+        id: opt(str({ description: "The brainstorm item id `<record>-<n>` (edit, purge)" })),
+        based_on_seq: opt(num({ description: "The item's seq you last saw (edit)" })),
+        data: opt(map(unknown(), { description: "The record's field values (add; edit: only those to change)" })),
+        reason: opt(str({ description: "Why the change is made, stored on the log line" })),
       },
-      required: ["record", "op"],
       mutates: true,
       run: async (params, { cwd, origin, env }) => {
         const record = params.record as BrainstormRecordName;

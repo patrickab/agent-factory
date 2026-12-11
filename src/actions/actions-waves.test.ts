@@ -542,7 +542,6 @@ describe("waves", () => {
 
 describe("waiting on waves and the wave actions", () => {
   const WAVE = (): string => waveId(5, 1);
-  const spec = (key: string) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after: [], id: crypto.randomUUID() });
   const stateEntry = (state: string) => ({ type: "custom", customType: "factory-state", timestamp: "t", data: { state, round: 1, reason: "r" } });
   type WaitResult = { tasks: TaskView[]; waves: WaveView[]; attention: string[]; timedOut: boolean };
   const wait = async (params: object) => (await callAction("tasks.wait", params)) as WaitResult;

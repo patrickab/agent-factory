@@ -1,11 +1,14 @@
 /**
  * The namespace modules (`action.ts`), one line each: settings, tasks, waves first, then the others sorted. Their
  * order is the order of the action list, of the `factory` tool's description and of the notices. Also the action
- * table built from them (`ACTIONS`) and `callAction`, which `core.ts` publishes: it checks the params once and runs the action.
+ * table built from them (`ACTIONS`) and `callAction`, which `core.ts` publishes: it checks the params once, with the
+ * action's pi-schema validator compiled on its first call, and runs the action.
+ * - A null param counts as absent; a required `repo` left out is the call's `cwd`; an unknown key is refused
  * - Only this module and tests import an `actions-*.ts` module
  * - help and notices read the table and the namespaces' notices through what they are handed here, so no namespace imports this module
  * - Runners an action starts get the caller's `env` (default `process.env`): the host passes one without its secrets
  */
+import { compile, type Validator } from "@earendil-works/pi-schema";
 import { MemoryStoreError } from "memory-store";
 import type { ActionSpec, AnyAction, Namespace } from "./action.ts";
 import { BRAINSTORM } from "./actions-brainstorm.ts";
@@ -20,8 +23,7 @@ import { SCOUTS } from "./actions-scouts.ts";
 import { SETTINGS } from "./actions-settings.ts";
 import { TASKS } from "./actions-tasks.ts";
 import { WAVES } from "./actions-waves.ts";
-import { checkValue } from "../base/settings.ts";
-import { errorText, FactoryError, isRecord, oneLine, type FactoryErrorCode } from "../base/util.ts";
+import { checked, errorText, FactoryError, isRecord, oneLine, type FactoryErrorCode } from "../base/util.ts";
 import type { LookedItems, Notice } from "../notify/notify.ts";
 
 export const NAMESPACES = [
@@ -84,22 +86,20 @@ function isActionName(name: string): name is ActionName {
   return Object.hasOwn(ACTIONS, name);
 }
 
-/** The params checked against the action's schema: required keys and the default `repo`, each value by `checkValue`; unknown keys dropped. */
+const validators = new Map<ActionName, Validator>();
+
+/** The params with null keys dropped and the default `repo`, checked by the action's schema. */
 function checkParams(name: ActionName, raw: unknown, cwd: string | undefined): Record<string, unknown> {
   if (raw !== undefined && raw !== null && !isRecord(raw)) throw new FactoryError("invalid", `${name} needs its params as an object`);
-  const { required, properties } = ACTIONS[name].params;
-  const given: Record<string, unknown> = { ...(raw ?? {}) };
-  if (given.repo === undefined && required.includes("repo") && cwd !== undefined) given.repo = cwd;
-  const params: Record<string, unknown> = {};
-  for (const [key, schema] of Object.entries(properties)) {
-    const value = given[key];
-    if (value === undefined || value === null) {
-      if (required.includes(key)) throw new FactoryError("invalid", `${name} needs ${key}`);
-      continue;
-    }
-    params[key] = checkValue(schema, value, `${name}: ${key}`);
+  const { params: schema } = ACTIONS[name];
+  const given = Object.fromEntries(Object.entries(raw ?? {}).filter(([, value]) => value !== undefined && value !== null));
+  if (given.repo === undefined && schema.required?.includes("repo") && cwd !== undefined) given.repo = cwd;
+  let validator = validators.get(name);
+  if (validator === undefined) {
+    validator = compile(schema);
+    validators.set(name, validator);
   }
-  return params;
+  return checked(validator, given, name) as Record<string, unknown>;
 }
 
 const FACTORY_ERROR_CODES: readonly string[] = ["invalid", "not_found", "busy", "refused", "failed"] satisfies FactoryErrorCode[];

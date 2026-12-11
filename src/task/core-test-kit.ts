@@ -591,7 +591,10 @@ export function writeSession(record: TaskRecord, entries: object[]): string {
 export const waveId = (series: number, n: number): string => `${series}0000000-${RUN}-4000-8000-${caseDigits(caseSerial() * 10 + n)}`;
 export const taskId = (n: number): string => `abc${n}0000-${RUN}-4000-8000-${caseDigits(caseSerial() * 10 + n)}`;
 
-export const spec = (key: string, after: string[] = []) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after, id: crypto.randomUUID() });
+/** A wave task as `waves.start` and `waves.add` take it. */
+export const spec = (key: string, after: string[] = []) => ({ key, title: `feat: Task ${key}`, request: `do ${key}`, after });
+/** A wave task as a `tasks` event stores it: `spec` with its task id. */
+export const taskEntry = (key: string, after: string[] = []) => ({ ...spec(key, after), id: crypto.randomUUID() });
 export const TAG = "factory/w1";
 
 export async function registeredRepo(withConfig = true): Promise<string> {

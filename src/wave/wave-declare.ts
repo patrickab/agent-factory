@@ -13,8 +13,8 @@ import { checkedOutBranch, git } from "../base/git.ts";
 import { deleteTask, localBranchExists, type RunnerEnv, requireTarget } from "../task/launch.ts";
 import { runCommand } from "../base/run.ts";
 import { requireModels } from "../base/models.ts";
-import type { PlanState, ThinkingLevel, WaveDeclaration, WaveOverrides, WaveStage } from "../answers.ts";
-import { checkSettings, loadSettings, registeredRepos, resolveSettings, roleModel, coderModels } from "../base/settings.ts";
+import type { PlanState, StoredSettings, ThinkingLevel, WaveDeclaration, WaveOverrides, WaveStage } from "../answers.ts";
+import { loadSettings, registeredRepos, resolveSettings, roleModel, coderModels } from "../base/settings.ts";
 import { requireConventionalTitle } from "../task/commitmsg.ts";
 import { FactoryError, isRecord, nonEmpty, oneLine, short } from "../base/util.ts";
 import { waveClosed, type NewWaveEvent, type WaveFold } from "./wave-record.ts";
@@ -86,7 +86,7 @@ export interface WaveInput {
   plan?: string;
   after?: string[];
   contracts?: string[];
-  overrides?: Record<string, unknown>;
+  overrides?: StoredSettings;
 }
 
 /** Who declares: `cwd` names the target of a wave without a plan (its checked-out branch). */
@@ -119,13 +119,12 @@ export async function declareWave(params: WaveInput, { cwd, env, origin }: Decla
   const specs = params.tasks === undefined ? [] : validateTaskSpecs(params.tasks);
   if (specifications !== undefined && specifications.length > 0) await planSteps.requireSpecifications("waves.start", params.plan as string, specifications);
   const contracts = await waveContracts(params.plan, params.contracts);
-  const given = checkSettings(params.overrides, "wave", "waves.start: overrides.");
   const { repo } = params;
   if (!(await registeredRepos()).includes(repo)) throw new FactoryError("not_found", `${repo} is not registered, add it with repos.add first`);
   const stored = await loadSettings(repo);
   // Resolved once, here: the wave's tasks, review and merge read only the declaration.
   // DECISION GATE: Wave rounds limit and models: factory, from repo settings over the caller's overrides, copied to the wave
-  const { maxRounds, models, roles } = resolveSettings([stored, given]);
+  const { maxRounds, models, roles } = resolveSettings([stored, params.overrides ?? {}]);
   const overrides: WaveOverrides = { maxRounds, models, roles };
   const tiers = { models, roles };
   // DECISION GATE: Models a wave needs: factory, reviewer, a coder per task spec tier, an orchestrator only when the wave has a goal
