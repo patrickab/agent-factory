@@ -1,9 +1,0 @@
-[Unit]
-Description=Agent factory: check for open questions every 5 minutes
-
-[Timer]
-OnBootSec=5min
-OnUnitActiveSec=5min
-
-[Install]
-WantedBy=timers.target

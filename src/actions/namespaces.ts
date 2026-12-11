@@ -8,7 +8,6 @@
  */
 import { MemoryStoreError } from "memory-store";
 import type { ActionSpec, AnyAction, Namespace } from "./action.ts";
-import { ALERTS } from "./actions-alerts.ts";
 import { BRAINSTORM } from "./actions-brainstorm.ts";
 import { CONTEXTS } from "./actions-contexts.ts";
 import { CONTRACTS } from "./actions-contracts.ts";
@@ -29,7 +28,6 @@ export const NAMESPACES = [
   SETTINGS,
   TASKS,
   WAVES,
-  ALERTS,
   BRAINSTORM,
   CONTEXTS,
   CONTRACTS,

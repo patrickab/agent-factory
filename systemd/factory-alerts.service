@@ -1,6 +1,0 @@
-[Unit]
-Description=Agent factory: desktop alert for what waits for an answer
-
-[Service]
-Type=oneshot
-ExecStart=%h/.bun/bin/factory alerts.check

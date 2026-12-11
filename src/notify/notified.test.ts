@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { promisify } from "node:util";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { claimNotices, readDelivered, releaseNotice } from "./notified.ts";
+import { claimNotices, readDelivered } from "./notified.ts";
 import { restoreEnv } from "../task/core-test-kit.ts";
 
 const scratch = mkdtempSync(join(tmpdir(), "factory-notified-test-"));
@@ -37,19 +37,9 @@ console.log(JSON.stringify((await claimNotices(keys)).map((n) => n.key)));`;
     expect(claimed.sort()).toEqual(Array.from({ length: 30 }, (_, i) => `p${i}`).sort());
   });
 
-  test("a released sending leaves the count and is claimed again", async () => {
-    await claimNotices([notice("a")]);
-    await claimNotices([{ ...notice("a"), sent: 1 }]);
-    await releaseNotice("a");
-    expect((await readDelivered()).get("a")?.count).toBe(1);
-    expect(await claimNotices([{ ...notice("a"), sent: 1 }])).toEqual([{ ...notice("a"), sent: 1 }]);
-  });
-
-  test("concurrent claims of one key claim it once; a release lets it be claimed again", async () => {
+  test("concurrent claims of one key claim it once", async () => {
     const claims = await Promise.all(Array.from({ length: 5 }, () => claimNotices([notice("k")])));
     expect(claims.flat()).toEqual([notice("k")]);
-    await releaseNotice("k");
-    expect(await claimNotices([notice("k")])).toEqual([notice("k")]);
     expect((await readDelivered()).get("k")?.count).toBe(1);
   });
 });

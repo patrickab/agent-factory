@@ -100,7 +100,6 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run`, `memory-store`. Linux only
 - The target branch must hold a committed `factory.yaml` (`/factory init` drafts one); set the models first: `factory models.set '{"models":["provider/model"]}'`
 - Pi and gigachad-bot's pi-host run every action in a child of the CLI the extension was loaded from, as it is on disk; the extension's own hooks, tools and widget stay as loaded until the session restarts
-- Desktop alerts for work waiting on an answer: `systemctl --user import-environment DISPLAY WAYLAND_DISPLAY && cp systemd/factory-alerts.* ~/.config/systemd/user/ && systemctl --user enable --now factory-alerts.timer`
 
 ## Where state lives
 
@@ -122,7 +121,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/brainstorm-sessions/<session id>.json` | the mark that makes a Pi session a factory session |
 | `<home>/agents/<caller>.jsonl` | one record per agent launch (handle, role, session), per caller: a task, wave, plan store or Pi session |
 | `<home>/agents.yaml` | per-machine override of `defaults.yaml`'s `agents` section |
-| `<home>/repos/<path>.yaml`, `models.yaml`, `alerts.yaml` | a repository's settings, the factory models, desktop alerts off |
+| `<home>/repos/<path>.yaml`, `models.yaml` | a repository's settings, the factory models |
 | `<home>/locks/`, `contracts.lock` | plan, approval and report locks; the contracts lock |
 | `<home>/tool-failures.jsonl` | failed tool calls of agents without a plan |
 | `<home>/pi-slots/`, `test-slots/`, `gates-slots/` | the pools' state and holds |
