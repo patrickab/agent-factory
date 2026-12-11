@@ -2,13 +2,12 @@
  * A plan's own agents (architect, plan scouts) as clients see them; the architect's turn sessions from the plan's agent
  * records (`agent-runs.ts`).
  */
-import { readdir } from "node:fs/promises";
 import { readScouts, sessionSummary } from "../task/task-views.ts";
 import type { AgentRow, ArchitectTurnView, ArchitectView, PlanView, Usage } from "../answers.ts";
-import { architectLockPath, architectsRoot, readArchitectLog } from "./architect.ts";
+import { architectJob } from "./architect.ts";
 import { readAgentRecords, sessionFile } from "../agents/agent-runs.ts";
 import { addUsage, NO_USAGE } from "../base/util.ts";
-import { lockHeld } from "../base/lock.ts";
+import { readJob } from "../base/job.ts";
 import { runsUsage, sumKnown } from "../agents/metrics.ts";
 import { sessionEntries } from "../task/session-inbox.ts";
 import { agentRow, byStarted, scoutAgentRow } from "../wave/wave-views.ts";
@@ -26,10 +25,9 @@ export async function planView(store: string): Promise<PlanView | null> {
 
 /** The architect of `store`, null before its first turn. */
 export async function architectView(store: string): Promise<ArchitectView | null> {
-  const events = await readArchitectLog(store);
+  const { record: events, state: jobState } = await readJob(architectJob, store);
   const starts = events.flatMap((event) => (event.kind === "turn" ? [event] : []));
   if (starts.length === 0) return null;
-  const isLockHeld = await lockHeld(architectLockPath(store));
   const handle = `architect:${store}`;
   const records = (await readAgentRecords({ kind: "plan", id: store })).filter((record) => record.handle === handle);
   const reads = await Promise.all(
@@ -40,7 +38,7 @@ export async function architectView(store: string): Promise<ArchitectView | null
       const sessionPath = record === undefined ? null : await sessionFile(record.session);
       const end = events.find((event) => event.kind === "end" && event.id === start.id);
       const isLatest = start === starts.at(-1);
-      const state = end?.kind === "end" ? end.state : isLatest && isLockHeld ? "running" : "interrupted";
+      const state = end?.kind === "end" ? end.state : isLatest && jobState === "running" ? "running" : "interrupted";
       const error = end?.kind === "end" && end.state === "failed" ? end.error : null;
       const specifications = end?.kind === "end" && end.state === "done" ? end.specifications : [];
       const turn: ArchitectTurnView = { id: start.id, at: start.at, origin: start.origin, state, error, specifications };
@@ -75,8 +73,7 @@ function architectAgentRow(store: string, architect: ArchitectView): AgentRow {
 
 /** Every plan with an architect turn. */
 export async function planViews(): Promise<PlanView[]> {
-  const stores = (await readdir(architectsRoot(), { withFileTypes: true }).catch(() => [])).filter((entry) => entry.isDirectory()).map((entry) => decodeURIComponent(entry.name));
-  return (await Promise.all(stores.map(planView))).filter((view) => view !== null);
+  return (await Promise.all((await architectJob.ids()).map(planView))).filter((view) => view !== null);
 }
 
 /** The plans whose architect's latest turn is of the Pi session `origin`. */

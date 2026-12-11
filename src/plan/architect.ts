@@ -4,18 +4,20 @@
  * `architect_done`: its decisions and per specification the contracts it provides and consumes (`pi/reviewer-tool.ts`,
  * switched by `ARCHITECT_PLAN_ENV`).
  * - Asked by the plan record's `architect: yes` (`architectPending`); `startArchitect` starts its detached runner
- *   (`architect-runner.ts`), which holds `<architectDir>/lock`
+ *   (`architect-runner.ts`) as a job of `src/base/job.ts` (`architectJob`, id: the store, the origin a runner argument),
+ *   which holds `<architectDir>/lock`; a job is ended when its latest turn has an `end`
  * - Its records live in `<factory home>/architects/<store URI-encoded>/`: `log.jsonl` (turns and their ends), one
  *   directory per turn (its fresh Pi session and `brief.md`), `lock` and `runner.log`
  * - A turn runs in a pi-slot of its own at the central branch's tip (detached), released after the turn
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { CONTRACT_DIR, contractsByStability, readContract } from "../wave/contracts.ts";
 import { git } from "../base/git.ts";
 import { planRecordOf } from "./plan-store.ts";
 import { readPlanState } from "./plan-state.ts";
-import { lockFile, startRunner } from "../base/lock.ts";
+import { type JobKind, startJob } from "../base/job.ts";
+import { isBusy } from "../base/util.ts";
 import { compose } from "../agents/context-launcher.ts";
 import { deliveredUses, goalMap } from "../agents/context-map.ts";
 import { recordMapUse } from "../agents/map-use.ts";
@@ -41,10 +43,8 @@ export type ArchitectEvent =
   | { at: string; kind: "end"; id: string; state: "failed"; error: string };
 type Distribute<T> = T extends unknown ? Omit<T, "at"> : never;
 
-export const architectsRoot = (): string => join(factoryHome(), "architects");
+const architectsRoot = (): string => join(factoryHome(), "architects");
 export const architectDir = (store: string): string => join(architectsRoot(), encodeURIComponent(store));
-export const architectLockPath = (store: string): string => join(architectDir(store), "lock");
-const ARCHITECT_RUNNER_PATH = join(import.meta.dirname, "architect-runner.ts");
 
 const architectTurn = record("architect_turn", { describe: "an architect turn's start and end", fields: {} });
 const architectLog = (store: string) => new Log(architectTurn, join(architectDir(store), "log.jsonl"), {});
@@ -53,6 +53,26 @@ export async function readArchitectLog(store: string): Promise<ArchitectEvent[]>
   const actions = await architectLog(store).since(0);
   return actions.map((action) => ({ at: action.at, ...action.data }) as ArchitectEvent);
 }
+
+/** The store's latest turn, undefined before its first. */
+const latestTurn = (events: ArchitectEvent[]) => events.findLast((event): event is Extract<ArchitectEvent, { kind: "turn" }> => event.kind === "turn");
+
+/** The architect of a plan store as a detached job: its record is the store's `log.jsonl`. */
+export const architectJob: JobKind<ArchitectEvent[]> = {
+  name: "architect",
+  runner: join(import.meta.dirname, "architect-runner.ts"),
+  files: (store) => ({ lock: join(architectDir(store), "lock"), log: join(architectDir(store), "runner.log") }),
+  ids: async () => {
+    const entries = await readdir(architectsRoot(), { withFileTypes: true }).catch(() => []);
+    return entries.filter((entry) => entry.isDirectory()).map((entry) => decodeURIComponent(entry.name));
+  },
+  read: readArchitectLog,
+  ended: (events) => {
+    const turn = latestTurn(events);
+    return turn !== undefined && events.some((event) => event.kind === "end" && event.id === turn.id);
+  },
+  origin: (events) => latestTurn(events)?.origin ?? null,
+};
 
 export async function appendArchitectEvent(store: string, event: Distribute<ArchitectEvent>): Promise<void> {
   await architectLog(store).event(event, "factory");
@@ -76,16 +96,13 @@ export async function architectContracts(store: string): Promise<SpecificationCo
 
 /** Starts the store's detached architect runner; false when one lives. */
 export async function startArchitect(store: string, origin: string | null): Promise<boolean> {
-  const dir = architectDir(store);
-  await mkdir(dir, { recursive: true });
-  const lock = architectLockPath(store);
-  const isTaken = await lockFile(lock, `the architect of ${store} is busy`).then(
+  return await startJob(architectJob, store, { env: process.env, cwd: import.meta.dirname, args: [origin ?? ""] }).then(
     () => true,
-    () => false,
+    (error: unknown) => {
+      if (isBusy(error)) return false;
+      throw error;
+    },
   );
-  if (!isTaken) return false;
-  await startRunner({ lock, argv: [ARCHITECT_RUNNER_PATH, store, origin ?? ""], env: process.env, log: join(dir, "runner.log"), cwd: import.meta.dirname });
-  return true;
 }
 
 /** Every contract of the store with its facts. */

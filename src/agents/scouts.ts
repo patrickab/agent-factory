@@ -5,8 +5,8 @@
  * - `scout.jsonl` holds one item, its declaration and state; a state edit is based on the item just read and a final
  *   state is never edited, so a runner's late `done` never undoes a cancel
  * - Its usage is its session file's (found from its caller's agent records, read by `metrics.ts`): it holds a killed scout's calls too
- * - Its runner holds the pid lock `<dir>/lock` (`lock.ts`); the starter holds it before the declaration exists, so a
- *   scout without a live holder of its lock is not starting
+ * - A scout is a detached job (`base/job.ts`, `scoutJob`) whose id is its directory: the job module holds and reads
+ *   its runner's pid lock `<dir>/lock`, taken before the declaration exists, so a scout without a live holder is not starting
  * - `sendScout` takes its caller, plan, primary checkout and wave overrides from its caller (the scouts namespace finds
  *   them from pi-slots, task and wave records). Its store is the repository's map (`repoStoreName`), its `writes` the
  *   directories whose overview it may write
@@ -19,14 +19,14 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { repoStoreName } from "repo-map";
 import { git, snapshotCommit } from "../base/git.ts";
-import { lockFile, lockHeld, lockRunner, startRunner, unlockFile } from "../base/lock.ts";
+import { readJob, startJob, stopJob, type JobKind } from "../base/job.ts";
 import { choice, line, lines, Log, record, StaleEdit, text, type Item } from "memory-store";
 import { type AgentLaunch, FINAL_SCOUT_STATES, type ScoutState, THINKING_LEVELS, type Tier, TIERS, type Usage, type WaveOverrides } from "../answers.ts";
 import { ROLES } from "./agent-roles.ts";
 import { callerKey, latestSessionFile, readAgentRecords, type AgentCaller } from "./agent-runs.ts";
 import { runCommand } from "../base/run.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
-import { stopProcesses, type RunnerEnv } from "../base/spawn.ts";
+import type { RunnerEnv } from "../base/spawn.ts";
 import { sessionUsage } from "./metrics.ts";
 import { byId, errorText, FactoryError, ifMissing, jsonLines } from "../base/util.ts";
 
@@ -225,11 +225,24 @@ export interface ScoutFold {
   endedAt: string | null;
 }
 
-export async function readScout(dir: string): Promise<{ declaration: ScoutDeclaration; fold: ScoutFold }> {
+type Scout = { declaration: ScoutDeclaration; fold: ScoutFold };
+
+export async function readScout(dir: string): Promise<Scout> {
   const item = await readScoutItem(dir);
   const fold = { state: item.state, error: item.error, runningSince: item.running_since, endedAt: item.ended_at };
   return { declaration: scoutDeclaration(dir, item), fold };
 }
+
+/** Scouts as detached jobs: the id is the scout's directory; the job ends with a final scout state. */
+export const scoutJob: JobKind<Scout> = {
+  name: "scout",
+  runner: SCOUT_RUNNER_PATH,
+  files: (dir) => ({ lock: scoutLockPath(dir), log: join(dir, "runner.log") }),
+  ids: (origin) => scoutDirs(origin === undefined ? undefined : { kind: "session", id: origin }),
+  read: readScout,
+  ended: (scout) => FINAL_SCOUT_STATES.includes(scout.fold.state),
+  origin: ({ declaration }) => (declaration.caller.kind === "session" ? declaration.caller.id : null),
+};
 
 const written = record("written", {
   describe: "An overview the scout wrote",
@@ -258,10 +271,10 @@ async function readScoutUsage(declaration: Pick<ScoutDeclaration, "id" | "caller
   return path === null ? null : sessionUsage(jsonLines(await ifMissing(readFile(path, "utf8"), "")));
 }
 
-/** The scout's view; `usage.cost` in dollars, unrounded. Its lock is read before its logs: a runner records its end before it exits. */
+/** The scout's view; `usage.cost` in dollars, unrounded. */
 export async function scoutView(dir: string): Promise<ScoutView> {
-  const running = await lockHeld(scoutLockPath(dir));
-  const { declaration, fold } = await readScout(dir);
+  const { record, state } = await readJob(scoutJob, dir);
+  const { declaration, fold } = record;
   const { cwd: _cwd, ...rest } = declaration;
   const reportPath = join(dir, "report.md");
   const report = fold.state === "done" ? await readFile(reportPath, "utf8").catch(() => null) : null;
@@ -270,8 +283,8 @@ export async function scoutView(dir: string): Promise<ScoutView> {
     ...rest,
     state: fold.state,
     error: fold.error,
-    running,
-    interrupted: !FINAL_SCOUT_STATES.includes(fold.state) && !running,
+    running: state === "running",
+    interrupted: state === "interrupted",
     usage,
     runningSince: fold.runningSince,
     endedAt: fold.endedAt,
@@ -282,12 +295,12 @@ export async function scoutView(dir: string): Promise<ScoutView> {
   };
 }
 
-/** How many of `caller`'s scouts run now: state `running` with a live holder of the lock. */
+/** How many of `caller`'s scouts run now: state `running` with a live runner. */
 export async function runningScouts(caller: AgentCaller): Promise<number> {
   let count = 0;
   for (const dir of await scoutDirs(caller)) {
-    const scout = await readScout(dir).catch(() => undefined);
-    if (scout?.fold.state === "running" && (await lockHeld(scoutLockPath(dir)))) count += 1;
+    const job = await readJob(scoutJob, dir).catch(() => undefined);
+    if (job?.state === "running" && job.record.fold.state === "running") count += 1;
   }
   return count;
 }
@@ -297,10 +310,7 @@ export async function cancelScout(dir: string): Promise<void> {
   const { fold } = await readScout(dir);
   if (FINAL_SCOUT_STATES.includes(fold.state)) return;
   await recordScoutState(dir, "cancelled");
-  await stopProcesses(async () => {
-    const pid = await lockRunner(scoutLockPath(dir), dir);
-    return pid === null ? [] : [pid];
-  }, `the runner of scout ${dir}`);
+  await stopJob(scoutJob, dir);
 }
 
 /** Cancels every scout of `caller` that has not ended (a cancelled task or wave). */
@@ -308,20 +318,15 @@ export async function cancelScouts(caller: AgentCaller): Promise<void> {
   for (const dir of await scoutDirs(caller)) await cancelScout(dir).catch(() => undefined);
 }
 
-/** Writes the scout's record (`queued`) under its lock and starts its runner (`startRunner`); resolves with its directory. */
+/** Writes the scout's record (`queued`) under its lock and starts its runner; a runner that does not start records `failed`. Resolves with its directory. */
 export async function startScout(declaration: ScoutDeclaration, env: RunnerEnv = process.env): Promise<string> {
   const dir = scoutDir(declaration.caller, declaration.id);
-  await lockFile(scoutLockPath(dir), `scout ${declaration.id.slice(0, 8)} is busy`);
-  await writeScoutDeclaration(dir, declaration).catch(async (error: unknown) => {
-    await unlockFile(scoutLockPath(dir));
-    throw error;
+  await startJob(scoutJob, dir, {
+    env: { ...env, [SCOUT_ID_ENV]: declaration.id },
+    cwd: import.meta.dirname,
+    declare: () => writeScoutDeclaration(dir, declaration),
+    discard: () => recordScoutState(dir, "failed", "its runner did not start"),
   });
-  await startRunner({ lock: scoutLockPath(dir), argv: [SCOUT_RUNNER_PATH, dir], env: { ...env, [SCOUT_ID_ENV]: declaration.id }, log: join(dir, "runner.log"), cwd: import.meta.dirname }).catch(
-    async (error: unknown) => {
-      await recordScoutState(dir, "failed", "its runner did not start");
-      throw error;
-    },
-  );
   return dir;
 }
 
@@ -393,10 +398,10 @@ const concernKey = (concern: string) => concern.trim().replace(/\s+/g, " ").toLo
 async function runningScoutOn(mapStore: string, concern: string): Promise<string | null> {
   const key = concernKey(concern);
   for (const dir of await scoutDirs()) {
-    const scout = await readScout(dir).catch(() => undefined);
-    if (scout === undefined || scout.declaration.mapStore !== mapStore || concernKey(scout.declaration.concern) !== key) continue;
-    const isActiveState = scout.fold.state === "queued" || scout.fold.state === "running";
-    if (isActiveState && (await lockHeld(scoutLockPath(dir)))) return dir;
+    const job = await readJob(scoutJob, dir).catch(() => undefined);
+    if (job === undefined || job.state !== "running") continue;
+    const { declaration } = job.record;
+    if (declaration.mapStore === mapStore && concernKey(declaration.concern) === key) return dir;
   }
   return null;
 }

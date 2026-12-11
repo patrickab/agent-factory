@@ -32,6 +32,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 - A notice starts the supervisor's turn only when a plan is done, something went wrong, or an agent addresses the supervisor; everything else is one quiet line
 - Sessions on one repository hear of each other's merges, settings and contract changes as peer notes, never a turn
 - Work found interrupted is retried once by its session; a second interruption goes to the supervisor
+- A gate proof, land hook, scout or the architect runs detached; `src/base/job.ts` tells running, ended and interrupted apart
 - An agent at work that writes nothing for 20 minutes is a notice that needs an answer; nothing is stopped
 - A step that runs into a limit records a timeout; every agent's cost is stored with who caused it
 

@@ -1,5 +1,7 @@
 /**
  * Processes and the pid locks of the factory's runners (a task's, a wave's, a proof's, a scout's).
+ * - The lifecycle of the detached runners that are not a task's or a wave's (proof, land hook, scout, architect) is
+ *   `job.ts`'s; it builds on these helpers
  * - The lock helpers themselves are memory-store's, re-exported here; a held lock throws its MemoryStoreError `busy`
  * - A lock file holds `<pid> <start time>`: a holder that no longer runs leaves a stale lock the next `lockFile` takes
  *   over

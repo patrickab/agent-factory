@@ -2,7 +2,8 @@
  * The gate proof: `merge_gates` of a branch's `factory.yaml` run on its tip in a worktree of its own, in the background,
  * so the supervisor learns whether the target holds before it declares a wave on it.
  * - The record `proofs/<id>.jsonl` is a `Log`: an `add` of the declaration, then one `end` event with the `GateStep`s
- *   (`ProofView.steps` maps them to `ProofStep`). Without an `end` it is `running` while its runner holds `<id>.runner.lock`, else `interrupted`
+ *   (`ProofView.steps` maps them to `ProofStep`). Its lifecycle is a detached job (`proofKind`, `src/base/job.ts`): without
+ *   an `end` it is `running` while its runner holds `<id>.runner.lock`, else `interrupted`
  * - `FACTORY_BASE` is the empty tree: the whole tree is the change. One rerun per step: passing then, the proof is `flaky`
  * - The worktree is removed (forced: gate output is scratch) before the `end` is written
  * - Its end, failing too, pokes the ended wave of a plan on its branch: a landing waits for it (`landPlan`)
@@ -15,7 +16,7 @@ import { runGates, type GateStep } from "../task/gates.ts";
 import { dropPackageSnapshots, git, worktreePath } from "../base/git.ts";
 import { CommandRunner, runCommand, type CommandResult, type Exec } from "../base/run.ts";
 import { factoryHome } from "../base/settings.ts";
-import { lockFile, lockHeld, startRunner, unlockFile } from "../base/lock.ts";
+import { jobsOf, readJob, runJob, startJob, type Job, type JobKind } from "../base/job.ts";
 import { line, Log, record } from "memory-store";
 import type { RunnerEnv } from "../base/spawn.ts";
 import { requireTarget } from "../task/launch.ts";
@@ -58,15 +59,11 @@ export interface ProofView extends ProofDeclaration {
 
 type End = { state: Exclude<ProofState, "running">; at: string; steps: GateStep[]; step?: string; tail?: string; log?: string };
 
-export const PROOF_RUNNER_PATH = join(import.meta.dirname, "gates-prove.ts");
-
 export function proofsDir(): string {
   return join(factoryHome(), "proofs");
 }
 
 const proofPath = (id: string) => join(proofsDir(), `${id}.jsonl`);
-const proofLogPath = (id: string) => join(proofsDir(), `${id}.log`);
-const proofLockPath = (id: string) => join(proofsDir(), `${id}.runner.lock`);
 export const failingLogPath = (id: string) => join(proofsDir(), `${id}.failing.log`);
 
 const proof = record("proof", {
@@ -76,7 +73,7 @@ const proof = record("proof", {
 const proofLog = (id: string) => new Log(proof, proofPath(id), {});
 
 /** The record of proof `id`: its declaration and its end, if any. Throws `not_found`. */
-async function readProof(id: string): Promise<{ declaration: ProofDeclaration; end: End | undefined }> {
+async function readProof(id: string): Promise<ProofRecord> {
   if (!existsSync(proofPath(id))) throw new FactoryError("not_found", `no proof has the id "${id}"`);
   const actions = await proofLog(id).since(0);
   const added = actions.find((action) => action.op === "add");
@@ -92,10 +89,25 @@ async function proofIds(): Promise<string[]> {
   return names.filter((name) => name.endsWith(".jsonl")).map((name) => name.slice(0, -".jsonl".length));
 }
 
-/** Whether its runner lives is asked first: a runner writes its end before it exits. The starter's lock counts too. */
+type ProofRecord = { declaration: ProofDeclaration; end: End | undefined };
+
+/** A proof as a detached job: its runner is this module. */
+const proofKind: JobKind<ProofRecord> = {
+  name: "proof",
+  runner: join(import.meta.dirname, "gates-prove.ts"),
+  files: (id) => ({ lock: join(proofsDir(), `${id}.runner.lock`), log: join(proofsDir(), `${id}.log`) }),
+  ids: proofIds,
+  read: readProof,
+  ended: (record) => record.end !== undefined,
+  origin: (record) => record.declaration.origin,
+};
+
 export async function proofView(id: string): Promise<ProofView> {
-  const lives = await lockHeld(proofLockPath(id));
-  const { declaration, end } = await readProof(id);
+  return viewOfJob(await readJob(proofKind, id));
+}
+
+function viewOfJob({ record, state }: Job<ProofRecord>): ProofView {
+  const { declaration, end } = record;
   const steps = (end?.steps ?? []).map(proofStep);
   return {
     ...declaration,
@@ -104,8 +116,8 @@ export async function proofView(id: string): Promise<ProofView> {
     flaky: [...new Set(steps.flatMap((step) => step.flaky))],
     failing: end?.state === "failing" ? { step: end.step ?? "", tail: end.tail ?? "", log: end.log ?? "" } : null,
     endedAt: end?.at ?? null,
-    running: end === undefined && lives,
-    interrupted: end === undefined && !lives,
+    running: state === "running",
+    interrupted: state === "interrupted",
   };
 }
 
@@ -131,8 +143,7 @@ export function proofNeedsAttention(view: ProofView): boolean {
 
 /** The views of the proofs Pi session `origin` declared. */
 export async function proofsOf(origin: string): Promise<ProofView[]> {
-  const views = await Promise.all((await proofIds()).map((id) => proofView(id).catch(() => undefined)));
-  return views.filter((view): view is ProofView => view?.origin === origin);
+  return (await jobsOf(proofKind, origin)).map(viewOfJob);
 }
 
 const proofWorktree = (declaration: ProofDeclaration) => worktreePath(declaration.repo, `proof-${declaration.id.slice(0, 8)}`);
@@ -150,14 +161,15 @@ async function removeLeftovers(repo: string): Promise<void> {
 export async function startProof(repo: string, branch: string, commit: string, origin: string | null, env: RunnerEnv): Promise<string> {
   await removeLeftovers(repo);
   const id = crypto.randomUUID();
-  // Held by this process until the runner has it.
-  await lockFile(proofLockPath(id), `proof ${id.slice(0, 8)} is busy`);
-  await proofLog(id).add({ repo, branch, commit, origin: origin ?? "" }, "factory").catch(async (error: unknown) => {
-    await unlockFile(proofLockPath(id));
-    throw error;
-  });
-  await startRunner({ lock: proofLockPath(id), argv: [PROOF_RUNNER_PATH, id], env, log: proofLogPath(id), cwd: import.meta.dirname }).catch(async (error: unknown) => {
-    await rm(proofPath(id), { force: true });
+  let isDeclared = false;
+  const declare = async () => {
+    await proofLog(id).add({ repo, branch, commit, origin: origin ?? "" }, "factory");
+    isDeclared = true;
+  };
+  const discard = () => rm(proofPath(id), { force: true });
+  await startJob(proofKind, id, { env, cwd: import.meta.dirname, declare, discard }).catch((error: unknown) => {
+    // Only a runner that did not start is this answer's error; a failed declaration is rethrown as it is.
+    if (!isDeclared) throw error;
     throw new FactoryError("failed", `the runner of proof ${id.slice(0, 8)} did not start (${errorText(error)})`);
   });
   return id;
@@ -303,13 +315,5 @@ async function pokeFromProof(id: string, waveId: string): Promise<void> {
 
 if (import.meta.main) {
   const id = process.argv[2] ?? "";
-  const failed = await runProof(id).then(
-    () => false,
-    (error: unknown) => {
-      log(id, errorText(error));
-      return true;
-    },
-  );
-  await unlockFile(proofLockPath(id));
-  process.exit(failed ? 1 : 0);
+  await runJob(proofKind, id, () => runProof(id));
 }

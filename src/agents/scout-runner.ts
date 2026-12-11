@@ -2,6 +2,7 @@
  * `bun scout-runner.ts <scout dir>`: one scout's detached runner (`scouts.ts` spawns it).
  * - Waits while `SCOUT_LIMIT` scouts of its caller run, then runs the scout in a pi-slot at the snapshot of its caller's
  *   folder (`scoutSnapshotRef`, deleted on the way out; `withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`context-map.ts`)
+ * - Its main runs through `runJob` (`base/job.ts`): a thrown error records `failed`, the snapshot ref is deleted, then the job module gives the lock up
  * - The brief is the first message itself (the host has no `@file` inlining); `prompt.md` keeps it for the record
  */
 import { writeFile } from "node:fs/promises";
@@ -18,7 +19,7 @@ import {
   recordScoutState,
   runningScouts,
   SCOUT_LIMIT,
-  scoutLockPath,
+  scoutJob,
   scoutSnapshotRef,
   scoutsDir,
   SCOUT_COMMIT_ENV,
@@ -28,7 +29,8 @@ import {
   type ScoutDeclaration,
 } from "./scouts.ts";
 import { git } from "../base/git.ts";
-import { unlockFile, withLock } from "../base/lock.ts";
+import { runJob } from "../base/job.ts";
+import { withLock } from "../base/lock.ts";
 import { runCommand } from "../base/run.ts";
 import { errorText, isRecord } from "../base/util.ts";
 import type { PiEvent } from "../pool/pi-slot-host.ts";
@@ -130,20 +132,16 @@ async function main(dir: string): Promise<void> {
 
 if (import.meta.main) {
   const dir = process.argv[2];
-  const failed = await main(dir).then(
-    () => false,
-    async (error: unknown) => {
-      console.error(`scout runner: ${errorText(error)}`);
+  await runJob(scoutJob, dir, async () => {
+    try {
+      await main(dir);
+    } catch (error) {
       await recordScoutState(dir, "failed", errorText(error)).catch(() => undefined);
-      return true;
-    },
-  );
-  try {
-    const { declaration } = await readScout(dir);
-    // Deleting a ref that is already gone succeeds.
-    await git(runCommand, declaration.repo, ["update-ref", "-d", scoutSnapshotRef(declaration.id)]);
-  } finally {
-    await unlockFile(scoutLockPath(dir));
-  }
-  process.exit(failed ? 1 : 0);
+      throw error;
+    } finally {
+      const { declaration } = await readScout(dir);
+      // Deleting a ref that is already gone succeeds.
+      await git(runCommand, declaration.repo, ["update-ref", "-d", scoutSnapshotRef(declaration.id)]);
+    }
+  });
 }

@@ -6,7 +6,8 @@
  *   caller; it also carries a refused push, so the declaring session hears of both once (`plans` notices). Its files in
  *   `land-hooks/` of the factory home: `<id>.json` the declaration, `<id>.log` the output, `<id>.exit` the exit code
  * - Once per landing, also across restarts: the id derives from (repo, branch, commit) and the declaration is created
- *   exclusively; a start whose runner did not start removes it again, so a later start can run it
+ *   exclusively before the job starts; a start that fails removes it again, so a later start can run it
+ * - A kind of `src/base/job.ts`: it owns the runner's lock; the runner writes `.exit` before `runJob` gives the lock up
  * - The commands run in order; the first that fails ends the run with its exit code
  */
 import { createHash } from "node:crypto";
@@ -14,11 +15,11 @@ import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { hookTimeoutMs, type FactoryConfig } from "../base/config.ts";
 import { git } from "../base/git.ts";
-import { lockFile, startRunner, unlockFile } from "../base/lock.ts";
+import { jobsOf, runJob, startJob, type JobKind } from "../base/job.ts";
 import { runCommand } from "../base/run.ts";
 import { factoryHome } from "../base/settings.ts";
 import type { RunnerEnv } from "../base/spawn.ts";
-import { errorText, ifMissing, short, writeAtomic } from "../base/util.ts";
+import { errorText, FactoryError, ifMissing, short, writeAtomic } from "../base/util.ts";
 
 export interface LandHook {
   repo: string;
@@ -51,18 +52,37 @@ export interface LandHookEnd extends LandHook {
   log: string;
 }
 
+/** A hook's declaration and its exit code, null while it runs. */
+type LandHookRecord = LandHook & { exitCode: number | null };
+
 const TAIL_LINES = 10;
 /** The exit code of a command that could not be started (not found, not executable), as a shell answers it. */
 const NOT_STARTED_EXIT = 127;
 /** Hex digits of a hook's id: unique enough among one factory home's landings. */
 const ID_LENGTH = 32;
-const LAND_HOOK_RUNNER_PATH = join(import.meta.dirname, "land-hook.ts");
 
 export const landHooksDir = () => join(factoryHome(), "land-hooks");
 const declarationPath = (id: string) => join(landHooksDir(), `${id}.json`);
 const logPath = (id: string) => join(landHooksDir(), `${id}.log`);
 const exitPath = (id: string) => join(landHooksDir(), `${id}.exit`);
-const lockPath = (id: string) => join(landHooksDir(), `${id}.runner.lock`);
+
+const landHookKind: JobKind<LandHookRecord> = {
+  name: "land hook",
+  runner: join(import.meta.dirname, "land-hook.ts"),
+  files: (id) => ({ lock: join(landHooksDir(), `${id}.runner.lock`), log: logPath(id) }),
+  ids: async () => {
+    const names = await ifMissing(readdir(landHooksDir()), []);
+    return names.filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length));
+  },
+  read: async (id) => {
+    const declaration = await ifMissing(readFile(declarationPath(id), "utf8"), null);
+    if (declaration === null) throw new FactoryError("not_found", `no land hook has the id "${id}"`);
+    const exit = await ifMissing(readFile(exitPath(id), "utf8"), null);
+    return { ...(JSON.parse(declaration) as LandHook), exitCode: exit === null ? null : Number(exit) };
+  },
+  ended: (record) => record.exitCode !== null,
+  origin: (record) => record.origin,
+};
 
 /** The variables the hook's commands get on top of the caller's environment. */
 export function landHookEnv(hook: LandHook): Record<string, string> {
@@ -95,8 +115,7 @@ export async function startLandHook(hook: LandHook, env: RunnerEnv): Promise<voi
   await mkdir(landHooksDir(), { recursive: true });
   if (!(await declare(id, hook))) return;
   try {
-    await lockFile(lockPath(id), `land hook ${id} starts`);
-    await startRunner({ lock: lockPath(id), argv: [LAND_HOOK_RUNNER_PATH, id], env, vars: landHookEnv(hook), log: logPath(id), cwd: hook.repo });
+    await startJob(landHookKind, id, { env, vars: landHookEnv(hook), cwd: hook.repo });
   } catch (error) {
     await rm(declarationPath(id), { force: true });
     throw error;
@@ -125,16 +144,14 @@ export async function pushLanded(repo: string, branch: string, commit: string, c
 
 /** The ended hooks `origin` declared. */
 export async function endedLandHooksOf(origin: string): Promise<LandHookEnd[]> {
-  const names = await ifMissing(readdir(landHooksDir()), []);
-  const ids = names.filter((name) => name.endsWith(".exit")).map((name) => name.slice(0, -".exit".length));
+  const jobs = await jobsOf(landHookKind, origin);
   const ended: LandHookEnd[] = [];
-  for (const id of ids) {
-    const hook = JSON.parse(await readFile(declarationPath(id), "utf8")) as LandHook;
-    if (hook.origin !== origin) continue;
-    const exitCode = Number(await readFile(exitPath(id), "utf8"));
+  for (const { id, record, state } of jobs) {
+    if (state !== "ended") continue;
+    const { exitCode, ...hook } = record;
     const output = await ifMissing(readFile(logPath(id), "utf8"), "");
     const tail = output.trimEnd().split("\n").slice(-TAIL_LINES).join("\n");
-    ended.push({ ...hook, origin, id, exitCode, tail, log: logPath(id) });
+    ended.push({ ...hook, origin, id, exitCode: exitCode as number, tail, log: logPath(id) });
   }
   return ended;
 }
@@ -157,8 +174,9 @@ async function runCommands(commands: string[][]): Promise<number> {
 
 if (import.meta.main) {
   const id = process.argv[2] ?? "";
-  const { commands } = JSON.parse(await readFile(declarationPath(id), "utf8")) as LandHook;
-  const exitCode = await runCommands(commands);
-  await writeAtomic(exitPath(id), String(exitCode));
-  await unlockFile(lockPath(id));
+  await runJob(landHookKind, id, async () => {
+    const { commands } = JSON.parse(await readFile(declarationPath(id), "utf8")) as LandHook;
+    const exitCode = await runCommands(commands);
+    await writeAtomic(exitPath(id), String(exitCode));
+  });
 }

@@ -1,16 +1,15 @@
 /**
- * `bun architect-runner.ts <store> <origin or "">`: the architect's detached runner (`startArchitect` spawns it, holding
- * `<architectDir>/lock`; it gives the lock up at exit).
+ * `bun architect-runner.ts <store> <origin or "">`: the architect's detached runner, the main of its job
+ * (`architectJob`, `src/base/job.ts`): `startArchitect` spawns it holding the lock, `runJob` gives it up at exit.
  * - Runs one turn while the store's architect is pending; a failed turn ends it, the next approval write starts it again
  * - After a done turn it runs the plan's approval (`startApprovedPlan`), which declares the waves that waited for it
  */
-import { architectLockPath, architectPending, runArchitect } from "./architect.ts";
+import { architectJob, architectPending, runArchitect } from "./architect.ts";
 import { callFactoryTool } from "../actions/factory-tool.ts";
 import { planNameOf } from "./plan-store.ts";
 import { startApprovedPlan } from "./plan-approval.ts";
 import { readPlanState } from "./plan-state.ts";
-import { unlockFile } from "../base/lock.ts";
-import { errorText } from "../base/util.ts";
+import { runJob } from "../base/job.ts";
 
 async function architect(store: string, origin: string | null): Promise<void> {
   if (!(await architectPending(store))) return;
@@ -25,13 +24,5 @@ async function architect(store: string, origin: string | null): Promise<void> {
 
 if (import.meta.main) {
   const [store, origin] = process.argv.slice(2) as [string, string];
-  const failed = await architect(store, origin || null).then(
-    () => false,
-    (error: unknown) => {
-      console.error(`architect runner: ${errorText(error)}`);
-      return true;
-    },
-  );
-  await unlockFile(architectLockPath(store));
-  process.exit(failed ? 1 : 0);
+  await runJob(architectJob, store, () => architect(store, origin || null));
 }

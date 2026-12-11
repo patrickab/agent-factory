@@ -121,7 +121,7 @@ a model or the network.
 
   | Directory | Holds |
   | --- | --- |
-  | `src/base/` | Helpers every area shares: util, locks, commands, spawn, git, memory store, `factory.yaml`, settings and `Schema`, models, the card model (`card.ts`) |
+  | `src/base/` | Helpers every area shares: util, locks, detached jobs (`job.ts`), commands, spawn, git, memory store, `factory.yaml`, settings and `Schema`, models, the card model (`card.ts`) |
   | `src/pool/` | The machine-wide pools: the one pool, pi-slots and their host, test slots |
   | `src/agents/` | What an agent starts with and what it costs: the role table, agent records, launch contexts (composing, records, map parts), prompts, the run of every read-only role child (`role-child.ts`), scouts, metrics, map use |
   | `src/task/` | One task: its state, record, round pipeline, gates, reviewer, merge, merge queue, steps that need no wave, runner |
