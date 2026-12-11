@@ -4,7 +4,6 @@
  * - `plan.jsonl`: a memory-store `Log`, one `event` action per `PlanEvent`
  * - `plan.fold`: the Log's kept fold of the whole log, written under its own lock (`plan.lock`) and rebuilt by
  *   memory-store when missing or stale, so a log written before the fold existed reads the same state
- * - A leftover `plan-state.json` or `plan-state.lock` is inert: nothing reads it
  */
 import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -72,7 +71,7 @@ export async function appendPlanEvent(store: string, event: NewPlanEvent | ((sta
   await mkdir(runDir(store), { recursive: true });
   let state: PlanState | null = null;
   await planLog(store).appendWith(async (view) => {
-    state = view.fold ?? null;
+    state = view.fold as PlanState | null;
     const chosen = typeof event === "function" ? await event(state) : event;
     if (chosen === null) return null;
     const written = { ...chosen, at: new Date().toISOString() } as PlanEvent;

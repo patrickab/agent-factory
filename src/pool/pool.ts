@@ -40,7 +40,7 @@ export interface TakeOptions<Taken> {
 export interface Pool<Owner> {
   dir: string;
   size: number;
-  /** What `choose` gave, once this taker's queue turn came; null only when `stop()` turned true while waiting. */
+  /** What `choose` gave, once this taker's queue turn came; null when `stop()` or `wait` turned true while waiting. */
   take<Taken>(owner: Owner, options: TakeOptions<Taken>): Promise<Taken | null>;
   /** The queue as it is: priority takers first, then oldest first. */
   look(): Promise<Waiter<Owner>[]>;

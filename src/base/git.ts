@@ -31,6 +31,12 @@ export async function git(exec: Exec, cwd: string, args: string[], env?: Record<
   return result.stdout.trim();
 }
 
+/** The names of the repository's local branches. */
+export async function localBranches(exec: Exec, cwd: string): Promise<string[]> {
+  const refs = (await git(exec, cwd, ["for-each-ref", "--format=%(refname:short)", "refs/heads"])).split("\n");
+  return refs.filter((name) => name !== "");
+}
+
 /** Git's own limit on a ref name's length is far below this. */
 const BRANCH_NAME_MAX_CHARS = 1000;
 

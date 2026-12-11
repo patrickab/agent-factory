@@ -97,7 +97,6 @@ export async function namedTaskId(name: TaskName, action: string): Promise<strin
   return task.id;
 }
 
-
 /** Throws the task's refusal of `action`. */
 export async function requireAction(record: TaskRecord, view: TaskView, action: TaskActionName): Promise<void> {
   const refused = refusal(view, action, await taskWave(record));

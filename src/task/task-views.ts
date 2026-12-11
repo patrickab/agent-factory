@@ -1,6 +1,6 @@
 /**
  * The task as clients see it (`TaskView`), read from the task's session file, and its timeline.
- * - One check per task action (`refusal`): the steps (`task-steps.ts`) throw it, `TaskView.actions` lists the actions
+ * - One check per task action (`refusal`): the steps (`task-steps.ts`, `wave/wave-task-steps.ts`) throw it, `TaskView.actions` lists the actions
  *   without one
  * - A task of a wave takes more work only while its wave builds (invariant 2); what it reads of its wave (`TaskWave`)
  *   its caller hands in: the wave tier's `taskWave` (`wave/wave-task-steps.ts`) reads it

@@ -223,7 +223,6 @@ function missingTaskRun(fold: WaveFold, task: WaveFold["tasks"][number]): AgentR
   return { id: `${role}:${task.id}`, type: role, ...wavePlace(fold, task.id), started: fold.createdAt, time: null, usage: null, firstTurn: null, active: false };
 }
 
-
 /** The agents of a wave by `started`: its orchestrator, its reviewer, the agent of each started task, every scout of the wave and its tasks. `silentSince`: `WaveView.silentSince`. */
 async function waveAgents(
   fold: WaveFold,
@@ -292,7 +291,6 @@ export function scoutAgentRow({ view, usage, context, firstTurn }: ScoutRead, pl
 function scoutRow({ view, usage, context }: ScoutRead): ScoutRow {
   return { id: view.id, concern: view.concern, state: view.interrupted ? "interrupted" : view.state, usage, context };
 }
-
 
 // A recorded verdict (held for a stacked task, or on its way to it) is no reviewer at work.
 function isAwaitingReviewer(fold: WaveFold, task: TaskView): boolean {

@@ -55,7 +55,9 @@ export async function readArchitectLog(store: string): Promise<ArchitectEvent[]>
 }
 
 /** The store's latest turn, undefined before its first. */
-const latestTurn = (events: ArchitectEvent[]) => events.findLast((event): event is Extract<ArchitectEvent, { kind: "turn" }> => event.kind === "turn");
+type ArchitectTurnEvent = Extract<ArchitectEvent, { kind: "turn" }>;
+const latestTurn = (events: ArchitectEvent[]): ArchitectTurnEvent | undefined =>
+  events.findLast((event): event is ArchitectTurnEvent => event.kind === "turn");
 
 /** The architect of a plan store as a detached job: its record is the store's `log.jsonl`. */
 export const architectJob: JobKind<ArchitectEvent[]> = {

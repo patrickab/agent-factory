@@ -175,7 +175,6 @@ export interface ReviewerRun {
   edited: string[];
 }
 
-
 export interface ReviewerLaunch extends RoleLaunch {
   /** The commit the reviewed change starts at: the reviewer's `FACTORY_BASE`. */
   base: string;
@@ -185,7 +184,6 @@ export interface ReviewerLaunch extends RoleLaunch {
   /** The diff file's name in `dir`, without `.diff.json`. */
   diffName: string;
 }
-
 
 /** One run of a reviewer child: the diff behind `read_diff`, the verdict read from its events. */
 export async function runReviewer(input: ReviewerLaunch): Promise<ReviewerRun> {

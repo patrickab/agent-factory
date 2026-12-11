@@ -12,7 +12,7 @@ import { fenced } from "../views/cards.ts";
 import { card, type CardRow } from "../base/card.ts";
 import { parseFactoryYaml } from "../base/config.ts";
 import { initDraft } from "../base/draft.ts";
-import { git } from "../base/git.ts";
+import { localBranches } from "../base/git.ts";
 import { loadModels, requireModels, saveModels } from "../base/models.ts";
 import { runCommand } from "../base/run.ts";
 import { checkSettings, loadSettings, registeredRepos, resolveSettings, saveSettings, schemaOf, type ResolvedSettings } from "../base/settings.ts";
@@ -105,8 +105,7 @@ export const SETTINGS = namespace({
       mutates: false,
       run: async (params, { cwd }) => {
         const repo = await primaryOf(params.repo, cwd);
-        const refs = (await git(runCommand, repo, ["for-each-ref", "--format=%(refname)", "refs/heads"])).split("\n").filter((ref) => ref !== "");
-        return { branches: refs.map((ref) => ({ name: ref.slice("refs/heads/".length) })) };
+        return { branches: (await localBranches(runCommand, repo)).map((name) => ({ name })) };
       },
       view: (result) =>
         card("action", "quiet", result.branches.length === 0 ? "no branches" : result.branches.length === 1 ? "1 branch" : `${result.branches.length} branches`, {

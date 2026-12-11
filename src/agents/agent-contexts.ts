@@ -2,7 +2,7 @@
  * Context records (contract `agent-context`): per agent session, what its launches got as context, and the cache share
  * of its first answer, in `<session dir>/contexts/<session id>.jsonl`.
  * - Append only: the launcher and the agent's Pi plugin write the same file from different processes
- * - Writers: `compose`'s callers (`context-launcher.ts`) and the task's plugin; readers: `contexts.get`, the views
+ * - Writers: the launchers (runner, ops, review) and the task's plugin; readers: `contexts.get`, the views
  */
 import { appendFile, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";

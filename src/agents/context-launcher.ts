@@ -4,7 +4,7 @@
  *   and their headings live in the role table (`ROLES`, `agent-roles.ts`)
  * - The role's configured fragment files (`agentConfig().prompts`, `fastPrompts` for the fast lane) lead its system
  *   prompt; a missing file or a key naming no role fails the compose, never an empty part
- * - The map inputs come from `context-map.ts`; the launcher records the parts through `agent-contexts.ts`
+ * - The map inputs come from `context-map.ts`
  * - Imports only `node:`, plain modules, `settings.ts` and packages: the scout runner and the coder's Pi load it
  */
 import { existsSync, readFileSync } from "node:fs";

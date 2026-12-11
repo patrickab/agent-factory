@@ -279,7 +279,7 @@ export function visibleTools(role: AgentRole, loaded: readonly string[]): string
   const { factoryTools, otherTools } = ROLES[role].tools;
   const { readingTools, hiddenTools } = agentConfig();
   const isShown = (name: string) => loaded.includes(name) && !hiddenTools.includes(name);
-  const visibleOthers = otherTools === "every-loaded" ? loaded.filter((name) => !FACTORY_TOOLS.has(name) && isShown(name)) : [...otherTools, ...readingTools].filter(isShown);
+  const visibleOthers = otherTools === "every-loaded" ? loaded.filter((name) => !FACTORY_TOOLS.has(name) && isShown(name)) : [...new Set([...otherTools, ...readingTools])].filter(isShown);
   return [...factoryTools.filter((name) => loaded.includes(name)), ...visibleOthers];
 }
 
