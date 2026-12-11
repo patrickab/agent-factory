@@ -12,7 +12,7 @@ import { liveWaveRunners, pokeWave, waveLockPath, wavePokePath, waveReviewsDir, 
 import { listTasks, writeTask } from "../task/tasks.ts";
 import { runWave } from "./wave-runner.ts";
 import { startWaveTasks } from "./wave-task-start.ts";
-import { BRANCH, caseDir, commit, getWave, holding, waveHeldSlots, setState, taskId, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, expectLandedAsOne, getWave, holding, waveHeldSlots, setState, taskId, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import type { WaveView } from "../answers.ts";
 import { NO_USAGE } from "../base/util.ts";
 
@@ -77,7 +77,7 @@ describe("a wave never waits silently (invariant 8)", () => {
     expect((await getWave()).reviews).toHaveLength(1);
     expect((await timeline()).find((event) => event.kind === "task" && event.key === "x")?.taskId).toBe(record.id);
     expect(await waveHeldSlots()).toEqual([]);
-    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
+    expectLandedAsOne(repo, "init");
   }, 30_000);
 });
 
@@ -99,7 +99,7 @@ describe("a runner stopped from outside", () => {
     openReviews();
     expect(await resumed).toBe(0);
     expect((await getWave()).stage).toBe("merged");
-    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
+    expectLandedAsOne(repo, "init");
   }, 30_000);
 });
 

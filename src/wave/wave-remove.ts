@@ -65,8 +65,8 @@ export async function removeWaveWithTasks(waveId: string, force: boolean): Promi
     }
     // Before the branch: `git branch -D` refuses a branch a worktree has checked out.
     await detachOrphanedBranch(repo, declaration.branch);
-    // Only a branch the target has all of: a merged wave's (a `squash` wave's runner deleted it already, its commits
-    // stay under their ref, which the factory never deletes), or an empty one of a wave that never started. Any other
+    // Only a branch the target has all of: a merged wave's (its runner deleted it already, its commits stay
+    // under their ref, which the factory never deletes), or an empty one of a wave that never started. Any other
     // branch may hold work nobody merged.
     const empty = async () => (await runCommand(["git", "merge-base", "--is-ancestor", branch, target], { cwd: repo })).exitCode === 0;
     const isHeldByOpenWave = (await listWaves({ repo, scope: "open" })).some(({ fold }) => fold.id !== id && fold.branch === branch && fold.stage !== "merged" && fold.stage !== "cancelled");

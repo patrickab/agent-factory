@@ -13,7 +13,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 | **task** | One request, one worktree, one branch, driven by a detached runner; a role `coder` (default) or `documenter`; a task outside a wave merges as soon as its agent ends, unreviewed |
 | **round** | A coder turn; in a wave, then the gates and the wave's reviewer; a failed round goes back to the coder, up to `maxRounds` |
 | **gates** | The commands of the target's `factory.yaml` that must pass on exactly the tree that lands |
-| **wave** | Tasks on the branch `<target>-<tag with / as ->`, started in the order of their `after`, reviewed and merged by the wave's runner; a wave with a `goal` gets an orchestrator that writes its tasks |
+| **wave** | Tasks on the branch `<target>-<tag with / as ->`, started in the order of their `after`, reviewed and landed by the wave's runner as one commit, its task commits kept under `refs/factory/waves/<tag>-<id>`; a wave with a `goal` gets an orchestrator that writes its tasks |
 | **plan, specification** | A plan is approved in the repository's brainstorm; each of its specifications is one wave's goal. Its waves build on the plan's central branch, which lands on the target once every wave is final |
 | **point** | Something a reviewer or coder noted that no round acted on (a minor finding, a note, a handover to an ended task), `open` or `closed`, kept in the brainstorm |
 | **contract** | Facts the tasks of a wave work by, in the plan's store; the architect and orchestrators write them, the supervisor changes them, a change reaches every wave listing it |

@@ -1,5 +1,5 @@
 /**
- * A `squash` wave lands as one commit (`wave-review.ts` `merge`, `merge.ts` `squashCommit`), over real git repos in a
+ * A wave lands as one commit (`wave-review.ts` `merge`, `merge.ts` `squashCommit`), over real git repos in a
  * temp dir: the wave's tasks are records whose sessions say `done`, their work commits on the wave's branch, the
  * reviewer a fake `pi` on PATH that approves.
  */
@@ -37,7 +37,7 @@ async function forgetLanding(): Promise<void> {
   await rebuildWaveState(WAVE());
 }
 
-/** What a landed squash wave of `subjects` on `from` must look like: one commit, the ref, no branch, one merge event. */
+/** What a landed wave of `subjects` on `from` must look like: one commit, the ref, no branch, one merge event. */
 async function expectLanded(repo: string, from: string, subjects: string[], landing: { files?: number; config?: boolean } = {}): Promise<void> {
   const wave = await getWave();
   expect(wave.stage).toBe("merged");
@@ -51,9 +51,9 @@ async function expectLanded(repo: string, from: string, subjects: string[], land
   expect((await kinds()).filter((kind) => kind === "merge")).toHaveLength(1);
 }
 
-describe("a squash wave", () => {
+describe("a wave lands as one commit", () => {
   test("a rerun after the move, the branch still there: no second commit, the branch deleted, one merge event", async () => {
-    const repo = await waveRepo(undefined, "done", { squash: true });
+    const repo = await waveRepo();
     const init = git(repo, "rev-parse", "main");
     expect(await runWave(WAVE())).toBe(0);
     const landed = git(repo, "rev-parse", "main");
@@ -65,7 +65,7 @@ describe("a squash wave", () => {
   });
 
   test("a rerun after the branch was deleted: the landing is recognised from git, one merge event", async () => {
-    const repo = await waveRepo(undefined, "done", { squash: true });
+    const repo = await waveRepo();
     const init = git(repo, "rev-parse", "main");
     expect(await runWave(WAVE())).toBe(0);
     const landed = git(repo, "rev-parse", "main");
@@ -80,7 +80,7 @@ describe("a squash wave", () => {
     const count = join(caseDir, "gate-runs");
     const repoPath = join(caseDir, "repo");
     const gate = `echo run >> ${count}; n=$(wc -l < ${count}); if [ $n -le 3 ]; then echo $n > ${repoPath}/m$n.txt && git -C ${repoPath} add m$n.txt && git -C ${repoPath} commit --quiet -m "main: m$n"; fi`;
-    const repo = await waveRepo(`gates:\n  - ["true"]\nmerge_gates:\n  - ["sh", "-c", ${JSON.stringify(gate)}]\n`, "done", { squash: true });
+    const repo = await waveRepo(`gates:\n  - ["true"]\nmerge_gates:\n  - ["sh", "-c", ${JSON.stringify(gate)}]\n`);
     expect(await runWave(WAVE())).toBe(0);
     const runs = readFileSync(count, "utf8").split("\n").filter(Boolean).length;
     // The review's run, then the merge's three: two found the target moved after them.
@@ -90,7 +90,7 @@ describe("a squash wave", () => {
   }, 30_000);
 
   test("a conflict task resolved the rebase: one commit with the wave's title, the ref keeps every task commit", async () => {
-    const repo = await waveRepo(undefined, "done", { squash: true });
+    const repo = await waveRepo();
     const head = git(repo, "rev-parse", BRANCH);
     const onto = commit(repo, "b.txt", "main's b\n", "main: add b");
     // What the conflict task leaves: the branch on the target's tip with one commit of the whole resolved change.
@@ -113,16 +113,5 @@ describe("a squash wave", () => {
     expect(git(repo, "rev-parse", "main^")).toBe(onto);
     expect(git(repo, "log", "--no-merges", "--format=%s", `${onto}..${REF()}`).split("\n").sort()).toEqual(["feat: add b", "feat: add c", "fix: resolve the conflict"]);
     expect((await getWave()).merge?.subjects).toHaveLength(3);
-  });
-
-  test("squash off: the task commits land as they are, the branch stays, no ref, the merge event as before", async () => {
-    const repo = await waveRepo();
-    const init = git(repo, "rev-parse", "main");
-    expect(await runWave(WAVE())).toBe(0);
-    const wave = await getWave();
-    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
-    expect(git(repo, "rev-parse", BRANCH)).toBe(git(repo, "rev-parse", "main"));
-    expect(git(repo, "for-each-ref", "refs/factory/waves")).toBe("");
-    expect(wave.merge).toEqual({ at: expect.any(String), from: init, to: git(repo, "rev-parse", "main"), subjects: ["feat: add b", "feat: add c"], files: 2, config: false });
   });
 });

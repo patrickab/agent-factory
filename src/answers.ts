@@ -77,7 +77,7 @@ export type ModelRole = (typeof MODEL_ROLES)[number];
 export type TierModels = Record<Tier, string>;
 export type Roles = { coder: Tier[] } & Record<Exclude<ModelRole, "coder">, Tier>;
 /** Settings as stored or given: every key optional. */
-export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; squash?: boolean; fixMinors?: boolean };
+export type StoredSettings = Partial<Omit<Settings, "models" | "branch" | "lane" | "thinking">> & { models?: Partial<TierModels>; roles?: Partial<Roles>; preview?: boolean; fixMinors?: boolean };
 /** Tokens and cost (dollars) of model calls; `input` is uncached input tokens. */
 export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number; cost: number };
 /** A limit a step ran into: what timed out, after how long. */
@@ -107,10 +107,9 @@ export type WaveStage = "queued" | "orchestrating" | "building" | "reviewing" | 
 export type WaveReason = "conflict" | "gates" | "dirty" | "infra" | "review_failed" | "rejected" | "base_red";
 /**
  * The settings `waves.start` got, stored with the wave. Its tasks start with `models` and `maxRounds` from them,
- * `branch` = the wave's branch; `squash` is the wave's own (the wave lands as one commit, `merge.ts`; absent = off,
- * stored only when on).
+ * `branch` = the wave's branch. A declaration recorded with `squash` keeps the key; nothing reads it.
  */
-export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds" | "squash">;
+export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds">;
 /** The thinking levels of a wave's orchestrator, lowest first. */
 export const THINKING_LEVELS = ["low", "medium", "high"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
@@ -164,8 +163,8 @@ export type WaveReview = {
  */
 export type WaveGate = { at: string; phase: "review" | "merge"; passed: boolean; wallMs: number; log: string | null; flaky?: string[]; baseRed?: string[] };
 /**
- * The commit range that reached the target. A `squash` wave's (one commit, `to`) also names `ref`, the ref that keeps
- * its task commits, and `commits`, how many; absent otherwise.
+ * The commit range that reached the target: the wave's one commit, `to`, with `ref`, the ref that keeps its task
+ * commits, and `commits`, how many. A wave recorded before every wave landed as one commit has neither.
  */
 export type WaveMerge = { at: string; from: string; to: string; ref?: string; commits?: number; subjects?: string[] } & Pick<MergeData, "files" | "config">;
 /** One `update` event as `waves.get` shows it: the task's `key` (null: the wave's own) and the fields it changed. */

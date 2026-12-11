@@ -31,7 +31,7 @@ test("an invalid settings file throws naming the file and the key", async () => 
     ["maxRounds: 1.5\n", "maxRounds"],
     ["models:\n  big: sonnet\n", "models.big"],
     ["preview: 1\n", "preview"],
-    ["squash: yes\n", "squash"],
+    ["fixMinors: yes\n", "fixMinors"],
   ];
   await mkdir(dirname(settingsPath()), { recursive: true });
   for (const [text, key] of invalid) {
@@ -79,20 +79,20 @@ test("taskCoderTier: a tasks.start tier is one of its role's tiers, roles.coder 
 });
 
 test("two concurrent saves leave one valid file; repos differing only in / and - have their own", async () => {
-  const first: StoredSettings = { squash: true, maxRounds: 3 };
+  const first: StoredSettings = { fixMinors: false, maxRounds: 3 };
   const second: StoredSettings = { maxRounds: 7 };
   await Promise.all([saveSettings(REPO, first), saveSettings(REPO, second)]);
   expect([first, second]).toContainEqual(await loadSettings(REPO));
   expect(await readdir(dirname(settingsPath()))).toEqual([`${encodeURIComponent(REPO)}.yaml`]);
-  await saveSettings("/a/b-c", { squash: true });
+  await saveSettings("/a/b-c", { fixMinors: false });
   expect(await loadSettings("/a-b/c")).toEqual({});
-  expect(await loadSettings("/a/b-c")).toEqual({ squash: true });
+  expect(await loadSettings("/a/b-c")).toEqual({ fixMinors: false });
 });
 
-test("a stored file with the removed keys merge and review loads, those keys dropped, the others kept", async () => {
+test("a stored file with the removed keys merge, review and squash loads, those keys dropped, the others kept", async () => {
   await mkdir(dirname(settingsPath()), { recursive: true });
   await writeFile(settingsPath(), "merge: review\nreview: true\nmaxRounds: 4\nsquash: true\n");
-  expect(await loadSettings(REPO)).toEqual({ maxRounds: 4, squash: true });
+  expect(await loadSettings(REPO)).toEqual({ maxRounds: 4 });
 });
 
 const agentsPath = () => join(agentDir, "factory", "agents.yaml");

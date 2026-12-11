@@ -8,7 +8,7 @@
  *   test can sum their usage on its own
  */
 import { randomBytes } from "node:crypto";
-import { afterAll, afterEach } from "bun:test";
+import { afterAll, afterEach, expect } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -25,6 +25,7 @@ import { recordAgentLaunch, type AgentCaller } from "../agents/agent-runs.ts";
 import type { AgentRole } from "../agents/agent-roles.ts";
 import type { AgentSession } from "../agents/agent-contexts.ts";
 import { orchestratorHome } from "./orchestrator.ts";
+import { waveCommitsRef } from "./wave-review.ts";
 import { recordScoutState, scoutDir, writeScoutDeclaration } from "../agents/scouts.ts";
 
 export let caseDir: string;
@@ -112,6 +113,17 @@ export async function waveRepo(config = 'gates:\n  - ["true"]\n', state = "done"
   }, plan, goal);
   for (const [index, { key }] of specs.entries()) await addTask(taskRecord(repo, key, index + 1), key, state);
   return repo;
+}
+
+/**
+ * Asserts the wave `WAVE()` landed on `main` as one commit on `below` (main's log under it, newest first): the
+ * wave's title, the tree of its ref, `subjects` (oldest first) its task commits under the ref.
+ */
+export function expectLandedAsOne(repo: string, below: string, subjects = ["feat: add b", "feat: add c"]): void {
+  const ref = waveCommitsRef({ id: WAVE(), tag: TAG });
+  expect(git(repo, "log", "--format=%s", "main")).toBe(`feat: Wave one\n${below}`);
+  expect(git(repo, "rev-parse", "main^{tree}")).toBe(git(repo, "rev-parse", `${ref}^{tree}`));
+  expect(git(repo, "log", "--reverse", "--no-merges", "--format=%s", `main^..${ref}`)).toBe(subjects.join("\n"));
 }
 
 /** A folder with the task's branch checked out, for a test that works on the branch by hand; remove it after. */

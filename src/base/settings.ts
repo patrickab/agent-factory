@@ -44,11 +44,6 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
     scopes: ALL,
   },
   preview: { schema: { type: "boolean" }, default: false, scopes: ["repo"] },
-  squash: {
-    schema: { type: "boolean", description: "Land a wave as one commit (its title, its commits' subjects), its task commits kept under refs/factory/waves/<tag>-<id>" },
-    default: false,
-    scopes: ["repo", "wave"],
-  },
   fixMinors: {
     schema: { type: "boolean", description: "Once every wave of a plan ended, one wave with a small-model fix: task for the plan's open minor findings" },
     default: true,

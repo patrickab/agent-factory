@@ -1,5 +1,5 @@
 /**
- * The wave runner's stages reviewing and merging: the wave review, its gates and suites, the squash merge.
+ * The wave runner's stages reviewing and merging: the wave review, its gates and suites, the merge as one commit.
  * The runner entry hands down the recording of a merged wave's points in its plan (`RecordPoints`): plan/ lies above wave.
  */
 import { readFile, writeFile } from "node:fs/promises";
@@ -212,24 +212,24 @@ function conflicted(fold: WaveFold, phase: "review" | "merge", files: readonly s
   );
 }
 
-/** `refs/factory/waves/<tag with "/" as "-">-<first 8 of the id>`: where a `squash` wave keeps its task commits. */
+/** `refs/factory/waves/<tag with "/" as "-">-<first 8 of the id>`: where a wave keeps its task commits. */
 export function waveCommitsRef(declaration: Pick<WaveDeclaration, "id" | "tag">): string {
   return `refs/factory/waves/${declaration.tag.replaceAll("/", "-")}-${declaration.id.slice(0, 8)}`;
 }
 
-/** A `squash` wave's commit message: its title, one `- <subject>` per commit, its tag and the ref of its commits. */
+/** A wave's commit message: its title, one `- <subject>` per commit, its tag and the ref of its commits. */
 export function squashMessage(declaration: Pick<WaveDeclaration, "id" | "tag" | "title">, subjects: readonly string[]): string {
   return `${declaration.title}\n\n${subjects.map((subject) => `- ${subject}`).join("\n")}\n\nWave: ${declaration.tag}\nCommits: ${waveCommitsRef(declaration)}`;
 }
 
-/** What a landed `squash` wave's `merge` event says: the target's range and the ref of its commits. */
-type SquashLanded = { from: string; to: string; ref: string; commits: number; subjects: string[] };
+/** What a landed wave's `merge` event says: the target's range and the ref of its commits. */
+type Landed = { from: string; to: string; ref: string; commits: number; subjects: string[] };
 
 /**
- * Whether the target's tip is this `squash` wave's landing, from git alone: its ref exists and the tip is the ref's
+ * Whether the target's tip is this wave's landing, from git alone: its ref exists and the tip is the ref's
  * commit (a wave of one commit) or has the ref's tree and the wave's message. Null when not (or no ref).
  */
-async function landedSquash(fold: WaveFold): Promise<SquashLanded | null> {
+async function landedSquash(fold: WaveFold): Promise<Landed | null> {
   const ref = waveCommitsRef(fold);
   const exec = runner.cleanup;
   const verify = (name: string) => git(exec, fold.repo, ["rev-parse", "--verify", "--quiet", `${name}^{commit}`]).catch(() => null);
@@ -248,7 +248,7 @@ async function landedSquash(fold: WaveFold): Promise<SquashLanded | null> {
   return { from, to, ref, commits: subjects.length, subjects };
 }
 
-/** Deletes a landed `squash` wave's branch, its review folder released first (git refuses a branch checked out). Logs a failure. */
+/** Deletes a landed wave's branch, its review folder released first (git refuses a branch checked out). Logs a failure. */
 async function dropBranch(fold: WaveFold): Promise<void> {
   await releaseReviewSlot();
   if ((await runner.cleanup(["git", "rev-parse", "--verify", "--quiet", `refs/heads/${fold.branch}`], { cwd: fold.repo })).exitCode !== 0) return;
@@ -260,28 +260,25 @@ async function dropBranch(fold: WaveFold): Promise<void> {
 export type RecordPoints = (view: WaveView, events: readonly WaveEvent[]) => Promise<PointsSummary>;
 
 /**
- * `merging`: the merge queue, merge gates and the fast-forward of the target. The merge gates are skipped on the
- * commit they passed on before the review (`gatedCommit`): they run again only when the target moved since.
+ * `merging`: the merge queue, merge gates and the fast-forward of the target to the wave's one commit. The merge gates
+ * are skipped on the commit they passed on before the review (`gatedCommit`): they run again only when the target moved since.
  */
 export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise<Chooser | null> {
   const { id } = fold;
   const task = waveTask(fold);
-  const squash = fold.overrides.squash === true;
-  /** The end of a landing: the branch gone (`squash`), the `merge` event, the wave's points on its plan's list. */
+  /** The end of a landing: the branch gone, the `merge` event, the wave's points on its plan's list. */
   const landed = async (merge: Omit<WaveMerge, "at">, gate: NewWaveEvent[]) => {
-    if (squash) await dropBranch(fold);
+    await dropBranch(fold);
     // The target moved: that is recorded even when the runner stops, the merge is not run twice.
     return choice("merged", null, null, [...gate, { kind: "merge", ...merge }, ...(await pointsEvents(fold, recordPoints))]);
   };
   // A runner that died after the target moved: the landing is finished, never made twice.
-  if (squash) {
-    const done = await landedSquash(fold).catch((error: unknown) => {
-      log(id, `looking for a landing failed: ${errorText(error)}`);
-      return null;
-    });
-    if (done !== null) return landed(done, []);
-  }
-  const landing: SquashLanding | undefined = squash ? { ref: waveCommitsRef(fold), message: (subjects) => squashMessage(fold, subjects), replaced: fold.conflicts.map((conflict) => conflict.head) } : undefined;
+  const done = await landedSquash(fold).catch((error: unknown) => {
+    log(id, `looking for a landing failed: ${errorText(error)}`);
+    return null;
+  });
+  if (done !== null) return landed(done, []);
+  const landing: SquashLanding = { ref: waveCommitsRef(fold), message: (subjects) => squashMessage(fold, subjects), replaced: fold.conflicts.map((conflict) => conflict.head) };
   let root: string;
   let config: FactoryConfig;
   try {
@@ -309,7 +306,7 @@ export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise
     gated: fold.gatedCommit,
     stop: () => stopping,
     rerunOnBase: true,
-    ...(landing === undefined ? {} : { squash: landing }),
+    squash: landing,
   });
   // The event stores the steps alone: `round` and `phase` are the session entry's context.
   const gates = outcome.gates.filter((gate: GateData) => gate.phase === "merge_gates").map(({ round: _round, phase: _phase, ...step }): GateStep => step);
@@ -318,14 +315,10 @@ export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise
   switch (result.kind) {
     case "merged": {
       const range = { from: before ?? result.merge.commit ?? "", to: result.merge.commit ?? "" };
-      // The ref and the count from git: the commits the target's new tip stands for.
-      const squashed = squash ? await landedSquash(fold).catch(() => null) : null;
+      // The ref, the count and the subjects from git; a wave without commits sets no ref and lists none.
+      const squashed = await landedSquash(fold).catch(() => null);
       const { files, config } = result.merge;
-      const subjects = squashed?.subjects ?? (await git(runner.cleanup, root, ["log", "--reverse", "--format=%s", `${range.from}..${range.to}`]).catch((error) => {
-        log(fold.id, `git log of the merged subjects failed: ${errorText(error)}`);
-        return "";
-      })).split("\n").filter(Boolean);
-      return landed({ ...(squashed ?? range), subjects, files, config }, gate);
+      return landed({ ...(squashed ?? { ...range, subjects: [] }), files, config }, gate);
     }
     case "conflict":
       return conflicted(fold, "merge", result.files, gate);

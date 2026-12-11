@@ -22,7 +22,7 @@ export type CardSpecification = {
   repo?: string;
   /** The tasks of the merged waves serving it, wave order then task order. */
   tasks?: CardTask[];
-  /** The squash commit of each serving wave that landed squashed. */
+  /** The one commit of each serving wave that landed more than one commit. */
   landed?: CardCommit[];
 };
 /** One section of a plan's summary; `items` is never empty. */

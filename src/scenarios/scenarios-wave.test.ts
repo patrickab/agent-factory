@@ -6,7 +6,7 @@ import { bash, events, scenario, verdict, write, writesNamed } from "./scenario-
 import { readWave } from "../wave/wave-store.ts";
 
 scenario(
-  "S4 a wave of two chained tasks squashes onto the target, a parallel wave lands on top",
+  "S4 a wave of two chained tasks lands as one commit on the target, a parallel wave lands on top",
   writesNamed,
   async (c) => {
     await c.act("repos.add");
@@ -14,7 +14,6 @@ scenario(
       tag: "s4/a",
       title: "feat: wave a",
       request: "review",
-      overrides: { squash: true },
       tasks: [
         { key: "x", title: "feat: add b", request: "WRITE b.txt" },
         { key: "y", title: "feat: add c", request: "WRITE c.txt", after: ["x"] },
@@ -25,7 +24,7 @@ scenario(
     expect([waited.timedOut, waited.attention]).toEqual([false, []]);
     const [doneA, doneB] = [(await c.act("waves.get", { id: a.id })).wave, (await c.act("waves.get", { id: b.id })).wave];
     expect([doneA.stage, doneB.stage]).toEqual(["merged", "merged"]);
-    // A's squash is one commit on the target, its task commits kept under its ref; B is on the same line.
+    // A lands as one commit on the target, its task commits kept under its ref; B is on the same line.
     expect(c.git("rev-list", "--count", `${doneA.merge.from}..${doneA.merge.to}`)).toBe("1");
     expect(c.git("rev-list", "--count", `${doneA.merge.from}..${doneA.merge.ref}`)).toBe("2");
     for (const file of ["b.txt", "c.txt", "d.txt"]) expect(c.git("show", `main:${file}`)).toBe(file);
@@ -34,7 +33,7 @@ scenario(
     await c.until(() => events(c.notices).length >= 2);
     expect(events(c.notices).sort()).toEqual([`wave:${a.id}:merged`, `wave:${b.id}:merged`].sort());
     expect(doneA.usage.cost).toBeGreaterThan(0);
-    // A merged wave's task commits landed, squashed and maybe rebased: its removal needs no force.
+    // A merged wave's task commits landed as one commit: its removal needs no force.
     expect(await c.act("waves.remove", { id: a.id })).toEqual({ removed: a.id });
   },
 );
@@ -71,12 +70,15 @@ scenario(
     expect([waited.timedOut, waited.attention]).toEqual([false, []]);
     const merged = (await c.act("waves.get", { id: wave.id })).wave;
     expect(merged.stage).toBe("merged");
-    expect(c.git("log", "--format=%s", "main")).toBe("feat: edit b\nfeat: add b\ninit");
+    // One commit on the target, the task commits kept under the wave's ref.
+    expect(c.git("log", "--format=%s", "main")).toBe("feat: wave\ninit");
+    expect(c.git("log", "--reverse", "--format=%s", `${merged.merge.from}..${merged.merge.ref}`)).toBe("feat: add b\nfeat: edit b");
+    expect(c.git("rev-parse", "main^{tree}")).toBe(c.git("rev-parse", `${merged.merge.ref}^{tree}`));
     expect(c.git("show", "main:b.txt")).toBe("edited by y");
     const { fold } = await readWave(wave.id);
     const yId = fold.tasks.find((task) => task.key === "y")?.id;
     const yReview = fold.taskReviews.find((review) => review.taskId === yId);
-    expect(c.git("branch", "--contains", yReview?.base as string, "--list", fold.branch)).toBe("");
+    expect(c.git("rev-list", merged.merge.ref).split("\n")).not.toContain(yReview?.base);
     expect(yDiffs).toHaveLength(1);
     expect(yDiffs[0]).toContain("+edited by y");
     expect(yDiffs[0]).toContain("-b.txt");

@@ -10,7 +10,8 @@ import { git, noted, until } from "../task/core-test-kit.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
 import { liveWaveRunners, appendWaveEvent, readWave } from "./wave-store.ts";
 import { runWave } from "./wave-runner.ts";
-import { BRANCH, caseDir, commit, eachWave, getWave, waveHeldSlots, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, eachWave, expectLandedAsOne, getWave, waveHeldSlots, TAG, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { waveCommitsRef } from "./wave-review.ts";
 import { NO_USAGE } from "../base/util.ts";
 
 const test = useWaveFixture();
@@ -72,7 +73,7 @@ describe("the wave runner", () => {
       await runWave(WAVE());
       const wave = await getWave();
       expect([wave.stage, runs(count), wave.gates.map((gate) => gate.phase)]).toEqual(["merged", 1, ["review"]]);
-      expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
+      expectLandedAsOne(repo, "init");
     }, 30_000);
 
     test("the merge runs them again when the target moved since", async () => {
@@ -84,7 +85,7 @@ describe("the wave runner", () => {
       await runWave(WAVE());
       const wave = await getWave();
       expect([wave.stage, runs(count), wave.gates.map((gate) => [gate.phase, gate.passed])]).toEqual(["merged", 2, [["review", true], ["merge", true]]]);
-      expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\nmain: add d\ninit");
+      expectLandedAsOne(repo, "main: add d\ninit");
     }, 30_000);
   });
 
@@ -173,7 +174,7 @@ describe("the wave runner", () => {
     await callAction("waves.retry", { id: WAVE() });
     await until(async () => (await getWave()).stage === "merged");
     await until(async () => (await liveWaveRunners(WAVE())).length === 0);
-    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
+    expectLandedAsOne(repo, "init");
   }, 30_000);
 
   test("a hook that runs into its limit is on the wave's record: waves.get lists the timeout", async () => {
@@ -220,8 +221,8 @@ describe("the review folder is a pi-slot", () => {
     const fitSlots = (await lookPiSlots()).slots.filter(({ slot }) => slot.dir !== mergeDir);
     expect(fitSlots).toHaveLength(1);
     const fitDir = fitSlots[0].slot.dir;
-    expect([git(fitDir, "rev-parse", "HEAD"), git(fitDir, "rev-parse", "--abbrev-ref", "HEAD")]).toEqual([git(repo, "rev-parse", "main"), "HEAD"]);
-    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
+    expect([git(fitDir, "rev-parse", "HEAD"), git(fitDir, "rev-parse", "--abbrev-ref", "HEAD")]).toEqual([git(repo, "rev-parse", waveCommitsRef({ id: WAVE(), tag: TAG })), "HEAD"]);
+    expectLandedAsOne(repo, "init");
     expect(await waveHeldSlots()).toEqual([]);
   }, 30_000);
 });
@@ -232,7 +233,7 @@ describe("resuming from the log", () => {
     await approvedForMerge();
     expect(await runWave(WAVE())).toBe(0);
     expect((await getWave()).stage).toBe("merged");
-    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
+    expectLandedAsOne(repo, "init");
     expect(await waveHeldSlots()).toEqual([]);
   });
 });
@@ -260,7 +261,7 @@ describe("the merge takes the review folder as it is (invariant 2)", () => {
     await approvedForMerge();
     await runWave(WAVE());
     expect([(await getWave()).stage, (await getWave()).gates.map((gate) => [gate.phase, gate.passed])]).toEqual(["merged", [["merge", true]]]);
-    expect(git(repo, "log", "--format=%s", "main")).toBe("feat: add c\nfeat: add b\ninit");
+    expectLandedAsOne(repo, "init");
     expect(git(repo, "ls-tree", "-r", "--name-only", "main")).toBe("a.txt\nb.txt\nc.txt\nfactory.yaml");
   });
 

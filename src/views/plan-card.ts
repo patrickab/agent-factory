@@ -65,14 +65,14 @@ async function cardTasks(wave: WaveFile, report: WaveReport, records: ReadonlyMa
   });
 }
 
-/** The squash commit of a wave that landed squashed: its subject is the wave's title. */
+/** The one commit of a wave that landed more than one commit (a wave of one lands as that task's commit): its subject is the wave's title. */
 function squashCommits({ fold }: WaveFile): CardCommit[] {
   const merge = fold.merge;
   const isSquashed = merge?.ref !== undefined && (merge.commits ?? 0) >= 2;
   return isSquashed ? [{ sha: short(merge.to), subject: fold.title }] : [];
 }
 
-/** A specification of the repository `repo` served by `serving`: their known costs summed in dollars, the merged ones' tasks and squash commits. */
+/** A specification of the repository `repo` served by `serving`: their known costs summed in dollars, the merged ones' tasks and wave commits. */
 function specificationOf(id: string, title: string, repo: string, serving: readonly LandedWave[]): CardSpecification {
   const merged = serving.filter((entry) => entry.wave.fold.merge !== null);
   return { id, title, repo: basename(repo), cost: sumKnown(serving.map((entry) => entry.cost)) ?? undefined, tasks: merged.flatMap((entry) => entry.tasks), landed: merged.flatMap((entry) => squashCommits(entry.wave)) };

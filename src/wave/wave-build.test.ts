@@ -10,7 +10,7 @@ import { git, noted, until } from "../task/core-test-kit.ts";
 import { liveWaveRunners, pokeWave, wavePokePath, appendWaveEvent, createWave, readWave } from "./wave-store.ts";
 import { runWave } from "./wave-runner.ts";
 import { startQueuedWave } from "./wave-queue.ts";
-import { BRANCH, caseDir, commit, getWave, holding, setState, taskRecord, TAG, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, expectLandedAsOne, getWave, holding, setState, taskRecord, TAG, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { writeStore } from "../base/store-test-kit.ts";
 import type { WaveView } from "../answers.ts";
 
@@ -68,7 +68,7 @@ describe("a wave stacked on a wave not merged", () => {
     await pokeWave(WAVE());
     await running;
     expect((await getWave()).stage).toBe("merged");
-    expect(git(repo, "log", "--format=%s", "main").split("\n")).toEqual(["feat: add c", "feat: add b", "feat: p landed", "init"]);
+    expectLandedAsOne(repo, "feat: p landed\ninit");
     expect(git(repo, "rev-list", "main").split("\n")).not.toContain(stack);
     expect(git(repo, "show", "main:p.txt")).toBe("landed");
     expect(git(repo, "diff", "--name-only", landed, "main").split("\n")).toEqual(["b.txt", "c.txt"]);

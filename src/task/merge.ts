@@ -97,8 +97,8 @@ export interface MergeInput {
   /** Ends a wait for a test slot (a cancel, a stopping runner). */
   stop?: () => boolean;
   /**
-   * Land an `asIs` branch as one commit: `ref` is set to the gated tip first, `message` gets the subjects of its
-   * commits in order (called on every landing attempt, only for two or more commits).
+   * Land an `asIs` branch as one commit (every wave's landing): `ref` is set to the gated tip first, `message` gets
+   * the subjects of its commits in order (called on every landing attempt, only for two or more commits).
    */
   squash?: SquashLanding;
 }
