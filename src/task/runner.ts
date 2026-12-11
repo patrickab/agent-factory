@@ -8,53 +8,32 @@
  * - Commits the task's work on its branch (`commitRestingWork`) before it releases the lease
  * - Inbox lines go to Pi as follow-ups; how far it was sent is stored before the send, so no line goes out twice. A line
  *   that came after the run closed is the sender's to deliver (`messageTask`)
+ * - Inbox and session reads: `session-inbox.ts`
  * - Imports node built-ins, flat `src/` modules and packages from the checkout's `node_modules`
  */
 import { TASK_ROLES, type TaskRole } from "../answers.ts";
-import { open, readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { recordAgentLaunch, sessionFile } from "../agents/agent-runs.ts";
 import { contractCheck } from "../wave/contracts.ts";
-import { compose, recordContext } from "../agents/context-launcher.ts";
+import { compose } from "../agents/context-launcher.ts";
+import { recordContext } from "../agents/agent-contexts.ts";
 import { acquireSlot, lookPiSlots, type PiSlot } from "../pool/pi-slots.ts";
 import { startAgent, type AgentRun, type Assignment, type PiEvent } from "../pool/pi-slot-host.ts";
 import { lastSlotDir } from "../base/session-move.ts";
 import { readTask } from "./tasks.ts";
 import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
 import { unlockFile } from "../base/lock.ts";
-import { commitRestingWork } from "./merge.ts";
+import { commitRestingWork, saveDeadTaskWork } from "./merge.ts";
 import { runCommand } from "../base/run.ts";
-import { cacheHitRate, errorText, FactoryError, ifMissing, isRecord, jsonLines, piUsage, writeAtomic } from "../base/util.ts";
+import { cacheHitRate, errorText, FactoryError, isRecord, piUsage } from "../base/util.ts";
+import { lastFactoryState, readFactoryStates, readInboxOffset, sessionEntries, TASK_SESSION_ENV, unreadInboxLines, writeInboxOffset } from "./session-inbox.ts";
 import { waveFinal } from "../wave/wave-record.ts";
-import { pokeWave, TASK_WAVE_ENV, readWave } from "../wave/wave-store.ts";
+import { pokeWave, readWave } from "../wave/wave-store.ts";
+import { TASK_WAVE_ENV } from "./launch.ts";
 
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
 const CHECK_INTERVAL_MS = 2000;
 const INBOX_POLL_MS = 250;
-/** Set to `1` in the environment of the Pi a runner starts: that Pi holds a task's session (`tool.ts` reads it). */
-export const TASK_SESSION_ENV = "FACTORY_TASK_SESSION";
-
-/**
- * The entries of the session file at `path` (none: none), only the `custom` ones of `customType` when given. A torn line
- * is skipped. With `customType` a line is parsed only if it holds the type's name: most of a session is tool output, and
- * every state read would parse all of it.
- */
-export async function sessionEntries(path: string | null, customType?: string): Promise<Record<string, unknown>[]> {
-  const text = path === null ? "" : await ifMissing(readFile(path, "utf8"), "");
-  if (customType === undefined) return jsonLines(text);
-  const lines = text.split("\n").filter((line) => line.includes(`"${customType}"`));
-  return jsonLines(lines.join("\n")).filter((entry) => entry.type === "custom" && entry.customType === customType);
-}
-
-/** The `factory-state` entries of the session file so far: how many, and the data of the last one. */
-export async function readFactoryStates(sessionDir: string, sessionId: string): Promise<{ count: number; last: StateData | undefined }> {
-  const states = await sessionEntries(await sessionFile({ dir: sessionDir, id: sessionId }), "factory-state");
-  return { count: states.length, last: states.at(-1)?.data as StateData | undefined };
-}
-
-/** The branch the task merges into (`Task.mainBranch`), `undefined` before its `factory-task` entry is written. */
-export async function taskMainBranch(sessionDir: string, sessionId: string): Promise<string | undefined> {
-  return rebuild(await sessionEntries(await sessionFile({ dir: sessionDir, id: sessionId }), "factory-task"))?.task.mainBranch;
-}
 
 /** Commits the task's work in `worktree` on its branch, whatever state its pi left it in; a failure is only logged. */
 async function commitTaskWork(worktree: string, sessionDir: string, sessionId: string): Promise<void> {
@@ -78,56 +57,8 @@ export async function taskLaunch(sessionDir: string, sessionId: string, message:
   return rebuild(await sessionEntries(await sessionFile({ dir: sessionDir, id: sessionId }), "factory-task"))?.task;
 }
 
-/** The data of the last `factory-state` entry of the session file, `undefined` before the first. */
-export async function lastFactoryState(sessionDir: string, sessionId: string): Promise<StateData | undefined> {
-  return (await readFactoryStates(sessionDir, sessionId)).last;
-}
-
 /** The commands that start from a resting state and must leave it before the runner may end. */
 const LEAVES_REST = /^\/factory\s+(approve|retry|reviewed)(\s|$)/;
-
-/** The sidecar of an inbox that holds how many of its bytes have been sent to Pi (`<inbox>.read`). */
-export function inboxReadPath(inboxPath: string): string {
-  return `${inboxPath}.read`;
-}
-
-export async function readInboxOffset(inboxPath: string): Promise<number> {
-  const text = await readFile(inboxReadPath(inboxPath), "utf8").catch(() => "0");
-  const offset = Number(text.trim());
-  return Number.isSafeInteger(offset) && offset >= 0 ? offset : 0;
-}
-
-/** Atomic: a reader never sees a torn offset. */
-async function writeInboxOffset(inboxPath: string, offset: number): Promise<void> {
-  await writeAtomic(inboxReadPath(inboxPath), `${offset}\n`);
-}
-
-/** The complete lines of the inbox after `offset` (a line still being written stays), and the offset after them. */
-async function unreadInboxLines(inboxPath: string, offset: number): Promise<{ texts: string[]; next: number }> {
-  const bytes = await ifMissing(readFile(inboxPath), null);
-  if (bytes === null) return { texts: [], next: offset };
-  const end = bytes.lastIndexOf(0x0a) + 1;
-  if (end <= offset) return { texts: [], next: offset };
-  const texts: string[] = [];
-  for (const line of bytes.subarray(offset, end).toString("utf8").split("\n")) {
-    const text = inboxLineText(line);
-    if (text !== undefined) texts.push(text);
-  }
-  return { texts, next: end };
-}
-
-/** The message of an inbox line; a line that is no `{"text": ...}` is reported and has none. */
-function inboxLineText(line: string): string | undefined {
-  if (line.trim() === "") return undefined;
-  try {
-    const entry: unknown = JSON.parse(line);
-    if (isRecord(entry) && typeof entry.text === "string") return entry.text;
-  } catch {
-    // reported below
-  }
-  console.error(`runner: an inbox line that is no {"text": ...}: ${line.slice(0, 200)}`);
-  return undefined;
-}
 
 const START_PREFIX = "/factory start ";
 
@@ -160,7 +91,7 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
   process.on("SIGINT", stop);
   try {
     const prefer = (await lastSlotDir({ dir: sessionDir, id: sessionId })) ?? undefined;
-    const lease = await acquireSlot({ repo: record.repo, checkout: { branch: record.branch }, owner: { kind: "task", id: taskId }, prefer, stop: () => isStopping });
+    const lease = await acquireSlot({ repo: record.repo, checkout: { branch: record.branch }, owner: { kind: "task", id: taskId }, prefer, stop: () => isStopping, saveDeadHolderWork: saveDeadTaskWork });
     if (lease === null) return 0;
     try {
       return await runInSlot(lease.slot);
@@ -396,40 +327,6 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
       return 1;
     }
     return refused || isLost ? 1 : 0;
-  }
-}
-
-/**
- * The first unsent message of the inbox, marked sent (`<inbox>.read` moved past it), for the next runner's prompt;
- * undefined when every line was sent. A broken line before it is passed over.
- */
-export async function takeInboxLine(inboxPath: string): Promise<string | undefined> {
-  const bytes = await ifMissing(readFile(inboxPath), null);
-  if (bytes === null) return undefined;
-  for (let start = await readInboxOffset(inboxPath); ; ) {
-    const end = bytes.indexOf(0x0a, start) + 1;
-    if (end === 0) return undefined;
-    const text = inboxLineText(bytes.subarray(start, end).toString("utf8"));
-    start = end;
-    if (text === undefined) continue;
-    await writeInboxOffset(inboxPath, end);
-    return text;
-  }
-}
-
-/**
- * Takes back the caller's own `line` (as appended, newline included) while it is unsent: blanked in place, so the
- * offsets of the lines around it hold and every reader passes over it. An earlier sender's unsent line stays.
- */
-export async function withdrawInboxLine(inboxPath: string, line: string): Promise<void> {
-  const bytes = await ifMissing(readFile(inboxPath), null);
-  const at = bytes?.lastIndexOf(line) ?? -1;
-  if (at < (await readInboxOffset(inboxPath))) return;
-  const handle = await open(inboxPath, "r+");
-  try {
-    await handle.write(" ".repeat(Buffer.byteLength(line) - 1), at);
-  } finally {
-    await handle.close();
   }
 }
 

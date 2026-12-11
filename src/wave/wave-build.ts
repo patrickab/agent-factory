@@ -1,22 +1,25 @@
-/** The wave runner's stages orchestrating and building: the orchestrator's turn, starting tasks, rulings, relays. */
+/**
+ * The wave runner's stages orchestrating and building: the orchestrator's turn, starting tasks, rulings, relays.
+ * The runner entry hands down the `factory` tool and the plan's document (actions/ and plan/ lie above wave).
+ */
 import { existsSync } from "node:fs";
 import { answerQuestion, relayChanges, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
 import { isRedOnBase, waveTaskViews } from "./wave-views.ts";
-import { afterLook, proofGate, startWaveTasks } from "./wave-start.ts";
+import { afterLook } from "./wave-queue.ts";
+import { proofGate } from "./wave-proof-gate.ts";
+import { startWaveTasks } from "./wave-task-start.ts";
 import { undoConflictBranch } from "./wave-fixes.ts";
 import { reviewNext } from "./review-each.ts";
 import type { Finding, WaveReason, WaveStage } from "../answers.ts";
-import { callFactoryTool } from "../actions/factory-tool.ts";
 import { errorText, FactoryError, oneLine, short } from "../base/util.ts";
 import { awaitsOrchestratorAnswer, awaitsRuling, isRoundsBlock, openOrchestratorQuestionIndex, orchestratedGoal, waveFinal, untoldContractChanges, untoldMessages, type NewWaveEvent, type WaveFold } from "./wave-record.ts";
 import { clearPoke, wavePokePath, appendWaveEvents, readWave, listWaves, noteToSupervisor } from "./wave-store.ts";
 import type { RunnerEnv } from "../base/spawn.ts";
-import { approveRestingTask, cancelTask } from "../task/task-steps.ts";
+import { approveRestingTask, cancelTask } from "./wave-task-steps.ts";
 import type { TaskView } from "../task/task-views.ts";
 import { tasksById, type TaskRecord } from "../task/tasks.ts";
 import { allCancelled, readyForReview, stackOf, strandedKeys, stuckKeys, type TaskStates, waveTaskState } from "./wave-tasks.ts";
-import { MARKER_POLL_MS, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, reviewEachDeps } from "./wave-process.ts";
-import { wavePlanDocument } from "./wave-plan.ts";
+import { MARKER_POLL_MS, type FactoryToolCall, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, reviewEachDeps } from "./wave-process.ts";
 
 /**
  * `orchestrating`: one turn of the wave's own orchestrator on its goal, after its coders' open questions. A goal changed after
@@ -25,17 +28,17 @@ import { wavePlanDocument } from "./wave-plan.ts";
  * A turn ending with `orchestration_done` and no task leaves the wave waiting on the orchestrator's open question (the
  * factory asks it from the turn's closing when the turn asked none); the runner rests until `waves.message` answers it.
  */
-export async function orchestrate(fold: WaveFold): Promise<Next> {
+export async function orchestrate(fold: WaveFold, callTool: FactoryToolCall, planDocumentOf: (fold: WaveFold) => Promise<string | null>): Promise<Next> {
   const { id } = fold;
   if (awaitsOrchestratorAnswer(fold, (await readWave(id)).events)) return "rest";
   if (fold.tasks.length > 0) {
     const { views } = await waveTaskViews(fold);
-    if (await answerQuestions(fold, views)) return "again";
+    if (await answerQuestions(fold, views, callTool)) return "again";
   }
   const situation = await orchestratingSituation(fold);
   let planDocument: string | null;
   try {
-    planDocument = await wavePlanDocument(fold);
+    planDocument = await planDocumentOf(fold);
   } catch (error) {
     await moveStage(fold, "orchestrating", choice("blocked", "infra", `the plan's document: ${oneLine(errorText(error))}; waves.retry`));
     return "again";
@@ -106,7 +109,7 @@ async function launchWhileOrchestrating(id: string, isOrchestrating: () => boole
  * `building`: the next stage once every task finished, else start what can start. A launch that fails blocks the
  * wave; tasks that can never start while nothing else runs make the runner rest (the stage's detail names them, once).
  */
-export async function build(fold: WaveFold): Promise<Next> {
+export async function build(fold: WaveFold, callTool: FactoryToolCall): Promise<Next> {
   const { id } = fold;
   const { states, views } = await waveTaskViews(fold);
   // A cancelled or removed conflict task left the branch on the target's tip: back to its own, and blocked.
@@ -153,7 +156,7 @@ export async function build(fold: WaveFold): Promise<Next> {
   // A stopping runner started what it could not stop; it judges nothing more.
   if (stopping) return "wait";
   if (await stopStrandedTasks(fold, states, env)) return "again";
-  if (await answerQuestions(fold, views)) return "again";
+  if (await answerQuestions(fold, views, callTool)) return "again";
   if (await ruleOnBlockedTask(fold, views)) return "again";
   // The tasks resting `reviewing`, one review after another.
   const next = await reviewNext(fold, states, { ...reviewEachDeps, env, log: (text) => log(id, text) });
@@ -188,7 +191,7 @@ async function relayUntoldChanges(fold: WaveFold, states: Parameters<typeof wave
  * would (`tasks.message`, a decision of the wave's session); a question it passes on, or leaves unanswered, waits for
  * the supervisor (an orchestrator note on the task since it asked). Answers whether it took a turn.
  */
-async function answerQuestions(fold: WaveFold, views: ReadonlyMap<string, TaskView>): Promise<boolean> {
+async function answerQuestions(fold: WaveFold, views: ReadonlyMap<string, TaskView>, callTool: FactoryToolCall): Promise<boolean> {
   if (fold.goal === undefined || fold.plan === null) return false;
   const { events } = await readWave(fold.id);
   const isPassedOn = (task: TaskView) => events.some((event) => event.kind === "note" && event.by === "orchestrator" && event.taskId === task.id && event.at >= (task.at ?? ""));
@@ -202,7 +205,7 @@ async function answerQuestions(fold: WaveFold, views: ReadonlyMap<string, TaskVi
     await noteToSupervisor(fold.id, `The orchestrator gave no answer to: ${question.question}`, task.id, "orchestrator");
     return true;
   }
-  await callFactoryTool({ action: "tasks.message", id: task.id, text: turn.answer }, "supervisor", { origin: fold.origin ?? undefined });
+  await callTool({ action: "tasks.message", id: task.id, text: turn.answer }, "supervisor", { origin: fold.origin ?? undefined });
   return true;
 }
 

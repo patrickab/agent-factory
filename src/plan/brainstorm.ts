@@ -5,7 +5,7 @@
  * The role tables live here, not in memory-store's log: they name this repository's Logs, which the package cannot know
  * `from` is the only link: every `from` id is checked to name a live record when written; a question is answered
  * while a live decision's `from` names it (`brainstorm-graph.ts` derives it), so nothing is kept in step by hand.
- * Provides `openBrainstorm`, `findBrainstorm`, `lookBrainstorm`, `itemsByPriority`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`; consumes memory-store's log primitive.
+ * Provides `openBrainstorm`, `findBrainstorm`, `lookBrainstorm`, `itemsByPriority`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`, the check of a task's `from` ids `fromParam`; consumes memory-store's log primitive.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -223,6 +223,13 @@ export function findBrainstorm(repo: string): Brainstorm | null {
   return existsSync(runDirectory(repo)) ? brainstormOf(repo) : null;
 }
 
+/** The brainstorm of `repo`; `not_found` when it has no brainstorm store. */
+export function requireBrainstorm(repo: string): Brainstorm {
+  const brainstorm = findBrainstorm(repo);
+  if (brainstorm === null) throw new FactoryError("not_found", `${repo} has no brainstorm store`);
+  return brainstorm;
+}
+
 export type BrainstormMark = { repo: string; store: string };
 
 /** The mark of a factory session: keyed by origin, so it survives reloads and branches of the session. */
@@ -236,6 +243,14 @@ export async function markBrainstormSession(origin: string, repo: string): Promi
   const mark = { repo, store: brainstormStore(repo) };
   await writeAtomic(markPath(origin), JSON.stringify(mark));
   return mark;
+}
+
+/** `brainstorm.open`: `origin` marked a factory session of the brainstorm of `repo` (created when missing), with each log's last seq. */
+export async function openBrainstormSession(origin: string, repo: string): Promise<BrainstormMark & { seqs: Record<BrainstormRecordName, number> }> {
+  const { logs } = await lookBrainstorm(await openBrainstorm(repo));
+  const mark = await markBrainstormSession(origin, repo);
+  const seqs = Object.fromEntries(BRAINSTORM_RECORDS.map((name) => [name, logs[name].seq])) as Record<BrainstormRecordName, number>;
+  return { ...mark, seqs };
 }
 
 /** The brainstorm `origin` opened, null for an ordinary session. */
@@ -275,4 +290,19 @@ export async function sessionBrainstormLook(origin: string): Promise<BrainstormL
   if (!mark) return null;
   const brainstorm = findBrainstorm(mark.repo);
   return brainstorm ? lookBrainstorm(brainstorm) : null;
+}
+
+/** The checked `from` ids: each a live idea or decision of the brainstorm the caller's session has open (else the task repo's); undefined when absent or empty. */
+export async function fromParam(repo: string, value: string[] | undefined, origin: string | null): Promise<string[] | undefined> {
+  if (value === undefined || value.length === 0) return undefined;
+  if (value.some((id) => id === "")) throw new FactoryError("invalid", "from must be an array of non-empty strings");
+  const brainstormRepo = (origin === null ? null : brainstormSession(origin)?.repo) ?? repo;
+  const brainstorm = findBrainstorm(brainstormRepo);
+  const known = new Set<string>();
+  for (const name of ["idea", "decision"] as const) {
+    for (const item of brainstorm === null ? [] : await brainstorm.logs[name].state()) known.add(item.id);
+  }
+  const unknown = value.filter((id) => !known.has(id));
+  if (unknown.length > 0) throw new FactoryError("invalid", `from names no idea or decision of the brainstorm of ${brainstormRepo}: ${unknown.join(", ")}`);
+  return value;
 }

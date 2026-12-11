@@ -27,7 +27,7 @@ import { mapToolContext, registerMapTools } from "./map-tools.ts";
 import { headCommit } from "repo-map";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../wave/orchestrator.ts";
 import { factoryToolError } from "../views/agent-view.ts";
-import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../agents/review.ts";
+import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../task/reviewer.ts";
 import { FactoryError, isRecord } from "../base/util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { guardReadOnlyBash } from "./read-only-bash.ts";

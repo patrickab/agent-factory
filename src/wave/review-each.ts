@@ -8,18 +8,20 @@
  * - Each run is in a pi-slot of the wave at the reviewed commit (detached), released after the run
  */
 import { join } from "node:path";
-import { compose, deliveredUses, taskMap, type ContextInputs } from "../agents/context-launcher.ts";
-import { recordMapUse } from "../stats/map-use.ts";
+import { compose, type ContextInputs } from "../agents/context-launcher.ts";
+import { deliveredUses, taskMap } from "../agents/context-map.ts";
+import { recordMapUse } from "../agents/map-use.ts";
 import { loadTaskFiles } from "../base/config.ts";
 import { readFile } from "node:fs/promises";
 import { contractsByStability, readContract, stampOf, type ContractFacts } from "./contracts.ts";
-import { proofView } from "../task/gates-prove.ts";
+import { proofView } from "./gates-prove.ts";
 import { changeId, git, taskBase, treeDiff, type TaskDiff } from "../base/git.ts";
 import { liveRunners, messageTask, type RunnerEnv } from "../task/launch.ts";
-import { composedPrompt, gatesSection, runReviewer, STUB_PREFIX, VERDICT_TOOL, withRoleSlot, type ComposedPrompt, type ReviewerRun } from "../agents/review.ts";
+import { composedPrompt, withRoleSlot, type ComposedPrompt } from "../agents/role-child.ts";
+import { gatesSection, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "../task/reviewer.ts";
 import type { Exec } from "../base/run.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
-import { lastFactoryState, sessionEntries } from "../task/runner.ts";
+import { lastFactoryState, sessionEntries } from "../task/session-inbox.ts";
 import type { Finding } from "../answers.ts";
 import { approvedFrom, type Task, followUpMessages, type GateData, rejectingLines, type ReviewData, type ReviewStatus } from "../task/state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "../task/tasks.ts";
@@ -29,6 +31,7 @@ import { loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
 import type { NewWaveEvent, WaveFold, WaveTaskReview } from "./wave-record.ts";
 import { waveReviewsDir, appendWaveEvents } from "./wave-store.ts";
 import { stackOf, type TaskStates } from "./wave-tasks.ts";
+import { saveDeadTaskWork } from "../task/merge.ts";
 
 /** How often one runner process hands one verdict to its task before the wave blocks (`waves.retry` starts a new process). */
 const DELIVERIES = 3;
@@ -93,7 +96,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promi
   const tier = roleTier(settings, "reviewer");
   const agent = { tier, model: settings.models[tier], thinking: null };
   const { diff, changed, diffName, base } = review;
-  const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled };
+  const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled, saveDeadHolderWork: saveDeadTaskWork };
   const run = await withRoleSlot(slotRequest, async (slot, folder) => {
     const composed = await prompt(folder);
     return runReviewer({ slot, dir, sessionId: fold.id, agentRole: "reviewer", handle: `reviewer:${fold.id}`, caller: { kind: "wave", id: fold.id }, agent, rolePrompt: prompts.reviewer, prompt: composed.text, promptParts: composed.parts, diff, changed, diffName, base, values, cancelled: deps.cancelled, log: deps.log });

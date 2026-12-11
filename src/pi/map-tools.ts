@@ -7,7 +7,7 @@
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { readPage, renderPage, repoStoreName, writeOverview, type Author, type Overview, type WriteResult } from "repo-map";
-import { overviewState, recordMapUse, type MapUse } from "../stats/map-use.ts";
+import { overviewState, recordMapUse, type MapUse } from "../agents/map-use.ts";
 import type { AgentRole } from "../agents/agent-roles.ts";
 import { directoryPath, writtenLog } from "../agents/scouts.ts";
 import { toolError, toolText } from "./tool.ts";

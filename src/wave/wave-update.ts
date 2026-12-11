@@ -6,19 +6,18 @@
  * - A changed `after` queues a wave none of whose tasks started after other waves
  * - A pending task changes whole; a started one only its body, while its wave is orchestrating or building and the task
  *   is neither done, cancelled nor merging: its coder is sent the changed parts of its rendering first, then the body is stored
+ * - A wave's specifications are checked against its plan by the caller's plan step (`WavePlanSteps`): plan/ lies above wave
  */
-import { nonEmpty } from "../actions/action.ts";
-import { findTask, findTaskOrPending, isPending, messageTask, type TaskName } from "../task/task-steps.ts";
-import { taskView } from "../task/task-views.ts";
-import { resolveAfter, specificationIds } from "./wave-start.ts";
-import { lookWave } from "./wave-views.ts";
-import { requireSpecifications } from "../plan/plan-store.ts";
+import { findTask, findTaskOrPending, isPending, messageTask, type TaskName } from "./wave-task-steps.ts";
+import { resolveAfter } from "./wave-queue.ts";
+import { specificationIds, type WavePlanSteps } from "./wave-declare.ts";
+import { lookWave, taskView } from "./wave-views.ts";
 import { requireModels } from "../base/models.ts";
 import type { Tier, WaveView } from "../answers.ts";
 import { resolveSettings, roleModel } from "../base/settings.ts";
 import { readTask } from "../task/tasks.ts";
 import { requireConventionalTitle } from "../task/commitmsg.ts";
-import { FactoryError, short } from "../base/util.ts";
+import { FactoryError, nonEmpty, short } from "../base/util.ts";
 import { checkTaskBody, taskMarkdown, type StructuredBody, type TextBody } from "../task/task-shape.ts";
 import { changesNote, contractChanges } from "./contracts.ts";
 import { messageTask as deliverMessage, type RunnerEnv } from "../task/launch.ts";
@@ -87,9 +86,9 @@ export async function updateTask(update: TaskUpdate, env?: RunnerEnv): Promise<T
   if (title === undefined && !isBodyGiven && after === undefined && model === undefined) throw new FactoryError("invalid", "tasks.update needs title, after, model or a body field (request, change, contracts, tests)");
 
   // A pending task lives only in its wave's log; a started one has its record.
-  const named = isNamedByKey ? await findWave(waveWanted) : undefined;
+  const named = isNamedByKey && waveWanted !== undefined ? await findWave(waveWanted) : undefined;
   const namedTask = named?.fold.tasks.find((task) => task.key === keyWanted);
-  const found = named === undefined ? await findTaskOrPending(wanted) : namedTask?.started ? await findTask(namedTask.id) : undefined;
+  const found = wanted !== undefined ? await findTaskOrPending(wanted) : namedTask?.started ? await findTask(namedTask.id) : undefined;
   if (found !== undefined && !isPending(found)) {
     const record = found;
     if (record.wave === null) throw new FactoryError("refused", `task ${short(record.id)} belongs to no wave; send it a message with tasks.message`);
@@ -190,7 +189,7 @@ export interface WaveUpdate {
 }
 
 /** `waves.update`: title, request, goal and `after` checked and appended under the log lock as one `update` event. */
-export async function updateWave(update: WaveUpdate, env?: RunnerEnv): Promise<{ wave: WaveView; changed: boolean }> {
+export async function updateWave(update: WaveUpdate, env: RunnerEnv | undefined, planSteps: Pick<WavePlanSteps, "requireSpecifications">): Promise<{ wave: WaveView; changed: boolean }> {
   const title = textParam("waves.update", "title", update.title);
   const request = textParam("waves.update", "request", update.request);
   const goal = textParam("waves.update", "goal", update.goal);
@@ -201,7 +200,7 @@ export async function updateWave(update: WaveUpdate, env?: RunnerEnv): Promise<{
   if (specifications !== undefined) {
     const { plan } = file.declaration;
     if (plan === null) throw new FactoryError("refused", `wave ${short(file.declaration.id)} has no plan, it serves no specifications`);
-    if (specifications.length > 0) await requireSpecifications("waves.update", plan, specifications);
+    if (specifications.length > 0) await planSteps.requireSpecifications("waves.update", plan, specifications);
   }
   const { id, tag, target, repo } = file.declaration;
   const waves = names === undefined ? [] : await listWaves({ repo });

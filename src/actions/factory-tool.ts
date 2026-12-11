@@ -10,13 +10,13 @@
  * - A decision's cause is read before the action runs; a log that fails never fails the answer
  */
 import { PARAM_DESCRIPTIONS, type AnyAction } from "./action.ts";
-import { present, type FactoryCard } from "../views/cards.ts";
-import { ACTIONS, callAction, FactoryError, type ActionName, type CallOptions } from "../core.ts";
-import { roleTools, type ToolRole } from "../agents/agent-roles.ts";
+import { present } from "../views/cards.ts";
+import type { FactoryCard } from "../base/card.ts";
+import { ROLES, roleTools, SUPERVISOR_TOOLS, type AgentRole, type ToolRole } from "../agents/agent-roles.ts";
 import { appendDecision, type Cause } from "../notify/decisions.ts";
-import { NAMESPACES } from "./namespaces.ts";
+import { ACTIONS, callAction, NAMESPACES, type ActionName, type CallOptions } from "./namespaces.ts";
 import { findWave } from "../wave/wave-store.ts";
-import { isRecord, short } from "../base/util.ts";
+import { FactoryError, isRecord, short } from "../base/util.ts";
 
 type Schema = Record<string, unknown>;
 
@@ -40,9 +40,13 @@ export function hasView(name: string): boolean {
   return actionOf(name)?.view !== undefined;
 }
 
-/** The actions `role` may call: its declared list. */
+/** Every action a role declares (`ROLES`, `SUPERVISOR_TOOLS`): plain strings there, checked against `ActionName` by `agentActions`. */
+type DeclaredActionName = (typeof ROLES)[AgentRole]["tools"]["actions"][number] | (typeof SUPERVISOR_TOOLS)["actions"][number];
+
+/** The actions `role` may call: its declared list. A declared name that is no action fails the type check here. */
 export function agentActions(role: ToolRole): ActionName[] {
-  return [...roleTools(role).actions];
+  const declared: readonly ActionName[] = roleTools(role).actions as readonly DeclaredActionName[];
+  return [...declared];
 }
 
 /** The actions the `factory` tool offers `role`: its callable ones, the supervisor's but the repair actions. */

@@ -8,10 +8,11 @@
  * tell supervisor sessions apart: all of them write as `supervisor`.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { card, fenced, type FactoryCard } from "../views/cards.ts";
+import { fenced } from "../views/cards.ts";
+import { card, type FactoryCard } from "../base/card.ts";
 import { BRAINSTORM_RECORDS, type BrainstormRecordName } from "../answers.ts";
 import { brainstormSession, openBrainstorm, type Brainstorm, type BrainstormRoleName } from "../plan/brainstorm.ts";
-import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../plan/plan-store.ts";
+import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../plan/plan-approval.ts";
 import { errorText } from "../base/util.ts";
 import type { Action, Item } from "memory-store";
 

@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { callAction } from "../core.ts";
 import { git, noted, prompts, until } from "../task/core-test-kit.ts";
 import { reviewNext } from "./review-each.ts";
-import { readDiffText } from "../agents/review.ts";
+import { readDiffText } from "../task/reviewer.ts";
 import { lockTask, taskLockPath, tasksById } from "../task/tasks.ts";
 import { unlockFile } from "../base/lock.ts";
 import type { WaveFold } from "./wave-record.ts";

@@ -11,7 +11,7 @@ import { loadTaskFiles } from "../base/config.ts";
 import { landHooksDir, type LandHook } from "./land-hook.ts";
 import { applyReviewed, approveTask, askSupervisor, cancelTask, finishMerge, openRun, newTaskSession, pipelineSteps, record, resumeAnswered, startTask, type CoderMessage, type OpsDeps } from "./ops.ts";
 import { CommandRunner } from "../base/run.ts";
-import { readAgentContexts, recordContext } from "../agents/context-launcher.ts";
+import { readAgentContexts, recordContext } from "../agents/agent-contexts.ts";
 import { until } from "./core-test-kit.ts";
 import type { Settings, State } from "../answers.ts";
 import { type Task, type TaskAgents } from "./state.ts";

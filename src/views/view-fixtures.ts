@@ -5,12 +5,13 @@
  * - Every sample is deterministic (fixed ids and clock) and JSON-safe
  */
 import type { Item } from "memory-store";
-import type { TaskView } from "../core.ts";
+import type { TaskView } from "../task/task-views.ts";
 import type { AgentRow, ArchitectView, BrainstormAnswer, BrainstormLook, PlanAnswer, PlanSpecification, PlanState, PlanView, WavesListAnswer, WaveView } from "../answers.ts";
 import type { EndedFold } from "../wave/wave-record.ts";
-import type { ProofView } from "../task/gates-prove.ts";
+import type { ProofView } from "../wave/gates-prove.ts";
 import { brainstormGraph, type GraphAgentInput } from "../plan/brainstorm-graph.ts";
-import { planNameOf, planStageFields, specificationState } from "../plan/plan-store.ts";
+import { planNameOf } from "../plan/plan-store.ts";
+import { planStageFields, specificationState } from "./plan-answer.ts";
 import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";

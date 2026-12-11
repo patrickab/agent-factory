@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { card } from "../views/cards.ts";
+import { card } from "../base/card.ts";
 import type { TaskView } from "../core.ts";
 import { orchestratorQuestionKey, pendingNotices, type Notice, type NoticeWave } from "./notify.ts";
+import { namespaceNotices } from "../actions/namespaces.ts";
 import type { WaveView } from "../answers.ts";
 import { SESSION, TASK_ID, WAVE_ID, proof, task as fixtureTask, wave as fixtureWave, waveTask } from "../views/view-fixtures.ts";
 
@@ -251,7 +252,7 @@ test("a notice wakes the supervisor only when a plan is done, something went wro
     ["a blocked wave", pendingNotices([], [wave({ stage: "blocked", reason: "rejected", attention: true })]), true, []],
     ["an orchestrator question", pendingNotices([], [wave({ goal: "deliver a thing" }, [{ kind: "tasks" }, { kind: "stage" }, question])]), true, ["Which branch?\nmain or dev", "building"]],
     ["a reviewer fix-task notice", pendingNotices([], [wave({}, [{ kind: "tasks" }, fixTasks])]), false, []],
-    ["a failing gate proof", pendingNotices([], [], { gates: [proof({ state: "failing", origin: SESSION })] }), true, []],
+    ["a failing gate proof", namespaceNotices({ gates: [proof({ state: "failing", origin: SESSION })] }), true, []],
   ];
   for (const [name, notices, wakes, holds] of cases) {
     expect([name, notices.length]).toEqual([name, 1]);

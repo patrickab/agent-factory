@@ -8,23 +8,24 @@
  */
 import { existsSync } from "node:fs";
 import { appendFile, mkdir, readFile, rm, stat } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
-import { hookTimeoutMs, parseFactoryYaml } from "../base/config.ts";
-import { contractsForLaunch } from "../wave/contracts.ts";
-import { compose, taskMap, type ContextPartRecord, type DeliveredOverview } from "../agents/context-launcher.ts";
+import { dirname, join } from "node:path";
+import { compose } from "../agents/context-launcher.ts";
+import type { ContextPartRecord } from "../agents/agent-contexts.ts";
+import { taskMap, type DeliveredOverview } from "../agents/context-map.ts";
 import type { Settings, State, StoredSettings, TaskLane, TaskRole, ThinkingLevel, Tier } from "../answers.ts";
-import type { ContractRef } from "./task-shape.ts";
-import { dropPackageSnapshots, git, mergeTrees, primaryCheckout } from "../base/git.ts";
-import { inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, withdrawInboxLine } from "./runner.ts";
-import { runCommand, timedOut, type Exec } from "../base/run.ts";
+import { dropPackageSnapshots, git, mergeTrees, primaryCheckout, worktreePath } from "../base/git.ts";
+import { inboxReadPath, lastFactoryState, readFactoryStates, readInboxOffset, takeInboxLine, withdrawInboxLine } from "./session-inbox.ts";
+import { runCommand, type Exec } from "../base/run.ts";
 import { factoryHome, loadSettings, repoDirName, resolveSettings, roleTier, taskCoderTier } from "../base/settings.ts";
 import { isFinal, type StartPayload, type TaskAgents } from "./state.ts";
 import { lockRunner, startRunner, unlockFile } from "../base/lock.ts";
 import { onPath, stopProcesses, type RunnerEnv } from "../base/spawn.ts";
-import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type TaskRecord } from "./tasks.ts";
+import { lockTask, removeTask, systemUser, taskLockPath, taskLogPath, tasksDir, writeTask, type ContractStamp, type TaskRecord } from "./tasks.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
-import { TASK_WAVE_ENV, waveDir } from "../wave/wave-store.ts";
 import { FactoryError, isBusy, outputTail, short } from "../base/util.ts";
+
+/** The env var naming a wave task's wave to its runner, which pokes that wave when it ends with the task at rest. */
+export const TASK_WAVE_ENV = "FACTORY_TASK_WAVE";
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory, and a runner would not start.
 const RUNNER_PATH = join(import.meta.dirname, "runner.ts");
@@ -58,13 +59,6 @@ function slug(title: string): string {
   return text === "" ? "task" : text;
 }
 
-/** `hooks.after_create` of the worktree's `factory.yaml` (the target branch's), none without the file. */
-async function afterCreateHooks(worktree: string): Promise<string[][]> {
-  const file = Bun.file(join(worktree, "factory.yaml"));
-  if (!(await file.exists())) return [];
-  return parseFactoryYaml(await file.text()).hooks.after_create;
-}
-
 /** The path of the worktree that has `branch` checked out, if any. */
 async function worktreeOfBranch(repo: string, branch: string): Promise<string | undefined> {
   const result = await runCommand(["git", "worktree", "list", "--porcelain"], { cwd: repo, maxStdoutChars: 1_000_000 });
@@ -86,11 +80,6 @@ async function removeWorktree(repo: string, path: string | undefined, branch: st
   if (branch !== undefined && (await localBranchExists(repo, branch))) await runCommand(["git", "branch", "-D", branch], { cwd: repo });
 }
 
-/** Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose. */
-export function worktreePath(repo: string, name: string): string {
-  return resolve(repo, "..", "worktrees", basename(repo), name);
-}
-
 /** The new worktree's path. A failure removes what the attempt left (a worktree on `name`, the branch `name`). */
 export async function createWorktree(exec: Exec, repo: string, name: string, base: string): Promise<string> {
   try {
@@ -108,17 +97,6 @@ export async function createWorktree(exec: Exec, repo: string, name: string, bas
   } catch (error) {
     await removeWorktree(repo, await worktreeOfBranch(repo, name), name).catch(() => undefined);
     throw error;
-  }
-}
-
-/** Runs `hooks` (default: `hooks.after_create` of the worktree's `factory.yaml`) in `worktree`; throws on the first that fails. */
-export async function runAfterCreate(exec: Exec, worktree: string, hooks?: string[][]): Promise<void> {
-  for (const argv of hooks ?? (await afterCreateHooks(worktree))) {
-    const limit = hookTimeoutMs();
-    const result = await exec(argv, { cwd: worktree, timeoutMs: limit });
-    const hook = `hooks.after_create ${argv.join(" ")}`;
-    if (result.timedOut) throw new Error(`${timedOut(hook, limit)}: ${outputTail(result.output)}`);
-    if (result.exitCode !== 0 || result.killed) throw new Error(`${hook} (exit ${result.exitCode}): ${outputTail(result.output)}`);
   }
 }
 
@@ -176,14 +154,14 @@ export interface LaunchInput {
   thinking?: ThinkingLevel;
   /** The wave the task belongs to: only `waves.start`/`waves.add` (the scheduler) give one, never `tasks.start`. */
   wave?: string;
+  /** The directory of the task's session; default the repository's under the factory home. A wave task's lies under its wave. */
+  sessionDir?: string;
   /** The task's id, declared with a wave's task; default a new one. */
   id?: string;
   /** The Pi session that starts the task (`TaskRecord.origin`). */
   origin?: string | null;
-  /** The wave's contracts (in the memory-store `plan`): read now, listed in the coder's first message, stamped on the record. */
-  contracts?: readonly string[];
-  /** A structured task's references: their texts go into the coder's first message, read now. */
-  references?: { contracts: readonly ContractRef[] };
+  /** The task's contracts as its caller read them: `prefix` goes into the coder's first message, `stamps` onto the record. */
+  contracts?: { prefix: string; stamps: Record<string, ContractStamp> };
   /** A wave task's files: the coder's first message maps their directories. */
   files?: readonly string[];
   /**
@@ -218,17 +196,13 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   };
   const settings: Settings =
     input.lane === "fast" ? { branch: input.target, merge: "auto", maxRounds, review: false, lane: "fast" } : { branch: input.target, merge, maxRounds, review };
-  const contractNames = input.contracts ?? [];
-  const contractRefs = input.references?.contracts ?? [];
-  const hasContracts = contractNames.length > 0 || contractRefs.length > 0;
-  const contracts = hasContracts && input.plan ? await contractsForLaunch(input.plan, contractNames, contractRefs) : undefined;
 
   const startPayload: StartPayload = {
     request: input.request,
     title: input.title,
     settings,
     agents,
-    ...(contracts === undefined ? {} : { prefix: contracts.prefix }),
+    ...(input.contracts === undefined ? {} : { prefix: input.contracts.prefix }),
     ...(input.files?.length ? { files: [...input.files] } : {}),
     ...(input.baseSha === undefined ? {} : { baseSha: input.baseSha }),
     ...(input.plan ? { plan: input.plan } : {}),
@@ -249,14 +223,14 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
       branch: name,
       title: input.title,
       sessionId: crypto.randomUUID(),
-      sessionDir: input.wave === undefined ? join(factoryHome(), "sessions", repoDirName(repo)) : join(waveDir(input.wave), "sessions"),
+      sessionDir: input.sessionDir ?? join(factoryHome(), "sessions", repoDirName(repo)),
       createdAt: new Date().toISOString(),
       tag: input.tag ?? systemUser(),
       plan: input.plan ?? null,
       wave: input.wave ?? null,
       origin: input.origin ?? null,
       start: startCommand(startPayload),
-      ...(contracts === undefined ? {} : { contracts: contracts.stamps }),
+      ...(input.contracts === undefined ? {} : { contracts: input.contracts.stamps }),
       ...(input.role === undefined ? {} : { role: input.role }),
       ...(input.from === undefined || input.from.length === 0 ? {} : { from: [...input.from] }),
     };

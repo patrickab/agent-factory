@@ -7,7 +7,7 @@ import { callAction } from "../core.ts";
 import { summarize, type TaskView, type TimelineEntry } from "../task/task-views.ts";
 import { caseDir, expectError, failure, fakeRecord, git, ID_1, ID_2, makeRepo, RUN, noted, prompts, recordOf, restingTask, runnerEnded, runnerHolding, startTask, stateOf, until, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
 import { stopRunners, taskInboxPath } from "../task/launch.ts";
-import { lastFactoryState, takeInboxLine } from "../task/runner.ts";
+import { lastFactoryState, takeInboxLine } from "../task/session-inbox.ts";
 import { listTasks, lockTask, taskLockPath, taskLogPath, writeTask, type TaskRecord } from "../task/tasks.ts";
 import { unlockFile } from "../base/lock.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";

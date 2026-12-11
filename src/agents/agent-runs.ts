@@ -2,7 +2,7 @@
  * Agent records (contract agent-records): one record per launch of an agent, in its caller's log
  * `<factory home>/agents/<callerKey>.jsonl`, so a reader finds an agent's sessions from records, not from a role's paths.
  * - Written only by the two launch points before `startAgent`: `runTaskCommand` (`runner.ts`) and `runRoleChildOnce`
- *   (`review.ts`); a rerun or follow-up in the same session appends another record
+ *   (`role-child.ts`); a rerun or follow-up in the same session appends another record
  * - `handleRecords` is the one lookup of an agent by its handle (or a unique id prefix of it)
  * - `sessionFile` is the one finder of a session's file, for launchers and readers alike
  * - Light on purpose: the runner, the reviewer child, the pi-slot host and the scripts load it; no views, waves or scouts
@@ -10,7 +10,7 @@
 import { appendFile, mkdir, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentRole } from "./agent-roles.ts";
-import type { AgentSession } from "./context-launcher.ts";
+import type { AgentSession } from "./agent-contexts.ts";
 import { factoryHome } from "../base/settings.ts";
 import { FactoryError, ifMissing, readJsonl } from "../base/util.ts";
 

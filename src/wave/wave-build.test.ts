@@ -9,7 +9,7 @@ import { callAction } from "../core.ts";
 import { git, noted, until } from "../task/core-test-kit.ts";
 import { liveWaveRunners, pokeWave, wavePokePath, appendWaveEvent, createWave, readWave } from "./wave-store.ts";
 import { runWave } from "./wave-runner.ts";
-import { startQueuedWave } from "./wave-start.ts";
+import { startQueuedWave } from "./wave-queue.ts";
 import { BRANCH, caseDir, commit, getWave, holding, setState, taskRecord, TAG, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { writeStore } from "../base/store-test-kit.ts";
 import type { WaveView } from "../answers.ts";

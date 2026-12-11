@@ -1,216 +1,26 @@
 /**
- * The waves namespace: every `waves.*` action, over the wave domain (`wave-start.ts`,
- * `wave-views.ts`, `wave-update.ts`, `wave-store.ts`), and the bodies of retry, cancel, remove and message.
- * - A stage change is a compare-and-append on the log (`wave-store.ts`), then a poke; `WaveView.actions` holds the same
- *   predicates
- * - `waves.retry` of a plan's wave syncs the plan's target into its central branch (`syncPlanBranch`) before anything
- *   else: a conflict blocks the wave and the retry does nothing more
- * - `waves.message` pokes a building or orchestrating wave so its orchestrator's turn comes at once (an orchestrating
- *   one waiting on its question takes it then); a wave past building answers with a notice (`notify.ts`)
+ * The waves namespace: every `waves.*` action over the wave's steps (`wave-declare.ts`, `wave-update.ts`,
+ * `wave-retry.ts`, `wave-cancel.ts`, `wave-remove.ts`, `wave-message.ts`); the answers of `views/wave-answers.ts`.
+ * - `waves.start` parses the tag and the primary repo; it and `waves.update` hand the wave steps the plan's (`WAVE_PLAN_STEPS`)
+ * - `waves.retry` hands `retryWave` the plan's step of its base (`waveRetryBase`): a plan's wave syncs the plan's target
+ *   into its central branch before anything else, and a conflict blocks the wave
  */
-import { action, namespace, nonEmpty, primaryOf, REPO, TAG, tagParam, WAVE_ID, WAVE_TASK_ITEM } from "./action.ts";
-import { THINKING_LEVELS, type WaveDeclaration, type WaveStage, type WaveView } from "../answers.ts";
-import { card, decision, waveCard, waveState } from "../views/cards.ts";
+import { action, namespace, primaryOf, REPO, TAG, tagParam, WAVE_ID, WAVE_TASK_ITEM } from "./action.ts";
+import { THINKING_LEVELS } from "../answers.ts";
+import { decision, waveCard, waveState } from "../views/cards.ts";
+import { card } from "../base/card.ts";
 import { orchestratorQuestionCause, waveCause } from "../notify/decisions.ts";
-import { syncConflictText, syncPlanBranch } from "../plan/plan-store.ts";
-import { git } from "../base/git.ts";
-import { deleteTask, localBranchExists, type RunnerEnv } from "../task/launch.ts";
-import { unlockFile } from "../base/lock.ts";
-import { readPlanState } from "../plan/plan-state.ts";
-import { runCommand } from "../base/run.ts";
+import { WAVE_PLAN_STEPS, waveRetryBase } from "../plan/plan-store.ts";
 import { schemaOf } from "../base/settings.ts";
-import { approveRestingTask, droppedWork, retryRestingTask, withTaskLock } from "../task/task-steps.ts";
-import { refusal, taskView, type TaskView } from "../task/task-views.ts";
-import { tasksById, type TaskRecord } from "../task/tasks.ts";
-import { errorText, FactoryError, isBusy, oneLine, plural, short } from "../base/util.ts";
-import { openOrchestratorQuestionIndex, waveFinal, type NewWaveEvent } from "../wave/wave-record.ts";
-import { addWaveTasks, cancelWaveWork, declareWave, detachOrphanedBranch, recordNeverStart, reproveWave } from "../wave/wave-start.ts";
-import { appendWaveEvents, findWave, liveWaveRunners, listWaves, lockWave, pokeWave, pokeWaveRunner, readWave, removeWave, stopWaveRunners, waveLockPath, waveRecords } from "../wave/wave-store.ts";
+import { FactoryError, nonEmpty, plural, short } from "../base/util.ts";
+import { waveFinal } from "../wave/wave-record.ts";
+import { addWaveTasks, declareWave } from "../wave/wave-declare.ts";
+import { cancelWave } from "../wave/wave-cancel.ts";
+import { messageOrchestrator } from "../wave/wave-message.ts";
+import { removeWaveWithTasks } from "../wave/wave-remove.ts";
+import { retryWave } from "../wave/wave-retry.ts";
 import { updateWave } from "../wave/wave-update.ts";
-import { isRedOnBase, listWaveAnswer, lookWave, recordWaveKept, removalBlockers, waveDetail, waveTaskViews, wavesAfter } from "../wave/wave-views.ts";
-
-/** `waves.remove` removes a done task with its wave: it refuses only a running task or one waiting for its answer. */
-function requireRemovable(view: TaskView): void {
-  const refused = refusal(view, "tasks.remove", null);
-  if (refused !== null) throw refused;
-}
-
-/** The wave's stage, `interrupted (<stage> ...)` when no runner drives it. */
-function waveStageText(view: WaveView): string {
-  return view.interrupted ? `interrupted (${view.stage}, no runner)` : view.stage;
-}
-
-/** Appends `ahead` and the stage `to` when the wave is at `from` (compare-and-append), else `refused` naming `what`. */
-async function moveWave(id: string, from: WaveStage, to: WaveStage, what: string, ahead: NewWaveEvent[] = []): Promise<void> {
-  await appendWaveEvents(id, (fold) => {
-    if (fold.stage !== from) throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage}, ${what}`);
-    return [...ahead, { kind: "stage", stage: to, reason: null }];
-  });
-}
-
-/** The tip of the wave's target a retry works from: a plan's central branch synced first, `conflict` when that sync conflicts. */
-async function retryBase(declaration: WaveDeclaration): Promise<{ commit: string; conflict: string | null }> {
-  const plan = declaration.plan === null ? null : await readPlanState(declaration.plan);
-  if (plan === null) return { commit: await git(runCommand, declaration.repo, ["rev-parse", "--verify", `refs/heads/${declaration.target}^{commit}`]), conflict: null };
-  const { tip, conflicts } = await syncPlanBranch(plan);
-  return { commit: tip, conflict: conflicts.length === 0 ? null : syncConflictText(plan, conflicts) };
-}
-
-type RetryResult = { wave: WaveView; commit: string; retried: string[]; refused: { id: string; why: string }[] };
-
-async function retryWave(waveId: string, env: RunnerEnv | undefined): Promise<RetryResult> {
-  const file = await findWave(waveId);
-  const { view } = await lookWave(file.declaration.id);
-  const { id } = view;
-  if (!view.actions.includes("waves.retry")) throw new FactoryError("refused", `wave ${short(id)} is ${waveStageText(view)}, retry needs blocked (not rejected: rule on it with waves.add or a ruling) or interrupted`);
-  const { commit, conflict } = await retryBase(file.declaration);
-  if (conflict !== null) {
-    const detail = `${conflict}; waves.retry tries again after that merge`;
-    await appendWaveEvents(id, (fold) => (waveFinal(fold.stage) ? null : [{ kind: "stage", stage: "blocked", reason: "conflict", detail }]));
-    return { wave: (await lookWave(id)).view, commit, retried: [], refused: [] };
-  }
-  // Blocked with tasks not started or not finished (a launch failed): build again, the runner starts them. Blocked
-  // otherwise: review and merge again from the rebase. Interrupted: the runner resumes the stage the log holds.
-  if (view.stage === "blocked") {
-    // Blocked at its start: queued again, it starts once its branch can.
-    const unfinished = view.tasks.some((task) => task.state !== "done" && task.state !== "cancelled");
-    let to: WaveStage = unfinished || view.stackedOn.length > 0 ? "building" : "reviewing";
-    // An orchestrator that ended without orchestration or without a task: its turn runs again.
-    if (file.fold.goal !== undefined && file.fold.orchestration === null) to = "orchestrating";
-    if (!file.fold.started) to = "queued";
-    // Blocked by a failed gate proof: the target's tip is proven again.
-    const reproved = await reproveWave(file.fold, env ?? process.env);
-    await moveWave(id, "blocked", to, "retry needs blocked or interrupted", reproved === null ? [] : [reproved]);
-  }
-  // Its tasks a dead runner left running (`interrupted`) run again through `tasks.retry`'s internals, those waiting
-  // on a red base (`BASE_RED`) merge again through `tasks.approve`'s; a refusal is named in the answer and keeps no
-  // other from its retry.
-  const records = await tasksById();
-  const { views } = await waveTaskViews(file.fold, { records });
-  const outcomes = await Promise.all(
-    [...views.values()]
-      .filter((task) => task.interrupted || isRedOnBase(task))
-      .map(async (task) => {
-        try {
-          const record = records.get(task.id) as TaskRecord;
-          await (task.interrupted ? retryRestingTask(record, env) : approveRestingTask(record, env));
-          return { id: task.id, why: null };
-        } catch (error) {
-          return { id: task.id, why: oneLine(errorText(error)) };
-        }
-      }),
-  );
-  const retried = outcomes.filter((outcome) => outcome.why === null).map((outcome) => outcome.id);
-  const refused = outcomes.flatMap((outcome) => (outcome.why === null ? [] : [{ id: outcome.id, why: outcome.why }]));
-  await pokeWaveRunner(id, env);
-  return { wave: (await lookWave(id)).view, commit, retried, refused };
-}
-
-async function cancelWave(waveId: string, env: RunnerEnv | undefined): Promise<{ wave: WaveView }> {
-  const { id } = (await findWave(waveId)).declaration;
-  // The stage first: a runner (or a poke from a task's runner) that looks now sees the wave rest and starts nothing.
-  await appendWaveEvents(id, (fold) => {
-    if (waveFinal(fold.stage)) throw new FactoryError("refused", `wave ${short(id)} is ${fold.stage} already`);
-    return [{ kind: "stage", stage: "cancelled", reason: null }];
-  });
-  await stopWaveRunners(id);
-  // The waves not started that wait for it can never start: each records why (once). A started one is stacked on
-  // it: a poke lets its runner see that.
-  for (const fold of wavesAfter(id, await listWaves({ scope: "open" }))) {
-    if (fold.started) await pokeWave(fold.id, env).catch(() => undefined);
-    else await recordNeverStart(fold).catch(() => undefined);
-  }
-  const failures = await cancelWaveWork(id, env);
-  await recordWaveKept(id);
-  if (failures.length > 0) throw new FactoryError("failed", `wave ${short(id)} is cancelled, but cleaning up after it failed (${failures.join("; ")}); cancel its tasks with tasks.cancel, put its branch back by hand`);
-  return { wave: (await lookWave(id)).view };
-}
-
-async function removeWaveWithTasks(waveId: string, force: boolean): Promise<{ removed: string }> {
-  const { declaration } = await findWave(waveId);
-  const { id, repo } = declaration;
-  const shown = short(id);
-  // The runner's lock for the whole removal: no poke starts a runner meanwhile.
-  try {
-    await lockWave(id);
-  } catch (error) {
-    if (isBusy(error)) throw new FactoryError("refused", `wave ${shown} has a runner, cancel it first`);
-    throw error;
-  }
-  try {
-    if ((await liveWaveRunners(id)).length > 0) throw new FactoryError("refused", `wave ${shown} has a runner, cancel it first`);
-    const removed = (await readWave(id)).fold;
-    const { stage, branch, started, target } = removed;
-    const blockers = removalBlockers(removed, await listWaves({ scope: "open" }));
-    if (blockers.length > 0) {
-      const names = blockers.map((fold) => `${fold.tag} (${short(fold.id)}, ${fold.stage}, ${fold.started ? "started on its change" : "not started"})`).join(", ");
-      const one = blockers.length === 1;
-      throw new FactoryError("refused", `wave ${shown}: the ${one ? "wave" : "waves"} ${names} ${one ? "comes" : "come"} after it, cancel or remove ${one ? "that" : "those"} first`);
-    }
-    const records = await waveRecords(id);
-    // Every refusal before anything is deleted.
-    for (const record of records) {
-      try {
-        const view = await taskView(record);
-        requireRemovable(view);
-        await droppedWork(record, force, stage === "merged" && view.state === "done");
-      } catch (error) {
-        if (error instanceof FactoryError) throw new FactoryError(error.code, `wave ${shown}: ${error.message}`, error.detail);
-        throw error;
-      }
-    }
-    for (const record of records) {
-      await withTaskLock(
-        record,
-        async (view) => requireRemovable(view),
-        async (view) => {
-          await droppedWork(record, force, stage === "merged" && view.state === "done");
-          await deleteTask(record);
-        },
-      );
-    }
-    // Before the branch: `git branch -D` refuses a branch a worktree has checked out.
-    await detachOrphanedBranch(repo, declaration.branch);
-    // Only a branch the target has all of: a merged wave's (a `squash` wave's runner deleted it already, its commits
-    // stay under their ref, which the factory never deletes), or an empty one of a wave that never started. Any other
-    // branch may hold work nobody merged.
-    const empty = async () => (await runCommand(["git", "merge-base", "--is-ancestor", branch, target], { cwd: repo })).exitCode === 0;
-    const isHeldByOpenWave = (await listWaves({ repo, scope: "open" })).some(({ fold }) => fold.id !== id && fold.branch === branch && fold.stage !== "merged" && fold.stage !== "cancelled");
-    if (!isHeldByOpenWave && (await localBranchExists(repo, branch)) && (stage === "merged" || (!started && (await empty())))) {
-      const deleted = await runCommand(["git", "branch", "-D", branch], { cwd: repo });
-      if (deleted.exitCode !== 0) throw new FactoryError("failed", `wave ${shown}: deleting its branch ${branch} failed: ${oneLine(deleted.output)}`);
-    }
-    await removeWave(id);
-    return { removed: id };
-  } finally {
-    await unlockFile(waveLockPath(id)).catch(() => undefined);
-  }
-}
-
-/** The text of the orchestrator's open question in `events`, null when none is open. */
-function openQuestion(events: readonly { kind: string }[]): string | null {
-  const index = openOrchestratorQuestionIndex(events);
-  // SAFETY: the index names an orchestrator `question` event, which carries its text.
-  return index === -1 ? null : (events[index] as unknown as { text: string }).text;
-}
-
-async function messageOrchestrator(waveId: string, message: string, env: RunnerEnv | undefined): Promise<{ wave: WaveView; question: string | null }> {
-  const text = nonEmpty(message);
-  if (text === undefined) throw new FactoryError("invalid", "waves.message: text must not be empty");
-  const id = (await findWave(waveId)).declaration.id;
-  let question: string | null = null;
-  let isPoked = false;
-  await appendWaveEvents(id, async (fold) => {
-    if (fold.goal === undefined) throw new FactoryError("refused", `wave ${id.slice(0, 8)} was declared with tasks: it has no orchestrator`);
-    if (waveFinal(fold.stage)) throw new FactoryError("refused", `wave ${id.slice(0, 8)} is ${fold.stage}: its orchestrator takes no more turns`);
-    // The chooser's fold carries no events: read the log (under the lock) for the open question.
-    question = openQuestion((await readWave(id)).events);
-    isPoked = fold.stage === "building" || fold.stage === "orchestrating";
-    return [{ kind: "message", text }];
-  });
-  if (isPoked) await pokeWave(id, env).catch(() => undefined);
-  return { wave: (await lookWave(id)).view, question };
-}
+import { listWaveAnswer, waveDetail } from "../views/wave-answers.ts";
 
 export const WAVES = namespace({
   name: "waves",
@@ -235,7 +45,12 @@ export const WAVES = namespace({
       required: ["repo", "tag", "title"],
       mutates: true,
       repair: true,
-      run: (params, context) => declareWave(params, context),
+      run: async (params, { cwd, env, origin }) => {
+        // The schema requires a tag: `tagParam` only checks its form.
+        const tag = tagParam("waves.start", params.tag) as string;
+        const repo = await primaryOf(params.repo, cwd);
+        return declareWave({ ...params, tag, repo }, { cwd, env, origin }, WAVE_PLAN_STEPS);
+      },
       view: (result) => waveCard(result.wave, `${result.wave.stage === "queued" ? "declared" : "started"} wave ${result.wave.tag}`),
     }),
     "waves.add": action({
@@ -303,7 +118,7 @@ export const WAVES = namespace({
       params: { id: WAVE_ID },
       required: ["id"],
       mutates: true,
-      run: (params, { env }) => retryWave(params.id, env),
+      run: (params, { env }) => retryWave(params.id, env, waveRetryBase),
       view: (result) => {
         const lines = [`- from ${result.wave.target} at ${short(result.commit)}`, ...result.retried.map((id) => `- retried task ${short(id)}`), ...result.refused.map((task) => `- refused task ${short(task.id)}: ${task.why}`)];
         return decision(waveCard(result.wave, ""), `retried wave ${result.wave.tag}`, lines.join("\n"));
@@ -367,7 +182,7 @@ export const WAVES = namespace({
       },
       required: ["id"],
       mutates: true,
-      run: (params, { env }) => updateWave(params, env),
+      run: (params, { env }) => updateWave(params, env, WAVE_PLAN_STEPS),
       view: (result, params) =>
         decision(waveCard(result.wave, ""), result.changed ? `updated wave ${result.wave.tag}` : `wave ${result.wave.tag}: nothing changed`, params.request, [
           ...(params.title === undefined ? [] : [{ label: "title", text: params.title }]),

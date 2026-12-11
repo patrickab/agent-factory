@@ -1,4 +1,7 @@
-/** The wave runner's stages reviewing and merging: the wave review, its gates and suites, the squash merge. */
+/**
+ * The wave runner's stages reviewing and merging: the wave review, its gates and suites, the squash merge.
+ * The runner entry hands down the recording of a merged wave's points in its plan (`RecordPoints`): plan/ lies above wave.
+ */
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { type FactoryConfig } from "../base/config.ts";
@@ -7,14 +10,13 @@ import { failingTests, innerReruns, runGates, type GateStep } from "../task/gate
 import { mergeTask, rebaseWorktree, squashSubjects, type FailedGateRun, type MergedTask, type SquashLanding } from "../task/merge.ts";
 import { lookWave, waveTaskViews } from "./wave-views.ts";
 import { conflictTask, REVIEWER_FIX_CAP, reviewerFixEvents } from "./wave-fixes.ts";
-import { recordWavePoints } from "../plan/plan-points.ts";
 import { fitFix, reviewFit } from "./review-each.ts";
 import { CONFLICT_TASKS, type GateData } from "../task/state.ts";
 import { errorText, ifMissing, oneLine, outputTail, short } from "../base/util.ts";
-import type { NewWaveEvent, WaveFold } from "./wave-record.ts";
+import type { NewWaveEvent, WaveEvent, WaveFold } from "./wave-record.ts";
 import { waveDir, appendWaveEvents, noteToSupervisor } from "./wave-store.ts";
 import { testFiles } from "../task/task-shape.ts";
-import type { WaveDeclaration, WaveMerge, WaveReason } from "../answers.ts";
+import type { PointsSummary, WaveDeclaration, WaveMerge, WaveReason, WaveView } from "../answers.ts";
 import { runner, stopping, log, type StageChoice, type Chooser, choice, targetConfig, holdReviewSlot, releaseReviewSlot, reviewEachDeps } from "./wave-process.ts";
 
 /** The wave as a `Task` for the pure steps: its branch merges into its target, its request is the reviewer's. */
@@ -254,11 +256,14 @@ async function dropBranch(fold: WaveFold): Promise<void> {
   if (deleted.exitCode !== 0) log(fold.id, `the branch ${fold.branch} stays: ${outputTail(deleted.output)}`);
 }
 
+/** A merged wave's points appended to its plan's list (`recordWavePoints`), answering their counts. */
+export type RecordPoints = (view: WaveView, events: readonly WaveEvent[]) => Promise<PointsSummary>;
+
 /**
  * `merging`: the merge queue, merge gates and the fast-forward of the target. The merge gates are skipped on the
  * commit they passed on before the review (`gatedCommit`): they run again only when the target moved since.
  */
-export async function merge(fold: WaveFold): Promise<Chooser | null> {
+export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise<Chooser | null> {
   const { id } = fold;
   const task = waveTask(fold);
   const squash = fold.overrides.squash === true;
@@ -266,7 +271,7 @@ export async function merge(fold: WaveFold): Promise<Chooser | null> {
   const landed = async (merge: Omit<WaveMerge, "at">, gate: NewWaveEvent[]) => {
     if (squash) await dropBranch(fold);
     // The target moved: that is recorded even when the runner stops, the merge is not run twice.
-    return choice("merged", null, null, [...gate, { kind: "merge", ...merge }, ...(await pointsEvents(fold))]);
+    return choice("merged", null, null, [...gate, { kind: "merge", ...merge }, ...(await pointsEvents(fold, recordPoints))]);
   };
   // A runner that died after the target moved: the landing is finished, never made twice.
   if (squash) {
@@ -334,11 +339,11 @@ export async function merge(fold: WaveFold): Promise<Chooser | null> {
 }
 
 /** A wave with a plan: its points appended to the plan's list and their counts; a failure only reported, never stops the landing. */
-async function pointsEvents(fold: WaveFold): Promise<NewWaveEvent[]> {
+async function pointsEvents(fold: WaveFold, recordPoints: RecordPoints): Promise<NewWaveEvent[]> {
   if (fold.plan === null) return [];
   try {
     const { view, events } = await lookWave(fold.id);
-    return [{ kind: "points", ...(await recordWavePoints(view, events)) }];
+    return [{ kind: "points", ...(await recordPoints(view, events)) }];
   } catch (error) {
     log(fold.id, `recording the wave's points failed: ${errorText(error)}`);
     await noteToSupervisor(fold.id, `The wave's points did not reach the list of plan ${fold.plan}: ${errorText(error)}`, null);

@@ -2,14 +2,16 @@
  * The scouts namespace: `scouts.start` and `scouts.get` over the scout domain (`scouts.ts`), and the notice of an ended scout.
  * - The supervisor's notice carries only the report's head (RESULT, ANSWERS; section names from `prompts.ts`);
  *   `scouts.get` and a waited `scouts.start` answer the whole report
+ * - `scouts.start` finds the scout's caller, plan and wave overrides (`scoutCallerOf`, `wave/scout-caller.ts`) and hands them to `sendScout`
  */
-import { action, namespace, nonEmpty, repoPath, stringsParam } from "./action.ts";
+import { action, namespace, primaryOf, repoPath, stringsParam } from "./action.ts";
 import { FINAL_SCOUT_STATES } from "../answers.ts";
 import { notice, scoutCard, scoutEndTitle } from "../views/cards.ts";
 import { scoutNoticeKey, type Notice } from "../notify/notify.ts";
 import { SCOUT_REPORT_HEAD_COUNT, SCOUT_REPORT_SECTIONS } from "../agents/prompts.ts";
-import { callerOf, realPath, SCOUT_ID_ENV, SCOUT_LENGTHS, scoutDirOf, scoutTier, scoutView, sendScout, SUPERVISOR_SCOUT_TIERS, waitForScout, type ScoutView } from "../agents/scouts.ts";
-import { FactoryError, short } from "../base/util.ts";
+import { realPath, SCOUT_ID_ENV, SCOUT_LENGTHS, scoutDirOf, scoutTier, scoutView, sendScout, SUPERVISOR_SCOUT_TIERS, waitForScout, type ScoutView } from "../agents/scouts.ts";
+import { scoutCallerOf } from "../wave/scout-caller.ts";
+import { FactoryError, nonEmpty, short } from "../base/util.ts";
 
 function startTitle({ scout, timedOut, joined }: { scout: ScoutView; timedOut: boolean; joined: boolean }): string {
   const id = short(scout.id);
@@ -85,9 +87,10 @@ export const SCOUTS = namespace({
         const questions = stringsParam("scouts.start", "questions", params.questions) ?? [];
         const dir = realPath(params.repo === undefined ? (cwd ?? process.cwd()) : repoPath(params.repo, cwd));
         const writes = stringsParam("scouts.start", "writes", params.writes) ?? [];
-        const { caller, plan, wave } = await callerOf(dir, origin);
+        const { caller, plan, waveOverrides } = await scoutCallerOf(dir, origin);
         const tier = scoutTier(caller.kind, params.tier);
-        const sent = await sendScout({ caller, plan, wave, dir, concern, questions, writes, length: params.length, tier }, env);
+        const repo = await primaryOf(dir, undefined);
+        const sent = await sendScout({ caller, plan, repo, waveOverrides, dir, concern, questions, writes, length: params.length, tier }, env);
         if (params.wait !== true) return { scout: await scoutView(sent.dir), timedOut: false, joined: sent.joined };
         return { ...(await waitForScout(sent.dir, signal)), joined: sent.joined };
       },

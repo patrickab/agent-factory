@@ -15,7 +15,8 @@
  * - A `FactoryError` goes to stderr as `factory: <code>: <message>`, exit 1 (`invalid`: exit 2)
  */
 import { join } from "node:path";
-import { agentActions, agentError, factoryToolError } from "./views/agent-view.ts";
+import { agentError, factoryToolError } from "./views/agent-view.ts";
+import { agentActions } from "./actions/action.ts";
 import { ACTIONS, callAction, FactoryError } from "./core.ts";
 import { actionView, callFactoryTool, factoryToolDescription, factoryToolParameters, hasView, offeredActions } from "./actions/factory-tool.ts";
 import type { ToolRole } from "./agents/agent-roles.ts";

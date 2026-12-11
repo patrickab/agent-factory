@@ -27,12 +27,13 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { withLock } from "../base/lock.ts";
-import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "../agents/review.ts";
+import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "../agents/role-child.ts";
 import type { PiEvent } from "../pool/pi-slot-host.ts";
 import { git } from "../base/git.ts";
 import { runCommand } from "../base/run.ts";
-import { compose, deliveredUses, goalMap, type MapContext } from "../agents/context-launcher.ts";
-import { recordMapUse } from "../stats/map-use.ts";
+import { compose } from "../agents/context-launcher.ts";
+import { deliveredUses, goalMap, type MapContext } from "../agents/context-map.ts";
+import { recordMapUse } from "../agents/map-use.ts";
 import { ls } from "../base/store.ts";
 import { planScouts, type PlanScout } from "../agents/scouts.ts";
 import { waveContractName } from "./contracts.ts";
@@ -45,6 +46,7 @@ import { short } from "../base/util.ts";
 import { loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
 import { untoldContractChanges, untoldMessages, DEFAULT_THINKING, type OrchestratorTurn, type WaveFold } from "./wave-record.ts";
 import { waveDir, appendWaveEvent, readWave } from "./wave-store.ts";
+import { saveDeadTaskWork } from "../task/merge.ts";
 
 export const ORCHESTRATION_DONE_TOOL = "orchestration_done";
 export const ORCHESTRATOR_PLAN_ENV = ROLES.orchestrator.planValue;
@@ -262,7 +264,7 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     const agent = await orchestratorAgent(fold.repo, TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING));
     await appendWaveEvent(fold.id, { kind: "orchestrator_launch", agent, turn: turn.subject });
     const tip = await git(runCommand, fold.repo, ["rev-parse", `refs/heads/${fold.branch}`]);
-    const slotRequest = { repo: fold.repo, checkout: { commit: tip }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: sessionId }, cancelled: deps.cancelled };
+    const slotRequest = { repo: fold.repo, checkout: { commit: tip }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: sessionId }, cancelled: deps.cancelled, saveDeadHolderWork: saveDeadTaskWork };
     const run = await withRoleSlot(slotRequest, async (slot, folder) => {
       const map = await goalMap(folder, fold.goal ?? "", fold.base);
       const turnPrompt = await turn.prompt(folder, map);

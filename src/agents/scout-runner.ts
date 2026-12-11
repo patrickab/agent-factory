@@ -1,16 +1,17 @@
 /**
  * `bun scout-runner.ts <scout dir>`: one scout's detached runner (`scouts.ts` spawns it).
  * - Waits while `SCOUT_LIMIT` scouts of its caller run, then runs the scout in a pi-slot at the snapshot of its caller's
- *   folder (`scoutSnapshotRef`, deleted on the way out; `withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`context-launcher.ts`)
+ *   folder (`scoutSnapshotRef`, deleted on the way out; `withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`context-map.ts`)
  * - The brief is the first message itself (the host has no `@file` inlining); `prompt.md` keeps it for the record
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { compose, deliveredUses, taskMap, type DeliveredOverview } from "./context-launcher.ts";
-import { recordMapUse } from "../stats/map-use.ts";
+import { compose } from "./context-launcher.ts";
+import { deliveredUses, taskMap, type DeliveredOverview } from "./context-map.ts";
+import { recordMapUse } from "./map-use.ts";
 import { SCOUT_REPORT_BUDGETS } from "./prompts.ts";
 import { callerKey } from "./agent-runs.ts";
-import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "./review.ts";
+import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "./role-child.ts";
 import { FINAL_SCOUT_STATES } from "../answers.ts";
 import {
   readScout,
@@ -24,15 +25,29 @@ import {
   SCOUT_DIR_ENV,
   SCOUT_ID_ENV,
   SCOUT_MAP_STORE_ENV,
-  ScoutOutput,
   type ScoutDeclaration,
 } from "./scouts.ts";
 import { git } from "../base/git.ts";
 import { unlockFile, withLock } from "../base/lock.ts";
 import { runCommand } from "../base/run.ts";
-import { errorText } from "../base/util.ts";
+import { errorText, isRecord } from "../base/util.ts";
+import type { PiEvent } from "../pool/pi-slot-host.ts";
+import { saveDeadTaskWork } from "../task/merge.ts";
+import { messageText } from "../task/state.ts";
 
 const POLL_MS = 1_000;
+
+/** The report of the scout's events: its last assistant text. */
+class ScoutOutput {
+  lastText = "";
+
+  /** Reads one event of the scout's pi. */
+  event(event: PiEvent): void {
+    if (!isRecord(event) || event.type !== "message_end" || !isRecord(event.message) || event.message.role !== "assistant") return;
+    const text = messageText(event.message).trim();
+    if (text !== "") this.lastText = text;
+  }
+}
 
 /**
  * The scout's brief: the declaration's parts, filled with the map of the directories it may write (module map and
@@ -76,7 +91,7 @@ async function main(dir: string): Promise<void> {
   const snapshot = await git(runCommand, declaration.repo, ["rev-parse", scoutSnapshotRef(declaration.id)]);
   const output = new ScoutOutput();
   const run = await withRoleSlot(
-    { repo: declaration.repo, checkout: { commit: snapshot }, owner: { kind: "scout", id: declaration.id }, child: declaration.caller.kind !== "session", cancelled: () => isStopping },
+    { repo: declaration.repo, checkout: { commit: snapshot }, owner: { kind: "scout", id: declaration.id }, child: declaration.caller.kind !== "session", cancelled: () => isStopping, saveDeadHolderWork: saveDeadTaskWork },
     async (slot) => {
       const brief = await scoutBrief(declaration, slot.dir);
       const sessionId = crypto.randomUUID();

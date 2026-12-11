@@ -1,11 +1,11 @@
 /**
- * The fix tasks the factory adds itself: a wave's conflict tasks and the reviewer's `fix:` tasks, and the fix task of a
- * plan's landing stop (`landPlan` in `plan-store.ts` declares its fix wave).
+ * The fix tasks the factory adds itself: a wave's conflict tasks and the reviewer's `fix:` tasks. The fix of a plan's
+ * landing stop lives with the landing (`plan-store.ts`), which names commits the way `commitSubjects` does here.
  * - A markers commit holds both sides of a conflict between markers; its fix task resolves them on a branch started there
  */
 import { git, mergeTrees, taskBase } from "../base/git.ts";
 import { runCommand } from "../base/run.ts";
-import type { PlanState, Tier } from "../answers.ts";
+import type { Tier } from "../answers.ts";
 import { CONFLICT_TASKS } from "../task/state.ts";
 import { FactoryError } from "../base/util.ts";
 import type { NewWaveEvent, WaveConflict, WaveFold, WaveTaskEntry } from "./wave-record.ts";
@@ -103,66 +103,11 @@ export async function markersCommit(fold: WaveFold, conflict: WaveConflict): Pro
 }
 
 /** The subjects of `base..tip`'s commits on `files` as bullets, at most `SUBJECTS_SHOWN`. */
-async function commitSubjects(repo: string, base: string, tip: string, files: readonly string[]): Promise<string> {
+export async function commitSubjects(repo: string, base: string, tip: string, files: readonly string[]): Promise<string> {
   const lines = (await git(runCommand, repo, ["log", "--no-merges", "--format=%s", `${base}..${tip}`, "--", ...files])).split("\n").filter(Boolean);
   const shown = lines.slice(0, SUBJECTS_SHOWN).map((subject) => `- ${subject}`);
   if (lines.length > SUBJECTS_SHOWN) shown.push(`- and ${lines.length - SUBJECTS_SHOWN} more`);
   return shown.length === 0 ? "- (none on these files)" : shown.join("\n");
-}
-
-/** A landing stop's fix: what its task does, the commit the central branch moves to first (none: it stays), its request. */
-export type LandingFix = { stop: string; markers: string | null; request: string };
-
-const RESOLVE_MARKERS = "Resolve every conflict keeping what both sides meant, remove the markers, leave the rest as it is.";
-
-/**
- * The plan's target `targetTip` merged into its central branch at `central` with the conflict markers left, parents
- * [central, target]; the files are those of the merge, else `rebaseFiles` (a landing rebase that conflicted).
- */
-export async function targetConflictFix(plan: PlanState, central: string, targetTip: string, rebaseFiles: readonly string[] = []): Promise<LandingFix> {
-  const { repo, branch, target } = plan;
-  const base = await git(runCommand, repo, ["merge-base", central, targetTip]);
-  const merged = await mergeTrees(runCommand, repo, base, central, targetTip);
-  const files = merged.conflicts.length > 0 ? merged.conflicts : [...rebaseFiles];
-  const subject = `chore: ${target} merged into ${branch} with its conflict markers`;
-  const markers = await git(runCommand, repo, ["commit-tree", "--no-gpg-sign", merged.tree, "-p", central, "-p", targetTip, "-m", subject]);
-  const request = [
-    `Merging ${target} into the plan's central branch ${branch} conflicts. Your worktree is on the merge of ${target}'s tip ${targetTip.slice(0, 12)} into ${branch}'s ${central.slice(0, 12)}, committed with its conflict markers (<<<<<<< is ${branch}, >>>>>>> is ${target}; a file one side deleted holds the other side's version).`,
-    `The conflicting files:\n${files.map((file) => `- ${file}`).join("\n")}`,
-    `Commits of ${target} on them since ${branch} branched off:\n${await commitSubjects(repo, base, targetTip, files)}`,
-    `Commits of ${branch} on them:\n${await commitSubjects(repo, base, central, files)}`,
-    RESOLVE_MARKERS,
-  ].join("\n\n");
-  return { stop: `resolve the conflict of ${target} merged into ${branch}`, markers, request };
-}
-
-/**
- * The plan worktree's uncommitted changes, kept as commit `kept` (`git stash create`: first parent the commit they were
- * made on) under `ref`, merged onto the synced central tip `synced` with the conflict markers left, one parent `synced`.
- */
-export async function worktreeConflictFix(plan: PlanState, synced: string, kept: string, ref: string, files: readonly string[]): Promise<LandingFix> {
-  const { repo, branch, target, worktree } = plan;
-  const madeOn = await git(runCommand, repo, ["rev-parse", `${kept}^1`]);
-  const merged = await mergeTrees(runCommand, repo, madeOn, synced, kept);
-  const subject = `chore: the uncommitted changes of ${worktree} on ${branch} with their conflict markers`;
-  const markers = await git(runCommand, repo, ["commit-tree", "--no-gpg-sign", merged.tree, "-p", synced, "-m", subject]);
-  const conflicting = merged.conflicts.length > 0 ? merged.conflicts : files;
-  const request = [
-    `The plan's worktree ${worktree} held uncommitted changes that conflict with ${branch} once ${target} was merged into it. They are kept as commit ${kept.slice(0, 12)} under ${ref}, the worktree was reset clean.`,
-    `Your worktree is on ${branch}'s synced tip ${synced.slice(0, 12)} with those changes merged in, committed with their conflict markers (<<<<<<< is ${branch}, >>>>>>> is the uncommitted changes) in:\n${conflicting.map((file) => `- ${file}`).join("\n")}`,
-    `${RESOLVE_MARKERS} A change the synced tip already covers is dropped.`,
-  ].join("\n\n");
-  return { stop: `resolve the uncommitted changes of ${worktree} on ${branch}`, markers, request };
-}
-
-/** The fix of a red gate on the central branch's tip `commit`: the central branch stays. */
-export function gateFailureFix(plan: PlanState, commit: string, failure: { step: string; tail: string; log: string }): LandingFix {
-  const request = [
-    `The merge gate \`${failure.step}\` fails on the plan's central branch ${plan.branch} at ${commit.slice(0, 12)}, so the plan cannot land on ${plan.target}. Its full output: ${failure.log}`,
-    `The end of its output:\n\n${failure.tail}`,
-    "Make the gate pass: fix the code it finds broken, not the gate.",
-  ].join("\n\n");
-  return { stop: `make the merge gate ${failure.step} pass on ${plan.branch}`, markers: null, request };
 }
 
 /** How many `fix:` tasks the factory adds from a wave's fit findings; past it the wave blocks, `rejected`. */

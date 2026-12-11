@@ -7,35 +7,28 @@
  * - Its usage is its session file's (found from its caller's agent records, read by `metrics.ts`): it holds a killed scout's calls too
  * - Its runner holds the pid lock `<dir>/lock` (`lock.ts`); the starter holds it before the declaration exists, so a
  *   scout without a live holder of its lock is not starting
- * - `sendScout`: the caller is the owner of the pi-slot whose folder holds its dir (a task, wave or plan), else the task
- *   whose worktree holds it, else the calling session (`callerOf`). Its store is the repository's map (`repoStoreName`),
- *   its `writes` the directories whose overview it may write
+ * - `sendScout` takes its caller, plan, primary checkout and wave overrides from its caller (the scouts namespace finds
+ *   them from pi-slots, task and wave records). Its store is the repository's map (`repoStoreName`), its `writes` the
+ *   directories whose overview it may write
  * - A caller joins a queued or running scout of the same map on the same concern instead of starting one, whatever its plan
  * - The scout runs on its role's model: the wave's settings, else the repository's; the supervisor may pick mini or small (`scoutTier`)
  * - Imports only Bun, `node:` and plain plugin modules
  */
 import { realpathSync } from "node:fs";
 import { mkdir, readdir, readFile } from "node:fs/promises";
-import { basename, join, resolve, sep } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { repoStoreName } from "repo-map";
-import { byId, primaryOf } from "../actions/action.ts";
 import { git, snapshotCommit } from "../base/git.ts";
 import { lockFile, lockHeld, lockRunner, startRunner, unlockFile } from "../base/lock.ts";
 import { choice, line, lines, Log, record, StaleEdit, text, type Item } from "memory-store";
-import { type AgentLaunch, FINAL_SCOUT_STATES, type ScoutState, THINKING_LEVELS, type Tier, TIERS, type Usage } from "../answers.ts";
-import { lookPiSlots } from "../pool/pi-slots.ts";
+import { type AgentLaunch, FINAL_SCOUT_STATES, type ScoutState, THINKING_LEVELS, type Tier, TIERS, type Usage, type WaveOverrides } from "../answers.ts";
 import { ROLES } from "./agent-roles.ts";
 import { callerKey, latestSessionFile, readAgentRecords, type AgentCaller } from "./agent-runs.ts";
 import { runCommand } from "../base/run.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
 import { stopProcesses, type RunnerEnv } from "../base/spawn.ts";
-import type { PiEvent } from "../pool/pi-slot-host.ts";
-import { messageText } from "../task/state.ts";
-import { sessionUsage } from "../stats/metrics.ts";
-import { readTask } from "../task/tasks.ts";
-import { errorText, FactoryError, ifMissing, isRecord, jsonLines } from "../base/util.ts";
-import type { WaveFile } from "../wave/wave-record.ts";
-import { readWave } from "../wave/wave-store.ts";
+import { sessionUsage } from "./metrics.ts";
+import { byId, errorText, FactoryError, ifMissing, jsonLines } from "../base/util.ts";
 
 export const SCOUT_LIMIT = 4;
 
@@ -332,18 +325,6 @@ export async function startScout(declaration: ScoutDeclaration, env: RunnerEnv =
   return dir;
 }
 
-/** The report of the scout's events: its last assistant text. */
-export class ScoutOutput {
-  lastText = "";
-
-  /** Reads one event of the scout's pi. */
-  event(event: PiEvent): void {
-    if (!isRecord(event) || event.type !== "message_end" || !isRecord(event.message) || event.message.role !== "assistant") return;
-    const text = messageText(event.message).trim();
-    if (text !== "") this.lastText = text;
-  }
-}
-
 /** A scout started for a plan, whoever started it. */
 export type PlanScout = { id: string; caller: AgentCaller; concern: string; questions: string[]; state: ScoutState | "interrupted"; written: string[]; reportPath: string | null };
 
@@ -375,31 +356,6 @@ export function realPath(path: string): string {
   }
 }
 
-function inside(dir: string, root: string): boolean {
-  const real = realPath(root);
-  return dir === real || dir.startsWith(real + sep);
-}
-
-async function waveOrUndefined(id: string): Promise<WaveFile | undefined> {
-  return readWave(id).catch((error: unknown) => {
-    if (error instanceof FactoryError && error.code === "not_found") return undefined;
-    throw error;
-  });
-}
-
-/** The caller of a scout started in `dir`, the store of its plan and the wave whose models it runs on. */
-export async function callerOf(dir: string, origin: string | undefined): Promise<{ caller: AgentCaller; plan: string | null; wave: string | null }> {
-  const owner = (await lookPiSlots()).slots.find(({ slot }) => inside(dir, slot.dir))?.owner;
-  if (owner?.kind === "wave") {
-    const wave = await waveOrUndefined(owner.id);
-    return { caller: { kind: "wave", id: owner.id }, plan: wave?.declaration.plan ?? null, wave: owner.id };
-  }
-  if (owner?.kind === "plan") return { caller: { kind: "plan", id: owner.id }, plan: owner.id, wave: null };
-  const task = owner?.kind === "task" ? await readTask(owner.id) : undefined;
-  if (task) return { caller: { kind: "task", id: task.id }, plan: task.plan, wave: task.wave };
-  return { caller: { kind: "session", id: origin ?? null }, plan: null, wave: null };
-}
-
 /** The tiers the supervisor may pick for its scouts. */
 export const SUPERVISOR_SCOUT_TIERS = ["mini", "small"] as const satisfies readonly Tier[];
 
@@ -412,9 +368,8 @@ export function scoutTier(caller: AgentCaller["kind"], tier: unknown): Tier | un
   return tier as Tier;
 }
 
-async function scoutAgent(repo: string, waveId: string | null, tier: Tier | undefined): Promise<AgentLaunch> {
-  const wave = waveId === null ? undefined : await waveOrUndefined(waveId);
-  const settings = resolveSettings([wave?.declaration.overrides ?? (await loadSettings(repo))]);
+async function scoutAgent(repo: string, waveOverrides: WaveOverrides | null, tier: Tier | undefined): Promise<AgentLaunch> {
+  const settings = resolveSettings([waveOverrides ?? (await loadSettings(repo))]);
   // DECISION GATE: Scout model: factory, the supervisor's tier, else the calling wave's overrides, else the repo's `scout` role tier
   const launchTier = tier ?? roleTier(settings, "scout");
   return { tier: launchTier, model: settings.models[launchTier], thinking: null };
@@ -446,12 +401,26 @@ async function runningScoutOn(mapStore: string, concern: string): Promise<string
   return null;
 }
 
-/** `tier`: the supervisor's pick (`scoutTier`); absent: the `scout` role's. `writes`: directories, as given. `length`: default normal. */
-export type ScoutRequest = { caller: AgentCaller; plan: string | null; wave: string | null; dir: string; concern: string; questions: string[]; writes: string[]; length?: ScoutLength; tier?: Tier };
+/**
+ * `repo`: the primary checkout of `dir`. `waveOverrides`: the settings of the wave whose models it runs on, null: the repository's.
+ * `tier`: the supervisor's pick (`scoutTier`); absent: the `scout` role's. `writes`: directories, as given. `length`: default normal.
+ */
+export type ScoutRequest = {
+  caller: AgentCaller;
+  plan: string | null;
+  repo: string;
+  waveOverrides: WaveOverrides | null;
+  dir: string;
+  concern: string;
+  questions: string[];
+  writes: string[];
+  length?: ScoutLength;
+  tier?: Tier;
+};
 
 /** The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the scout's directory. */
 export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise<{ dir: string; joined: boolean }> {
-  const repo = await primaryOf(request.dir, undefined);
+  const { repo } = request;
   const mapStore = await repoStoreName(repo);
   const joinedDir = await runningScoutOn(mapStore, request.concern);
   if (joinedDir !== null) return { dir: joinedDir, joined: true };
@@ -459,8 +428,8 @@ export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise
   const commit = await git(runCommand, request.dir, ["rev-parse", "HEAD"]).catch(() => {
     throw new FactoryError("refused", `${request.dir} has no commit to stamp the map's facts with`);
   });
-  const { caller, plan, wave, dir, concern, questions, length = "normal" } = request;
-  const agent = await scoutAgent(repo, wave, request.tier);
+  const { caller, plan, dir, concern, questions, length = "normal" } = request;
+  const agent = await scoutAgent(repo, request.waveOverrides, request.tier);
   const declaration = { id: crypto.randomUUID(), caller, repo, cwd: dir, concern, questions, mapStore, plan, writes, length, commit, agent, createdAt: new Date().toISOString() };
   // The toplevel, not `dir`: snapshotTree stages `.` relative to its root, so a subdir would miss files.
   const toplevel = await git(runCommand, dir, ["rev-parse", "--show-toplevel"]);
@@ -476,6 +445,6 @@ export async function sendScout(request: ScoutRequest, env?: RunnerEnv): Promise
 }
 
 /** The folder of the scout whose id is `id` or starts with it. */
-export async function scoutDirOf(id: unknown): Promise<string> {
+export async function scoutDirOf(id: string): Promise<string> {
   return byId(await scoutDirs(), (dir) => dir.split("/").at(-1) ?? "", id, "scout");
 }

@@ -3,14 +3,13 @@
  * value; every role list of the factory derives from it, so a new role is one row plus its tools module.
  * - `compose` (`context-launcher.ts`) renders a row's context parts; `pi/factory-agent.ts` loads its extension
  * - A row's key order is `AGENT_ROLES`' order
- * - Imports only `node:`, `prompts.ts`, `settings.ts` (the agent dir) and types: the scout runner, the coder's pi and
- *   the pi-slot host load it
+ * - Imports only `node:`, `prompts.ts`, `settings.ts` (the agent dir, `FACTORY_EXTENSIONS`) and types: the scout
+ *   runner, the coder's pi and the pi-slot host load it
  * - Tool names are literals: the modules registering them import the launchers, which import this module
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { ContextPart } from "./context-launcher.ts";
-import type { ActionName } from "../core.ts";
 import {
   CODER_REQUEST_LINE,
   PROMPT_AGENT_COMMUNICATION,
@@ -28,15 +27,15 @@ import {
   PROMPT_TASKS,
   SCOUT_BRIEF_INSTRUCTION,
 } from "./prompts.ts";
-import { agentDir } from "../base/settings.ts";
+import { agentDir, FACTORY_EXTENSIONS } from "../base/settings.ts";
 
 /**
- * - `actions`: the `factory` tool's actions the role may call
+ * - `actions`: the `factory` tool's actions the role may call; literals (`as const`, `satisfies`), which `actions/factory-tool.ts` checks are actions
  * - `factoryTools`: tools of factory extensions the role sees; holds "factory" exactly when it has actions
  * - `otherTools`: tools of pi and other extensions; "every-loaded" = every loaded non-factory, non-hidden tool
  */
 export interface RoleTools {
-  actions: readonly ActionName[];
+  actions: readonly string[];
   factoryTools: readonly string[];
   otherTools: readonly string[] | "every-loaded";
 }
@@ -70,25 +69,25 @@ export const LENS_READING_TOOLS = ["symbol_search", "module_report", "read_symbo
 // `bash` is behind the read-only guard of these roles (`pi/read-only-bash.ts`)
 const READING_AND_BASH_TOOLS = ["read", "grep", "find", "ls", "bash", ...LENS_READING_TOOLS];
 // A user extension's tool stays visible to the roles that edit files
-const EDITING_TOOLS: RoleTools = {
-  actions: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
+const EDITING_TOOLS = {
+  actions: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"] as const,
   factoryTools: ["factory", "feedback", "map_read", "map_write", "factory_ask_supervisor", "factory_note"],
   otherTools: "every-loaded",
-};
-const TASK_REVIEWER_TOOLS: RoleTools = { actions: [], factoryTools: ["read_diff", "submit_verdict"], otherTools: READING_AND_BASH_TOOLS };
-const SCOUT_TOOLS: RoleTools = { actions: [], factoryTools: ["git", "map_read", "map_write"], otherTools: READING_AND_BASH_TOOLS };
+} satisfies RoleTools;
+const TASK_REVIEWER_TOOLS = { actions: [], factoryTools: ["read_diff", "submit_verdict"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
+const SCOUT_TOOLS = { actions: [], factoryTools: ["git", "map_read", "map_write"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
 // Its actions act on its own wave only (`factory-tool.ts`)
-const ORCHESTRATOR_TOOLS: RoleTools = {
-  actions: ["waves.add", "tasks.update", "tasks.retry", "tasks.message"],
+const ORCHESTRATOR_TOOLS = {
+  actions: ["waves.add", "tasks.update", "tasks.retry", "tasks.message"] as const,
   factoryTools: ["factory", "scout", "feedback", "contract_write", "map_read", "map_write", "ask_supervisor", "orchestration_done"],
   otherTools: READING_AND_BASH_TOOLS,
-};
-const ARCHITECT_TOOLS: RoleTools = { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_AND_BASH_TOOLS };
-const REVIEWER_TOOLS: RoleTools = {
+} satisfies RoleTools;
+const ARCHITECT_TOOLS = { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
+const REVIEWER_TOOLS = {
   actions: [],
   factoryTools: ["read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict"],
   otherTools: READING_AND_BASH_TOOLS,
-};
+} satisfies RoleTools;
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi (a coder starting its task reviewer) the latter is no path.
 const piModule = (file: string): string => join(import.meta.dirname, "..", "pi", file);
@@ -222,7 +221,7 @@ export type ToolRole = AgentRole | "supervisor";
  * The rest is reached by `help {about}` and the CLI; it holds every action the factory calls itself as "supervisor".
  * The `factory` tool leaves out the repair-marked ones (`offeredActions`); they stay callable.
  */
-export const SUPERVISOR_TOOLS: RoleTools = {
+export const SUPERVISOR_TOOLS = {
   actions: [
     "tasks.list",
     "tasks.get",
@@ -252,10 +251,10 @@ export const SUPERVISOR_TOOLS: RoleTools = {
     "plans.report",
     "scouts.start",
     "scouts.get",
-  ],
+  ] as const,
   factoryTools: ["factory", "scout", "brainstorm"],
   otherTools: "every-loaded",
-};
+} satisfies RoleTools;
 
 /** The tools and `factory` actions a role may use. */
 export function roleTools(role: ToolRole): RoleTools {
@@ -279,17 +278,6 @@ export const FACTORY_TOOLS: ReadonlySet<string> = new Set([
   ...SUPERVISOR_TOOLS.factoryTools,
   VISIBILITY_TOOL,
 ]);
-
-/** In load order; the entry goes first so its `before_agent_start` runs before pi-hashline's edit-tool swap. */
-export const FACTORY_EXTENSIONS: readonly string[] = [
-  piModule("factory-agent.ts"),
-  "npm:pi-lens",
-  "npm:@jangmanj/pi-hashline",
-  "npm:pi-rtk-optimizer",
-  "npm:pi-agent-browser-native",
-  "builtin:codemode",
-  "builtin:tool-search",
-];
 
 /** The subset of `loaded` that the role's model sees. */
 export function visibleTools(role: AgentRole, loaded: readonly string[]): string[] {

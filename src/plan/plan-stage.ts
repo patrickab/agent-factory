@@ -1,16 +1,18 @@
-/** The wave's part in its plan: landing a finished plan, the plan report. */
-import { lastEndedWave, planNameOf, wavesOfPlan } from "../plan/plan-store.ts";
+/**
+ * The wave runner's plan stage: landing a finished plan (with its minors wave first) and the plan's document for the
+ * orchestrator. Run by the wave runner (`wave-runner.ts`), which hands down `callFactoryTool` (actions/ lies above plan).
+ */
+import { planNameOf, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
+import { lastEndedWave } from "./plan-landing.ts";
 import type { PlanState } from "../answers.ts";
-import { appendPlanEvent, readPlanState } from "../plan/plan-state.ts";
-import { writePlanReport } from "../stats/plan-report.ts";
-import { MINORS_TASK, openMinorPoints } from "../plan/plan-points.ts";
+import { appendPlanEvent, readPlanState } from "./plan-state.ts";
+import { MINORS_TASK, openMinorPoints } from "./plan-points.ts";
 import { loadSettings, resolveSettings } from "../base/settings.ts";
-import { declareWave } from "./wave-start.ts";
-import { callFactoryTool } from "../actions/factory-tool.ts";
+import { declareWave } from "../wave/wave-declare.ts";
 import { errorText, FactoryError } from "../base/util.ts";
-import { waveFinal, type WaveFold } from "./wave-record.ts";
-import { readWave, noteToSupervisor } from "./wave-store.ts";
-import { log } from "./wave-process.ts";
+import { waveFinal, type WaveFold } from "../wave/wave-record.ts";
+import { noteToSupervisor } from "../wave/wave-store.ts";
+import type { FactoryToolCall } from "../wave/wave-process.ts";
 
 /**
  * The plan's last wave ended with a merge: `plans.finish` lands the plan, which notes its landing and runs the
@@ -19,7 +21,7 @@ import { log } from "./wave-process.ts";
  * landing runs again once that wave is final, and the wave's own notices tell a fix that blocks.
  * Before landing, the plan's open minor findings get one minors wave; the plan lands once it is final.
  */
-export async function landFinishedPlan(fold: WaveFold): Promise<void> {
+export async function landFinishedPlan(fold: WaveFold, callTool: FactoryToolCall): Promise<void> {
   // A store without a plan log (a bare contracts store) has nothing to land.
   const plan = fold.plan === null ? null : await readPlanState(fold.plan);
   if (plan === null) return;
@@ -32,7 +34,7 @@ export async function landFinishedPlan(fold: WaveFold): Promise<void> {
   if (isEndHandled) return;
   if (await declaresMinorsWave(fold, plan)) return;
   try {
-    await callFactoryTool({ action: "plans.finish", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
+    await callTool({ action: "plans.finish", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
   } catch (error) {
     await noteToSupervisor(fold.id, `plans.finish of ${fold.plan} did not land: ${errorText(error)}`, null, "plan_failed");
   }
@@ -61,7 +63,7 @@ async function declaresMinorsWave(fold: WaveFold, plan: PlanState): Promise<bool
       tasks: [{ key: MINORS_TASK, title, request: taskRequest, model: "small" }],
     };
     try {
-      const declared = await declareWave(params, { cwd: undefined, env: process.env, origin: fold.origin ?? undefined });
+      const declared = await declareWave(params, { cwd: undefined, env: process.env, origin: fold.origin ?? undefined }, WAVE_PLAN_STEPS);
       return { kind: "minors_declared", wave: declared.wave.id };
     } catch (error) {
       await noteToSupervisor(fold.id, `the minors wave of plan ${planName} was not declared: ${errorText(error)}`, null, "plan_failed");
@@ -72,22 +74,12 @@ async function declaresMinorsWave(fold: WaveFold, plan: PlanState): Promise<bool
 }
 
 /** The wave's plan as one document (`plans.get`'s card text); null for a store without a plan record. */
-export async function wavePlanDocument(fold: WaveFold): Promise<string | null> {
+export async function wavePlanDocument(fold: WaveFold, callTool: FactoryToolCall): Promise<string | null> {
   try {
-    const { card } = await callFactoryTool({ action: "plans.get", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
+    const { card } = await callTool({ action: "plans.get", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
     return card.text as string;
   } catch (error) {
     if (error instanceof FactoryError && error.code === "not_found") return null;
     throw error;
-  }
-}
-
-/** Rewrites the report of the wave's plan, if it has one; a failure is only logged: it must not fail the runner's step. */
-export async function rewritePlanReport(id: string): Promise<void> {
-  try {
-    const { fold } = await readWave(id);
-    if (fold.plan !== null) await writePlanReport(fold.plan);
-  } catch (error) {
-    log(id, `rewriting the plan's report: ${errorText(error)}`);
   }
 }

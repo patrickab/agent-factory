@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { recordAgentLaunch, type AgentCaller } from "../agents/agent-runs.ts";
 import type { AgentRole } from "../agents/agent-roles.ts";
-import { contextPart, recordContext, type AgentContext } from "../agents/context-launcher.ts";
+import { contextPart, recordContext, type AgentContext } from "../agents/agent-contexts.ts";
 import { callAction } from "../core.ts";
 import { caseDir, expectError, useCoreFixture } from "../task/core-test-kit.ts";
 

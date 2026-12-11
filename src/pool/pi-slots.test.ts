@@ -4,8 +4,9 @@ import { dirname, join } from "node:path";
 import { caseDir, git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 import { procStart } from "../base/lock.ts";
 import { acquireSlot, lookPiSlots, type SlotLease, type SlotOwner } from "./pi-slots.ts";
-import { detachOrphanedBranch } from "../wave/wave-start.ts";
+import { detachOrphanedBranch } from "../wave/wave-cancel.ts";
 import { writeTask } from "../task/tasks.ts";
+import { saveDeadTaskWork } from "../task/merge.ts";
 
 useCoreFixture();
 
@@ -19,7 +20,7 @@ function commit(repo: string, file: string): string {
 }
 
 async function acquire(repo: string, owner: SlotOwner): Promise<SlotLease | null> {
-  return await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner, stop: never });
+  return await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner, stop: never, saveDeadHolderWork: saveDeadTaskWork });
 }
 
 describe("acquireSlot on temp git repositories", () => {
@@ -44,7 +45,7 @@ describe("acquireSlot on temp git repositories", () => {
     const repo = makeRepo(true, "a");
     const holder = (await acquire(repo, { kind: "task", id: "t1" }))!;
 
-    const child = (await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner: { kind: "scout", id: "s1" }, child: true, stop: never }))!;
+    const child = (await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner: { kind: "scout", id: "s1" }, child: true, stop: never, saveDeadHolderWork: saveDeadTaskWork }))!;
 
     expect(child.slot.id).not.toBe(holder.slot.id);
     const look = await lookPiSlots();
@@ -78,7 +79,7 @@ describe("acquireSlot on temp git repositories", () => {
     process.env.FACTORY_PI_SLOTS = "1";
     const repo = makeRepo(true, "a");
     const holder = (await acquire(repo, { kind: "task", id: "t1" }))!;
-    const child = (await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner: { kind: "scout", id: "s1" }, child: true, stop: never }))!;
+    const child = (await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner: { kind: "scout", id: "s1" }, child: true, stop: never, saveDeadHolderWork: saveDeadTaskWork }))!;
 
     rmSync(child.slot.dir, { recursive: true, force: true });
     await expect(child.release()).rejects.toThrow();
@@ -114,7 +115,8 @@ describe("acquireSlot on temp git repositories", () => {
       script,
       `import { writeFileSync } from "node:fs";\n` +
         `import { acquireSlot } from ${JSON.stringify(join(import.meta.dir, "pi-slots.ts"))};\n` +
-        `const lease = await acquireSlot({ repo: ${JSON.stringify(repo)}, checkout: { branch: ${JSON.stringify(branch)} }, owner: { kind: "task", id: ${JSON.stringify(id)} }, stop: () => false });\n` +
+        `import { saveDeadTaskWork } from ${JSON.stringify(join(import.meta.dir, "..", "task", "merge.ts"))};\n` +
+        `const lease = await acquireSlot({ repo: ${JSON.stringify(repo)}, checkout: { branch: ${JSON.stringify(branch)} }, owner: { kind: "task", id: ${JSON.stringify(id)} }, stop: () => false, saveDeadHolderWork: saveDeadTaskWork });\n` +
         `writeFileSync(lease!.slot.dir + "/work.txt", "work");\n`,
     );
     expect(await Bun.spawn(["bun", script], { env: process.env }).exited).toBe(0);

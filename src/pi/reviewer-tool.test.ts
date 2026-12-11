@@ -8,7 +8,7 @@ import { openBrainstorm } from "../plan/brainstorm.ts";
 import { FACTORY_TOOLS } from "../agents/agent-roles.ts";
 import { describe, expect, test } from "bun:test";
 import { callAction } from "../core.ts";
-import { noticeInputs } from "../wave/wave-views.ts";
+import { noticeInputs } from "../views/tree-input.ts";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { approvedPlanStore, assignAgentValues, caseDir, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 import type { PlanState, WaveView } from "../answers.ts";

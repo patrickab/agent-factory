@@ -2,14 +2,13 @@
  * The gates namespace: `gates.prove`, a branch's merge_gates proven in the background (`gates-prove.ts`), and the
  * notices of a proof that ended or was interrupted.
  */
-import { action, namespace, nonEmpty, primaryOf, REPO } from "./action.ts";
+import { action, namespace, primaryOf, REPO } from "./action.ts";
 import { lineNotice, notice, proofCard } from "../views/cards.ts";
-import { proofView, startProof, type ProofView } from "../task/gates-prove.ts";
-import { checkedOutBranch, git } from "../base/git.ts";
-import { requireTarget } from "../task/launch.ts";
+import { proveBranch, type ProofView } from "../wave/gates-prove.ts";
+import { checkedOutBranch } from "../base/git.ts";
 import type { Notice } from "../notify/notify.ts";
 import { runCommand } from "../base/run.ts";
-import { FactoryError } from "../base/util.ts";
+import { FactoryError, nonEmpty } from "../base/util.ts";
 
 /** An ended or interrupted proof of a Pi session: key `proof:<id>:<event>`. */
 function proofNotices(proofs: readonly ProofView[]): Notice[] {
@@ -47,9 +46,7 @@ export const GATES = namespace({
         const given = params.branch === undefined ? undefined : nonEmpty(params.branch)?.trim();
         if (params.branch !== undefined && given === undefined) throw new FactoryError("invalid", "gates.prove: branch must not be empty");
         const branch = given ?? (await checkedOutBranch(runCommand, cwd));
-        await requireTarget(repo, branch);
-        const commit = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
-        return { proof: await proofView(await startProof(repo, branch, commit, origin ?? null, env ?? process.env)) };
+        return { proof: await proveBranch(repo, branch, origin ?? null, env ?? process.env) };
       },
       view: (result) => proofCard(result.proof, `proving the gates of ${result.proof.branch}`),
     }),

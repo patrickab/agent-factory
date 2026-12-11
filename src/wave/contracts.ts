@@ -19,13 +19,12 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import { nonEmpty } from "../actions/action.ts";
 import { messageTask } from "../task/launch.ts";
 import { factoryHome } from "../base/settings.ts";
 import { apply, facts, ls, memoryStoreRoot } from "../base/store.ts";
 import { withLock } from "../base/lock.ts";
-import { errorText, FactoryError, isRecord } from "../base/util.ts";
-import { lastFactoryState } from "../task/runner.ts";
+import { errorText, FactoryError, isRecord, nonEmpty } from "../base/util.ts";
+import { lastFactoryState } from "../task/session-inbox.ts";
 import { listTasks, readTask, tasksById, writeTask, type ContractStamp, type TaskRecord } from "../task/tasks.ts";
 import type { ContractRef } from "../task/task-shape.ts";
 import { appendWaveEvent, appendWaveEvents, listWaves, pokeWave } from "./wave-store.ts";

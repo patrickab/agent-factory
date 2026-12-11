@@ -72,15 +72,15 @@ What the factory is and how it works: `README.md`. Its views: `VIEWS.md`. This f
 Where a model, tier or thinking level is chosen or whether a stage runs is decided; each is marked `DECISION GATE:` in the code.
 - Model of a role: `src/base/settings.ts` `roleModel`; rounds limit: `MAX_ROUNDS_LIMIT`/`maxRounds` setting
 - Coder tier per task: `src/base/settings.ts` `coderModels` (spec `model`); change: `src/wave/wave-update.ts` (tasks.update)
-- Task models and settings: `src/task/launch.ts` (settings), `src/actions/actions-tasks.ts` (tasks.start run)
+- Task models and settings: `src/task/launch.ts` (settings), `src/wave/wave-task-steps.ts` `startLoneTask` (tasks.start run)
 - Task tier and thinking level chosen by the supervisor per call: `src/actions/actions-tasks.ts` `tasks.start`; the level set in `src/pool/pi-slot-host-runner.ts`; tiers allowed per role: `src/base/settings.ts` `TASK_TIERS`, `taskCoderTier`
-- Wave models, rounds, review and thinking: `src/wave/wave-start.ts` `declareWave`; default level: `src/wave/wave-record.ts` `DEFAULT_THINKING`
+- Wave models, rounds, review and thinking: `src/wave/wave-declare.ts` `declareWave`; default level: `src/wave/wave-record.ts` `DEFAULT_THINKING`
 - Orchestrator thinking and model: `src/wave/orchestrator.ts` `TURN_THINKING`, turn launch
 - Architect model and thinking: `src/plan/architect.ts` `architectTurnResult`
 - Reviewer and scout models: `src/wave/review-each.ts`, `src/agents/scouts.ts` `scoutAgent`
 - Scout tier: the supervisor's `mini` or `small`, refused for a factory agent's scout: `src/agents/scouts.ts` `scoutTier`
 - Whether the architect runs: `src/plan/architect.ts` `architectPending`, `startArchitect`; `src/plan/architect-runner.ts` its one turn
-- Thinking level of an approved specification's wave: `src/plan/plan-store.ts` `startApprovedPlan`
+- Thinking level of an approved specification's wave: `src/plan/plan-approval.ts` `startApprovedPlan`
 - Which wave stage runs: `src/wave/wave-runner.ts` `step`; orchestrator ruling: `src/wave/wave-record.ts` `awaitsWaveRuling`
 - Whether a task is reviewed or gets another round: `src/task/pipeline.ts`
 
@@ -108,6 +108,9 @@ a model or the network.
   in `src/actions/namespaces.ts`; its actions, views and notices register from there. One registration serves the CLI and the
   Pi tool. A new action or field updates its spec (summary and params); `README.md` and `VIEWS.md` change only when a
   concept changes
+- A namespace module only turns params into typed input and formats the answer. The step an action calls lives in its
+  area and takes typed input (no `unknown` param value, no `ActionContext`), e.g. `src/wave/wave-retry.ts`,
+  `src/wave/wave-task-steps.ts`
 - A new agent role is one row in `ROLES` (`src/agents/agent-roles.ts`) plus its tools module; every role list derives from
   that table. Every launch of an agent goes through `runTaskCommand` or `runRoleChildOnce`, which append its agent
   record; a reader finds an agent's sessions from its records, never from a role's own paths
@@ -118,26 +121,39 @@ a model or the network.
 
   | Directory | Holds |
   | --- | --- |
-  | `src/` | The outside contract and entry points only: `core.ts`, `cli.ts`, `answers.ts`, `answer-samples.ts`, `release.ts` |
-  | `src/base/` | Helpers every area shares: util, locks, commands, spawn, git, memory store, `factory.yaml`, settings, models |
+  | `src/base/` | Helpers every area shares: util, locks, commands, spawn, git, memory store, `factory.yaml`, settings and `Schema`, models, the card model (`card.ts`) |
   | `src/pool/` | The machine-wide pools: the one pool, pi-slots and their host, test slots |
-  | `src/agents/` | What an agent starts with and the read-only children: the role table, agent records, launch contexts, prompts, reviewer, scouts |
-  | `src/task/` | One task: its state, record, round pipeline, gates and their proofs, merge, merge queue, runner |
-  | `src/wave/` | One wave: its record, store and fold, task start rules, runner and stages, orchestrator, contracts |
-  | `src/plan/` | One plan: its store and state, architect, brainstorm, points, feedback |
-  | `src/views/` | The view models every surface renders: cards, tree rows, widget, details, the agent's text |
+  | `src/agents/` | What an agent starts with and what it costs: the role table, agent records, launch contexts (composing, records, map parts), prompts, the run of every read-only role child (`role-child.ts`), scouts, metrics, map use |
+  | `src/task/` | One task: its state, record, round pipeline, gates, reviewer, merge, merge queue, steps that need no wave, runner |
+  | `src/wave/` | One wave: its record, store and fold, declaration, queue, task start rules and task steps, gate proofs, the runner and its build and review stages, orchestrator, contracts, the wave's own fix tasks, the wave's look |
+  | `src/plan/` | One plan: its store and state, approval, landing and its fix waves, the wave runner's plan stage, architect, brainstorm, points, feedback |
+  | `src/stats/` | What a run records for the retro: the plan report, cold resumes, tool failures |
+  | `src/views/` | The view models every surface renders: cards, tree rows, widget, details, the agent's text, the answers built from waves and plans, the plan card |
   | `src/notify/` | Notices, their exactly-once delivery record, decisions |
-  | `src/stats/` | What a run records for the retro: metrics, the plan report, cold resumes, map use, tool failures |
-  | `src/actions/` | The action registry, one module per namespace, the `factory` tool |
+  | `src/actions/` | The action registry (`ACTIONS`, `callAction`), one module per namespace, the `factory` tool |
   | `src/pi/` | The Pi extension: task pipeline hooks, tools, notifier, TUI |
+  | `src/` | The outside contract and entry points only: `core.ts`, `cli.ts`, `answers.ts`, `answer-samples.ts`, `release.ts` |
   | `src/scenarios/` | End-to-end scenario tests and their kit |
 
-  A test file and a test kit live next to the module they test. A runner entry (`runner.ts`, `wave-runner.ts`,
-  `scout-runner.ts`, `architect-runner.ts`, `pi-slot-host-runner.ts`) lives beside the module that spawns it: that
-  module finds it through its own directory
+  A test file and a test kit live next to the module they test. A runner entry (`src/task/runner.ts`,
+  `src/wave/wave-runner.ts`, `src/agents/scout-runner.ts`, `src/plan/architect-runner.ts`,
+  `src/pool/pi-slot-host-runner.ts`) lives beside the module that spawns it: that module finds it through its own directory
+- Areas import in one direction (the table's order). A module imports only its own tier or a lower one; type-only and
+  dynamic relative imports count. `src/area-order.test.ts` holds the tier table and enforces it:
+
+  `base` < `pool` < `agents` < `task` < `wave` < `plan` < `stats`, `views`, `notify` (one tier) < `actions` < `pi` and the entry points
+
+  - `src/answers.ts` imports nothing, so every tier may import it
+  - Entry points are every `src/*.ts` but `answers.ts`, and the runner entries. A runner entry is its process's
+    composition root: it may import every tier and hands the lower modules what they need; no module imports it
+  - A lower tier gets what a higher one owns as a parameter from its caller or the composing entry: no registry filled
+    by an import's side effect, no dynamic import to dodge a cycle. A type a lower tier needs lives in the lowest tier
+    that uses it
+  - Not checked: tests, test kits, `src/test-preload.ts`, `src/scenarios/`, `scripts/`
 - Wave code is split by concern; a change goes to the module of its concern (each module's header says which). The
-  wave runner's stage modules (`src/wave/wave-process.ts`, `src/wave/wave-build.ts`, `src/wave/wave-review.ts`, `src/wave/wave-plan.ts`)
-  are imported only by the runner, each other and tests, never by a namespace or domain module, the CLI or the Pi plugin
+  wave runner's stage modules (`src/wave/wave-process.ts`, `src/wave/wave-build.ts`, `src/wave/wave-review.ts`,
+  `src/plan/plan-stage.ts`) are imported only by the runner, each other and tests, never by a namespace or domain
+  module, the CLI or the Pi plugin
 - Run a single test file with `env bun test <file>`: an output filter on some machines rewrites plain `bun test` output
   to a wrong summary
 - Every enumeration has one home; everything else reads it, and a new member is added there and nowhere else. Every

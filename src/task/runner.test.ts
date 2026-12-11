@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseDir, fakeRecord, git, ID_1, ID_2, makeRepo, noted, stateOf, stopPiSlotHosts, TASK_AGENTS, until, useCoreFixture } from "./core-test-kit.ts";
-import { readAgentContexts } from "../agents/context-launcher.ts";
+import { readAgentContexts } from "../agents/agent-contexts.ts";
 import { sendCommand } from "./launch.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
 import { taskLaunch } from "./runner.ts";

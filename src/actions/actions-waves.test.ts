@@ -11,16 +11,17 @@ import { loadSettings, resolveSettings, saveSettings, WAVE_TIERS } from "../base
 import { orchestratorHome } from "../wave/orchestrator.ts";
 import { seedOrchestratorRecord } from "../wave/wave-test-kit.ts";
 import { sessionWave } from "../pi/task-session.ts";
-import { failingProof, proofsDir, proofView } from "../task/gates-prove.ts";
+import { failingProof, proofsDir, proofView } from "../wave/gates-prove.ts";
 import { landHooksDir } from "../task/land-hook.ts";
 import { stopRunners } from "../task/launch.ts";
 import { writeStore } from "../base/store-test-kit.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
-import { lastFactoryState } from "../task/runner.ts";
+import { lastFactoryState } from "../task/session-inbox.ts";
 import { listTasks, taskLockPath, writeTask, type TaskRecord } from "../task/tasks.ts";
 import { DEFAULT_THINKING } from "../wave/wave-record.ts";
 import { liveWaveRunners, stopWaveRunners, waveLockPath, appendWaveEvent, createWave, listWaves, readWave } from "../wave/wave-store.ts";
-import { landFinishedPlan } from "../wave/wave-plan.ts";
+import { landFinishedPlan } from "../plan/plan-stage.ts";
+import { callFactoryTool } from "./factory-tool.ts";
 import type { PlanState, WaveView } from "../answers.ts";
 
 useCoreFixture();
@@ -360,7 +361,7 @@ describe("waves", () => {
     await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
     const notes = async () => (await readWave(id)).events.filter((event) => event.kind === "note");
 
-    await landFinishedPlan((await readWave(id)).fold);
+    await landFinishedPlan((await readWave(id)).fold, callFactoryTool);
     expect(await notes()).toEqual([]);
     expect(await callAction("plans.finish", { plan: plan.plan }, { cwd: repo })).toHaveProperty("proof");
 
@@ -795,7 +796,8 @@ describe("waiting on waves and the wave actions", () => {
     writeFileSync(
       script,
       `import { acquireSlot } from ${JSON.stringify(join(import.meta.dir, "..", "pool", "pi-slots.ts"))};\n` +
-        `const lease = await acquireSlot({ repo: ${JSON.stringify(repo)}, checkout: { branch: "main-factory-w1" }, owner: { kind: "wave", id: ${JSON.stringify(WAVE())} }, stop: () => false });\n` +
+        `import { saveDeadTaskWork } from ${JSON.stringify(join(import.meta.dir, "..", "task", "merge.ts"))};\n` +
+        `const lease = await acquireSlot({ repo: ${JSON.stringify(repo)}, checkout: { branch: "main-factory-w1" }, owner: { kind: "wave", id: ${JSON.stringify(WAVE())} }, stop: () => false, saveDeadHolderWork: saveDeadTaskWork });\n` +
         `console.log(lease!.slot.dir);\n`,
     );
     const holder = Bun.spawn(["bun", script], { stdout: "pipe", env: process.env });

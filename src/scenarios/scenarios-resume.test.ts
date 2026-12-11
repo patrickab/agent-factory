@@ -2,7 +2,7 @@
 import { afterEach, expect } from "bun:test";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { worktreePath } from "../task/launch.ts";
+import { worktreePath } from "../base/git.ts";
 import { lastSlotDir, sessionFolder } from "../base/session-move.ts";
 import { scenario, write, type Case, type Script } from "./scenario-kit.ts";
 import { listTasks } from "../task/tasks.ts";

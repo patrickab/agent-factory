@@ -39,7 +39,7 @@ try {
   const { orchestratorHome } = await import("../src/wave/orchestrator.ts");
   const { appendPlanEvent } = await import("../src/plan/plan-state.ts");
   const { writeTask } = await import("../src/task/tasks.ts");
-  const { recordWaveKept } = await import("../src/wave/wave-views.ts");
+  const { recordWaveKept } = await import("../src/wave/wave-kept.ts");
   const { appendWaveEvent, createWave, waveReviewsDir } = await import("../src/wave/wave-store.ts");
   type State = import("../src/answers.ts").State;
   type TaskRecord = import("../src/task/tasks.ts").TaskRecord;

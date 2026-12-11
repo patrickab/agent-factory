@@ -1,108 +1,40 @@
 /**
- * The tasks namespace: every `tasks.*` action over the task domain (`task-views.ts`, `task-steps.ts`), the change of a
- * wave's task (`wave-update.ts`) and the supervisor's completion signal `tasks.wait`.
+ * The tasks namespace: every `tasks.*` action over the task's steps (`task-steps.ts`, `wave/wave-task-steps.ts`), the
+ * change of a wave's task (`wave-update.ts`) and the supervisor's completion signal `tasks.wait` (`wave-wait.ts`).
  * - `tasks.retry` and `tasks.message` name their task by `id` or by `wave` and `key` (`namedTaskId`)
- * - `tasks.wait` polls until the watched tasks and waves rest or one needs attention, or the timeout passes. A queued
- *   wave that can still start does neither: it starts once the waves it waits for merge
+ * - `tasks.start` checks its params here; `startLoneTask` checks its models and target and launches it
  * - A session file is parsed again only when it changed (`sessionSummary`)
  */
-import { setTimeout as sleep } from "node:timers/promises";
-import { action, ID, namespace, nonEmpty, primaryOf, REPO, stringsParam, TAG, TAG_FILTER, tagParam, WAIT_TIMEOUT_MS } from "./action.ts";
-import { TASK_LANES, TASK_ROLES, THINKING_LEVELS, TIERS, type WaveView } from "../answers.ts";
-import { card, decision, proofCard, taskCard, taskState, waveCard, waveState } from "../views/cards.ts";
+import { action, ID, namespace, primaryOf, REPO, stringsParam, TAG, TAG_FILTER, tagParam, WAIT_TIMEOUT_MS } from "./action.ts";
+import { TASK_LANES, TASK_ROLES, THINKING_LEVELS, TIERS } from "../answers.ts";
+import { decision, proofCard, taskCard, taskState, waveCard, waveState } from "../views/cards.ts";
+import { card } from "../base/card.ts";
 import { requireConventionalTitle } from "../task/commitmsg.ts";
 import { taskCause, waveCause } from "../notify/decisions.ts";
-import { findProof, proofNeedsAttention, proofRests, proofView, type ProofView } from "../task/gates-prove.ts";
-import { checkedOutBranch, diffFileCounts, git, treeDiff } from "../base/git.ts";
-import { deleteTask, launchTask, localBranchExists } from "../task/launch.ts";
-import { requireModels } from "../base/models.ts";
-import { runCommand } from "../base/run.ts";
-import { taskMainBranch } from "../task/runner.ts";
-import { checkSettings, loadSettings, resolveSettings, roleModel, schemaOf, TASK_TIERS, taskCoderTier, WAVE_TIERS } from "../base/settings.ts";
+import { checkSettings, schemaOf, TASK_TIERS, WAVE_TIERS } from "../base/settings.ts";
 import { isFinal } from "../task/state.ts";
 import { TASK_BODY_PROPERTIES } from "../task/task-shape.ts";
+import { taskDiff } from "../task/task-steps.ts";
+import { taskTimeline, tasksIn } from "../task/task-views.ts";
+import { fromParam } from "../plan/brainstorm.ts";
 import {
-  approveRestingTask,
+  approveTask,
+  cancelCheckedTask,
   cancelPendingWaveTask,
-  cancelTask,
-  droppedWork,
   findTask,
   findTaskOrPending,
-  fromParam,
   isPending,
   messageTask,
   namedTaskId,
-  pokeWaveOf,
-  requireAction,
-  requireNoOpenWaveBranch,
-  retryRestingTask,
-  withTaskLock,
-} from "../task/task-steps.ts";
-import { needsAttention, rests, taskTimeline, tasksIn, taskView, type TaskView } from "../task/task-views.ts";
-import { listTasks, tasksById, type TaskRecord } from "../task/tasks.ts";
-import { FactoryError, plural, short } from "../base/util.ts";
-import type { WaveFile } from "../wave/wave-record.ts";
-import { listWaves, readWave, findWave } from "../wave/wave-store.ts";
+  removeTask,
+  retryTask,
+  startLoneTask,
+} from "../wave/wave-task-steps.ts";
+import { FactoryError, nonEmpty, plural, short } from "../base/util.ts";
+import { findWave } from "../wave/wave-store.ts";
 import { updateTask } from "../wave/wave-update.ts";
-import { lookWave, waveLookRests, waveNeedsAttention, isRedOnBase } from "../wave/wave-views.ts";
-
-const WAIT_POLL_MS = 500;
-
-/** What a `tasks.wait` watches, read again on every poll: new tasks and waves of a tag count as they appear. */
-type Watched = () => Promise<{ records: TaskRecord[]; waves: WaveFile[]; proofs?: string[] }>;
-
-/** `proofs` only when the wait watches gate proofs: the answer of every other wait is as before. */
-export type WaitAnswer = { tasks: TaskView[]; waves: WaveView[]; proofs?: ProofView[]; attention: string[]; timedOut: boolean };
-
-/**
- * `tasks.wait`: polls the watched tasks and waves until all rest, one needs attention, the deadline passes or nothing
- * is watched. A cancelled task of a watched wave needs no attention: it left the wave, which goes on without it.
- */
-async function waitForTasks(watched: Watched, timeoutMs: number, signal: AbortSignal | undefined): Promise<WaitAnswer> {
-  const deadline = Date.now() + timeoutMs;
-  while (true) {
-    if (signal?.aborted) throw new FactoryError("failed", "tasks.wait was aborted");
-    const timedOut = Date.now() >= deadline;
-    const { records, waves: files, proofs: proofIds = [] } = await watched();
-    const waveIds = new Set(files.map((file) => file.declaration.id));
-    // A watched wave's task counts once its wave names it: its record exists before, and a fast coder may rest there
-    // while the wave's view still shows the task pending, without its id.
-    const named = new Set(files.flatMap((file) => file.fold.tasks.filter((task) => task.started).map((task) => task.id)));
-    const recorded = records.filter((record) => record.wave === null || !waveIds.has(record.wave) || named.has(record.id));
-    // One read of the task records and the waves for every watched wave, as `waves.list` does.
-    const all = files.length === 0 ? [] : await listWaves();
-    const read = { records: files.length === 0 ? new Map() : await tasksById() };
-    const [tasks, looks, proofs] = await Promise.all([Promise.all(recorded.map((record) => taskView(record))), Promise.all(files.map((file) => lookWave(file.declaration.id, all, read))), Promise.all(proofIds.map(proofView))]);
-    // A watched wave answers for its cancelled task (it left the wave) and its task red on base (the wave blocks on it).
-    const isWavesToAnswer = (view: TaskView) => view.wave !== null && waveIds.has(view.wave) && (view.state === "cancelled" || isRedOnBase(view));
-    const attention = [
-      ...tasks.filter((view) => needsAttention(view) && !isWavesToAnswer(view)).map((view) => view.id),
-      ...looks.filter(waveNeedsAttention).map((look) => look.view.id),
-      ...proofs.filter(proofNeedsAttention).map((proof) => proof.id),
-    ];
-    const answer = { tasks, waves: looks.map((look) => look.view), ...(proofs.length === 0 ? {} : { proofs }), attention };
-    if ((tasks.every(rests) && looks.every(waveLookRests) && proofs.every(proofRests)) || attention.length > 0) return { ...answer, timedOut: false };
-    if (timedOut) return { ...answer, timedOut: true };
-    // An abort ends the sleep; the loop head answers it.
-    await sleep(Math.max(0, Math.min(WAIT_POLL_MS, deadline - Date.now())), undefined, { signal }).catch(() => undefined);
-  }
-}
-
-/** The watched subjects of a `tasks.wait` given its ids: resolved once, so a prefix that turns ambiguous later does not end the wait. */
-async function watchedIds(ids: readonly string[]): Promise<Watched> {
-  const records: TaskRecord[] = [];
-  const proofs: string[] = [];
-  for (const id of ids) {
-    // An id no task has may be a proof's.
-    const record = await findTask(id).catch(async (error: unknown) => {
-      if (!(error instanceof FactoryError && error.code === "not_found")) throw error;
-      proofs.push(await findProof(id).catch(() => Promise.reject(error)));
-      return undefined;
-    });
-    if (record !== undefined) records.push(record);
-  }
-  return async () => ({ records, waves: [], proofs });
-}
+import { taskView } from "../wave/wave-views.ts";
+import { waitForTasks, watchedIds, watchedTag, watchedWave } from "../wave/wave-wait.ts";
 
 /** A text param that must not be empty. */
 function requiredText(action: string, key: string, value: string): string {
@@ -163,17 +95,7 @@ export const TASKS = namespace({
       params: { id: ID },
       required: ["id"],
       mutates: false,
-      run: async (params) => {
-        const record = await findTask(params.id);
-        const target = await taskMainBranch(record.sessionDir, record.sessionId);
-        if (target === undefined) throw new FactoryError("refused", `task ${short(record.id)} has not started yet, so it has no diff`);
-        if (!(await localBranchExists(record.repo, record.branch))) throw new FactoryError("refused", `the branch ${record.branch} of task ${short(record.id)} does not exist`);
-        const base = await git(runCommand, record.repo, ["merge-base", `refs/heads/${record.branch}`, `refs/heads/${target}`]);
-        const tree = await git(runCommand, record.repo, ["rev-parse", `refs/heads/${record.branch}^{tree}`]);
-        const diff = await treeDiff(runCommand, record.repo, base, tree);
-        const files = await diffFileCounts(runCommand, record.repo, base, tree);
-        return { diff: diff.patch, files };
-      },
+      run: async (params) => taskDiff(await findTask(params.id)),
       view: (result) => {
         if (result.files.length === 0) return card("action", "quiet", "no changes");
         const added = result.files.reduce((sum, file) => sum + file.added, 0);
@@ -221,15 +143,7 @@ export const TASKS = namespace({
         const overrides = checkSettings(params.overrides, "task", "overrides.");
         const repo = await primaryOf(params.repo, cwd);
         const from = await fromParam(repo, params.from, origin ?? null);
-        const stored = await loadSettings(repo);
-        const resolved = resolveSettings([stored, overrides]);
-        // DECISION GATE: Task coder and reviewer models: factory, from the resolved settings' role tiers; the supervisor's per-call tier and thinking level
-        await requireModels({ coder: resolved.models[taskCoderTier(resolved, role ?? "coder", tier)], reviewer: roleModel(resolved, "reviewer") });
-        const target = await checkedOutBranch(runCommand, cwd);
-        await requireNoOpenWaveBranch(repo, target);
-        // Again once the branch exists: a wave declared on the branch meanwhile (a racing `waves.start`) wins.
-        const beforeRecord = (branch: string) => requireNoOpenWaveBranch(repo, branch);
-        return taskView(await launchTask({ repo, title, request, overrides, target, role, lane, from, tier, thinking, tag, origin: origin ?? null, signal, env, beforeRecord }));
+        return startLoneTask({ repo, title, request, overrides, cwd, role, lane, from, tier, thinking, tag, origin: origin ?? null, signal, env });
       },
       view: (result) => taskCard(result, `started task ${short(result.id)}`),
     }),
@@ -241,8 +155,7 @@ export const TASKS = namespace({
       mutates: true,
       run: async (params, { env }) => {
         const record = await findTask(params.id);
-        await approveRestingTask(record, env);
-        await pokeWaveOf(record, env);
+        await approveTask(record, env);
         return taskView(record);
       },
       view: (result) => taskCard(result, `approved task ${short(result.id)}`),
@@ -260,9 +173,7 @@ export const TASKS = namespace({
       run: async (params, { env }) => {
         const record = await findTask(await namedTaskId(params, "tasks.retry"));
         const message = params.message === undefined ? undefined : requiredText("tasks.retry", "message", params.message);
-        await retryRestingTask(record, env);
-        if (message === undefined) await pokeWaveOf(record, env);
-        else await messageTask(record, message, env);
+        await retryTask(record, message, env);
         return taskView(record);
       },
       view: (result) => decision(taskCard(result, ""), `retried task ${short(result.id)}`),
@@ -281,8 +192,7 @@ export const TASKS = namespace({
       run: async (params, { env }) => {
         const record = await findTaskOrPending(params.id);
         if (isPending(record)) return cancelPendingWaveTask(record, env);
-        await requireAction(record, await taskView(record), "tasks.cancel");
-        await cancelTask(record, env);
+        await cancelCheckedTask(record, env);
         return taskView(record);
       },
       view: (result) =>
@@ -299,18 +209,7 @@ export const TASKS = namespace({
       params: { id: ID, force: { type: "boolean", description: "Also drop commits its target branch lacks and uncommitted changes" } },
       required: ["id"],
       mutates: true,
-      run: async (params) => {
-        const record = await findTask(params.id);
-        return withTaskLock(
-          record,
-          (view) => requireAction(record, view, "tasks.remove"),
-          async () => {
-            const dropped = await droppedWork(record, params.force === true);
-            await deleteTask(record);
-            return { removed: record.id, dropped };
-          },
-        );
-      },
+      run: async (params) => removeTask(await findTask(params.id), params.force === true),
       view: (result) => card("action", "quiet", `removed task ${short(result.removed)}`, { id: short(result.removed), rows: result.dropped ? [{ label: "dropped", text: result.dropped }] : [] }),
     }),
     "tasks.message": action({
@@ -362,12 +261,8 @@ export const TASKS = namespace({
         if ([ids, tag, wave].filter((given) => given !== undefined).length !== 1) throw new FactoryError("invalid", "tasks.wait needs exactly one of ids, tag and wave");
         const timeoutMs = params.timeoutMs ?? WAIT_TIMEOUT_MS.default;
         if (ids !== undefined) return waitForTasks(await watchedIds(ids), timeoutMs, signal);
-        if (wave !== undefined) {
-          const id = (await findWave(wave)).declaration.id;
-          return waitForTasks(async () => ({ records: (await listTasks()).filter((record) => record.wave === id), waves: [await readWave(id)] }), timeoutMs, signal);
-        }
-        const group = tag as string;
-        return waitForTasks(async () => ({ records: await tasksIn(undefined, group), waves: await listWaves({ tag: group }) }), timeoutMs, signal);
+        if (wave !== undefined) return waitForTasks(watchedWave((await findWave(wave)).declaration.id), timeoutMs, signal);
+        return waitForTasks(watchedTag(tag as string), timeoutMs, signal);
       },
       // One row per watched subject, then the cards of those that need attention: the agent reads them in full.
       view: (result, params) => {
@@ -422,7 +317,8 @@ export const TASKS = namespace({
         ];
         return decision(waveCard(result.wave, ""), `updated task ${result.key} of wave ${result.wave.tag}`, result.request, rows);
       },
-      decides: (params) => (params.id === undefined ? waveCause(params.wave) : taskCause(params.id)),
+      // An action naming its task neither way is refused by its run; its cause read before is none (`causeOf`).
+      decides: (params) => (params.id === undefined ? waveCause(params.wave ?? "") : taskCause(params.id)),
     }),
   },
 });

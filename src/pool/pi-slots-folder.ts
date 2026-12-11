@@ -12,7 +12,7 @@ import { accessSync, constants, existsSync, readdirSync, realpathSync } from "no
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { abortLeftoverRebase, dropPackageSnapshots, git, nulList } from "../base/git.ts";
-import { runAfterCreate } from "../task/launch.ts";
+import { runAfterCreate } from "../base/config.ts";
 import { runCommand } from "../base/run.ts";
 import { onPath } from "../base/spawn.ts";
 import { FactoryError, outputTail } from "../base/util.ts";

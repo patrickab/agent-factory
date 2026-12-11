@@ -6,10 +6,9 @@
 import { existsSync, realpathSync } from "node:fs";
 import { copyFile, mkdtemp, rm, stat, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import type { Exec } from "./run.ts";
 import { onPath } from "./spawn.ts";
-import type { Task } from "../task/state.ts";
 import { FactoryError, outputTail } from "./util.ts";
 
 /** Upper bound of what one git call may print: path lists and file contents, never a whole patch. */
@@ -55,7 +54,7 @@ export async function mergeTrees(exec: Exec, cwd: string, base: string, ours: st
   return { tree, conflicts: result.exitCode === 1 ? [...new Set(paths)] : [] };
 }
 
-export type TaskGit = Pick<Task, "branch" | "mainBranch" | "baseSha">;
+export type TaskGit = { branch: string; mainBranch: string; baseSha: string };
 
 /** Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives). */
 export async function primaryCheckout(exec: Exec, cwd: string): Promise<{ primary: string; gitDir: string }> {
@@ -127,7 +126,7 @@ export async function isAncestor(exec: Exec, root: string, ancestor: string, com
   throw new Error(`git merge-base --is-ancestor ${ancestor} ${commit}: ${outputTail(result.output)}`);
 }
 
-type TaskBaseInput = Pick<Task, "mainBranch" | "baseSha">;
+type TaskBaseInput = Pick<TaskGit, "mainBranch" | "baseSha">;
 
 /**
  * The stack commit the task started on (`baseSha`): set while HEAD still descends from it and it is not on the target,
@@ -152,7 +151,7 @@ export async function taskBase(exec: Exec, root: string, task: TaskBaseInput, he
 }
 
 /** Whether the target branch holds commits the task branch does not build on yet. */
-export async function targetMoved(exec: Exec, root: string, task: Pick<Task, "mainBranch">): Promise<boolean> {
+export async function targetMoved(exec: Exec, root: string, task: Pick<TaskGit, "mainBranch">): Promise<boolean> {
   return !(await isAncestor(exec, root, `refs/heads/${task.mainBranch}`, "HEAD"));
 }
 
@@ -256,4 +255,9 @@ export async function diffFileCounts(exec: Exec, root: string, base: string, tre
  */
 export async function dropPackageSnapshots(exec: Exec, path: string): Promise<void> {
   if (existsSync(path) && onPath("agent-subvol") !== null) await exec(["agent-subvol", "drop", path], { cwd: dirname(path) });
+}
+
+/** Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose. */
+export function worktreePath(repo: string, name: string): string {
+  return resolve(repo, "..", "worktrees", basename(repo), name);
 }

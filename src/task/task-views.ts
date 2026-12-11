@@ -2,7 +2,8 @@
  * The task as clients see it (`TaskView`), read from the task's session file, and its timeline.
  * - One check per task action (`refusal`): the steps (`task-steps.ts`) throw it, `TaskView.actions` lists the actions
  *   without one
- * - A task of a wave takes more work only while its wave builds (invariant 2)
+ * - A task of a wave takes more work only while its wave builds (invariant 2); what it reads of its wave (`TaskWave`)
+ *   its caller hands in: the wave tier's `taskWave` (`wave/wave-task-steps.ts`) reads it
  * - A session's summary is parsed again only when its file changed; a finished task's is cached on disk
  */
 import type { AgentLaunch, Finding, MinorFinding, NoteData, Settings, SlotWait, State, TaskRole, Timeout, Usage, WaveStage } from "../answers.ts";
@@ -10,15 +11,13 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DONE_REFUSAL, liveRunners, MERGING_REFUSAL, refusesDone } from "./launch.ts";
 import { latestSessionFile, readAgentRecords, sessionFile, type AgentCaller } from "../agents/agent-runs.ts";
-import { sessionEntries } from "./runner.ts";
-import { lastReviewerWrite, taskReviewsDir } from "../agents/review.ts";
+import { sessionEntries } from "./session-inbox.ts";
+import { lastReviewerWrite, taskReviewsDir } from "./reviewer.ts";
 import { factoryHome } from "../base/settings.ts";
 import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type ReviewData, type RoundData, type TaskAgents, type Trigger, type Snapshot, type Spent } from "./state.ts";
 import { listTasks, tagInGroup, type TaskRecord } from "./tasks.ts";
 import { addUsage, FactoryError, isRecord, jsonLines, NO_USAGE, short, writeAtomic } from "../base/util.ts";
-import { waveFinal, type WaveFold } from "../wave/wave-record.ts";
-import { readWave } from "../wave/wave-store.ts";
-import { callUsage, taskUsage } from "../stats/metrics.ts";
+import { callUsage, taskUsage } from "../agents/metrics.ts";
 import { scoutDirs, scoutView, type ScoutView } from "../agents/scouts.ts";
 import { slotWaitingFor } from "../pool/test-slots.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
@@ -123,24 +122,10 @@ export interface TimelineEntry {
 }
 
 /**
- * The fold of the record's wave, null outside one, `removed` when its wave is gone. `known`: the fold the caller
- * read already (`waveTaskViews`).
+ * What a task's view reads of its wave, read by its caller (the wave tier's `taskWave`): null outside one, `removed`
+ * when its wave is gone. `isFinal`: the stage is one the wave rests in for good.
  */
-export async function taskWave(record: TaskRecord, known?: WaveFold): Promise<WaveFold | "removed" | null> {
-  if (record.wave === null) return null;
-  if (known !== undefined) return known;
-  try {
-    return (await readWave(record.wave)).fold;
-  } catch (error) {
-    if (error instanceof FactoryError && error.code === "not_found") return "removed";
-    throw error;
-  }
-}
-
-/** The stage `refusal` reads of a task's wave (`taskWave`). */
-export function stageOf(wave: WaveFold | "removed" | null): WaveStage | "removed" | null {
-  return wave === "removed" || wave === null ? wave : wave.stage;
-}
+export type TaskWave = { stage: WaveStage; isFinal: boolean; taskReviews: readonly { taskId: string; usage: Usage | null }[] } | "removed" | null;
 
 /** What a task's session file says (`sessionSummary`): a function of its content only. `usage` unrounded. */
 export interface SessionSummary {
@@ -268,8 +253,8 @@ export async function readScouts(caller: AgentCaller): Promise<ScoutRead[]> {
 }
 
 /** A task's review records (contract review-records): its wave's `task_review` events of it, or outside a wave the reviews handed to its session. */
-function taskReviewRecords(taskId: string, wave: WaveFold | null, sessionReviews: ReviewTotal | null): { usage: Usage | null }[] {
-  if (wave !== null) return wave.taskReviews.filter((review) => review.taskId === taskId);
+function taskReviewRecords(taskId: string, wave: TaskWave, sessionReviews: ReviewTotal | null): { usage: Usage | null }[] {
+  if (wave !== null && wave !== "removed") return wave.taskReviews.filter((review) => review.taskId === taskId);
   return sessionReviews === null ? [] : [sessionReviews];
 }
 
@@ -279,9 +264,9 @@ export type TaskLook = { view: TaskView; ownUsage: Usage | null; firstTurnUsage:
 /**
  * The task as clients see it, its coder's own usage (no reviews, no scouts; null: unknown, its session file missing
  * while no runner starts it), its reviews handed to its session together, its wall time by state and its scouts.
- * `knownWave`: its wave's fold, read already.
+ * `wave`: what it reads of its wave (`TaskWave`).
  */
-export async function taskLook(record: TaskRecord, knownWave?: WaveFold): Promise<TaskLook> {
+export async function taskLook(record: TaskRecord, wave: TaskWave): Promise<TaskLook> {
   // Liveness before the state: a runner writes its last state before it exits, so a state read after a dead runner is
   // its last one; read the other way round, a runner that wrote `done` and exited in between looks interrupted.
   const runners = await liveRunners(record);
@@ -293,10 +278,9 @@ export async function taskLook(record: TaskRecord, knownWave?: WaveFold): Promis
   const agents = snapshot?.task.agents ?? null;
   const isOwnReviewer = record.wave === null;
   const ownUsage = sessionPath === null && !running ? null : (sessionOwnUsage ?? { ...NO_USAGE });
-  const wave = await taskWave(record, knownWave);
   const scouts = await readScouts({ kind: "task", id: record.id });
   const runs = [{ task: record.id, usage: ownUsage }, ...scouts.map((scout) => ({ task: record.id, usage: scout.usage }))];
-  const usage = taskUsage(runs, taskReviewRecords(record.id, wave === "removed" ? null : wave, reviews), record.id);
+  const usage = taskUsage(runs, taskReviewRecords(record.id, wave, reviews), record.id);
   // The task has a state once it wrote a `factory-state` entry.
   const last = snapshot?.at ? snapshot : null;
   const { sessionDir: _dir, contracts: _contracts, contractNotes: _notes, start: _start, ...fields } = record;
@@ -331,9 +315,8 @@ export async function taskLook(record: TaskRecord, knownWave?: WaveFold): Promis
     silentSince: running && last?.state === "running" && !waitingForSlot && sessionPath !== null ? await silentSince(sessionPath, turnEnded, record.sessionId) : null,
     ...(snapshot?.timeouts ? { timeouts: snapshot.timeouts } : {}),
   };
-  const waveStage = stageOf(wave);
   const spent = snapshot ? spentUntil(snapshot, view.interrupted, new Date().toISOString()) : {};
-  return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, waveStage) === null) }, ownUsage, firstTurnUsage, reviews, spent, scouts };
+  return { view: { ...view, actions: TASK_ACTIONS.filter((action) => refusal(view, action, wave) === null) }, ownUsage, firstTurnUsage, reviews, spent, scouts };
 }
 
 /** `TaskView.silentSince` of a task running in `sessionPath`. */
@@ -343,20 +326,17 @@ async function silentSince(sessionPath: string, turnEnded: string | null, sessio
   return reviewer !== null && reviewer > Date.parse(turnEnded) ? new Date(reviewer).toISOString() : null;
 }
 
-export async function taskView(record: TaskRecord): Promise<TaskView> {
-  return (await taskLook(record)).view;
-}
-
 /**
  * Why the task refuses `action`, null when it takes it: the one check of each task action, which its handler throws and
- * `TaskView.actions` lists. `waveStage`: its wave's (`taskWave`). A task of a wave that left `building` takes no
+ * `TaskView.actions` lists. `wave`: what it reads of its wave. A task of a wave that left `building` takes no
  * more work but the answer to its question (invariant 2): from its review on, the gates and the reviewer have seen the
  * wave's branch, and a commit of the task would reach it unseen (or, once merged, be lost). A done task its wave still
  * counts on (neither merged, cancelled nor removed) is not removed: removed, it would count as cancelled and strand the
- * tasks waiting for it; `waves.remove` removes it with its wave (`waveStage` null).
+ * tasks waiting for it; `waves.remove` removes it with its wave (`wave` null).
  */
-export function refusal(view: Omit<TaskView, "actions">, action: TaskActionName, waveStage: WaveStage | "removed" | null): FactoryError | null {
+export function refusal(view: Omit<TaskView, "actions">, action: TaskActionName, wave: TaskWave): FactoryError | null {
   const task = `task ${short(view.id)}`;
+  const waveStage = wave === null || wave === "removed" ? wave : wave.stage;
   const refused = (why: string) => new FactoryError("refused", `${task} ${why}`);
   const leftBuilding = (what: string) =>
     waveStage === null || waveStage === "building"
@@ -376,7 +356,7 @@ export function refusal(view: Omit<TaskView, "actions">, action: TaskActionName,
     case "tasks.remove":
       if (view.running) return refused("is running, cancel it first");
       if (view.state === "waiting_answer") return refused("waits for the answer to its question, answer it with tasks.message or cancel it first");
-      if (view.state !== "done" || waveStage === null || waveStage === "removed" || waveFinal(waveStage)) return null;
+      if (view.state !== "done" || wave === null || wave === "removed" || wave.isFinal) return null;
       return refused(
         `is done in wave ${short(view.wave)}, which is ${waveStage}: the wave counts on it (removed, the tasks waiting for it could never start); remove it once the wave is merged or cancelled, or with its wave (waves.remove)`,
       );

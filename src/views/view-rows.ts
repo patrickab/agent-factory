@@ -17,10 +17,10 @@ import { scrub } from "./agent-view.ts";
 import { slotWait, unreachableTasks } from "./cards.ts";
 import { type AgentRow, type AgentRun, type AgentTable, type AgentType, type BrainstormLook, type FactoryTree, type GraphNode, PLAN_MAP_KEYS, type PerTask, type PlanMap, type PlanView, TASK_ROLES, type TaskRole, type TreeHeader, type TreeMark, type TreeRow, type TypeTotal, type Unknown, type WaveStage, type WaveView, type Window } from "../answers.ts";
 import { recordGraph } from "../plan/brainstorm-graph.ts";
-import type { MapReport } from "../stats/map-use.ts";
+import type { MapReport } from "../agents/map-use.ts";
 import type { WaveLook } from "../wave/wave-views.ts";
 import { kiloTokens, splitTitle } from "../base/util.ts";
-import { addDoneTasks, byType, cost, doneTasks, perTask, sumKnown, taskCost, taskCount, unknownRuns, type DoneTasks, type PlanTasks } from "../stats/metrics.ts";
+import { addDoneTasks, byType, cost, doneTasks, perTask, sumKnown, taskCost, taskCount, unknownRuns, type DoneTasks, type PlanTasks } from "../agents/metrics.ts";
 import { waveFinal, type EndedFold } from "../wave/wave-record.ts";
 import { RECENT_WAVES_MS } from "../wave/wave-store.ts";
 

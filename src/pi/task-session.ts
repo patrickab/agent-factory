@@ -40,7 +40,7 @@ import {
 } from "../task/ops.ts";
 import { commitAnswerDrafts, messageRoundDrafts, runRound, type RoundResult } from "../task/pipeline.ts";
 import { recordTimeoutsIn, runCommand } from "../base/run.ts";
-import { TASK_SESSION_ENV } from "../task/runner.ts";
+import { TASK_SESSION_ENV } from "../task/session-inbox.ts";
 import { applyEntry, followUpMessages, isResting, messageText, rebuild, stateDraft, type Draft } from "../task/state.ts";
 import { testFiles } from "../task/task-shape.ts";
 import { sessionTask, writeTask, type TaskRecord } from "../task/tasks.ts";

@@ -5,9 +5,11 @@ import { BRAINSTORM_RECORDS } from "../answers.ts";
 import { brainstormSession, brainstormStore, findBrainstorm, openBrainstorm } from "../plan/brainstorm.ts";
 import { callAction } from "../core.ts";
 import { caseDir, caseTests, expectError, failure, git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
-import { isPlanLanded, startApprovedPlan } from "../plan/plan-store.ts";
+import { isPlanLanded } from "../plan/plan-store.ts";
+import { startApprovedPlan } from "../plan/plan-approval.ts";
 import { readPlanState } from "../plan/plan-state.ts";
-import { landFinishedPlan } from "../wave/wave-plan.ts";
+import { landFinishedPlan } from "../plan/plan-stage.ts";
+import { callFactoryTool } from "./factory-tool.ts";
 import { appendWaveEvent, listWaves, readWave } from "../wave/wave-store.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import type { Item } from "memory-store";
@@ -187,7 +189,7 @@ test("a specification building on one of another repository gets its wave once t
   git(plan.worktree, "commit", "-qm", "feat: a");
   const [waveA] = await planWaves(first, firstStore);
   await appendWaveEvent(waveA.id, { kind: "stage", stage: "merged", reason: null });
-  await landFinishedPlan((await readWave(waveA.id)).fold);
+  await landFinishedPlan((await readWave(waveA.id)).fold, callFactoryTool);
 
   expect(await isPlanLanded(firstStore)).toBe(true);
   expect((await planWaves(second, secondStore)).map((wave) => [wave.tag, wave.specifications])).toEqual([["p/specification-2", ["specification-2"]]]);

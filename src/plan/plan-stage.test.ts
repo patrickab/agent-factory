@@ -1,21 +1,23 @@
 /**
- * The wave's part in its plan (`wave-plan.ts`), run by `runWave` over real git repos with the fake `pi` of
+ * The wave runner's plan stage (`plan-stage.ts`), run by `runWave` over real git repos with the fake `pi` of
  * `wave-test-kit.ts`.
  */
 import { describe, expect } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { loadDefaults } from "../base/settings.ts";
 import { basename, join } from "node:path";
-import { openBrainstorm } from "../plan/brainstorm.ts";
+import { openBrainstorm } from "./brainstorm.ts";
 import { callAction } from "../core.ts";
 import { git } from "../task/core-test-kit.ts";
-import { isPlanLanded, startApprovedPlan } from "../plan/plan-store.ts";
-import { appendPlanEvent, readPlanState } from "../plan/plan-state.ts";
-import { appendPoints, MINORS_TASK, type Point } from "../plan/plan-points.ts";
-import { landFinishedPlan } from "./wave-plan.ts";
-import { appendWaveEvent, createWave, listWaves, readWave } from "./wave-store.ts";
-import { runWave } from "./wave-runner.ts";
-import { caseDir, commit, getWave, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { isPlanLanded } from "./plan-store.ts";
+import { startApprovedPlan } from "./plan-approval.ts";
+import { appendPlanEvent, readPlanState } from "./plan-state.ts";
+import { appendPoints, MINORS_TASK, type Point } from "./plan-points.ts";
+import { landFinishedPlan } from "./plan-stage.ts";
+import { callFactoryTool } from "../actions/factory-tool.ts";
+import { appendWaveEvent, createWave, listWaves, readWave } from "../wave/wave-store.ts";
+import { runWave } from "../wave/wave-runner.ts";
+import { caseDir, commit, getWave, useWaveFixture, WAVE, waveRepo } from "../wave/wave-test-kit.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 
 const test = useWaveFixture();
@@ -72,7 +74,7 @@ describe("landFinishedPlan and the plan's minor findings", () => {
     return { repo, store, waveId: wave.declaration.id };
   }
   const minorsWaves = async (repo: string) => (await listWaves({ repo })).filter((wave) => wave.declaration.tag === "p/minors");
-  const land = async (waveId: string) => landFinishedPlan((await readWave(waveId)).fold);
+  const land = async (waveId: string) => landFinishedPlan((await readWave(waveId)).fold, callFactoryTool);
 
   test("an ended plan with open minor points gets one minors wave and lands once it is final", async () => {
     const { repo, store, waveId } = await endedPlan("minors");

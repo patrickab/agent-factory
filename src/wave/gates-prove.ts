@@ -7,23 +7,21 @@
  * - The worktree is removed (forced: gate output is scratch) before the `end` is written
  * - Its end, failing too, pokes the ended wave of a plan on its branch: a landing waits for it (`landPlan`)
  */
-import { byId } from "../actions/action.ts";
 import { existsSync } from "node:fs";
 import { readdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { loadTaskFiles } from "../base/config.ts";
-import { runGates, type GateStep } from "./gates.ts";
-import { planBranch } from "../plan/plan-store.ts";
-import { dropPackageSnapshots, git } from "../base/git.ts";
-import { localBranchExists, runAfterCreate, worktreePath } from "./launch.ts";
+import { loadTaskFiles, runAfterCreate } from "../base/config.ts";
+import { runGates, type GateStep } from "../task/gates.ts";
+import { dropPackageSnapshots, git, worktreePath } from "../base/git.ts";
 import { CommandRunner, runCommand, type CommandResult, type Exec } from "../base/run.ts";
-import { factoryHome, loadSettings } from "../base/settings.ts";
+import { factoryHome } from "../base/settings.ts";
 import { lockFile, lockHeld, startRunner, unlockFile } from "../base/lock.ts";
 import { line, Log, record } from "memory-store";
 import type { RunnerEnv } from "../base/spawn.ts";
-import { gateStepPassed, waveFinal, type WaveFile } from "../wave/wave-record.ts";
-import { pokeWave, listWaves } from "../wave/wave-store.ts";
-import { errorText, FactoryError, ifMissing, outputTail } from "../base/util.ts";
+import { requireTarget } from "../task/launch.ts";
+import { gateStepPassed, waveFinal, type WaveFile } from "./wave-record.ts";
+import { pokeWave, listWaves } from "./wave-store.ts";
+import { byId, errorText, FactoryError, ifMissing, outputTail } from "../base/util.ts";
 
 export type ProofState = "running" | "passed" | "flaky" | "failing";
 
@@ -117,7 +115,7 @@ function proofStep(step: GateStep): ProofStep {
 }
 
 /** The proof whose id is `id` or starts with it. */
-export async function findProof(id: unknown): Promise<string> {
+export async function findProof(id: string): Promise<string> {
   return byId(await proofIds(), (proof) => proof, id, "proof");
 }
 
@@ -163,6 +161,13 @@ export async function startProof(repo: string, branch: string, commit: string, o
     throw new FactoryError("failed", `the runner of proof ${id.slice(0, 8)} did not start (${errorText(error)})`);
   });
   return id;
+}
+
+/** `gates.prove`: a proof of `branch`'s tip in `repo` started; answers its view. */
+export async function proveBranch(repo: string, branch: string, origin: string | null, env: RunnerEnv): Promise<ProofView> {
+  await requireTarget(repo, branch);
+  const commit = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
+  return proofView(await startProof(repo, branch, commit, origin, env));
 }
 
 /**
@@ -279,14 +284,14 @@ export async function runProof(id: string): Promise<void> {
 
 /**
  * One ended wave per plan whose central branch is `branch`: its runner lands the plan whose landing waited for this
- * proof, or declares the plan's fix wave when it failed.
+ * proof, or declares the plan's fix wave when it failed. A plan's wave targets the plan's central branch (`declareWave`).
  */
 async function pokeEndedPlans(id: string, branch: string, waves: WaveFile[]): Promise<void> {
   const pokedPlans = new Set<string>();
   for (const wave of waves) {
     const store = wave.declaration.plan;
     if (!store || pokedPlans.has(store) || !waveFinal(wave.fold.stage)) continue;
-    if ((await planBranch(store)) !== branch) continue;
+    if (wave.declaration.target !== branch) continue;
     pokedPlans.add(store);
     await pokeFromProof(id, wave.fold.id);
   }

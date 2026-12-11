@@ -8,14 +8,13 @@ import { FactoryError } from "../base/util.ts";
 import type { Brainstorm } from "./brainstorm.ts";
 import type { Item } from "memory-store";
 import type { FeedbackEntry } from "../answers.ts";
+import { planRecordOf } from "./plan-store.ts";
+import { readPlanState } from "./plan-state.ts";
 
 const orNull = (value: string) => (value === "" ? null : value);
 
 /** The plan record of the plan store `plan` and its brainstorm; null when the store is no plan. */
 export async function storePlanRecord(plan: string): Promise<{ brainstorm: Brainstorm; record: Item } | null> {
-  // plan-store reaches the brainstorm, whose feedback record reads FEEDBACK_KINDS at load: a static import is a cycle
-  const { planRecordOf } = await import("./plan-store.ts");
-  const { readPlanState } = await import("./plan-state.ts");
   const planState = await readPlanState(plan);
   if (planState === null) return null;
   try {

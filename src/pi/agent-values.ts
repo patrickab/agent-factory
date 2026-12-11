@@ -6,11 +6,11 @@
 import { readFileSync } from "node:fs";
 import { ARCHITECT_PLAN_ENV } from "../plan/architect.ts";
 import { ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../wave/orchestrator.ts";
-import { REVIEW_DIFF_ENV } from "../agents/review.ts";
+import { REVIEW_DIFF_ENV } from "../task/reviewer.ts";
 import { AGENT_ROLE_ENV, ROLES } from "../agents/agent-roles.ts";
-import { TASK_SESSION_ENV } from "../task/runner.ts";
+import { TASK_SESSION_ENV } from "../task/session-inbox.ts";
 import { SCOUT_COMMIT_ENV, SCOUT_DIR_ENV, SCOUT_ID_ENV, SCOUT_MAP_STORE_ENV } from "../agents/scouts.ts";
-import { TASK_WAVE_ENV } from "../wave/wave-store.ts";
+import { TASK_WAVE_ENV } from "../task/launch.ts";
 
 /** Set only in the environment of a host's pi: the absolute path of the assignment file. */
 export const ASSIGNMENT_ENV = "FACTORY_PI_SLOT_ASSIGNMENT";

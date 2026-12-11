@@ -12,8 +12,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import { agentError, factoryToolError } from "../views/agent-view.ts";
-import type { FactoryCard } from "../views/cards.ts";
-import { TASK_SESSION_ENV } from "../task/runner.ts";
+import type { FactoryCard } from "../base/card.ts";
+import { TASK_SESSION_ENV } from "../task/session-inbox.ts";
 import type { ToolRole } from "../agents/agent-roles.ts";
 import { AGENT_ROLE_ENV } from "../agents/agent-roles.ts";
 import type { ActionName, ActionResult } from "../core.ts";

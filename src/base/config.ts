@@ -4,9 +4,10 @@
  * is held to.
  * - `preview` belongs to the backend and is not read here
  */
+import { join } from "node:path";
 import { git } from "./git.ts";
-import type { Exec } from "./run.ts";
-import { errorText, isRecord } from "./util.ts";
+import { timedOut, type Exec } from "./run.ts";
+import { errorText, isRecord, outputTail } from "./util.ts";
 
 export interface FactoryConfig {
   /**
@@ -36,6 +37,24 @@ export const DEFAULT_PROTECTED = [".factory/**"];
 /** The limit of one hook run (`after_create`, `after_merge`): 10 min, `FACTORY_HOOK_TIMEOUT_MS` in tests. */
 export function hookTimeoutMs(): number {
   return Number(process.env.FACTORY_HOOK_TIMEOUT_MS) || 10 * 60_000;
+}
+
+/** Runs `hooks` (default: `hooks.after_create` of the worktree's `factory.yaml`) in `worktree`; throws on the first that fails. */
+export async function runAfterCreate(exec: Exec, worktree: string, hooks?: string[][]): Promise<void> {
+  for (const argv of hooks ?? (await afterCreateHooks(worktree))) {
+    const limit = hookTimeoutMs();
+    const result = await exec(argv, { cwd: worktree, timeoutMs: limit });
+    const hook = `hooks.after_create ${argv.join(" ")}`;
+    if (result.timedOut) throw new Error(`${timedOut(hook, limit)}: ${outputTail(result.output)}`);
+    if (result.exitCode !== 0 || result.killed) throw new Error(`${hook} (exit ${result.exitCode}): ${outputTail(result.output)}`);
+  }
+}
+
+/** `hooks.after_create` of the worktree's `factory.yaml` (the target branch's), none without the file. */
+async function afterCreateHooks(worktree: string): Promise<string[][]> {
+  const file = Bun.file(join(worktree, "factory.yaml"));
+  if (!(await file.exists())) return [];
+  return parseFactoryYaml(await file.text()).hooks.after_create;
 }
 
 /** The keys under `hooks`; any other is an error. */

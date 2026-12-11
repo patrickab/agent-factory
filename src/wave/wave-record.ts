@@ -8,8 +8,8 @@
 import { type AgentLaunch, type PointsSummary, type State, type TaskRole, type ThinkingLevel, type Tier, type Timeout, type WaveDeclaration, type WaveGate, type WaveMerge, type WaveReason, type WaveReview, type WaveStage, type WaveUpdate } from "../answers.ts";
 import type { GateStep } from "../task/gates.ts";
 import type { ContractChange } from "./contracts.ts";
-import type { FactoryCard } from "../views/cards.ts";
-import type { Kept } from "../stats/metrics.ts";
+import type { FactoryCard } from "../base/card.ts";
+import type { Kept } from "../agents/metrics.ts";
 import { closeSpan, isFinal, type Spent } from "../task/state.ts";
 import { type StructuredBody, type TaskBody } from "../task/task-shape.ts";
 import { outputTail } from "../base/util.ts";
@@ -256,6 +256,11 @@ export interface WaveFold extends WaveDeclaration {
 
 /** An ended wave's fold with its kept record. */
 export type EndedFold = WaveFold & { kept: Kept };
+
+/** The wave's wall time by stage until `now`: the open span counts for its stage, for `blocked` when its runner died, for none once final. */
+export function waveSpentUntil(fold: WaveFold, interrupted: boolean, now: string): Spent<WaveStage>["ms"] {
+  return waveFinal(fold.stage) ? fold.spent.ms : closeSpan(fold.spent, interrupted ? "blocked" : fold.stage, now).ms;
+}
 
 /** A declared wave's state: `building` (`orchestrating` with a goal), `queued` with `after`. */
 export function initialFold(declaration: WaveDeclaration): WaveFold {

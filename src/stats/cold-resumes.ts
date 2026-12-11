@@ -11,11 +11,11 @@ import { dirname, join } from "node:path";
 import { orchestratorTurnAt, type WaveEvent, type WaveFile } from "../wave/wave-record.ts";
 import { choice, line, Log, number, record, text, type Item } from "memory-store";
 import { AGENT_ROLES, CACHE_RETENTION, type AgentRole } from "../agents/agent-roles.ts";
-import { sessionEntries } from "../task/runner.ts";
+import { sessionEntries } from "../task/session-inbox.ts";
 import { readAgentRecords, sessionFile, sessionRecords, type AgentCaller } from "../agents/agent-runs.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import type { Usage } from "../answers.ts";
-import { callUsage, modelCall } from "./metrics.ts";
+import { callUsage, modelCall } from "../agents/metrics.ts";
 import { isRecord } from "../base/util.ts";
 
 const CACHE_LIFETIME_MS: Record<typeof CACHE_RETENTION, number> = { short: 5 * 60_000, long: 60 * 60_000 };

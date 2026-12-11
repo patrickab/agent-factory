@@ -1,7 +1,7 @@
 /** The factory tree and the agents table (`view-rows.ts`) over the view fixtures. */
 import { describe, expect, test } from "bun:test";
 import type { AgentRow, BrainstormLook, FactoryTree, TreeRow, WaveView } from "../answers.ts";
-import type { MapReport } from "../stats/map-use.ts";
+import type { MapReport } from "../agents/map-use.ts";
 import { agent, NOW, PLAN, planView, wave, waveFold, waveLook, waveTask } from "./view-fixtures.ts";
 import { agentTable, factoryTree, LISTED_WINDOW, type PlanIdentity, type TreeInput, type TreeWave } from "./view-rows.ts";
 

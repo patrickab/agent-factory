@@ -9,13 +9,11 @@
  * - A `factory-review` custom entry is a review handed to a task session, never the session's own call
  * - A `usage` entry is no turn: readers keep turns and times on messages
  * - Units: cost in dollars unrounded, time in ms; unknown is null, never 0, and named in an `Unknown`
- * - Imports at run time only `util.ts`, `state.ts` and `wave-record.ts`, none of which imports it back, so runner-loaded
- *   modules (`scouts.ts`, `cold-resumes.ts`) may import it
+ * - Imports at run time only `base/util.ts`, so runner-loaded modules (`scouts.ts`, `cold-resumes.ts`) may import it; the
+ *   wave's spans reach `waveTime` already closed (`waveSpentUntil` of `wave-record.ts`)
  */
-import type { AgentRun, AgentType, PerTask, State, TaskRole, Unknown, Usage, WaveTime, Window } from "../answers.ts";
-import { closeSpan, type Spent } from "../task/state.ts";
+import type { AgentRun, AgentType, PerTask, State, TaskRole, Unknown, Usage, WaveGate, WaveReview, WaveStage, WaveTime, Window } from "../answers.ts";
 import { addUsage, isRecord, NO_USAGE, piUsage } from "../base/util.ts";
-import { waveFinal, type WaveFold } from "../wave/wave-record.ts";
 
 type Entry = Record<string, unknown>;
 
@@ -141,17 +139,20 @@ export function perTask(plans: readonly PlanTasks[], window: Window): PerTask {
   };
 }
 
+/** A wave as `waveTime` reads it: its time by stage (`waveSpentUntil`), its gate runs and its reviews. */
+export type WaveSpans = { stages: Partial<Record<WaveStage, number>>; gates: readonly WaveGate[]; reviews: readonly WaveReview[] };
+
 /**
- * Where the wave's wall time went, until `now`. `tasks`: each started task's time by state (`spentUntil`). The wave's
+ * Where the wave's wall time went. `tasks`: each started task's time by state (`spentUntil`). The wave's
  * `reviewing` and `merging` time not spent in its gates or reviews is its rebase and landing (`merge`); `queued` counts nowhere.
  */
-export function waveTime(fold: WaveFold, tasks: readonly Spent<State | "gates">["ms"][], interrupted: boolean, now: string): WaveTime {
-  const { queued: _queued, ...ms } = waveFinal(fold.stage) ? fold.spent.ms : closeSpan(fold.spent, interrupted ? "blocked" : fold.stage, now).ms;
+export function waveTime(wave: WaveSpans, tasks: readonly Partial<Record<State | "gates", number>>[]): WaveTime {
+  const { queued: _queued, ...ms } = wave.stages;
   // A state or stage never entered is absent from its spans: no time, not unknown time.
   const of = (stage: keyof typeof ms) => ms[stage] ?? 0;
   const sum = (key: State | "gates") => tasks.reduce((total, task) => total + (task[key] ?? 0), 0);
-  const gates = fold.gates.reduce((total, gate) => total + gate.wallMs, 0);
-  const reviews = fold.reviews.reduce((total, review) => total + review.wallMs, 0);
+  const gates = wave.gates.reduce((total, gate) => total + gate.wallMs, 0);
+  const reviews = wave.reviews.reduce((total, review) => total + review.wallMs, 0);
   return {
     coding: sum("running"),
     gates: sum("gates") + gates,

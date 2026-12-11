@@ -1,17 +1,21 @@
 /**
  * The plans namespace: `plans.finish`, `plans.get`, `plans.report` and `points.close` over the plan's domain
- * (`plan-store.ts`, `plan-report.ts`, `plan-points.ts`), and the notice of an ended landing's push and hook.
+ * (`plan-landing.ts`, `plan-answer.ts`, `plan-report.ts`, `plan-points.ts`), and the notice of an ended landing's push and hook.
  */
 import { action, namespace } from "./action.ts";
 import { MODEL_ROLES, type ModelRole, type PlanAnswer, type PlanSpecification, type SpecificationState, type WaveStage, type WaveState, type WaveTaskState } from "../answers.ts";
-import { card, lineNotice, notice, type CardRow } from "../views/cards.ts";
+import { lineNotice, notice } from "../views/cards.ts";
+import { card, type CardRow } from "../base/card.ts";
 import type { LandHookEnd } from "../task/land-hook.ts";
-import type { MapReport } from "../stats/map-use.ts";
+import type { MapReport } from "../agents/map-use.ts";
 import type { Notice } from "../notify/notify.ts";
 import { closePoints, type Point } from "../plan/plan-points.ts";
-import { coldResumeText, planReport, toolFailureText } from "../stats/plan-report.ts";
-import { finishPlan, PLAN_FIX_WAVES, planAnswer, planStageText, specificationMarkdown } from "../plan/plan-store.ts";
-import { dollars, short } from "../base/util.ts";
+import { coldResumeText, planReport, toolFailureText, writePlanReport } from "../stats/plan-report.ts";
+import { specificationMarkdown } from "../plan/plan-store.ts";
+import { finishPlan, PLAN_FIX_WAVES } from "../plan/plan-landing.ts";
+import { planAnswer, planStageText } from "../views/plan-answer.ts";
+import { planCard } from "../views/plan-card.ts";
+import { dollars, FactoryError, nonEmpty, short } from "../base/util.ts";
 
 const PLAN = { type: "string", description: "The plan's store" } as const;
 
@@ -104,7 +108,11 @@ export const PLANS = namespace({
       required: ["plan"],
       mutates: true,
       repair: true,
-      run: (params, context) => finishPlan(params.plan, context),
+      run: (params, { origin, env }) => {
+        const plan = nonEmpty(params.plan);
+        if (plan === undefined) throw new FactoryError("not_found", "plans.finish: (none) is no plan store; give the plan store <repo dir>/<plan name>");
+        return finishPlan(plan, { origin, env, writePlanReport, planCard });
+      },
       view: (finished) =>
         finished.fixWave !== undefined
           ? card("action", "quiet", `plan ${finished.plan} waits for its fix wave ${finished.fixWave.tag}`, {

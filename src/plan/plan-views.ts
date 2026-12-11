@@ -9,8 +9,8 @@ import { architectLockPath, architectsRoot, readArchitectLog } from "./architect
 import { readAgentRecords, sessionFile } from "../agents/agent-runs.ts";
 import { addUsage, NO_USAGE } from "../base/util.ts";
 import { lockHeld } from "../base/lock.ts";
-import { runsUsage, sumKnown } from "../stats/metrics.ts";
-import { sessionEntries } from "../task/runner.ts";
+import { runsUsage, sumKnown } from "../agents/metrics.ts";
+import { sessionEntries } from "../task/session-inbox.ts";
 import { agentRow, byStarted, scoutAgentRow } from "../wave/wave-views.ts";
 
 /** The plan's agents of `store`, null when it has neither an architect turn nor a scout. */

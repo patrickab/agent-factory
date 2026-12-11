@@ -1,27 +1,26 @@
 /**
  * An action as one typed value: `action()` declares its JSON (summary, help, params, mutates, repair) beside its run,
  * view and cause reader, its params typed from the schema (`ParamsOf`); `namespace()` groups actions as listed by
- * `namespaces.ts`. Also the param schemas several actions share and the param helpers.
- * - `callAction` (`core.ts`) checks params against the schema once (`checkValue`); a run checks only what it cannot
+ * `namespaces.ts`. Also the param schemas several actions share, the param helpers and the text of action specs (`agentActions`).
+ * - `callAction` (`namespaces.ts`) checks params against the schema once (`checkValue`); a run checks only what it cannot
  * - `run`, `view` and `decides` are functions: the JSON of an action (CLI `--json`, pi-host) carries only its spec
  * - Shared schemas are `as const`, so their literal types reach `ParamsOf`
  * - A `repo` param is a path inside the repository, relative to the caller's `cwd`; `primaryOf` is its primary checkout
  */
 import { isAbsolute, resolve } from "node:path";
 import { TASK_ROLES } from "../answers.ts";
-import type { FactoryCard } from "../views/cards.ts";
-import type { ActionName } from "../core.ts";
+import type { FactoryCard } from "../base/card.ts";
+import type { ActionName } from "./namespaces.ts";
 import type { Cause } from "../notify/decisions.ts";
 import { primaryCheckout } from "../base/git.ts";
 import type { RunnerEnv } from "../task/launch.ts";
 import type { Notice } from "../notify/notify.ts";
 import { runCommand } from "../base/run.ts";
-import { WAVE_TIERS } from "../base/settings.ts";
+import { type Schema, WAVE_TIERS } from "../base/settings.ts";
 import { TASK_BODY_PROPERTIES } from "../task/task-shape.ts";
 import { isTaskTag } from "../task/tasks.ts";
-import { FactoryError } from "../base/util.ts";
-
-export type Schema = Record<string, unknown>;
+import { FactoryError, nonEmpty } from "../base/util.ts";
+import { agentError } from "../views/agent-view.ts";
 
 /**
  * `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the
@@ -187,22 +186,6 @@ export const TAG_FILTER = { type: "string", description: "Only the tasks whose t
 
 export const WAIT_TIMEOUT_MS = { default: 600_000, minimum: 1_000, maximum: 3_600_000 };
 
-/** The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. */
-export function byId<T>(items: readonly T[], idOf: (item: T) => string, id: unknown, noun: string): T {
-  const wanted = nonEmpty(id)?.trim();
-  if (wanted === undefined) throw new FactoryError("invalid", `the id of a ${noun} must not be empty`);
-  const exact = items.find((item) => idOf(item) === wanted);
-  if (exact !== undefined) return exact;
-  const matches = items.filter((item) => idOf(item).startsWith(wanted));
-  if (matches.length === 0) throw new FactoryError("not_found", `no ${noun} has an id starting with "${wanted}"`);
-  if (matches.length > 1) throw new FactoryError("invalid", `"${wanted}" matches ${matches.length} ${noun}s (${matches.map(idOf).join(", ")}), give more of the id`);
-  return matches[0];
-}
-
-export function nonEmpty(value: unknown): string | undefined {
-  return typeof value !== "string" || value.trim() === "" ? undefined : value;
-}
-
 /** `repo` resolved against `cwd`; a relative one without `cwd` is `invalid`. */
 export function repoPath(repo: string, cwd: string | undefined): string {
   if (isAbsolute(repo)) return repo;
@@ -233,4 +216,49 @@ export function stringsParam(name: ActionName, key: string, value: unknown): str
   const strings = value as unknown[];
   if (strings.some((item) => nonEmpty(item) === undefined)) throw new FactoryError("invalid", `${name}: ${key} must hold non-empty strings`);
   return (strings as string[]).map((item) => item.trim());
+}
+
+// ---- the action list ----
+
+/** `{repo, title, request, tag?}`: the required params first, the optional ones with `?`. */
+function paramSignature(spec: ActionSpec): string {
+  const names = Object.keys(spec.params.properties).map((key) => (spec.params.required.includes(key) ? key : `${key}?`));
+  return `{${names.join(", ")}}`;
+}
+
+function schemaType(schema: Schema): string {
+  if (Array.isArray(schema.enum)) return schema.enum.map((value) => JSON.stringify(value)).join(" | ");
+  const type = String(schema.type ?? "any");
+  if (type === "array" && schema.items !== null && typeof schema.items === "object") return `${schemaType(schema.items as Schema)}[]`;
+  return type;
+}
+
+function schemaLines(properties: Record<string, Schema>, required: readonly string[], indent: string): string[] {
+  const lines: string[] = [];
+  for (const [key, schema] of Object.entries(properties)) {
+    const bounds = [typeof schema.minimum === "number" ? `min ${schema.minimum}` : null, typeof schema.maximum === "number" ? `max ${schema.maximum}` : null].filter(
+      (bound) => bound !== null,
+    );
+    const head = `${indent}${key}${required.includes(key) ? "" : "?"}: ${schemaType(schema)}${bounds.length > 0 ? ` (${bounds.join(", ")})` : ""}`;
+    lines.push(typeof schema.description === "string" ? `${head} - ${schema.description}` : head);
+    const nested = (schema.type === "array" ? schema.items : schema) as Schema | undefined;
+    if (nested && typeof nested.properties === "object" && nested.properties !== null) {
+      const inner = Array.isArray(nested.required) ? (nested.required as string[]) : [];
+      lines.push(...schemaLines(nested.properties as Record<string, Schema>, inner, `${indent}  `));
+    }
+  }
+  return lines;
+}
+
+/**
+ * The action list, one line per action: `name {params} - summary`. With `name`: that action's summary and every param
+ * in full (type, bounds, description, nested fields), then its `help` text.
+ */
+export function agentActions(actions: Readonly<Record<string, ActionSpec>>, name?: string): string {
+  if (name === undefined) return Object.entries(actions).map(([action, spec]) => `${action} ${paramSignature(spec)} - ${spec.summary}`).join("\n");
+  const spec = Object.hasOwn(actions, name) ? actions[name] : undefined;
+  if (spec === undefined) return agentError({ code: "not_found", message: `no action ${name}` }).replace(/next: .*$/, "next: factory actions lists them");
+  const params = schemaLines(spec.params.properties, spec.params.required, "  ");
+  const help = ["", spec.help.trimEnd()];
+  return [`${name} ${paramSignature(spec)} - ${spec.summary}${spec.mutates ? "" : " (reads only)"}`, ...(params.length > 0 ? params : ["  no params"]), ...help].join("\n");
 }

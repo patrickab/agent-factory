@@ -13,6 +13,7 @@ import { createWave } from "../wave/wave-store.ts";
 import { recordAgentLaunch, type AgentCaller } from "./agent-runs.ts";
 import { signalRunner } from "../base/spawn.ts";
 import { writeTask } from "../task/tasks.ts";
+import { saveDeadTaskWork } from "../task/merge.ts";
 
 // Registered before the fixture's hooks, so it runs while the case's agent dir is still set: every scout of the case ends.
 afterEach(async () => {
@@ -31,7 +32,7 @@ const scoutPlan = (plan: object) => (process.env.FAKE_SCOUT = JSON.stringify(pla
 
 /** A pi-slot of `repo` at its HEAD, leased by `owner` for this test process. */
 async function leaseSlot(repo: string, owner: SlotOwner): Promise<SlotLease> {
-  const lease = await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner, stop: () => false });
+  const lease = await acquireSlot({ repo, checkout: { commit: git(repo, "rev-parse", "HEAD") }, owner, stop: () => false, saveDeadHolderWork: saveDeadTaskWork });
   if (lease === null) throw new Error("the pi-slot was not leased");
   return lease;
 }
@@ -259,7 +260,7 @@ describe("shared scouts of a repository", () => {
   test("sendScout and waitForScout run a scout for a caller inside the factory", async () => {
     const repo = makeRepo();
     const caller = { kind: "plan" as const, id: PLAN };
-    const sent = await sendScout({ caller, plan: PLAN, wave: null, dir: repo, concern: "a", questions: [], writes: ["src"] });
+    const sent = await sendScout({ caller, plan: PLAN, repo, waveOverrides: null, dir: repo, concern: "a", questions: [], writes: ["src"] });
     const { scout, timedOut } = await waitForScout(sent.dir);
     expect(timedOut).toBe(false);
     expect(scout).toMatchObject({ state: "done", caller, plan: PLAN, writes: ["src"], mapStore: MAP_STORE });

@@ -1,6 +1,7 @@
 /**
  * Small helpers every factory module shares: the error clients see, error text, record check, the end of a command's
- * output, usage sums, units and text forms (cents, durations, titles), and reading the factory's own files; the file helpers are memory-store's. Imports only `node:` and memory-store, so every
+ * output, usage sums, units and text forms (cents, durations, titles), the id lookup (`byId`), absolute paths
+ * scrubbed from text (`withoutPaths`), and reading the factory's own files; the file helpers are memory-store's. Imports only `node:` and memory-store, so every
  * module may import it.
  */
 import { statSync } from "node:fs";
@@ -121,4 +122,25 @@ export function piUsage(raw: unknown): Usage | null {
   if (!isRecord(raw)) return null;
   const n = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
   return { input: n(raw.input), output: n(raw.output), cacheRead: n(raw.cacheRead), cacheWrite: n(raw.cacheWrite), cost: n(isRecord(raw.cost) ? raw.cost.total : 0) };
+}
+
+/** The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. */
+export function byId<T>(items: readonly T[], idOf: (item: T) => string, id: unknown, noun: string): T {
+  const wanted = nonEmpty(id)?.trim();
+  if (wanted === undefined) throw new FactoryError("invalid", `the id of a ${noun} must not be empty`);
+  const exact = items.find((item) => idOf(item) === wanted);
+  if (exact !== undefined) return exact;
+  const matches = items.filter((item) => idOf(item).startsWith(wanted));
+  if (matches.length === 0) throw new FactoryError("not_found", `no ${noun} has an id starting with "${wanted}"`);
+  if (matches.length > 1) throw new FactoryError("invalid", `"${wanted}" matches ${matches.length} ${noun}s (${matches.map(idOf).join(", ")}), give more of the id`);
+  return matches[0];
+}
+
+export function nonEmpty(value: unknown): string | undefined {
+  return typeof value !== "string" || value.trim() === "" ? undefined : value;
+}
+
+/** Every absolute path in free text as `<path>` (one rule for the agent view and a wave's stage details). */
+export function withoutPaths(text: string): string {
+  return text.replace(/(^|[\s'"`(=])\/[^\s'"`),;/]+\/[^\s'"`),;]*/g, "$1<path>");
 }

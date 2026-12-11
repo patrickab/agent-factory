@@ -4,10 +4,12 @@
  * - Holds the wave's lock for its life (one runner per wave) and loops: clear the poke marker, read the log, act on the
  *   stage (`step`: `orchestrate`, `build`, `review`, `merge`)
  * - Resumable from the log: a stopping runner records no stage change, the next one runs that step again from its start
+ * - The process's composition root: it hands its stages what lies above wave (`callFactoryTool`, the plan's steps)
  */
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { afterLook, pokeQueuedAfter, startQueuedWave, cancelWaveWork } from "./wave-start.ts";
+import { afterLook, pokeQueuedAfter, startQueuedWave } from "./wave-queue.ts";
+import { cancelWaveWork } from "./wave-cancel.ts";
 import { recordTimeoutsIn } from "../base/run.ts";
 import { errorText, FactoryError, isBusy } from "../base/util.ts";
 import { awaitsWaveRuling, waveRests, waveFinal, waveTasksMerged, type WaveFold } from "./wave-record.ts";
@@ -17,7 +19,10 @@ import type { WaveStage } from "../answers.ts";
 import { MARKER_POLL_MS, type Next, runner, stopping, stopRunner, log, choice, landed, moveStage, releaseReviewSlot } from "./wave-process.ts";
 import { orchestrate, build, findingLine, rule } from "./wave-build.ts";
 import { suiteRulingDetail, review, merge } from "./wave-review.ts";
-import { landFinishedPlan, rewritePlanReport } from "./wave-plan.ts";
+import { landFinishedPlan, wavePlanDocument } from "../plan/plan-stage.ts";
+import { recordWavePoints } from "../plan/plan-points.ts";
+import { writePlanReport } from "../stats/plan-report.ts";
+import { callFactoryTool } from "../actions/factory-tool.ts";
 
 /**
  * How long a building wave waits for a poke before it looks at its tasks again. `FACTORY_WAVE_POLL_MS` (tests only)
@@ -74,7 +79,7 @@ async function step(id: string): Promise<Next> {
   if (waveTasksMerged(fold.stage) || waveFinal(fold.stage)) {
     for (const failure of await pokeQueuedAfter(id, process.env)) log(id, `poking a queued wave failed: ${failure}`);
   }
-  if (waveFinal(fold.stage)) await landFinishedPlan(fold);
+  if (waveFinal(fold.stage)) await landFinishedPlan(fold, callFactoryTool);
   if (fold.started && !waveFinal(fold.stage)) {
     const { never } = await afterLook(fold);
     if (never !== null) {
@@ -89,14 +94,24 @@ async function step(id: string): Promise<Next> {
     return "again";
   }
   if (waveRests(fold.stage)) return "rest";
-  if (fold.stage === "orchestrating") return orchestrate(fold);
-  if (fold.stage === "building") return build(fold);
-  const choose = fold.stage === "reviewing" ? await whileAt(id, "reviewing", () => review(fold)) : await merge(fold);
+  if (fold.stage === "orchestrating") return orchestrate(fold, callFactoryTool, (planned) => wavePlanDocument(planned, callFactoryTool));
+  if (fold.stage === "building") return build(fold, callFactoryTool);
+  const choose = fold.stage === "reviewing" ? await whileAt(id, "reviewing", () => review(fold)) : await merge(fold, recordWavePoints);
   const chosen = await moveStage(fold, fold.stage, choose);
   if (chosen?.to === "merged") await rewritePlanReport(id);
   // The review folder is released unless the wave goes on to merge, also when the runner is stopping.
   if (chosen?.to !== "merging") await releaseReviewSlot();
   return "again";
+}
+
+/** Rewrites the report of the wave's plan, if it has one; a failure is only logged: it must not fail the runner's step. */
+async function rewritePlanReport(id: string): Promise<void> {
+  try {
+    const { fold } = await readWave(id);
+    if (fold.plan !== null) await writePlanReport(fold.plan);
+  } catch (error) {
+    log(id, `rewriting the plan's report: ${errorText(error)}`);
+  }
 }
 
 /** Cancels a wave stacked on a cancelled wave: its work first, so a runner dying in between repeats the step. */

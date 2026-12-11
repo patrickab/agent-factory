@@ -11,6 +11,7 @@
  * - No git step leaves a checkout half merged: uncommitted changes that do not apply back after a move or a rebase
  *   reset the checkout to its commit before the step, the changes restored, no stash entry left; the step fails
  * - Reports the step that cannot be undone (`intent`) right before it, so a resume can tell whether it happened
+ * - `saveDeadTaskWork` is what the pi-slot pool runs (`acquireSlot`) on the folder of a task that died holding it
  * - The factory's own commits run no commit hooks and are not signed (`--no-verify --no-gpg-sign`)
  */
 import { basename, join } from "node:path";
@@ -33,10 +34,14 @@ import {
 } from "../base/git.ts";
 import { STACK_SUBJECT } from "./launch.ts";
 import { pool } from "../pool/pool.ts";
-import { timedOut, type CommandResult, type Exec } from "../base/run.ts";
+import type { PiSlot, SlotOwner } from "../pool/pi-slots.ts";
+import { runCommand, timedOut, type CommandResult, type Exec } from "../base/run.ts";
 import type { MergeData } from "../answers.ts";
-import { passed, type GateData, type MergeIntentData, type Task } from "./state.ts";
-import { ERROR_TAIL_CHARS, errorText, outputTail } from "../base/util.ts";
+import { sessionFile } from "../agents/agent-runs.ts";
+import { sessionEntries } from "./session-inbox.ts";
+import { passed, rebuild, type GateData, type MergeIntentData, type Task } from "./state.ts";
+import { readTask } from "./tasks.ts";
+import { ERROR_TAIL_CHARS, errorText, FactoryError, outputTail } from "../base/util.ts";
 
 /** A task as `mergeTask` takes it, also a wave or a plan landing: its agents play no part in a merge. */
 export type MergedTask = Omit<Task, "agents">;
@@ -146,6 +151,27 @@ export async function commitRestingWork(exec: Exec, root: string, task: MergedTa
   const { config } = await loadTaskFiles(exec, root, await taskBase(exec, root, task));
   await commitWorktree(exec, root, "chore: the task's work at rest", config.protected);
   return null;
+}
+
+/**
+ * Commits a dead task holder's work on its branch (contract task-branch) before the pool resets or removes its folder.
+ * A missing task, session or entry, or a checkout not ready, is logged and the changes stay uncommitted.
+ */
+export async function saveDeadTaskWork(slot: PiSlot, deadHolder: SlotOwner): Promise<void> {
+  if (deadHolder.kind !== "task") return;
+  try {
+    const record = await readTask(deadHolder.id).catch(() => undefined);
+    const session = record === undefined ? null : await sessionFile({ dir: record.sessionDir, id: record.sessionId });
+    const task = rebuild(await sessionEntries(session, "factory-task"))?.task;
+    if (task === undefined) {
+      console.error(`pi-slot ${slot.id}: no factory-task entry of task ${deadHolder.id}; its work stays uncommitted`);
+      return;
+    }
+    const reason = await commitRestingWork(runCommand, slot.dir, task);
+    if (reason !== null) console.error(`pi-slot ${slot.id}: the work of task ${deadHolder.id} stays uncommitted: ${reason}`);
+  } catch (error) {
+    throw new FactoryError("failed", `pi-slot folder, commit the dead task holder's work: ${errorText(error)}`);
+  }
 }
 
 /**

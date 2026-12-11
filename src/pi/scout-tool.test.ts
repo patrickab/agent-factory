@@ -8,7 +8,8 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { callAction } from "../core.ts";
 import { caseDir, makeRepo, until, useCoreFixture } from "../task/core-test-kit.ts";
 import { readDelivered } from "../notify/notified.ts";
-import { pendingNotices, scoutNoticeKey } from "../notify/notify.ts";
+import { scoutNoticeKey } from "../notify/notify.ts";
+import { namespaceNotices } from "../actions/namespaces.ts";
 import type { ScoutView } from "../agents/scouts.ts";
 import { createScoutTracker } from "./scout-tool.ts";
 
@@ -43,7 +44,7 @@ describe("a supervisor's scouts", () => {
     const { result } = await tracker.call({ concern: "how a works", writes: ["map/a/b"] }, undefined, ctx);
     expect(await tracker.held(() => false)).toEqual([]);
     await until(async () => (await scoutNow(result.scout.id)).state === "done");
-    const notices = pendingNotices([], [], { scouts: [await scoutNow(result.scout.id)] });
+    const notices = namespaceNotices({ scouts: [await scoutNow(result.scout.id)] });
     expect(notices.map((notice) => [notice.key, notice.origin])).toEqual([[scoutNoticeKey(result.scout.id), "supervisor-session"]]);
   });
 

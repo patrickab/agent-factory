@@ -2,8 +2,8 @@
 import { action, namespace } from "./action.ts";
 import { handleRecords, sessionRecords } from "../agents/agent-runs.ts";
 import { MODEL_ROLES, TASK_ROLES } from "../answers.ts";
-import { card } from "../views/cards.ts";
-import { readAgentContexts, type AgentContext } from "../agents/context-launcher.ts";
+import { card } from "../base/card.ts";
+import { readAgentContexts, type AgentContext } from "../agents/agent-contexts.ts";
 import { FactoryError, plural } from "../base/util.ts";
 
 const HANDLE_TYPES: readonly string[] = [...new Set([...MODEL_ROLES, ...TASK_ROLES])];

@@ -12,7 +12,7 @@
  */
 import type { Item } from "memory-store";
 import { type AgentRow, BRAINSTORM_RECORDS, type BrainstormGraph, type BrainstormLook, type BrainstormRecordName, type GraphNode, type GraphNodeKind, type GraphStatus, type State, type WaveStage } from "../answers.ts";
-import { runsUsage } from "../stats/metrics.ts";
+import { runsUsage } from "../agents/metrics.ts";
 import { cacheHitRate } from "../base/util.ts";
 
 export type GraphTaskInput = { id: string; title: string; state: State | "pending" };

@@ -5,7 +5,8 @@
  * - A stale overview counts only for reasons on a path of the change or a directory holding one
  * - A directory with no overview or absent at the commit is no gap
  */
-import { readPage, RepoMapError, type DirectoryPath, type Page, type StaleReason, type StoreOptions } from "repo-map";
+import type { DirectoryPath, StaleReason, StoreOptions } from "repo-map";
+import { pageOrNull } from "../agents/context-map.ts";
 
 /** Extensions of the files a header comment is asked for; markup, docs and data files never. */
 const CODE_EXTENSIONS = new Set(["ts", "tsx", "js", "jsx", "mjs", "cjs", "py", "sh", "go", "rs", "java", "kt", "c", "h", "cpp", "hpp", "cs", "swift", "rb", "php", "lua", "sql", "css", "scss"]);
@@ -27,16 +28,6 @@ function directoriesAbove(paths: string[]): DirectoryPath[] {
     for (let directory = parentOf(path); directory !== ""; directory = parentOf(directory)) directories.add(directory);
   }
   return [...directories].sort();
-}
-
-/** The page of `directory`, null when it is no directory of the tree at the commit. */
-export async function pageOrNull(repositoryDir: string, directory: DirectoryPath, options: StoreOptions & { commit: string }): Promise<Page | null> {
-  try {
-    return await readPage(repositoryDir, directory, options);
-  } catch (error) {
-    if (error instanceof RepoMapError && error.code === "no_such_directory") return null;
-    throw error;
-  }
 }
 
 /** The gaps the change of `paths` leaves in the map of `repositoryDir` at `options.commit`. */

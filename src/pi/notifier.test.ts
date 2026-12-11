@@ -13,7 +13,7 @@ import { startNotifier } from "./notifier.ts";
 import type { AgentTable, FactoryTree } from "../answers.ts";
 import { agentTable, factoryTree, type TreeInput } from "../views/view-rows.ts";
 import { callAction } from "../core.ts";
-import { TASK_SESSION_ENV } from "../task/runner.ts";
+import { TASK_SESSION_ENV } from "../task/session-inbox.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { writeTask, type TaskRecord } from "../task/tasks.ts";
 import { lockFile } from "../base/lock.ts";

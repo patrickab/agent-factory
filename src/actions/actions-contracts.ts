@@ -1,6 +1,7 @@
 /** The contracts namespace: `contracts.apply`, parts of a contract changed and the waves listing it told (`contracts.ts`). */
 import { action, namespace } from "./action.ts";
-import { card, changeRow, decision } from "../views/cards.ts";
+import { changeRow, decision } from "../views/cards.ts";
+import { card } from "../base/card.ts";
 import { applyContract } from "../wave/contracts.ts";
 import { contractCause } from "../notify/decisions.ts";
 import { plural } from "../base/util.ts";

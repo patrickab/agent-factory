@@ -9,11 +9,10 @@
  * - An origin-less wave and task notify the `receiver` of `pendingNotices`, who names it as the notice's origin
  */
 import { onlyAdds, type ContractChange } from "../wave/contracts.ts";
-import { card, contractCard, lineNotice, notice, taskCard, unreachableTasks, waveCard, type FactoryCard } from "../views/cards.ts";
-import type { TaskView } from "../core.ts";
-import { needsAttention } from "../task/task-views.ts";
+import { contractCard, lineNotice, notice, taskCard, unreachableTasks, waveCard } from "../views/cards.ts";
+import { card, type FactoryCard } from "../base/card.ts";
+import { needsAttention, type TaskView } from "../task/task-views.ts";
 import { waveNeedsAttention } from "../wave/wave-views.ts";
-import { NAMESPACES } from "../actions/namespaces.ts";
 import { planNameOf } from "../plan/plan-store.ts";
 import { isFinal } from "../task/state.ts";
 import { short } from "../base/util.ts";
@@ -29,6 +28,12 @@ export type Notice = { key: string; origin: string; text: string; card: FactoryC
 
 /** A wave as notifications judge it: its view and the kinds and times of its log's events. */
 export type NoticeWave = { view: WaveView; events: readonly { kind: string; at?: string }[] };
+
+/** Items a look read, by the name of the namespace (or other reader) they are for. */
+export type LookedItems = Readonly<Record<string, readonly unknown[]>>;
+
+/** The notices of the namespaces' items, in the namespaces' order: handed in by the actions tier, which owns the namespaces. */
+export type NamespaceNotices = (looked: LookedItems) => Notice[];
 
 /** `notice` with the plan and the time of the state it reports. */
 function stamped<T extends Notice>(notice: T, plan: string | null, at: string | undefined): T {
@@ -213,10 +218,16 @@ export function scoutNoticeKey(id: string): string {
 /**
  * The notices of the events in `tasks`, `waves` and the items of the namespaces (`looked`, by namespace name: `scouts`,
  * `gates` the gate proofs, `plans` the ended `hooks.after_land` runs, `landedPlans` the stores of plans that landed: their failed-landing notes need no answer), delivered or not: waves first, then tasks, then
- * each namespace's in the namespaces' order (`namespaces.ts`).
+ * each namespace's by `namespaceNotices` (none without it).
  * `receiver`: the session the notices of origin-less waves and tasks go to (a plan's, contract supervisor-notice-routing); null: they go to nobody.
  */
-export function pendingNotices(tasks: readonly TaskView[], waves: readonly NoticeWave[], looked: Readonly<Record<string, readonly unknown[]>> = {}, receiver: string | null = null): Notice[] {
+export function pendingNotices(
+  tasks: readonly TaskView[],
+  waves: readonly NoticeWave[],
+  looked: LookedItems = {},
+  receiver: string | null = null,
+  namespaceNotices: NamespaceNotices = () => [],
+): Notice[] {
   const notices: Notice[] = [];
   const openTaskIds = new Set(tasks.filter((task) => task.state === null || !isFinal(task.state)).map((task) => task.id));
   const landedPlans = new Set(looked.landedPlans as readonly string[] | undefined);
@@ -259,7 +270,7 @@ export function pendingNotices(tasks: readonly TaskView[], waves: readonly Notic
     const silent = silenceNotice(`task:${task.id}`, task.silentSince, origin, (minutes) => `task ${short(task.id)} silent for ${minutes} min: tasks.message to nudge it, tasks.cancel, tasks.retry`, (title) => taskCard(task, title, "attention"));
     if (silent !== null) notices.push(silent);
   }
-  for (const namespace of NAMESPACES) if (namespace.notices !== undefined) notices.push(...namespace.notices(looked[namespace.name] ?? []));
+  notices.push(...namespaceNotices(looked));
   return notices;
 }
 

@@ -6,7 +6,8 @@
  */
 import { architectLockPath, architectPending, runArchitect } from "./architect.ts";
 import { callFactoryTool } from "../actions/factory-tool.ts";
-import { planNameOf, startApprovedPlan } from "./plan-store.ts";
+import { planNameOf } from "./plan-store.ts";
+import { startApprovedPlan } from "./plan-approval.ts";
 import { readPlanState } from "./plan-state.ts";
 import { unlockFile } from "../base/lock.ts";
 import { errorText } from "../base/util.ts";

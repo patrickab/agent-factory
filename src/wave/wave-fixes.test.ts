@@ -3,7 +3,7 @@ import { describe, expect } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseTests, getWave, git, makeRepo, recordById, taskOf, useCoreFixture, waveId } from "../task/core-test-kit.ts";
-import { startWaveTasks } from "./wave-start.ts";
+import { startWaveTasks } from "./wave-task-start.ts";
 import { conflictTask } from "./wave-fixes.ts";
 import { appendWaveEvent, createWave, readWave } from "./wave-store.ts";
 

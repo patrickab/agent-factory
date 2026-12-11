@@ -18,7 +18,7 @@ import type { ArchitectEvent } from "../plan/architect.ts";
 import type { WaveTaskReview } from "../wave/wave-record.ts";
 import { isFinal } from "../task/state.ts";
 import { dollars, kiloTokens } from "../base/util.ts";
-import { cost } from "../stats/metrics.ts";
+import { cost } from "../agents/metrics.ts";
 
 /** Lines of a failed gate's output shown. */
 const GATE_TAIL_LINES = 15;

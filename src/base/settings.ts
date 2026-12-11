@@ -11,8 +11,6 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { MODEL_ROLES, type ModelRole, type Roles, type StoredSettings, type TaskRole, type Tier, type TierModels, TIERS } from "../answers.ts";
 import { errorText, FactoryError, ifMissing, isRecord, writeAtomic } from "./util.ts";
-import type { Schema } from "../actions/action.ts";
-import type { WaveTaskEntry } from "../wave/wave-record.ts";
 
 // DECISION GATE: Rounds limit: user settings `maxRounds` (default 2, at most MAX_ROUNDS_LIMIT)
 export const MAX_ROUNDS_LIMIT = 20;
@@ -20,6 +18,9 @@ export const MAX_ROUNDS_LIMIT = 20;
 export const WAVE_TIERS: readonly Tier[] = ["small", "big", "huge"];
 /** The tiers a `tasks.start` task may name, by its role. */
 export const TASK_TIERS: Record<TaskRole, readonly Tier[]> = { coder: ["mini", "small", "big"], documenter: ["mini", "small", "big"] };
+
+/** A JSON schema of a param or a setting, as `checkValue` reads it. */
+export type Schema = Record<string, unknown>;
 
 export type Scope = "repo" | "task" | "wave";
 const MODEL: Schema = { type: "string", pattern: "^[^/\\s]+/\\S+$", description: "provider/model; absent: Pi's session model" };
@@ -130,6 +131,17 @@ export function agentDir(): string {
   return dir.startsWith("~/") ? join(homedir(), dir.slice(2)) : dir;
 }
 
+/** Every factory pi loads these, in load order; the entry goes first so its `before_agent_start` runs before pi-hashline's edit-tool swap. */
+export const FACTORY_EXTENSIONS: readonly string[] = [
+  join(import.meta.dirname, "..", "pi", "factory-agent.ts"),
+  "npm:pi-lens",
+  "npm:@jangmanj/pi-hashline",
+  "npm:pi-rtk-optimizer",
+  "npm:pi-agent-browser-native",
+  "builtin:codemode",
+  "builtin:tool-search",
+];
+
 export function factoryHome(): string {
   return join(agentDir(), "factory");
 }
@@ -216,7 +228,7 @@ export function roleModel(settings: ModelSettings, role: ModelRole, tier?: Tier)
 
 // DECISION GATE: Coder model per task: factory, from the task spec's `model` tier, else the `coder` role's default
 /** The coder models of a wave's `specs`, by task; a task's tier the coder has not is refused. */
-export function coderModels(settings: ModelSettings, specs: readonly WaveTaskEntry[]): Record<string, string> {
+export function coderModels(settings: ModelSettings, specs: readonly { key: string; model?: Tier }[]): Record<string, string> {
   return Object.fromEntries(specs.map((spec) => [`task ${spec.key} coder`, roleModel(settings, "coder", spec.model)]));
 }
 

@@ -2,28 +2,24 @@
  * The brainstorm namespace: the views' access to the repository's brainstorm (`brainstorm.ts`) as the human role
  * `user`, and the notice of a plan's ended architect turn.
  * - `brainstorm.get` reads every log and their relation graph, `brainstorm.call` runs one of the user's generated tools
- *   through `Log.perform`; after a write of a plan or specification it runs the approval (`startApprovedPlan`,
- *   `plan-store.ts`), and an edit of a specification whose wave takes no new goal is refused before the write
+ *   through `Log.perform` (`performUserCall`, `plan-approval.ts`), which then runs the approval of a written plan or
+ *   specification
  * - `brainstorm.get` and `brainstorm.call` have no view: an agent is never offered them, since they write under the user's name
  * - `brainstorm.open` marks the calling session as a factory session of the repository's brainstorm (creating the store);
  *   it has a view, so the supervisor's `factory` tool offers it
  */
 import { action, namespace, primaryOf, REPO } from "./action.ts";
 import { BRAINSTORM_RECORDS, type BrainstormRecordName, type PlanView } from "../answers.ts";
-import { findBrainstorm, lookBrainstorm, markBrainstormSession, openBrainstorm, type Brainstorm } from "../plan/brainstorm.ts";
-import { card, lineNotice, notice } from "../views/cards.ts";
+import { lookBrainstorm, openBrainstormSession, requireBrainstorm, type Brainstorm } from "../plan/brainstorm.ts";
+import { lineNotice, notice } from "../views/cards.ts";
+import { card } from "../base/card.ts";
 import type { Notice } from "../notify/notify.ts";
-import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../plan/plan-store.ts";
+import { performUserCall } from "../plan/plan-approval.ts";
 import { FactoryError } from "../base/util.ts";
-import { brainstormAnswer } from "../wave/wave-views.ts";
-
-const USER_ROLE = "user";
+import { brainstormAnswer } from "../views/brainstorm-answer.ts";
 
 async function brainstormOf(repoParam: string | undefined, cwd: string | undefined): Promise<Brainstorm> {
-  const repo = await primaryOf(repoParam as string, cwd);
-  const brainstorm = findBrainstorm(repo);
-  if (!brainstorm) throw new FactoryError("not_found", `${repo} has no brainstorm store`);
-  return brainstorm;
+  return requireBrainstorm(await primaryOf(repoParam as string, cwd));
 }
 
 /** The notice of a plan's ended latest architect turn, to the session it ran for; none while it runs. */
@@ -107,23 +103,8 @@ export const BRAINSTORM = namespace({
         const record = params.record as BrainstormRecordName;
         if (!BRAINSTORM_RECORDS.includes(record)) throw new FactoryError("invalid", `brainstorm.call: ${record} is no brainstorm record`);
         const brainstorm = await brainstormOf(params.repo, cwd);
-        const log = brainstorm.log(record);
-        const userOps = log.schema(USER_ROLE).ops.filter((userOp): userOp is Exclude<typeof userOp, "list"> => userOp !== "list");
-        const userOp = userOps.find((candidate) => candidate === params.op);
-        if (!userOp) throw new FactoryError("invalid", `brainstorm.call: the user schema offers no ${params.op} on ${record}`);
-        if (userOp !== "add" && params.id === undefined) throw new FactoryError("invalid", `brainstorm.call: ${userOp} needs an id`);
-        if (userOp === "edit" && params.based_on_seq === undefined) throw new FactoryError("invalid", "brainstorm.call: edit needs based_on_seq");
-        const data = { ...params.data, id: params.id, based_on_seq: params.based_on_seq, reason: params.reason };
-        if (record === "specification" && userOp === "edit") await requireSpecificationEditable(brainstorm, params.id!);
-        const item = await log.perform(USER_ROLE, userOp, data, USER_ROLE);
-        const planName = approvalPlanName(record, item);
-        if (planName === undefined) return { item, started: null };
-        try {
-          return { item, started: await startApprovedPlan(brainstorm.repo, planName, { origin, env }) };
-        } catch (error) {
-          if (!(error instanceof FactoryError)) throw error;
-          throw new FactoryError(error.code, `brainstorm.call: ${item!.id} was written, but the plan ${planName} did not start: ${error.message}`);
-        }
+        const { op, id, based_on_seq, data, reason } = params;
+        return performUserCall(brainstorm, record, { op, id, based_on_seq, data, reason }, { origin, env });
       },
     }),
     "brainstorm.open": action({
@@ -137,11 +118,7 @@ export const BRAINSTORM = namespace({
       mutates: true,
       run: async ({ repo: repoParam }, { cwd, origin }) => {
         if (!origin) throw new FactoryError("invalid", "brainstorm.open needs the calling session");
-        const repo = await primaryOf(repoParam as string, cwd);
-        const { logs } = await lookBrainstorm(await openBrainstorm(repo));
-        const mark = await markBrainstormSession(origin, repo);
-        const seqs = Object.fromEntries(BRAINSTORM_RECORDS.map((name) => [name, logs[name].seq]));
-        return { ...mark, seqs };
+        return openBrainstormSession(origin, await primaryOf(repoParam as string, cwd));
       },
       view: (result) =>
         card("brainstorm", "quiet", "brainstorm open", {

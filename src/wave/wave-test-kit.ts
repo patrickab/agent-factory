@@ -11,7 +11,7 @@ import { randomBytes } from "node:crypto";
 import { afterAll, afterEach } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { callAction } from "../core.ts";
 import { stopRunners } from "../task/launch.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
@@ -20,10 +20,10 @@ import { listTasks, writeTask, type TaskRecord } from "../task/tasks.ts";
 import type { WaveEvent, WaveFold } from "./wave-record.ts";
 import { lockWave, stopWaveRunners, waveLockPath, appendWaveEvent, appendWaveEvents, createWave, listWaves, readWave } from "./wave-store.ts";
 import { unlockFile } from "../base/lock.ts";
-import type { State, WaveDeclaration, WaveView } from "../answers.ts";
+import type { State, Usage, WaveDeclaration, WaveView } from "../answers.ts";
 import { recordAgentLaunch, type AgentCaller } from "../agents/agent-runs.ts";
 import type { AgentRole } from "../agents/agent-roles.ts";
-import type { AgentSession } from "../agents/context-launcher.ts";
+import type { AgentSession } from "../agents/agent-contexts.ts";
 import { orchestratorHome } from "./orchestrator.ts";
 import { recordScoutState, scoutDir, writeScoutDeclaration } from "../agents/scouts.ts";
 
@@ -232,6 +232,14 @@ export function sessionCall(timestamp: string, cost: number, kind: "message" | "
   const usage = { input: 10, output: 1, cacheRead: 5, cacheWrite: 0, cost: { total: cost } };
   if (kind === "cache_warm") return { type: "usage", kind, timestamp, usage };
   return { type: "message", timestamp, message: { role: "assistant", content: [{ type: "text", text: "ok" }], usage } };
+}
+
+/** The session file of the scout of `caller` in `dir`, one model call of `usage`, and its launch's agent record. */
+export async function writeScoutSession(dir: string, caller: AgentCaller, usage: Usage): Promise<void> {
+  const call = { type: "message", timestamp: "2026-01-01T00:00:00.000Z", message: { role: "assistant", content: [], usage: { ...usage, cost: { total: usage.cost } } } };
+  mkdirSync(join(dir, "session"), { recursive: true });
+  writeFileSync(join(dir, "session", "0_scout.jsonl"), `${JSON.stringify(call)}\n`);
+  await seedAgentRecord(`scout:${basename(dir)}`, "scout", caller, { dir: join(dir, "session"), id: "scout" });
 }
 
 /** A scout of `caller` that ran and ended done, its session holding `entries` and its launch recorded; answers its session file. */

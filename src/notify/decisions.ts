@@ -7,10 +7,10 @@
  * - A task of a wave that does not build answers its wave's notice (the wave's speaks for it then)
  */
 import { join } from "node:path";
-import type { FactoryCard } from "../views/cards.ts";
-import { findTaskOrPending, isPending } from "../task/task-steps.ts";
-import { taskView, type TaskView } from "../task/task-views.ts";
-import { lookWave } from "../wave/wave-views.ts";
+import type { FactoryCard } from "../base/card.ts";
+import { findTaskOrPending, isPending } from "../wave/wave-task-steps.ts";
+import type { TaskView } from "../task/task-views.ts";
+import { lookWave, taskView } from "../wave/wave-views.ts";
 import { Log, record } from "memory-store";
 import { orchestratorQuestionKey, taskNotice, waveNotice } from "./notify.ts";
 import { factoryHome } from "../base/settings.ts";
@@ -49,7 +49,7 @@ async function taskKey(view: TaskView): Promise<string | undefined> {
  * The cause of an action on task `id`. `asked`: only a task in `waiting_answer` or `blocked` is settled (null: not a
  * decision). A wave's pending task (no record yet) answers its wave's notice.
  */
-export async function taskCause(id: unknown, asked = false): Promise<Cause | null> {
+export async function taskCause(id: string, asked = false): Promise<Cause | null> {
   const found = await findTaskOrPending(id);
   if (isPending(found)) return asked ? null : cause(await waveKey(await findWave(found.wave)));
   const view = await taskView(found);
@@ -58,7 +58,7 @@ export async function taskCause(id: unknown, asked = false): Promise<Cause | nul
 }
 
 /** The cause of an action on wave `id`. `stages`: only a wave in one of them is settled (null: not a decision). */
-export async function waveCause(id: unknown, stages?: readonly WaveStage[]): Promise<Cause | null> {
+export async function waveCause(id: string, stages?: readonly WaveStage[]): Promise<Cause | null> {
   const file = await findWave(id);
   const answers = await waveKey(file, stages);
   if (stages !== undefined && answers === undefined) return null;
@@ -66,17 +66,17 @@ export async function waveCause(id: unknown, stages?: readonly WaveStage[]): Pro
 }
 
 /** The cause of `waves.message` on wave `id`: the orchestrator's open question. */
-export async function orchestratorQuestionCause(id: unknown): Promise<Cause> {
+export async function orchestratorQuestionCause(id: string): Promise<Cause> {
   const file = await findWave(id);
   return cause(orchestratorQuestionKey(file.declaration.id, file.events));
 }
 
 /** The latest rejection or block among the waves of `plan` that list the contract `name`. */
-export async function contractCause(plan: unknown, name: unknown): Promise<Cause> {
+export async function contractCause(plan: string, name: string): Promise<Cause> {
   let latest: { at: string; key: string } | undefined;
-  for (const file of await listWaves({ plan: String(plan) })) {
+  for (const file of await listWaves({ plan })) {
     const fold = file.fold;
-    if (fold.plan !== plan || !(fold.contracts ?? []).includes(String(name))) continue;
+    if (fold.plan !== plan || !(fold.contracts ?? []).includes(name)) continue;
     if (fold.stage !== "blocked") continue;
     const key = await waveKey(file);
     const at = file.events.findLast((event) => event.kind === "stage")?.at ?? "";

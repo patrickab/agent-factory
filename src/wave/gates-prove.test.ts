@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "../core.ts";
-import { caseDir, git, makeRepo, until, useCoreFixture } from "./core-test-kit.ts";
+import { caseDir, git, makeRepo, until, useCoreFixture } from "../task/core-test-kit.ts";
 import { proofView, type ProofView } from "./gates-prove.ts";
-import { worktreePath } from "./launch.ts";
-import { pendingNotices } from "../notify/notify.ts";
+import { worktreePath } from "../base/git.ts";
+import { namespaceNotices } from "../actions/namespaces.ts";
 import type { WaveView } from "../answers.ts";
-import { readWave } from "../wave/wave-store.ts";
+import { readWave } from "./wave-store.ts";
 
 useCoreFixture();
 
@@ -58,7 +58,7 @@ describe("gates.prove", () => {
       ["sh", true],
     ]);
     expectWorktreeGone(repo, proof);
-    expect(pendingNotices([], [], { gates: [proof] }).map((notice) => [notice.key, notice.origin])).toEqual([[`proof:${proof.id}:passed`, ORIGIN]]);
+    expect(namespaceNotices({ gates: [proof] }).map((notice) => [notice.key, notice.origin])).toEqual([[`proof:${proof.id}:passed`, ORIGIN]]);
   });
 
   test("failing: a step that fails twice stops the proof, needs attention, keeps its output in a log", async () => {
@@ -69,7 +69,7 @@ describe("gates.prove", () => {
     expect(proof.steps).toHaveLength(1);
     expect(readFileSync(proof.failing?.log ?? "", "utf8")).toContain("the suite is broken");
     expectWorktreeGone(repo, proof);
-    const [notice] = pendingNotices([], [], { gates: [proof] });
+    const [notice] = namespaceNotices({ gates: [proof] });
     expect(notice.key).toBe(`proof:${proof.id}:failing`);
     expect(notice.text).not.toContain(caseDir);
   });

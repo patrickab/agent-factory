@@ -16,16 +16,18 @@ import { git } from "../base/git.ts";
 import { planRecordOf } from "./plan-store.ts";
 import { readPlanState } from "./plan-state.ts";
 import { lockFile, startRunner } from "../base/lock.ts";
-import { compose, deliveredUses, goalMap } from "../agents/context-launcher.ts";
-import { recordMapUse } from "../stats/map-use.ts";
+import { compose } from "../agents/context-launcher.ts";
+import { deliveredUses, goalMap } from "../agents/context-map.ts";
+import { recordMapUse } from "../agents/map-use.ts";
 import { Log, record } from "memory-store";
 import type { AgentLaunch, SpecificationContracts } from "../answers.ts";
 import type { PiEvent } from "../pool/pi-slot-host.ts";
-import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "../agents/review.ts";
+import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "../agents/role-child.ts";
 import { runCommand } from "../base/run.ts";
 import { factoryHome, loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
 import { ls } from "../base/store.ts";
 import { ROLES } from "../agents/agent-roles.ts";
+import { saveDeadTaskWork } from "../task/merge.ts";
 
 export const ARCHITECT_PLAN_ENV = ROLES.architect.planValue;
 export const ARCHITECT_DONE_TOOL = "architect_done";
@@ -133,7 +135,7 @@ async function architectTurnResult(input: ArchitectInput, turn: string, log: (te
   const tier = roleTier(settings, "architect");
   const agent: AgentLaunch = { tier, model: settings.models[tier], thinking: "medium" };
   const values = { [ARCHITECT_PLAN_ENV]: input.plan };
-  const slotRequest = { repo: input.repo, checkout: { commit: tip }, owner: { kind: "plan" as const, id: input.plan }, child: false, cancelled: () => false };
+  const slotRequest = { repo: input.repo, checkout: { commit: tip }, owner: { kind: "plan" as const, id: input.plan }, child: false, cancelled: () => false, saveDeadHolderWork: saveDeadTaskWork };
   const run = await withRoleSlot(slotRequest, async (slot) => {
     const briefFile = join(dir, "brief.md");
     const sessionId = crypto.randomUUID();

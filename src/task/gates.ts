@@ -11,8 +11,8 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runAfterCreate } from "../base/config.ts";
 import { dropPackageSnapshots, git, removeUntracked, taskBase } from "../base/git.ts";
-import { runAfterCreate } from "./launch.ts";
 import type { CommandResult, Exec } from "../base/run.ts";
 import { INFRA_EXIT, OUTPUT_TAIL_CHARS, passed, type Task } from "./state.ts";
 import { slotPool, withSlot } from "../pool/test-slots.ts";

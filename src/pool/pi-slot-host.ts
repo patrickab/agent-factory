@@ -1,7 +1,7 @@
 /**
  * The caller side of a pi-slot's host: `startAgent` runs one agent in the slot's warm pi (`pi-slot-host-runner.ts`).
  * - Consumes: a lease of the pool (`slot.dir`, `slot.hostLock`, `release`); the host's socket protocol below
- * - Provides: `startAgent`, `AgentRun`, `codeStamp` and the host's file layout
+ * - Provides: `startAgent`, `AgentRun`, `codeStamp` (over `FACTORY_EXTENSIONS` of `base/settings.ts`) and the host's file layout
  * - One socket connection is one assignment, JSON lines both ways; a connection that closes without `close` is a close,
  *   so a dead holder frees the host at once
  */
@@ -12,14 +12,14 @@ import { createConnection, type Socket } from "node:net";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { lockFile, lockHeld, startRunner } from "../base/lock.ts";
-import { FACTORY_EXTENSIONS, type AgentRole } from "../agents/agent-roles.ts";
-import { agentDir } from "../base/settings.ts";
+import { agentDir, FACTORY_EXTENSIONS } from "../base/settings.ts";
 import { onPath, stopProcesses } from "../base/spawn.ts";
 import type { AgentLaunch } from "../answers.ts";
 import { FactoryError, type FactoryErrorCode } from "../base/util.ts";
 
 export interface Assignment {
-  role: AgentRole;
+  /** The agent's role (`AgentRole` of `agents/agent-roles.ts`), handed to its pi as `AGENT_ROLE_ENV`. */
+  role: string;
   agent: AgentLaunch;
   systemPrompt: string;
   session: { dir: string; id: string };

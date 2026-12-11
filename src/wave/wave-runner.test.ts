@@ -11,7 +11,7 @@ import { git, noted, runnerHolding, until } from "../task/core-test-kit.ts";
 import { liveWaveRunners, pokeWave, waveLockPath, wavePokePath, waveReviewsDir, appendWaveEvent } from "./wave-store.ts";
 import { listTasks, writeTask } from "../task/tasks.ts";
 import { runWave } from "./wave-runner.ts";
-import { startWaveTasks } from "./wave-start.ts";
+import { startWaveTasks } from "./wave-task-start.ts";
 import { BRANCH, caseDir, commit, getWave, holding, waveHeldSlots, setState, taskId, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import type { WaveView } from "../answers.ts";
 import { NO_USAGE } from "../base/util.ts";

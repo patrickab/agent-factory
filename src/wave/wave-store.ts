@@ -21,21 +21,18 @@ import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Log, record, type Fold } from "memory-store";
-import { byId } from "../actions/action.ts";
 import type { WaveDeclaration } from "../answers.ts";
-import type { FactoryCard } from "../views/cards.ts";
+import type { FactoryCard } from "../base/card.ts";
 import { factoryHome } from "../base/settings.ts";
 import { lockFile, lockRunner, startRunner, withLock } from "../base/lock.ts";
 import { stopProcesses, type RunnerEnv } from "../base/spawn.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import { listTasks, tagInGroup, type TaskRecord } from "../task/tasks.ts";
-import { errorText, FactoryError, ifMissing, isBusy, oneLine, short, writeAtomic } from "../base/util.ts";
+import { byId, errorText, FactoryError, ifMissing, isBusy, oneLine, short, writeAtomic } from "../base/util.ts";
 import { applyWaveEvent, initialFold, waveFinal, type NewWaveEvent, type WaveEvent, type WaveFile, type WaveFold } from "./wave-record.ts";
 
 // `import.meta.dirname`, not Bun's `import.meta.dir`: inside Pi the latter is not this directory.
 export const WAVE_RUNNER_PATH = join(import.meta.dirname, "wave-runner.ts");
-/** Set on a wave task's runner: the wave it pokes when it ends with the task at rest. */
-export const TASK_WAVE_ENV = "FACTORY_TASK_WAVE";
 
 /** Wave ids have the shape of task ids (`crypto.randomUUID`): never a path separator. */
 const WAVE_ID = /^[0-9a-f-]{36}$/;
@@ -405,7 +402,7 @@ export async function rebuildWaveState(id: string): Promise<WaveFold> {
 }
 
 /** The wave whose id is `id` or starts with it. */
-export async function findWave(id: unknown): Promise<WaveFile> {
+export async function findWave(id: string): Promise<WaveFile> {
   const linkedIds = (await ifMissing(readdir(wavesDir()), [])).filter(isWaveId);
   return readWave(byId(linkedIds, (linkedId) => linkedId, id, "wave"));
 }

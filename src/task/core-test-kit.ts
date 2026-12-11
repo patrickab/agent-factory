@@ -23,7 +23,7 @@ import { liveRunners, stopRunners } from "./launch.ts";
 import { openBrainstorm } from "../plan/brainstorm.ts";
 import { createPlanStore, planNameOf } from "../plan/plan-store.ts";
 import type { AgentTable, FactoryTree, PlanState, WaveView } from "../answers.ts";
-import { lastFactoryState } from "./runner.ts";
+import { lastFactoryState } from "./session-inbox.ts";
 import { handLockFile, lockFile, lockRunner } from "../base/lock.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
 import { stopProcesses } from "../base/spawn.ts";

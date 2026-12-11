@@ -1,9 +1,11 @@
 /**
  * What the wave runner process's steps share: its `CommandRunner` and stop flag, the log, stage changes and the held
- * review pi-slot. Imported only by the runner's modules: its state is the process's.
+ * review pi-slot, and the type of what the runner entry hands down from above wave (`FactoryToolCall`). Imported only by
+ * the runner's modules (the plan stage in plan/ among them): its state is the process's.
  * - A stage change is a compare-and-append on the stage it left: a `waves.add` that came first wins
  */
-import { withoutPaths } from "../views/agent-view.ts";
+import { withoutPaths } from "../base/util.ts";
+import type { FactoryCard } from "../base/card.ts";
 import { loadTaskFiles } from "../base/config.ts";
 import { abortLeftoverRebase, git } from "../base/git.ts";
 import { acquireSlot, type PiSlot, type SlotLease } from "../pool/pi-slots.ts";
@@ -12,7 +14,8 @@ import { CommandRunner } from "../base/run.ts";
 import type { WaveDeclaration, WaveReason, WaveStage } from "../answers.ts";
 import { waveFinal, type NewWaveEvent, type WaveFold } from "./wave-record.ts";
 import { appendWaveEvents } from "./wave-store.ts";
-import { recordWaveKept } from "./wave-views.ts";
+import { recordWaveKept } from "./wave-kept.ts";
+import { saveDeadTaskWork } from "../task/merge.ts";
 
 /** How often the wait looks for the poke marker. */
 export const MARKER_POLL_MS = 200;
@@ -36,6 +39,9 @@ export function log(id: string, text: string): void {
 
 /** A stage change: where to, why, and the events that go before its `stage` event. */
 export type StageChoice = { to: WaveStage; reason: WaveReason | null; detail: string | null; events: NewWaveEvent[] };
+
+/** The `factory` tool called as the supervisor (`callFactoryTool`): the runner entry hands it to its stages, actions/ lies above wave. */
+export type FactoryToolCall = (params: Record<string, unknown>, role: "supervisor", options: { origin?: string }) => Promise<{ card: FactoryCard }>;
 
 /** Chooses a stage change from the wave's fold read under its log lock. */
 export type Chooser = (now: WaveFold) => StageChoice;
@@ -106,7 +112,7 @@ export async function targetConfig(declaration: WaveDeclaration, root: string) {
  */
 export async function holdReviewSlot(fold: WaveFold): Promise<PiSlot | null> {
   if (reviewLease !== null) return reviewLease.slot;
-  const lease = await acquireSlot({ repo: fold.repo, checkout: { branch: fold.branch }, owner: { kind: "wave", id: fold.id }, stop: () => stopping });
+  const lease = await acquireSlot({ repo: fold.repo, checkout: { branch: fold.branch }, owner: { kind: "wave", id: fold.id }, stop: () => stopping, saveDeadHolderWork: saveDeadTaskWork });
   if (lease === null) return null;
   reviewLease = lease;
   await abortLeftoverRebase(runner.cleanup, lease.slot.dir);
