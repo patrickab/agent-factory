@@ -66,6 +66,10 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
         // Status only, not `draft.work`: the plan's cost already sums its waves', which are work nodes themselves.
         if (planStatus !== "planned") workStatusItems.set(item.id, { isLanded: planStatus === "landed", isCancelled: false });
       }
+      if (name === "specification") {
+        const planStatus = planStatusOf(String(item.plan_name));
+        if (planStatus !== "planned") workStatusItems.set(item.id, { isLanded: planStatus === "landed", isCancelled: false });
+      }
       draft.push({ node: newNode(name, item.id, title, null, status, needsOwner), parents: recordParents(name, item), work: null });
     }
   }
@@ -139,7 +143,10 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
     if (subtree.some((member) => member.kind === "question" && member.status === "open")) return "open";
     const planStatus = planRecordStatuses.get(node.id);
     if (planStatus !== undefined) return planStatus;
-    const liveWork = subtree.flatMap((member) => workStatusItems.get(member.id) ?? []).filter((work) => !work.isCancelled);
+    const liveWorkOf = (members: GraphNode[]) => members.flatMap((member) => workStatusItems.get(member.id) ?? []).filter((work) => !work.isCancelled);
+    // A specification's own entry stands for its plan's status: it counts only when no live work lies below it.
+    const ownWork = liveWorkOf(subtree.filter((member) => member !== node));
+    const liveWork = ownWork.length > 0 ? ownWork : liveWorkOf(subtree);
     if (liveWork.length > 0) return liveWork.every((work) => work.isLanded) ? "landed" : "building";
     return subtree.some((member) => member.kind === "specification" || member.kind === "plan") ? "planned" : "decided";
   };

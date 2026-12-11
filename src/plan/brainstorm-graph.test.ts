@@ -69,6 +69,11 @@ describe("brainstormGraph", () => {
     test("a landed plan reads landed on the plan node, its specifications and idea", () => {
       expect(statusesOf({ plans: [plan("landed")], waves: [wave("blocked", ["specification-1"])] })).toEqual(["landed", "landed", "landed"]);
     });
+    test("a landed plan whose wave names no specification reads landed on the specification and its idea", () => {
+      const specificationFromIdea = items({ id: "specification-1", title: "s", plan_name: "p", from: ["idea-1"] });
+      const graph = brainstormGraph({ logs: logsOf({ idea: items({ id: "idea-1", title: "i" }), specification: specificationFromIdea }), plans: [plan("landed")], waves: [wave("merged", [])], tasks: [], agents: [] });
+      expect(["specification-1", "idea-1"].map((id) => nodeOf(graph, id).status)).toEqual(["landed", "landed"]);
+    });
     test("a plan naming no store reads planned", () => {
       expect(statusesOf({ plans: [plan("planned")] })).toEqual(["planned", "planned", "planned"]);
     });
