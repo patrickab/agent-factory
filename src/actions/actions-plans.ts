@@ -138,7 +138,8 @@ export const PLANS = namespace({
     "plans.get": action({
       summary: "Read a plan by specification: its specifications with their state and its waves",
       help: [
-        "- Answers {plan, stage, landed, landingFailure, minorsWaves, specifications, waves, unknown}:",
+        "- Answers {version, plan, stage, landed, landingFailure, minorsWaves, specifications, waves, unknown}:",
+        "  - version: the answer's shape version, raised on a break (absent counts as 1)",
         "  - stage: open, landed or landing_failed; landed {target, commit, at} | null: the last landing; landingFailure {reason, at} | null: the last failed landing, cleared by a landing; minorsWaves: ids of the minors waves the plan declared",
         "  - specifications: the brainstorm specifications of the plan for its repository in order, each as stored {id, title, repo, today, requirements, constraints, from} plus cost (its waves' known costs summed) and waves (tags naming it, oldest first); a wave serving several counts whole in each",
         "  - costs in dollars, unrounded, null when unknown; unknown: {kind, id, why}[] each agent whose usage is unknown",

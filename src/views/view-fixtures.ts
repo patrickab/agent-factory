@@ -2,11 +2,12 @@
  * Fixture views for the tests of the agent view and the cards: one full view per action, as `callAction` answers it.
  * - `answerSamples` builds the published samples of `answers.ts` through the factory's own pure functions;
  *   `scripts/answer-samples.ts` writes them to `answer-samples.ts`, so a change here needs that script run again
+ * - `regeneratedShapes` keeps `answer-shapes.json`, the samples' key paths, from losing a break unless its version was raised
  * - Every sample is deterministic (fixed ids and clock) and JSON-safe
  */
 import type { Item } from "memory-store";
 import type { TaskView } from "../task/task-views.ts";
-import type { AgentRow, ArchitectView, BrainstormAnswer, BrainstormLook, PlanAnswer, PlanSpecification, PlanState, PlanView, WavesListAnswer, WaveView } from "../answers.ts";
+import { ANSWER_VERSIONS, type AgentRow, type ArchitectView, type BrainstormAnswer, type BrainstormLook, type PlanAnswer, type PlanSpecification, type PlanState, type PlanView, type WavesListAnswer, type WaveView } from "../answers.ts";
 import type { EndedFold } from "../wave/wave-record.ts";
 import type { ProofView } from "../wave/gates-prove.ts";
 import { brainstormGraph, type GraphAgentInput } from "../plan/brainstorm-graph.ts";
@@ -306,12 +307,12 @@ function brainstormSample(look: BrainstormLook): BrainstormAnswer {
   const waveAgents: GraphAgentInput[] = building.agents.map((run) => ({ run, parentId: run.type === "coder" ? run.id.slice(run.id.indexOf(":") + 1) : building.view.id }));
   const planAgents: GraphAgentInput[] = planView().agents.map((run) => ({ run, planName: PLAN_NAME }));
   const graph = brainstormGraph({ logs: look.logs, plans: [{ planName: PLAN_NAME, status: "building" }], waves, tasks: [], agents: [...waveAgents, ...planAgents] });
-  return { ...look, graph };
+  return { ...look, version: ANSWER_VERSIONS["brainstorm.get"], graph };
 }
 
 function wavesListSample(look: BrainstormLook): WavesListAnswer {
   const input: TreeInput = { ...LISTED_INPUT, brainstorm: look };
-  return { waves: LISTED.map((listed) => listed.view), orchestrators: [], plans: [...input.plans], tree: factoryTree(input, NOW), agents: agentTable(input, NOW), brainstorm: brainstormSample(look) };
+  return { version: ANSWER_VERSIONS["waves.list"], waves: LISTED.map((listed) => listed.view), orchestrators: [], plans: [...input.plans], tree: factoryTree(input, NOW), agents: agentTable(input, NOW), brainstorm: brainstormSample(look) };
 }
 
 function planSample(): PlanAnswer {
@@ -326,7 +327,7 @@ function planSample(): PlanAnswer {
     tasks: view.tasks.map(({ key, title, state, merged }) => ({ key, title, state, commit: merged, files: [`src/${key}.ts`] })),
   }));
   const specifications = [{ ...SPECIFICATION, ...specificationState(SPECIFICATION, waves) }];
-  return { plan: PLAN, ...planStageFields(plan), specifications, waves, unknown: [] };
+  return { version: ANSWER_VERSIONS["plans.get"], plan: PLAN, ...planStageFields(plan), specifications, waves, unknown: [] };
 }
 
 type AnswerSamples = { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer };
@@ -335,4 +336,47 @@ type AnswerSamples = { "waves.list": WavesListAnswer; "brainstorm.get": Brainsto
 export function answerSamples(): AnswerSamples {
   const look = brainstormLook();
   return { "waves.list": wavesListSample(look), "brainstorm.get": brainstormSample(look), "plans.get": planSample() };
+}
+
+/** An answer's shape: its version and each key path (`waves[].tasks[].key`) to the JSON types seen there, sorted and joined by `|`. */
+export type AnswerShape = { version: number; paths: Record<string, string> };
+/** The shape file `answer-shapes.json`: one shape per action. */
+export type AnswerShapes = Record<string, AnswerShape>;
+
+const jsonType = (value: unknown): string => (value === null ? "null" : Array.isArray(value) ? "array" : typeof value);
+
+const sortedByKey = <T>(record: Record<string, T>): Record<string, T> => Object.fromEntries(Object.entries(record).sort(([a], [b]) => a.localeCompare(b)));
+
+/** Every key path of a JSON answer to its types; the elements of an array merge into one shape under `[]`. */
+export function answerPaths(answer: unknown): Record<string, string> {
+  const typesByPath = new Map<string, Set<string>>();
+  const visit = (value: unknown, path: string) => {
+    if (path !== "") typesByPath.set(path, (typesByPath.get(path) ?? new Set()).add(jsonType(value)));
+    if (Array.isArray(value)) for (const element of value) visit(element, `${path}[]`);
+    else if (value !== null && typeof value === "object") for (const [key, child] of Object.entries(value)) visit(child, path === "" ? key : `${path}.${key}`);
+  };
+  visit(answer, "");
+  return sortedByKey(Object.fromEntries([...typesByPath].map(([path, types]) => [path, [...types].sort().join("|")])));
+}
+
+/** The shape of each published sample, as JSON carries it. */
+export function sampleShapes(samples: AnswerSamples): AnswerShapes {
+  const published = JSON.parse(JSON.stringify(samples)) as AnswerSamples;
+  return sortedByKey(Object.fromEntries(Object.entries(published).map(([action, answer]) => [action, { version: answer.version, paths: answerPaths(answer) }])));
+}
+
+/**
+ * The shape file after regenerating it from the samples' shapes (contract `answer-version`):
+ * - Same version: the committed paths stay as they are, so a removed or retyped path keeps failing the check; new paths are added
+ * - Raised version, or an action not committed yet: the samples' shape replaces the entry
+ * - Lowered version: refused
+ */
+export function regeneratedShapes(committed: AnswerShapes, fresh: AnswerShapes): AnswerShapes {
+  const regenerated = Object.entries(fresh).map(([action, shape]): [string, AnswerShape] => {
+    const kept = committed[action];
+    if (kept === undefined || shape.version > kept.version) return [action, shape];
+    if (shape.version < kept.version) throw new Error(`${action}: version ${shape.version} is below the committed ${kept.version}; a version is only raised`);
+    return [action, { version: kept.version, paths: sortedByKey({ ...shape.paths, ...kept.paths }) }];
+  });
+  return sortedByKey(Object.fromEntries(regenerated));
 }

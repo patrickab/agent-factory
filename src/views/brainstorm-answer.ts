@@ -4,7 +4,7 @@
  * - Every wave of every plan store a plan record claims (`planNamesByStore`), whatever its age or stage
  * - A standalone task joins when it comes from a brainstorm record (`from`)
  */
-import type { BrainstormAnswer, BrainstormLook } from "../answers.ts";
+import { ANSWER_VERSIONS, type BrainstormAnswer, type BrainstormLook } from "../answers.ts";
 import { brainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphWaveInput, type PlanStatus } from "../plan/brainstorm-graph.ts";
 import { isPlanLanded, planNamesByStore } from "../plan/plan-store.ts";
 import { servedSpecifications } from "./plan-answer.ts";
@@ -61,5 +61,5 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
   for (const [planName, stores] of storesOf) {
     for (const store of stores) for (const run of (await planView(store))?.agents ?? []) agents.push({ run, planName });
   }
-  return { ...look, graph: brainstormGraph({ logs: look.logs, plans, waves, tasks, agents }) };
+  return { ...look, version: ANSWER_VERSIONS["brainstorm.get"], graph: brainstormGraph({ logs: look.logs, plans, waves, tasks, agents }) };
 }

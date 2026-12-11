@@ -7,6 +7,7 @@ import type { BrainstormAnswer, PlanAnswer, WavesListAnswer } from "./answers.ts
 
 export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer } = {
   "waves.list": {
+    "version": 1,
     "waves": [
       {
         "id": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
@@ -1438,6 +1439,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "items": []
         }
       },
+      "version": 1,
       "graph": {
         "nodes": [
           {
@@ -1856,6 +1858,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
         "items": []
       }
     },
+    "version": 1,
     "graph": {
       "nodes": [
         {
@@ -2163,6 +2166,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
     }
   },
   "plans.get": {
+    "version": 1,
     "plan": "agent-factory/waves",
     "stage": "open",
     "landed": null,

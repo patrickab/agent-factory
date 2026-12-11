@@ -2,7 +2,7 @@
  * The answer of `plans.get` (`planAnswer`) and what the plan's views and report share of it: a plan's stage, its waves
  * and the specifications each wave serves, with their costs.
  */
-import type { PlanAnswer, PlanSpecification, PlanStageFields, PlanState, SpecificationState, Unknown, WaveState } from "../answers.ts";
+import { ANSWER_VERSIONS, type PlanAnswer, type PlanSpecification, type PlanStageFields, type PlanState, type SpecificationState, type Unknown, type WaveState } from "../answers.ts";
 import { cost, sumKnown, unknownRuns } from "../agents/metrics.ts";
 import { FactoryError, nonEmpty, short } from "../base/util.ts";
 import type { WaveFile } from "../wave/wave-record.ts";
@@ -61,5 +61,5 @@ export async function planAnswer(store: string): Promise<PlanAnswer> {
     }),
   );
   const specificationStates = specifications.map((specification) => ({ ...specification, ...specificationState(specification, states) }));
-  return { plan: plan.plan, ...planStageFields(plan), specifications: specificationStates, waves: states, unknown };
+  return { version: ANSWER_VERSIONS["plans.get"], plan: plan.plan, ...planStageFields(plan), specifications: specificationStates, waves: states, unknown };
 }

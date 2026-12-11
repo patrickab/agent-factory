@@ -51,7 +51,7 @@ export const BRAINSTORM = namespace({
     "brainstorm.get": action({
       summary: "Read the repository's brainstorm as the user sees it",
       help: [
-        "- Answers `{repo, store, logs, graph}`:",
+        "- Answers `{version, repo, store, logs, graph}`; `version`: the answer's shape version, raised on a break (absent counts as 1):",
         "  - `logs`: per record (idea, question, decision, plan, specification, point, feedback) its last `seq` and live `items`, highest priority first",
         "  - `graph`: `{nodes: {kind, id, title, state, status, cost, from, missing}[], roots}`: records, plus the waves and tasks of the plans they reached",
         "    - `status`: a question's `open` or `answered` (while a live decision closes it); a plan's from its stores (`factory_plans`): `planned` names none, `landed` all landed, else `building`; else derived for the node's subtree: `parked`, `open`, `decided`, `planned`, `building` or `landed`",

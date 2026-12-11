@@ -4,7 +4,11 @@
  * factory's modules import them from here.
  * - A closed set: it imports nothing, so a client type-checks it without Bun, node or Pi types (`answers.test.ts`)
  * - Sample answers: `agent-factory/answer-samples`
+ * - Versions (contract `answer-version`): each answer carries `version` from `ANSWER_VERSIONS`; one without it counts as 1,
+ *   and a removed or retyped key path raises it (`answer-shapes.json` holds the committed shapes)
  */
+/** The current version of each published answer; a break of `brainstorm.get` raises `waves.list` too, which nests it. */
+export const ANSWER_VERSIONS = { "waves.list": 1, "brainstorm.get": 1, "plans.get": 1 } as const;
 /** A brainstorm record's item as memory-store stores it: its record's fields beside these. */
 export type BrainstormItem = { id: string; seq: number; at: string; by: string } & Record<string, unknown>;
 
@@ -308,7 +312,7 @@ export type SpecificationState = { cost: number | null; waves: string[] };
 export type WaveTaskState = { key: string; title: string; state: State | "pending"; commit: string | null; files: string[] };
 export type WaveState = { id: string; tag: string; title: string; stage: WaveStage; specifications: string[]; cost: number | null; tasks: WaveTaskState[] };
 /** The answer of `plans.get`. */
-export type PlanAnswer = { plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[]; unknown: Unknown[] } & PlanStageFields;
+export type PlanAnswer = { version: number; plan: string; specifications: (PlanSpecification & SpecificationState)[]; waves: WaveState[]; unknown: Unknown[] } & PlanStageFields;
 
 // Brainstorm
 
@@ -400,9 +404,9 @@ export interface OrchestratorView {
   questions: { task: string; question: string; answer: string }[];
 }
 /** The answer of `brainstorm.get` and the `brainstorm` of `waves.list`: the brainstorm's logs and its relation graph. */
-export type BrainstormAnswer = BrainstormLook & { graph: BrainstormGraph };
+export type BrainstormAnswer = BrainstormLook & { version: number; graph: BrainstormGraph };
 /** The answer of `waves.list`; `brainstorm` is null without a brainstorm session's `origin`. */
-export type WavesListAnswer = { waves: WaveView[]; orchestrators: OrchestratorView[]; plans: PlanView[]; tree: FactoryTree; agents: AgentTable; brainstorm: BrainstormAnswer | null };
+export type WavesListAnswer = { version: number; waves: WaveView[]; orchestrators: OrchestratorView[]; plans: PlanView[]; tree: FactoryTree; agents: AgentTable; brainstorm: BrainstormAnswer | null };
 export type TreeRowKind = "architect" | "plan" | "wave" | "finished" | "orchestrator" | "reviewer" | "task" | "scout" | "why" | "brainstorm" | "brainstorm-item";
 /** The type column: an agent's role, or the stage of a row that is no single agent. */
 export type TreeRowType = ModelRole | TaskRole | "plan" | "wave";

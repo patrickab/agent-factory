@@ -4,7 +4,7 @@
  * the session's brainstorm (`brainstormAnswer`).
  * - A listing reads the task records once for all its waves (`ListingReads`); a wave removed meanwhile is left out
  */
-import type { OrchestratorView, WavesListAnswer, WaveView } from "../answers.ts";
+import { ANSWER_VERSIONS, type OrchestratorView, type WavesListAnswer, type WaveView } from "../answers.ts";
 import { waveFeedback } from "../plan/feedback.ts";
 import { taskMarkdown } from "../task/task-shape.ts";
 import { tasksById } from "../task/tasks.ts";
@@ -61,7 +61,7 @@ export async function listWaveAnswer(listing: WaveListing): Promise<WavesListAns
   const ended = isSessionTotal ? { shownIds: new Set(files.map((file) => file.declaration.id)), filter: { repo, tag } } : undefined;
   const input = await treeInput(found, { origin, ended, window: listing.all === true ? { kind: "all" } : LISTED_WINDOW });
   const now = new Date().toISOString();
-  return { waves: found.map((look) => look.view), orchestrators: orchestratorViews(found), plans: [...input.plans], tree: factoryTree(input, now), agents: agentTable(input, now), brainstorm: input.brainstorm === null ? null : await brainstormAnswer(input.brainstorm) };
+  return { version: ANSWER_VERSIONS["waves.list"], waves: found.map((look) => look.view), orchestrators: orchestratorViews(found), plans: [...input.plans], tree: factoryTree(input, now), agents: agentTable(input, now), brainstorm: input.brainstorm === null ? null : await brainstormAnswer(input.brainstorm) };
 }
 
 /** The orchestrators of the waves `looks`, those before their first turn or without a plan left out. */
