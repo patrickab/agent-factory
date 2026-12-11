@@ -129,9 +129,9 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/cache/sessions/` | a cache only |
 | `<root>/<repo>/overviews.jsonl` | the repository's map overviews |
 | `<root>/<repo>/brainstorm/run/` | the brainstorm's logs (idea, question, decision, plan, specification, point, feedback) |
-| `<root>/<repo>/<plan>/run/` | `plan.jsonl`, `plan-state.json`, `contract/`, `report.md`, `tool-failures.jsonl`, `map-use.jsonl` |
+| `<root>/<repo>/<plan>/run/` | `plan.jsonl`, `plan.fold`, `contract/`, `report.md`, `tool-failures.jsonl`, `map-use.jsonl` |
 | `<root>/<repo>/<plan>/run/waves/<tag>/<id 8>/` | a wave's home: `wave.jsonl`, `wave.fold`, `orchestrator/`, `reviews/`, `sessions/`, `suite-output.log` |
-| repository git dir | `factory-merge.lock`, `factory-merge-queue/`, a pi-slot worktree's `pi-slot.packages.json`; refs `refs/factory/{waves,scouts,plans}/...` |
+| repository git dir | `factory-merge.lock`, `factory-merge-pool/` (the merge queue), a pi-slot worktree's `pi-slot.packages.json`; refs `refs/factory/{waves,scouts,plans}/...` |
 | `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs and plans' central branches (a plan's: `agent-worktree`'s choice when on PATH) |
 
 An agent's session dir also holds `system-prompt.md` and `contexts/<session id>.jsonl` (its launch context).

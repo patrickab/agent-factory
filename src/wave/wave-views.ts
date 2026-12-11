@@ -12,7 +12,7 @@ import { isPlanLanded, planNameOf, planNamesByStore, servedSpecifications } from
 import { agentTable, factoryTree, LISTED_WINDOW, type PlanIdentity, type TreeInput } from "../views/view-rows.ts";
 import { readMapReport, type MapReport } from "../stats/map-use.ts";
 import { basename, join } from "node:path";
-import { ORCHESTRATOR_TURN_LOCK, orchestratorHome, turnSubject } from "./orchestrator.ts";
+import { ORCHESTRATOR_TURN_LOCK, orchestratorHome } from "./orchestrator.ts";
 import { sessionEntries } from "../task/runner.ts";
 import { BASE_RED } from "../task/pipeline.ts";
 import { readScouts, refusal, sessionSummary, taskLook, taskView, type ReviewTotal, type ScoutRead, type SessionSummary, type TaskLook, type TaskView } from "../task/task-views.ts";
@@ -21,7 +21,7 @@ import { listTasks, tagInGroup, tasksById, type TaskRecord } from "../task/tasks
 import { taskMarkdown } from "../task/task-shape.ts";
 import { addUsage, cacheHitRate, errorText, FactoryError, isRecord, NO_USAGE, oneLine } from "../base/util.ts";
 import { readPlanState } from "../plan/plan-state.ts";
-import { awaitsOrchestratorAnswer, waveRests, waveAttention, waveFinal, waveClosed, activeStages, type WaveEvent, type EndedFold, type WaveFile, type WaveFold } from "./wave-record.ts";
+import { awaitsOrchestratorAnswer, orchestratorTurnAt, waveRests, waveAttention, waveFinal, waveClosed, activeStages, type OrchestratorTurn, type WaveEvent, type EndedFold, type WaveFile, type WaveFold } from "./wave-record.ts";
 import { appendWaveEvent, findWave, listWaves, readWave, readWaveFolds, liveWaveRunners, waveLockPath, waveReviewsDir } from "./wave-store.ts";
 import { stackOf, stuckKeys, waveTaskState, type TaskStates } from "./wave-tasks.ts";
 import { lastReviewerWrite } from "../agents/review.ts";
@@ -306,20 +306,20 @@ function scoutRow({ view, usage, context }: ScoutRead): ScoutRow {
   return { id: view.id, concern: view.concern, state: view.interrupted ? "interrupted" : view.state, usage, context };
 }
 
-type OrchestratorCall = OrchestratorTurn["calls"][number];
+type OrchestratorCall = SessionTurn["calls"][number];
 
 /** An orchestrator's `factory` call adding tasks to its wave (`waves.add`). */
 export const isWavesAddCall = (call: OrchestratorCall): boolean => call.name === "factory" && call.arguments.action === "waves.add" && Array.isArray(call.arguments.tasks);
 
-/** One turn of the orchestrator's session: the prompt that began it, its tool calls, its last answer, its usage, when it began and last wrote. */
-type OrchestratorTurn = { prompt: string; calls: { name: string; arguments: Record<string, unknown> }[]; answer: string; usage: Usage | null; began: string; last: string };
+/** One turn of the orchestrator's session: its tool calls, its last answer, its usage, when it began and last wrote. */
+type SessionTurn = { calls: { name: string; arguments: Record<string, unknown> }[]; answer: string; usage: Usage | null; began: string; last: string };
 
-function orchestratorTurns(entries: Record<string, unknown>[]): OrchestratorTurn[] {
-  const turns: OrchestratorTurn[] = [];
+function orchestratorTurns(entries: Record<string, unknown>[]): SessionTurn[] {
+  const turns: SessionTurn[] = [];
   for (const entry of entries) {
     const message = entry.type === "message" && isRecord(entry.message) ? entry.message : null;
     const at = String(entry.timestamp);
-    if (message?.role === "user") turns.push({ prompt: messageText(message), calls: [], answer: "", usage: null, began: at, last: at });
+    if (message?.role === "user") turns.push({ calls: [], answer: "", usage: null, began: at, last: at });
     const turn = turns.at(-1);
     if (turn === undefined) continue;
     turn.usage = addUsage(turn.usage, callUsage(entry));
@@ -333,8 +333,14 @@ function orchestratorTurns(entries: Record<string, unknown>[]): OrchestratorTurn
   return turns;
 }
 
-/** A wave's orchestrator session as read once per look: its turns, its summary, its running turn's subject, its last recorded launch. */
-type WaveOrchestrator = { turns: OrchestratorTurn[]; summary: SessionSummary; subject: ReturnType<typeof turnSubject>; agent: AgentLaunch | null };
+/** A coder's question the orchestrator was asked, with its answer: the last message of the session turn its launch started. */
+type OrchestratorQuestion = OrchestratorView["questions"][number];
+
+/**
+ * A wave's orchestrator session as read once per look: its turns, its summary, its running turn's subject, the questions its
+ * turns answered, its last recorded launch. Subjects come from the turns recorded by the wave's launches.
+ */
+type WaveOrchestrator = { turns: SessionTurn[]; summary: SessionSummary; subject: OrchestratorTurn | null; questions: OrchestratorQuestion[]; agent: AgentLaunch | null };
 
 /** The orchestrator of `wave`, null before its first turn; `events`: the wave's log, `waveRecords`: its agent records. */
 async function readWaveOrchestrator(wave: WaveDeclaration, events: WaveEvent[], waveRecords: readonly AgentRecord[]): Promise<WaveOrchestrator | null> {
@@ -343,18 +349,18 @@ async function readWaveOrchestrator(wave: WaveDeclaration, events: WaveEvent[], 
   const { dir } = orchestratorHome(wave.id);
   const turns = orchestratorTurns(await sessionEntries(sessionPath));
   const launch = events.findLast((event) => event.kind === "orchestrator_launch");
-  return { turns, summary: await sessionSummary(sessionPath), subject: await runningTurnSubject(dir, turns), agent: launch?.agent ?? null };
+  const isTurnRunning = await lockHeld(join(dir, ORCHESTRATOR_TURN_LOCK));
+  // The running turn is the latest launch's, also before its prompt reaches the session file.
+  const subject = isTurnRunning ? (launch?.turn ?? null) : null;
+  const questions = turns.flatMap((turn) => {
+    const asked = orchestratorTurnAt(events, turn.began);
+    return asked !== null && typeof asked === "object" ? [{ task: asked.task, question: asked.question, answer: turn.answer }] : [];
+  });
+  return { turns, summary: await sessionSummary(sessionPath), subject, questions, agent: launch?.agent ?? null };
 }
 
-function turnsTime(turns: OrchestratorTurn[]): number {
+function turnsTime(turns: SessionTurn[]): number {
   return turns.reduce((total, turn) => total + Date.parse(turn.last) - Date.parse(turn.began), 0);
-}
-
-/** The running turn's subject (`turnSubject`) of the orchestrator in `dir`, null while none runs; `turns`: its session's. */
-async function runningTurnSubject(dir: string, turns: OrchestratorTurn[]): Promise<ReturnType<typeof turnSubject>> {
-  if (!(await lockHeld(join(dir, ORCHESTRATOR_TURN_LOCK)))) return null;
-  const turn = turns.at(-1);
-  return turn === undefined ? null : turnSubject(turn.prompt);
 }
 
 /** The orchestrators of the waves `looks`, those before their first turn or without a plan left out. */
@@ -362,14 +368,10 @@ function orchestratorViews(looks: readonly WaveLook[]): OrchestratorView[] {
   return looks.flatMap(({ view, orchestrator }) => (orchestrator === null || view.plan === null ? [] : [orchestratorView(view, view.plan, orchestrator)]));
 }
 
-function orchestratorView({ id, tag }: WaveView, plan: string, { turns, summary, subject, agent }: WaveOrchestrator): OrchestratorView {
+function orchestratorView({ id, tag }: WaveView, plan: string, { turns, summary, subject, questions, agent }: WaveOrchestrator): OrchestratorView {
   const { usage } = sessionPart(summary);
   const { context } = summary;
   const calls = turns.flatMap((turn) => turn.calls);
-  const questions = turns.flatMap((turn) => {
-    const asked = turnSubject(turn.prompt);
-    return asked !== null && typeof asked === "object" ? [{ task: asked.task, question: asked.question, answer: turn.answer }] : [];
-  });
   return {
     wave: id,
     tag,

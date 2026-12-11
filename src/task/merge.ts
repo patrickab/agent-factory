@@ -4,7 +4,9 @@
  * `update-ref`). A plan's sync of its central branch (`plan-store.ts`) moves that branch the same way.
  * - A branch holding the target lands as it is; one with merge commits of its own gets the target merged in
  *   (`mergeCommit`, as the plan's sync), never rebased: a rebase drops the merges and their resolved conflicts return
- * - A cancel ends the wait for the merge lock, never the update
+ * - A cancel ends the wait for the merge lock or the merge queue, never the update
+ * - The merge queue is a one-slot pool (`pool.ts`) under the git common dir: one merge at a time runs
+ *   its gates and moves the target; its directory is named apart from older releases' so they never misread it
  * - `mergeTask` never throws: a failure is a `failed` result; a conflict or a failing gate is a result of its own
  * - No git step leaves a checkout half merged: uncommitted changes that do not apply back after a move or a rebase
  *   reset the checkout to its commit before the step, the changes restored, no stash entry left; the step fails
@@ -30,7 +32,7 @@ import {
   worktreeChanges,
 } from "../base/git.ts";
 import { STACK_SUBJECT } from "./launch.ts";
-import { joinQueue, leaveQueue, queueAhead } from "./queue.ts";
+import { pool } from "../pool/pool.ts";
 import { timedOut, type CommandResult, type Exec } from "../base/run.ts";
 import type { MergeData } from "../answers.ts";
 import { passed, type GateData, type MergeIntentData, type Task } from "./state.ts";
@@ -45,36 +47,18 @@ const LOCK_WAIT_MS = 60_000;
 const LOCK_BUSY_EXIT = 75;
 /** How often a queued merge looks whether it is its turn, or the target moved. */
 const QUEUE_POLL_MS = 2_000;
-/** Exit code of `MOVE_TARGET_SCRIPT` when the branch moved past the base of the commit it was to move to: read again and retry. */
+/** The merge queue's directory under the git common dir. */
+const MERGE_QUEUE_DIR = "factory-merge-pool";
+/** The merge queue's one slot. */
+const MERGE_SLOT = 1;
+/** Exit code of `move-target.sh` when the branch moved past the base of the commit it was to move to: read again and retry. */
 export const TARGET_MOVED_EXIT = 4;
-/** Exit code of `MOVE_TARGET_SCRIPT` when the checkout's uncommitted changes did not apply back: it was reset, nothing moved. */
+/** Exit code of `move-target.sh` when the checkout's uncommitted changes did not apply back: it was reset, nothing moved. */
 export const CHECKOUT_RESET_EXIT = 5;
 /** How often a merge rebases again after the main branch moved during its merge gates. */
 export const MERGE_ATTEMPTS = 3;
-/**
- * Moves the main branch to the task's commit in one lock holder: `$1` primary, `$2` main branch, `$3` task branch,
- * `$4` the task's commit, `$5` the main branch's commit as the merge read it. A main branch that is no longer an
- * ancestor of the task's commit (another merge landed meanwhile) exits `TARGET_MOVED_EXIT`, nothing moved. Checked
- * out in a worktree (the primary or another one, by `git worktree list`): fast-forward there, `--autostash` carrying
- * its uncommitted tracked changes over. When they do not apply back (git exits 0, leaving markers and the stash), the
- * checkout is reset to the commit before and the stash popped there, which always applies: exit `CHECKOUT_RESET_EXIT`,
- * stdout the conflicting paths NUL-separated, stderr naming branch, checkout, commit and files. Else compare-and-swap
- * of the ref. Prints the commit before and `primary`, `checkout` (another worktree) or `ref`.
- */
-const MOVE_TARGET_SCRIPT =
-  `git -C "$1" merge-base --is-ancestor "refs/heads/$2" "$4" || { echo "$2 moved past the task's base" >&2; exit ${TARGET_MOVED_EXIT}; }; ` +
-  'list=$(git -C "$1" worktree list --porcelain) || exit; ' +
-  'where=$(printf "%s\\n" "$list" | awk -v ref="branch refs/heads/$2" ' +
-  "'/^worktree /{path=substr($0,10);n++} $0==ref{print (n==1?\"primary\":\"checkout\") \" \" path; exit}'); " +
-  'if test -n "$where"; then kind=${where%% *}; dir=${where#* }; ' +
-  'before=$(git -C "$dir" rev-parse HEAD) && git -C "$dir" merge --ff-only --autostash "$3" >&2 || exit; ' +
-  'files=$(git -C "$dir" diff --name-only --diff-filter=U) || exit; ' +
-  'test -z "$files" && { echo "$before $kind"; exit; }; ' +
-  'git -C "$dir" diff --name-only --diff-filter=U -z && git -C "$dir" reset -q --hard "$before" >&2 && git -C "$dir" stash pop -q --index >&2 || exit; ' +
-  'echo "$2 not moved: its checkout $dir was reset to $before with its uncommitted changes restored, they conflict with $4 on" $files >&2; ' +
-  `exit ${CHECKOUT_RESET_EXIT}; fi; ` +
-  'git -C "$1" merge-base --is-ancestor "$5" "$4" || { echo "$4 does not descend from $5" >&2; exit 3; }; ' +
-  'git -C "$1" update-ref -m "factory: merge $3" "refs/heads/$2" "$4" "$5" >&2 && echo "$5 ref"';
+/** The shell program that moves the main branch (arguments and exit codes in its header); a release holds it beside this file. */
+const MOVE_TARGET_SCRIPT = join(import.meta.dirname, "move-target.sh");
 
 export interface MergeInput {
   exec: Exec;
@@ -429,21 +413,31 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     return merged(commit, null, true);
   };
 
-  const ticket = await joinQueue(gitDir);
+  // Owners are unique per merge: two merges of one process queue as two takers.
+  const queue = pool<string>({ dir: join(gitDir, MERGE_QUEUE_DIR), size: 1, pollMs: QUEUE_POLL_MS });
+  const owner = crypto.randomUUID();
+  let queuedConflict: MergeResult | null = null;
+  /** Between looks: report the place, sleep (a cancelled `exec` ends it), bring in a merge ahead that landed. */
+  const waitInQueue = async (): Promise<boolean> => {
+    const waiters = await queue.look();
+    const waitersAhead = waiters.findIndex((waiter) => waiter.owner === owner);
+    const holders = (await queue.isHeld(MERGE_SLOT)) ? 1 : 0;
+    status(`queued for merge, ${waitersAhead + holders} ahead`);
+    if ((await exec(["sleep", String(QUEUE_POLL_MS / 1000)], { cwd: root })).killed) return true;
+    // A merge ahead landed: bring it in now, a conflict leaves the queue and goes to the coder.
+    if (!(await targetMoved(exec, root, task))) return false;
+    status(`bring ${task.mainBranch} in, a merge ahead landed`);
+    const stack = await stackBase(exec, root, task);
+    const moved = await integrateTarget(exec, cleanup, root, task, stack);
+    if (moved) queuedConflict = { kind: "conflict", files: moved, stack };
+    return moved !== null;
+  };
+  const slot = await queue.take(owner, { choose: () => queue.holdFree(), stop: input.stop ?? (() => false), wait: waitInQueue });
+  if (slot === null) return queuedConflict ?? fail("cancelled while queued for merge");
   try {
-    for (let ahead = await queueAhead(ticket); ahead > 0; ahead = await queueAhead(ticket)) {
-      status(`queued for merge, ${ahead} ahead`);
-      if ((await exec(["sleep", String(QUEUE_POLL_MS / 1000)], { cwd: root })).killed) return fail("cancelled while queued for merge");
-      // A merge ahead landed: bring it in now, a conflict leaves the queue and goes to the coder.
-      if (!(await targetMoved(exec, root, task))) continue;
-      status(`bring ${task.mainBranch} in, a merge ahead landed`);
-      const stack = await stackBase(exec, root, task);
-      const moved = await integrateTarget(exec, cleanup, root, task, stack);
-      if (moved) return { kind: "conflict", files: moved, stack };
-    }
     return await turn();
   } finally {
-    await leaveQueue(ticket);
+    await queue.release(slot);
   }
 }
 
@@ -473,7 +467,10 @@ export async function moveBranch(move: BranchMove): Promise<CommandResult> {
   const { exec, cleanup, cwd, branch, commit, before, name } = move;
   const { primary, gitDir } = await primaryCheckout(exec, cwd);
   const lock = join(gitDir, "factory-merge.lock");
-  const argv = ["flock", "-n", "-E", String(LOCK_BUSY_EXIT), lock, "sh", "-c", MOVE_TARGET_SCRIPT, "sh", primary, branch, name, commit, before];
+  const argv = [
+    "flock", "-n", "-E", String(LOCK_BUSY_EXIT), lock, "sh", MOVE_TARGET_SCRIPT,
+    primary, branch, name, commit, before, String(TARGET_MOVED_EXIT), String(CHECKOUT_RESET_EXIT),
+  ];
   for (const deadline = Date.now() + LOCK_WAIT_MS; ; ) {
     const result = await cleanup(argv, { cwd, maxStdoutChars: 100_000 });
     if (result.exitCode !== LOCK_BUSY_EXIT) return result;

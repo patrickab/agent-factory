@@ -44,7 +44,6 @@ type LookRequest = {
   origin: string;
   repo: string | null;
   lastTurnAt: string | null;
-  factoryHead: string | null;
   skip: { tasks: ReadonlySet<string>; waves: ReadonlySet<string>; peers: ReadonlySet<string>; scouts: ReadonlySet<string> };
   settings: SeenSettings;
 };
@@ -148,10 +147,9 @@ async function lookNotices(request: LookRequest): Promise<NoticeLook> {
   const scouts = await scoutsOf(origin, skip.scouts, delivered);
   const open = openWork(tasks, waves);
   const settings = await settingsNotes(origin, new Set(open.map((work) => work.repo)), request.settings);
-  const factoryNote = request.factoryHead === null ? [] : [peerNote(origin, `factory:${request.factoryHead}`, "the factory was updated: its tool runs the new code; the notices, the widget and the tool's schema stay old until this session reloads")];
   const looked = { scouts: scouts.open.map((scout) => scout.view), gates: await proofsOf(origin), plans: await endedLandHooksOf(origin), brainstorm: await architectNoticePlans(origin), landedPlans };
   // First: a look's last message starts its turn, a peer note never does.
-  const all = [...peerNotices(origin, open, waves, peers), ...settings.notes, ...factoryNote, ...pendingNotices(tasks, waves, looked, origin)];
+  const all = [...peerNotices(origin, open, waves, peers), ...settings.notes, ...pendingNotices(tasks, waves, looked, origin)];
   const claimed = await claimNotices(all.filter((notice) => !delivered.has(notice.key)));
   // Only this session's claims are folded: a racing session's are its own to deliver.
   const folded = claimed.filter((notice) => isFoldable(notice, request.lastTurnAt));
@@ -182,7 +180,7 @@ export const NOTICES = namespace({
       summary: "Claim and answer the notices due to a Pi session: the notifier's look",
       help: [
         "- `origin`: the session; `repo`: its primary checkout, whose origin-less plan waves report to it",
-        "- `lastTurnAt`: informing notices of older states come folded; `factoryHead`: the factory checkout's first commit past the loaded one",
+        "- `lastTurnAt`: informing notices of older states come folded",
         "- `skip`: ids not read again (final tasks and waves, settled peers' tasks, reported and waited scouts); `settings`: each repository's settings as last answered",
         "- Answers `{retries, notices, tree, tasks, settled, scouts, watch, settings}`: every notice answered is claimed, so no other call answers it again",
       ].join("\n"),
@@ -190,7 +188,6 @@ export const NOTICES = namespace({
         origin: { type: "string", minLength: 1 },
         repo: { type: "string" },
         lastTurnAt: { type: "string" },
-        factoryHead: { type: "string" },
         skip: { type: "object", properties: { tasks: IDS, waves: IDS, peers: IDS, scouts: IDS } },
         settings: { type: "object" },
       },
@@ -201,7 +198,6 @@ export const NOTICES = namespace({
           origin: params.origin,
           repo: params.repo ?? null,
           lastTurnAt: params.lastTurnAt ?? null,
-          factoryHead: params.factoryHead ?? null,
           skip: { tasks: new Set(params.skip?.tasks), waves: new Set(params.skip?.waves), peers: new Set(params.skip?.peers), scouts: new Set(params.skip?.scouts) },
           // The plugin hands back what the last answer held.
           settings: (params.settings ?? {}) as SeenSettings,

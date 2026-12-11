@@ -5,7 +5,6 @@
  * - `end` when the session gets a task: its notifier stops and the widget goes, a task's own session delivers nothing
  * - The widget only in the interactive terminal UI: not in RPC, JSON or print mode
  */
-import { join } from "node:path";
 import type { BeforeAgentStartEvent, BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import { primaryOf } from "../actions/action.ts";
@@ -193,7 +192,6 @@ export function createSupervisorSession(pi: ExtensionAPI, scouts: ScoutTracker):
         repo,
         lastTurnAt: lastAssistantTimestamp(ctx.sessionManager.getBranch()),
         send: (text, notice, startsTurn) => pi.sendMessage({ customType: "factory-notice", content: text, display: true, details: { key: notice.key, card: notice.card } }, { triggerTurn: startsTurn }),
-        factoryCheckout: join(import.meta.dirname, "..", ".."),
         skipScout: (id) => scouts.waiting.has(id),
         // A session that gets its task stops this notifier (`end`).
         isTaskSession: () => false,

@@ -5,7 +5,7 @@ import type { AgentRole } from "../agents/agent-roles.ts";
 import { recordAgentLaunch, type AgentCaller } from "../agents/agent-runs.ts";
 import { coldResumes, readColdResumes, recordColdResumes } from "./cold-resumes.ts";
 import { caseDir, useCoreFixture } from "../task/core-test-kit.ts";
-import type { WaveFile } from "../wave/wave-record.ts";
+import type { OrchestratorTurn, WaveEvent, WaveFile } from "../wave/wave-record.ts";
 
 useCoreFixture();
 
@@ -39,17 +39,17 @@ describe("coldResumes", () => {
     ["compaction between", [header, warm, { type: "compaction", id: "c", timestamp: time(8) }, user("u2", 10), request("a2", 11, { cacheWrite: 1000 })], []],
   ];
   test.each(cases)("%s", (_name, entries, cold) => {
-    expect(coldResumes(entries, "coder").map((resume) => resume.entry)).toEqual(cold);
+    expect(coldResumes(entries, "coder", []).map((resume) => resume.entry)).toEqual(cold);
   });
 
   test("an orchestrator idle 10 minutes that lost its cache is a cold resume", () => {
     const entries = [header, request("a1", 1, { cacheWrite: 1000 }), user("u2", 10), request("a2", 11, { cacheWrite: 1000 })];
-    expect(coldResumes(entries, "orchestrator").map((resume) => resume.entry)).toEqual(["a2"]);
+    expect(coldResumes(entries, "orchestrator", []).map((resume) => resume.entry)).toEqual(["a2"]);
   });
 
   test("computes the numbers of a cold resume", () => {
     const entries = [header, request("a1", 1, { cacheRead: 400, cacheWrite: 600 }), user("u2", 10), request("a2", 11, { input: 50, cacheRead: 200, cacheWrite: 900 })];
-    const [resume] = coldResumes(entries, "coder");
+    const [resume] = coldResumes(entries, "coder", []);
     const uncachedRate = (50 * 3e-6 + 900 * 3.75e-6) / 950;
     expect(resume).toMatchObject({ at: time(11), model: "p/m", idleMs: 9 * MINUTE, cachedBefore: 1000, rewritten: 900 });
     expect(resume!.cost).toBeCloseTo(50 * 3e-6 + 200 * 0.3e-6 + 900 * 3.75e-6, 12);
@@ -59,12 +59,27 @@ describe("coldResumes", () => {
   const causes: [string, AgentRole, Record<string, unknown>[], string][] = [
     ["tool_wait", "coder", [toolResult("t", 10)], "tool_wait"],
     ["factory-state retry", "coder", [{ type: "custom", customType: "factory-state", id: "f", timestamp: time(9), data: { reason: "retry" } }, user("u2", 10)], "retry"],
-    ["orchestrator question", "orchestrator", [user("u2", 70, "The coder of task t1 (abc) of wave w/1 asks, and waits for your answer:\n\nWhy?\n\nAnswer from the code.")], "question"],
     ["wave reviewer", "reviewer", [user("u2", 10)], "next_review"],
   ];
   test.each(causes)("cause %s", (_name, role, between, cause) => {
     const entries = [header, request("a1", 1, { cacheWrite: 1000 }), ...between, request("a2", 71, { cacheWrite: 1000 })];
-    expect(coldResumes(entries, role).map((resume) => resume.cause)).toEqual([cause]);
+    expect(coldResumes(entries, role, []).map((resume) => resume.cause)).toEqual([cause]);
+  });
+
+  /** An orchestrator launch at `minutes`, recording `turn` (absent: a launch before turns were recorded). */
+  const launchAt = (minutes: number, turn?: OrchestratorTurn): WaveEvent => ({ at: time(minutes), kind: "orchestrator_launch", agent: { tier: "big", model: "p/m", thinking: "medium" }, ...(turn === undefined ? {} : { turn }) });
+  const question = { task: "t1", question: "Why?" };
+  const orchestratorCauses: [string, WaveEvent[], string][] = [
+    ["question", [launchAt(0, "orchestrating"), launchAt(69, question)], "question"],
+    ["relay", [launchAt(69, "relaying")], "relay"],
+    ["ruling", [launchAt(69, "ruling")], "ruling"],
+    ["the launch the request falls under, not a later one", [launchAt(69, "orchestrating"), launchAt(80, question)], "orchestrating"],
+    ["a launch without a turn", [launchAt(0, "relaying"), launchAt(69)], "other"],
+    ["no launch", [], "other"],
+  ];
+  test.each(orchestratorCauses)("orchestrator cause: %s", (_name, launches, cause) => {
+    const entries = [header, request("a1", 1, { cacheWrite: 1000 }), user("u2", 70), request("a2", 71, { cacheWrite: 1000 })];
+    expect(coldResumes(entries, "orchestrator", launches).map((resume) => resume.cause)).toEqual([cause]);
   });
 });
 
@@ -72,7 +87,7 @@ test("recordColdResumes records the cold resumes of every session the plan's age
   const store = "repo/plan";
   const wave = { kind: "wave", id: "wave-1" } as const;
   const task = { kind: "task", id: "task-1" } as const;
-  const planWave = { fold: { id: "wave-1", tag: "plan/w1", tasks: [{ id: "task-1", key: "t1", started: true }] } } as unknown as WaveFile;
+  const planWave = { events: [], fold: { id: "wave-1", tag: "plan/w1", tasks: [{ id: "task-1", key: "t1", started: true }] } } as unknown as WaveFile;
   const coldSession = (sessionId: string) => [{ ...header, id: sessionId }, request("a1", 1, { cacheWrite: 1000 }), user("u2", 10), request("a2", 11, { cacheWrite: 1000 })];
   const launch = async (handle: string, role: AgentRole, caller: AgentCaller, sessionId: string) => {
     const session = { dir: join(caseDir, "sessions", sessionId), id: sessionId };

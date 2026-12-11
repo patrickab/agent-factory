@@ -6,13 +6,13 @@
  * - Looks whenever the watched files change; a slow look (`FALLBACK_MS`) catches a runner that died, which changes no
  *   file. Looks never overlap
  * - What only this process knows goes into each call: the final records it skips, the scouts a tool call waits for
- *   (`skipScout`), the settings last answered, the factory checkout's first new head (its note is told once)
+ *   (`skipScout`), the settings last answered
  * - A look's notices start one turn at most: only its last message starts one, when any of them needs an answer
  * - A look that claimed retries of interrupted work makes them (`waves.retry`, `tasks.retry`) and looks again; a
  *   failed retry is not repeated, the work's interruption is reported
  */
-import { existsSync, mkdirSync, readFileSync, statSync, watch, type FSWatcher } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { mkdirSync, watch, type FSWatcher } from "node:fs";
+import { basename, dirname } from "node:path";
 import { factoryCall } from "./tool.ts";
 import type { ActionResult } from "../core.ts";
 import type { Notice } from "../notify/notify.ts";
@@ -31,8 +31,6 @@ export interface NotifierOptions {
   onError?: (error: unknown) => void;
   /** After every look: the tree's input `noticeInputs` built, as `waves.list {origin}` builds it. */
   onWaves?: (input: TreeInput) => void;
-  /** The factory checkout this plugin was loaded from: its first new commit is told once, later ones are not. */
-  factoryCheckout: string;
   /** A scout whose report a tool call is waiting for: the call delivers it. */
   skipScout?: (id: string) => boolean;
   /** The time of the session's last assistant message before this start; null: none, nothing is folded. */
@@ -50,25 +48,6 @@ const FALLBACK_MS = 60_000;
 /** `.log` files are runners' output, written all the time: no record changes there. */
 function relevant(name: string | Buffer | null): boolean {
   return name === null || !String(name).endsWith(".log");
-}
-
-/** The commit checked out in `root`, from its files alone (no git process per look); null when it cannot be read. */
-export function checkoutHead(root: string): string | null {
-  try {
-    let gitDir = join(root, ".git");
-    // A worktree's `.git` is a file naming its git dir; its branches live in the common dir.
-    if (statSync(gitDir).isFile()) gitDir = resolve(root, readFileSync(gitDir, "utf8").trim().slice("gitdir: ".length));
-    const head = readFileSync(join(gitDir, "HEAD"), "utf8").trim();
-    if (!head.startsWith("ref: ")) return head;
-    const ref = head.slice("ref: ".length);
-    const commondir = join(gitDir, "commondir");
-    const common = existsSync(commondir) ? resolve(gitDir, readFileSync(commondir, "utf8").trim()) : gitDir;
-    if (existsSync(join(common, ref))) return readFileSync(join(common, ref), "utf8").trim();
-    const packed = readFileSync(join(common, "packed-refs"), "utf8").split("\n").find((line) => line.endsWith(` ${ref}`));
-    return packed?.split(" ")[0] ?? null;
-  } catch {
-    return null; // no note about the factory beats a notifier that cannot look
-  }
 }
 
 type NoticeLook = ActionResult<"notices.pending">;
@@ -96,18 +75,6 @@ export function startNotifier(options: NotifierOptions): Notifier {
   const settledPeers = new Set<string>();
   /** Each repository's stored settings as the last look answered them: the next look names the keys that changed. */
   let settingsSeen: NoticeLook["settings"] = {};
-  const loadedHead = checkoutHead(options.factoryCheckout);
-  /** The first head that differed from `loadedHead`: it keeps the factory note's key, so the note is sent once. */
-  let firstNewHead: string | null = null;
-
-  /** The factory checkout's first commit past the one this plugin was loaded from; null while it has not moved. */
-  const factoryHead = (): string | null => {
-    const head = checkoutHead(options.factoryCheckout);
-    if (head === null || head === loadedHead) return null;
-    firstNewHead ??= head;
-    return firstNewHead;
-  };
-
   /** Watches `dir` unless it is watched already; true when it was not. */
   const watchDir = (dir: string, filter: (name: string | Buffer | null) => boolean): boolean => {
     if (stopped || watchers.has(dir)) return false;
@@ -161,8 +128,7 @@ export function startNotifier(options: NotifierOptions): Notifier {
     // Stamped before the read: a write between the read and a stamp taken after it would never be read.
     const before = new Map([...sessionPaths].filter(([id]) => !skippedTasks.has(id)).map(([id, path]) => [id, { path, stamp: fileStamp(path) }]));
     const skip = { tasks: [...skippedTasks], waves: [...finishedWaves.keys()], peers: [...settledPeers], scouts: [...reportedScouts, ...[...scoutDirs.keys()].filter((id) => options.skipScout?.(id))] };
-    const head = factoryHead();
-    const params = { origin, repo, skip, settings: settingsSeen, ...(lastTurnAt === null ? {} : { lastTurnAt }), ...(head === null ? {} : { factoryHead: head }) };
+    const params = { origin, repo, skip, settings: settingsSeen, ...(lastTurnAt === null ? {} : { lastTurnAt }) };
     const look = await factoryCall("notices.pending", params, { cwd: process.cwd(), origin });
     for (const dir of look.watch.dirs) watchDir(dir, relevant);
     sessionIds = new Set([...look.tasks.map((task) => task.sessionId), ...[...finishedTasks.values()].map((seen) => seen.sessionId)]);

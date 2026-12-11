@@ -3,21 +3,20 @@
  * after the prompt cache expired, so the session wrote its whole conversation into the cache again.
  * - `coldResumes` is the rule over one Pi session file's entries; `recordColdResumes` scans every session the agent
  *   records of a plan's callers name (its own, its waves', their started tasks'), each with its record's role
+ * - An orchestrator resume's cause is the turn recorded by its wave's launch the request falls under (`orchestratorTurnAt`)
  * - An item's `key` is `<sessionId>/<entry>`: a resume is added once, however often the scan runs
  */
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { turnSubject } from "../wave/orchestrator.ts";
+import { orchestratorTurnAt, type WaveEvent, type WaveFile } from "../wave/wave-record.ts";
 import { choice, line, Log, number, record, text, type Item } from "memory-store";
 import { AGENT_ROLES, CACHE_RETENTION, type AgentRole } from "../agents/agent-roles.ts";
 import { sessionEntries } from "../task/runner.ts";
 import { readAgentRecords, sessionFile, sessionRecords, type AgentCaller } from "../agents/agent-runs.ts";
-import { messageText } from "../task/state.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import type { Usage } from "../answers.ts";
 import { callUsage, modelCall } from "./metrics.ts";
 import { isRecord } from "../base/util.ts";
-import type { WaveFile } from "../wave/wave-record.ts";
 
 const CACHE_LIFETIME_MS: Record<typeof CACHE_RETENTION, number> = { short: 5 * 60_000, long: 60 * 60_000 };
 
@@ -52,7 +51,7 @@ const timeOf = (entry: Entry) => Date.parse(String(entry.timestamp));
 
 const ORCHESTRATOR_CAUSES = { relaying: "relay", ruling: "ruling", orchestrating: "orchestrating" } as const;
 
-function causeOf(before: readonly Entry[], role: AgentRole): string {
+function causeOf(entry: Entry, before: readonly Entry[], role: AgentRole, waveEvents: readonly WaveEvent[]): string {
   if (message(before.at(-1) ?? {})?.role === "toolResult") return "tool_wait";
   if (role === "reviewer") return "next_review";
   if (role === "coder" || role === "documenter") {
@@ -61,16 +60,15 @@ function causeOf(before: readonly Entry[], role: AgentRole): string {
     return typeof reason === "string" ? reason : "other";
   }
   if (role === "orchestrator") {
-    const prompt = before.map(message).findLast((each) => each?.role === "user");
-    const subject = prompt ? turnSubject(messageText(prompt)) : null;
-    if (subject === null) return "other";
-    return typeof subject === "string" ? ORCHESTRATOR_CAUSES[subject] : "question";
+    const turn = orchestratorTurnAt(waveEvents, String(entry.timestamp));
+    if (turn === null) return "other";
+    return typeof turn === "string" ? ORCHESTRATOR_CAUSES[turn] : "question";
   }
   return "other";
 }
 
-/** The cold resumes among the requests of one session file's entries, in file order. */
-export function coldResumes(entries: readonly Entry[], role: AgentRole): ColdResume[] {
+/** The cold resumes among the requests of one session file's entries, in file order; `waveEvents`: the log of the session's wave (none outside one). */
+export function coldResumes(entries: readonly Entry[], role: AgentRole, waveEvents: readonly WaveEvent[]): ColdResume[] {
   const lifetimeMs = CACHE_LIFETIME_MS[CACHE_RETENTION];
   const resumes: ColdResume[] = [];
   entries.forEach((entry, index) => {
@@ -98,7 +96,7 @@ export function coldResumes(entries: readonly Entry[], role: AgentRole): ColdRes
       rewritten: usage.cacheWrite,
       cost: usage.cost,
       extraCost: (cachedBefore - usage.cacheRead) * (uncachedRate - readRate),
-      cause: causeOf(before, role),
+      cause: causeOf(entry, before, role, waveEvents),
     });
   });
   return resumes;
@@ -129,8 +127,8 @@ export type ColdResumeItem = Item<typeof coldResumeRecord.fields>;
 
 const coldResumesLog = (store: string) => new Log(coldResumeRecord, join(memoryStoreRoot(), store, "run", "cold-resumes.jsonl"), {});
 
-/** Where a caller's sessions belong in the plan. */
-type Placement = { wave: string | null; waveId: string | null; task: string | null };
+/** Where a caller's sessions belong in the plan; `waveEvents`: its wave's log (none outside a wave). */
+type Placement = { wave: string | null; waveId: string | null; task: string | null; waveEvents: readonly WaveEvent[] };
 /** One session of a plan, where it belongs and the role its record names. */
 type PlanSession = Placement & { path: string | null; role: AgentRole };
 
@@ -141,11 +139,11 @@ async function callerSessions(caller: AgentCaller, placement: Placement): Promis
 
 /** The sessions of the plan's callers: its own, each wave's and each started task's of a wave. */
 async function planSessions(store: string, waves: readonly WaveFile[]): Promise<PlanSession[]> {
-  const callers: [AgentCaller, Placement][] = [[{ kind: "plan", id: store }, { wave: null, waveId: null, task: null }]];
-  for (const { fold } of waves) {
-    callers.push([{ kind: "wave", id: fold.id }, { wave: fold.tag, waveId: fold.id, task: null }]);
+  const callers: [AgentCaller, Placement][] = [[{ kind: "plan", id: store }, { wave: null, waveId: null, task: null, waveEvents: [] }]];
+  for (const { fold, events } of waves) {
+    callers.push([{ kind: "wave", id: fold.id }, { wave: fold.tag, waveId: fold.id, task: null, waveEvents: events }]);
     const startedTasks = fold.tasks.filter((task) => task.started);
-    for (const task of startedTasks) callers.push([{ kind: "task", id: task.id }, { wave: fold.tag, waveId: fold.id, task: task.key }]);
+    for (const task of startedTasks) callers.push([{ kind: "task", id: task.id }, { wave: fold.tag, waveId: fold.id, task: task.key, waveEvents: events }]);
   }
   return (await Promise.all(callers.map(([caller, placement]) => callerSessions(caller, placement)))).flat();
 }
@@ -160,7 +158,7 @@ export async function recordColdResumes(store: string, waves: readonly WaveFile[
     if (session.path === null) continue;
     const entries = await sessionEntries(session.path);
     const sessionId = String(entries.find((entry) => entry.type === "session")?.id ?? "");
-    for (const resume of coldResumes(entries, session.role)) {
+    for (const resume of coldResumes(entries, session.role, session.waveEvents)) {
       const key = `${sessionId}/${resume.entry}`;
       if (knownKeys.has(key)) continue;
       knownKeys.add(key);

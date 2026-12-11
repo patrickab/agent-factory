@@ -129,8 +129,8 @@ export type WaveEvent =
   | { at: string; kind: "message"; text: string }
   /** A turn of the orchestrator on the wave was given `count` messages it had not been told, and `contracts` contract events (absent: none). */
   | { at: string; kind: "told"; count: number; contracts?: number }
-  /** A turn of the orchestrator launched on `agent`; a rate-limit rerun is the same launch. */
-  | { at: string; kind: "orchestrator_launch"; agent: AgentLaunch }
+  /** A turn of the orchestrator launched on `agent`, working on `turn` (absent: launched before turns were recorded); a rate-limit rerun is the same launch. */
+  | { at: string; kind: "orchestrator_launch"; agent: AgentLaunch; turn?: OrchestratorTurn }
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
   | { at: string; kind: "launch"; key: string }
   | ({ kind: "conflict" } & WaveConflict)
@@ -411,6 +411,16 @@ export function orchestratedGoal(file: Pick<WaveFile, "declaration" | "events">)
   const lastOrchestrated = file.events.findLast((event) => event.kind === "orchestrated");
   if (lastOrchestrated === undefined) return null;
   return lastOrchestrated.goal;
+}
+
+/** What an orchestrator turn works on, recorded at its launch: orchestrating, a ruling, a relay, or a coder's question (`task`: its key). */
+export type OrchestratorTurn = "orchestrating" | "ruling" | "relaying" | { task: string; question: string };
+
+/** The turn recorded by the wave's latest orchestrator launch at or before `at`; null: none, or one launched without a turn. */
+export function orchestratorTurnAt(events: readonly WaveEvent[], at: string): OrchestratorTurn | null {
+  const time = Date.parse(at);
+  const launch = events.findLast((event) => event.kind === "orchestrator_launch" && Date.parse(event.at) <= time);
+  return launch?.kind === "orchestrator_launch" ? (launch.turn ?? null) : null;
 }
 
 /** The supervisor's messages no turn of the orchestrator was told yet, each with the orchestrator's question it answers (null: none). */

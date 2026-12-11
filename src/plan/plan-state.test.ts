@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { caseTests, useCoreFixture } from "../task/core-test-kit.ts";
 import type { PlanState } from "../answers.ts";
@@ -32,15 +32,24 @@ for (const { name, events, expected } of cases) {
   });
 }
 
-test("readPlanState is null without a fold file and throws naming the store for a corrupt one", async () => {
+test("readPlanState is null without a plan, writing no file, and throws naming the store for a corrupt log", async () => {
   expect(await readPlanState(STORE)).toBeNull();
+  expect(existsSync(runDir())).toBe(false);
   mkdirSync(runDir(), { recursive: true });
-  writeFileSync(join(runDir(), "plan-state.json"), "{ not json");
+  const landedFirst = { seq: 1, at: "2024-01-01T00:00:00.000Z", by: "factory", op: "event", data: { kind: "landed", target: "main", commit: "abc", at: "2024-01-01T00:00:00.000Z" } };
+  writeFileSync(join(runDir(), "plan.jsonl"), `${JSON.stringify(landedFirst)}\n`);
   await expect(readPlanState(STORE)).rejects.toThrow(STORE);
 });
 
 test("a function append that answers null writes nothing", async () => {
   expect(await appendPlanEvent(STORE, async () => null)).toBeNull();
   expect(existsSync(join(runDir(), "plan.jsonl"))).toBe(false);
-  expect(existsSync(join(runDir(), "plan-state.json"))).toBe(false);
+  expect(existsSync(join(runDir(), "plan.fold"))).toBe(false);
+});
+
+test("a log written before the kept fold reads the same state", async () => {
+  await appendPlanEvent(STORE, declared);
+  const expected = await appendPlanEvent(STORE, { kind: "minors_declared", wave: "w1" });
+  rmSync(join(runDir(), "plan.fold"));
+  expect(await readPlanState(STORE)).toEqual(expected);
 });

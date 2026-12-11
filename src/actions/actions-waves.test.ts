@@ -8,7 +8,7 @@ import { callAction } from "../core.ts";
 import type { TaskView } from "../task/task-views.ts";
 import { approvedPlanStore, startPlanStore, caseDir, caseTests, getWave, expectError, fakeRecord, failure, git, makeRepo, noted, prompts, recordById, registeredRepo, reviewGate, runnerEnded, runnerHolding, spec, startWave, stateOf, TAG, taskId, taskOf, until, TASK_ENTRY, useCoreFixture, waveId, writeSession } from "../task/core-test-kit.ts";
 import { loadSettings, resolveSettings, saveSettings, WAVE_TIERS } from "../base/settings.ts";
-import { orchestratorHome, turnSubject } from "../wave/orchestrator.ts";
+import { orchestratorHome } from "../wave/orchestrator.ts";
 import { seedOrchestratorRecord } from "../wave/wave-test-kit.ts";
 import { sessionWave } from "../pi/task-session.ts";
 import { failingProof, proofsDir, proofView } from "../task/gates-prove.ts";
@@ -219,7 +219,8 @@ describe("waves", () => {
       await until(() => orchestratorCalls().length === 2, 60_000);
       const prompt = orchestratorCalls()[1]?.prompt as string;
       expect(prompt).toContain("RELAY-ME");
-      expect(turnSubject(prompt)).toBe("relaying");
+      const launches = (await readWave(wave.id)).events.filter((event) => event.kind === "orchestrator_launch");
+      expect(launches.at(-1)).toMatchObject({ turn: "relaying" });
       const toldAfterMessage = async () => {
         const { events } = await readWave(wave.id);
         const sinceMessage = events.slice(events.findIndex((event) => event.kind === "message"));

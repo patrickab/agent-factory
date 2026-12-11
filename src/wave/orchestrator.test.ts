@@ -2,7 +2,7 @@
 import { beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
-import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_TURN_LOCK, orchestrationClosing, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, turnSubject, type OrchestratingSituation } from "./orchestrator.ts";
+import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_TURN_LOCK, orchestrationClosing, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
 import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "../task/core-test-kit.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
 import { writeStore } from "../base/store-test-kit.ts";
@@ -43,6 +43,7 @@ const briefOf = (id: string) => readFileSync(join(orchestratorHome(id).dir, "bri
 
 const lastPrompt = () => noted<{ prompt: string }>("reviewed").at(-1)?.prompt as string;
 const toldEvents = async (id: string) => (await readWave(id)).events.filter((event): event is Extract<WaveEvent, { kind: "told" }> => event.kind === "told");
+const lastLaunchedTurn = async (id: string) => (await readWave(id)).events.findLast((event): event is Extract<WaveEvent, { kind: "orchestrator_launch" }> => event.kind === "orchestrator_launch")?.turn;
 
 test("messages reach the next turn once, with the question they answer", async () => {
   const { id, repo } = await orchestrateableWave("GOAL", [
@@ -52,7 +53,7 @@ test("messages reach the next turn once, with the question they answer", async (
   await orchestrate(id, repo);
   const prompt = lastPrompt();
   for (const text of ["ANSWER-1", "QUESTION-1"]) expect(prompt).toContain(text);
-  expect(turnSubject(prompt)).toBe("orchestrating");
+  expect(await lastLaunchedTurn(id)).toBe("orchestrating");
   expect((await readWave(id)).events.at(-1)).toMatchObject({ kind: "told", count: 1 });
   await orchestrate(id, repo);
   expect(lastPrompt()).not.toContain("ANSWER-1");
@@ -112,7 +113,7 @@ test("relayChanges: a turn that ran tells the message and the contract change", 
   expect(relayed).toBe(true);
   const prompt = lastPrompt();
   for (const text of ["RELAY-MESSAGE", "FACT-OTHER", "api-task"]) expect(prompt).toContain(text);
-  expect(turnSubject(prompt)).toBe("relaying");
+  expect(await lastLaunchedTurn(id)).toBe("relaying");
   expect((await toldEvents(id)).at(-1)).toMatchObject({ count: 1, contracts: 1 });
 }, 30_000);
 
@@ -130,7 +131,7 @@ test("a question turn is given the messages too", async () => {
   await answerQuestion({ ...fold, plan: fold.plan as string }, { id: "task-1", key: "a", question: "Which?" }, deps);
   const prompt = lastPrompt();
   expect(prompt).toContain("ANSWER-3");
-  expect(turnSubject(prompt)).toEqual({ task: "a", question: "Which?" });
+  expect(await lastLaunchedTurn(id)).toEqual({ task: "a", question: "Which?" });
 }, 30_000);
 test("each wave of a plan has its own orchestrator session and brief, none in the plan's store", async () => {
   const a = await orchestrateableWave("GOAL-A", [], "plan-shared");

@@ -5,7 +5,8 @@ import { basename, join } from "node:path";
 import { markBrainstormSession, openBrainstorm } from "../plan/brainstorm.ts";
 import { callAction } from "../core.ts";
 import { startPlanStore, caseDir, caseSerial, caseTests, expectError, fakeRecord, git, makeRepo, registeredRepo, RUN, spec, startWave, taskId, TASK_AGENTS, TASK_ENTRY, useCoreFixture, waveId, type Listing, writeSession } from "../task/core-test-kit.ts";
-import { orchestratorHome } from "./orchestrator.ts";
+import { ORCHESTRATOR_TURN_LOCK, orchestratorHome } from "./orchestrator.ts";
+import { lockFile } from "../base/lock.ts";
 import { appendPlanEvent } from "../plan/plan-state.ts";
 import type { FactoryTree, OrchestratorView, TreeRow, Usage, WaveView } from "../answers.ts";
 import { lookWave, recordWaveKept, sessionAgents } from "./wave-views.ts";
@@ -117,6 +118,30 @@ describe("waves", () => {
     const { orchestrators } = (await callAction("waves.list", {}, { cwd: repo })) as { orchestrators: OrchestratorView[] };
     expect(orchestrators).toHaveLength(1);
     expect(orchestrators[0]).toMatchObject({ wave: orchestrated, tag: "plan/w1", usage: { cost: 0.5 }, doing: null, contracts: [{ name: "api" }], tasks: [{ key: "k" }] });
+  });
+
+  test("an orchestrator's doing and questions with their answers come from the wave's launches; a launch without a turn shows no subject", async () => {
+    const repo = makeRepo();
+    const id = waveId(7, 5);
+    const at = (second: number) => `2026-01-01T00:00:0${second}.000Z`;
+    await createWave({ id, repo, tag: "plan/w5", plan: "plan-store", goal: "GOAL", title: "feat: w", request: "r", branch: "main-plan-w5", target: "main", base: "abc", origin: null, createdAt: at(0), overrides: {} });
+    const agent = { tier: "big" as const, model: "x/o", thinking: "low" as const };
+    await appendWaveEvent(id, { at: at(1), kind: "orchestrator_launch", agent, turn: { task: "a", question: "Which?" } });
+    await appendWaveEvent(id, { at: at(3), kind: "orchestrator_launch", agent });
+    const message = (timestamp: string, role: string, text: string) => ({ type: "message", timestamp, message: { role, content: [{ type: "text", text }] } });
+    const session = [message(at(2), "user", "PROMPT-1"), message(at(2), "assistant", "USE-X"), message(at(4), "user", "PROMPT-2"), message(at(4), "assistant", "ok")];
+    const { dir, sessionId } = orchestratorHome(id);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, `0_${sessionId}.jsonl`), session.map((entry) => JSON.stringify(entry)).join("\n"));
+    await seedOrchestratorRecord(id);
+    await lockFile(join(dir, ORCHESTRATOR_TURN_LOCK), "a turn runs");
+    const orchestratorOf = async () => ((await callAction("waves.list", {}, { cwd: repo })) as { orchestrators: OrchestratorView[] }).orchestrators[0];
+
+    expect(await orchestratorOf()).toMatchObject({ doing: null, questions: [{ task: "a", question: "Which?", answer: "USE-X" }] });
+    await appendWaveEvent(id, { at: at(5), kind: "orchestrator_launch", agent, turn: "relaying" });
+    expect(await orchestratorOf()).toMatchObject({ doing: "relaying" });
+    await appendWaveEvent(id, { at: at(6), kind: "orchestrator_launch", agent, turn: { task: "b", question: "Why?" } });
+    expect(await orchestratorOf()).toMatchObject({ doing: { task: "b" } });
   });
 
   test("a wave's look answers each of its agents with its own usage, when it began and when it ended; waves.get its task reviews", async () => {

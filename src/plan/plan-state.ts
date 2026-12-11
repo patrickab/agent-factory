@@ -2,15 +2,15 @@
  * A plan store's own log and its kept fold (contract `plan-state`): whether a plan was declared, landed, failed to land
  * and which minors waves it declared. Files in `<memoryStoreRoot()>/<store>/run/`:
  * - `plan.jsonl`: a memory-store `Log`, one `event` action per `PlanEvent`
- * - `plan-state.json`: the fold of the whole log, rewritten after every append; readers read only this
- * - `plan-state.lock`: held by every append (`plan.lock` is the `Log`'s own lock)
+ * - `plan.fold`: the Log's kept fold of the whole log, written under its own lock (`plan.lock`) and rebuilt by
+ *   memory-store when missing or stale, so a log written before the fold existed reads the same state
+ * - A leftover `plan-state.json` or `plan-state.lock` is inert: nothing reads it
  */
-import { mkdir, readFile } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { Log, record } from "memory-store";
-import { withLock } from "../base/lock.ts";
+import { Log, record, type Fold } from "memory-store";
 import { memoryStoreRoot } from "../base/store.ts";
-import { ifMissing, writeAtomic } from "../base/util.ts";
+import { ifMissing } from "../base/util.ts";
 import type { PlanState } from "../answers.ts";
 
 export type PlanEvent = { at: string } & (
@@ -24,11 +24,9 @@ export type PlanEvent = { at: string } & (
 export type NewPlanEvent = PlanEvent extends infer Event ? (Event extends PlanEvent ? Omit<Event, "at"> : never) : never;
 
 const PLAN_RECORD = record("plan", { describe: "A plan's declaration and the events its state folds from", fields: {} });
-const LOCK_WAIT_MS = 10_000;
 
 const runDir = (store: string) => join(memoryStoreRoot(), store, "run");
-const planLog = (store: string) => new Log(PLAN_RECORD, join(runDir(store), "plan.jsonl"), {});
-const statePath = (store: string) => join(runDir(store), "plan-state.json");
+const logPath = (store: string) => join(runDir(store), "plan.jsonl");
 
 function applyEvent(store: string, state: PlanState | null, event: PlanEvent): PlanState {
   if (event.kind === "declared") {
@@ -46,38 +44,40 @@ function applyEvent(store: string, state: PlanState | null, event: PlanEvent): P
   }
 }
 
-/** The plan's state after `events`, oldest first; null for none. */
-function foldPlan(store: string, events: readonly PlanEvent[]): PlanState | null {
-  return events.reduce<PlanState | null>((state, event) => applyEvent(store, state, event), null);
+/** The plan's fold; the store is part of the state (`plan`) and of its errors. */
+function planFold(store: string): Fold<PlanState | null> {
+  return {
+    // A new version whenever `applyEvent` or `PlanState` changes: memory-store then replays each plan once.
+    version: "1",
+    initial: null,
+    // SAFETY: every action of a plan log is a plan event appendPlanEvent wrote.
+    step: (state, action) => applyEvent(store, state, action.data as unknown as PlanEvent),
+  };
 }
+
+const planLog = (store: string) => new Log(PLAN_RECORD, logPath(store), {}, { fold: planFold(store) });
 
 /** The kept fold of `store`; null when the store is no plan. */
 export async function readPlanState(store: string): Promise<PlanState | null> {
-  const text = await ifMissing(readFile(statePath(store), "utf8"), null);
-  if (text === null) return null;
-  try {
-    return JSON.parse(text) as PlanState;
-  } catch (error) {
-    throw new Error(`plan ${store}: ${statePath(store)} is corrupt: ${(error as Error).message}`);
-  }
+  // Checked first: `folded()` takes the log's lock, which would write a file into a store that is no plan.
+  if ((await ifMissing(stat(logPath(store)), null)) === null) return null;
+  return (await planLog(store).folded()).state;
 }
 
 /**
- * Appends one event under the plan lock and rewrites the fold of the whole log, so a fold a crash left behind heals.
- * `event` may be a function of the current state (a compare-and-append): null appends nothing. Answers the state after it.
+ * Appends one event under the log's lock; the Log steps its kept fold with it. `event` may be a function of the
+ * current state (a compare-and-append): null appends nothing. Answers the state after it.
  */
 export async function appendPlanEvent(store: string, event: NewPlanEvent | ((state: PlanState | null) => Promise<NewPlanEvent | null>)): Promise<PlanState | null> {
   await mkdir(runDir(store), { recursive: true });
-  return withLock(join(runDir(store), "plan-state.lock"), `plan ${store} is busy: another process writes its log, try again`, LOCK_WAIT_MS, async () => {
-    const log = planLog(store);
-    const events = (await log.since(0)).map((action) => action.data as PlanEvent);
-    const current = foldPlan(store, events);
-    const chosen = typeof event === "function" ? await event(current) : event;
-    if (chosen === null) return current;
+  let state: PlanState | null = null;
+  await planLog(store).appendWith(async (view) => {
+    state = view.fold ?? null;
+    const chosen = typeof event === "function" ? await event(state) : event;
+    if (chosen === null) return null;
     const written = { ...chosen, at: new Date().toISOString() } as PlanEvent;
-    await log.event({ ...written }, "factory");
-    const state = foldPlan(store, [...events, written]);
-    await writeAtomic(statePath(store), `${JSON.stringify(state, null, 2)}\n`);
-    return state;
-  });
+    state = applyEvent(store, state, written);
+    return [{ op: "event", data: { ...written } }];
+  }, "factory");
+  return state;
 }

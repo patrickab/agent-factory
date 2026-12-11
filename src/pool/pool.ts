@@ -8,6 +8,8 @@
  * - A marker's name is `<pid>-<start>-<parent pid>-<uuid>`: `look` tells who waits by pid and parent pid
  * - A `child` never queues: it chooses at once, since parents waiting for their children could deadlock the factory
  * - Every hold is a pid lock (`lockFile`): a holder that dies frees its slot
+ * - A taker's `wait` replaces the sleep between looks once its marker is written (the merge queue brings the target
+ *   in while it waits)
  */
 import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -29,6 +31,8 @@ export interface TakeOptions<Taken> {
   choose: () => Promise<Taken | null>;
   /** Turns true to end the wait: `take` answers null. */
   stop: () => boolean;
+  /** Instead of sleeping `pollMs` between looks: the taker's own work while it waits; true ends the wait as `stop` does. */
+  wait?: () => Promise<boolean>;
   child?: boolean;
   priority?: boolean;
 }
@@ -106,7 +110,7 @@ export function pool<Owner>({ dir, size, pollMs }: { dir: string; size: number; 
     return name;
   };
 
-  const take = async <Taken>(owner: Owner, { choose, stop, child = false, priority = false }: TakeOptions<Taken>): Promise<Taken | null> => {
+  const take = async <Taken>(owner: Owner, { choose, stop, wait, child = false, priority = false }: TakeOptions<Taken>): Promise<Taken | null> => {
     await mkdir(waitingDir, { recursive: true });
     if (child) {
       const taken = await withPoolLock(choose);
@@ -122,7 +126,8 @@ export function pool<Owner>({ dir, size, pollMs }: { dir: string; size: number; 
         if (taken !== null) return taken;
         if (stop()) return null;
         if (marker === null) marker = await writeMarker(owner, priority);
-        else await Bun.sleep(pollMs);
+        else if (wait === undefined) await Bun.sleep(pollMs);
+        else if (await wait()) return null;
       }
     } finally {
       if (marker !== null) await rm(join(waitingDir, marker), { force: true });

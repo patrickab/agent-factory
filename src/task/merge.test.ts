@@ -11,7 +11,7 @@ import { DEFAULT_PROTECTED, type FactoryConfig } from "../base/config.ts";
 import { abortLeftoverRebase, snapshotTree, taskBase, taskGit, treeDiff } from "../base/git.ts";
 import { STACK_SUBJECT } from "./launch.ts";
 import { CHECKOUT_RESET_EXIT, commitRestingWork, MERGE_ATTEMPTS, mergeTask, moveBranch, rebaseWorktree, squashCommit, type MergeInput, type MergeOutcome } from "./merge.ts";
-import { joinQueue, leaveQueue } from "./queue.ts";
+import { pool, type Pool } from "../pool/pool.ts";
 import { caseSerial, caseTests, restoreEnv, TASK_AGENTS, until } from "./core-test-kit.ts";
 import { CommandRunner, type Exec } from "../base/run.ts";
 import { slotPool, withSlot } from "../pool/test-slots.ts";
@@ -65,6 +65,9 @@ function addWorktree(branch: string): string {
 async function taskIn(root: string, title = "Task title"): Promise<Task> {
   return { title, request: "do it", settings, agents: TASK_AGENTS, ...(await taskGit(runner.run, root, "main")) };
 }
+
+/** The running test's merge queue, read through the pool's surface. */
+const mergeQueue = (): Pool<string> => pool<string>({ dir: join(repo(), ".git", "factory-merge-pool"), size: 1, pollMs: 10 });
 
 function input(root: string, task: Task, config: FactoryConfig, round = 1): MergeInput {
   return { exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent: () => undefined };
@@ -632,11 +635,12 @@ describe("mergeTask: what a merge must not get wrong", () => {
     expect(gitIn(worktree, "stash", "list")).toBe("");
   });
 
-  test("a cancel while queued for merge ends the merge: nothing moved, its ticket gone", async () => {
+  test("a cancel while queued for merge ends the merge: nothing moved, its place in the queue gone", async () => {
     const worktree = addWorktree("task-cq");
     const task = await taskIn(worktree);
     writeFileSync(join(worktree, "feature.txt"), "feature\n");
-    const ahead = await joinQueue(join(repo(), ".git"));
+    const queue = mergeQueue();
+    const ahead = await queue.holdFree();
     // The first wait for the turn is cancelled.
     const own = new CommandRunner();
     const exec: Exec = async (argv, options) => {
@@ -645,8 +649,9 @@ describe("mergeTask: what a merge must not get wrong", () => {
     };
     expect(mergeData(await mergeTask({ ...input(worktree, task, noGates), exec, cleanup: own.cleanup })).ok).toBe(false);
     expect(gitIn(repo(), "log", "--format=%s", "main")).toBe("base");
-    expect(readdirSync(join(repo(), ".git", "factory-merge-queue"))).toEqual([ahead.name]);
-    await leaveQueue(ahead);
+    expect(await queue.look()).toEqual([]);
+    expect(await queue.isHeld(ahead!)).toBe(true);
+    await queue.release(ahead!);
   });
 
   test("a worktree that left the task branch is not merged and not reported as merged", async () => {
@@ -665,7 +670,9 @@ describe("mergeTask: what a merge must not get wrong", () => {
 });
 
 describe("merge queue", () => {
-  const queued = () => (existsSync(join(repo(), ".git", "factory-merge-queue")) ? readdirSync(join(repo(), ".git", "factory-merge-queue")) : []);
+  /** The first merge holds the queue's one slot, a merge after it waits in the queue. */
+  const isMerging = () => mergeQueue().isHeld(1);
+  const waiting = async () => (await mergeQueue().look()).length;
   test("a second merge waits its turn, then rebases onto the first and runs its gates on top of it", async () => {
     const one = addWorktree("queue-one");
     const two = addWorktree("queue-two");
@@ -676,16 +683,16 @@ describe("merge queue", () => {
     // Merge gates apart from the round's run even on an unchanged base: the first holds its turn until the second queues.
     const go = join(scratch, `go-${caseSerial()}`);
     const first = mergeTask(input(one, taskOne, { ...noGates, merge_gates: [["sh", "-c", `while [ ! -f ${go} ]; do sleep 0.05; done`]] }));
-    await until(() => queued().length === 1);
+    await until(isMerging);
     // Its gate proves the order: it only passes on top of the first merge.
     const second = mergeTask(input(two, taskTwo, gated([["test", "-f", "one.txt"]])));
-    await until(() => queued().length === 2);
+    await until(async () => (await waiting()) === 1);
     writeFileSync(go, "");
 
     expect(mergeData(await first)).toMatchObject({ ok: true });
     expect(mergeData(await second)).toMatchObject({ ok: true });
     expect(gitIn(repo(), "log", "--format=%s")).toBe("two\none\nbase");
-    expect(readdirSync(join(repo(), ".git", "factory-merge-queue"))).toEqual([]);
+    expect([await waiting(), await isMerging()]).toEqual([0, false]);
   }, 20_000);
 
   test("a queued merge that conflicts with the merge ahead of it leaves the queue for the coder", async () => {
@@ -698,9 +705,9 @@ describe("merge queue", () => {
     // Merge gates apart from the round's run even on an unchanged base: the first holds its turn until the second queues.
     const go = join(scratch, `go-${caseSerial()}`);
     const first = mergeTask(input(one, taskOne, { ...noGates, merge_gates: [["sh", "-c", `while [ ! -f ${go} ]; do sleep 0.05; done`]] }));
-    await until(() => queued().length === 1);
+    await until(isMerging);
     const second = mergeTask(input(two, taskTwo, gated([["true"]])));
-    await until(() => queued().length === 2);
+    await until(async () => (await waiting()) === 1);
     writeFileSync(go, "");
 
     expect(mergeData(await first)).toMatchObject({ ok: true });
@@ -708,7 +715,7 @@ describe("merge queue", () => {
     expect(outcome.result).toEqual({ kind: "conflict", files: ["README.md"], stack: null });
     expect(outcome.gates).toEqual([]);
     expect(gitIn(repo(), "log", "--format=%s")).toBe("one\nbase");
-    expect(readdirSync(join(repo(), ".git", "factory-merge-queue"))).toEqual([]);
+    expect([await waiting(), await isMerging()]).toEqual([0, false]);
   });
 });
 

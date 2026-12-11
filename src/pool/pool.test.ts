@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { procAlive, procStart } from "../base/lock.ts";
 import { until } from "../task/core-test-kit.ts";
 import { piSlotCap } from "./pi-slots.ts";
 import { pool, poolSize, type Pool } from "./pool.ts";
@@ -60,6 +61,16 @@ describe("the queue", () => {
     expect(readdirSync(join(dir, "pool", "waiting"))).toEqual([]);
   });
 
+  test("a pid is alive only with its start time: a reused pid is dead", async () => {
+    const start = (await procStart(process.pid))!;
+    const exited = Bun.spawn(["true"]);
+    await exited.exited;
+
+    expect(await procAlive(process.pid, start)).toBe(true);
+    expect(await procAlive(process.pid, "1")).toBe(false);
+    expect(await procAlive(exited.pid, start)).toBe(false);
+  });
+
   test("a hold whose holder process died frees its slot", async () => {
     const holder = spawnWithPool(`if ((await slots.holdFree()) !== 1) process.exit(1);`);
     expect(await holder.exited).toBe(0);
@@ -78,6 +89,21 @@ describe("the queue", () => {
     expect(await waiting).toBeNull();
     expect(await slots.look()).toEqual([]);
     expect(await slots.isHeld(1)).toBe(true);
+  });
+
+  test("a waiter's wait runs between its looks once it queued, and ends the wait when it answers true", async () => {
+    const slots = onePool();
+    await slots.holdFree();
+    let waits = 0;
+    const wait = async (): Promise<boolean> => {
+      waits += 1;
+      expect((await slots.look()).map((waiter) => waiter.owner)).toEqual(["waiting"]);
+      return waits === 2;
+    };
+
+    expect(await slots.take("waiting", { choose: () => slots.holdFree(), stop: never, wait })).toBeNull();
+    expect(waits).toBe(2);
+    expect(await slots.look()).toEqual([]);
   });
 
   test("a child chooses at once past the waiters", async () => {
