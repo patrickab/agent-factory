@@ -578,6 +578,25 @@ describe("a factory session's brainstorm", () => {
     expect(await userTurn(pi, "custom")).toBeUndefined();
   });
 
+  test("brainstorm writes sent in parallel each record their own seq and show as one line by you", async () => {
+    await markBrainstormSession(ORIGIN, repo);
+    const pi = await factorySession();
+    const writes = [
+      ...["a", "b", "c", "d"].map((title) => ({ record: "decision", op: "add", data: { title, text: title } })),
+      { record: "idea", op: "add", data: { title: "an idea", text: "x" } },
+    ];
+    const results = await Promise.all(writes.map((params) => pi.tool("brainstorm", params)));
+    expect(results.map((result) => result.details.seqs)).toEqual([{ decision: [1] }, { decision: [2] }, { decision: [3] }, { decision: [4] }, { idea: [1] }]);
+    const edits = ["decision-1", "decision-2"].map((id) => ({ record: "decision", op: "edit", id, based_on_seq: 4, data: { text: `${id} edited` } }));
+    const editResults = await Promise.all([...edits, writes[0]].map((params) => pi.tool("brainstorm", params)));
+    expect(editResults.map((result) => result.details.seqs.decision).flat().sort()).toEqual([5, 6, 7]);
+
+    pi.stored.push(...[...results, ...editResults].map((result) => ({ type: "message", message: { role: "toolResult", toolName: "brainstorm", details: result.details } })));
+    const diff = (await userTurn(pi)).content as string;
+    expect(diff.match(/ by you/g)).toHaveLength(results.length + editResults.length);
+    expect(diff).not.toContain("edited");
+  });
+
   test("a restart reads the seqs from the branch: nothing resent over the stored message, all again without it", async () => {
     const brainstorm = await openBrainstorm(repo);
     await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");

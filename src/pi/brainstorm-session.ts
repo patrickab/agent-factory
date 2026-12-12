@@ -58,6 +58,8 @@ type ToolParams = { record: string; op: string; id?: string; data?: Record<strin
  * no new goal is refused before anything is written.
  */
 function withApproval(brainstorm: Brainstorm, origin: string, tool: BrainstormTool): RecordingTool {
+  // Writes run one at a time: calls sent in parallel would read the same seq before and each take the first add after it.
+  let previousWrite: Promise<unknown> = Promise.resolve();
   return {
     ...tool,
     async execute(...args: Parameters<BrainstormTool["execute"]>) {
@@ -68,12 +70,18 @@ function withApproval(brainstorm: Brainstorm, origin: string, tool: BrainstormTo
       }
       const isWrite = op !== "list" && (BRAINSTORM_RECORDS as readonly string[]).includes(record);
       const log = isWrite ? brainstorm.log(record as BrainstormRecordName) : undefined;
-      const seqBefore = (await log?.lastSeq()) ?? 0;
-      const answer = await tool.execute(...args);
-      if (answer.isError || log === undefined) return answer;
-      // Each write op appends exactly one action; another session writing meanwhile may append beside it.
-      const isThisWrite = (action: Action) => action.by === "supervisor" && action.op === op && (op === "add" || action.id === id);
-      const ownAction = (await log.since(seqBefore)).find(isThisWrite);
+      if (log === undefined) return tool.execute(...args);
+      const write = previousWrite.then(async () => {
+        const seqBefore = await log.lastSeq();
+        const answer = await tool.execute(...args);
+        if (answer.isError) return { answer, ownAction: undefined };
+        // Each write op appends exactly one action; another session writing meanwhile may append beside it.
+        const isThisWrite = (action: Action) => action.by === "supervisor" && action.op === op && (op === "add" || action.id === id);
+        return { answer, ownAction: (await log.since(seqBefore)).find(isThisWrite) };
+      });
+      previousWrite = write.catch(() => undefined);
+      const { answer, ownAction } = await write;
+      if (answer.isError) return answer;
       const details: OwnWriteDetails = { repo: brainstorm.repo, seqs: { [record]: ownAction === undefined ? [] : [ownAction.seq] } };
       const recorded = { ...answer, details };
       if (op !== "add" && op !== "edit") return recorded;
