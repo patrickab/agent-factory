@@ -201,6 +201,7 @@ describe("runRound", () => {
     { name: "a round with map gaps returns the task with trigger map", found: gaps, mapReturned: undefined, returned: true },
     { name: "a later round with gaps again passes on", found: gaps, mapReturned: true as const, returned: false },
     { name: "a round without gaps passes on", found: { headerless: [], staleOverviews: [], staleNotes: [] }, mapReturned: undefined, returned: false },
+    { name: "a later round with stale notes returns the task again", found: { ...gaps, staleNotes: ["src/a.ts"] }, mapReturned: true as const, returned: true },
   ];
   test.each(mapCases)("$name", async ({ found, mapReturned, returned }) => {
     const steps = fakeSteps({ mapGaps: async () => found });
@@ -213,6 +214,12 @@ describe("runRound", () => {
     const feedback = (result.entries.at(-1) as { content: string }).content;
     expect([feedback.includes("src/a.ts"), feedback.includes("map_write")]).toEqual([true, true]);
     expect(result.continue).toBe(true);
+  });
+
+  test("a map check that throws does not block the round", async () => {
+    const steps = fakeSteps({ mapGaps: async () => Promise.reject(new Error("map store unreadable")) });
+    const result = await runRound(snapshotOf(), steps);
+    expect(lastState(result.entries)).toMatchObject({ state: "merging", reason: "passed" });
   });
 
   test.each(["start", "message", "retry"] as const)("a %s round without a change ends done/no_changes: no review, no merge, no approve", async (trigger) => {
@@ -314,6 +321,13 @@ describe("runMerge", () => {
     const run = failedRun(75, "pi-host/node_modules is missing", "infra");
     const entries = await runMerge(merging({}, 1, 1), config, fakeSteps({ merge: async () => ({ gates: [], result: { kind: "gate_failed", run } }) }));
     expect(lastState(entries)).toEqual({ state: "blocked", round: 1, reason: "infra: pi-host/node_modules is missing" });
+  });
+
+  test("stale notes on the rebased branch go back to the coder as a map round, nothing merged", async () => {
+    const entries = await runMerge(merging({ maxRounds: 3 }, 2, 1), config, fakeSteps({ merge: async () => ({ gates: [], result: { kind: "stale_notes", files: ["src/a.ts"] } }) }));
+    expect(kinds(entries)).toEqual(["factory-round", "custom_message", "factory-state"]);
+    expect((entries[1] as { content: string }).content).toContain("src/a.ts");
+    expect(lastState(entries)).toEqual({ state: "running", round: 3, reason: "map" });
   });
 
 

@@ -7,7 +7,7 @@
       "dependencies": {
         "@earendil-works/pi-schema": "1.10.0",
         "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425",
-        "repo-map": "github:patrickab/repo-map#59b0a0af07acc6d7cbab4730f6274cbc95bbd570",
+        "repo-map": "github:patrickab/repo-map#82846c24737b3fe0cb7e54bd2f3065fab4f4a2c5",
       },
       "devDependencies": {
         "@earendil-works/pi-coding-agent": "1.10.0",
@@ -225,7 +225,7 @@
 
     "quickjs-wasi": ["quickjs-wasi@3.6.2", "", {}, "sha512-FCqGtGOrMgzUiIrMNMA2YnsOxCNwo31dzqXvclXUC6xeT35NJLKXQJsvbeCTjvoFAwZgEAPg8U6+KAPDGXn8Mg=="],
 
-    "repo-map": ["repo-map@github:patrickab/repo-map#59b0a0a", { "dependencies": { "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425" }, "bin": { "repo-map": "ts/cli.ts" } }, "patrickab-repo-map-59b0a0a", "sha512-1ZAEJLjFPXrcx+OQAELwDDu8bykCo0dA/otH6brTEPvcrMLCXmNwQpj072cCy7e4ioQxwjNXjjfXk3gUvBxEsg=="],
+    "repo-map": ["repo-map@github:patrickab/repo-map#82846c2", { "dependencies": { "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425" }, "bin": { "repo-map": "ts/cli.ts" } }, "patrickab-repo-map-82846c2", "sha512-+hrGTot9bbf62e9GSfgNVj2Np/pXGzoDMfgYTJ2MT2cpMVbRbfx0ZX1l4mvRKCxfcZQdVZs4VeWHZwiMuPVAsQ=="],
 
     "retry": ["retry@0.12.0", "", {}, "sha512-9LkiTwjUh6rT555DtE9rTX+BKByPfrMzEAtnlEtdEwr3Nkffwiihqe2bWADg+OQRjt9gl6ICdmB/ZFDCGAtSow=="],
 
