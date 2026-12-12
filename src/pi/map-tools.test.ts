@@ -181,3 +181,66 @@ test("map_read of a directory holding a stale and an unexplored file answers cou
   const page = (await atHead.read({ directory: "src" })).content[0].text;
   expect(page).toContain("1 unexplored, 1 stale, 0 check, of 2 files");
 });
+
+/** A repository with `src/a.ts` and `src/f0.ts` … `src/f{count - 1}.ts`, committed. */
+function repoWithFiles(count: number): string {
+  const repo = repoWithSource();
+  for (let index = 0; index < count; index++) writeFileSync(join(repo, `src/f${index}.ts`), `/** F${index} */\nexport const f${index} = ${index};\n`);
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "files");
+  return repo;
+}
+
+type BatchDetails = { written: { path: string }[]; refused: { path: string; reason: string }[] };
+
+test("a batch writes each note on its own: a wrong hash refuses only its entry", async () => {
+  const repo = repoWithFiles(2);
+  const tools = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
+  const notes = [
+    { file: "src/f0.ts", contentHash: await contentHashRead(tools, "src/f0.ts"), ...NOTE },
+    { file: "src/f1.ts", contentHash: "0".repeat(64), ...NOTE },
+    { file: "src/a.ts", contentHash: await contentHashRead(tools, "src/a.ts"), ...NOTE },
+  ];
+
+  const answer = await tools.write({ notes });
+  expect(answer.isError).toBeUndefined();
+  const details = answer.details as unknown as BatchDetails;
+  expect(details.written.map((entry) => entry.path)).toEqual(["src/f0.ts", "src/a.ts"]);
+  expect(details.refused.map((entry) => entry.path)).toEqual(["src/f1.ts"]);
+  expect(details.refused[0]!.reason).not.toBe("");
+  expect((await readNote(repo, "src/f1.ts", { store: "repo" })).note).toBeNull();
+  expect((await readNote(repo, "src/a.ts", { store: "repo" })).note).toMatchObject({ summary: NOTE.summary, author: CODER.author });
+  expect(await noteUses()).toEqual([
+    ["task-1", "src/f0.ts", "write"],
+    ["task-1", "src/f1.ts", "refused"],
+    ["task-1", "src/a.ts", "write"],
+  ]);
+});
+
+test("a scout's batch adds each written path to its written log", async () => {
+  const repo = repoWithFiles(1);
+  const scoutDir = join(caseDir, "scout");
+  mkdirSync(scoutDir);
+  const scout: MapAgent = { role: "scout", author: { role: "scout", id: "scout-1" }, plan: PLAN, session: "" };
+  const tools = mapTools({ ...(await mapToolContext(repo, await headCommit(repo), scout)), writes: [], scoutDir });
+  const notes = await Promise.all(["src/a.ts", "src/f0.ts"].map(async (file) => ({ file, contentHash: await contentHashRead(tools, file), ...NOTE })));
+
+  expect((await tools.write({ notes })).isError).toBeUndefined();
+  expect((await writtenLog(scoutDir).state()).map((item) => item.path)).toEqual(["src/a.ts", "src/f0.ts"]);
+});
+
+test("a batch that is empty, too long, names a file twice or mixes modes is refused and writes nothing", async () => {
+  const repo = repoWithSource();
+  const tools = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
+  const note = { file: "src/a.ts", contentHash: await contentHashRead(tools, "src/a.ts"), ...NOTE };
+  const refusedCalls = [
+    { notes: [] },
+    { notes: Array.from({ length: 151 }, (_, index) => ({ ...note, file: `src/x${index}.ts` })) },
+    { notes: [note, note] },
+    { notes: [note], confirm: ["src/a.ts"] },
+  ];
+
+  for (const params of refusedCalls) expect((await tools.write(params)).isError).toBe(true);
+  expect((await readNote(repo, "src/a.ts", { store: "repo" })).note).toBeNull();
+  expect(await noteUses()).toEqual([]);
+});

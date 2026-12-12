@@ -3,7 +3,8 @@
  * - `map_read`: the whole module map, a directory's page (at the context's commit, ending with its counts of file states,
  *   `stateCountsLine`) or one file's note with its content hash; a failed count names its error and never fails the read
  * - A supervisor session gets `map_read` only (`registerSupervisorMapRead`): its cwd's checkout at HEAD, nothing logged
- * - `map_write`: an overview, a file note or a confirm of notes; notes are checked against the working tree of `cwd`
+ * - `map_write`: an overview, a file note, a batch of notes or a confirm of notes; notes are checked against the working tree of `cwd`
+ * - A batch writes each note on its own, as a single note call would: a refused entry never blocks the others
  * - The store, the commit and the author come from the caller's context, never from the model; the rules are the package's
  *   (`NOTE_READER_GUIDANCE`, `NOTE_WRITER_GUIDANCE` embedded unchanged)
  * - Every overview read and every write leaves its line in the plan's map-use log (`map-use.ts`), also a refused write
@@ -89,37 +90,54 @@ function mapTool<Params, Context>({ run, ...definition }: MapTool<Params, Contex
 
 const DIRECTORY_HINT = 'repository-relative, e.g. "src/pi"; "" is the root';
 const FILE_HINT = 'repository-relative, e.g. "src/pi/tool.ts"';
-const lineList = (description: string) => opt(arr(str(), { description: `${description}, one line each` }));
+const lines = (description: string) => arr(str(), { description: `${description}, one line each` });
+/** The most notes one `map_write` batch takes. */
+const MAX_BATCH_NOTES = 150;
 
 const READ_PARAMS = obj({
   directory: opt(str({ description: `A directory (${DIRECTORY_HINT}): its page` })),
   file: opt(str({ description: `A file (${FILE_HINT}): its note and content hash` })),
 });
+const NOTE_REQUIRED_FIELDS = {
+  file: str({ description: `Note: the file (${FILE_HINT})` }),
+  contentHash: str({ description: "Note: the content hash map_read gave for the file" }),
+  summary: str({ description: "Note: one line" }),
+  description: str({ description: "Note: what the file does and why it exists" }),
+  consumes: lines("Note: what the file takes"),
+  provides: lines("Note: what the file offers"),
+};
+const NOTE_OPTIONAL_FIELDS = {
+  invariants: opt(lines("Note: what must hold")),
+  state: opt(lines("Note: the state it keeps")),
+  facts: opt(lines("Note: free facts")),
+};
+const NOTE_PARAMS = obj({ ...NOTE_REQUIRED_FIELDS, ...NOTE_OPTIONAL_FIELDS });
 const WRITE_PARAMS = obj({
   directory: opt(str({ description: `Overview: the directory (${DIRECTORY_HINT})` })),
   base: opt(str({ description: "Overview: the version you read; omit when it had none" })),
   text: opt(str({ description: "Overview: the new text; omit to confirm the current one" })),
-  file: opt(str({ description: `Note: the file (${FILE_HINT})` })),
-  contentHash: opt(str({ description: "Note: the content hash map_read gave for the file" })),
-  summary: opt(str({ description: "Note: one line" })),
-  description: opt(str({ description: "Note: what the file does and why it exists" })),
-  consumes: lineList("Note: what the file takes"),
-  provides: lineList("Note: what the file offers"),
-  invariants: lineList("Note: what must hold"),
-  state: lineList("Note: the state it keeps"),
-  facts: lineList("Note: free facts"),
-  confirm: lineList("Confirm: the files whose notes still hold"),
+  file: opt(NOTE_REQUIRED_FIELDS.file),
+  contentHash: opt(NOTE_REQUIRED_FIELDS.contentHash),
+  summary: opt(NOTE_REQUIRED_FIELDS.summary),
+  description: opt(NOTE_REQUIRED_FIELDS.description),
+  consumes: opt(NOTE_REQUIRED_FIELDS.consumes),
+  provides: opt(NOTE_REQUIRED_FIELDS.provides),
+  ...NOTE_OPTIONAL_FIELDS,
+  notes: opt(
+    arr(NOTE_PARAMS, { description: `Notes: 1 to ${MAX_BATCH_NOTES} notes, each with a single note's fields`, minItems: 1, maxItems: MAX_BATCH_NOTES }),
+  ),
+  confirm: opt(lines("Confirm: the files whose notes still hold")),
 });
 type WriteParams = Static<typeof WRITE_PARAMS>;
 type WriteField = keyof WriteParams;
 type OverviewParams = { directory: string; base?: string; text?: string };
-type NoteParams = Required<Pick<WriteParams, "file" | "contentHash" | "summary" | "description" | "consumes" | "provides">> &
-  Pick<WriteParams, "invariants" | "state" | "facts">;
+type NoteParams = Static<typeof NOTE_PARAMS>;
 
 /** The fields each mode of `map_write` requires and allows; a call names exactly one mode's. */
 const WRITE_MODES = {
   overview: { required: ["directory"], optional: ["base", "text"] },
   note: { required: ["file", "contentHash", "summary", "description", "consumes", "provides"], optional: ["invariants", "state", "facts"] },
+  notes: { required: ["notes"], optional: [] },
   confirm: { required: ["confirm"], optional: [] },
 } satisfies Record<string, { required: WriteField[]; optional: WriteField[] }>;
 type WriteMode = keyof typeof WRITE_MODES;
@@ -155,8 +173,9 @@ async function writeMap(params: WriteParams, context: MapToolContext): Promise<M
   const mode = writeModeOf(params);
   if (mode === "overview") return writeDirectoryOverview(params as OverviewParams, context);
   if (mode === "note") return writeFileNote(params as NoteParams, context);
+  if (mode === "notes") return writeFileNotes(params.notes!, context);
   if (mode === "confirm") return confirmFileNotes(params.confirm!, context);
-  return toolError("map_write: give exactly one mode's fields: overview {directory, base?, text?}, note {file, contentHash, summary, description, consumes, provides, invariants?, state?, facts?} or {confirm}. Nothing was written");
+  return toolError("map_write: give exactly one mode's fields: overview {directory, base?, text?}, note {file, contentHash, summary, description, consumes, provides, invariants?, state?, facts?}, {notes} or {confirm}. Nothing was written");
 }
 
 async function writeDirectoryOverview(params: OverviewParams, context: MapToolContext): Promise<MapToolResult> {
@@ -201,7 +220,8 @@ async function recordNotesWritten(context: MapToolContext, entries: readonly Fil
   for (const path of paths) await log.add({ path }, context.author.id);
 }
 
-async function writeFileNote({ file, ...note }: NoteParams, context: MapToolContext): Promise<MapToolResult> {
+/** Writes one note and records it, written or refused; a refusal is thrown. */
+async function writeRecordedNote({ file, ...note }: NoteParams, context: MapToolContext): Promise<FileEntry> {
   const { store, cwd, author } = context;
   let entry: FileEntry;
   try {
@@ -211,7 +231,42 @@ async function writeFileNote({ file, ...note }: NoteParams, context: MapToolCont
     throw error;
   }
   await recordNotesWritten(context, [entry], "write");
+  return entry;
+}
+
+async function writeFileNote(note: NoteParams, context: MapToolContext): Promise<MapToolResult> {
+  const entry = await writeRecordedNote(note, context);
   return toolText(`${entry.path}: note written, version ${entry.note!.version}`, { path: entry.path, version: entry.note!.version });
+}
+
+/** Why the batch `notes` is refused as a whole, or null when its entries may be written. */
+function batchRefusal(notes: readonly NoteParams[]): string | null {
+  if (notes.length === 0) return "`notes` is empty";
+  if (notes.length > MAX_BATCH_NOTES) return `\`notes\` holds ${notes.length} entries, at most ${MAX_BATCH_NOTES} are allowed`;
+  const files = notes.map((note) => note.file);
+  const repeated = files.filter((file, index) => files.indexOf(file) !== index);
+  if (repeated.length > 0) return `\`notes\` names ${[...new Set(repeated)].join(", ")} more than once`;
+  return null;
+}
+
+async function writeFileNotes(notes: NoteParams[], context: MapToolContext): Promise<MapToolResult> {
+  const refusal = batchRefusal(notes);
+  if (refusal !== null) return toolError(`map_write: ${refusal}. Nothing was written`);
+  const written: { path: string; version: string }[] = [];
+  const refused: { path: string; reason: string }[] = [];
+  const answerLines: string[] = [];
+  for (const note of notes) {
+    try {
+      const entry = await writeRecordedNote(note, context);
+      written.push({ path: entry.path, version: entry.note!.version });
+      answerLines.push(`${entry.path}: written, version ${entry.note!.version}`);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      refused.push({ path: note.file, reason });
+      answerLines.push(`${note.file}: refused: ${reason}`);
+    }
+  }
+  return toolText([`written ${written.length}, refused ${refused.length}`, ...answerLines].join("\n"), { written, refused });
 }
 
 async function confirmFileNotes(paths: string[], context: MapToolContext): Promise<MapToolResult> {
@@ -245,6 +300,7 @@ const TOOLS: Record<MapToolName, MapToolRegistration> = {
   - Refused when the overview changed since \`base\`: the answer holds the newer one
   - A caller limited to its own directories (a scout's \`writes\`) is refused any other
 - Note {file, contentHash, summary, description, consumes, provides, invariants?, state?, facts?}: one file's note
+- Notes {notes}: up to ${MAX_BATCH_NOTES} notes, each with a note's fields, written one by one (a refused one blocks no other); prefer it to write more than one note
 - Confirm {confirm}: the files whose notes still hold for their content now
 
 ${NOTE_WRITER_GUIDANCE}`,
