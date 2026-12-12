@@ -21,6 +21,7 @@ const uses: MapUse[] = [
   { kind: "delivered", role: "coder", session: "s1", directory: "", overview: "none" },
   { kind: "read", role: "coder", session: "s1", directory: "src/pi", overview: "stale" },
   { kind: "write", role: "scout", session: "", author: "scout-1", directory: "src", outcome: "refused" },
+  { kind: "note", role: "scout", session: "", author: "scout-1", path: "src/a.ts", outcome: "confirm" },
 ];
 
 test("uses are read back in order with their fields", async () => {

@@ -9,7 +9,7 @@
  *   its runner's pid lock `<dir>/lock`, taken before the declaration exists, so a scout without a live holder is not starting
  * - `sendScout` takes its caller, plan, primary checkout and wave overrides from its caller (the scouts namespace finds
  *   them from pi-slots, task and wave records). Its store is the repository's map (`repoStoreName`), its `writes` the
- *   directories whose overview it may write
+ *   directories whose overview it may write; its file notes are not limited
  * - A caller joins a queued or running scout of the same map on the same concern instead of starting one, whatever its plan
  * - The scout runs on its role's model: the wave's settings, else the repository's; the supervisor may pick mini or small (`scoutTier`)
  * - Imports only Bun, `node:` and plain plugin modules
@@ -245,16 +245,16 @@ export const scoutJob: JobKind<Scout> = {
 };
 
 const written = record("written", {
-  describe: "An overview the scout wrote",
+  describe: "A map entry the scout wrote: an overview (path: its directory) or a file note (path: the file)",
   fields: { path: line({ editable: false }) },
 });
 
-/** The log of the scout's overview writes, one item per accepted `map_write`, `path` its directory. */
+/** The log of the scout's map writes, one item per accepted overview or note and per confirmed note path. */
 export function writtenLog(dir: string): Log<typeof written.fields> {
   return new Log(written, join(dir, "written.jsonl"), {});
 }
 
-/** The directories the scout wrote, in add order, each once. */
+/** The directories and files the scout wrote, in add order, each once. */
 async function writtenPaths(dir: string): Promise<string[]> {
   const items = await writtenLog(dir).state();
   return [...new Set(items.map((item) => item.path))];

@@ -10,7 +10,7 @@
  * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, and `notify_supervisor` (`registerReviewerTools`)
  * - `bash` refuses a command that writes (`read-only-bash.ts`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `factory` (its own wave's tasks, `factory-tool.ts`),
- *   `scout`, `feedback`, `contract_write`, `map_read`, `map_write` (the repository's map, `map-tools.ts`), `ask_supervisor`
+ *   `scout`, `feedback`, `contract_write`, `map_read` (the repository's map, `map-tools.ts`), `ask_supervisor`
  *   and `orchestration_done`; its earlier tool results stay in its context
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each specification's contracts
@@ -196,7 +196,7 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
     }),
   });
   registerContractWriteTool(pi, serialized, (name, op) => writeWaveContract(ids.wave, ids.plan, name, op));
-  registerMapTools(pi, ["map_read", "map_write"], async (ctx) => {
+  registerMapTools(pi, ["map_read"], async (ctx) => {
     const worktree = requiredValue(ORCHESTRATOR_WORKTREE_ENV, "orchestrator");
     const agent = { role: "orchestrator" as const, author: { role: "orchestrator", id: ids.wave }, plan: ids.plan, session: ctx.sessionManager.getSessionId() };
     return mapToolContext(worktree, await headCommit(worktree), agent);

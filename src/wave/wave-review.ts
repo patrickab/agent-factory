@@ -315,6 +315,9 @@ export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise
       return suiteFailed(fold, result.run, gate);
     case "dirty":
       return choice("blocked", "dirty", await dirtyDetail(root), gate);
+    // A wave lands `asIs`, which the stale-note check skips: its tasks were checked at their own merges.
+    case "stale_notes":
+      return choice("blocked", "infra", `the merge found stale notes: ${result.files.join(", ")}`, gate);
     case "failed":
       return choice("blocked", "infra", `the merge failed: ${oneLine(result.merge.error ?? "unknown")}`, gate);
   }

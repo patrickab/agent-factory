@@ -2,7 +2,7 @@
  * The scout's factory tools, loaded by the factory entry (`factory-agent.ts`).
  *
  * - Provides `map_read`, `map_write` (`map-tools.ts`) on the repository's map: the store, the commit and the scout's
- *   directory come from its agent values at each call, the directories it may write and its plan from its record (`readScout`)
+ *   directory come from its agent values at each call, the directories whose overview it may write (its notes are free) and its plan from its record (`readScout`)
  * - Provides the read-only `git` tool (`git-tool.ts`) for the history
  * - `bash` refuses a command that writes (`read-only-bash.ts`)
  */

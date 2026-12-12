@@ -2,7 +2,7 @@
 import { beforeEach, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { headCommit, readPage } from "repo-map";
+import { headCommit, readNote, readPage } from "repo-map";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { caseDir, git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 import { snapshotCommit } from "../base/git.ts";
@@ -104,4 +104,80 @@ test("a scout's write outside its writes is refused and writes nothing; an accep
     ["scout", "scout-1", "", "refused"],
     ["scout", "scout-1", "src", "replace"],
   ]);
+});
+
+const NOTE = { summary: "Exports a", description: "Holds the constant a.", consumes: [], provides: ["a"] };
+
+/** The content hash `map_read` shows for `file`. */
+async function contentHashRead(tools: ReturnType<typeof mapTools>, file: string): Promise<string> {
+  const note = (await tools.read({ file })).content[0].text;
+  return note.match(/Content hash: `([^`]+)`/)![1]!;
+}
+
+const noteUses = async () => (await readMapUse(PLAN)).flatMap((use) => (use.kind === "note" ? [[use.author, use.path, use.outcome]] : []));
+
+test("a note written with the hash map_read gave is stored under the context's author; another hash is refused and writes nothing", async () => {
+  const repo = repoWithSource();
+  writeFileSync(join(repo, "src/b.ts"), "/** B-HEADER */\nexport const b = 2;\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "b");
+  const tools = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
+
+  const refused = await tools.write({ file: "src/b.ts", contentHash: "0".repeat(64), ...NOTE });
+  expect(refused.isError).toBe(true);
+  expect((await readNote(repo, "src/b.ts", { store: "repo" })).note).toBeNull();
+
+  const written = await tools.write({ file: "src/a.ts", contentHash: await contentHashRead(tools, "src/a.ts"), ...NOTE });
+  expect(written.isError).toBeUndefined();
+  expect((await readNote(repo, "src/a.ts", { store: "repo" })).note).toMatchObject({ summary: NOTE.summary, author: CODER.author });
+
+  expect(await noteUses()).toEqual([
+    ["task-1", "src/b.ts", "refused"],
+    ["task-1", "src/a.ts", "write"],
+  ]);
+});
+
+test("a confirm of several paths logs one line per path", async () => {
+  const repo = repoWithSource();
+  writeFileSync(join(repo, "src/b.ts"), "/** B-HEADER */\nexport const b = 2;\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "b");
+  const tools = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
+  for (const file of ["src/a.ts", "src/b.ts"]) await tools.write({ file, contentHash: await contentHashRead(tools, file), ...NOTE });
+
+  expect((await tools.write({ confirm: ["src/a.ts", "src/b.ts"] })).isError).toBeUndefined();
+  expect((await noteUses()).slice(2)).toEqual([
+    ["task-1", "src/a.ts", "confirm"],
+    ["task-1", "src/b.ts", "confirm"],
+  ]);
+});
+
+test("a scout with empty writes may write a note but not an overview", async () => {
+  const repo = repoWithSource();
+  const scoutDir = join(caseDir, "scout");
+  mkdirSync(scoutDir);
+  const scout: MapAgent = { role: "scout", author: { role: "scout", id: "scout-1" }, plan: PLAN, session: "" };
+  const tools = mapTools({ ...(await mapToolContext(repo, await headCommit(repo), scout)), writes: [], scoutDir });
+
+  expect((await tools.write({ directory: "src", text: "SRC" })).isError).toBe(true);
+  expect((await tools.write({ file: "src/a.ts", contentHash: await contentHashRead(tools, "src/a.ts"), ...NOTE })).isError).toBeUndefined();
+
+  expect((await readNote(repo, "src/a.ts", { store: "repo" })).note).toMatchObject({ author: scout.author });
+  expect((await writtenLog(scoutDir).state()).map((item) => item.path)).toEqual(["src/a.ts"]);
+});
+
+test("map_read of a directory holding a stale and an unexplored file answers counts matching them", async () => {
+  const repo = repoWithSource();
+  // Without a header comment and a note, a file is unexplored.
+  writeFileSync(join(repo, "src/b.ts"), "export const b = 2;\n");
+  git(repo, "add", "-A");
+  git(repo, "commit", "--quiet", "-m", "b");
+  const tools = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
+  await tools.write({ file: "src/a.ts", contentHash: await contentHashRead(tools, "src/a.ts"), ...NOTE });
+  writeFileSync(join(repo, "src/a.ts"), "/** A-HEADER */\nexport const a = 3;\n");
+  git(repo, "commit", "--quiet", "-am", "a changed");
+  const atHead = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
+
+  const page = (await atHead.read({ directory: "src" })).content[0].text;
+  expect(page).toContain("1 unexplored, 1 stale, 0 check, of 2 files");
 });

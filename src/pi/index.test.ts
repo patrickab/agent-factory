@@ -196,14 +196,14 @@ describe("/factory start", () => {
     expect(pi.notes).toHaveLength(1);
   });
 
-  test("gives the task's session map_read and map_write, a session without a task no map tool", async () => {
+  test("gives the task's session map_read and map_write, a session without a task map_read only", async () => {
     const coder = session(addTaskWorktree());
     await coder.start();
     const idle = session(repo);
     await idle.start({ branch: "absent" });
     const mapTools = (names: string[]) => names.filter((name) => name.startsWith("map_")).sort();
     expect(mapTools(coder.toolNames())).toEqual(["map_read", "map_write"]);
-    expect(mapTools(idle.toolNames())).toEqual([]);
+    expect(mapTools(idle.toolNames())).toEqual(["map_read"]);
   });
 });
 

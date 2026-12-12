@@ -1,6 +1,6 @@
 /**
  * A session that holds no task (`pi/index.ts` chooses it): the notifier, the waves widget above the editor, the
- * brainstorm tools of a factory session, the `scout` tool and the supervisor's commands (`/factory` models, show,
+ * brainstorm tools of a factory session, the `scout` tool, the read-only `map_read` and the supervisor's commands (`/factory` models, show,
  * waves; `/factory-defaults`). All of its state is this session's: none is shared with the task's kind.
  * - `end` when the session gets a task: its notifier stops and the widget goes, a task's own session delivers nothing
  * - The widget only in the interactive terminal UI: not in RPC, JSON or print mode
@@ -16,6 +16,7 @@ import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput } from "../views
 import { isFactoryPi } from "./agent-values.ts";
 import { brainstormDiffMessage, registerBrainstormTools } from "./brainstorm-session.ts";
 import { defaultsCommand } from "./defaults-command.ts";
+import { registerSupervisorMapRead } from "./map-tools.ts";
 import { startNotifier, type Notifier } from "./notifier.ts";
 import { registerScoutTool, type ScoutTracker } from "./scout-tool.ts";
 import { detailTarget, showDetail, type DetailTarget } from "./task-detail-tui.ts";
@@ -65,6 +66,8 @@ export interface SupervisorSession {
 export function createSupervisorSession(pi: ExtensionAPI, scouts: ScoutTracker): SupervisorSession {
   // A coder has no scout: it reads its files and the map, and asks. A factory pi's scout is the role children's.
   if (!isFactoryPi()) registerScoutTool(pi, scouts);
+  // A factory pi registers its role's map tools; a later task session's map tools replace this one by name.
+  if (!isFactoryPi()) registerSupervisorMapRead(pi);
   // Inside a factory pi this module is the coder kinds' variant: factory-agent.ts records their failures.
   if (!isFactoryPi()) recordToolFailures(pi, async () => ({ role: "supervisor", plan: null }));
   pi.registerCommand("factory-defaults", {

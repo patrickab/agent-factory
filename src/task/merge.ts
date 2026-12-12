@@ -7,7 +7,8 @@
  * - A cancel ends the wait for the merge lock or the merge queue, never the update
  * - The merge queue is a one-slot pool (`pool.ts`) under the git common dir: one merge at a time runs
  *   its gates and moves the target; its directory is named apart from older releases' so they never misread it
- * - `mergeTask` never throws: a failure is a `failed` result; a conflict or a failing gate is a result of its own
+ * - `mergeTask` never throws: a failure is a `failed` result; a conflict, a failing gate or a stale note is a result of its own
+ * - Stale notes are checked after each rebase, before the merge gates (contract map-notes); a throw of that check fails the merge
  * - No git step leaves a checkout half merged: uncommitted changes that do not apply back after a move or a rebase
  *   reset the checkout to its commit before the step, the changes restored, no stash entry left; the step fails
  * - Reports the step that cannot be undone (`intent`) right before it, so a resume can tell whether it happened
@@ -15,9 +16,11 @@
  * - The factory's own commits run no commit hooks and are not signed (`--no-verify --no-gpg-sign`)
  */
 import { basename, join } from "node:path";
+import { repoStoreName } from "repo-map";
 import { commitMessageFallback, commitText, type CommitMessage } from "./commitmsg.ts";
 import { hookTimeoutMs, loadTaskFiles, type FactoryConfig } from "../base/config.ts";
 import { gateStep, runGates, type GateRun } from "./gates.ts";
+import { staleNotes } from "./map-gaps.ts";
 import {
   addAllArgs,
   assertCheckoutReady,
@@ -114,7 +117,8 @@ export type FailedGateRun = GateRun & { failing: NonNullable<GateRun["failing"]>
 /**
  * How a merge ended. `merged`: the main branch is at the task's commit (`merge.ok`). `failed`: nothing was merged, the
  * `factory-merge` data says why. `conflict`: bringing the main branch in (`integrateTarget`) conflicted on `files` and was aborted.
- * `gate_failed`: a merge gate failed on the rebased branch. `dirty`: an `asIs` worktree held more than HEAD's
+ * `gate_failed`: a merge gate failed on the rebased branch. `stale_notes`: files of the rebased change whose note is
+ * stale (`staleNotes`), never for an `asIs` branch. `dirty`: an `asIs` worktree held more than HEAD's
  * tree before its merge, or its tracked files differ from HEAD after its merge gates, which then passed on a tree the
  * target would not get. Nothing was merged after any of these.
  */
@@ -123,11 +127,18 @@ export type MergeResult =
   | { kind: "failed"; merge: MergeData }
   | { kind: "conflict"; files: string[]; stack: string | null }
   | { kind: "gate_failed"; run: FailedGateRun }
-  | { kind: "dirty" };
+  | { kind: "dirty" }
+  | { kind: "stale_notes"; files: string[] };
 
 export interface MergeOutcome {
   gates: GateData[];
   result: MergeResult;
+}
+
+/** The files `onto..head` changed whose note is stale at `head`: a rebase can change a file's content. */
+async function staleNotesOfChange(exec: Exec, root: string, onto: string, head: string): Promise<string[]> {
+  const changed = nulList(await git(exec, root, ["diff", "--no-renames", "--name-only", "-z", onto, head]));
+  return staleNotes(root, changed, { store: await repoStoreName(root), commit: head });
 }
 
 /** Commits the task's worktree (`commitWorktree`) and squashes its branch onto its base (`squashOntoBase`). */
@@ -373,6 +384,10 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       if (asIs && (await worktreeChanges(exec, root, true))) return { kind: "dirty" };
       const onto = await taskBase(exec, root, task);
       const unpruned = await git(exec, root, ["rev-parse", "HEAD"]);
+      if (!asIs) {
+        const stale = await staleNotesOfChange(exec, root, onto, unpruned);
+        if (stale.length > 0) return { kind: "stale_notes", files: stale };
+      }
       // Removed before the gates so the gated tree is the landed one; a retry's rebase keeps the removal commit and finds
       // nothing left to remove.
       head = input.acceptanceTests ? await deleteAcceptanceTests(exec, root, onto, input.acceptanceTests) : unpruned;

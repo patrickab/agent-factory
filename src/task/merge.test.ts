@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { readNote, repoStoreName, writeNote } from "repo-map";
 import { DEFAULT_PROTECTED, type FactoryConfig } from "../base/config.ts";
 import { abortLeftoverRebase, snapshotTree, taskBase, taskGit, treeDiff } from "../base/git.ts";
 import { STACK_SUBJECT } from "./launch.ts";
@@ -405,6 +406,25 @@ describe("mergeTask", () => {
     expect(outcome.gates).toHaveLength(MERGE_ATTEMPTS);
     expect(gitIn(repo(), "log", "--format=%s")).toBe(`${"raced\n".repeat(MERGE_ATTEMPTS)}earlier\nbase`);
     expect(existsSync(join(repo(), "feature.txt"))).toBe(false);
+  });
+
+  test("a rebased change holding a file with a stale note ends stale_notes naming it; the target does not move", async () => {
+    writeFileSync(join(repo(), "noted.ts"), "/** Noted. */\nexport const n = 1;\n");
+    gitIn(repo(), "add", "-A");
+    gitIn(repo(), "commit", "--quiet", "-m", "noted");
+    const store = { store: await repoStoreName(repo()) };
+    const { contentHash } = await readNote(repo(), "noted.ts", store);
+    await writeNote({ ...store, repositoryDir: repo(), path: "noted.ts", contentHash: contentHash!, author: { role: "coder", id: "t" }, summary: "Noted.", description: "", consumes: [], provides: [] });
+    const worktree = addWorktree("task-n");
+    const task = await taskIn(worktree);
+    gitIn(repo(), "commit", "--quiet", "--allow-empty", "-m", "moved");
+    const target = gitIn(repo(), "rev-parse", "main");
+    writeFileSync(join(worktree, "noted.ts"), "/** Noted. */\nexport const n = 2;\n");
+
+    const outcome = await mergeTask(input(worktree, task, noGates));
+
+    expect(outcome.result).toEqual({ kind: "stale_notes", files: ["noted.ts"] });
+    expect(gitIn(repo(), "rev-parse", "main")).toBe(target);
   });
 
   test("a rebase conflict is aborted and reported with its files, a failing merge gate stops before the merge", async () => {

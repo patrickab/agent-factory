@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { repoStoreName, writeOverview } from "repo-map";
+import { readNote, repoStoreName, writeNote, writeOverview } from "repo-map";
 import { goalMap, taskMap } from "./context-map.ts";
 import { git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 
@@ -104,6 +104,41 @@ test("goalMap: a module map over the line budget is cut to the deepest level tha
   expect(moduleMap).toContain("- deep/");
   expect(moduleMap).toContain("  - many/");
   expect(moduleMap).not.toContain("file-0.ts");
+});
+
+/** Writes `path`'s note against its working-tree content. */
+async function noteOf(repo: string, path: string): Promise<void> {
+  const { contentHash } = await readNote(repo, path);
+  if (contentHash === null) throw new Error(`${path} has no content`);
+  await writeNote({ repositoryDir: repo, path, contentHash, author: AUTHOR, summary: `Note of ${path}`, description: "", consumes: [], provides: [] });
+}
+
+test("goalMap: a named page's count line counts its unexplored, stale and check files", async () => {
+  const repo = makeRepo();
+  commitFiles(repo, {
+    "lib/dep.ts": "/** DEP */\nexport const dep = 1;\n",
+    "notes/stale.ts": "export const stale = 1;\n",
+    "notes/check.ts": 'import { dep } from "../lib/dep.ts";\nexport const check = dep;\n',
+    "notes/bare.ts": "export const bare = 1;\n",
+    "notes/current.ts": "/** CURRENT */\nexport const current = 1;\n",
+  });
+  await noteOf(repo, "notes/stale.ts");
+  await noteOf(repo, "notes/check.ts");
+  commitFiles(repo, { "notes/stale.ts": "export const stale = 2;\n", "lib/dep.ts": "/** DEP */\nexport const dep = 2;\n" });
+
+  const pages = (await goalMap(repo, "Change notes/stale.ts")).inputs.pages ?? "";
+
+  for (const count of ["1 unexplored", "1 stale", "1 check", "of 4"]) expect(pages).toContain(count);
+});
+
+test("taskMap gives the writer instructions exactly when the store holds INSTRUCTIONS.md", async () => {
+  const repo = await mapRepo();
+  expect((await taskMap(repo, [])).inputs.writerInstructions).toBeUndefined();
+
+  const storeDirectory = join(process.env.MEMORY_STORE_ROOT as string, await repoStoreName(repo));
+  writeFileSync(join(storeDirectory, "INSTRUCTIONS.md"), "OWNER-RULES\n");
+
+  expect((await taskMap(repo, [])).inputs.writerInstructions).toBe("OWNER-RULES");
 });
 
 test("a map that cannot be read names the error and delivers nothing", async () => {

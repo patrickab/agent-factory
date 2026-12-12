@@ -30,7 +30,7 @@ import {
   treeDiff,
 } from "../base/git.ts";
 import { pushLanded, startLandHook } from "./land-hook.ts";
-import { mapGaps } from "./map-gaps.ts";
+import { confirmCarriedNotes, mapGaps } from "./map-gaps.ts";
 import { mergeTask, prepareTaskBranch, rebaseWorktree } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
 import { CommandRunner } from "../base/run.ts";
@@ -205,8 +205,17 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
     inWave: async () => (await deps.wave()) !== null,
     testFiles: async () => (await deps.wave())?.testFiles ?? [],
     mapGaps: async (paths) => {
+      const store = await repoStoreName(root);
+      const record = await sessionTask(deps.sessionId());
+      if (record !== undefined) {
+        const author = { role: record.role ?? "coder", id: record.id };
+        // Never blocks the task: a note left carried is confirmed after the next turn, a failed log write is dropped.
+        const confirmed = await confirmCarriedNotes(root, paths, { store, author }).catch(() => []);
+        const uses = confirmed.map((path) => ({ kind: "note" as const, role: author.role, session: deps.sessionId(), author: author.id, path, outcome: "confirm" as const }));
+        await recordMapUse(record.plan, uses).catch(() => undefined);
+      }
       const commit = await snapshotCommit(runner.run, root, "factory: map gaps");
-      return mapGaps(root, paths, { store: await repoStoreName(root), commit });
+      return mapGaps(root, paths, { store, commit });
     },
   };
 }

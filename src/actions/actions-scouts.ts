@@ -1,6 +1,6 @@
 /**
  * The scouts namespace: `scouts.start` and `scouts.get` over the scout domain (`scouts.ts`), and the notice of an ended scout.
- * - The supervisor's notice carries only the report's head (RESULT, ANSWERS; section names from `prompts.ts`);
+ * - The supervisor's notice carries only the report's head (RESULT, ANSWERS; section names from `prompts.ts`, MEMORY among the later ones);
  *   `scouts.get` and a waited `scouts.start` answer the whole report
  * - `scouts.start` finds the scout's caller, plan and wave overrides (`scoutCallerOf`, `wave/scout-caller.ts`) and hands them to `sendScout`
  */
@@ -9,7 +9,7 @@ import { action, namespace, primaryOf, repoPath } from "./action.ts";
 import { FINAL_SCOUT_STATES } from "../answers.ts";
 import { notice, scoutCard, scoutEndTitle } from "../views/cards.ts";
 import { scoutNoticeKey, type Notice } from "../notify/notify.ts";
-import { SCOUT_REPORT_HEAD_COUNT, SCOUT_REPORT_SECTIONS } from "../agents/prompts.ts";
+import { SCOUT_MEMORY_SECTION, SCOUT_REPORT_HEAD_COUNT, SCOUT_REPORT_SECTIONS } from "../agents/prompts.ts";
 import { realPath, SCOUT_ID_ENV, SCOUT_LENGTHS, scoutDirOf, scoutTier, scoutView, sendScout, SUPERVISOR_SCOUT_TIERS, waitForScout, type ScoutView } from "../agents/scouts.ts";
 import { scoutCallerOf } from "../wave/scout-caller.ts";
 import { FactoryError, nonEmpty, short } from "../base/util.ts";
@@ -26,7 +26,7 @@ const sectionNames = (sections: readonly { name: string }[]) => new Set(sections
 /** A section name as a model may write it: bare, or with markdown heading or emphasis marks. */
 const sectionNameOf = (line: string): string => line.trim().replace(/^[#*\s]+|[*\s:]+$/g, "");
 const HEAD_SECTIONS = sectionNames(SCOUT_REPORT_SECTIONS.slice(0, SCOUT_REPORT_HEAD_COUNT));
-const LATER_SECTIONS = sectionNames(SCOUT_REPORT_SECTIONS.slice(SCOUT_REPORT_HEAD_COUNT));
+const LATER_SECTIONS = sectionNames([...SCOUT_REPORT_SECTIONS.slice(SCOUT_REPORT_HEAD_COUNT), { name: SCOUT_MEMORY_SECTION }]);
 
 /** The report up to its first later section (RESULT, ANSWERS); whole when no head section comes before one. */
 function reportHead(report: string): string {
@@ -53,13 +53,13 @@ export const SCOUTS = namespace({
     "scouts.start": action({
       summary: "Send a read-only scout that answers a concern from the repository's map",
       help: [
-        "- A read-only pi child in the caller's working directory (or `repo`) on the scout role's tier (small by default): answers from the repository's map, explores where the map is not current, may write only the overviews of `writes`",
-        "- Its report has the sections RESULT (the answer to the concern) and ANSWERS (one per question), then MISSING, DECISIONS, KEY FACTS, FILES, MEMORY",
+        "- A read-only pi child in the caller's working directory (or `repo`) on the scout role's tier (small by default): answers from the repository's map, explores where the map is not current, writes the notes of the files it reads, may write the overviews of `writes`",
+        "- Its report has the sections RESULT (the answer to the concern) and ANSWERS (one per question), then MISSING, DECISIONS, KEY FACTS, FILES, and MEMORY (the map entries it wrote or confirmed, from the factory's log)",
         "- `length`: brief, normal (default) or full (the complete report); the supervisor's notice carries RESULT and ANSWERS, the report file the rest",
         "- At most four scouts of one caller run at once; more queue",
         "- A concern a scout of the same repository is already working on is joined, whoever started it: the answer is that scout, and your `questions` are not asked",
         "- `wait: true`: answers once the scout reported, after 15 minutes at the latest with what it wrote so far; else answers at once and the scout reports back when done",
-        "- Answers `{scout, timedOut, joined}`: `scout` with id, state, report (once done), the directories it wrote and `contextHandle`",
+        "- Answers `{scout, timedOut, joined}`: `scout` with id, state, report (once done), the map entries it wrote (directories and files) and `contextHandle`",
         "- Refused: invalid for an empty concern or an unknown length; refused when a factory agent gives `tier`, when a scout starts a scout, or when the directory has no commit",
       ].join("\n"),
       params: {
@@ -91,7 +91,7 @@ export const SCOUTS = namespace({
     "scouts.get": action({
       summary: "One scout with its state and report",
       help: [
-        "- Answers `{scout}`: caller, concern, questions, state, usage, report (once done), the directories whose overview it wrote, `contextHandle` for contexts.get",
+        "- Answers `{scout}`: caller, concern, questions, state, usage, report (once done), the map entries it wrote (directories and files), `contextHandle` for contexts.get",
       ].join("\n"),
       params: { id: str({ description: "The scout's id or a unique prefix of it" }) },
       mutates: false,

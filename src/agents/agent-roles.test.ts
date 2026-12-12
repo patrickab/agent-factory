@@ -10,7 +10,7 @@ const HIDDEN_TOOLS = ["pi_lens_activate_tools", "agent_browser_web_search"];
 const TODAYS_TOOLS: Record<string, string[]> = {
   reviewer: ["read", "grep", "find", "ls", "bash", "read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict"],
   scout: ["read", "grep", "find", "ls", "bash", "git", "map_read", "map_write"],
-  orchestrator: ["read", "grep", "find", "ls", "bash", "factory", "scout", "feedback", "contract_write", "map_read", "map_write", "ask_supervisor", "orchestration_done"],
+  orchestrator: ["read", "grep", "find", "ls", "bash", "factory", "scout", "feedback", "contract_write", "map_read", "ask_supervisor", "orchestration_done"],
   architect: ["read", "grep", "find", "ls", "bash", "map_read", "contract_write", "architect_done"],
 };
 const EDITING_ROLES = ["coder", "documenter"];

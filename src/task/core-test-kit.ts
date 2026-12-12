@@ -62,7 +62,7 @@ for (const [name, path] of [["factory home", factoryHome()], ["memory-store root
  *   `FAKE_PI_HOLD=1`: a start runs forever; `FAKE_PI_START_END`: the state a start rests in (default `blocked`)
  * - `FAKE_RATE_LIMIT=<n>`: the first n calls of each other role note `rate_limited` and end on a 429 assistant error;
  *   counted per role over the log, so one warm pi in host mode shares each role's count across its assignments
- * - scout: notes `prompt` (each `@path` argument's file inlined, then the message arguments), writes
+ * - scout: notes `prompt` (each `@path` argument's file inlined, then the message arguments), passes each of
  *   `$FAKE_SCOUT.writes` through the real `map_write`, then holds (`hold`) or ends with `report`; each assistant
  *   message costs `$FAKE_SCOUT.cost` and is also appended to its session file; for each path of `$FAKE_SCOUT.read` (relative to its cwd) it appends
  *   `read <path>: <content>` (or `read <path>: missing`) to the report

@@ -381,8 +381,8 @@ export function missingTestsFeedback(round: number, files: string[]): string {
   return `Round ${round}: the task names test files that are not in the change:\n${list}\nWrite each test in exactly that file. If a file's name is wrong, ask the supervisor instead.`;
 }
 
-/** The map gaps of the change (`mapGaps`): the files to give a header comment and the overviews to confirm or replace. */
-export function mapGapsFeedback(round: number, { headerless, staleOverviews }: MapGaps): string {
+/** The map gaps of the change (`mapGaps`): the files to give a header comment and the overviews and notes to confirm or replace. */
+export function mapGapsFeedback(round: number, { headerless, staleOverviews, staleNotes }: MapGaps): string {
   const parts = [`Round ${round}: the change leaves gaps in the repository's map.`];
   if (headerless.length > 0) {
     const files = headerless.map((path) => `- ${path}`).join("\n");
@@ -393,6 +393,10 @@ export function mapGapsFeedback(round: number, { headerless, staleOverviews }: M
     const reasonText = (reason: StaleReason) => `${reason.kind} ${reason.path}`;
     const overviews = staleOverviews.map(({ directory, reasons }) => `- ${directoryName(directory)}: ${reasons.map(reasonText).join(", ")}`).join("\n");
     parts.push(`Directory overviews your change made stale; read each with map_read, then map_write it: without text to confirm it, with text when it no longer holds:\n${overviews}`);
+  }
+  if (staleNotes.length > 0) {
+    const files = staleNotes.map((path) => `- ${path}`).join("\n");
+    parts.push(`Files whose note is stale; the task does not merge while one is. Read each note with map_read (file), then map_write it: rewrite the note when it no longer holds, else confirm it:\n${files}`);
   }
   parts.push("Then stop.");
   return parts.join("\n\n");

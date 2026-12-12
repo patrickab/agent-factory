@@ -5,6 +5,7 @@
  * The plan's landing card (`views/plan-card.ts`) builds on its wave reports, tool failures and decisions.
  * - Every cost and count derives in `metrics.ts` over the agents' runs (a final wave's from its kept record): dollars,
  *   unrounded, null when unknown; text formats them with `dollars`
+ * - The map section counts overview deliveries, reads and writes only; file note lines of the map-use log count nowhere
  */
 import { join } from "node:path";
 import { findTask } from "../wave/wave-task-steps.ts";
@@ -209,7 +210,7 @@ async function mapReport(store: string, waves: readonly { wave: WaveFile; orches
   const uses = await readPlanMapUse(store);
   if (uses.length === 0) return undefined;
   const outcomes = uses.flatMap((use) => (use.kind === "write" ? [use.outcome] : []));
-  const pageUses = uses.flatMap((use) => (use.kind === "write" ? [] : [use]));
+  const pageUses = uses.flatMap((use) => (use.kind === "delivered" || use.kind === "read" ? [use] : []));
   const pagesDelivered = pageUses.filter((use) => use.kind === "delivered" && use.overview !== "none");
   const decisions = (await Promise.all(waves.map(({ wave }) => waveDecisions(store, wave)))).flat();
   const pageDirectories = new Set(pageUses.map((use) => use.directory).filter((directory) => directory !== ""));

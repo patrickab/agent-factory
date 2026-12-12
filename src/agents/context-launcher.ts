@@ -40,6 +40,7 @@ export type ContextInput =
   | "overviews"
   | "rootPage"
   | "pages"
+  | "writerInstructions"
   | "paths"
   | "concern"
   | "questions"

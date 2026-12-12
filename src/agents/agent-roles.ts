@@ -59,8 +59,9 @@ const OVERVIEWS: ContextPart = { input: "overviews", heading: "## The overviews 
 const ROOT_PAGE: ContextPart = { input: "rootPage", heading: "## The map's root page" };
 const GOAL_PAGES: ContextPart = { input: "pages", heading: "## The map pages of the directories named" };
 const ROLE_PROMPT: ContextPart = { input: "rolePrompt" };
+const WRITER_INSTRUCTIONS: ContextPart = { input: "writerInstructions", heading: "## The repository's instructions for file notes" };
 
-const TASK_FIRST: readonly ContextPart[] = [MODULE_MAP, OVERVIEWS, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
+const TASK_FIRST: readonly ContextPart[] = [MODULE_MAP, OVERVIEWS, WRITER_INSTRUCTIONS, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
 const REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_REVIEWER, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES];
 
 // `bash` is behind the read-only guard of these roles (`pi/read-only-bash.ts`)
@@ -75,7 +76,7 @@ const SCOUT_TOOLS = { actions: [], factoryTools: ["git", "map_read", "map_write"
 // Its actions act on its own wave only (`factory-tool.ts`)
 const ORCHESTRATOR_TOOLS = {
   actions: ["waves.add", "tasks.update", "tasks.retry", "tasks.message"] as const,
-  factoryTools: ["factory", "scout", "feedback", "contract_write", "map_read", "map_write", "ask_supervisor", "orchestration_done"],
+  factoryTools: ["factory", "scout", "feedback", "contract_write", "map_read", "ask_supervisor", "orchestration_done"],
   otherTools: READING_AND_BASH_TOOLS,
 } satisfies RoleTools;
 const ARCHITECT_TOOLS = { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
@@ -143,6 +144,7 @@ export const ROLES = {
         PROMPT_SCOUT,
         MODULE_MAP,
         OVERVIEWS,
+        WRITER_INSTRUCTIONS,
         { input: "paths" },
         { input: "concern", heading: "## Concern" },
         { input: "questions", heading: "## Questions" },

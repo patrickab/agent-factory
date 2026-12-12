@@ -21,7 +21,7 @@ export const SCOUT_TOOL_NAME = "scout";
 export const SCOUT_REPORT_TYPE = "factory-scout";
 
 export const SCOUT_TOOL_DESCRIPTION = [
-  "Send a read-only scout into your working directory: it answers a concern (and questions) from the repository's map, explores where the map is not current, may write the overviews of the directories you give it (writes) and reports RESULT (the answer) / ANSWERS (one per question), then MISSING / DECISIONS / KEY FACTS / FILES / MEMORY.",
+  "Send a read-only scout into your working directory: it answers a concern (and questions) from the repository's map, explores where the map is not current, writes the notes of the files it reads, may write the overviews of the directories you give it (writes) and reports RESULT (the answer) / ANSWERS (one per question), then MISSING / DECISIONS / KEY FACTS / FILES / MEMORY (the map entries it wrote or confirmed).",
   "- length: brief, normal (default) or full (complete, untruncated); a supervisor's factory report carries RESULT and ANSWERS and names the report file for the rest",
   "- wait: true returns the report, after 15 minutes at the latest with what it wrote so far; wait: false returns its id at once and the report follows: to a coder as a message before its turn ends, to a supervisor as a factory report",
   "- At most four of yours run at once, more queue",
@@ -148,7 +148,7 @@ export function registerScoutTool(pi: ExtensionAPI, tracker: ScoutTracker, isRev
       ? { description: SCOUT_TOOL_DESCRIPTION, promptSnippet: "Ask a read-only scout about the code; wait for its report or let it follow", properties, params: async (params: unknown) => params, late: undefined }
       : {
           description:
-            "Send a read-only scout into the work under review: it answers a concern (and questions) from the repository's map, explores where the map is not current, may write the overviews of the directories you give it (writes) and reports RESULT (the answer) / ANSWERS (one per question), then MISSING / DECISIONS / KEY FACTS / FILES / MEMORY; length: brief, normal (default) or full (complete, untruncated). The call waits for the report, 15 minutes at the latest.",
+            "Send a read-only scout into the work under review: it answers a concern (and questions) from the repository's map, explores where the map is not current, writes the notes of the files it reads, may write the overviews of the directories you give it (writes) and reports RESULT (the answer) / ANSWERS (one per question), then MISSING / DECISIONS / KEY FACTS / FILES / MEMORY (the map entries it wrote or confirmed); length: brief, normal (default) or full (complete, untruncated). The call waits for the report, 15 minutes at the latest.",
           promptSnippet: "Ask a read-only scout about the code and wait for its report",
           properties: reviewProperties,
           params: async (params: unknown) => ({ ...(isRecord(params) ? params : {}), wait: true }),

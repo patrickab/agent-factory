@@ -4,13 +4,14 @@
  *   folder (`scoutSnapshotRef`, deleted on the way out; `withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`context-map.ts`)
  * - Its main runs through `runJob` (`base/job.ts`): a thrown error records `failed`, the snapshot ref is deleted, then the job module gives the lock up
  * - The brief is the first message itself (the host has no `@file` inlining); `prompt.md` keeps it for the record
+ * - `report.md` is the model's last text plus a MEMORY section built from the written log (`writtenLog`), not from the model
  */
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { compose } from "./context-launcher.ts";
 import { deliveredUses, taskMap, type DeliveredOverview } from "./context-map.ts";
 import { recordMapUse } from "./map-use.ts";
-import { SCOUT_REPORT_BUDGETS } from "./prompts.ts";
+import { SCOUT_MEMORY_SECTION, SCOUT_REPORT_BUDGETS } from "./prompts.ts";
 import { callerKey } from "./agent-runs.ts";
 import { composedPrompt, runRoleChild, withRoleSlot, type ComposedPrompt } from "./role-child.ts";
 import { FINAL_SCOUT_STATES } from "../answers.ts";
@@ -26,6 +27,7 @@ import {
   SCOUT_DIR_ENV,
   SCOUT_ID_ENV,
   SCOUT_MAP_STORE_ENV,
+  writtenLog,
   type ScoutDeclaration,
 } from "./scouts.ts";
 import { git } from "../base/git.ts";
@@ -38,6 +40,9 @@ import { saveDeadTaskWork } from "../task/merge.ts";
 import { messageText } from "../task/state.ts";
 
 const POLL_MS = 1_000;
+
+/** A map entry as the scout reads it: a directory or file path, the root by name. */
+const mapEntryName = (path: string) => path || "(the root)";
 
 /** The report of the scout's events: its last assistant text. */
 class ScoutOutput {
@@ -58,11 +63,20 @@ class ScoutOutput {
  */
 export async function scoutBrief(declaration: ScoutDeclaration, root: string): Promise<ComposedPrompt & { delivered: DeliveredOverview[] }> {
   const questions = declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n");
-  const writable = declaration.writes.length === 0 ? "You write no overview." : `You write only the overviews of: ${declaration.writes.map((directory) => directory || "(the root)").join(", ")}.`;
+  const overviews = declaration.writes.length === 0 ? "no overview" : `only the overviews of: ${declaration.writes.map(mapEntryName).join(", ")}`;
+  const writable = `You write the note of every file you read, wherever it lies, and ${overviews}.`;
   const paths = `${writable} Your folder holds your caller's folder as it is: commit ${declaration.commit} plus its uncommitted and new files; your map tools read and write the map at that commit.`;
   const map = await taskMap(root, declaration.writes, declaration.commit);
   const inputs = { ...map.inputs, paths, concern: declaration.concern, questions, budget: SCOUT_REPORT_BUDGETS[declaration.length] };
   return { ...composedPrompt(await compose("scout", { root, ...inputs })), delivered: map.delivered };
+}
+
+/** The report's MEMORY section: each map entry of the scout's written log once; empty when it wrote none. */
+async function memorySection(dir: string): Promise<string> {
+  const paths = new Set((await writtenLog(dir).state()).map((item) => item.path));
+  if (paths.size === 0) return "";
+  const entries = [...paths].map((path) => `- ${mapEntryName(path)}`);
+  return `\n\n${SCOUT_MEMORY_SECTION}\n${entries.join("\n")}`;
 }
 
 async function finalState(dir: string): Promise<boolean> {
@@ -126,7 +140,7 @@ async function main(dir: string): Promise<void> {
     await recordScoutState(dir, "failed", run.end.kind !== "settled" ? (run.end.error ?? `the scout's run ended ${run.end.kind}`) : "the scout ended without a report");
     return;
   }
-  await writeFile(join(dir, "report.md"), `${output.lastText}\n`);
+  await writeFile(join(dir, "report.md"), `${output.lastText}${await memorySection(dir)}\n`);
   await recordScoutState(dir, "done");
 }
 

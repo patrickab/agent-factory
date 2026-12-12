@@ -1,6 +1,6 @@
-/** The scout's runner (`scout-runner.ts`): its brief, and a run end to end in a pi-slot. */
+/** The scout's runner (`scout-runner.ts`): its brief, a run end to end in a pi-slot, and the report's MEMORY section. */
 import { beforeEach, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { caseDir, git, makeRepo, until, useCoreFixture } from "../task/core-test-kit.ts";
 import { writeStore } from "../base/store-test-kit.ts";
@@ -60,4 +60,27 @@ test("a scout run end to end through startScout with the host's fake pi", async 
   expect(git(slotDir, "rev-parse", "HEAD")).toBe(declaration.commit);
   await until(() => git(repo, "for-each-ref", "refs/factory/scouts") === "");
   expect(slots.filter(({ owner }) => owner?.kind === "scout")).toEqual([]);
+});
+
+test("a done scout's report ends with a MEMORY section of its written log, and has none when it wrote nothing", async () => {
+  const cases: { writes: { directory: string; text: string }[]; memory: string | null }[] = [
+    { writes: [{ directory: "", text: "ROOT-OVERVIEW" }, { directory: "sub", text: "SUB-OVERVIEW" }], memory: "MEMORY\n- (the root)\n- sub" },
+    { writes: [], memory: null },
+  ];
+  for (const [index, { writes, memory }] of cases.entries()) {
+    const repo = makeRepo(true, `memory-${index}`);
+    mkdirSync(join(repo, "sub"));
+    writeFileSync(join(repo, "sub", "b.txt"), "b\n");
+    git(repo, "add", "sub");
+    git(repo, "commit", "-qm", "sub");
+    const declaration = { ...declarationIn(repo), id: crypto.randomUUID(), writes: ["", "sub"], commit: git(repo, "rev-parse", "HEAD") };
+    process.env.FAKE_SCOUT = JSON.stringify({ writes, report: "RESULT\nthe answer" });
+    git(repo, "update-ref", scoutSnapshotRef(declaration.id), declaration.commit);
+    const dir = await startScout(declaration);
+    expect((await waitForScout(dir)).scout).toMatchObject({ state: "done" });
+
+    const report = readFileSync(join(dir, "report.md"), "utf8");
+    if (memory === null) expect(report).not.toContain("MEMORY");
+    else expect(report.trimEnd().endsWith(memory)).toBe(true);
+  }
 });

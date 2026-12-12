@@ -2,8 +2,7 @@
  * The tools of a wave's reviewer (`reviewer-tool.ts`): `feedback` and `notify_supervisor` against a wave
  * written into the core fixture. None ends the review.
  */
-import { basename, join } from "node:path";
-import { readPage } from "repo-map";
+import { join } from "node:path";
 import { openBrainstorm } from "../plan/brainstorm.ts";
 import { FACTORY_TOOLS } from "../agents/agent-roles.ts";
 import { describe, expect, test } from "bun:test";
@@ -88,35 +87,6 @@ describe("reviewer tools", () => {
     expect(result.isError).toBeUndefined();
     const { wave } = (await callAction("waves.get", { id })) as { wave: WaveView };
     expect(wave.feedback).toEqual([{ kind: "context", what: "the fit pass read every task's diff again", cost: null, suggestion: null, task: null, wave: id, role: "reviewer" }]);
-  });
-
-  /** The tools the extension registers under `env`, which is set only while `body` runs with them. */
-  async function withExtension(env: Record<string, string>, body: (registered: Map<string, { execute: Execute }>) => Promise<void>): Promise<void> {
-    const saved = { ...process.env };
-    Object.assign(process.env, env);
-    const unassign = assignAgentValues(env);
-    try {
-      const registered = new Map<string, { execute: Execute }>();
-      defaultExtension({ registerTool: (tool: { name: string; execute: Execute }) => registered.set(tool.name, tool), on: () => {} } as unknown as ExtensionAPI);
-      await body(registered);
-    } finally {
-      unassign();
-      for (const key of Object.keys(env)) {
-        if (saved[key] === undefined) delete process.env[key];
-        else process.env[key] = saved[key];
-      }
-    }
-  }
-
-  test("the orchestrator's map_write writes an overview as its wave at the worktree's HEAD", async () => {
-    const root = join(caseDir, "map-stores");
-    const repo = makeRepo();
-    const wave = crypto.randomUUID();
-    await withExtension({ MEMORY_STORE_ROOT: root, FACTORY_ORCHESTRATOR_PLAN: "plan-map", FACTORY_ORCHESTRATOR_WAVE: wave, FACTORY_ORCHESTRATOR_WORKTREE: repo }, async (registered) => {
-      expect((await call(registered.get("map_write"), { directory: "", text: "THE ROOT" })).isError).toBeUndefined();
-      const { overview } = await readPage(repo, "", { store: basename(repo) });
-      expect(overview).toMatchObject({ text: "THE ROOT", author: { role: "orchestrator", id: wave }, stale: [] });
-    });
   });
 
   /** Runs `body` with the orchestrator's tools of a new wave tagged `team/w@1` of the plan `plan-adv`, the store behind the fake `memory-store`. */

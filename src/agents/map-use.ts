@@ -1,5 +1,6 @@
 /**
  * The map-use log of a plan: one line per map delivery (launch contexts), read (`map_read`) and write (`map_write`).
+ * - A `note` line per file note write, per confirmed path and per refused path: no number of the map section counts it
  * - Writers: the map tools and the launch contexts, through `recordMapUse`; reader: `plans.report`'s map section
  * - File: `<memoryStoreRoot()>/<plan>/run/map-use.jsonl`, one item per use, `by` = the role (as `tool-failures.ts`)
  * - The plan's map section is kept as `run/map-report.json` (`MapReport`), so views read it without replaying the log
@@ -21,17 +22,21 @@ export function overviewState(overview: Overview | null): OverviewState {
   return overview.stale.length === 0 ? "current" : "stale";
 }
 
+export type NoteOutcome = "write" | "confirm" | "refused";
+
 export type MapUse =
   | { kind: "delivered" | "read"; role: AgentRole; session: string; directory: string; overview: OverviewState }
-  | { kind: "write"; role: AgentRole; session: string; author: string; directory: string; outcome: "confirm" | "replace" | "refused" };
+  | { kind: "write"; role: AgentRole; session: string; author: string; directory: string; outcome: "confirm" | "replace" | "refused" }
+  | { kind: "note"; role: AgentRole; session: string; author: string; path: string; outcome: NoteOutcome };
 export type MapUseEntry = MapUse & { at: string };
 
 const mapUseRecord = record("map-use", {
   describe: "One delivery, read or write of the repository map by an agent",
   fields: {
-    kind: choice(["delivered", "read", "write"], { required: true }),
+    kind: choice(["delivered", "read", "write", "note"], { required: true }),
     session: line(),
     directory: line(),
+    path: line(),
     overview: line(),
     author: line(),
     outcome: line(),
@@ -58,7 +63,9 @@ export async function readMapUse(plan: string): Promise<MapUseEntry[]> {
   if (!existsSync(log.file)) return [];
   const items = await log.query(() => true);
   return items.map((item): MapUseEntry => {
-    const base = { at: item.at, role: item.by as AgentRole, session: item.session, directory: item.directory };
+    const by = { at: item.at, role: item.by as AgentRole, session: item.session };
+    if (item.kind === "note") return { ...by, kind: "note", author: item.author, path: item.path, outcome: item.outcome as NoteOutcome };
+    const base = { ...by, directory: item.directory };
     if (item.kind === "write") return { ...base, kind: "write", author: item.author, outcome: item.outcome as "confirm" | "replace" | "refused" };
     return { ...base, kind: item.kind as "delivered" | "read", overview: item.overview as OverviewState };
   });

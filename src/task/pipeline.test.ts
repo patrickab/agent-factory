@@ -88,7 +88,7 @@ function fakeSteps(overrides: Partial<PipelineSteps> = {}): PipelineSteps & { ca
     askCommitMessage: () => false,
     inWave: async () => false,
     testFiles: async () => [],
-    mapGaps: async () => ({ headerless: [], staleOverviews: [] }),
+    mapGaps: async () => ({ headerless: [], staleOverviews: [], staleNotes: [] }),
     ...overrides,
   };
 }
@@ -196,11 +196,11 @@ describe("runRound", () => {
     expect(lastState(result.entries)?.state).not.toBe("reviewing");
   });
 
-  const gaps = { headerless: ["src/a.ts"], staleOverviews: [{ directory: "src", reasons: [{ kind: "file_added" as const, path: "src/a.ts" }] }] };
+  const gaps = { headerless: ["src/a.ts"], staleOverviews: [{ directory: "src", reasons: [{ kind: "file_added" as const, path: "src/a.ts" }] }], staleNotes: [] };
   const mapCases = [
     { name: "a round with map gaps returns the task with trigger map", found: gaps, mapReturned: undefined, returned: true },
     { name: "a later round with gaps again passes on", found: gaps, mapReturned: true as const, returned: false },
-    { name: "a round without gaps passes on", found: { headerless: [], staleOverviews: [] }, mapReturned: undefined, returned: false },
+    { name: "a round without gaps passes on", found: { headerless: [], staleOverviews: [], staleNotes: [] }, mapReturned: undefined, returned: false },
   ];
   test.each(mapCases)("$name", async ({ found, mapReturned, returned }) => {
     const steps = fakeSteps({ mapGaps: async () => found });

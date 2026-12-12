@@ -1,13 +1,27 @@
 /**
  * The map parts of a launch context, from the `repo-map` package: `taskMap` (a task's directories and their parents'
  * overviews) or `goalMap` (the root page, a bounded module map and the pages a goal names), with the overviews they
- * delivered for the map-use log (`deliveredUses`, `map-use.ts`).
- * - A map that cannot be read never fails a launch: its part names the error and delivers nothing
+ * delivered for the map-use log (`deliveredUses`, `map-use.ts`); `taskMap` also yields the repository owner's writer
+ * instructions for file notes, `goalMap` a count of file states under each named page (`stateCountsLine`).
+ * - A map, instructions or count that cannot be read never fails a launch: its part names the error instead
  * - `pageOrNull` is the one read of a page that may be absent; `task/map-gaps.ts` reads it here
  */
 import { statSync } from "node:fs";
 import { join, posix } from "node:path";
-import { headCommit, readModuleMap, readPage, renderPage, repoStoreName, RepoMapError, type DirectoryPath, type Page, type StoreOptions } from "repo-map";
+import {
+  headCommit,
+  noteStates,
+  readModuleMap,
+  readPage,
+  readWriterInstructions,
+  renderPage,
+  repoStoreName,
+  RepoMapError,
+  type DirectoryPath,
+  type FileState,
+  type Page,
+  type StoreOptions,
+} from "repo-map";
 import type { AgentRole } from "./agent-roles.ts";
 import type { ContextInput } from "./context-launcher.ts";
 import { overviewState, type MapUse, type OverviewState } from "./map-use.ts";
@@ -37,9 +51,15 @@ export async function pageOrNull(repositoryDir: string, directory: DirectoryPath
   }
 }
 
+type PageReadOptions = StoreOptions & { commit: string };
+
+/** The store of `dir` and the commit its pages are read at: `commit`, else HEAD. */
+async function pageReadOptions(dir: string, commit: string | undefined): Promise<PageReadOptions> {
+  return { store: await repoStoreName(dir), commit: commit ?? (await headCommit(dir)) };
+}
+
 /** Reads `dir`'s pages at one commit, each directory once; null for a directory that is none of the tree. */
-async function pageReader(dir: string, commit: string | undefined): Promise<(directory: DirectoryPath) => Promise<Page | null>> {
-  const options = { store: await repoStoreName(dir), commit: commit ?? (await headCommit(dir)) };
+function pageReader(dir: string, options: PageReadOptions): (directory: DirectoryPath) => Promise<Page | null> {
   const pages = new Map<DirectoryPath, Promise<Page | null>>();
   return (directory) => {
     if (!pages.has(directory)) pages.set(directory, pageOrNull(dir, directory, options));
@@ -56,6 +76,31 @@ function unreadableMap(error: unknown): MapContext {
   return { inputs: { moduleMap: `The map could not be read (${errorText(error)}): read it with map_read.` }, delivered: [] };
 }
 
+/** One line counting `page`'s own files that are unexplored, stale or in state check, out of all, at `options.commit`. */
+export async function stateCountsLine(repositoryDir: string, page: Page, options: PageReadOptions): Promise<string> {
+  const entries = await noteStates(repositoryDir, page.files.map((file) => file.path), options);
+  const count = (state: FileState) => entries.filter((entry) => entry.status.state === state).length;
+  return `File notes of ${page.directory || "the root"}: ${count("unexplored")} unexplored, ${count("stale")} stale, ${count("check")} check, of ${entries.length} files`;
+}
+
+/** `stateCountsLine`, or the error that kept it from counting. */
+async function stateCountsOrError(repositoryDir: string, page: Page, options: PageReadOptions): Promise<string> {
+  try {
+    return await stateCountsLine(repositoryDir, page, options);
+  } catch (error) {
+    return `The file notes of ${page.directory} could not be counted (${errorText(error)}).`;
+  }
+}
+
+/** The repository owner's writer instructions for file notes; absent without any, the error when unreadable. */
+async function writerInstructionsInput(dir: string): Promise<string | undefined> {
+  try {
+    return (await readWriterInstructions(dir)) ?? undefined;
+  } catch (error) {
+    return `They could not be read (${errorText(error)}).`;
+  }
+}
+
 /** `directory` and every ancestor up to the root. */
 function withAncestors(directory: DirectoryPath): DirectoryPath[] {
   const directories = [directory];
@@ -65,13 +110,19 @@ function withAncestors(directory: DirectoryPath): DirectoryPath[] {
 
 /**
  * The map of a task's `paths` (repository-relative files or directories; none = the root): the module map of their
- * directories, then the overviews of those directories and every ancestor, root first.
+ * directories, then the overviews of those directories and every ancestor, root first; and the writer instructions.
  * - A path's directory: itself when it ends in `/` or is a directory, else its dirname; then its nearest ancestor that
  *   is a directory of the tree, so a folder the task creates counts as its existing parent
  */
 export async function taskMap(dir: string, paths: readonly string[], commit?: string): Promise<MapContext> {
+  const writerInstructions = await writerInstructionsInput(dir);
+  const map = await taskDirectoriesMap(dir, paths, commit);
+  return { ...map, inputs: { ...map.inputs, writerInstructions } };
+}
+
+async function taskDirectoriesMap(dir: string, paths: readonly string[], commit: string | undefined): Promise<MapContext> {
   try {
-    const page = await pageReader(dir, commit);
+    const page = pageReader(dir, await pageReadOptions(dir, commit));
     const nearestTreeDirectory = async (path: string): Promise<DirectoryPath> => {
       const trimmed = path.replace(/^\.\//, "").replace(/\/+$/, "");
       const isDirectory = path.endsWith("/") || statSync(join(dir, trimmed), { throwIfNoEntry: false })?.isDirectory() === true;
@@ -111,11 +162,13 @@ function goalPathTokens(goal: string): string[] {
 
 /**
  * The map of a goal: the root's page, the module map within `MAP_TREE_LINE_BUDGET` lines and the page of each
- * directory the goal names (a path token that is one, else its dirname when that is one), in order of first mention.
+ * directory the goal names (a path token that is one, else its dirname when that is one), in order of first mention,
+ * each followed by its `stateCountsLine`.
  */
 export async function goalMap(dir: string, goal: string, commit?: string): Promise<MapContext> {
   try {
-    const page = await pageReader(dir, commit);
+    const options = await pageReadOptions(dir, commit);
+    const page = pageReader(dir, options);
     const rootPage = (await page(ROOT_DIRECTORY)) as Page;
     const namedPages: Page[] = [];
     for (const token of goalPathTokens(goal)) {
@@ -124,7 +177,8 @@ export async function goalMap(dir: string, goal: string, commit?: string): Promi
       if (isNew) namedPages.push(named);
     }
     const moduleMap = boundedModuleMap(await readModuleMap(dir));
-    const pages = namedPages.map(renderPage).join("\n");
+    const countLines = await Promise.all(namedPages.map((named) => stateCountsOrError(dir, named, options)));
+    const pages = namedPages.map((named, index) => `${renderPage(named)}\n${countLines[index]}\n`).join("\n");
     return { inputs: { rootPage: renderPage(rootPage), moduleMap, pages }, delivered: [rootPage, ...namedPages].map(deliveredOf) };
   } catch (error) {
     return unreadableMap(error);
