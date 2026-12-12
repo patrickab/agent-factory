@@ -66,6 +66,8 @@ const REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_REVIEWER, PROMPT_READ_ON
 
 // `bash` is behind the read-only guard of these roles (`pi/read-only-bash.ts`)
 const READING_AND_BASH_TOOLS = ["read", "grep", "find", "ls", "bash"];
+// pi-context-prune's tools: only the long-lived orchestrator prunes its context; the other roles' sessions are short
+const PRUNING_TOOLS = ["context_prune", "context_tree_query"];
 // A user extension's tool stays visible to the roles that edit files
 const EDITING_TOOLS = {
   actions: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"] as const,
@@ -77,7 +79,7 @@ const SCOUT_TOOLS = { actions: [], factoryTools: ["git", "map_read", "map_write"
 const ORCHESTRATOR_TOOLS = {
   actions: ["waves.add", "tasks.update", "tasks.retry", "tasks.message"] as const,
   factoryTools: ["factory", "scout", "feedback", "contract_write", "map_read", "ask_supervisor", "orchestration_done"],
-  otherTools: READING_AND_BASH_TOOLS,
+  otherTools: [...READING_AND_BASH_TOOLS, ...PRUNING_TOOLS],
 } satisfies RoleTools;
 const ARCHITECT_TOOLS = { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
 const REVIEWER_TOOLS = {
@@ -272,7 +274,8 @@ export function visibleTools(role: AgentRole, loaded: readonly string[]): string
   const { factoryTools, otherTools } = ROLES[role].tools;
   const { readingTools, hiddenTools } = agentConfig();
   const isShown = (name: string) => loaded.includes(name) && !hiddenTools.includes(name);
-  const visibleOthers = otherTools === "every-loaded" ? loaded.filter((name) => !FACTORY_TOOLS.has(name) && isShown(name)) : [...new Set([...otherTools, ...readingTools])].filter(isShown);
+  const everyLoaded = (name: string) => !FACTORY_TOOLS.has(name) && !PRUNING_TOOLS.includes(name) && isShown(name);
+  const visibleOthers = otherTools === "every-loaded" ? loaded.filter(everyLoaded) : [...new Set([...otherTools, ...readingTools])].filter(isShown);
   return [...factoryTools.filter((name) => loaded.includes(name)), ...visibleOthers];
 }
 
