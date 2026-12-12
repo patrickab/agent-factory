@@ -34,6 +34,6 @@
   "dependencies": {
     "@earendil-works/pi-schema": "1.10.0",
     "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425",
-    "repo-map": "github:patrickab/repo-map#82846c24737b3fe0cb7e54bd2f3065fab4f4a2c5"
+    "repo-map": "github:patrickab/repo-map#ee89eff9fd58e78627bbad067e53b9d17c347e03"
   }
 }
