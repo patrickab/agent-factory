@@ -84,11 +84,11 @@ export async function stateCountsLine(repositoryDir: string, page: Page, options
 }
 
 /** `stateCountsLine`, or the error that kept it from counting. */
-async function stateCountsOrError(repositoryDir: string, page: Page, options: PageReadOptions): Promise<string> {
+export async function stateCountsOrError(repositoryDir: string, page: Page, options: PageReadOptions): Promise<string> {
   try {
     return await stateCountsLine(repositoryDir, page, options);
   } catch (error) {
-    return `The file notes of ${page.directory} could not be counted (${errorText(error)}).`;
+    return `The file notes of ${page.directory || "the root"} could not be counted (${errorText(error)}).`;
   }
 }
 

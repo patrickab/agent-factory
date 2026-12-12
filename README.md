@@ -17,7 +17,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 | **plan, specification** | A plan is approved in the repository's brainstorm; each of its specifications is one wave's goal. Its waves build on the plan's central branch, which lands on the target once every wave is final |
 | **point** | Something a reviewer or coder noted that no round acted on (a minor finding, a note, a handover to an ended task), `open` or `closed`, kept in the brainstorm |
 | **contract** | Facts the tasks of a wave work by, in the plan's store; the architect and orchestrators write them, the supervisor changes them, a change reaches every wave listing it |
-| **map** | The repository's store of directory overviews and per-file notes (summary, what a file consumes and provides, invariants), each marked current or stale against the code. Scouts and coders write file notes (documenters too); every other role only reads it |
+| **map** | The repository's store of directory overviews and per-file notes (summary, consumes, provides, invariants), each marked unexplored, stale, check or current, stale blocks a merge. Scouts, coders and documenters write file notes; other roles only read it |
 | **scout** | A read-only agent that answers a concern from the repository's map and the code |
 | **card** | The readable form of an event, for people (`VIEWS.md`) |
 | **release** | The factory's code as one landed commit with its packages installed; the CLI and every runner run from a release, only a promotion (`bun run promote`) moves the current one, a landing never does; `bun run rollback` returns to the one before, `bun run release-status` lists what waits |

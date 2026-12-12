@@ -28,11 +28,9 @@ import {
   type Author,
   type FileEntry,
   type Overview,
-  type Page,
   type WriteResult,
 } from "repo-map";
-import { stateCountsLine } from "../agents/context-map.ts";
-import { errorText } from "../base/util.ts";
+import { stateCountsOrError } from "../agents/context-map.ts";
 import { overviewState, recordMapUse, type MapUse, type NoteOutcome } from "../agents/map-use.ts";
 import type { AgentRole } from "../agents/agent-roles.ts";
 import { directoryPath, writtenLog } from "../agents/scouts.ts";
@@ -150,16 +148,7 @@ async function readDirectoryPage(directoryParam: string, location: MapLocation, 
     const { role, session, plan } = reader;
     await recordMapUse(plan, [{ kind: "read", role, session, directory, overview: overviewState(page.overview) }]);
   }
-  return toolText(`${renderPage(page)}\n\n${await stateCounts(page, location)}`);
-}
-
-/** `stateCountsLine` of `page`, or the error that kept it from counting: a count never fails the read. */
-async function stateCounts(page: Page, { store, cwd, commit }: MapLocation): Promise<string> {
-  try {
-    return await stateCountsLine(cwd, page, { store, commit });
-  } catch (error) {
-    return `The file notes of ${directoryName(page.directory)} could not be counted (${errorText(error)}).`;
-  }
+  return toolText(`${renderPage(page)}\n\n${await stateCountsOrError(cwd, page, { store, commit })}`);
 }
 
 async function writeMap(params: WriteParams, context: MapToolContext): Promise<MapToolResult> {

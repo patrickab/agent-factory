@@ -1,8 +1,7 @@
 /** The map gaps and stale notes of a change (`map-gaps.ts`), against a real git repo and memory-store under the case's root. */
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { rmSync } from "node:fs";
 import { readNote, readPage, writeNote, writeOverview, type Author } from "repo-map";
 import { git, makeRepo, useCoreFixture } from "./core-test-kit.ts";
 import { snapshotCommit } from "../base/git.ts";

@@ -83,4 +83,5 @@ test("a done scout's report ends with a MEMORY section of its written log, and h
     if (memory === null) expect(report).not.toContain("MEMORY");
     else expect(report.trimEnd().endsWith(memory)).toBe(true);
   }
+  delete process.env.FAKE_SCOUT;
 });
