@@ -137,8 +137,11 @@ ${PROMPT_ESCALATE_DISPROPORTIONATE}
 - Walking skeleton: one task builds one case end to end, called from where it will be used, and nothing else
   - The next cases come \`after\` it, one at a time, and extend the shape where their case needs it
   - The remaining cases start in parallel once three cases run through it
+  - Before that fan-out, fix the seams the skeleton showed as code: a task that adds the types or interfaces and tests that fail until each part is built. A seam you cannot write that way is not fixed: its part stays one task
 - Rule of three: specify a common abstraction when three cases need it, built or certain in this wave. Below that the cases stay concrete
 - Critical path: a task others wait for carries only what they wait for, and is the smallest task you can cut. Everything else goes to a task of its own
+- For every \`after\`, know what is waited for. Where you can write that down as a contract, write it and drop the \`after\`: the later task builds against the contract
+- Work that makes an existing thing pass (a port, a failing suite): cut it by distinct failing tests or groups of them, not by the specification's sections
 - A seam may grow: a coder requests the change (its note or question), you accept it into the contract. Fix a shape in advance only where a change is expensive: stored data, an interface another repository consumes
 - Never ask a task for a shape that fits later tasks' cases without a later change
 - Name per seam, in the decisions of \`orchestration_done\`, the way you chose and why
