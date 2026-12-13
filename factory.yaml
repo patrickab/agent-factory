@@ -12,8 +12,10 @@ hooks:
   # The running factory moves only by `bun run promote` (src/release.ts).
   after_merge:
     - [bun, install, --frozen-lockfile]
-# After every coder turn and at a task's merge into its wave's branch: types, and README.md's size, in the gates queue.
+# After every coder turn: types, and README.md's size, in the gates queue. Not at a wave task's merge
+# (gates_at_task_merge below): types run again once per wave in merge_gates.
 # The README holds concepts and invariants only; mechanism goes into module headers, so it stays within 12 KB.
+gates_at_task_merge: false
 gates:
   - [bun, run, types]
   - [bash, -c, 'size=$(wc -c < README.md) && if [ "$size" -gt 12288 ]; then echo "README.md is $size bytes, over the limit of 12288 bytes"; exit 1; fi']
