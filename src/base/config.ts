@@ -3,8 +3,11 @@
  * base commit holds them. The working tree is the coder's to edit, so it is never the source of the rules the coder
  * is held to.
  * - `preview` belongs to the backend and is not read here
+ * - Rendered map files (repo-map's `isRenderedPath`) are always protected: a render lands only as its own commit after a
+ *   landing (`land-hook.ts`), never on a task branch
  */
 import { join } from "node:path";
+import { isRenderedPath } from "repo-map";
 import { git } from "./git.ts";
 import { timedOut, type Exec } from "./run.ts";
 import { errorText, isRecord, outputTail } from "./util.ts";
@@ -30,6 +33,8 @@ export interface FactoryConfig {
   protected: string[];
   /** Whether a landing pushes its target to the branch's upstream (`land-hook.ts`); `push: false` opts out. */
   push: boolean;
+  /** Whether a landing renders the module map into `.docs` as a commit of its own (`land-hook.ts`); `render_map: false` opts out. */
+  render_map: boolean;
 }
 
 export const DEFAULT_PROTECTED = [".factory/**"];
@@ -61,7 +66,7 @@ async function afterCreateHooks(worktree: string): Promise<string[][]> {
 const KNOWN_HOOKS = ["after_create", "after_merge", "after_land"];
 
 /** The top-level keys of `factory.yaml`; any other is an error (a misspelt `task_gates` must not pass unnoticed). `preview` belongs to the backend. */
-const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "preview"];
+const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "render_map", "preview"];
 
 function argvList(value: unknown, key: string): string[][] {
   if (value === undefined || value === null) return [];
@@ -75,7 +80,7 @@ function argvList(value: unknown, key: string): string[][] {
 /** `raw` is the parsed YAML document. A missing or empty file (`undefined`, `null`) means no hooks and no gates. */
 export function parseFactoryConfig(raw: unknown): FactoryConfig {
   if (raw === undefined || raw === null) {
-    return { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED, push: true };
+    return { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED, push: true, render_map: true };
   }
   if (!isRecord(raw)) throw new Error("factory.yaml: the document must be a mapping");
   const unknown = Object.keys(raw).filter((key) => !KNOWN_KEYS.includes(key));
@@ -92,6 +97,8 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
   }
   const push = raw.push ?? true;
   if (typeof push !== "boolean") throw new Error("factory.yaml: push must be true or false");
+  const renderMap = raw.render_map ?? true;
+  if (typeof renderMap !== "boolean") throw new Error("factory.yaml: render_map must be true or false");
   return {
     hooks: {
       after_create: argvList(hooks.after_create, "hooks.after_create"),
@@ -103,6 +110,7 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
     task_gates: argvList(raw.task_gates, "task_gates"),
     protected: globs,
     push,
+    render_map: renderMap,
   };
 }
 
@@ -117,10 +125,10 @@ export function parseFactoryYaml(text: string): FactoryConfig {
   return parseFactoryConfig(raw);
 }
 
-/** The paths of `paths` that a protected glob matches. */
+/** The paths of `paths` that a protected glob matches, and every rendered map file whatever the globs. */
 export function protectedPaths(paths: string[], globs: string[]): string[] {
   const patterns = globs.map((glob) => new Bun.Glob(glob));
-  return paths.filter((path) => patterns.some((pattern) => pattern.match(path)));
+  return paths.filter((path) => isRenderedPath(path) || patterns.some((pattern) => pattern.match(path)));
 }
 
 /** A role file's prompt: its text without a leading YAML frontmatter block. */

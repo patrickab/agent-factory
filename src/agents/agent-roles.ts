@@ -13,6 +13,7 @@ import { join } from "node:path";
 import type { ContextPart } from "./context-launcher.ts";
 import {
   CODER_REQUEST_LINE,
+  MAP_READ_LINE,
   PROMPT_ARCHITECT,
   PROMPT_CODER,
   PROMPT_DOCUMENTER,
@@ -54,14 +55,13 @@ export interface RoleRow {
 }
 
 const REPOSITORY_RULES: ContextPart = { file: ["AGENTS.md", "CLAUDE.md"], heading: "## The repository's rules ({file})" };
-const MODULE_MAP: ContextPart = { input: "moduleMap", heading: "## The module map" };
-const OVERVIEWS: ContextPart = { input: "overviews", heading: "## The overviews of your directories and their parents" };
-const ROOT_PAGE: ContextPart = { input: "rootPage", heading: "## The map's root page" };
-const GOAL_PAGES: ContextPart = { input: "pages", heading: "## The map pages of the directories named" };
+const MAP_INDEX: ContextPart = { input: "mapIndex", heading: "## The map's index" };
+const TASK_MAP_VIEWS: ContextPart = { input: "mapViews", heading: "## The map of your directories" };
+const GOAL_MAP_VIEWS: ContextPart = { input: "mapViews", heading: "## The map of the directories named" };
 const ROLE_PROMPT: ContextPart = { input: "rolePrompt" };
 const WRITER_INSTRUCTIONS: ContextPart = { input: "writerInstructions", heading: "## The repository's instructions for file notes" };
 
-const TASK_FIRST: readonly ContextPart[] = [MODULE_MAP, OVERVIEWS, WRITER_INSTRUCTIONS, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
+const TASK_FIRST: readonly ContextPart[] = [MAP_INDEX, TASK_MAP_VIEWS, MAP_READ_LINE, WRITER_INSTRUCTIONS, { input: "contracts" }, { input: "request", heading: "## Your task" }, CODER_REQUEST_LINE];
 const REVIEWER_SYSTEM: readonly ContextPart[] = [PROMPT_REVIEWER, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES];
 
 // `bash` is behind the read-only guard of these roles (`pi/read-only-bash.ts`)
@@ -114,8 +114,9 @@ export const ROLES = {
     system: REVIEWER_SYSTEM,
     firstMessages: {
       reviewer: [
-        MODULE_MAP,
-        OVERVIEWS,
+        MAP_INDEX,
+        TASK_MAP_VIEWS,
+        MAP_READ_LINE,
         { input: "contracts" },
         { input: "request", heading: "## The task's request" },
         { input: "followUps", heading: "## The supervisor's messages to the task (part of the task: they win over the request where they differ)" },
@@ -124,8 +125,9 @@ export const ROLES = {
         { input: "instruction" },
       ],
       "reviewer-fit": [
-        MODULE_MAP,
-        OVERVIEWS,
+        MAP_INDEX,
+        TASK_MAP_VIEWS,
+        MAP_READ_LINE,
         { input: "contracts" },
         { input: "goal", heading: "## The wave's goal" },
         { input: "request", heading: "## The wave's request" },
@@ -144,8 +146,9 @@ export const ROLES = {
     firstMessages: {
       scout: [
         PROMPT_SCOUT,
-        MODULE_MAP,
-        OVERVIEWS,
+        MAP_INDEX,
+        TASK_MAP_VIEWS,
+        MAP_READ_LINE,
         WRITER_INSTRUCTIONS,
         { input: "paths" },
         { input: "concern", heading: "## Concern" },
@@ -159,7 +162,7 @@ export const ROLES = {
     planValue: "FACTORY_SCOUT_MAP_STORE",
   },
   orchestrator: {
-    system: [PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, ROOT_PAGE, MODULE_MAP],
+    system: [PROMPT_ORCHESTRATOR, PROMPT_READ_ONLY_SHELL, PROMPT_TASKS, ROLE_PROMPT, REPOSITORY_RULES, MAP_INDEX, MAP_READ_LINE],
     firstMessages: {
       orchestrator: [
         { input: "planDocument", heading: "## The plan" },
@@ -167,7 +170,7 @@ export const ROLES = {
         { input: "ownContracts", heading: "## Your contracts" },
         { input: "header" },
         { input: "goal", heading: "## Goal" },
-        GOAL_PAGES,
+        GOAL_MAP_VIEWS,
         { input: "specifications" },
         { input: "why", heading: "## Why you get this turn" },
         { input: "goalBefore", heading: "## The goal before (your last finished turn was given it)" },
@@ -185,9 +188,9 @@ export const ROLES = {
     system: [PROMPT_ARCHITECT, PROMPT_READ_ONLY_SHELL, ROLE_PROMPT, REPOSITORY_RULES],
     firstMessages: {
       architect: [
-        ROOT_PAGE,
-        MODULE_MAP,
-        GOAL_PAGES,
+        MAP_INDEX,
+        GOAL_MAP_VIEWS,
+        MAP_READ_LINE,
         { input: "planDocument", heading: "## The plan" },
         { input: "planContracts", heading: "## The plan's contracts" },
         { input: "header" },

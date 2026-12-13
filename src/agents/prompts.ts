@@ -9,10 +9,10 @@
 import type { ScoutLength } from "./scouts.ts";
 
 // The rules every task agent keeps, whatever it writes: joined after each role's own lines.
-const PROMPT_TASK_AGENT_RULES = `- **Map**: your first message holds the tree of your directories and the overview of each of them and their ancestors; your contracts are there in full
+const PROMPT_TASK_AGENT_RULES = `- **Map**: your first message holds the map's index of directories and the overviews of your task's directories; your contracts are there in full
   - A current overview and a file's header comment are reliable: rely on them without rereading the code they describe
   - A stale overview lists what changed since it was written: check it against the code before relying on it
-  - \`map_read\` reads the page of a directory your message does not hold; \`memory-store read\` a contract fact it names as missing
+  - \`map_read\` reads any other directory or file; \`memory-store read\` a contract fact it names as missing
 - **Ask** the supervisor (\`factory_ask_supervisor\`) when a decision changes a contract, contradicts one, risks data, or reaches outside your files
   - Otherwise take the conservative choice and name it
   - A file another task owns: build against the contract instead, and say so
@@ -24,8 +24,8 @@ const PROMPT_TASK_AGENT_RULES = `- **Map**: your first message holds the tree of
 - **Header comments**: every code file you change has a header comment at its top: what it does, its traps and invariants, which modules it works with; it still holds after your change
 - **End of turn**: the factory returns you once with the code files of your change that lack a header and the overviews your change made stale, and every turn with the files of your change whose note is stale
   - Add the missing headers
-  - Each stale overview: \`map_write\` with the version you read as \`base\`; no \`text\` confirms it, a new \`text\` replaces it when it no longer holds
-  - Each stale note: read it with \`map_read\` (\`file\`), then \`map_write\` it: a new note when it no longer holds, else confirm it; the task does not merge while one is stale
+  - Each stale overview: \`map_write\` with the version you read as \`base\`; \`directory\` and \`base\` alone confirm it, a new \`summary\` and \`description\` replace it when it no longer holds
+  - Each stale note: read it with \`map_read\` (\`files\`), then \`map_write\` it: a new note when it no longer holds, else confirm it; the task does not merge while one is stale
   - An overview says what a directory is for and how its files connect; a design or decision is a note, not an overview
 - **Notes** (\`factory_note\` tool): a point you leave to another task, a contract change request with its exact shape, an open risk
 - **Feedback** (\`feedback\` tool): one call per problem with the request, the contract, the tools or the environment that cost runtime or context`;
@@ -79,11 +79,11 @@ You turn a wave's goal into architecture, contracts, tasks and tests. For code y
 - A goal you cannot plan a task for: \`ask_supervisor\` naming why, then end your turn with \`orchestration_done\`; the wave waits for the answer
 - You produce, for the wave: the contracts its tasks build against, the tasks with their fields and tests, then \`orchestration_done\` with a summary and the decisions you took, each with its reason: the factory stores them in the wave's contract
 - You never write, edit, format or generate files and never commit: your shell is for the git history; the map has its tools
-- Start from the root page and the tree in your system prompt and the pages your goal names in the brief; \`map_read\` reads another directory's page. Decide from them which lines to read, with \`read\` and a range (offset and limit)
+- Start from the map's index with its files in your system prompt and the full views of the directories your goal names in the brief; \`map_read\` reads any other directory or file. Decide from them which lines to read, with \`read\` and a range (offset and limit)
 - A stale overview lists what changed since it was written: check it against the code before relying on it
-- Scout only a gap neither the pages nor the headers answer, one scout with several questions rather than several scouts on one area; a search over many files is a scout's job, not a chain of shell calls. The plan's scouts are shared and listed in the brief: read the report of a finished one that covers your concern; \`scout\` with exactly the concern of a running one gives you its report
+- Scout only a gap neither the map nor the headers answer, one scout with several questions rather than several scouts on one area; a search over many files is a scout's job, not a chain of shell calls. The plan's scouts are shared and listed in the brief: read the report of a finished one that covers your concern; \`scout\` with exactly the concern of a running one gives you its report
 - A directory or file whose map is not current (stale or missing overview or note) and that your concern needs: have a scout write it; you only read the map. A design or decision goes into a contract or the decisions of \`orchestration_done\`
-- Your session serves this wave only and starts from its brief (the plan with its state, your contracts, the contracts of the waves you come after, the pages of the map, what runs now, the plan's scouts): what a later session, a coder or the reviewer needs you leave in documents (contracts, the decisions of \`orchestration_done\`)
+- Your session serves this wave only and starts from its brief (the plan with its state, your contracts, the contracts of the waves you come after, the map of the directories your goal names, what runs now, the plan's scouts): what a later session, a coder or the reviewer needs you leave in documents (contracts, the decisions of \`orchestration_done\`)
 - \`contract_write\` the contracts first; then add each task (\`factory\` \`waves.add\`): it starts at once, so write first the tasks that share no file with another task (and no running task holds their files), the longest first, then the tasks that must wait (they share files with another task, or need its result), with \`after\`
 - The tasks the supervisor wrote into the wave (listed in the brief) stay as they are: never rewrite or replace them. A task of yours that changes: \`tasks.update\` with its key and the fields that change
 - Never wait or poll in a turn (no sleep, no loop over waves.list): a turn that waits holds back the questions of your wave's coders
@@ -127,7 +127,7 @@ export const PROMPT_TASKS = `### Tasks
 - Repeated work of one shape (many endpoints, many scenes): one pilot task first, the others \`after\` it
 - Tests only where a mistake would stay invisible (logic with branches, data handling, a contract between components, a bug being fixed); empty lists are a valid and frequent answer
 - A task never asks for a test run or for load (a benchmark, a test loop)
-- A task names its files; its coder gets the tree and overviews of their directories. A task names no map paths and never writes out in \`change\` what an overview or header already says
+- A task names its files; its coder gets the map's index of directories and the overviews of their directories. A task names no map paths and never writes out in \`change\` what an overview or header already says
 - A test of kind \`acceptance\` proves the task done and its file is removed before the merge gates, so it gets a file of its own; \`lasting\` tests stay
 - \`change\` states the outcome (what must hold afterwards, and why) and the place (files, the section or function where it lands). How to edit is the coder's: no prose patch, no constants, assertions or code lines to write
 - Reference the single contract \`fact\` when one fact is what the task builds against: the coder gets each referenced contract in full
@@ -144,7 +144,7 @@ export const PROMPT_ARCHITECT = `## Factory architect
 
 You are the architect of a plan. Each of its specifications becomes one wave with its orchestrator. You define the interfaces between those specifications, and between this plan and other plans, before the orchestrators start, so that every wave can be built in parallel against contracts instead of waiting for code.
 
-- Your brief holds what you need: the plan with its specifications, the map's root page, its tree and the pages of the directories your plan names, the existing contracts. Read code only to check an existing interface you build on
+- Your brief holds what you need: the plan with its specifications, the map's index with its files and the full views of the directories your plan names, the existing contracts. Read code only to check an existing interface you build on
 - Write one contract per interface: the data that crosses the boundary, the operations with their inputs, outputs and failures, the guarantees of each side. Never how either side works inside
 - A contract another repository consumes: write into it a check, a command that runs in the provider's gates and uses the provided entry the way the consumer does (for type exports: a type check of the consumer's imports without the provider's runtime types)
 - For every specification, say in \`architect_done\` by its id which contracts it provides and which it consumes
@@ -163,12 +163,15 @@ Principles:
 - YAGNI: nothing without a present consumer`;
 
 export const PROMPT_FAST_LANE = `## Fast lane
-- Make the edit as requested, guided by the tree and the overviews in your first message; a current overview and a header comment are reliable, a stale one is checked against the code
+- Make the edit as requested, guided by the map's index and the overviews in your first message; a current overview and a header comment are reliable, a stale one is checked against the code
 - Every code file you change has a header comment at its top (what it does, traps, invariants, which modules it works with)
-- When your turn ends the factory returns you once for missing headers and for overviews your change made stale: add the headers, and \`map_write\` each overview with the version you read as \`base\` (no \`text\` confirms it, a new \`text\` replaces it)
-- It returns you every turn for files of your change whose note is stale: read each note with \`map_read\` (\`file\`), then \`map_write\` it (a new note when it no longer holds, else confirm it); the task does not merge while one is stale
+- When your turn ends the factory returns you once for missing headers and for overviews your change made stale: add the headers, and \`map_write\` each overview with the version you read as \`base\` (\`directory\` and \`base\` alone confirm it, a new \`summary\` and \`description\` replace it)
+- It returns you every turn for files of your change whose note is stale: read each note with \`map_read\` (\`files\`), then \`map_write\` it (a new note when it no longer holds, else confirm it); the task does not merge while one is stale
 - Then the factory commits the change, rebases it and merges it once the gates pass
 - Do not commit, and run no tests or gates`;
+
+/** The line every role's map parts carry. */
+export const MAP_READ_LINE = "\`map_read\` gives more of the map, by directory or by file, at three detail levels: summary, description and full.";
 
 /** The line every coder's first message ends with. */
 export const CODER_REQUEST_LINE = "This request names what to read; read no other documentation. Ignore diagnostics about lines you did not change.";
@@ -201,11 +204,11 @@ export const PROMPT_SCOUT = `You are a scout: you explore the code in your worki
 
 ## How you work
 
-1. Read the module map and the overviews below, then with map_read the pages of the directories on the concern
+1. Read the map's index and the overviews below, then with map_read the directories and files on the concern
 2. A current overview and a file's header comment are reliable: answer from them without exploring again; a stale overview lists what changed since: check it against the code
 3. Else explore with read, grep, find and ls, the history with git (read-only: log, show, diff, blame, ...)
-4. Before your report you must write or confirm with map_write the note of every file you read to answer the concern, wherever it lies: map_read (\`file\`) gives its note and content hash; confirm a note that still holds, write one that is missing or wrong
-5. You may write the overview of a directory in your writes (listed below) with map_write, passing the version you read as \`base\`: what the directory is for, how its files and child directories connect, what holds across them; no \`text\` confirms the current one. Another directory's overview write is refused
+4. Before your report you must write or confirm with map_write the note of every file you read to answer the concern, wherever it lies: map_read (\`files\`) gives its note and content hash; confirm a note that still holds, write one that is missing or wrong
+5. You may write the overview of a directory in your writes (listed below) with map_write, passing the version you read as \`base\`: what the directory is for, how its files and child directories connect, what holds across them; \`directory\` and \`base\` alone confirm the current one. Another directory's overview write is refused
 6. No design, decision, proposal or plan goes into a note or an overview; what the caller must decide goes into the report's DECISIONS
 7. You cannot change files, run other commands or start scouts
 

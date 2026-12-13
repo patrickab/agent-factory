@@ -17,7 +17,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 | **plan, specification** | A plan is approved in the repository's brainstorm; each of its specifications is one wave's goal. Its waves build on the plan's central branch, which lands on the target once every wave is final |
 | **point** | Something a reviewer or coder noted that no round acted on (a minor finding, a note, a handover to an ended task), `open` or `closed`, kept in the brainstorm |
 | **contract** | Facts the tasks of a wave work by, in the plan's store; the architect and orchestrators write them, the supervisor changes them, a change reaches every wave listing it |
-| **map** | The repository's store of directory overviews and per-file notes (summary, consumes, provides, invariants), each marked unexplored, stale, check or current, stale blocks a merge. Scouts, coders and documenters write file notes; other roles only read it |
+| **map** | The repository's store of directory overviews and per-file notes (summary, consumes, provides, invariants), each marked unexplored, stale, check or current, stale blocks a merge. Scouts, coders and documenters write file notes; others only read. Agents read it with `map_read` (index, lists, detail levels); launch contexts deliver it by role |
 | **scout** | A read-only agent that answers a concern from the repository's map and the code |
 | **card** | The readable form of an event, for people (`VIEWS.md`) |
 | **release** | The factory's code as one landed commit with its packages installed; the CLI and every runner run from a release, only a promotion (`bun run promote`) moves the current one, a landing never does; `bun run rollback` returns to the one before, `bun run release-status` lists what waits |
@@ -36,7 +36,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 - Work found interrupted is retried once by its session; a second interruption goes to the supervisor
 - A gate proof, land hook, scout or the architect runs detached; `src/base/job.ts` tells running, ended and interrupted apart
 - An agent at work that writes nothing for 20 minutes is a notice that needs an answer; nothing is stopped
-- A step that runs into a limit records a timeout; every agent's cost is stored with who caused it
+- A step that hits a limit records a timeout; every agent's cost is stored with who caused it
 
 ## Lifecycles
 
@@ -60,7 +60,6 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 - Costs are dollars, unrounded, in every answer; a card's `cost` is the one field in cents
 - What cannot be known (a started agent whose session file is gone) is `null`, never 0: left out of every sum and named in `unknown`
 - Every per-task number names its window (the plans it spans); a table's foot sums its rows
-- A wave turning final keeps its runs and its tasks' facts in its log (`kept`), so its numbers outlive its session files
 
 ## The supervisor's loop
 
@@ -83,6 +82,7 @@ The repository's contract with the factory, read from a commit of the target bra
 | `merge_gates` | every check and the whole suites: once per wave at its review (default: `gates`) |
 | `protected` | globs the coder must not change (default `.factory/**`) |
 | `push` | push a landed target to its upstream (default `true`) |
+| `render_map` | a landing first commits the rendered map (`.docs/module-map.md`, `.docs/map/`) as `docs(map): render the module map` when it changed, before `push` and `hooks.after_land`; never blocks it. Rendered files are protected (default `true`) |
 | `preview` | read by clients only |
 
 Other keys are refused by name. A gate step that exits 0 passes, 75 means a broken environment, anything else fails;
@@ -119,22 +119,19 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/land-hooks/` | `after_land` runs: `<id>.json`, `.log`, `.exit`, `.runner.lock` |
 | `<home>/landings/` | logs of a plan landing's fix-wave steps |
 | `<home>/decisions/<origin>.jsonl` | the decisions recorded per origin session |
-| `<home>/notified.jsonl` | every notice delivered |
 | `<home>/brainstorm-sessions/<session id>.json` | the mark that makes a Pi session a factory session |
 | `<home>/agents/<caller>.jsonl` | one record per agent launch (handle, role, session), per caller: a task, wave, plan store or Pi session |
 | `<home>/agents.yaml` | per-machine override of `defaults.yaml`'s `agents` section |
 | `<home>/repos/<path>.yaml`, `models.yaml` | a repository's settings, the factory models |
 | `<home>/locks/`, `contracts.lock` | plan, approval and report locks; the contracts lock |
-| `<home>/tool-failures.jsonl` | failed tool calls of agents without a plan |
 | `<home>/pi-slots/`, `test-slots/`, `gates-slots/` | the pools' state and holds |
 | `<home>/releases/<commit>/`, `releases/current` | promoted releases, the current one and the one before it |
-| `<home>/cache/sessions/` | a cache only |
 | `<root>/<repo>/` (map store) | the repository's map: directory overviews and file notes |
 | `<root>/<repo>/brainstorm/run/` | the brainstorm's logs (idea, question, decision, plan, specification, point, feedback) |
 | `<root>/<repo>/<plan>/run/` | `plan.jsonl`, `plan.fold`, `contract/`, `report.md`, `tool-failures.jsonl`, `map-use.jsonl` |
 | `<root>/<repo>/<plan>/run/waves/<tag>/<id 8>/` | a wave's home: `wave.jsonl`, `wave.fold`, `orchestrator/`, `reviews/`, `sessions/`, `suite-output.log` |
 | repository git dir | `factory-merge.lock`, `factory-merge-pool/` (the merge queue), a pi-slot worktree's `pi-slot.packages.json`; refs `refs/factory/{waves,scouts,plans}/...` |
-| `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs and plans' central branches (a plan's: `agent-worktree`'s choice when on PATH) |
+| `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs and plans' central branches |
 
 The extensions every factory pi loads, the extension tools the reading roles see, the hidden tools and the prompt fragment files per role (`prompts`, `fastPrompts`) come from `defaults.yaml`'s `agents` section; `<home>/agents.yaml` replaces each key it sets whole. A configured extension or fragment file that is missing fails the launch, naming it.
 

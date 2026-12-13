@@ -307,7 +307,7 @@ describe("waves", () => {
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const green = join(caseDir, "green");
-    writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [test, -f, ${green}]\n`);
+    writeFileSync(join(repo, "factory.yaml"), `render_map: false\nmerge_gates:\n  - [test, -f, ${green}]\n`);
     git(repo, "commit", "-qam", "feat: gated");
     const plan = await landablePlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
@@ -327,7 +327,7 @@ describe("waves", () => {
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const gateRuns = join(caseDir, "gate-runs");
-    writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [sh, -c, "echo ran >> ${gateRuns}"]\n`);
+    writeFileSync(join(repo, "factory.yaml"), `render_map: false\nmerge_gates:\n  - [sh, -c, "echo ran >> ${gateRuns}"]\n`);
     git(repo, "commit", "-qam", "feat: gated");
     const plan = await landablePlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
@@ -349,7 +349,7 @@ describe("waves", () => {
     Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
     const repo = await registeredRepo();
     const green = join(caseDir, "green");
-    writeFileSync(join(repo, "factory.yaml"), `merge_gates:\n  - [sh, -c, "until test -f ${green}; do sleep 0.05; done"]\n`);
+    writeFileSync(join(repo, "factory.yaml"), `render_map: false\nmerge_gates:\n  - [sh, -c, "until test -f ${green}; do sleep 0.05; done"]\n`);
     git(repo, "commit", "-qam", "feat: gated");
     const { plan } = await approvedPlanStore(repo);
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");

@@ -50,7 +50,7 @@ export interface RoleLaunch {
   agent: AgentLaunch;
   /** The repository's own prompt for the role, after the factory's. */
   rolePrompt: string | undefined;
-  /** The map parts of the system prompt (`goalMap`'s), used when its file is written; absent: no map. */
+  /** The map part of the system prompt (`goalMap`'s index), used when its file is written; absent: no map. */
   systemMap?: Partial<Record<ContextInput, string>>;
   prompt: string;
   /** The volatile parts composed for this run: of the prompt itself or of the brief it points to; absent: a plain prompt. */

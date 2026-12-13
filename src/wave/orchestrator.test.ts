@@ -171,7 +171,7 @@ test("two waves of one repository from the same base run in its pi-slot with byt
     expect((await lookPiSlots()).slots.map((entry) => entry.slot.dir)).toEqual([readlinkSync(header.cwd)]);
     expect(files.at(-1)?.startsWith(dir)).toBe(true);
   }
-  expect(readFileSync(files[0], "utf8")).toContain("## The module map");
+  expect(readFileSync(files[0], "utf8")).toContain("## The map's index");
   expect(readFileSync(files[0], "utf8")).toBe(readFileSync(files[1], "utf8"));
 }, 30_000);
 test("the brief puts the parts shared by the plan's waves first and the wave's own part last", async () => {

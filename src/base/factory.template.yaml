@@ -27,3 +27,5 @@ gates: []
 task_gates: []
 # merge_gates: once per wave before its review. Every check and the whole suite(s).
 merge_gates: []
+# render_map: a landing first commits the rendered map (.docs/module-map.md, .docs/map/) on the target when it changed. Default true.
+# render_map: false

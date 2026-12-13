@@ -108,10 +108,15 @@ describe("scouts.start", () => {
 
   test("a scout writes only the overviews of its writes, as itself, at its HEAD", async () => {
     const repo = makeRepo();
-    scoutPlan({ writes: [{ directory: ".", text: "ROOT-OVERVIEW" }, { directory: "src", text: "SRC-OVERVIEW" }] });
+    scoutPlan({
+      writes: [
+        { directory: ".", summary: "ROOT-OVERVIEW", description: "ROOT-OVERVIEW" },
+        { directory: "src", summary: "SRC-OVERVIEW", description: "SRC-OVERVIEW" },
+      ],
+    });
     const { scout } = (await callAction("scouts.start", { concern: "a", writes: ["./"], wait: true }, { cwd: repo, origin: "s" })) as { scout: ScoutView };
     const page = await readPage(repo, "", { store: MAP_STORE });
-    expect(page.overview).toMatchObject({ text: "ROOT-OVERVIEW", author: { role: "scout", id: scout.id }, stale: [] });
+    expect(page.overview).toMatchObject({ parts: { summary: "ROOT-OVERVIEW", description: "ROOT-OVERVIEW" }, author: { role: "scout", id: scout.id }, stale: [] });
     expect(scout.writes).toEqual([""]);
     expect(scout.written).toEqual([""]);
   });

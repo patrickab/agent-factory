@@ -1,38 +1,44 @@
 /**
  * The map tools of every agent over the `repo-map` package: `map_read` and `map_write`.
- * - `map_read`: the whole module map, a directory's page (at the context's commit, ending with its counts of file states,
- *   `stateCountsLine`) or one file's note with its content hash; a failed count names its error and never fails the read
+ * - `map_read`: without a path the repository index (`files: true` adds each directory's files); a list of `directories`
+ *   or of `files` answers their views at the context's commit (default detail: full for one path, description for several);
+ *   an unknown path is answered as unknown in its entry and fails nothing else
  * - A supervisor session gets `map_read` only (`registerSupervisorMapRead`): its cwd's checkout at HEAD, nothing logged
- * - `map_write`: an overview, a file note, a batch of notes or a confirm of notes; notes are checked against the working tree of `cwd`
+ * - `map_write`: a structured overview (or its confirm), a file note, a batch of notes or a confirm of notes; notes are
+ *   checked against the working tree of `cwd`
  * - A batch writes each note on its own, as a single note call would: a refused entry never blocks the others
  * - The store, the commit and the author come from the caller's context, never from the model; the rules are the package's
- *   (`NOTE_READER_GUIDANCE`, `NOTE_WRITER_GUIDANCE` embedded unchanged)
- * - Every overview read and every write leaves its line in the plan's map-use log (`map-use.ts`), also a refused write
+ *   (`NOTE_READER_GUIDANCE`, `NOTE_WRITER_GUIDANCE`, `OVERVIEW_WRITER_GUIDANCE` embedded unchanged)
+ * - Map-use log (`map-use.ts`): one `read` line per found directory of a directories read (index and file reads log
+ *   nothing) and a line per write, also a refused one
  * - A scout's accepted writes (`scoutDir` in the context) are appended to its written log
  * - With `writes` in the context `map_write` refuses every other directory's overview; notes are not limited by it
  */
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { arr, obj, opt, str, type Schema, type Static } from "@earendil-works/pi-schema";
+import { arr, bool, obj, oneOf, opt, str, union, type Schema, type Static } from "@earendil-works/pi-schema";
 import {
   confirmNotes,
   NOTE_READER_GUIDANCE,
   NOTE_WRITER_GUIDANCE,
-  readModuleMap,
-  readNote,
-  readPage,
-  renderNote,
+  OVERVIEW_WRITER_GUIDANCE,
+  readMapViews,
+  readRepositoryIndex,
+  renderMapViews,
   renderPage,
+  renderRepositoryIndex,
   headCommit,
   repoStoreName,
   writeNote,
   writeOverview,
   type Author,
   type FileEntry,
+  type MapDetail,
+  type MapViewRequest,
   type Overview,
+  type OverviewPartsWrite,
   type WriteResult,
 } from "repo-map";
-import { stateCountsOrError } from "../agents/context-map.ts";
-import { overviewState, recordMapUse, type MapUse, type NoteOutcome } from "../agents/map-use.ts";
+import { directoryOverviewState, recordMapUse, type MapUse, type NoteOutcome } from "../agents/map-use.ts";
 import type { AgentRole } from "../agents/agent-roles.ts";
 import { directoryPath, writtenLog } from "../agents/scouts.ts";
 import { toolError, toolText } from "./tool.ts";
@@ -94,15 +100,22 @@ const lines = (description: string) => arr(str(), { description: `${description}
 /** The most notes one `map_write` batch takes. */
 const MAX_BATCH_NOTES = 150;
 
+const MAP_DETAILS = ["summary", "description", "full"] as const satisfies readonly MapDetail[];
 const READ_PARAMS = obj({
-  directory: opt(str({ description: `A directory (${DIRECTORY_HINT}): its page` })),
-  file: opt(str({ description: `A file (${FILE_HINT}): its note and content hash` })),
+  directories: opt(arr(str(), { description: `Directories (${DIRECTORY_HINT}): their views`, minItems: 1 })),
+  files: opt(
+    union([arr(str(), { minItems: 1 }), bool()], {
+      description: `A list of files (${FILE_HINT}): their views, a file's full view holds the content hash a note write passes back; \`true\` without \`directories\`: the index with each directory's files`,
+    }),
+  ),
+  detail: opt(oneOf(MAP_DETAILS, { description: "Views: summary, description or full; default full for one path, description for several" })),
 });
+type ReadParams = Static<typeof READ_PARAMS>;
 const NOTE_REQUIRED_FIELDS = {
   file: str({ description: `Note: the file (${FILE_HINT})` }),
   contentHash: str({ description: "Note: the content hash map_read gave for the file" }),
-  summary: str({ description: "Note: one line" }),
-  description: str({ description: "Note: what the file does and why it exists" }),
+  summary: str({ description: "Note and overview: one line" }),
+  description: str({ description: "Note: what the file does and why it exists; overview: what the directory is for and how its parts connect" }),
   consumes: lines("Note: what the file takes"),
   provides: lines("Note: what the file offers"),
 };
@@ -110,12 +123,18 @@ const NOTE_OPTIONAL_FIELDS = {
   invariants: opt(lines("Note: what must hold")),
   state: opt(lines("Note: the state it keeps")),
   facts: opt(lines("Note: free facts")),
+  entry: opt(str({ description: "Note: one line, what a reader enters the system through here; omit when nothing" })),
 };
 const NOTE_PARAMS = obj({ ...NOTE_REQUIRED_FIELDS, ...NOTE_OPTIONAL_FIELDS });
 const WRITE_PARAMS = obj({
   directory: opt(str({ description: `Overview: the directory (${DIRECTORY_HINT})` })),
   base: opt(str({ description: "Overview: the version you read; omit when it had none" })),
-  text: opt(str({ description: "Overview: the new text; omit to confirm the current one" })),
+  boundaries: opt(lines("Overview: what the directory must not depend on and who may depend on it")),
+  whereToChange: opt(
+    arr(obj({ change: str({ description: "A kind of change, one line" }), paths: arr(str(), { description: "The paths inside the directory that own it", minItems: 1 }) }), {
+      description: "Overview: where to change what",
+    }),
+  ),
   file: opt(NOTE_REQUIRED_FIELDS.file),
   contentHash: opt(NOTE_REQUIRED_FIELDS.contentHash),
   summary: opt(NOTE_REQUIRED_FIELDS.summary),
@@ -130,13 +149,14 @@ const WRITE_PARAMS = obj({
 });
 type WriteParams = Static<typeof WRITE_PARAMS>;
 type WriteField = keyof WriteParams;
-type OverviewParams = { directory: string; base?: string; text?: string };
+type OverviewParams = { directory: string; base?: string } & Partial<OverviewPartsWrite>;
 type NoteParams = Static<typeof NOTE_PARAMS>;
 
 /** The fields each mode of `map_write` requires and allows; a call names exactly one mode's. */
 const WRITE_MODES = {
-  overview: { required: ["directory"], optional: ["base", "text"] },
-  note: { required: ["file", "contentHash", "summary", "description", "consumes", "provides"], optional: ["invariants", "state", "facts"] },
+  overview: { required: ["directory", "summary", "description"], optional: ["base", "boundaries", "whereToChange"] },
+  overviewConfirm: { required: ["directory"], optional: ["base"] },
+  note: { required: ["file", "contentHash", "summary", "description", "consumes", "provides"], optional: ["invariants", "state", "facts", "entry"] },
   notes: { required: ["notes"], optional: [] },
   confirm: { required: ["confirm"], optional: [] },
 } satisfies Record<string, { required: WriteField[]; optional: WriteField[] }>;
@@ -149,33 +169,37 @@ function writeModeOf(params: WriteParams): WriteMode | undefined {
   return (Object.keys(WRITE_MODES) as WriteMode[]).find((mode) => isModeOf(WRITE_MODES[mode]));
 }
 
-/** `map_read` at `location`; a directory page read is logged for `reader`, nothing for null. */
-async function readMap(params: Static<typeof READ_PARAMS>, location: MapLocation, reader: MapAgent | null): Promise<MapToolResult> {
-  const { store, cwd } = location;
-  if (params.directory !== undefined && params.file !== undefined) return toolError("map_read: give `directory` or `file`, not both");
-  if (params.file !== undefined) return toolText(renderNote(await readNote(cwd, params.file, { store })));
-  if (params.directory !== undefined) return readDirectoryPage(params.directory, location, reader);
-  return toolText(await readModuleMap(cwd, { store }));
-}
-
-async function readDirectoryPage(directoryParam: string, location: MapLocation, reader: MapAgent | null): Promise<MapToolResult> {
+/** `map_read` at `location`; a directories read is logged for `reader`, nothing for null. */
+async function readMap(params: ReadParams, location: MapLocation, reader: MapAgent | null): Promise<MapToolResult> {
   const { store, cwd, commit } = location;
-  const directory = directoryPath(directoryParam);
-  const page = await readPage(cwd, directory, { store, commit });
+  const { directories, files, detail } = params;
+  const fileList = Array.isArray(files) ? files : undefined;
+  if (directories !== undefined && files !== undefined) return toolError("map_read: give `directories` or `files`, not both");
+  if (directories === undefined && fileList === undefined) {
+    if (detail !== undefined) return toolError("map_read: `detail` needs `directories` or `files`");
+    return toolText(renderRepositoryIndex(await readRepositoryIndex(cwd, { store, commit, files: files === true })));
+  }
+  const paths = directories?.map(directoryPath) ?? fileList!;
+  const viewDetail = detail ?? (paths.length === 1 ? "full" : "description");
+  const request: MapViewRequest = directories !== undefined ? { directories: paths, detail: viewDetail } : { files: paths, detail: viewDetail };
+  const entries = await readMapViews(cwd, request, { store, commit });
   if (reader !== null) {
     const { role, session, plan } = reader;
-    await recordMapUse(plan, [{ kind: "read", role, session, directory, overview: overviewState(page.overview) }]);
+    const reads = entries.flatMap((entry) =>
+      entry.kind === "directory" ? [{ kind: "read" as const, role, session, directory: entry.path, overview: directoryOverviewState(entry.state) }] : [],
+    );
+    await recordMapUse(plan, reads);
   }
-  return toolText(`${renderPage(page)}\n\n${await stateCountsOrError(cwd, page, { store, commit })}`);
+  return toolText(renderMapViews(entries));
 }
 
 async function writeMap(params: WriteParams, context: MapToolContext): Promise<MapToolResult> {
   const mode = writeModeOf(params);
-  if (mode === "overview") return writeDirectoryOverview(params as OverviewParams, context);
+  if (mode === "overview" || mode === "overviewConfirm") return writeDirectoryOverview(params as OverviewParams, context);
   if (mode === "note") return writeFileNote(params as NoteParams, context);
   if (mode === "notes") return writeFileNotes(params.notes!, context);
   if (mode === "confirm") return confirmFileNotes(params.confirm!, context);
-  return toolError("map_write: give exactly one mode's fields: overview {directory, base?, text?}, note {file, contentHash, summary, description, consumes, provides, invariants?, state?, facts?}, {notes} or {confirm}. Nothing was written");
+  return toolError("map_write: give exactly one mode's fields: overview {directory, base?, summary, description, boundaries?, whereToChange?}, its confirm {directory, base?}, note {file, contentHash, summary, description, consumes, provides, invariants?, state?, facts?, entry?}, {notes} or {confirm}. Nothing was written");
 }
 
 async function writeDirectoryOverview(params: OverviewParams, context: MapToolContext): Promise<MapToolResult> {
@@ -188,9 +212,11 @@ async function writeDirectoryOverview(params: OverviewParams, context: MapToolCo
     const allowed = writes.length === 0 ? "no directory" : writes.map(directoryName).join(", ");
     return toolError(`map_write: you may write only ${allowed}; not ${directoryName(directory)}. Nothing was written`);
   }
+  const { summary, description, boundaries, whereToChange } = params;
+  const parts = summary === undefined || description === undefined ? undefined : { summary, description, boundaries, whereToChange };
   let written: WriteResult;
   try {
-    written = await writeOverview({ store, repositoryDir: cwd, directory, base: params.base ?? null, author, text: params.text, commit });
+    written = await writeOverview({ store, repositoryDir: cwd, directory, base: params.base ?? null, author, parts, commit });
   } catch (error) {
     await recordWrite("refused");
     throw error;
@@ -199,7 +225,7 @@ async function writeDirectoryOverview(params: OverviewParams, context: MapToolCo
     await recordWrite("refused");
     return toolError(`map_write: the overview of ${directoryName(directory)} changed since version ${params.base ?? "(none)"}; nothing was written. The newer overview:\n\n${renderOverview(directory, commit, written.current)}`);
   }
-  const isReplace = params.text !== undefined;
+  const isReplace = parts !== undefined;
   await recordWrite(isReplace ? "replace" : "confirm");
   if (scoutDir !== undefined) await writtenLog(scoutDir).add({ path: directory }, author.id);
   return toolText(`${directoryName(directory)}: ${isReplace ? "replaced" : "confirmed"}, version ${written.overview.version}`, { directory, version: written.overview.version });
@@ -282,10 +308,17 @@ async function confirmFileNotes(paths: string[], context: MapToolContext): Promi
   return toolText(`confirmed: ${entries.map((entry) => entry.path).join(", ")}`, { paths: entries.map((entry) => entry.path) });
 }
 
-const MAP_READ: MapToolDefinition<Static<typeof READ_PARAMS>> = {
+const MAP_READ: MapToolDefinition<ReadParams> = {
   label: "Map read",
-  description: `Read the repository's map: without params the whole module map; \`directory\` its page (overview, files, child directories); \`file\` its note with the content hash a note write passes back.\n\n${NOTE_READER_GUIDANCE}`,
-  promptSnippet: "Read the repository's map: the module map, a directory's page or a file's note",
+  description: `Read the repository's map.
+- Without params: the repository index, every directory with its summary; \`files: true\` adds each directory's files
+- \`directories\` or \`files\` (a list, never both): their views at \`detail\` summary, description or full; default full for one path, description for several
+  - A directory's full view: its overview with version and stale reasons, its files with their states, subdirectories, entry points and imports
+  - A file's full view: its note with the content hash a note write passes back
+  - An unknown path is answered as unknown in its entry
+
+${NOTE_READER_GUIDANCE}`,
+  promptSnippet: "Read the repository's map: the index, or the views of directories or files",
   parameters: READ_PARAMS,
 };
 
@@ -294,14 +327,16 @@ const TOOLS: Record<MapToolName, MapToolRegistration> = {
   map_write: mapTool({
     label: "Map write",
     description: `Write the repository's map, in exactly one mode; a refused call writes nothing.
-- Overview {directory, base?, text?}: what the directory is for, how its files and child directories connect, what holds across them; markdown, at most 4,000 characters
-  - \`base\`: the overview's version you read (map_read or your context shows it); omit when the page had no overview
-  - Without \`text\`: confirms the current text as still true
+- Overview {directory, base?, summary, description, boundaries?, whereToChange?}: the directory's overview, written whole
+  - \`base\`: the overview's version you read (map_read or your context shows it); omit when the directory had no overview
+  - {directory, base?} alone: confirms the current overview as still true
   - Refused when the overview changed since \`base\`: the answer holds the newer one
   - A caller limited to its own directories (a scout's \`writes\`) is refused any other
-- Note {file, contentHash, summary, description, consumes, provides, invariants?, state?, facts?}: one file's note
+- Note {file, contentHash, summary, description, consumes, provides, invariants?, state?, facts?, entry?}: one file's note
 - Notes {notes}: up to ${MAX_BATCH_NOTES} notes, each with a note's fields, written one by one (a refused one blocks no other); prefer it to write more than one note
 - Confirm {confirm}: the files whose notes still hold for their content now
+
+${OVERVIEW_WRITER_GUIDANCE}
 
 ${NOTE_WRITER_GUIDANCE}`,
     promptSnippet: "Write or confirm a directory's overview or a file's note in the repository's map",

@@ -57,9 +57,9 @@ class ScoutOutput {
 }
 
 /**
- * The scout's brief: the declaration's parts, filled with the map of the directories it may write (module map and
- * overviews at its declaration's commit), concern, numbered questions and the report budget of its length; and the
- * overviews it delivered.
+ * The scout's brief: the declaration's parts, filled with the map of the directories it may write (the index of
+ * directories and their description views at its declaration's commit), concern, numbered questions and the report
+ * budget of its length; and the overviews it delivered.
  */
 export async function scoutBrief(declaration: ScoutDeclaration, root: string): Promise<ComposedPrompt & { delivered: DeliveredOverview[] }> {
   const questions = declaration.questions.map((question, index) => `${index + 1}. ${question}`).join("\n");

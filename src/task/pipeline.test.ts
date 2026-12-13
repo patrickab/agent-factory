@@ -13,6 +13,7 @@ const config: FactoryConfig = {
   task_gates: [],
   protected: ["factory.yaml", ...DEFAULT_PROTECTED],
   push: true,
+  render_map: true,
 };
 
 function snapshotOf(settings: Partial<Settings> = {}, round = 1, runFirstRound = 1): Snapshot {

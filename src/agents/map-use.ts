@@ -10,7 +10,7 @@ import { existsSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { choice, line, Log, record } from "memory-store";
-import type { Overview } from "repo-map";
+import type { DirectoryState, Overview } from "repo-map";
 import type { AgentRole } from "./agent-roles.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import { ifMissing, writeAtomic } from "../base/util.ts";
@@ -20,6 +20,11 @@ export type OverviewState = "current" | "stale" | "none";
 export function overviewState(overview: Overview | null): OverviewState {
   if (overview === null) return "none";
   return overview.stale.length === 0 ? "current" : "stale";
+}
+
+/** A map view's `DirectoryState` as this log records it. */
+export function directoryOverviewState(state: DirectoryState): OverviewState {
+  return state === "unexplored" ? "none" : state;
 }
 
 export type NoteOutcome = "write" | "confirm" | "refused";

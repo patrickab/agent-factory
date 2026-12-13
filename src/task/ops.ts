@@ -29,7 +29,7 @@ import {
   taskGit,
   treeDiff,
 } from "../base/git.ts";
-import { pushLanded, startLandHook } from "./land-hook.ts";
+import { pushLanded, renderLanded, startLandHook } from "./land-hook.ts";
 import { confirmCarriedNotes, mapGaps } from "./map-gaps.ts";
 import { mergeTask, prepareTaskBranch, rebaseWorktree } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
@@ -274,9 +274,10 @@ function landedCommit(drafts: Draft[]): string | null {
 }
 
 /**
- * Pushes the target and starts `hooks.after_land` once the merge entries `drafts` of a task outside a wave landed it on
- * its target (contract after-land-hook); the push's outcome follows the merge entry (`factory-push`). A hook that does
- * not start never undoes the merge: the task ends `done` all the same, its reason naming the landed commit and the cause.
+ * Renders the module map, pushes the target and starts `hooks.after_land` once the merge entries `drafts` of a task
+ * outside a wave landed it on its target (contract after-land-hook); push and hook get the render's tip, the push's
+ * outcome follows the merge entry (`factory-push`). A render that fails or a hook that does not start never undoes the
+ * merge: the task ends `done` all the same, its reason naming the cause.
  */
 async function withLandHook(deps: OpsDeps, current: Snapshot, drafts: Draft[]): Promise<Draft[]> {
   const commit = landedCommit(drafts);
@@ -287,16 +288,22 @@ async function withLandHook(deps: OpsDeps, current: Snapshot, drafts: Draft[]): 
     const { config } = await taskFiles(deps, current.task);
     const { primary } = await primaryCheckout(deps.session.runner.cleanup, deps.cwd);
     const branch = current.task.mainBranch;
-    const push = await pushLanded(primary, branch, commit, config);
-    if (push !== null) landedDrafts = drafts.flatMap((draft): Draft[] => (isMergeDraft(draft) ? [draft, customDraft("factory-push", { line: push.line })] : [draft]));
+    const render = await renderLanded(primary, branch, commit, config);
+    if (render.error !== null) landedDrafts = withDoneFailure(landedDrafts, render.error);
+    const push = await pushLanded(primary, branch, render.tip, config);
+    if (push !== null) landedDrafts = landedDrafts.flatMap((draft): Draft[] => (isMergeDraft(draft) ? [draft, customDraft("factory-push", { line: push.line })] : [draft]));
     const origin = (await sessionTask(deps.sessionId()))?.origin ?? null;
-    await startLandHook({ repo: primary, branch, commit, plan: null, origin, commands: config.hooks.after_land, pushError: push?.error ?? null }, process.env);
+    await startLandHook({ repo: primary, branch, commit: render.tip, plan: null, origin, commands: config.hooks.after_land, pushError: push?.error ?? null }, process.env);
     return landedDrafts;
   } catch (error) {
-    const failure = `hooks.after_land did not start for the landed commit ${commit}: ${errorText(error)}`;
-    const isDoneState = (draft: Draft): draft is CustomEntry<"factory-state"> => draft.type === "custom" && draft.customType === "factory-state" && draft.data.state === "done";
-    return landedDrafts.map((draft) => (isDoneState(draft) ? stateDraft("done", draft.data.round, `${draft.data.reason}; ${failure}`) : draft));
+    return withDoneFailure(landedDrafts, `hooks.after_land did not start for the landed commit ${commit}: ${errorText(error)}`);
   }
+}
+
+/** `drafts` with `failure` appended to the reason of their `done` state. */
+function withDoneFailure(drafts: Draft[], failure: string): Draft[] {
+  const isDoneState = (draft: Draft): draft is CustomEntry<"factory-state"> => draft.type === "custom" && draft.customType === "factory-state" && draft.data.state === "done";
+  return drafts.map((draft) => (isDoneState(draft) ? stateDraft("done", draft.data.round, `${draft.data.reason}; ${failure}`) : draft));
 }
 
 function isConfigError(error: unknown): boolean {

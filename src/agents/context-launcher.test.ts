@@ -68,10 +68,10 @@ test("compose's parts: stable ones join to system, volatile ones to first, named
   writeRoot({ "AGENTS.md": "AGENTS-RULES" });
   const joined = (parts: { text: string }[]): string => parts.map((part) => part.text).join("\n\n");
   for (const role of ["orchestrator", "scout"] as const) {
-    const context = await compose(role, { root, rolePrompt: "ROLE", moduleMap: "", concern: "CONCERN", tasks: "", header: "HEADER" });
+    const context = await compose(role, { root, rolePrompt: "ROLE", mapViews: "", concern: "CONCERN", tasks: "", header: "HEADER" });
     expect(joined(context.parts.filter((part) => part.stable))).toBe(context.system);
     expect(joined(context.parts.filter((part) => !part.stable))).toBe(context.first);
-    expect(context.parts.some((part) => part.name === "moduleMap" || part.name === "tasks")).toBe(false);
+    expect(context.parts.some((part) => part.name === "mapViews" || part.name === "tasks")).toBe(false);
     expect(context.parts.find((part) => part.name === "AGENTS.md")?.source).toBe(join(root, "AGENTS.md"));
     expect(context.parts.find((part) => part.name === (role === "scout" ? "concern" : "header"))?.source).toBe("input");
     for (const part of context.parts) expect(part.tokens).toBe(Math.ceil(part.chars / 4));

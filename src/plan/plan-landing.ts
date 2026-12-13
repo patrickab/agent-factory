@@ -6,6 +6,8 @@
  *   `<plan name>/fix-<n>` instead of failing (`declareFixWave`, its fix text and markers commit from `targetConflictFix`,
  *   `worktreeConflictFix`, `gateFailureFix`); past `PLAN_FIX_WAVES` it fails
  * - The report and the card lie above plan: the caller hands them down (`LandingCaller`)
+ * - After the landing the module map's render (`renderLanded`) may land on top; push and hook get its tip, the `landed`
+ *   event keeps the landed commit, a failed render is told in the landing note
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -18,7 +20,7 @@ import { factoryHome } from "../base/settings.ts";
 import { errorText, FactoryError, outputTail } from "../base/util.ts";
 import type { PlanState } from "../answers.ts";
 import type { RunnerEnv } from "../task/launch.ts";
-import { pushLanded, startLandHook } from "../task/land-hook.ts";
+import { pushLanded, renderLanded, startLandHook } from "../task/land-hook.ts";
 import { mergeTask, moveBranch, type FailedGateRun, type MergeResult } from "../task/merge.ts";
 import { passed } from "../task/state.ts";
 import { baseProof, failingProof, proofView, redProof } from "../wave/gates-prove.ts";
@@ -161,12 +163,13 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
   // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.
   const commit = result.merge.commit as string;
   await appendPlanEvent(plan.plan, { kind: "landed", target, commit });
-  const push = await pushLanded(plan.repo, target, commit, config);
-  const hook = { repo: plan.repo, branch: target, commit, plan: plan.plan, origin: origin ?? null, commands: config.hooks.after_land, pushError: push?.error ?? null };
+  const render = await renderLanded(plan.repo, target, commit, config);
+  const push = await pushLanded(plan.repo, target, render.tip, config);
+  const hook = { repo: plan.repo, branch: target, commit: render.tip, plan: plan.plan, origin: origin ?? null, commands: config.hooks.after_land, pushError: push?.error ?? null };
   await startLandHook(hook, env ?? process.env).catch((error: unknown) => {
     throw new FactoryError("failed", `plans.finish: ${plan.branch} landed on ${target} at ${commit} (${push?.line ?? "push: false"}), but hooks.after_land did not start: ${errorText(error)}`);
   });
-  await reportLanding(plan, waves, { target, commit }, caller);
+  await reportLanding(plan, waves, { target, commit, renderError: render.error }, caller);
   return { plan: plan.plan, branch: plan.branch, target, commit, alreadyLanded: false, push: push?.line ?? null };
 }
 
@@ -296,7 +299,7 @@ export function lastEndedWave(waves: WaveFile[]): WaveFile | undefined {
  * After a fresh landing: the plan's report is rewritten, the plan's card reaches the supervisor as a note on its last
  * ended wave, then the approval runs again, so specifications of other repositories that waited on this store get their wave.
  */
-async function reportLanding(plan: PlanState, waves: WaveFile[], landed: { target: string; commit: string }, { env, origin, writePlanReport, planCard }: LandingCaller): Promise<void> {
+async function reportLanding(plan: PlanState, waves: WaveFile[], landed: { target: string; commit: string; renderError: string | null }, { env, origin, writePlanReport, planCard }: LandingCaller): Promise<void> {
   const wave = lastEndedWave(waves);
   const landing = `plan ${plan.plan} landed on ${landed.target} at ${landed.commit}`;
   // The plan landed already: a report that cannot be written is told in the note, it does not fail the landing.
@@ -306,7 +309,8 @@ async function reportLanding(plan: PlanState, waves: WaveFile[], landed: { targe
   );
   if (wave !== undefined) {
     const landingCard = await planCard(plan.plan).catch((error: unknown) => card("plan", "quiet", landing, { text: `summary failed: ${errorText(error)}` }));
-    await noteToSupervisor(wave.declaration.id, `${landing}${reportFailure}`, null, "plan", landingCard);
+    const renderFailure = landed.renderError === null ? "" : `; ${landed.renderError}`;
+    await noteToSupervisor(wave.declaration.id, `${landing}${renderFailure}${reportFailure}`, null, "plan", landingCard);
   }
   try {
     await startApprovedPlan(plan.brainstormRepo, planNameOf(plan.plan), { origin, env });

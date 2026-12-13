@@ -63,8 +63,14 @@ test("a scout run end to end through startScout with the host's fake pi", async 
 });
 
 test("a done scout's report ends with a MEMORY section of its written log, and has none when it wrote nothing", async () => {
-  const cases: { writes: { directory: string; text: string }[]; memory: string | null }[] = [
-    { writes: [{ directory: "", text: "ROOT-OVERVIEW" }, { directory: "sub", text: "SUB-OVERVIEW" }], memory: "MEMORY\n- (the root)\n- sub" },
+  const cases: { writes: { directory: string; summary: string; description: string }[]; memory: string | null }[] = [
+    {
+      writes: [
+        { directory: "", summary: "ROOT-OVERVIEW", description: "ROOT-OVERVIEW" },
+        { directory: "sub", summary: "SUB-OVERVIEW", description: "SUB-OVERVIEW" },
+      ],
+      memory: "MEMORY\n- (the root)\n- sub",
+    },
     { writes: [], memory: null },
   ];
   for (const [index, { writes, memory }] of cases.entries()) {

@@ -43,32 +43,61 @@ beforeEach(() => {
   process.env.MEMORY_STORE_ROOT = storeRoot();
 });
 
-test("map_read answers the page with the overview's version; a write on an old base is refused with the newer one", async () => {
+const SRC_OVERVIEW = { summary: "SRC-SUMMARY", description: "SRC-DESCRIPTION" };
+
+test("map_read answers the index, with files on request", async () => {
+  const repo = repoWithSource();
+  const tools = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
+  await tools.write({ directory: "src", ...SRC_OVERVIEW });
+
+  const index = (await tools.read({})).content[0].text;
+  expect(index).toContain("SRC-SUMMARY");
+  expect(index).not.toContain("a.ts");
+  expect((await tools.read({ files: true })).content[0].text).toContain("a.ts");
+  expect((await readMapUse(PLAN)).filter((use) => use.kind === "read")).toEqual([]);
+});
+
+test("a structured overview is written, read in full with its version, confirmed, and refused on an old base", async () => {
   const repo = repoWithSource();
   const tools = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
 
-  const first = await tools.write({ directory: "src/", text: "FIRST" });
+  const first = await tools.write({
+    directory: "src/",
+    ...SRC_OVERVIEW,
+    boundaries: ["SRC-BOUNDARY"],
+    whereToChange: [{ change: "SRC-CHANGE", paths: ["src/a.ts"] }],
+  });
   expect(first.isError).toBeUndefined();
   const firstVersion = first.details!.version!;
-  const page = (await tools.read({ directory: "src" })).content[0].text;
-  expect(page).toContain(firstVersion);
-  expect(page).toContain("FIRST");
-  expect(page).toContain("A-HEADER");
+  const view = (await tools.read({ directories: ["src"] })).content[0].text;
+  for (const part of [firstVersion, "SRC-DESCRIPTION", "SRC-BOUNDARY", "SRC-CHANGE", "A-HEADER"]) expect(view).toContain(part);
 
-  const second = await tools.write({ directory: "src", base: firstVersion, text: "SECOND" });
-  const refused = await tools.write({ directory: "src", base: firstVersion, text: "THIRD" });
+  const confirmed = await tools.write({ directory: "src", base: firstVersion });
+  expect(confirmed.isError).toBeUndefined();
+  const refused = await tools.write({ directory: "src", base: firstVersion, summary: "LATE", description: "LATE" });
   expect(refused.isError).toBe(true);
-  expect(refused.content[0].text).toContain("SECOND");
-  expect(refused.content[0].text).toContain(second.details!.version!);
+  expect(refused.content[0].text).toContain(confirmed.details!.version!);
   const overview = (await readPage(repo, "src", { store: "repo" })).overview;
-  expect(overview).toMatchObject({ text: "SECOND", version: second.details!.version });
+  expect(overview).toMatchObject({ version: confirmed.details!.version, parts: { summary: "SRC-SUMMARY", boundaries: ["SRC-BOUNDARY"] } });
 
-  const uses = (await readMapUse(PLAN)).map(({ at: _at, ...use }) => use);
-  expect(uses).toEqual([
-    { kind: "write", role: "coder", session: "session-1", author: "task-1", directory: "src", outcome: "replace" },
-    { kind: "read", role: "coder", session: "session-1", directory: "src", overview: "current" },
-    { kind: "write", role: "coder", session: "session-1", author: "task-1", directory: "src", outcome: "replace" },
-    { kind: "write", role: "coder", session: "session-1", author: "task-1", directory: "src", outcome: "refused" },
+  const writes = (await readMapUse(PLAN)).flatMap((use) => (use.kind === "write" ? [use.outcome] : []));
+  expect(writes).toEqual(["replace", "confirm", "refused"]);
+});
+
+test("a directories list logs one read per found directory and answers an unknown one as unknown; several default to description", async () => {
+  const repo = repoWithSource();
+  const tools = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
+  const written = await tools.write({ directory: "src", ...SRC_OVERVIEW });
+
+  const views = (await tools.read({ directories: ["src", "missing", ""] })).content[0].text;
+  expect(views).toContain("SRC-DESCRIPTION");
+  expect(views).toContain("unknown");
+  expect(views).not.toContain(written.details!.version!);
+
+  const reads = (await readMapUse(PLAN)).flatMap((use) => (use.kind === "read" ? [[use.directory, use.overview]] : []));
+  expect(reads).toEqual([
+    ["src", "current"],
+    ["", "none"],
   ]);
 });
 
@@ -78,7 +107,7 @@ test("a coder's overview of its uncommitted change is current once the same cont
   const snapshot = await snapshotCommit(runCommand, repo, "snapshot");
   const tools = mapTools(await mapToolContext(repo, snapshot, CODER));
 
-  expect((await tools.write({ directory: "src", text: "A AND B" })).isError).toBeUndefined();
+  expect((await tools.write({ directory: "src", ...SRC_OVERVIEW })).isError).toBeUndefined();
   const staleAtHead = (await readPage(repo, "src", { store: "repo" })).overview!;
   expect(staleAtHead.stale).toEqual([{ kind: "file_removed", path: "src/b.ts" }]);
 
@@ -94,10 +123,10 @@ test("a scout's write outside its writes is refused and writes nothing; an accep
   const scout: MapAgent = { role: "scout", author: { role: "scout", id: "scout-1" }, plan: PLAN, session: "" };
   const tools = mapTools({ ...(await mapToolContext(repo, await headCommit(repo), scout)), writes: ["src"], scoutDir });
 
-  const outside = await tools.write({ directory: "", text: "ROOT" });
+  const outside = await tools.write({ directory: "", summary: "ROOT", description: "ROOT" });
   expect(outside.isError).toBe(true);
   expect((await readPage(repo, "", { store: "repo" })).overview).toBeNull();
-  expect((await tools.write({ directory: "./src", text: "SRC" })).isError).toBeUndefined();
+  expect((await tools.write({ directory: "./src", ...SRC_OVERVIEW })).isError).toBeUndefined();
 
   expect((await writtenLog(scoutDir).state()).map((item) => item.path)).toEqual(["src"]);
   expect((await readMapUse(PLAN)).map((use) => use.kind === "write" && [use.role, use.author, use.directory, use.outcome])).toEqual([
@@ -110,7 +139,7 @@ const NOTE = { summary: "Exports a", description: "Holds the constant a.", consu
 
 /** The content hash `map_read` shows for `file`. */
 async function contentHashRead(tools: ReturnType<typeof mapTools>, file: string): Promise<string> {
-  const note = (await tools.read({ file })).content[0].text;
+  const note = (await tools.read({ files: [file] })).content[0].text;
   return note.match(/Content hash: `([^`]+)`/)![1]!;
 }
 
@@ -159,27 +188,24 @@ test("a scout with empty writes may write a note but not an overview", async () 
   const scout: MapAgent = { role: "scout", author: { role: "scout", id: "scout-1" }, plan: PLAN, session: "" };
   const tools = mapTools({ ...(await mapToolContext(repo, await headCommit(repo), scout)), writes: [], scoutDir });
 
-  expect((await tools.write({ directory: "src", text: "SRC" })).isError).toBe(true);
+  expect((await tools.write({ directory: "src", ...SRC_OVERVIEW })).isError).toBe(true);
   expect((await tools.write({ file: "src/a.ts", contentHash: await contentHashRead(tools, "src/a.ts"), ...NOTE })).isError).toBeUndefined();
 
   expect((await readNote(repo, "src/a.ts", { store: "repo" })).note).toMatchObject({ author: scout.author });
   expect((await writtenLog(scoutDir).state()).map((item) => item.path)).toEqual(["src/a.ts"]);
 });
 
-test("map_read of a directory holding a stale and an unexplored file answers counts matching them", async () => {
+test("a files list answers an unknown file as unknown beside the found ones; a note's entry line is stored and shown", async () => {
   const repo = repoWithSource();
-  // Without a header comment and a note, a file is unexplored.
-  writeFileSync(join(repo, "src/b.ts"), "export const b = 2;\n");
-  git(repo, "add", "-A");
-  git(repo, "commit", "--quiet", "-m", "b");
   const tools = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
-  await tools.write({ file: "src/a.ts", contentHash: await contentHashRead(tools, "src/a.ts"), ...NOTE });
-  writeFileSync(join(repo, "src/a.ts"), "/** A-HEADER */\nexport const a = 3;\n");
-  git(repo, "commit", "--quiet", "-am", "a changed");
-  const atHead = mapTools(await mapToolContext(repo, await headCommit(repo), CODER));
+  const written = await tools.write({ file: "src/a.ts", contentHash: await contentHashRead(tools, "src/a.ts"), ...NOTE, entry: "A-ENTRY" });
+  expect(written.isError).toBeUndefined();
+  expect((await readNote(repo, "src/a.ts", { store: "repo" })).note).toMatchObject({ entry: "A-ENTRY" });
 
-  const page = (await atHead.read({ directory: "src" })).content[0].text;
-  expect(page).toContain("1 unexplored, 1 stale, 0 check, of 2 files");
+  const views = (await tools.read({ files: ["src/a.ts", "src/missing.ts"] })).content[0].text;
+  expect(views).toContain("A-ENTRY");
+  expect(views).toContain("unknown");
+  expect(views).not.toContain("Content hash");
 });
 
 /** A repository with `src/a.ts` and `src/f0.ts` … `src/f{count - 1}.ts`, committed. */

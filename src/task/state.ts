@@ -392,11 +392,11 @@ export function mapGapsFeedback(round: number, { headerless, staleOverviews, sta
     const directoryName = (directory: string) => (directory === "" ? "the root" : directory);
     const reasonText = (reason: StaleReason) => `${reason.kind} ${reason.path}`;
     const overviews = staleOverviews.map(({ directory, reasons }) => `- ${directoryName(directory)}: ${reasons.map(reasonText).join(", ")}`).join("\n");
-    parts.push(`Directory overviews your change made stale; read each with map_read, then map_write it: without text to confirm it, with text when it no longer holds:\n${overviews}`);
+    parts.push(`Directory overviews your change made stale; read each with map_read (directories), then map_write it: directory and base alone confirm it, a new summary and description replace it when it no longer holds:\n${overviews}`);
   }
   if (staleNotes.length > 0) {
     const files = staleNotes.map((path) => `- ${path}`).join("\n");
-    parts.push(`Files whose note is stale; the task does not merge while one is. Read each note with map_read (file), then map_write it: rewrite the note when it no longer holds, else confirm it:\n${files}`);
+    parts.push(`Files whose note is stale; the task does not merge while one is. Read each note with map_read (files), then map_write it: rewrite the note when it no longer holds, else confirm it:\n${files}`);
   }
   parts.push("Then stop.");
   return parts.join("\n\n");

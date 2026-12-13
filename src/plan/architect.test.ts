@@ -94,7 +94,7 @@ describe("runArchitect", () => {
     const brief = readFileSync(join(architectDir(plan.store), turn.id, "brief.md"), "utf8");
     for (const part of ["THE PLAN DOCUMENT", "- a.txt", "core rules hold"]) expect(brief).toContain(part);
     expect(brief).not.toContain("## The reading lists of the waves not started");
-    const architectOrder = ["## The module map", "## The plan\n", "## The plan's contracts", "# Architecting the plan", "The code is in"].map((part) => brief.indexOf(part));
+    const architectOrder = ["## The map's index", "## The plan\n", "## The plan's contracts", "# Architecting the plan", "The code is in"].map((part) => brief.indexOf(part));
     expect(architectOrder.every((index, at) => index >= 0 && (at === 0 || index > architectOrder[at - 1]!))).toBe(true);
 
     const rpc = noted<{ type: string; provider?: string; modelId?: string; level?: string }>("rpc");
