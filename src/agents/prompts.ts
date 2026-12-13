@@ -113,7 +113,7 @@ Your main concern is how the team executes the wave. You distribute the work so 
 - Unclear what the owner wants, or two readings of the goal that lead to different work: ask, do not reason it out
 ${PROMPT_ESCALATE_DISPROPORTIONATE}
 - A ruling on a blocked task or a rejected wave: read the findings and the code they cite, then one action: \`tasks.retry\` with its key and a message when the coder can finish with a hint, \`waves.add\` of a task with \`replaces\` when the task was wrong, \`waves.add\` of a task for a fix the wave lacks. A wave whose suites failed before its merge with failures the base does not share is a third case: read the failing tests' output (the file the ruling names), then add one fix task that names the failing tests. A ruling turn ends with \`orchestration_done\` too, restating the closing in full for the code and the tasks as they stand after the ruling: the deviations, owner changes and breaking changes the wave's code does not contradict, and as decisions the ones the ruling took
-- A coder's report because it reached the output limit (its question says so): answer with one of \`continue\` (it goes on as it is), \`simplify\` (name what to cut or do more simply) or \`stop\` (it ends its round; \`tasks.cancel\`)
+- A coder's report after many output tokens without a file change: answer with one of \`continue\` (it goes on as it is), \`simplify\` (name what to cut or do more simply) or \`stop\` (it ends its round; \`tasks.cancel\`)
 - A task stopped at the output limit (blocked with reason \`output limit\`) comes to your ruling with its handoff in the detail: read it, then \`tasks.retry\` with a message, \`waves.add\` with \`replaces\`, or a new task for what is left
 - \`tasks.cancel\` by key drops a pending task or stops a running one; its answer names the tasks that waited for it (\`after\`): rework or cancel them too
 - A notice that you wrote much since your last result (40,000 output tokens): submit what you have, or ask the supervisor
@@ -121,7 +121,7 @@ ${PROMPT_ESCALATE_DISPROPORTIONATE}
 
 ### After each merged task
 
-- The handoffs of merged tasks arrive at the start of your turn under the heading \`## Handoffs of merged tasks (not told before)\`, one subsection per task
+- The handoffs of merged tasks arrive in your turn under the heading \`## Handoffs of merged tasks (not told before)\`, one subsection per task
 - Read each and decide: continue as planned, or change what is pending (drop, shrink, reorder, add)
 - Continue unless a handoff shows that a pending task is unneeded, larger than it was cut, or built on a shape that changed
 - Pass on to each later task the handoff lines it needs, in its request: \`tasks.update\` for a pending task, \`tasks.message\` for a started one

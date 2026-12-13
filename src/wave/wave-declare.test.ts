@@ -122,16 +122,15 @@ describe("waves", () => {
     const wave = await startWave(repo, [spec("a")]);
     await stopWaveRunners(wave.id);
     const tasks = [
-      { ...spec("p"), files: ["src/y.ts"] },
-      { ...spec("q"), files: ["src/y.ts"] },
-      { ...spec("r"), files: ["src/z.ts"] },
-      { ...spec("s"), files: ["src/z.ts"] },
+      { ...spec("y-one"), files: ["src/y.ts"] },
+      { ...spec("y-two"), files: ["src/y.ts"] },
+      { ...spec("z-one"), files: ["src/z.ts"] },
+      { ...spec("z-two"), files: ["src/z.ts"] },
     ];
     const error = await callAction("waves.add", { id: wave.id, tasks }).catch((caught: unknown) => caught as FactoryError);
     expect(error).toBeInstanceOf(FactoryError);
     expect((error as FactoryError).code).toBe("refused");
-    expect((error as FactoryError).message).toContain("tasks p and q");
-    expect((error as FactoryError).message).toContain("tasks r and s");
+    for (const key of ["y-one", "y-two", "z-one", "z-two"]) expect((error as FactoryError).message).toContain(key);
   });
 
   test("a wave's small task runs its coder on the small model, its neighbour and the reviewer on the big one", async () => {

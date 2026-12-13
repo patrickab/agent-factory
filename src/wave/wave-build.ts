@@ -22,6 +22,7 @@ import type { TaskView } from "../task/task-views.ts";
 import { tasksById } from "../task/tasks.ts";
 import { allCancelled, readyForReview, stackOf, strandedKeys, stuckKeys, type TaskStates, waveTaskState } from "./wave-tasks.ts";
 import { MARKER_POLL_MS, type FactoryToolCall, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, reviewEachDeps } from "./wave-process.ts";
+import { OUTPUT_LIMIT_REASON } from "../task/output-limits.ts";
 
 /**
  * `orchestrating`: one turn of the wave's own orchestrator on its goal, after its coders' open questions. A goal changed after
@@ -250,7 +251,7 @@ async function ruleOnBlockedTask(fold: WaveFold, views: ReadonlyMap<string, Task
   if (blocked === undefined) return false;
   const [key, task] = blocked;
   const findings = (task.review?.findings ?? []).map(findingLine);
-  const handoff = task.reason === "output limit" ? (task.lastMessage ?? "") : "";
+  const handoff = task.reason === OUTPUT_LIMIT_REASON ? (task.lastMessage ?? "") : "";
   await rule(fold, { id: task.id, key }, [task.reason ?? "", task.failure ?? "", handoff, ...findings].filter((line) => line !== "").join("\n"));
   return true;
 }

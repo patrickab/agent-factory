@@ -59,10 +59,15 @@ function replacements(specs: readonly unknown[], fold: WaveFold, states: TaskSta
   return replacing;
 }
 
+/** A task's `after` with each replaced key swapped for its replacement. */
+function retargetedAfter(task: WaveFold["tasks"][number], replacing: ReadonlyMap<string, string>): string[] {
+  return (task.after ?? []).map((key) => replacing.get(key) ?? key);
+}
+
 /** The new task takes each replaced one's place in every `after`. */
 function retargetEvents(fold: WaveFold, replacing: ReadonlyMap<string, string>): NewWaveEvent[] {
   const waiting = fold.tasks.filter((task) => (task.after ?? []).some((key) => replacing.has(key)));
-  return waiting.map((task) => ({ kind: "update", key: task.key, after: (task.after ?? []).map((key) => replacing.get(key) ?? key) }));
+  return waiting.map((task) => ({ kind: "update", key: task.key, after: retargetedAfter(task, replacing) }));
 }
 
 /** A `specifications` param: specification ids, duplicates dropped, order kept; undefined when not given. */
@@ -201,7 +206,7 @@ export async function addWaveTasks(waveId: string, tasks: unknown[], env: Runner
     // Done and cancelled tasks change no file any more; a replaced one is cancelled below.
     const isOpen = (task: WaveFold["tasks"][number]) => !replacing.has(task.key) && !task.dropped && states.get(task.key) !== "done" && states.get(task.key) !== "cancelled";
     // The retarget events rewrite `after` the same way, so the check sees the order as it will stand.
-    const retargeted = (task: WaveFold["tasks"][number]) => ({ ...task, after: (task.after ?? []).map((key) => replacing.get(key) ?? key) });
+    const retargeted = (task: WaveFold["tasks"][number]) => ({ ...task, after: retargetedAfter(task, replacing) });
     checkFileOverlaps([...fold.tasks.filter(isOpen).map(retargeted), ...added]);
     // The supervisor acts on a wave whose pending tasks can never start: they leave it (count as cancelled).
     // A replaced task that never started is dropped with them; one that started is cancelled after the append.

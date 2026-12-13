@@ -7,6 +7,7 @@
  */
 import { type AgentLaunch, type PointsSummary, type State, type TaskRole, type ThinkingLevel, type Tier, type Timeout, type WaveDeclaration, type WaveGate, type WaveMerge, type WaveReason, type WaveReview, type WaveStage, type WaveUpdate } from "../answers.ts";
 import type { GateStep } from "../task/gates.ts";
+import { OUTPUT_LIMIT_REASON } from "../task/output-limits.ts";
 import type { ContractChange } from "./contracts.ts";
 import type { FactoryCard } from "../base/card.ts";
 import type { Kept } from "../agents/metrics.ts";
@@ -177,7 +178,7 @@ export function awaitsWaveRuling(stage: WaveStage, isOrchestrated: boolean, even
 
 /** A wave task's block its orchestrator rules on: its rounds used up (`max_rounds: <gates or review>`) or stopped at the output limit (`output limit`), its runner gone. */
 export function isRoundsBlock(task: { state: State | null; reason: string | null; running: boolean; interrupted: boolean }): boolean {
-  return task.state === "blocked" && (task.reason?.startsWith("max_rounds") === true || task.reason === "output limit") && !task.running && !task.interrupted;
+  return task.state === "blocked" && (task.reason?.startsWith("max_rounds") === true || task.reason === OUTPUT_LIMIT_REASON) && !task.running && !task.interrupted;
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
