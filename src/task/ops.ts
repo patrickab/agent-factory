@@ -83,7 +83,7 @@ export interface OpsDeps {
   /**
    * The wave this task belongs to, null outside a wave, and why the task's merge must not land now (its wave's review
    * began: invariant 2), null when it may. A wave's task merges into the wave's branch with `gates` and `task_gates`
-   * (env `FACTORY_BASE`), not `merge_gates`: the wave runs those.
+   * (env `FACTORY_BASE` and `FACTORY_CHANGED`, contract task-gate-env), not `merge_gates`: the wave runs those.
    */
   wave(): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[] } | null>;
 }
@@ -180,7 +180,7 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
     cancelled: () => runner.cancelled,
     pendingMessages: () => deps.hasPendingMessages(),
     config: () => taskFilesNow.config,
-    checkout: { root, exec: runner.run, cleanup: runner.cleanup },
+    checkout: { root, exec: runner.run, cleanup: runner.cleanup, base: () => taskBase(runner.run, root, task) },
     diff: async () => treeDiff(runner.run, root, await taskBase(runner.run, root, task), await snapshotTree(runner.run, root)),
     merge: async (config) => {
       const round = session.snapshot?.round ?? 0;

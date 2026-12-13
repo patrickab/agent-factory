@@ -269,7 +269,7 @@ export function planView(over: Partial<PlanView> = {}): PlanView {
 const LISTED = [waveLook({ view: wave({ plan: PLAN }) }), waveLook({ view: wave({ id: "77b0c2e1-0000-4000-8000-000000000000", tag: "factory/w0", stage: "merged" }), agents: [], ended: "2025-01-02T10:30:00.000Z" })];
 
 const PLAN_NAME = planNameOf(PLAN);
-const LISTED_INPUT: TreeInput = { waves: LISTED, plans: [planView()], maps: {}, planIdentities: { [PLAN]: { key: PLAN, name: PLAN_NAME } }, others: [], ended: [], unknown: [], brainstorm: null, window: LISTED_WINDOW };
+const LISTED_INPUT: TreeInput = { waves: LISTED, plans: [planView()], maps: {}, planIdentities: { [PLAN]: { key: PLAN, name: PLAN_NAME } }, others: [], ended: [], unknown: [], brainstorm: null, window: LISTED_WINDOW, at: NOW };
 const SPECIFICATION: PlanSpecification = {
   id: "specification-1",
   title: "feat(waves): declare a wave",

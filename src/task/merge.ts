@@ -91,7 +91,7 @@ export interface MergeInput {
   gates?: string[][];
   /** The gates the task's rounds ran: merge gates equal to them on an unmoved base would only repeat them. Default `config.gates`. */
   roundGates?: string[][];
-  /** Run the gates with env `FACTORY_BASE` = the commit the rebased branch sits on (`taskBase` after the rebase). */
+  /** Run the gates as task gates: `FACTORY_BASE` = the commit the rebased branch sits on, and `FACTORY_CHANGED` (contract task-gate-env). */
   baseEnv?: boolean;
   /** A commit these gates already passed on (a wave's review): they are skipped when the rebased HEAD is that commit. */
   gated?: string | null;
@@ -401,7 +401,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
         root,
         exec,
         cleanup,
-        ...(input.baseEnv ? { env: { FACTORY_BASE: onto } } : {}),
+        ...(input.baseEnv ? { base: async () => onto } : {}),
         // A type check of `gates` must not queue behind test runs: it takes the gates queue, every other command a test slot.
         gatesQueue: config.gates,
         // Checked clean above: what lies untracked after the gates is their output, which a retry must not see.

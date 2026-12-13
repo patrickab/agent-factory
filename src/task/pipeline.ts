@@ -25,8 +25,8 @@ export interface PipelineSteps {
   /** True when a user message is queued: it starts a coder turn as soon as the round's pipeline returns. */
   pendingMessages(): boolean;
   config(): FactoryConfig;
-  /** The task's checkout the round's gates run in. */
-  checkout: Pick<GateTree, "root" | "exec" | "cleanup">;
+  /** The task's checkout the round's gates run in, `base` the commit the task branched from (as its diff is taken). */
+  checkout: Pick<GateTree, "root" | "exec" | "cleanup" | "base">;
   diff(): Promise<TaskDiff>;
   merge(config: FactoryConfig): Promise<MergeOutcome>;
   /** The conflicting files of a rebase in progress in the folder of the task's run, null when none is. */

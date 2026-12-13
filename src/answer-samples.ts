@@ -378,7 +378,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             {
               "mark": "working",
               "time": 60000,
-              "context": 4000,
+              "context": 2000,
               "tier": "big",
               "count": null,
               "type": "orchestrator",
@@ -404,7 +404,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             {
               "mark": "waiting",
               "time": 60000,
-              "context": 4000,
+              "context": 2000,
               "tier": "big",
               "count": null,
               "type": "reviewer",
@@ -428,7 +428,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             {
               "mark": "working",
               "time": 60000,
-              "context": 4000,
+              "context": 2000,
               "tier": "big",
               "count": null,
               "type": "coder",
@@ -475,7 +475,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             {
               "mark": "working",
               "time": 60000,
-              "context": 4000,
+              "context": 2000,
               "tier": "big",
               "count": null,
               "type": "scout",
@@ -517,7 +517,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
                 {
                   "mark": "done",
                   "time": 60000,
-                  "context": 4000,
+                  "context": 2000,
                   "tier": "big",
                   "count": null,
                   "type": "coder",
@@ -726,7 +726,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             {
               "mark": "done",
               "time": 300000,
-              "context": 4000,
+              "context": 10,
               "tier": "big",
               "count": null,
               "type": "architect",
@@ -773,7 +773,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
                 {
                   "mark": "working",
                   "time": 60000,
-                  "context": 4000,
+                  "context": 2000,
                   "tier": "big",
                   "count": null,
                   "type": "orchestrator",
@@ -799,7 +799,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
                 {
                   "mark": "waiting",
                   "time": 60000,
-                  "context": 4000,
+                  "context": 2000,
                   "tier": "big",
                   "count": null,
                   "type": "reviewer",
@@ -823,7 +823,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
                 {
                   "mark": "working",
                   "time": 60000,
-                  "context": 4000,
+                  "context": 2000,
                   "tier": "big",
                   "count": null,
                   "type": "coder",
@@ -870,7 +870,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
                 {
                   "mark": "working",
                   "time": 60000,
-                  "context": 4000,
+                  "context": 2000,
                   "tier": "big",
                   "count": null,
                   "type": "scout",
@@ -912,7 +912,7 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
                     {
                       "mark": "done",
                       "time": 60000,
-                      "context": 4000,
+                      "context": 2000,
                       "tier": "big",
                       "count": null,
                       "type": "coder",

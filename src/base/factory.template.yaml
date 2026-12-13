@@ -23,8 +23,37 @@ hooks:
 # gates: after every turn of a wave's task and at every merge.
 # Fast checks only: lint, types, format.
 gates: []
-# task_gates: optional extra commands at a task's merge, after gates (env FACTORY_BASE).
+# task_gates: optional extra commands at a task's merge, after gates: the tests the change can reach.
+# A task's gate runs (gates in a round, gates and task_gates at its merge) get two variables, both or neither:
+#   FACTORY_BASE     the full sha the change is measured against (its branch point; at the merge, what it is rebased on)
+#   FACTORY_CHANGED  a file outside the worktree: the changed paths (committed, staged, unstaged, untracked; a rename
+#                    lists both, a deleted path too), one per line, sorted; empty when nothing changed
+# merge_gates, gates.prove, a plan branch's gates and a landing get neither and run the whole suite: a reduced run
+# never decides what a wave or plan lands. Unset variables (the factory could not list the change): run everything.
+# A step may print one selection line, which the task records; it never changes the verdict (the exit code's):
+#   factory-tests: <selected>/<total>     ran <selected> of <total> test files
+#   factory-tests: all <reason>           ran every test, and why
 task_gates: []
+# A runner without a related mode (bun test, pytest): run the test files repo-map selects. Its answer is one path
+# per line, nothing (no test reached) or `all` and a reason; pass the lines of $FACTORY_CHANGED as extra arguments
+# to name the change instead of diffing FACTORY_BASE against the worktree.
+# task_gates:
+#   - - bash
+#     - -c
+#     - |
+#       run() { exec bun test "$@"; }       # pytest: exec pytest "$@"
+#       pattern='*.test.ts'                 # pytest: '*test_*.py'
+#       everything() { echo "factory-tests: all $1"; run; }
+#       [ -n "$FACTORY_BASE" ] || everything "FACTORY_BASE is unset"
+#       answer=$(repo-map affected-tests . --base "$FACTORY_BASE") || everything "repo-map failed"
+#       reason=$(sed -n 2p <<<"$answer"); [ "$(head -n 1 <<<"$answer")" != all ] || everything "${reason:-repo-map}"
+#       selected=$(grep -c . <<<"$answer"); total=$(git ls-files "$pattern" | wc -l)
+#       echo "factory-tests: $selected/$total"
+#       [ "$selected" -gt 0 ] || exit 0
+#       mapfile -t tests < <(sed 's|^|./|' <<<"$answer"); run "${tests[@]}"
+# A runner with a related mode (vitest): hand it the changed paths; nothing changed runs nothing.
+# task_gates:
+#   - [bash, -c, '[ -n "$FACTORY_CHANGED" ] || { echo "factory-tests: all FACTORY_CHANGED is unset"; exec npx vitest run; }; exec xargs -r -d "\n" -a "$FACTORY_CHANGED" npx vitest related --run']
 # merge_gates: once per wave before its review. Every check and the whole suite(s).
 merge_gates: []
 # render_map: a landing first commits the rendered map (.docs/module-map.md, .docs/map/) on the target when it changed. Default true.

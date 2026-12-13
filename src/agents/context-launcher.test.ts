@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { compose } from "./context-launcher.ts";
-import { PROMPT_ORCHESTRATOR, SCOUT_BRIEF_INSTRUCTION } from "./prompts.ts";
+import { PROMPT_ARCHITECT, PROMPT_CODER, PROMPT_DOCUMENTER, PROMPT_ESCALATE_DISPROPORTIONATE, PROMPT_ORCHESTRATOR, PROMPT_REVIEWER, PROMPT_SCOUT, SCOUT_BRIEF_INSTRUCTION } from "./prompts.ts";
 import { agentConfigPath } from "../base/settings.ts";
 
 let root: string;
@@ -86,4 +86,14 @@ test("the roles that write files get the rule against shell writes, a reader rol
   const writingFilesRule = "**Writing files**";
   for (const role of ["coder", "documenter"] as const) expect((await compose(role, { root })).system).toContain(writingFilesRule);
   expect((await compose("reviewer-fit", { root })).system).not.toContain(writingFilesRule);
+});
+
+test("the orchestrator, the architect and the coder get the escalation line, no other role does", () => {
+  for (const prompt of [PROMPT_ORCHESTRATOR, PROMPT_ARCHITECT, PROMPT_CODER]) expect(prompt).toContain(PROMPT_ESCALATE_DISPROPORTIONATE);
+  for (const prompt of [PROMPT_DOCUMENTER, PROMPT_REVIEWER, PROMPT_SCOUT]) expect(prompt).not.toContain(PROMPT_ESCALATE_DISPROPORTIONATE);
+});
+
+test("the coder and the documenter end their report with a handoff, the reviewer does not", () => {
+  for (const prompt of [PROMPT_CODER, PROMPT_DOCUMENTER]) expect(prompt).toContain("**Handoff**");
+  expect(PROMPT_REVIEWER).not.toContain("**Handoff**");
 });

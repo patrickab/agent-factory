@@ -11,7 +11,7 @@ import type { CommitMessage } from "./commitmsg.ts";
 import type { MapGaps } from "./map-gaps.ts";
 import type { AgentLaunch, Finding, MergeData, MinorFinding, NoteData, Settings, State, TaskRole, Timeout, Usage } from "../answers.ts";
 import type { CommandResult } from "../base/run.ts";
-import type { GateStep } from "./gates.ts";
+import type { GateStep, TestSelection } from "./gates.ts";
 
 /** `factoryTurn`: resting, but the next step is the factory's (a watcher does not count it as rest). */
 const STATES: Record<State, { rests: boolean; factoryTurn?: true; final?: true }> = {
@@ -149,6 +149,8 @@ export interface Snapshot {
   minors: MinorFinding[];
   /** The `flaky` names of the gate records, in order, each once. */
   flaky: string[];
+  /** The selection of the latest gate step that printed one (`GateStep.selection`). */
+  testSelection?: TestSelection;
   /** The commit the last successful merge landed for the task (`MergeData.commit`). */
   mergedCommit: string | null;
   /** The last successful merge's `MergeData.files` and `MergeData.config`. */
@@ -248,7 +250,8 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
     if (!snapshot) return undefined;
     const { since, ms } = snapshot.spent;
     const spent = { since, ms: { ...ms, [snapshot.state]: (ms[snapshot.state] ?? 0) - gate.durationMs, gates: (ms.gates ?? 0) + gate.durationMs } };
-    return { ...snapshot, failure: failedGateText(gate) ?? snapshot.failure, flaky: [...new Set([...snapshot.flaky, ...(gate.flaky ?? [])])], spent };
+    const testSelection = gate.selection ?? snapshot.testSelection;
+    return { ...snapshot, failure: failedGateText(gate) ?? snapshot.failure, flaky: [...new Set([...snapshot.flaky, ...(gate.flaky ?? [])])], spent, ...(testSelection ? { testSelection } : {}) };
   },
   "factory-review": (snapshot, { round, status, approved, findings }) =>
     snapshot && { ...snapshot, review: { round, status, approved, findings }, minors: [...snapshot.minors, ...minorFindings(round, findings)] },

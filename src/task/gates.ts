@@ -5,8 +5,15 @@
  *   `INFRA_EXIT`, a kill or a timeout, nor for a step whose trailer (`rerunsTrailer`, last output line) says it reran itself
  * - Each run holds a slot: the gates queue for a step of `gatesQueue`, else the test queue (`test-slots.ts`)
  * - Throws only for an empty root or its own git failure; a failing command is a verdict
+ * - A task gate run (`base` set) gives each step `FACTORY_BASE` and `FACTORY_CHANGED` (contract task-gate-env), computed
+ *   before the step from the worktree as it is then; a git failure computing them leaves both unset and the step runs
+ * - A task gate step's whole output may hold the selection line (`factory-tests: …`, contract task-gate-env): its step
+ *   keeps the last valid one as `selection`; it never changes the verdict, which stays the exit code's
  */
-import { removeUntracked } from "../base/git.ts";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { git, removeUntracked, worktreeChangedPaths } from "../base/git.ts";
 import type { CommandResult, Exec } from "../base/run.ts";
 import { INFRA_EXIT, OUTPUT_TAIL_CHARS, passed } from "./state.ts";
 import { slotPool, withSlot } from "../pool/test-slots.ts";
@@ -23,6 +30,37 @@ export interface GateStep {
   outputTail: string;
   /** A step that passed on its rerun (or whose trailer names flaky tests): its failing test names, else its command. Absent otherwise. */
   flaky?: string[];
+  /** The test files a task gate step said it ran (`testSelection`); absent when it printed no selection line. */
+  selection?: TestSelection;
+}
+
+/** What a step said it ran: `selected` of `total` test files, or every test for `all`, the reason. */
+export type TestSelection = { selected: number; total: number } | { all: string };
+
+/** The selection line: `factory-tests: <selected>/<total>` or `factory-tests: all <reason>`, from the line's start. */
+const SELECTION_LINE = /^factory-tests: (?:(\d+)\/(\d+)|all (.*\S.*))$/;
+
+/** The last valid selection line of `output`; null without one. */
+export function testSelection(output: string): TestSelection | null {
+  let selection: TestSelection | null = null;
+  for (const line of output.split(/\r?\n/)) {
+    const match = SELECTION_LINE.exec(line);
+    if (match === null) continue;
+    const [, selectedText, totalText, reason] = match;
+    if (reason !== undefined) {
+      selection = { all: reason.trim() };
+      continue;
+    }
+    const selected = Number(selectedText);
+    const total = Number(totalText);
+    if (selected <= total) selection = { selected, total };
+  }
+  return selection;
+}
+
+/** A selection for reading: `12/103` or `all: <reason>`. */
+export function selectionText(selection: TestSelection): string {
+  return "all" in selection ? `all: ${selection.all}` : `${selection.selected}/${selection.total}`;
 }
 
 export interface GateRun {
@@ -38,8 +76,8 @@ export interface GateTree {
   exec: Exec;
   /** Runs the clean-up, which a cancel must not cut short. */
   cleanup: Exec;
-  /** Added to every step's env. */
-  env?: Record<string, string>;
+  /** The commit a task's change is measured against: set for a task gate run only, never for `merge_gates`. */
+  base?: () => Promise<string>;
   /** Steps equal to one of these take the gates queue, every other step a test slot. */
   gatesQueue: readonly string[][];
   /** The worktree was clean before: untracked files after the steps are their output and are removed. */
@@ -108,6 +146,8 @@ export async function runGates(list: readonly string[][], tree: GateTree): Promi
     for (const argv of list) {
       const { result, flaky } = await runStep(argv, tree);
       const step = gateStep(argv, result, flaky);
+      const selection = tree.base === undefined ? null : testSelection(result.output);
+      if (selection !== null) step.selection = selection;
       steps.push(step);
       if (passed(result)) continue;
       return { steps, verdict: failedVerdict(result), failing: { ...step, output: result.output } };
@@ -135,7 +175,7 @@ function failedVerdict(result: CommandResult): GateVerdict {
 async function runStep(argv: string[], tree: GateTree): Promise<{ result: CommandResult; flaky: string[] | null }> {
   const isGatesQueue = tree.gatesQueue.some((gate) => JSON.stringify(gate) === JSON.stringify(argv));
   const pool = isGatesQueue ? slotPool("gates") : slotPool();
-  const slotted = () => withSlot(pool, tree.stop, (slotEnv) => tree.exec(argv, { cwd: tree.root, env: { ...slotEnv, ...tree.env } }));
+  const slotted = () => withChangeEnv(tree, (changeEnv) => withSlot(pool, tree.stop, (slotEnv) => tree.exec(argv, { cwd: tree.root, env: { ...slotEnv, ...changeEnv } })));
   const first = await slotted();
   const inner = innerReruns(first.output);
   if (passed(first)) return { result: first, flaky: inner.flaky.length > 0 ? inner.flaky : null };
@@ -145,4 +185,25 @@ async function runStep(argv: string[], tree: GateTree): Promise<{ result: Comman
   if (!passed(second)) return { result, flaky: null };
   const names = [...new Set([...failingTests(first.output), ...innerReruns(second.output).flaky])].slice(0, MAX_NAMES);
   return { result, flaky: names.length > 0 ? names : [argv.join(" ")] };
+}
+
+/** Runs `run` with a task gate step's `FACTORY_BASE` and `FACTORY_CHANGED`, none without `base`; the changed-path file is removed after. */
+async function withChangeEnv<T>(tree: GateTree, run: (changeEnv: Record<string, string>) => Promise<T>): Promise<T> {
+  if (tree.base === undefined) return run({});
+  const dir = await mkdtemp(join(tmpdir(), "factory-changed-"));
+  try {
+    // The contract's fallback: a gate run never fails for these variables, the step runs without them.
+    const changeEnv = await taskGateEnv(tree, tree.base, join(dir, "changed")).catch(() => ({}));
+    return await run(changeEnv);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** `FACTORY_BASE` (the full sha of `base`) and `FACTORY_CHANGED` (`file`, written: the changed paths, one per line). */
+async function taskGateEnv(tree: GateTree, base: () => Promise<string>, file: string): Promise<Record<string, string>> {
+  const commit = await git(tree.exec, tree.root, ["rev-parse", "--verify", `${await base()}^{commit}`]);
+  const paths = await worktreeChangedPaths(tree.exec, tree.root, commit);
+  await writeFile(file, paths.map((path) => `${path}\n`).join(""));
+  return { FACTORY_BASE: commit, FACTORY_CHANGED: file };
 }

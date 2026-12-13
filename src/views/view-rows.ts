@@ -11,6 +11,7 @@
  * - Waves come as looks (`WaveLook` of src/wave/wave-views.ts) or, ended outside the listing, as folds only
  * - Agents: the table's rows are one window (`TreeInput.window`) and its foot sums them; its totals and the header's
  *   cost are the session's runs (`sessionRuns`), so they agree by construction
+ * - A running coder's, documenter's, scout's or architect's time is read up to `TreeInput.at`; both builders run it on to `now`
  */
 import { basename } from "node:path";
 import { scrub } from "./agent-view.ts";
@@ -69,8 +70,9 @@ function needsSupervisor(view: WaveView): boolean {
   return view.attention || isStuck(view);
 }
 
+/** The token column: output tokens of all the agent's own calls, every round (`AgentRun.usage`). */
 function agentNumbers(agent: AgentRow): Pick<TreeRow, "time" | "context" | "tier" | "cost" | "status" | "type"> {
-  return { time: agent.time, context: agent.context, tier: agent.agent?.tier ?? null, cost: agent.usage?.cost ?? null, status: agent.status, type: agent.type };
+  return { time: agent.time, context: agent.usage?.output ?? null, tier: agent.agent?.tier ?? null, cost: agent.usage?.cost ?? null, status: agent.status, type: agent.type };
 }
 
 function waveAgentMark(agent: AgentRow): TreeMark {
@@ -125,16 +127,18 @@ function waveChildren({ view, agents }: TreeWave): TreeRow[] {
   const isTaskFinished = (task: WaveView["tasks"][number]) => task.state === "done" || task.state === "cancelled";
   rows.push(...view.tasks.filter((task) => !isTaskFinished(task)).map((task) => taskRow(task, agents)));
   rows.push(...agents.filter((agent) => agent.type === "scout" && SCOUT_ROW_STATUSES.includes(agent.status)).map(scoutRow));
-  const finished = view.tasks.filter(isTaskFinished).map((task) => taskRow(task, agents));
+  const finishedTasks = view.tasks.filter(isTaskFinished);
+  const finished = finishedTasks.map((task) => taskRow(task, agents));
   if (finished.length === 0) return rows;
+  const count = taskCount(finishedTasks);
   rows.push({
     ...EMPTY_ROW,
     id: `finished:wave:${view.id}`,
     kind: "finished",
     type: "coder",
     name: "Finished",
-    description: `${finished.length} tasks`,
-    count: { done: finished.length, total: finished.length, of: "tasks" },
+    description: `${count.total} tasks`,
+    count: { ...count, of: "tasks" },
     time: sumKnown(finished.map((row) => row.time)),
     cost: sumKnown(finished.map((row) => row.cost)),
     open: false,
@@ -362,7 +366,7 @@ function planMap(stores: readonly string[], maps: Readonly<Record<string, MapRep
 }
 
 function planRow(plan: Plan, maps: Readonly<Record<string, MapReport>>): TreeRow {
-  const specifications = new Set(plan.waves.flatMap((wave) => wave.specifications));
+  const specifications = new Set(plan.waves.filter((wave) => wave.stage !== "cancelled").flatMap((wave) => wave.specifications));
   const delivered = new Set(plan.waves.filter((wave) => wave.stage === "merged").flatMap((wave) => wave.specifications));
   const repositories = [...new Set(plan.stores.map((store) => store.slice(0, store.indexOf("/"))))];
   const oldestFirst = [...plan.waves].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -429,7 +433,8 @@ export type PlanIdentity = { key: string; name: string };
 /**
  * What `factoryTree` and `agentTable` are built from: state files only. `ended`: the folds of the session's ended waves
  * left out of `waves`; `unknown`: those of them whose record could not be read or computed; `maps`, `planIdentities`:
- * by plan store, every store of `waves`, `ended` and `plans` has its identity; `others`: the agents outside the waves and plans (`sessionAgents`); `window`: which agents the table's rows are.
+ * by plan store, every store of `waves`, `ended` and `plans` has its identity; `others`: the agents outside the waves and plans (`sessionAgents`); `window`: which agents the table's rows are;
+ * `at`: ISO, when it was read.
  */
 export type TreeInput = {
   waves: readonly TreeWave[];
@@ -441,7 +446,26 @@ export type TreeInput = {
   others: readonly AgentRow[];
   brainstorm: BrainstormLook | null;
   window: Window;
+  at: string;
 };
+
+/** The agent types whose time an input reads up to its `at` while they run: their clock runs on until `now`. */
+const CLOCKED_TYPES: readonly AgentType[] = [...TASK_ROLES, "scout", "architect"];
+
+/** `input` as of `now` (ms): each active clocked agent's time grown by the time since `input.at`. */
+function inputAsOf(input: TreeInput, now: number): TreeInput {
+  const sinceRead = Math.max(0, now - Date.parse(input.at));
+  const asOfNow = <Run extends AgentRun>(run: Run): Run => {
+    const isClockRunning = run.active && run.time !== null && CLOCKED_TYPES.includes(run.type);
+    return isClockRunning ? { ...run, time: run.time! + sinceRead } : run;
+  };
+  return {
+    ...input,
+    waves: input.waves.map((wave) => ({ ...wave, agents: wave.agents.map(asOfNow), runs: wave.runs.map(asOfNow) })),
+    plans: input.plans.map((plan) => ({ ...plan, agents: plan.agents.map(asOfNow) })),
+    others: input.others.map(asOfNow),
+  };
+}
 
 /** The session's runs (contract metrics): the listed waves', the ended waves' kept runs, every plan agent and every agent outside a wave. */
 function sessionRuns(input: TreeInput): AgentRun[] {
@@ -453,8 +477,9 @@ function typeTotals(runs: readonly AgentRun[]): TypeTotal[] {
 }
 
 /** `now`: ISO time, the end of everything still open. */
-export function factoryTree(input: TreeInput, now: string): FactoryTree {
+export function factoryTree(read: TreeInput, now: string): FactoryTree {
   const nowMs = Date.parse(now);
+  const input = inputAsOf(read, nowMs);
   const tags = new Map(input.waves.map(({ view }) => [view.id, view.tag]));
   const waves = [...input.waves.map((look) => lookEntry(look, tags, nowMs)), ...input.ended.map(foldEntry)];
   const plans = plansOf(waves, input.plans, input.planIdentities, nowMs);
@@ -496,7 +521,8 @@ export function factoryTree(input: TreeInput, now: string): FactoryTree {
  * The agents of `input.window`: every agent of the listed waves, and each plan agent and agent outside a wave that is
  * active or started within the window before `now` (all of them for window `all`). `now`: ISO time.
  */
-export function agentTable(input: TreeInput, now: string): AgentTable {
+export function agentTable(read: TreeInput, now: string): AgentTable {
+  const input = inputAsOf(read, Date.parse(now));
   const { window } = input;
   const windowStart = window.kind === "listed" ? Date.parse(now) - window.ms : -Infinity;
   const isInWindow = (agent: AgentRow) => agent.active || Date.parse(agent.started) >= windowStart;

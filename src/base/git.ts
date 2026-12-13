@@ -215,7 +215,7 @@ export interface TaskDiff {
 
 /** The tree `tree` (`snapshotTree`: untracked files included) against `base`. `LOCKFILES` go last in the patch. */
 export async function treeDiff(exec: Exec, root: string, base: string, tree: string): Promise<TaskDiff> {
-  const paths = nulList(await git(exec, root, ["diff", "--no-renames", "--name-only", "-z", base, tree]));
+  const paths = await diffPaths(exec, root, base, tree);
   // Fixed prefixes and no external diff tool: the patch must not depend on the user's git config.
   const patchOf = async (pathspecs: string[]) => {
     const argv = ["git", "diff", "--no-color", "--no-ext-diff", "--src-prefix=a/", "--dst-prefix=b/", base, tree, "--", ...pathspecs];
@@ -226,6 +226,16 @@ export async function treeDiff(exec: Exec, root: string, base: string, tree: str
   const source = await patchOf([".", ...LOCKFILES.map((name) => `:(exclude,glob)**/${name}`)]);
   const locks = await patchOf(LOCKFILES.map((name) => `:(glob)**/${name}`));
   return { base, paths, patch: source + locks };
+}
+
+/** The paths that differ between `base` and `tree`, in git's (byte-sorted) order. A rename lists both of its paths. */
+async function diffPaths(exec: Exec, root: string, base: string, tree: string): Promise<string[]> {
+  return nulList(await git(exec, root, ["diff", "--no-renames", "--name-only", "-z", base, tree]));
+}
+
+/** The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included). */
+export async function worktreeChangedPaths(exec: Exec, root: string, base: string): Promise<string[]> {
+  return diffPaths(exec, root, base, await snapshotTree(exec, root));
 }
 
 /**

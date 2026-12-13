@@ -4,7 +4,8 @@
  * - The record `proofs/<id>.jsonl` is a `Log`: an `add` of the declaration, then one `end` event with the `GateStep`s
  *   (`ProofView.steps` maps them to `ProofStep`). Its lifecycle is a detached job (`proofKind`, `src/base/job.ts`): without
  *   an `end` it is `running` while its runner holds `<id>.runner.lock`, else `interrupted`
- * - `FACTORY_BASE` is the empty tree: the whole tree is the change. One rerun per step: passing then, the proof is `flaky`
+ * - No `FACTORY_BASE` nor `FACTORY_CHANGED`: `merge_gates` run in full (contract task-gate-env). One rerun per step:
+ *   passing then, the proof is `flaky`
  * - The worktree is removed (forced: gate output is scratch) before the `end` is written
  * - Its end, failing too, pokes the ended wave of a plan on its branch: a landing waits for it (`landPlan`)
  */
@@ -271,10 +272,9 @@ export async function runProof(id: string): Promise<void> {
       // The log gets the hook's whole output, the error only its tail.
       await fail("hooks.after_create", hook === undefined ? errorText(error) : `${errorText(error)}\n\n${hook.output}`);
     }
-    const emptyTree = await git(runner.cleanup, path, ["hash-object", "-t", "tree", "/dev/null"]);
     if (hooked) {
       log(id, "gates");
-      const gateRun = await runGates(config.merge_gates, { root: path, exec: runner.run, cleanup: runner.cleanup, env: { FACTORY_BASE: emptyTree }, gatesQueue: config.gates, stop: () => stopping });
+      const gateRun = await runGates(config.merge_gates, { root: path, exec: runner.run, cleanup: runner.cleanup, gatesQueue: config.gates, stop: () => stopping });
       steps = gateRun.steps;
       if (gateRun.failing !== null) await fail(gateRun.failing.argv.join(" "), gateRun.failing.output);
       if (gateRun.verdict === "flaky") end = { state: "flaky" };

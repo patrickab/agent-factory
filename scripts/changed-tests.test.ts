@@ -1,77 +1,71 @@
-/** Tests of the test gate (scripts/changed-tests.ts): which files a change reaches, how they run, what a failing run prints. */
+/** Tests of the test gate (scripts/changed-tests.ts): which files a change selects through repo-map, how they run, what a failing run prints. */
 import { afterAll, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { allTests, changedTests, reachedTests, runFiles } from "./changed-tests.ts";
+import { RERUNS_MARK } from "../src/task/gates.ts";
+import { allTests, runFiles } from "./changed-tests.ts";
 
-/** A fixture tree: a chain a <- b <- c (c imports b imports a), each with its test, and an unrelated d. */
-const TREE: Record<string, string> = {
-  "src/a.ts": "export const a = 1;\n",
-  "src/a.test.ts": 'import { a } from "./a.ts";\n',
-  "src/b.ts": 'import { a } from "./a.ts";\nexport const b = a;\n',
-  "src/b.test.ts": 'import { b } from "./b";\n',
-  "src/lib/c.ts": 'import { b } from "../b.ts";\nexport const c = b;\n',
-  "src/lib/c.test.ts": 'import { c } from "./c.ts";\n',
-  "src/d.ts": 'import { x } from "external";\nexport const d = 1;\n',
-  "src/d.test.ts": 'import { d } from "./d.ts";\n',
-  "src/no-test.ts": "export const n = 1;\n",
-  "src/uses-no-test.test.ts": 'const n = await import("./no-test.ts");\n',
-};
-const sources = new Map(Object.entries(TREE));
-
-test("a changed source reaches its own test and every test importing it, transitively; a deleted one too", () => {
-  const without = new Map(sources);
-  without.delete("src/a.ts");
-  const cases: [string[], Map<string, string>, string[]][] = [
-    [["src/a.ts"], sources, ["src/a.test.ts", "src/b.test.ts", "src/lib/c.test.ts"]],
-    [["src/a.ts"], without, ["src/a.test.ts", "src/b.test.ts", "src/lib/c.test.ts"]],
-    [["src/d.test.ts"], sources, ["src/d.test.ts"]],
-    [["src/no-test.ts"], sources, ["src/uses-no-test.test.ts"]],
-    [["README.md", "src/gone.test.ts"], sources, []],
-  ];
-  for (const [changed, tree, reached] of cases) expect(reachedTests(changed, tree)).toEqual(reached);
-});
-
-describe("changedTests", () => {
+describe("the gate selects what repo-map answers for $FACTORY_CHANGED", () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "factory-changed-tests-")));
-  afterAll(() => rmSync(root, { recursive: true, force: true }));
-  const gitIn = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } }).trim();
-  const write = (path: string, text: string) => {
+  const changedList = join(mkdtempSync(join(tmpdir(), "factory-changed-list-")), "changed");
+  afterAll(() => {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(dirname(changedList), { recursive: true, force: true });
+  });
+  const script = join(import.meta.dir, "changed-tests.ts");
+  /** A test file that logs its run, and whether it saw a factory gate variable, to `ran.log`. */
+  const loggingTest = (file: string, body: string) =>
+    `import { expect, test } from "bun:test";\nimport { appendFileSync } from "node:fs";\n${body}\n` +
+    `test("logs", () => { appendFileSync("ran.log", "${file}" + ("FACTORY_BASE" in process.env || "FACTORY_CHANGED" in process.env ? " saw a gate variable" : "") + "\\n"); });\n`;
+  const TREE: Record<string, string> = {
+    ".gitignore": "ran.log\n",
+    "README.md": "# fixture\n",
+    "src/a.ts": "export const a = 1;\n",
+    "src/a.test.ts": loggingTest("src/a.test.ts", 'import { a } from "./a.ts";'),
+    "src/bad.ts": "export const bad = 1;\n",
+    "src/bad.test.ts": loggingTest("src/bad.test.ts", 'import { bad } from "./bad.ts";\ntest("fails", () => expect(bad).toBe(2));'),
+    "src/other.test.ts": loggingTest("src/other.test.ts", ""),
+  };
+  const gitIn = (...args: string[]) => execFileSync("git", ["-C", root, ...args], { env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null" } });
+  for (const [path, text] of Object.entries(TREE)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), text);
-  };
-  const commit = () => {
-    gitIn("add", "-A");
-    gitIn("-c", "user.name=Factory Test", "-c", "user.email=factory@test.invalid", "commit", "--quiet", "-m", "x");
-    return gitIn("rev-parse", "HEAD");
-  };
+  }
+  gitIn("init", "--quiet");
+  gitIn("add", "-A");
+  gitIn("-c", "user.name=Factory Test", "-c", "user.email=factory@test.invalid", "commit", "--quiet", "-m", "x");
+  writeFileSync(join(root, "src/untracked.ts"), "export const u = 1;\n");
+  const base = gitIn("rev-parse", "HEAD").toString().trim();
 
-  test("reads the change since the base from git: committed, uncommitted and untracked", () => {
-    gitIn("init", "--quiet", "--initial-branch", "main");
-    for (const [path, text] of Object.entries(TREE)) write(path, text);
-    const base = commit();
-    expect(changedTests(root, base)).toEqual([]);
-
-    write("src/lib/c.ts", 'import { b } from "../b.ts";\nexport const c = b + 1;\n');
-    commit();
-    expect(changedTests(root, base)).toEqual(["src/lib/c.test.ts"]);
-
-    write("src/d.ts", "export const d = 2;\n");
-    expect(changedTests(root, base)).toEqual(["src/d.test.ts", "src/lib/c.test.ts"]);
-
-    write("src/e.ts", 'import { a } from "./a.ts";\n');
-    write("src/e.test.ts", 'import "./e.ts";\n');
-    expect(changedTests(root, base)).toEqual(["src/d.test.ts", "src/e.test.ts", "src/lib/c.test.ts"]);
-  });
-
-  test("a renamed source reaches the tests of its old path too", () => {
-    const base = commit();
-    gitIn("mv", "src/no-test.ts", "src/moved.ts");
-    commit();
-    expect(changedTests(root, base)).toEqual(["src/uses-no-test.test.ts"]);
-  });
+  test.each([
+    { name: "an affected test", changed: ["src/a.ts"], ran: ["src/a.test.ts"], selection: "factory-tests: 1/3", exitCode: 0 },
+    { name: "an empty answer", changed: ["README.md"], ran: [], selection: "factory-tests: 0/3", exitCode: 0 },
+    { name: "a failing affected test", changed: ["src/bad.ts"], ran: ["src/bad.test.ts"], selection: "factory-tests: 1/3", exitCode: 1 },
+    { name: "repo-map answers all", changed: ["src/untracked.ts"], ran: ["src/a.test.ts", "src/bad.test.ts", "src/other.test.ts"], selection: "factory-tests: all ", exitCode: 1 },
+    { name: "the variables unset", changed: null, ran: ["src/a.test.ts", "src/bad.test.ts", "src/other.test.ts"], selection: "factory-tests: all ", exitCode: 1 },
+  ])("$name", ({ changed, ran, selection, exitCode }) => {
+    rmSync(join(root, "ran.log"), { force: true });
+    const env: Record<string, string | undefined> = { ...process.env, FACTORY_BASE: undefined, FACTORY_CHANGED: undefined };
+    if (changed !== null) {
+      writeFileSync(changedList, changed.map((path) => `${path}\n`).join(""));
+      Object.assign(env, { FACTORY_BASE: base, FACTORY_CHANGED: changedList });
+    }
+    const run = Bun.spawnSync(["bun", script], { cwd: root, env, stdout: "pipe", stderr: "pipe" });
+    const lines = run.stdout.toString().trimEnd().split("\n");
+    const ranLog = existsSync(join(root, "ran.log")) ? readFileSync(join(root, "ran.log"), "utf8") : "";
+    // A failing file runs twice: once beside the others, once alone.
+    const ranFiles = [...new Set(ranLog.split("\n").filter((line) => line !== ""))].sort();
+    expect(ranFiles).toEqual([...ran]);
+    expect(run.exitCode).toBe(exitCode);
+    const selectionLines = lines.filter((line) => line.startsWith("factory-tests: "));
+    expect(selectionLines).toHaveLength(1);
+    expect(selectionLines[0].startsWith(selection)).toBe(true);
+    const hasTrailer = lines.at(-1)!.startsWith(RERUNS_MARK);
+    expect(hasTrailer).toBe(exitCode !== 0);
+    expect(lines.at(hasTrailer ? -2 : -1)).toBe(selectionLines[0]);
+  }, 60_000);
 });
 
 test("allTests: every test file of the checkout, tracked or new; not an ignored or a deleted one", () => {

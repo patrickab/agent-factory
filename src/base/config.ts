@@ -26,8 +26,9 @@ export interface FactoryConfig {
    */
   merge_gates: string[][];
   /**
-   * A wave's task, in the merge queue into the wave's branch, after `gates`: the tests its change reaches, with env
-   * `FACTORY_BASE` (the commit the rebased change sits on). Empty when unset: `gates` only.
+   * A task, in the merge queue into its target, after `gates`: the tests its change reaches. Its steps, like those of
+   * `gates` in a round and at the merge, get env `FACTORY_BASE` (the commit the change is measured against) and
+   * `FACTORY_CHANGED` (a file of the changed paths), contract task-gate-env. Empty when unset: `gates` only.
    */
   task_gates: string[][];
   protected: string[];

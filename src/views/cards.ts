@@ -16,6 +16,7 @@ import type { Finding, MinorFinding, SlotWait, Timeout, WaveUpdate, WaveView } f
 import { timeoutText } from "../base/run.ts";
 import type { ScoutView } from "../agents/scouts.ts";
 import { isFinal } from "../task/state.ts";
+import { selectionText } from "../task/gates.ts";
 import { dollars, duration, oneLine, plural, short, toCents } from "../base/util.ts";
 import { card, type CardFinding, type CardKind, type CardRow, type CardSpecification, type CardTask, type CardTone, type FactoryCard } from "../base/card.ts";
 
@@ -79,6 +80,7 @@ export function taskCard(task: TaskView, title: string, tone: CardTone = "quiet"
       ...row("push", task.push),
       ...row("slot", slotWait(task.waitingForSlot)),
       ...row("flaky", task.flaky.join(", ")),
+      ...row("tests", task.testSelection && selectionText(task.testSelection)),
       ...timeoutsRow(task.timeouts),
       next(task.actions.map((action) => (action === "tasks.message" && asked ? "tasks.message (answers it)" : action))),
     ],

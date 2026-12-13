@@ -59,7 +59,7 @@ export async function treeInput(
   const planned = [...listed, ...settled, ...ended, ...plans.map((view) => ({ plan: view.plan }))];
   const maps = await mapReports(planned);
   const identities = await planIdentities(planned.flatMap((item) => (item.plan === null ? [] : [item.plan])));
-  return { waves: looks, ended, unknown, plans, maps, planIdentities: identities, others, brainstorm, window };
+  return { waves: looks, ended, unknown, plans, maps, planIdentities: identities, others, brainstorm, window, at: new Date().toISOString() };
 }
 
 /** Whether the wave reports to the session `origin` of the repository `repo`: its own, or a plan's declared without origin in `repo` (contract supervisor-notice-routing). */
