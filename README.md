@@ -149,9 +149,5 @@ An agent's session dir also holds `system-prompt.md` and `contexts/<session id>.
 ## Read more
 
 - `AGENTS.md`: the rules every change keeps
-<<<<<<< e818ca28737d3147800c067c1caf2e60415eb059
-- The header comment of each module: its mechanism
-=======
-- Each module's header comment: its mechanism
+- Each module's header: its mechanism
 - `factory help <action>`: every action in full
->>>>>>> a58825c1a7825c8391ecde13c26e6a6f72fc7892

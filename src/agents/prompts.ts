@@ -38,14 +38,11 @@ const PROMPT_TASK_AGENT_RULES = `- **Map**: your first message holds the map's i
   - Each stale overview: \`map_write\` with the version you read as \`base\`; \`directory\` and \`base\` alone confirm it, a new \`summary\` and \`description\` replace it when it no longer holds
   - Each stale note: read it with \`map_read\` (\`files\`), then \`map_write\` it: a new note when it no longer holds, else confirm it; the task does not merge while one is stale
   - An overview says what a directory is for and how its files connect; a design or decision is a note, not an overview
-<<<<<<< e818ca28737d3147800c067c1caf2e60415eb059
+- **Handoff**: your report ends with a handoff for the tasks after yours, at most ten lines: what you found that the request did not say, where you deviated from a contract and why, what a later task should not repeat
 - **Output limit**: after many output tokens without a file change or a question, the factory asks you to report through \`factory_ask_supervisor\` (where you are, what is unclear, what you would do next): do so at once
   - At the hard limit the factory stops the round and asks for your handoff: write it then as text, with no further work and no tool calls (they are refused)
   - That handoff takes the form of the \`Handoff\` report (what you found that the request did not say, contract deviations and why, what a later task should not repeat) plus the state of each file and the next steps
 - **Messages**: a message to you starts with a line naming its sender (\`From the supervisor:\` or \`From your orchestrator:\`), then its text
-=======
-- **Handoff**: your report ends with a handoff for the tasks after yours, at most ten lines: what you found that the request did not say, where you deviated from a contract and why, what a later task should not repeat
->>>>>>> a58825c1a7825c8391ecde13c26e6a6f72fc7892
 - **Notes** (\`factory_note\` tool): a point you leave to another task, a contract change request with its exact shape, an open risk
 - **Feedback** (\`feedback\` tool): one call per problem with the request, the contract, the tools or the environment that cost runtime or context`;
 
