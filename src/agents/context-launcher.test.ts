@@ -81,3 +81,9 @@ test("compose's parts: stable ones join to system, volatile ones to first, named
   const scout = await compose("scout", { root, concern: "CONCERN" });
   expect(scout.parts.at(-1)).toMatchObject({ name: "SCOUT_BRIEF_INSTRUCTION", text: SCOUT_BRIEF_INSTRUCTION });
 });
+
+test("the roles that write files get the rule against shell writes, a reader role does not", async () => {
+  const writingFilesRule = "**Writing files**";
+  for (const role of ["coder", "documenter"] as const) expect((await compose(role, { root })).system).toContain(writingFilesRule);
+  expect((await compose("reviewer-fit", { root })).system).not.toContain(writingFilesRule);
+});
