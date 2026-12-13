@@ -42,7 +42,7 @@ task_gates: []
 #     - -c
 #     - |
 #       run() { exec bun test "$@"; }       # pytest: exec pytest "$@"
-#       pattern='*.test.ts'                 # pytest: 'test_*.py'
+#       pattern='*.test.ts'                 # pytest: '*test_*.py'
 #       everything() { echo "factory-tests: all $1"; run; }
 #       [ -n "$FACTORY_BASE" ] || everything "FACTORY_BASE is unset"
 #       answer=$(repo-map affected-tests . --base "$FACTORY_BASE") || everything "repo-map failed"
