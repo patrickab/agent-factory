@@ -150,7 +150,7 @@ export interface SessionSummary {
 const HANDOFF_LABEL = /^[\s#*_]*handoff(?=[\s:*_]|$)[*_]*:?[*_]*/i;
 
 /**
- * The handoff a report holds (contract merged-task-handoffs): from its last line labelled `Handoff` to its end, the
+ * The handoff a report holds (contract coder-handoffs): from its last line labelled `Handoff` to its end, the
  * label left out. Null without such a line; "" when only whitespace follows the label.
  */
 function reportHandoff(text: string): string | null {

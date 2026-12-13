@@ -1,4 +1,4 @@
-/** A session's summary (`task-views.ts` `summarize`): the handoff of the coder's report (contract merged-task-handoffs). */
+/** A session's summary (`task-views.ts` `summarize`): the handoff of the coder's report (contract coder-handoffs). */
 import { expect, test } from "bun:test";
 import { summarize } from "./task-views.ts";
 import { COMMIT_ASK_TYPE } from "./state.ts";
