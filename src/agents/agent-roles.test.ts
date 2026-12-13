@@ -57,7 +57,7 @@ test.each([...AGENT_ROLES].filter((role) => !EDITING_ROLES.includes(role)))("vis
 });
 
 test.each([...AGENT_ROLES])("visibleTools(%s) shows pi-context-prune's tools to the orchestrator only", (role) => {
-  const pruning = ["context_prune", "context_tree_query"];
+  const pruning = ["context_prune", "context_fold", "context_tree_query"];
   const visible = visibleTools(role, [...LOADED, ...pruning]);
   if (role === "orchestrator") expect(visible).toEqual(expect.arrayContaining(pruning));
   else expect(visible.filter((name) => pruning.includes(name))).toEqual([]);
