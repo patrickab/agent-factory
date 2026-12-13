@@ -180,20 +180,22 @@ function sharedPath(a: readonly string[], b: readonly string[]): string | undefi
 
 /**
  * Refuses tasks that may change the same file in parallel: two tasks of `tasks` (the whole wave) with overlapping
- * `files` where neither waits for the other through `after`. Throws a `FactoryError` `refused`.
+ * `files` where neither waits for the other through `after`; names every such pair. Throws a `FactoryError` `refused`.
  */
 export function checkFileOverlaps(tasks: readonly FilesTask[]): void {
   const byKey = new Map(tasks.map((task) => [task.key, task]));
   // The graph is acyclic (`checkTaskGraph`), so the walk ends.
   const waitsFor = (key: string, other: string): boolean => (byKey.get(key)?.after ?? []).some((name) => name === other || waitsFor(name, other));
+  const overlaps: string[] = [];
   for (const [index, task] of tasks.entries()) {
     if (task.files === undefined) continue;
     for (const other of tasks.slice(index + 1)) {
       const path = other.files === undefined ? undefined : sharedPath(task.files, other.files);
       if (path === undefined || waitsFor(task.key, other.key) || waitsFor(other.key, task.key)) continue;
-      throw new FactoryError("refused", `tasks ${task.key} and ${other.key} both change ${path}: let one wait for the other (after) or split the files`);
+      overlaps.push(`tasks ${task.key} and ${other.key} both change ${path}`);
     }
   }
+  if (overlaps.length > 0) throw new FactoryError("refused", `${overlaps.join("; ")}: let one wait for the other (after) or split the files`);
 }
 
 /**

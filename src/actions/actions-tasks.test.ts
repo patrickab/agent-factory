@@ -196,7 +196,7 @@ describe("task actions", () => {
     const started = (await callAction("tasks.start", { title: "feat: Add b", request: "add b.txt" }, { cwd: repo })) as TaskView;
     const record = await recordOf(started);
     const payload = JSON.parse(record.start.slice("/factory start ".length)) as StartPayload;
-    expect(payload.settings).toEqual({ branch: "main", maxRounds: 2, lane: "fast" });
+    expect(payload.settings).toEqual({ branch: "main", maxRounds: 2, outputReportTokens: 25000, outputStopTokens: 100000, lane: "fast" });
     expect(Object.keys(payload.agents)).toEqual(["coder"]);
     expect(started.contextHandles.reviewer).toBeNull();
     await until(() => runnerEnded(record));
@@ -342,7 +342,7 @@ describe("tasks.message", () => {
     const record = await restingTask(repo);
     const view = (await callAction("tasks.message", { id: record.id, text: "please fix it" })) as TaskView;
     expect(view.id).toBe(record.id);
-    await until(() => prompts().includes("please fix it"));
+    await until(() => prompts().includes("From the supervisor:\nplease fix it"));
     expect(existsSync(taskInboxPath(record.id))).toBe(false);
   }, 30_000);
 
@@ -368,8 +368,8 @@ describe("tasks.message", () => {
         continue;
       }
       expect(error).toBeUndefined();
-      await until(() => prompts().includes("late note"));
-      expect(prompts().filter((prompt) => prompt === "late note")).toHaveLength(1);
+      await until(() => prompts().includes("From the supervisor:\nlate note"));
+      expect(prompts().filter((prompt) => prompt === "From the supervisor:\nlate note")).toHaveLength(1);
       // Marked sent: no runner sends it again.
       expect(Number(readFileSync(`${taskInboxPath(record.id)}.read`, "utf8"))).toBe(readFileSync(taskInboxPath(record.id)).length);
     }
@@ -384,8 +384,8 @@ describe("tasks.message", () => {
     await until(async () => (await stateOf(record)) === "running");
     const view = (await callAction("tasks.message", { id: record.id, text: "also do c" })) as TaskView;
     expect(view.running).toBe(true);
-    expect(readFileSync(taskInboxPath(record.id), "utf8")).toBe('{"text":"also do c"}\n');
-    expect(prompts()).not.toContain("also do c");
+    expect(readFileSync(taskInboxPath(record.id), "utf8")).toBe('{"text":"From the supervisor:\\nalso do c"}\n');
+    expect(prompts()).not.toContain("From the supervisor:\nalso do c");
 
     const merging = fakeRecord(ID_2, "/r");
     await writeTask(merging);
@@ -483,6 +483,23 @@ describe("tasks.cancel of a wave's pending task", () => {
     }
   });
 
+  test("by wave and key: dropped, the answer names the keys that waited for it", async () => {
+    const { id, end } = await pendingWave(4);
+    try {
+      const answer = (await callAction("tasks.cancel", { wave: id, key: "d" })) as { key: string; waited: string[] };
+      expect([answer.key, answer.waited]).toEqual(["d", ["c"]]);
+      const { wave } = (await callAction("waves.get", { id })) as { wave: WaveView };
+      expect(wave.tasks.map((task) => [task.key, task.state, task.after])).toEqual([
+        ["a", "pending", []],
+        ["b", "pending", ["a"]],
+        ["c", "pending", ["a"]],
+        ["d", "cancelled", []],
+      ]);
+    } finally {
+      await end();
+    }
+  });
+
   test.each(["merged", "cancelled"] as const)("refused with nothing written in a %s wave", async (stage) => {
     const { id, idOf, end } = await pendingWave(stage === "merged" ? 2 : 3);
     try {
@@ -528,7 +545,7 @@ describe("a wave's task named by wave and key", () => {
     try {
       const view = (await callAction("tasks.retry", { wave, key: "a", message: "try the other way" })) as TaskView;
       expect(view.id).toBe(record.id);
-      await until(() => prompts().includes("/factory retry") && prompts().includes("try the other way"));
+      await until(() => prompts().includes("/factory retry") && prompts().includes("From the supervisor:\ntry the other way"));
     } finally {
       await stopTask(record);
       await end();
@@ -540,14 +557,29 @@ describe("a wave's task named by wave and key", () => {
     try {
       const view = (await callAction("tasks.message", { wave, key: "a", text: "please fix it" })) as TaskView;
       expect(view.id).toBe(record.id);
-      await until(() => prompts().includes("please fix it"));
+      await until(() => prompts().includes("From the supervisor:\nplease fix it"));
     } finally {
       await stopTask(record);
       await end();
     }
   }, 30_000);
 
+  test("tasks.cancel cancels the running task", async () => {
+    const { wave, record, end } = await blockedWaveTask(3);
+    process.env.FAKE_PI_HOLD = "1";
+    try {
+      await callAction("tasks.retry", { wave, key: "a" });
+      await until(async () => (await stateOf(record)) === "running");
+      await callAction("tasks.cancel", { wave, key: "a" });
+      await until(async () => (await stateOf(record)) === "cancelled");
+      await until(() => runnerEnded(record));
+    } finally {
+      await end();
+    }
+  }, 30_000);
+
   test.each([
+    ["tasks.cancel", { id: ID_1, wave: ID_2, key: "a" }],
     ["tasks.retry", { id: ID_1, wave: ID_2, key: "a" }],
     ["tasks.retry", {}],
     ["tasks.retry", { wave: ID_2 }],

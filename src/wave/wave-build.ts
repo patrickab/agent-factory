@@ -188,8 +188,8 @@ async function relayUntoldChanges(fold: WaveFold, states: Parameters<typeof wave
 }
 
 /**
- * An orchestrated wave's coders' open questions, one orchestrator turn each: its answer goes to the coder as the supervisor's
- * would (`tasks.message`, a decision of the wave's session); a question it passes on, or leaves unanswered, waits for
+ * An orchestrated wave's coders' open questions, one orchestrator turn each: its answer goes to the coder as the
+ * orchestrator's call (`tasks.message` naming the task by key, a decision of the wave's session); a question it passes on, or leaves unanswered, waits for
  * the supervisor (an orchestrator note on the task since it asked). Answers whether it took a turn.
  */
 async function answerQuestions(fold: WaveFold, views: ReadonlyMap<string, TaskView>, callTool: FactoryToolCall): Promise<boolean> {
@@ -206,7 +206,7 @@ async function answerQuestions(fold: WaveFold, views: ReadonlyMap<string, TaskVi
     await noteToSupervisor(fold.id, `The orchestrator gave no answer to: ${question.question}`, task.id, "orchestrator");
     return true;
   }
-  await callTool({ action: "tasks.message", id: task.id, text: turn.answer }, "supervisor", { origin: fold.origin ?? undefined });
+  await callTool({ action: "tasks.message", key, text: turn.answer }, "orchestrator", { wave: fold.id });
   return true;
 }
 
@@ -250,7 +250,8 @@ async function ruleOnBlockedTask(fold: WaveFold, views: ReadonlyMap<string, Task
   if (blocked === undefined) return false;
   const [key, task] = blocked;
   const findings = (task.review?.findings ?? []).map(findingLine);
-  await rule(fold, { id: task.id, key }, [task.reason ?? "", task.failure ?? "", ...findings].filter((line) => line !== "").join("\n"));
+  const handoff = task.reason === "output limit" ? (task.lastMessage ?? "") : "";
+  await rule(fold, { id: task.id, key }, [task.reason ?? "", task.failure ?? "", handoff, ...findings].filter((line) => line !== "").join("\n"));
   return true;
 }
 

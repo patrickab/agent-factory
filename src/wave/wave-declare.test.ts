@@ -9,6 +9,7 @@ import { approvedPlanStore, startPlanStore, caseDir, caseTests, expectError, get
 import { listTasks } from "../task/tasks.ts";
 import { liveWaveRunners, pokeWave, stopWaveRunners, wavePokePath, appendWaveEvent, listWaves, readWave } from "./wave-store.ts";
 import type { WaveView } from "../answers.ts";
+import { FactoryError } from "../base/util.ts";
 
 useCoreFixture();
 
@@ -102,6 +103,35 @@ describe("waves", () => {
     expect(taskOf(await getWave(wave.id), "c").after).toEqual(["b"]);
     await until(async () => taskOf(await getWave(wave.id), "a").state === "cancelled");
     await stopWaveRunners(wave.id);
+  });
+
+  test("waves.add with replaces accepts a replacement that keeps the order of a task that waited for the replaced one", async () => {
+    process.env.FAKE_PI_START_END = "blocked";
+    const repo = await registeredRepo();
+    const wave = await startWave(repo, [{ ...spec("a"), files: ["src/x.ts"] }, { ...spec("c", ["a"]), files: ["src/x.ts"] }]);
+    await until(async () => taskOf(await getWave(wave.id), "a").state === "blocked");
+    await stopWaveRunners(wave.id);
+    delete process.env.FAKE_PI_START_END;
+    await callAction("waves.add", { id: wave.id, tasks: [{ ...spec("b"), files: ["src/x.ts"], replaces: "a" }] });
+    expect(taskOf(await getWave(wave.id), "c").after).toEqual(["b"]);
+    await stopWaveRunners(wave.id);
+  });
+
+  test("waves.add names every overlapping pair in one refusal", async () => {
+    const repo = await registeredRepo();
+    const wave = await startWave(repo, [spec("a")]);
+    await stopWaveRunners(wave.id);
+    const tasks = [
+      { ...spec("p"), files: ["src/y.ts"] },
+      { ...spec("q"), files: ["src/y.ts"] },
+      { ...spec("r"), files: ["src/z.ts"] },
+      { ...spec("s"), files: ["src/z.ts"] },
+    ];
+    const error = await callAction("waves.add", { id: wave.id, tasks }).catch((caught: unknown) => caught as FactoryError);
+    expect(error).toBeInstanceOf(FactoryError);
+    expect((error as FactoryError).code).toBe("refused");
+    expect((error as FactoryError).message).toContain("tasks p and q");
+    expect((error as FactoryError).message).toContain("tasks r and s");
   });
 
   test("a wave's small task runs its coder on the small model, its neighbour and the reviewer on the big one", async () => {

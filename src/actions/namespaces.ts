@@ -25,6 +25,7 @@ import { TASKS } from "./actions-tasks.ts";
 import { WAVES } from "./actions-waves.ts";
 import { checked, errorText, FactoryError, isRecord, oneLine, type FactoryErrorCode } from "../base/util.ts";
 import type { LookedItems, Notice } from "../notify/notify.ts";
+import type { MessageSender } from "../wave/wave-task-steps.ts";
 
 export const NAMESPACES = [
   SETTINGS,
@@ -73,13 +74,15 @@ export const ACTIONS = Object.freeze(
 /**
  * `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the
  * environment of every runner the action starts (default `process.env`). `origin`: the calling Pi session's id
- * (`tasks.start` and `waves.start` record it); the CLI gives none.
+ * (`tasks.start` and `waves.start` record it); the CLI gives none. `sender`: who a message to a task is from, the
+ * supervisor unless the orchestrator's `factory` tool calls.
  */
 export interface CallOptions {
   cwd?: string;
   signal?: AbortSignal;
   env?: Record<string, string>;
   origin?: string;
+  sender?: MessageSender;
 }
 
 function isActionName(name: string): name is ActionName {
@@ -112,11 +115,11 @@ function isFactoryErrorCode(code: string): code is FactoryErrorCode {
 export async function callAction<N extends ActionName>(name: N, params?: unknown, options?: CallOptions): Promise<ActionResult<N>>;
 export async function callAction(name: string, params?: unknown, options?: CallOptions): Promise<unknown>;
 export async function callAction(name: string, params: unknown, options: CallOptions = {}): Promise<unknown> {
-  const { cwd, signal, env, origin } = options;
+  const { cwd, signal, env, origin, sender = "supervisor" } = options;
   if (!isActionName(name)) throw new FactoryError("invalid", `unknown action "${name}"`);
   const checked = checkParams(name, params, cwd);
   try {
-    return await ACTIONS[name].run(checked, { cwd, signal, env, origin });
+    return await ACTIONS[name].run(checked, { cwd, signal, env, origin, sender });
   } catch (error) {
     if (error instanceof FactoryError) throw error;
     if (error instanceof MemoryStoreError) throw new FactoryError(isFactoryErrorCode(error.code) ? error.code : "failed", error.message);

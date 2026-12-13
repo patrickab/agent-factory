@@ -49,7 +49,7 @@ const OFFERED_BY_ROLE: Record<string, ActionName[]> = {
   documenter: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
   reviewer: [],
   scout: [],
-  orchestrator: ["waves.add", "tasks.update", "tasks.retry", "tasks.message"],
+  orchestrator: ["waves.add", "tasks.update", "tasks.retry", "tasks.cancel", "tasks.message"],
   architect: [],
 };
 
@@ -80,7 +80,7 @@ test("an orchestrator's tasks.retry acts on its own wave's task by key, and its 
     const params = { action: "tasks.retry", wave: otherWave, key: "a", message: "try the other way" };
     const { result } = await callFactoryTool(params, "orchestrator", { wave: ownWave, origin: "orchestrator-session" });
     expect((result as { id: string }).id).toBe(record.id);
-    await until(() => prompts().includes("try the other way"));
+    await until(() => prompts().includes("From your orchestrator:\ntry the other way"));
     expect(await readDecisions(origin)).toHaveLength(1);
     expect(await readDecisions("orchestrator-session")).toEqual([]);
   } finally {

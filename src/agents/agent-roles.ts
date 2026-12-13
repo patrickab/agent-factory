@@ -77,7 +77,7 @@ const EDITING_TOOLS = {
 const SCOUT_TOOLS = { actions: [], factoryTools: ["git", "map_read", "map_write"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
 // Its actions act on its own wave only (`factory-tool.ts`)
 const ORCHESTRATOR_TOOLS = {
-  actions: ["waves.add", "tasks.update", "tasks.retry", "tasks.message"] as const,
+  actions: ["waves.add", "tasks.update", "tasks.retry", "tasks.cancel", "tasks.message"] as const,
   factoryTools: ["factory", "scout", "feedback", "contract_write", "map_read", "ask_supervisor", "orchestration_done"],
   otherTools: [...READING_AND_BASH_TOOLS, ...PRUNING_TOOLS],
 } satisfies RoleTools;

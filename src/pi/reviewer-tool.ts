@@ -12,6 +12,8 @@
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `factory` (its own wave's tasks, `factory-tool.ts`),
  *   `scout`, `feedback`, `contract_write`, `map_read` (the repository's map, `map-tools.ts`), `ask_supervisor`
  *   and `orchestration_done`; its earlier tool results stay in its context
+ * - The orchestrator is told once per crossing of `ORCHESTRATOR_NOTICE_TOKENS` output tokens since its last result
+ *   (`registerOutputNotice`); no stop
  * - The plan's architect (`ARCHITECT_PLAN_ENV`, `architect.ts`) has `map_read`, `contract_write` (no wave
  *   listing) and `architect_done`, which ends its turn with its decisions and each specification's contracts
  */
@@ -33,7 +35,8 @@ import { FactoryError, isRecord } from "../base/util.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { guardReadOnlyBash } from "./read-only-bash.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
-import { registerFactoryTool, toolError, toolText } from "./tool.ts";
+import { FACTORY_TOOL_NAME, registerFactoryTool, toolError, toolText } from "./tool.ts";
+import { callsTool, outputSpan, type SessionEntry } from "../task/output-limits.ts";
 import { agentValue, assignmentStartedAt, isFactoryPi, REVIEW_PLAN_ENV, REVIEW_TASK_ENV, REVIEW_WAVE_ENV } from "./agent-values.ts";
 import { registerVariants } from "./factory-agent.ts";
 
@@ -159,9 +162,30 @@ function registerContractWriteTool(pi: ExtensionAPI, serialized: ReturnType<type
   });
 }
 
+export const ORCHESTRATOR_NOTICE_TOKENS = 40_000;
+export const ORCHESTRATOR_NOTICE_TYPE = "factory-orchestrator-notice";
+const ORCHESTRATOR_RESULT_TOOLS = [FACTORY_TOOL_NAME, "contract_write", "ask_supervisor", ORCHESTRATION_DONE_TOOL];
+
+/** An orchestrator's span of output opens with a prompt or a call that returns a result. */
+const opensOrchestratorSpan = (entry: SessionEntry): boolean =>
+  callsTool(entry, ORCHESTRATOR_RESULT_TOOLS) || (entry.type === "message" && isRecord(entry.message) && entry.message.role === "user");
+
+/** Tells the orchestrator once per crossing, before its next model turn, to submit what it has or ask the supervisor. */
+export function registerOutputNotice(pi: ExtensionAPI): void {
+  pi.on("turn_end", (event, ctx) => {
+    const span = outputSpan(ctx.sessionManager.getBranch(), opensOrchestratorSpan, ORCHESTRATOR_NOTICE_TYPE);
+    // An agent that made no tool call ends its turn: there is no next model turn to tell.
+    const isDue = event.outcome === "completed" && event.toolResults.length > 0 && !span.isTold && span.tokens >= ORCHESTRATOR_NOTICE_TOKENS;
+    if (!isDue) return;
+    const text = `You have written ${ORCHESTRATOR_NOTICE_TOKENS} output tokens since your last result. Submit what you have through ${ORCHESTRATION_DONE_TOOL}, or ask the supervisor through ask_supervisor.`;
+    return { entries: [...event.entries, { type: "custom_message" as const, customType: ORCHESTRATOR_NOTICE_TYPE, content: text, display: true }], continue: true };
+  });
+}
+
 /** The plan's orchestrator's tools; `orchestration_done` ends its turn. */
 function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: string }): void {
   const serialized = inBlockOrder();
+  registerOutputNotice(pi);
   registerFactoryTool(pi);
   // A warm pi serves the next agent: the factory tool's schema follows the assigned role.
   pi.on("session_start", () => registerFactoryTool(pi));

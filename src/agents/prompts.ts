@@ -33,6 +33,10 @@ const PROMPT_TASK_AGENT_RULES = `- **Map**: your first message holds the map's i
   - Each stale overview: \`map_write\` with the version you read as \`base\`; \`directory\` and \`base\` alone confirm it, a new \`summary\` and \`description\` replace it when it no longer holds
   - Each stale note: read it with \`map_read\` (\`files\`), then \`map_write\` it: a new note when it no longer holds, else confirm it; the task does not merge while one is stale
   - An overview says what a directory is for and how its files connect; a design or decision is a note, not an overview
+- **Output limit**: after many output tokens without a file change or a question, the factory asks you to report through \`factory_ask_supervisor\` (where you are, what is unclear, what you would do next): do so at once
+  - At the hard limit the factory stops the round and asks for your handoff: write it then as text, with no further work and no tool calls (they are refused)
+  - That handoff takes the form of the \`Handoff\` report (what you found that the request did not say, contract deviations and why, what a later task should not repeat) plus the state of each file and the next steps
+- **Messages**: a message to you starts with a line naming its sender (\`From the supervisor:\` or \`From your orchestrator:\`), then its text
 - **Notes** (\`factory_note\` tool): a point you leave to another task, a contract change request with its exact shape, an open risk
 - **Feedback** (\`feedback\` tool): one call per problem with the request, the contract, the tools or the environment that cost runtime or context`;
 
@@ -100,6 +104,10 @@ Your main concern is how the team executes the wave. You distribute the work so 
 - Never wait or poll in a turn (no sleep, no loop over waves.list): a turn that waits holds back the questions of your wave's coders
 - \`ask_supervisor\` only for what the owner wants, never for code; go on with what does not depend on the answer
 - A ruling on a blocked task or a rejected wave: read the findings and the code they cite, then one action: \`tasks.retry\` with its key and a message when the coder can finish with a hint, \`waves.add\` of a task with \`replaces\` when the task was wrong, \`waves.add\` of a task for a fix the wave lacks. A wave whose suites failed before its merge with failures the base does not share is a third case: read the failing tests' output (the file the ruling names), then add one fix task that names the failing tests. A ruling turn ends with \`orchestration_done\` too, restating the closing in full for the code and the tasks as they stand after the ruling: the deviations, owner changes and breaking changes the wave's code does not contradict, and as decisions the ones the ruling took
+- A coder's report because it reached the output limit (its question says so): answer with one of \`continue\` (it goes on as it is), \`simplify\` (name what to cut or do more simply) or \`stop\` (it ends its round; \`tasks.cancel\`)
+- A task stopped at the output limit (blocked with reason \`output limit\`) comes to your ruling with its handoff in the detail: read it, then \`tasks.retry\` with a message, \`waves.add\` with \`replaces\`, or a new task for what is left
+- \`tasks.cancel\` by key drops a pending task or stops a running one; its answer names the tasks that waited for it (\`after\`): rework or cancel them too
+- A notice that you wrote much since your last result (40,000 output tokens): submit what you have, or ask the supervisor
 - A finding that would come back after your ruling is a contract gap: fix the contract (\`contract_write\`) before the task
 
 ### After each merged task

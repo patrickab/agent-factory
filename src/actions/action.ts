@@ -17,6 +17,7 @@ import type { Cause } from "../notify/decisions.ts";
 import { primaryCheckout } from "../base/git.ts";
 import type { RunnerEnv } from "../task/launch.ts";
 import type { Notice } from "../notify/notify.ts";
+import type { MessageSender } from "../wave/wave-task-steps.ts";
 import { runCommand } from "../base/run.ts";
 import { WAVE_TIERS } from "../base/settings.ts";
 import { TASK_BODY_PROPERTIES } from "../task/task-shape.ts";
@@ -26,13 +27,15 @@ import { agentError } from "../views/agent-view.ts";
 
 /**
  * `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the
- * environment of every runner the action starts. `origin`: the calling Pi session's id.
+ * environment of every runner the action starts. `origin`: the calling Pi session's id. `sender`: who a message to a
+ * task is from.
  */
 export interface ActionContext {
   cwd: string | undefined;
   signal: AbortSignal | undefined;
   env: RunnerEnv | undefined;
   origin: string | undefined;
+  sender: MessageSender;
 }
 
 /** A JSON schema as an action's spec holds it: read by the help text and the `factory` tool's merged parameters. */

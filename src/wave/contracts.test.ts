@@ -246,8 +246,8 @@ describe("the runner's check", () => {
     rmSync(join(storeRoot, STORE, "run/contract/api/errors/codes.json"));
 
     await callAction("tasks.message", { id: ID_4, text: "go on" });
-    await until(() => prompts().some((message) => message.startsWith("go on")), 20_000);
-    const sent = prompts().find((message) => message.startsWith("go on")) as string;
+    await until(() => prompts().some((message) => message.startsWith("From the supervisor:\ngo on")), 20_000);
+    const sent = prompts().find((message) => message.startsWith("From the supervisor:\ngo on")) as string;
     // The note names each fact that differs and its new text.
     expect(["run/contract/api/answer", "{ok, edited}", "run/contract/api/errors/codes"].every((fact) => sent.includes(fact))).toBe(true);
     expect((await readTask(ID_4)).contracts?.api).toEqual(stampOf(await readContract(STORE, "api")));

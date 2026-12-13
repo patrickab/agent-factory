@@ -42,6 +42,16 @@ export const SETTINGS: Record<string, { schema: Schema; default?: unknown; scope
     ),
     scopes: ALL,
   },
+  outputReportTokens: {
+    schema: int({ minimum: 0, description: "Output tokens of a task's agent since its last file change or report before it is told once to report; 0: off" }),
+    default: 25000,
+    scopes: ["repo"],
+  },
+  outputStopTokens: {
+    schema: int({ minimum: 0, description: "Output tokens of a task's agent in one round before it writes its handoff and the task rests blocked (output limit); 0: off" }),
+    default: 100000,
+    scopes: ["repo"],
+  },
   preview: { schema: bool(), default: false, scopes: ["repo"] },
   fixMinors: {
     schema: bool({ description: "Once every wave of a plan ended, one wave with a small-model fix: task for the plan's open minor findings" }),

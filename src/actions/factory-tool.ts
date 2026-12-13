@@ -5,7 +5,8 @@
  * - Description and schema are functions of the actions offered: the caller's role declares them (`agentActions`),
  *   the supervisor's without the repair actions (`offeredActions`); those stay callable, reached by `help` and the CLI
  * - The orchestrator acts on its own wave only: its wave is set whatever it passed, a task named by key, and a decision
- *   it settles is recorded under the wave's declaring session, as if that session took it
+ *   it settles is recorded under the wave's declaring session, as if that session took it; a message it sends a task
+ *   is from the orchestrator, every other caller's from the supervisor
  * - `actionView` never throws: the agent must not retry what already happened
  * - A decision's cause is read before the action runs; a log that fails never fails the answer
  */
@@ -111,7 +112,7 @@ async function onOwnWave(name: string, params: Record<string, unknown>, options:
   const ownWave = name === "waves.add" ? { id: wave } : Object.hasOwn(ACTIONS[name as ActionName].params.properties, "wave") ? { wave } : {};
   const rest = { ...named, ...ownWave };
   const { origin } = (await findWave(wave)).declaration;
-  return { rest, callOptions: { cwd: options.cwd, signal: options.signal, env: options.env, origin: origin ?? undefined } };
+  return { rest, callOptions: { cwd: options.cwd, signal: options.signal, env: options.env, origin: origin ?? undefined, sender: "orchestrator" } };
 }
 
 /** The cause `name` settles (its `decides`), read before it runs; null when it is no decision. */
@@ -119,7 +120,7 @@ async function causeOf(name: string, params: Record<string, unknown>, options: C
   const decides = actionOf(name)?.decides;
   if (decides === undefined) return null;
   try {
-    return await decides(params, { cwd: options.cwd, signal: options.signal, env: options.env, origin: options.origin });
+    return await decides(params, { cwd: options.cwd, signal: options.signal, env: options.env, origin: options.origin, sender: options.sender ?? "supervisor" });
   } catch {
     return {};
   }

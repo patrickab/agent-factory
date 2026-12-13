@@ -11,7 +11,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 | Term | Meaning |
 |---|---|
 | **task** | One request, worktree and branch, driven by a detached runner; role `coder` (default) or `documenter`; outside a wave it merges as soon as its agent ends, unreviewed |
-| **round** | A coder turn; in a wave, then the gates and the wave's reviewer; a failed round goes back to the coder, up to `maxRounds` |
+| **round** | A coder turn; in a wave, then the gates and the wave's reviewer; a failed round goes back to the coder, up to `maxRounds`; `outputReportTokens` asks a report, `outputStopTokens` ends it `blocked` (`output limit`) |
 | **gates** | The commands of the target's `factory.yaml` that must pass on exactly the tree that lands |
 | **wave** | Tasks on the branch `<target>-<tag with / as ->`, started in the order of their `after`, reviewed and landed by the runner as one commit, task commits kept under `refs/factory/waves/<tag>-<id>`; a wave with a `goal` gets an orchestrator writing its tasks |
 | **plan, specification** | A plan is approved in the repository's brainstorm; each of its specifications is one wave's goal. Its waves build on the plan's central branch, landing on the target once every wave is final |
@@ -142,7 +142,5 @@ An agent's session dir also holds `system-prompt.md` and `contexts/<session id>.
 
 ## Read more
 
-- `VIEWS.md`: the card contract
 - `AGENTS.md`: the rules every change keeps
 - The header comment of each module: its mechanism
-- `factory help <action>`: every action in full

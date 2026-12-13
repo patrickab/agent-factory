@@ -184,14 +184,15 @@ export async function launchTask(input: LaunchInput): Promise<TaskRecord> {
   const overrides = input.overrides ?? {};
   await requireTarget(repo, input.target);
   const resolved = resolveSettings([stored, overrides]);
-  const { maxRounds } = resolved;
+  const { maxRounds, outputReportTokens, outputStopTokens } = resolved;
   // DECISION GATE: Task settings: factory, coder tier from the caller's tier, rounds limit from resolved settings
   const coderTier = input.wave === undefined ? taskCoderTier(resolved, input.role ?? "coder", input.tier) : roleTier(resolved, "coder", input.tier);
   const agents: TaskAgents = {
     coder: { tier: coderTier, model: resolved.models[coderTier], thinking: input.thinking ?? null },
   };
   // A task outside a wave always runs in the fast lane.
-  const settings: Settings = input.wave === undefined ? { branch: input.target, maxRounds, lane: "fast" } : { branch: input.target, maxRounds };
+  const taskSettings: Settings = { branch: input.target, maxRounds, outputReportTokens, outputStopTokens };
+  const settings: Settings = input.wave === undefined ? { ...taskSettings, lane: "fast" } : taskSettings;
 
   const startPayload: StartPayload = {
     request: input.request,

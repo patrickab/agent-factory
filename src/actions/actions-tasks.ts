@@ -1,7 +1,8 @@
 /**
  * The tasks namespace: every `tasks.*` action over the task's steps (`task-steps.ts`, `wave/wave-task-steps.ts`), the
  * change of a wave's task (`wave-update.ts`) and the supervisor's completion signal `tasks.wait` (`wave-wait.ts`).
- * - `tasks.retry` and `tasks.message` name their task by `id` or by `wave` and `key` (`namedTaskId`)
+ * - `tasks.retry`, `tasks.cancel` and `tasks.message` name their task by `id` or by `wave` and `key` (`namedTaskId`)
+ * - `tasks.message` and `tasks.retry`'s message go as the call's sender (`ActionContext.sender`)
  * - `tasks.start` checks its params here; `startLoneTask` checks its models and target and launches it
  * - A session file is parsed again only when it changed (`sessionSummary`)
  */
@@ -148,10 +149,10 @@ export const TASKS = namespace({
       ].join("\n"),
       params: { id: opt(ID), ...TASK_BY_KEY, message: opt(str({ description: "Sent to the task after the retry" })) },
       mutates: true,
-      run: async (params, { env }) => {
+      run: async (params, { env, sender }) => {
         const record = await findTask(await namedTaskId(params, "tasks.retry"));
         const message = params.message === undefined ? undefined : requiredText("tasks.retry", "message", params.message);
-        await retryTask(record, message, env);
+        await retryTask(record, message, env, sender);
         return taskView(record);
       },
       view: (result) => decision(taskCard(result, ""), `retried task ${short(result.id)}`),
@@ -160,21 +161,25 @@ export const TASKS = namespace({
     "tasks.cancel": action({
       summary: "Stop a task",
       help: [
+        "- Name the task by `id` or by `wave` and `key`, exactly one way",
         "- Answers the task's TaskView",
-        "- A wave's pending task (by its id; waves.get shows it): dropped, it counts as cancelled; the tasks whose after names it lose that key, the wave runner poked. Answers `{wave, key}`",
-        "- Refused when the task is in a final state already; a pending task also when its wave is merged or cancelled, or it started meanwhile (cancel it by its task id once it runs)",
+        "- A wave's pending task: dropped, it counts as cancelled; the tasks whose after names it lose that key, the wave runner poked. Answers `{wave, key, waited}`: waited, the keys of the tasks that lost it",
+        "- Refused when the task is in a final state already; a pending task also when its wave is merged or cancelled, or it started meanwhile (cancel it again once it runs)",
       ].join("\n"),
-      params: { id: ID },
+      params: { id: opt(ID), ...TASK_BY_KEY },
       mutates: true,
       run: async (params, { env }) => {
-        const record = await findTaskOrPending(params.id);
+        const record = await findTaskOrPending(await namedTaskId(params, "tasks.cancel"));
         if (isPending(record)) return cancelPendingWaveTask(record, env);
         await cancelCheckedTask(record, env);
         return taskView(record);
       },
-      view: (result) =>
-        "key" in result ? decision(waveCard(result.wave, ""), `cancelled task ${result.key} of wave ${result.wave.tag}`) : decision(taskCard(result, ""), `cancelled task ${short(result.id)}`),
-      decides: (params) => taskCause(params.id),
+      view: (result) => {
+        if (!("key" in result)) return decision(taskCard(result, ""), `cancelled task ${short(result.id)}`);
+        const waited = result.waited.length === 0 ? undefined : `tasks that waited for it, their after without it: ${result.waited.join(", ")}`;
+        return decision(waveCard(result.wave, ""), `cancelled task ${result.key} of wave ${result.wave.tag}`, waited);
+      },
+      decides: async (params) => taskCause(await namedTaskId(params, "tasks.cancel")),
     }),
     "tasks.remove": action({
       summary: "Delete a task's branch and record",
@@ -199,9 +204,9 @@ export const TASKS = namespace({
       ].join("\n"),
       params: { id: opt(ID), ...TASK_BY_KEY, text: str({ description: "The message, not empty" }) },
       mutates: true,
-      run: async (params, { env }) => {
+      run: async (params, { env, sender }) => {
         const record = await findTask(await namedTaskId(params, "tasks.message"));
-        await messageTask(record, requiredText("tasks.message", "text", params.text), env);
+        await messageTask(record, requiredText("tasks.message", "text", params.text), env, sender);
         return taskView(record);
       },
       // A decision only when it answers a question or a block: `actionView` makes it one with the key it answers.

@@ -27,7 +27,7 @@ import { factoryToolRenderers, type CardSwitch } from "./cards-tui.ts";
 export const toolText = (text: string, details: unknown = undefined) => ({ content: [{ type: "text" as const, text }], details });
 export const toolError = (text: string) => ({ ...toolText(text), isError: true });
 
-const FACTORY_TOOL_NAME = "factory";
+export const FACTORY_TOOL_NAME = "factory";
 
 const CLI_PATH = join(import.meta.dirname, "..", "cli.ts");
 const STDERR_TAIL_CHARS = 500;

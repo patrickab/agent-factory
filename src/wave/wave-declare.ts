@@ -200,7 +200,9 @@ export async function addWaveTasks(waveId: string, tasks: unknown[], env: Runner
     const replacing = replacements(tasks, fold, states);
     // Done and cancelled tasks change no file any more; a replaced one is cancelled below.
     const isOpen = (task: WaveFold["tasks"][number]) => !replacing.has(task.key) && !task.dropped && states.get(task.key) !== "done" && states.get(task.key) !== "cancelled";
-    checkFileOverlaps([...fold.tasks.filter(isOpen), ...added]);
+    // The retarget events rewrite `after` the same way, so the check sees the order as it will stand.
+    const retargeted = (task: WaveFold["tasks"][number]) => ({ ...task, after: (task.after ?? []).map((key) => replacing.get(key) ?? key) });
+    checkFileOverlaps([...fold.tasks.filter(isOpen).map(retargeted), ...added]);
     // The supervisor acts on a wave whose pending tasks can never start: they leave it (count as cancelled).
     // A replaced task that never started is dropped with them; one that started is cancelled after the append.
     replaced = [...replacing.keys()];

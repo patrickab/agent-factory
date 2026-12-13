@@ -175,9 +175,9 @@ export function awaitsWaveRuling(stage: WaveStage, isOrchestrated: boolean, even
   return stage === "blocked" && stageEvent.reason === "gates" && isFailedSuite;
 }
 
-/** A wave task's block its orchestrator rules on: its rounds used up (`max_rounds: <gates or review>`), its runner gone. */
+/** A wave task's block its orchestrator rules on: its rounds used up (`max_rounds: <gates or review>`) or stopped at the output limit (`output limit`), its runner gone. */
 export function isRoundsBlock(task: { state: State | null; reason: string | null; running: boolean; interrupted: boolean }): boolean {
-  return task.state === "blocked" && task.reason?.startsWith("max_rounds") === true && !task.running && !task.interrupted;
+  return task.state === "blocked" && (task.reason?.startsWith("max_rounds") === true || task.reason === "output limit") && !task.running && !task.interrupted;
 }
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;

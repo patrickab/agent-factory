@@ -25,6 +25,10 @@ export interface Settings {
   /** The branch the task's worktree starts from, is rebased onto and merges into. */
   branch: string;
   maxRounds: number;
+  /** Output tokens of a task's agent since its last file change or report before it is told to report; absent or 0: off. */
+  outputReportTokens?: number;
+  /** Output tokens of a task's agent in one round before it is stopped with one handoff turn; absent or 0: off. */
+  outputStopTokens?: number;
   /** "fast" on every task launched without a wave (reduced prompt, no gates in its rounds); absent on a wave's task. */
   lane?: "fast";
 }

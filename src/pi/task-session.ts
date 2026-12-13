@@ -6,15 +6,31 @@
  *   `/factory cancel` included, until those handlers return
  * - `factory.yaml` and the role prompts come from the task's base commit, never from the tree the coder edits
  * - The coder's scouts (`scout-tool.ts`) are owed to it: its turn end waits for their reports
+ * - Output limits (`task/output-limits.ts`), read from the branch: a turn end tells the agent to report or stop; after
+ *   the stop every tool call is refused and terminates the run, and the round ends `blocked` without its pipeline
  */
 import { dirname } from "node:path";
-import type { AgentBeforeSettleEvent, AgentBeforeSettleEventResult, AgentSettledEvent, BeforeAgentStartEvent, BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext, InputEvent, InputEventResult } from "@earendil-works/pi-coding-agent";
+import type {
+  AgentBeforeSettleEvent,
+  AgentBeforeSettleEventResult,
+  AgentSettledEvent,
+  BeforeAgentStartEvent,
+  BeforeAgentStartEventResult,
+  ExtensionAPI,
+  ExtensionContext,
+  InputEvent,
+  InputEventResult,
+  ToolCallEventResult,
+  TurnEndEvent,
+  TurnEndEventResult,
+} from "@earendil-works/pi-coding-agent";
 import { arr, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import type { State } from "../answers.ts";
 import { isConventionalTitle, parseCommitMessage } from "../task/commitmsg.ts";
 import { withContractsLock } from "../wave/contracts.ts";
 import { snapshotCommit, snapshotTree } from "../base/git.ts";
 import { DONE_REFUSAL, refusesDone } from "../task/launch.ts";
+import { dueTelling, isOutputStopped, OUTPUT_LIMIT_REASON, tellingDraft } from "../task/output-limits.ts";
 import {
   applyReviewed,
   askSupervisor,
@@ -147,6 +163,8 @@ export interface TaskSession {
   input(event: InputEvent, ctx: ExtensionContext): Promise<InputEventResult | undefined>;
   beforeAgentStart(event: BeforeAgentStartEvent, ctx: ExtensionContext): Promise<BeforeAgentStartEventResult | undefined>;
   agentStart(ctx: ExtensionContext): void;
+  turnEnd(event: TurnEndEvent, ctx: ExtensionContext): TurnEndEventResult | undefined;
+  toolCall(ctx: ExtensionContext): ToolCallEventResult | undefined;
   beforeSettle(event: AgentBeforeSettleEvent, ctx: ExtensionContext): Promise<AgentBeforeSettleEventResult | undefined>;
   settled(event: AgentSettledEvent, ctx: ExtensionContext): Promise<void>;
 }
@@ -385,13 +403,29 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       if (session.snapshot?.state === "running") ctx.ui.setStatus(STATUS_KEY, `round ${session.snapshot.round}: coder`);
     },
 
+    turnEnd(event, ctx) {
+      const current = session.snapshot;
+      if (current?.state !== "running" || event.outcome !== "completed") return;
+      const telling = dueTelling(ctx.sessionManager.getBranch(), current.task.settings);
+      // A report is asked only of an agent that goes on; the stop always gets its one handoff turn.
+      const goesOn = event.toolResults.length > 0;
+      if (telling === null || (telling === "report" && !goesOn)) return;
+      return { entries: [...event.entries, tellingDraft(telling, current.task.settings)], continue: true };
+    },
+
+    toolCall(ctx) {
+      if (session.snapshot?.state !== "running" || !isOutputStopped(ctx.sessionManager.getBranch())) return;
+      return { block: true, reason: "the round reached its output limit: write your handoff as text, no tool call", terminate: true };
+    },
+
     async beforeSettle(event, ctx) {
       const current = session.snapshot;
       if (!current || current.state !== "running") return;
       // An aborted run is classified in `agent_settled`, which is also reached when this boundary is skipped.
       if (event.outcome === "aborted") return;
+      const isStopped = isOutputStopped(ctx.sessionManager.getBranch());
       // Held until the coder's scouts reported: their reports carry the run on, the round's steps wait for its next end.
-      if (event.outcome !== "error" && commitAsk === undefined) {
+      if (event.outcome !== "error" && commitAsk === undefined && !isStopped) {
         const reports = await scouts.held(() => session.disposed || session.runner.cancelled);
         if (reports.length > 0) return { entries: [...event.entries, ...reports], continue: true };
       }
@@ -404,7 +438,9 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       let result: RoundResult;
       const asked = commitAsk;
       commitAsk = undefined;
-      if (event.outcome === "error") {
+      if (isStopped) {
+        result = stopped(OUTPUT_LIMIT_REASON);
+      } else if (event.outcome === "error") {
         result = stopped("agent_error");
       } else {
         try {
