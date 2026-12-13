@@ -40,7 +40,7 @@ export type Script = (call: ModelCall) => Reply | undefined | Promise<Reply | un
 
 export interface Case {
   dir: string;
-  /** A repo on `main` with `factory.yaml` (`gates: []` unless the scenario gives one) and `a.txt`. */
+  /** A repo on `main` with `factory.yaml` (`gates: []` unless the scenario gives one, `render_map` per `Setup`) and `a.txt`. */
   repo: string;
   origin: string;
   calls: ModelCall[];
@@ -144,6 +144,8 @@ async function stopAll(): Promise<void> {
 export interface Setup {
   /** `factory.yaml` of the repo. */
   factory?: string;
+  /** Whether a landing renders the module map (default false: the target's history holds no render commit). */
+  renderMap?: boolean;
   /** The memory store `plan` (default: empty), behind the fake `memory-store` CLI on PATH. */
   store?: StoreSeed;
   /** Answers a request that ends on a tool result (default: "done"). */
@@ -194,7 +196,7 @@ export function scenario(name: string, script: Script, body: (c: Case) => Promis
         mkdirSync(path);
         git(path, "init", "--quiet", "-b", "main");
         writeFileSync(join(path, "a.txt"), "a\n");
-        writeFileSync(join(path, "factory.yaml"), setup.factory ?? "gates: []\n");
+        writeFileSync(join(path, "factory.yaml"), `${setup.factory ?? "gates: []\n"}render_map: ${setup.renderMap ?? false}\n`);
         git(path, "add", "-A");
         git(path, "commit", "--quiet", "-m", "init");
         // Every tier on the fake model: the defaults name models Pi cannot reach offline.
