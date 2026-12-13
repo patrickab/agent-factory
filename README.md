@@ -10,17 +10,17 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 | Term | Meaning |
 |---|---|
-| **task** | One request, one worktree, one branch, driven by a detached runner; a role `coder` (default) or `documenter`; a task outside a wave merges as soon as its agent ends, unreviewed |
+| **task** | One request, worktree and branch, driven by a detached runner; role `coder` (default) or `documenter`; outside a wave it merges as soon as its agent ends, unreviewed |
 | **round** | A coder turn; in a wave, then the gates and the wave's reviewer; a failed round goes back to the coder, up to `maxRounds` |
 | **gates** | The commands of the target's `factory.yaml` that must pass on exactly the tree that lands |
-| **wave** | Tasks on the branch `<target>-<tag with / as ->`, started in the order of their `after`, reviewed and landed by the wave's runner as one commit, its task commits kept under `refs/factory/waves/<tag>-<id>`; a wave with a `goal` gets an orchestrator that writes its tasks |
-| **plan, specification** | A plan is approved in the repository's brainstorm; each of its specifications is one wave's goal. Its waves build on the plan's central branch, which lands on the target once every wave is final |
-| **point** | Something a reviewer or coder noted that no round acted on (a minor finding, a note, a handover to an ended task), `open` or `closed`, kept in the brainstorm |
-| **contract** | Facts the tasks of a wave work by, in the plan's store; the architect and orchestrators write them, the supervisor changes them, a change reaches every wave listing it |
-| **map** | The repository's store of directory overviews and per-file notes (summary, consumes, provides, invariants), each marked unexplored, stale, check or current, stale blocks a merge. Scouts, coders and documenters write file notes; others only read. Agents read it with `map_read` (index, lists, detail levels); launch contexts deliver it by role |
+| **wave** | Tasks on the branch `<target>-<tag with / as ->`, started in the order of their `after`, reviewed and landed by the runner as one commit, task commits kept under `refs/factory/waves/<tag>-<id>`; a wave with a `goal` gets an orchestrator writing its tasks |
+| **plan, specification** | A plan is approved in the repository's brainstorm; each of its specifications is one wave's goal. Its waves build on the plan's central branch, landing on the target once every wave is final |
+| **point** | Something a reviewer or coder noted that no round acted on (a minor finding, note, or handover to an ended task), `open` or `closed`, kept in the brainstorm |
+| **contract** | Facts a wave's tasks work by, in the plan's store; the architect and orchestrators write them, the supervisor changes them, a change reaches each wave listing it |
+| **map** | The repository's store of directory overviews and per-file notes (summary, consumes, provides, invariants), each unexplored, stale, check or current; stale blocks a merge. Scouts, coders and documenters write file notes. Agents read it with `map_read`; launch contexts deliver it by role |
 | **scout** | A read-only agent that answers a concern from the repository's map and the code |
 | **card** | The readable form of an event, for people (`VIEWS.md`) |
-| **release** | The factory's code as one landed commit with its packages installed; the CLI and every runner run from a release, only a promotion (`bun run promote`) moves the current one, a landing never does; `bun run rollback` returns to the one before, `bun run release-status` lists what waits |
+| **release** | The factory's code as one landed commit with its packages installed; the CLI and runners run from a release; only `bun run promote` moves the current one, a landing never does; `bun run rollback` returns to the previous, `bun run release-status` lists waiting ones |
 | **pi-slot** | A worktree folder with one warm pi; every agent runs in one, with the `short` prompt-cache retention |
 
 ## Invariants every step keeps
@@ -31,12 +31,12 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 - Whoever approves a change did not write it: the reviewer judges and may start `fix:` tasks, it never edits
 - A wave never waits silently: whatever needs the supervisor is a resting stage with a detail that says why
 - Every notice is delivered once per key, also across restarts; a changed state is a new key
-- A notice starts the supervisor's turn only when a plan is done, something went wrong, or an agent addresses the supervisor; everything else is one quiet line
+- A notice starts the supervisor's turn only when a plan is done, something went wrong, or an agent addresses it; all else is one quiet line
 - Sessions on one repository hear of each other's merges, settings and contract changes as peer notes, never a turn
 - Work found interrupted is retried once by its session; a second interruption goes to the supervisor
 - A gate proof, land hook, scout or the architect runs detached; `src/base/job.ts` tells running, ended and interrupted apart
 - An agent at work that writes nothing for 20 minutes is a notice that needs an answer; nothing is stopped
-- A step that hits a limit records a timeout; every agent's cost is stored with who caused it
+- A step hitting a limit records a timeout; every agent's cost is stored with its cause
 
 ## Lifecycles
 
@@ -56,7 +56,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 ## Numbers
 
-- Every cost, time and count is computed in one module (`src/agents/metrics.ts`) from one run per agent; an agent's run reads the sessions its agent records name
+- Every cost, time and count is computed in `src/agents/metrics.ts` from one run per agent, read from the sessions its agent records name
 - Costs are dollars, unrounded, in every answer; a card's `cost` is the one field in cents
 - What cannot be known (a started agent whose session file is gone) is `null`, never 0: left out of every sum and named in `unknown`
 - Every per-task number names its window (the plans it spans); a table's foot sums its rows
@@ -82,7 +82,7 @@ The repository's contract with the factory, read from a commit of the target bra
 | `merge_gates` | every check and the whole suites: once per wave at its review (default: `gates`) |
 | `protected` | globs the coder must not change (default `.factory/**`) |
 | `push` | push a landed target to its upstream (default `true`) |
-| `render_map` | a landing first commits the rendered map (`.docs/module-map.md`, `.docs/map/`) as `docs(map): render the module map` when it changed, before `push` and `hooks.after_land`; never blocks it. Rendered files are protected (default `true`) |
+| `render_map` | a landing first commits the rendered map (`.docs/module-map.md`, `.docs/map/`) as `docs(map): render the module map` when it changed, before `push` and `hooks.after_land`; never blocks. Rendered files are protected (default `true`) |
 | `preview` | read by clients only |
 
 Other keys are refused by name. A gate step that exits 0 passes, 75 means a broken environment, anything else fails;
@@ -101,7 +101,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run`, `memory-store`. Linux only
 - The target branch must hold a committed `factory.yaml` (`/factory init` drafts one); set the models first: `factory models.set '{"models":["provider/model"]}'`
-- Pi and gigachad-bot's pi-host run every action in a child of the CLI the extension was loaded from, as it is on disk; the extension's own hooks, tools and widget stay as loaded until the session restarts
+- Pi and gigachad-bot's pi-host run every action in a child of the CLI the extension was loaded from, as it is on disk; its own hooks, tools and widget stay loaded until restart
 
 ## Where state lives
 
@@ -118,6 +118,9 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/proofs/` | gate proofs: `<id>.jsonl`, `.log`, `.failing.log`, `.runner.lock` |
 | `<home>/land-hooks/` | `after_land` runs: `<id>.json`, `.log`, `.exit`, `.runner.lock` |
 | `<home>/landings/` | logs of a plan landing's fix-wave steps |
+| `<home>/notified.jsonl` | every notice delivered |
+| `<home>/tool-failures.jsonl` | failed tool calls of agents without a plan |
+| `<home>/cache/sessions/` | a cache only |
 | `<home>/decisions/<origin>.jsonl` | the decisions recorded per origin session |
 | `<home>/brainstorm-sessions/<session id>.json` | the mark that makes a Pi session a factory session |
 | `<home>/agents/<caller>.jsonl` | one record per agent launch (handle, role, session), per caller: a task, wave, plan store or Pi session |
@@ -131,9 +134,9 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<root>/<repo>/<plan>/run/` | `plan.jsonl`, `plan.fold`, `contract/`, `report.md`, `tool-failures.jsonl`, `map-use.jsonl` |
 | `<root>/<repo>/<plan>/run/waves/<tag>/<id 8>/` | a wave's home: `wave.jsonl`, `wave.fold`, `orchestrator/`, `reviews/`, `sessions/`, `suite-output.log` |
 | repository git dir | `factory-merge.lock`, `factory-merge-pool/` (the merge queue), a pi-slot worktree's `pi-slot.packages.json`; refs `refs/factory/{waves,scouts,plans}/...` |
-| `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs and plans' central branches |
+| `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs and plans' central branches (a plan's: `agent-worktree`'s choice when on PATH) |
 
-The extensions every factory pi loads, the extension tools the reading roles see, the hidden tools and the prompt fragment files per role (`prompts`, `fastPrompts`) come from `defaults.yaml`'s `agents` section; `<home>/agents.yaml` replaces each key it sets whole. A configured extension or fragment file that is missing fails the launch, naming it.
+The extensions every factory pi loads, the extension tools the reading roles see, the hidden tools and the prompt fragment files per role (`prompts`, `fastPrompts`) come from `defaults.yaml`'s `agents`; `<home>/agents.yaml` replaces each key it sets whole. A missing extension or fragment file fails the launch.
 
 An agent's session dir also holds `system-prompt.md` and `contexts/<session id>.jsonl` (its launch context).
 

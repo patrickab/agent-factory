@@ -17,7 +17,7 @@ import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { renderMap, repoStoreName } from "repo-map";
+import { isRenderedPath, renderMap, repoStoreName } from "repo-map";
 import { hookTimeoutMs, type FactoryConfig } from "../base/config.ts";
 import { git } from "../base/git.ts";
 import { jobsOf, runJob, startJob, type JobKind } from "../base/job.ts";
@@ -157,15 +157,18 @@ export interface RenderOutcome {
 
 const RENDER_SUBJECT = "docs(map): render the module map";
 const RENDERED_DIR = ".docs";
-const RENDERED_PATHS = [`${RENDERED_DIR}/module-map.md`, `${RENDERED_DIR}/map`];
 
-/** The tree of `commit` with the rendered paths replaced by the files under `worktree`, built on a scratch index. */
-async function renderedTree(repo: string, commit: string, worktree: string): Promise<string> {
+/** The tree of `commit` with its rendered paths replaced by `renderedFiles` (relative to `.docs`) under `worktree`, built on a scratch index. */
+async function renderedTree(repo: string, commit: string, worktree: string, renderedFiles: string[]): Promise<string> {
   const scratch = await mkdtemp(join(tmpdir(), "factory-render-index-"));
   const env = { GIT_INDEX_FILE: join(scratch, "index") };
   try {
     await git(runCommand, repo, ["read-tree", commit], env);
-    await git(runCommand, repo, [`--work-tree=${worktree}`, "add", "-A", "-f", "--", ...RENDERED_PATHS], env);
+    const committedPaths = (await git(runCommand, repo, ["ls-files"], env)).split("\n").filter(isRenderedPath);
+    const rendered = renderedFiles.map((file) => `${RENDERED_DIR}/${file}`);
+    // Committed pages the render no longer writes are absent from the worktree, so `add -A` removes them.
+    const pathspecs = [...new Set([...committedPaths, ...rendered])];
+    if (pathspecs.length > 0) await git(runCommand, repo, [`--work-tree=${worktree}`, "add", "-A", "-f", "--", ...pathspecs], env);
     return await git(runCommand, repo, ["write-tree"], env);
   } finally {
     await rm(scratch, { recursive: true, force: true });
@@ -177,8 +180,8 @@ export async function renderLanded(repo: string, branch: string, commit: string,
   if (!config.render_map) return { tip: commit, error: null };
   const worktree = await mkdtemp(join(tmpdir(), "factory-render-"));
   try {
-    await renderMap(repo, { store: await repoStoreName(repo), commit, out: join(worktree, RENDERED_DIR) });
-    const tree = await renderedTree(repo, commit, worktree);
+    const render = await renderMap(repo, { store: await repoStoreName(repo), commit, out: join(worktree, RENDERED_DIR) });
+    const tree = await renderedTree(repo, commit, worktree, render.files);
     if (tree === (await git(runCommand, repo, ["rev-parse", `${commit}^{tree}`]))) return { tip: commit, error: null };
     const rendered = await git(runCommand, repo, ["commit-tree", "--no-gpg-sign", tree, "-p", commit, "-m", RENDER_SUBJECT]);
     const moved = await moveBranch({ exec: runCommand, cleanup: runCommand, cwd: repo, branch, commit: rendered, before: commit, name: rendered });
