@@ -3,7 +3,8 @@ import { beforeEach, expect } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_TURN_LOCK, orchestrationClosing, orchestratorHome, answerQuestion, relayChanges, ruleOn, runOrchestrator, type OrchestratingSituation } from "./orchestrator.ts";
-import { caseDir, caseTests, git, makeRepo, noted, useCoreFixture } from "../task/core-test-kit.ts";
+import { caseDir, caseTests, git, makeRepo, noted, TASK_ENTRY, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
+import { writeTask } from "../task/tasks.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
 import { writeStore } from "../base/store-test-kit.ts";
 import { lockFile } from "../base/lock.ts";
@@ -123,6 +124,48 @@ test("relayChanges: a failed turn answers false and tells nothing", async () => 
   delete process.env.FAKE_PI_EXIT;
   expect(relayed).toBe(false);
   expect(await toldEvents(id)).toHaveLength(0);
+}, 30_000);
+
+/** Adds to the wave `waveId` the task `key`, merged (`done`), its coder's report `report`. */
+async function mergedTask(waveId: string, repo: string, key: string, report: string): Promise<void> {
+  const id = crypto.randomUUID();
+  const record = { id, repo, branch: `task-${key}`, title: `feat: ${key}`, sessionId: `session-${id}`, sessionDir: join(caseDir, "sessions"), createdAt: new Date().toISOString(), tag: "plan/w1", plan: null, wave: waveId, origin: null, start: "" };
+  await writeTask(record);
+  const done = { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:01:00.000Z", data: { state: "done", round: 1, reason: null } };
+  const reported = { type: "message", timestamp: "2026-01-01T00:00:30.000Z", message: { role: "assistant", content: [{ type: "text", text: report }], stopReason: "stop" } };
+  writeSession(record, [TASK_ENTRY, reported, done]);
+  await appendWaveEvent(waveId, { kind: "tasks", tasks: [{ key, title: record.title, request: "r", after: [], id }] });
+  await appendWaveEvent(waveId, { kind: "task", key, taskId: id, sessionId: record.sessionId });
+}
+
+/** relayChanges on a wave whose only untold item is the merged task `api-task`'s handoff `HANDOFF-TEXT`. */
+const relayHandoff = async () => {
+  const { id, repo } = await orchestrateableWave("GOAL", []);
+  await mergedTask(id, repo, "api-task", "Done.\n## Handoff\nHANDOFF-TEXT");
+  const { fold } = await readWave(id);
+  const relayed = await relayChanges({ ...fold, plan: fold.plan as string }, [{ key: "api-task", title: "t", state: "done" }], deps);
+  return { id, fold, relayed };
+};
+
+test("relayChanges: a merged task's handoff reaches the turn under its heading once", async () => {
+  const { id, fold, relayed } = await relayHandoff();
+  expect(relayed).toBe(true);
+  const prompt = lastPrompt();
+  const headingAt = prompt.indexOf("## Handoffs of merged tasks (not told before)");
+  expect(headingAt).toBeGreaterThan(-1);
+  expect(prompt.indexOf("HANDOFF-TEXT")).toBeGreaterThan(headingAt);
+  expect((await toldEvents(id)).at(-1)).toMatchObject({ handoffs: ["api-task"] });
+  await answerQuestion({ ...fold, plan: fold.plan as string }, { id: "task-1", key: "a", question: "Which?" }, deps);
+  expect(lastPrompt()).not.toContain("HANDOFF-TEXT");
+}, 30_000);
+
+test("relayChanges: a failed turn gives the handoff again", async () => {
+  process.env.FAKE_PI_EXIT = "1";
+  const { id, fold, relayed } = await relayHandoff();
+  delete process.env.FAKE_PI_EXIT;
+  expect([relayed, await toldEvents(id)]).toEqual([false, []]);
+  await answerQuestion({ ...fold, plan: fold.plan as string }, { id: "task-1", key: "a", question: "Which?" }, deps);
+  expect(lastPrompt()).toContain("HANDOFF-TEXT");
 }, 30_000);
 
 test("a question turn is given the messages too", async () => {

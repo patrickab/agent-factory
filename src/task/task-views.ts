@@ -139,13 +139,34 @@ export interface SessionSummary {
   rounds: RoundData[];
   /** When the coder's turn ended (its last message is a finished assistant message; compaction and custom entries after it do not reopen the turn), null while it is open. */
   turnEnded: string | null;
+  /** The handoff of the coder's report (`reportHandoff`), null when its report has none or an empty one. */
+  handoff: string | null;
 }
 
-/** The plugin's reducer (`rebuild`), and what no custom entry holds: usage and the coder's last message (not its answer to the commit message ask). */
+/** A line that opens a handoff: `Handoff` first, after heading and emphasis marks; the label with its `:` and closing marks. */
+const HANDOFF_LABEL = /^[\s#*_]*handoff(?=[\s:*_]|$)[*_]*:?[*_]*/i;
+
+/**
+ * The handoff a report holds (contract merged-task-handoffs): from its last line labelled `Handoff` to its end, the
+ * label left out. Null without such a line; "" when only whitespace follows the label.
+ */
+function reportHandoff(text: string): string | null {
+  const lines = text.split("\n");
+  const labelIndex = lines.findLastIndex((line) => HANDOFF_LABEL.test(line));
+  if (labelIndex === -1) return null;
+  const afterLabel = lines[labelIndex].replace(HANDOFF_LABEL, "");
+  return [afterLabel, ...lines.slice(labelIndex + 1)].join("\n").trim();
+}
+
+/**
+ * The plugin's reducer (`rebuild`), and what no custom entry holds: usage, the coder's last message and the handoff of
+ * its report, the last message holding a `Handoff` label (neither counts its answer to the commit message ask).
+ */
 export function summarize(entries: Record<string, unknown>[]): SessionSummary {
   let ownUsage: Usage | null = null;
   let firstTurnUsage: Usage | null = null;
   let lastMessage: string | null = null;
+  let handoff: string | null = null;
   let context: number | null = null;
   let answeringCommitAsk = false;
   const rounds: SessionSummary["rounds"] = [];
@@ -160,7 +181,11 @@ export function summarize(entries: Record<string, unknown>[]): SessionSummary {
     const text = messageText(message).trim();
     if (message.role === "user" && !isFactoryPrompt(text)) answeringCommitAsk = false;
     if (message.role !== "assistant") continue;
-    if (text !== "" && !answeringCommitAsk) lastMessage = text;
+    if (text !== "" && !answeringCommitAsk) {
+      lastMessage = text;
+      const reported = reportHandoff(text);
+      if (reported !== null) handoff = reported === "" ? null : reported;
+    }
     firstTurnUsage ??= requestUsage;
     if (requestUsage !== null) context = requestUsage.input + requestUsage.cacheRead + requestUsage.cacheWrite;
   }
@@ -168,7 +193,7 @@ export function summarize(entries: Record<string, unknown>[]): SessionSummary {
   const lastMessageRecord = lastMessageEntry?.message as Record<string, unknown> | undefined;
   const isTurnEnded = lastMessageRecord?.role === "assistant" && lastMessageRecord.stopReason !== "toolUse";
   const started = entries.length === 0 ? null : String(entries[0].timestamp);
-  return { snapshot: rebuild(entries), ownUsage, firstTurnUsage, started, lastMessage, context, rounds, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null };
+  return { snapshot: rebuild(entries), ownUsage, firstTurnUsage, started, lastMessage, context, rounds, turnEnded: isTurnEnded ? String(lastMessageEntry?.timestamp) : null, handoff };
 }
 
 /** Where the summary of the session file `sessionPath` is kept once its task finished: `cache/sessions/<file name>.json`. */

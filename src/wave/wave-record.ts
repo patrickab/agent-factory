@@ -127,8 +127,11 @@ export type WaveEvent =
   | ({ at: string; kind: "update"; key?: string; title?: string; request?: string; goal?: string; specifications?: string[]; after?: string[]; model?: Tier } & Partial<StructuredBody>)
   /** The supervisor's word to the wave's orchestrator (`waves.message`): an answer to its question, or unasked. */
   | { at: string; kind: "message"; text: string }
-  /** A turn of the orchestrator on the wave was given `count` messages it had not been told, and `contracts` contract events (absent: none). */
-  | { at: string; kind: "told"; count: number; contracts?: number }
+  /**
+   * A turn of the orchestrator on the wave was given `count` messages it had not been told, `contracts` contract events
+   * and the handoffs of the merged tasks `handoffs` (their keys) (absent: none).
+   */
+  | { at: string; kind: "told"; count: number; contracts?: number; handoffs?: string[] }
   /** A turn of the orchestrator launched on `agent`, working on `turn` (absent: launched before turns were recorded); a rate-limit rerun is the same launch. */
   | { at: string; kind: "orchestrator_launch"; agent: AgentLaunch; turn?: OrchestratorTurn }
   /** The runner launches the pending task `key` with its spec as folded now; its `task` event follows (or a `stage` event). */
@@ -469,6 +472,15 @@ export function untoldContractChanges(events: readonly WaveEvent[], waveId: stri
     (event): event is Extract<WaveEvent, { kind: "contract" }> => event.kind === "contract" && event.orchestrator !== waveId,
   );
   return changes.slice(told);
+}
+
+/** A wave task's handoff (contract merged-task-handoffs): null when it has none, is empty, or the task is not merged. */
+export type TaskHandoff = { key: string; title: string; handoff: string | null };
+
+/** The handoffs of `tasks` no turn of the wave's orchestrator was told yet; never an absent one. */
+export function untoldHandoffs(events: readonly WaveEvent[], tasks: readonly TaskHandoff[]): (TaskHandoff & { handoff: string })[] {
+  const told = new Set(events.flatMap((event) => (event.kind === "told" ? (event.handoffs ?? []) : [])));
+  return tasks.filter((task): task is TaskHandoff & { handoff: string } => task.handoff !== null && !told.has(task.key));
 }
 
 /** Applies an `update` event: to the task `key`, else to the wave. */

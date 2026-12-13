@@ -15,12 +15,14 @@
  *   so does a wave whose holders ended (the stage's `detail` says why), told its tasks to add what it still lacks
  * - Every turn on a wave is given the supervisor's messages not told yet (`untoldMessages`), after the prompt's text;
  *   then the contract changes of the contracts its wave lists not told yet (`untoldContractChanges`, never its own
- *   writes) as `contractNote`s; a turn that ran to its end records both told in one `told` event, one cut short or
+ *   writes) as `contractNote`s; then the handoffs of its merged tasks not told yet (`untoldTaskHandoffs`, contract
+ *   merged-task-handoffs); a turn that ran to its end records all three told in one `told` event, one cut short or
  *   failed gives them again
  * - A coder's question in an orchestrated wave is a turn too (`answerQuestion`): its last message is the answer, unless it passed the question on with `ask_supervisor`
  * - So is a ruling (`ruleOn`) on a task blocked after its rounds or on the wave's rejection or failed suites: it rules with its tools,
  *   then ends with `orchestration_done`, restating the closing as it stands after the ruling (the plan report reads the last one)
- * - A building wave holding a message or contract change not told gets a relay turn (`relayChanges`) to pass it on to its coders
+ * - A building wave holding a message, contract change or merged task's handoff not told gets a relay turn (`relayChanges`):
+ *   it passes changes on to its coders and acts on handoffs (continue, or change what is pending)
  * - Each turn records what it works on (`OrchestratorTurn`, given by its caller) in its `orchestrator_launch`; views and
  *   stats read a turn's subject from there, never from its prompt
  */
@@ -41,10 +43,13 @@ import { lookPiSlots } from "../pool/pi-slots.ts";
 import { ROLES } from "../agents/agent-roles.ts";
 import { type AgentLaunch, THINKING_LEVELS, type ThinkingLevel } from "../answers.ts";
 import { messageText } from "../task/state.ts";
+import { sessionSummary } from "../task/task-views.ts";
+import { tasksById } from "../task/tasks.ts";
+import { sessionFile } from "../agents/agent-runs.ts";
 import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "./contracts.ts";
 import { short } from "../base/util.ts";
 import { loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
-import { untoldContractChanges, untoldMessages, DEFAULT_THINKING, type OrchestratorTurn, type WaveFold } from "./wave-record.ts";
+import { untoldContractChanges, untoldHandoffs, untoldMessages, DEFAULT_THINKING, type OrchestratorTurn, type WaveEvent, type WaveFold } from "./wave-record.ts";
 import { waveDir, appendWaveEvent, readWave } from "./wave-store.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
 
@@ -218,6 +223,24 @@ async function orchestratingBrief(fold: WaveFold & { plan: string }, folder: str
   return composedPrompt(context);
 }
 
+/** The heading under which a turn is given the handoffs of merged tasks (contract merged-task-handoffs). */
+const HANDOFFS_HEADING = "## Handoffs of merged tasks (not told before)";
+
+/** The handoffs of the wave's merged (`done`) tasks no turn of its orchestrator was told yet; `events` its log. */
+export async function untoldTaskHandoffs(fold: WaveFold, events: readonly WaveEvent[]): Promise<{ key: string; title: string; handoff: string }[]> {
+  const records = await tasksById();
+  const handoffs = await Promise.all(
+    fold.tasks.map(async ({ key, title, id }) => {
+      const record = records.get(id);
+      if (record === undefined) return { key, title, handoff: null };
+      const summary = await sessionSummary(await sessionFile({ dir: record.sessionDir, id: record.sessionId }));
+      const isMerged = summary.snapshot?.state === "done";
+      return { key, title, handoff: isMerged ? summary.handoff : null };
+    }),
+  );
+  return untoldHandoffs(events, handoffs);
+}
+
 /** The lower of two thinking levels, by the order of `THINKING_LEVELS`. */
 const lowerLevel = (a: ThinkingLevel, b: ThinkingLevel): ThinkingLevel => (THINKING_LEVELS.indexOf(a) <= THINKING_LEVELS.indexOf(b) ? a : b);
 
@@ -253,13 +276,17 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
   const { dir, sessionId } = orchestratorHome(fold.id);
   await mkdir(dir, { recursive: true });
   return await withLock(join(dir, ORCHESTRATOR_TURN_LOCK), `the orchestrator of wave ${fold.tag} is busy`, Number.POSITIVE_INFINITY, async () => {
-    const events = (await readWave(fold.id)).events;
+    const wave = await readWave(fold.id);
+    const { events } = wave;
     const messages = untoldMessages(events);
     const contractChanges = untoldContractChanges(events, fold.id);
+    const handoffs = await untoldTaskHandoffs(wave.fold, events);
     const messageLines = messages.map(({ text, question }) => (question === null ? `- ${text}` : `- To your question "${question}": ${text}`));
     const messageSection = messages.length === 0 ? [] : ["", `## The supervisor's messages on wave ${fold.tag} (not told before)`, "", ...messageLines];
     const contractNotes = contractChanges.map((event) => contractNote(event.name, event.changes ?? []));
     const contractSection = contractChanges.length === 0 ? [] : ["", "## Contract changes (not told before)", "", ...contractNotes];
+    const handoffNotes = handoffs.map(({ key, title, handoff }) => `### ${key}: ${title}\n\n${handoff}\n`);
+    const handoffSection = handoffs.length === 0 ? [] : ["", HANDOFFS_HEADING, "", ...handoffNotes];
     // DECISION GATE: Orchestrator tier, model and thinking: factory, the repo's `orchestrator` role tier at each turn and TURN_THINKING
     const agent = await orchestratorAgent(fold.repo, TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING));
     await appendWaveEvent(fold.id, { kind: "orchestrator_launch", agent, turn: turn.subject });
@@ -268,7 +295,7 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     const run = await withRoleSlot(slotRequest, async (slot, folder) => {
       const map = await goalMap(folder, fold.goal ?? "", fold.base);
       const turnPrompt = await turn.prompt(folder, map);
-      const prompt = [turnPrompt.text, ...messageSection, ...contractSection].join("\n");
+      const prompt = [turnPrompt.text, ...messageSection, ...contractSection, ...handoffSection].join("\n");
       const values = { [ORCHESTRATOR_PLAN_ENV]: fold.plan, [ORCHESTRATOR_WAVE_ENV]: fold.id, [ORCHESTRATOR_WORKTREE_ENV]: folder, ...(turn.questionTask === null ? {} : { [ORCHESTRATOR_QUESTION_TASK_ENV]: turn.questionTask }) };
       const systemMap = { mapIndex: map.inputs.mapIndex };
       const launch = { slot, systemMap, dir, sessionId, agentRole: "orchestrator" as const, handle: `orchestrator:${fold.id}`, caller: { kind: "wave" as const, id: fold.id }, agent, rolePrompt: undefined, prompt, promptParts: turnPrompt.parts, values, log: deps.log, cancelled: deps.cancelled };
@@ -280,8 +307,9 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     });
     if (run === null || run.end.kind === "cancelled" || deps.cancelled()) return null;
     const isSettled = run.end.kind === "settled";
-    const isToldAnything = messages.length > 0 || contractChanges.length > 0;
-    if (isSettled && isToldAnything) await appendWaveEvent(fold.id, { kind: "told", count: messages.length, contracts: contractChanges.length });
+    const isToldAnything = messages.length > 0 || contractChanges.length > 0 || handoffs.length > 0;
+    const toldHandoffs = handoffs.length === 0 ? {} : { handoffs: handoffs.map(({ key }) => key) };
+    if (isSettled && isToldAnything) await appendWaveEvent(fold.id, { kind: "told", count: messages.length, contracts: contractChanges.length, ...toldHandoffs });
     return { events: isSettled ? run.events : [], edited: run.edited, isSettled };
   }, deps.signal);
 }
@@ -355,16 +383,18 @@ export async function ruleOn(fold: WaveFold & { plan: string }, task: { id: stri
 }
 
 /**
- * The orchestrator's turn on the messages and contract changes its building wave was not told: it passes each on to
- * the coders it affects. True: ran to its end (told recorded); false: its pi failed; null: cut short.
+ * The orchestrator's turn on the messages, contract changes and merged tasks' handoffs its building wave was not told:
+ * it passes each change on to the coders it affects and acts on each handoff. True: ran to its end (told recorded);
+ * false: its pi failed; null: cut short.
  */
 export async function relayChanges(fold: WaveFold & { plan: string }, tasks: OrchestratingSituation["tasks"], deps: TurnDeps): Promise<boolean | null> {
   const prompt = [
-    `Changes reached wave ${fold.tag} while it builds. Its tasks:`,
+    `Changes or handoffs of merged tasks reached wave ${fold.tag} while it builds. Its tasks:`,
     "",
     ...tasks.map((task) => `- ${task.key} (${task.state}): ${task.title}`),
     "",
     "Pass each change below on to the coders it affects: tasks.message with what it means for their task, tasks.update for a task whose fields change, waves.add for work the wave lacks. Tell no coder a change that does not affect its task.",
+    `Act on each handoff under "${HANDOFFS_HEADING}" by your rule After each merged task: continue, or change what is pending.`,
   ].join("\n");
   const run = await orchestratorTurn(fold, { kind: "relay", subject: "relaying", prompt: async () => ({ text: prompt }), questionTask: null }, deps);
   return run === null ? null : run.isSettled;

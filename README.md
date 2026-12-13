@@ -49,7 +49,7 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 | owner | the brainstorm: ideas, questions, decisions, specifications; approves a plan |
 | supervisor | declares and corrects waves, answers questions, changes contracts, retries, approves, cancels; each action is a recorded decision |
 | architect | the contracts between a plan's specifications, when the plan asks for it |
-| orchestrator | a goal wave's tasks and contract facts; answers its coders; rules on a blocked task or a rejection, twice at most, then the supervisor |
+| orchestrator | a goal wave's tasks and contracts; answers coders; re-plans on merged tasks' handoffs; rules on a block or rejection, twice, then the supervisor |
 | coder, documenter | the change; may ask and leave notes |
 | reviewer | approves or rejects; blocker and major findings start the next round or a `fix:` task |
 | factory | everything state decides: when a task or wave starts, merges and lands, where a notice goes |

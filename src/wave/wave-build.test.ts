@@ -3,14 +3,14 @@
  * `wave-test-kit.ts`.
  */
 import { describe, expect } from "bun:test";
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { callAction } from "../core.ts";
 import { git, noted, until } from "../task/core-test-kit.ts";
 import { liveWaveRunners, pokeWave, wavePokePath, appendWaveEvent, createWave, readWave } from "./wave-store.ts";
 import { runWave } from "./wave-runner.ts";
 import { startQueuedWave } from "./wave-queue.ts";
-import { BRANCH, caseDir, commit, expectLandedAsOne, getWave, holding, setState, taskRecord, TAG, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, expectLandedAsOne, getWave, holding, sessionPath, setState, taskRecord, TAG, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
 import { writeStore } from "../base/store-test-kit.ts";
 import type { WaveView } from "../answers.ts";
 
@@ -27,6 +27,28 @@ describe("the wave runner", () => {
     expect([(await getWave()).stage, (await getWave()).reviews]).toEqual(["cancelled", []]);
   });
 
+});
+
+describe("a merged task's handoff", () => {
+  /** Appends the coder's report `text` to the session of the wave's task `key`. */
+  const report = (key: string, text: string) => {
+    const message = { type: "message", timestamp: "2026-01-01T00:00:00.000Z", message: { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" } };
+    appendFileSync(sessionPath(key), `${JSON.stringify(message)}\n`);
+  };
+  const relayTurns = async () => (await readWave(WAVE())).events.filter((event) => event.kind === "orchestrator_launch" && event.turn === "relaying").length;
+
+  const cases: [name: string, reports: Record<string, string>, turns: number][] = [
+    ["empty or absent: the merges cost no orchestrator turn", { a: "Done.\n**Handoff:**\n", b: "Done, nothing more." }, 0],
+    ["non-empty: one relay turn", { a: "Done.\nHandoff: b needs x" }, 1],
+  ];
+  for (const [name, reports, turns] of cases) {
+    test(name, async () => {
+      await waveRepo(undefined, "done", {}, "plan-store", "deliver b and c");
+      for (const [key, text] of Object.entries(reports)) report(key, text);
+      await runWave(WAVE());
+      expect([await relayTurns(), (await getWave()).stage]).toEqual([turns, "merged"]);
+    }, 30_000);
+  }
 });
 
 describe("a wave stacked on a wave not merged", () => {
