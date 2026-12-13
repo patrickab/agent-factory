@@ -10,7 +10,7 @@ import type { ScoutLength } from "./scouts.ts";
 
 /** One wording for the roles that turn requirements into work: the orchestrator, the architect and the coder. */
 export const PROMPT_ESCALATE_DISPROPORTIONATE =
-  "- A requirement that needs enormous effort for a benefit out of proportion to it: escalate to whoever gave you the work before building it";
+  "- A requirement that needs enormous effort for a benefit out of proportion to it: before building it, tell whoever gave you the work and propose to reconsider it or a cheap alternative with similar gain";
 
 // The rules every task agent keeps, whatever it writes: joined after each role's own lines.
 const PROMPT_TASK_AGENT_RULES = `- **Map**: your first message holds the map's index of directories and the overviews of your task's directories; your contracts are there in full
