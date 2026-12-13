@@ -65,12 +65,11 @@ test("a structured overview is written, read in full with its version, confirmed
     directory: "src/",
     ...SRC_OVERVIEW,
     boundaries: ["SRC-BOUNDARY"],
-    whereToChange: [{ change: "SRC-CHANGE", paths: ["src/a.ts"] }],
   });
   expect(first.isError).toBeUndefined();
   const firstVersion = first.details!.version!;
   const view = (await tools.read({ directories: ["src"] })).content[0].text;
-  for (const part of [firstVersion, "SRC-DESCRIPTION", "SRC-BOUNDARY", "SRC-CHANGE", "A-HEADER"]) expect(view).toContain(part);
+  for (const part of [firstVersion, "SRC-DESCRIPTION", "SRC-BOUNDARY", "A-HEADER"]) expect(view).toContain(part);
 
   const confirmed = await tools.write({ directory: "src", base: firstVersion });
   expect(confirmed.isError).toBeUndefined();

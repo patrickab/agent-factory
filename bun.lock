@@ -7,7 +7,7 @@
       "dependencies": {
         "@earendil-works/pi-schema": "1.10.0",
         "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425",
-        "repo-map": "github:patrickab/repo-map#e9460bb6aeb301ac371ecc8d003e15852c0a865f",
+        "repo-map": "github:patrickab/repo-map#d8bb31adb0cd90df71f5f61cbb512c700432bebc",
       },
       "devDependencies": {
         "@earendil-works/pi-coding-agent": "1.10.0",
@@ -225,7 +225,7 @@
 
     "quickjs-wasi": ["quickjs-wasi@3.6.2", "", {}, "sha512-FCqGtGOrMgzUiIrMNMA2YnsOxCNwo31dzqXvclXUC6xeT35NJLKXQJsvbeCTjvoFAwZgEAPg8U6+KAPDGXn8Mg=="],
 
-    "repo-map": ["repo-map@github:patrickab/repo-map#e9460bb", { "dependencies": { "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425", "tree-sitter-wasms": "0.1.13", "web-tree-sitter": "0.25.10" }, "bin": { "repo-map": "ts/cli.ts" } }, "patrickab-repo-map-e9460bb", "sha512-aQC5lBDdP5z+vZN4WUdG5nwZBohqfXGV/wp1XldR3IxBiKYk5b5zMmfgz/tzRptK0aS2VkB+Dr6PzoM8XPSuLA=="],
+    "repo-map": ["repo-map@github:patrickab/repo-map#d8bb31a", { "dependencies": { "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425", "tree-sitter-wasms": "0.1.13", "web-tree-sitter": "0.25.10" }, "bin": { "repo-map": "ts/cli.ts" } }, "patrickab-repo-map-d8bb31a", "sha512-tXITvYPG9g0QKU3PBE5L9eoDIJZ1bZ9QoCNmxJyDkZPf146ItAs032gXq9eIVYTPWdPu3Yv5ebdZXzRabqCibg=="],
 
     "retry": ["retry@0.12.0", "", {}, "sha512-9LkiTwjUh6rT555DtE9rTX+BKByPfrMzEAtnlEtdEwr3Nkffwiihqe2bWADg+OQRjt9gl6ICdmB/ZFDCGAtSow=="],
 
