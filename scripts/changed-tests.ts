@@ -1,10 +1,12 @@
 #!/usr/bin/env bun
 /**
- * The test gate (`task_gates`, `merge_gates`): runs the test files a change reaches, one `bun test` process per file,
- * several at once. The change starts at `$FACTORY_BASE`, else at the merge base with the default branch; `--all`, or
- * no base, runs every test file. The end-to-end scenarios (`src/scenarios/`) run in neither: they start the real `pi`
- * and take as long as the rest together, so they are the release's check: `bun run promote` runs them, by hand `bun run scenarios`.
- * - Reached: a changed test, the test next to a changed source, every test that imports a changed file (transitively)
+ * The test gate (`task_gates`, `merge_gates`): runs the test files repo-map says the change can affect (contract
+ * repo-map-affected-tests), one `bun test` process per file, several at once. The change is the list of paths in
+ * `$FACTORY_CHANGED` (contract task-gate-env); `--all`, unset variables, repo-map's `all` or a repo-map failure run
+ * every test file, an empty answer none. The end-to-end scenarios (`src/scenarios/`) run in neither: they start the
+ * real `pi` and take as long as the rest together, so they are the release's check: `bun run promote` runs them, by hand `bun run scenarios`.
+ * - Prints the selection line (`factory-tests: <selected>/<total>` or `factory-tests: all <reason>`) before the trailer
+ * - Neither FACTORY_BASE nor FACTORY_CHANGED reaches the tests: tests that check a command's environment would see them
  * - A failed file runs once more alone and passes as flaky; every rerun file is named in the gate helper's trailer
  *   (the output's last line), so the helper does not run the whole step again
  * - A failing run prints only each failed file's first error lines: the factory keeps just the output's tail
@@ -12,63 +14,21 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, normalize } from "node:path";
+import { join } from "node:path";
+import { affectedTests, type AffectedTests } from "repo-map";
 import { rerunsTrailer } from "../src/task/gates.ts";
 import { CommandRunner } from "../src/base/run.ts";
 import { SCENARIOS_DIR } from "../src/release.ts";
 
-const SOURCE = /\.(ts|tsx|mts|js|mjs)$/;
 const TEST = /\.test\.(ts|tsx|mts|js|mjs)$/;
 const isScenario = (path: string): boolean => path.startsWith(`${SCENARIOS_DIR}/`);
+const SELECTION_MARK = "factory-tests: ";
 const FIRST_ERROR_LINES = 6;
 const MAX_ERROR_LINE_CHARS = 200;
 /** Where a failure starts in `bun test` output: its error message, or the `(fail)` line of a test that timed out. */
 const FAILURE_START = /^(error:|\(fail\))/;
 /** What ends a failure: the next test's source excerpt or result, a separator, the summary. */
 const FAILURE_END = /^(\d+ \||\(pass\)|-{3,}|\s*\d+ (pass|fail)$)/;
-const IMPORT = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|\brequire\s*\(\s*)["'](\.{1,2}\/[^"']+)["']/g;
-
-/** The repo-relative paths `content` (the file at `path`) imports relatively, resolved against `exists`. */
-export function relativeImports(path: string, content: string, exists: (path: string) => boolean): string[] {
-  const found: string[] = [];
-  for (const match of content.matchAll(IMPORT)) {
-    const raw = normalize(join(dirname(path), match[1]));
-    const candidates = SOURCE.test(raw) ? [raw] : [`${raw}.ts`, `${raw}.tsx`, join(raw, "index.ts"), raw];
-    // A file the change deleted still names its importers: the first candidate stands for it.
-    found.push(candidates.find(exists) ?? candidates[0]);
-  }
-  return found;
-}
-
-/**
- * The test files `changed` reaches among `sources` (repo-relative path -> content, every source file of the tree),
- * sorted. Only tests that exist in `sources` are returned.
- */
-export function reachedTests(changed: string[], sources: Map<string, string>): string[] {
-  const exists = (path: string) => sources.has(path);
-  const importers = new Map<string, string[]>();
-  for (const [path, content] of sources) {
-    for (const target of relativeImports(path, content, exists)) {
-      const list = importers.get(target) ?? [];
-      list.push(path);
-      importers.set(target, list);
-    }
-  }
-  const reached = new Set<string>();
-  const queue = [...changed.map(normalize)];
-  while (queue.length > 0) {
-    const path = queue.pop()!;
-    if (reached.has(path)) continue;
-    reached.add(path);
-    queue.push(...(importers.get(path) ?? []));
-  }
-  const tests = new Set<string>();
-  for (const path of reached) {
-    if (TEST.test(path)) tests.add(path);
-    else if (SOURCE.test(path)) tests.add(path.replace(SOURCE, ".test.$1"));
-  }
-  return [...tests].filter(exists).sort();
-}
 
 function git(root: string, args: string[]): string[] {
   const result = Bun.spawnSync(["git", ...args], { cwd: root, stdout: "pipe", stderr: "pipe" });
@@ -76,28 +36,23 @@ function git(root: string, args: string[]): string[] {
   return result.stdout.toString().split("\0").filter((path) => path !== "");
 }
 
-/** The test files the change since `base` reaches in the checkout at `root`. A rename counts as both its paths. */
-export function changedTests(root: string, base: string): string[] {
-  const untracked = git(root, ["ls-files", "-z", "--others", "--exclude-standard"]);
-  const changed = [...git(root, ["diff", "--name-only", "--no-renames", "-z", base]), ...untracked];
-  const sources = new Map<string, string>();
-  for (const path of [...git(root, ["ls-files", "-z"]), ...untracked]) {
-    if (SOURCE.test(path) && existsSync(join(root, path))) sources.set(path, readFileSync(join(root, path), "utf8"));
-  }
-  return reachedTests(changed, sources);
-}
-
-/** The commit a merge gate's change starts from: the merge base with the default branch (origin's HEAD, `main`, `master`), null when none resolves. */
-export function defaultBase(root: string): string | null {
-  for (const ref of ["origin/HEAD", "main", "master"]) {
-    const result = Bun.spawnSync(["git", "merge-base", "HEAD", ref], { cwd: root, stdout: "pipe", stderr: "pipe" });
-    if (result.exitCode === 0) return result.stdout.toString().trim();
-  }
-  return null;
-}
-
 export function allTests(root: string): string[] {
   return [...git(root, ["ls-files", "-z"]), ...git(root, ["ls-files", "-z", "--others", "--exclude-standard"])].filter((path) => TEST.test(path) && existsSync(join(root, path))).sort();
+}
+
+const runEverything = (reason: string): AffectedTests => ({ all: true, reason, tests: [] });
+
+/** repo-map's answer for the paths listed in `$FACTORY_CHANGED`; `all` when the variables are unset or repo-map fails. */
+async function selectTests(root: string): Promise<AffectedTests> {
+  const changedList = process.env.FACTORY_CHANGED;
+  if (changedList === undefined || process.env.FACTORY_BASE === undefined) return runEverything("FACTORY_BASE and FACTORY_CHANGED are unset");
+  const changedPaths = readFileSync(changedList, "utf8").split("\n").filter((path) => path !== "");
+  try {
+    return await affectedTests(root, { changedPaths });
+  } catch (error) {
+    // The contract's failure case: no answer, so every test runs; never an empty selection.
+    return runEverything(`repo-map failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
 
 /** How many test files run at once: `FACTORY_TEST_JOBS`, else every core (a single test slot by default on small machines, the files run under `nice`). */
@@ -162,18 +117,22 @@ export function gateMarks(results: readonly FileResult[], flaky: readonly string
 
 if (import.meta.main) {
   const root = git(process.cwd(), ["rev-parse", "--show-toplevel"])[0].trim();
-  const everything = process.argv.includes("--all");
-  const base = everything ? null : process.env.FACTORY_BASE || defaultBase(root);
-  // No base (no default branch to compare with): everything runs, the safe side.
-  const tests = (base ? changedTests(root, base) : allTests(root)).filter((file) => !isScenario(file));
+  const everyTest = allTests(root).filter((file) => !isScenario(file));
+  const selection = process.argv.includes("--all") ? runEverything("--all") : await selectTests(root);
+  // Only existing non-scenario tests run, so the selected count never exceeds the total.
+  const tests = selection.all ? everyTest : selection.tests.filter((file) => everyTest.includes(file));
+  const selectionLine = selection.all
+    ? `${SELECTION_MARK}all ${selection.reason.replace(/\s+/g, " ")}`
+    : `${SELECTION_MARK}${tests.length}/${everyTest.length}`;
   if (tests.length === 0) {
-    console.log(`changed-tests: the change since ${base?.slice(0, 12)} reaches no test`);
+    console.log("changed-tests: the change affects no test");
+    console.log(selectionLine);
     process.exit(0);
   }
   const jobs = jobCount(process.env, navigator.hardwareConcurrency);
-  console.log(`changed-tests: ${tests.length} test file(s)${base ? ` reached since ${base.slice(0, 12)}` : " (all)"}, ${jobs} at once`);
-  // The tests run without FACTORY_BASE: it is this gate's input, and tests that check a command's environment would see it.
+  console.log(`changed-tests: ${tests.length} test file(s)${selection.all ? ` (all: ${selection.reason})` : " affected by the change"}, ${jobs} at once`);
   delete process.env.FACTORY_BASE;
+  delete process.env.FACTORY_CHANGED;
   const started = Date.now();
   const { results, flaky } = await runFiles(root, tests, jobs);
   const failed = results.filter((result) => !result.passed);
@@ -188,6 +147,7 @@ if (import.meta.main) {
   console.log(`changed-tests: ${results.length - failed.length} passed, ${failed.length} failed in ${((Date.now() - started) / 1000).toFixed(0)}s${failed.length > 0 ? `: ${failed.map((result) => result.file).join(" ")}` : ""}`);
   const leaking = results.filter((result) => result.leftProcess).map((result) => result.file);
   if (leaking.length > 0) console.log(`changed-tests: left a process holding the output: ${leaking.join(" ")}`);
+  console.log(selectionLine);
   // The last line: the gate helper reads its trailer there only.
   const trailer = gateMarks(results, flaky);
   if (trailer !== null) console.log(trailer);

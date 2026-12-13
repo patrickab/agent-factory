@@ -7,7 +7,7 @@
       "dependencies": {
         "@earendil-works/pi-schema": "1.10.0",
         "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425",
-        "repo-map": "github:patrickab/repo-map#cc590267d29adb50c41073984777d916148ae1a0",
+        "repo-map": "github:patrickab/repo-map#e9460bb6aeb301ac371ecc8d003e15852c0a865f",
       },
       "devDependencies": {
         "@earendil-works/pi-coding-agent": "1.10.0",
@@ -225,7 +225,7 @@
 
     "quickjs-wasi": ["quickjs-wasi@3.6.2", "", {}, "sha512-FCqGtGOrMgzUiIrMNMA2YnsOxCNwo31dzqXvclXUC6xeT35NJLKXQJsvbeCTjvoFAwZgEAPg8U6+KAPDGXn8Mg=="],
 
-    "repo-map": ["repo-map@github:patrickab/repo-map#cc59026", { "dependencies": { "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425" }, "bin": { "repo-map": "ts/cli.ts" } }, "patrickab-repo-map-cc59026", "sha512-sRc2+96XjmOuDXLGU3BcoCfRTGZ63e1GZreO0jaV1EpanEtfSm0CQTySmw39TkvLZyPlwItn5J5Nw8I5dsQKMA=="],
+    "repo-map": ["repo-map@github:patrickab/repo-map#e9460bb", { "dependencies": { "memory-store": "github:patrickab/memory-store#96075ca51a570fd96fd5de7b2967e4ca3a3bc425", "tree-sitter-wasms": "0.1.13", "web-tree-sitter": "0.25.10" }, "bin": { "repo-map": "ts/cli.ts" } }, "patrickab-repo-map-e9460bb", "sha512-aQC5lBDdP5z+vZN4WUdG5nwZBohqfXGV/wp1XldR3IxBiKYk5b5zMmfgz/tzRptK0aS2VkB+Dr6PzoM8XPSuLA=="],
 
     "retry": ["retry@0.12.0", "", {}, "sha512-9LkiTwjUh6rT555DtE9rTX+BKByPfrMzEAtnlEtdEwr3Nkffwiihqe2bWADg+OQRjt9gl6ICdmB/ZFDCGAtSow=="],
 
@@ -241,6 +241,8 @@
 
     "standardwebhooks": ["standardwebhooks@1.4.2", "", {}, "sha512-o+vfJtMhDfyEYh9d8qdPcr4OWN7uhru7CARM+sGaGtvc4c8+Sc/tCCFIsixuZK+lGFexM1TRXY4rAKUe7QUHbA=="],
 
+    "tree-sitter-wasms": ["tree-sitter-wasms@0.1.13", "", { "dependencies": { "tree-sitter-wasms": "^0.1.11" } }, "sha512-wT+cR6DwaIz80/vho3AvSF0N4txuNx/5bcRKoXouOfClpxh/qqrF4URNLQXbbt8MaAxeksZcZd1j8gcGjc+QxQ=="],
+
     "ts-algebra": ["ts-algebra@2.0.0", "", {}, "sha512-FPAhNPFMrkwz76P7cdjdmiShwMynZYN6SgOujD1urY4oNm80Ou9oMdmbR45LotcKOXoy7wSmHkRFE6Mxbrhefw=="],
 
     "tslib": ["tslib@2.9.1", "", {}, "sha512-a4Ux9VKuIMHsOS7ENbEq6hK2ZGYIT27Rtl0E4eD9KqwxhKiQeMZE/9xb3IdYwWaSOyIBQLExhQgXDTYoiCxnWA=="],
@@ -254,6 +256,8 @@
     "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
 
     "web-streams-polyfill": ["web-streams-polyfill@3.3.3", "", {}, "sha512-d2JWLCivmZYTSIoge9MsgFCZrt571BikcWGYkjC1khllbTeDlGqZ2D8vD8E/lJa8WGWbb7Plm8/XJYV7IJHZZw=="],
+
+    "web-tree-sitter": ["web-tree-sitter@0.25.10", "", { "peerDependencies": { "@types/emscripten": "^1.40.0" }, "optionalPeers": ["@types/emscripten"] }, "sha512-Y09sF44/13XvgVKgO2cNDw5rGk6s26MgoZPXLESvMXeefBf7i6/73eFurre0IsTW6E14Y0ArIzhUMmjoc7xyzA=="],
 
     "which": ["which@2.0.2", "", { "dependencies": { "isexe": "^2.0.0" }, "bin": { "node-which": "./bin/node-which" } }, "sha512-BLI3Tl1TW3Pvl70l3yq3Y64i+awpwXqsGBYWkkqMtnbXgrMD+yj7rhW0kuEDxzJaYXGjEW5ogapKNMEKNMjibA=="],
 

@@ -37,7 +37,7 @@ function expectWorktreeGone(repo: string, proof: ProofView): void {
 }
 
 describe("gates.prove", () => {
-  test("passed: after_create runs in a fresh worktree of the tip, every merge gate passes, the whole tree is the change", async () => {
+  test("passed: after_create runs in a fresh worktree of the tip, every merge gate passes, without FACTORY_BASE or FACTORY_CHANGED", async () => {
     const repo = repoWith(
       [
         "hooks:",
@@ -45,7 +45,7 @@ describe("gates.prove", () => {
         '    - [sh, -c, "echo installed > hooked.txt"]',
         "merge_gates:",
         "  - [test, -f, hooked.txt]",
-        '  - [sh, -c, "test \\"$FACTORY_BASE\\" = \\"$(git hash-object -t tree /dev/null)\\""]',
+        '  - [sh, -c, "test -z \\"${FACTORY_BASE+set}${FACTORY_CHANGED+set}\\""]',
         "",
       ].join("\n"),
     );

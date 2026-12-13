@@ -17,9 +17,11 @@ hooks:
 gates:
   - [bun, run, types]
   - [bash, -c, 'size=$(wc -c < README.md) && if [ "$size" -gt 12288 ]; then echo "README.md is $size bytes, over the limit of 12288 bytes"; exit 1; fi']
-# At the merge of a fast-lane task and of a wave task into its wave's branch, after the gates: the test files the
-# change reaches (changed tests and tests importing a changed module, transitively). The factory sets FACTORY_BASE
-# to the commit the rebased change sits on.
+# At the merge of a fast-lane task and of a wave task into its wave's branch,
+# after the gates: the test files repo-map says the paths in FACTORY_CHANGED
+# can affect (`affectedTests`); every test when repo-map answers `all` or
+# fails, or when the variables are unset; none on an empty answer.
+# Prints the `factory-tests:` selection line.
 task_gates:
   - [bun, scripts/changed-tests.ts]
 # Once per wave before it merges, and at the merge of a task outside a wave: types and every test but the end-to-end

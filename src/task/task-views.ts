@@ -14,6 +14,7 @@ import { latestSessionFile, readAgentRecords, sessionFile, type AgentCaller } fr
 import { sessionEntries } from "./session-inbox.ts";
 import { factoryHome } from "../base/settings.ts";
 import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type RoundData, type TaskAgents, type Trigger, type Snapshot, type Spent } from "./state.ts";
+import type { TestSelection } from "./gates.ts";
 import { listTasks, tagInGroup, type TaskRecord } from "./tasks.ts";
 import { addUsage, FactoryError, isRecord, jsonLines, NO_USAGE, short, writeAtomic } from "../base/util.ts";
 import { callUsage, taskUsage } from "../agents/metrics.ts";
@@ -94,6 +95,8 @@ export interface TaskView {
   push?: string;
   /** The `flaky` names of the task's gate records (steps that failed and then passed on their rerun), in order. */
   flaky: string[];
+  /** What the task's latest gate step that printed a selection line said it ran. */
+  testSelection?: TestSelection;
   /** The task actions the core would accept now (`remove` maybe only with `force`). */
   actions: TaskActionName[];
 }
@@ -287,6 +290,7 @@ export async function taskLook(record: TaskRecord, wave: TaskWave): Promise<Task
     mergedConfig: snapshot?.mergedConfig,
     ...(snapshot?.push ? { push: snapshot.push } : {}),
     flaky: snapshot?.flaky ?? [],
+    ...(snapshot?.testSelection ? { testSelection: snapshot.testSelection } : {}),
     ...(waitingForSlot ? { waitingForSlot } : {}),
     silentSince: running && last?.state === "running" && !waitingForSlot && sessionPath !== null ? await silentSince(sessionPath, turnEnded) : null,
     ...(snapshot?.timeouts ? { timeouts: snapshot.timeouts } : {}),

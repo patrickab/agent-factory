@@ -28,6 +28,7 @@ import { readPlanState } from "../plan/plan-state.ts";
 import { factoryHome } from "../base/settings.ts";
 import { readArchitectLog, type ArchitectEvent } from "../plan/architect.ts";
 import type { Spent, TaskAgents } from "../task/state.ts";
+import { selectionText, type TestSelection } from "../task/gates.ts";
 import { facts, memoryStoreRoot } from "../base/store.ts";
 import { AGENT_ROLES, type AgentRole } from "../agents/agent-roles.ts";
 import { readToolFailures, type ToolFailure } from "./tool-failures.ts";
@@ -48,6 +49,8 @@ export type TaskReport = {
   timeMs: Spent<State | "gates">["ms"];
   timeouts: number;
   flaky: string[];
+  /** What its latest gate step that printed a selection line ran; null without one. */
+  testSelection: TestSelection | null;
   agents: TaskAgents | null;
 };
 
@@ -100,7 +103,7 @@ export async function waveReport({ declaration, fold }: WaveFile, all: readonly 
   const tasks = view.tasks.map(({ key, state, taskId }): TaskReport => {
     const task = views.get(key);
     const taskCostOf = (id: string) => taskCost(runs, fold.taskReviews.filter((review) => review.taskId === id), id);
-    return { key, state, cost: taskId === null ? null : taskCostOf(taskId), rounds: task?.round ?? null, timeMs: spents.get(key) ?? {}, timeouts: task?.timeouts?.length ?? 0, flaky: task?.flaky ?? [], agents: task?.agents ?? null };
+    return { key, state, cost: taskId === null ? null : taskCostOf(taskId), rounds: task?.round ?? null, timeMs: spents.get(key) ?? {}, timeouts: task?.timeouts?.length ?? 0, flaky: task?.flaky ?? [], testSelection: task?.testSelection ?? null, agents: task?.agents ?? null };
   });
   const orchestratorLaunches = events.flatMap((event) => (event.kind === "orchestrator_launch" ? [event.agent] : []));
   const reviews = [...fold.taskReviews, ...fold.reviews].sort((first, second) => first.at.localeCompare(second.at));
@@ -283,7 +286,7 @@ function waveReportMarkdown(wave: WaveReport): string[] {
     const files = rejected.files.length === 0 ? "" : `: ${rejected.files.join(", ")}`;
     return `  - ${rejected.task ?? "the wave"}, round ${rejected.round}${files}`;
   };
-  const taskLine = (task: TaskReport) => `- ${task.key}: ${task.state}${task.rounds === null ? "" : `, rounds ${task.rounds}`}`;
+  const taskLine = (task: TaskReport) => `- ${task.key}: ${task.state}${task.rounds === null ? "" : `, rounds ${task.rounds}`}${task.testSelection === null ? "" : `, tests ${selectionText(task.testSelection)}`}`;
   return [
     `## ${wave.tag} (${short(wave.id)}): ${wave.stage}`,
     "",

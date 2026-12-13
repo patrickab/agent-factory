@@ -5,6 +5,7 @@
  * - Brief: the request of the `factory-task` entry
  * - Messages, oldest first: every message sent to the coder but the request (`→`), its questions to the supervisor and
  *   the message that ended each of its turns (`←`), each failed gate and each rejecting review (`→`)
+ * - Facts line: state, round, cost, the tests its latest gate selected, tag
  * - `name`: the name of the row that opened it, in full, first on the facts line (a grid cuts long names)
  * - A wave's orchestrator (`orchestratorDetail`, an `OrchestratorView`): the contracts it wrote, the tasks it wrote,
  *   its questions with their answers, each in order of writing
@@ -17,6 +18,7 @@ import type { AgentLaunch, Finding, OrchestratorView, TaskRole, WaveReview, Wave
 import type { ArchitectEvent } from "../plan/architect.ts";
 import type { WaveTaskReview } from "../wave/wave-record.ts";
 import { isFinal } from "../task/state.ts";
+import { selectionText } from "../task/gates.ts";
 import { dollars, kiloTokens } from "../base/util.ts";
 import { cost } from "../agents/metrics.ts";
 
@@ -69,7 +71,7 @@ function messages(entries: readonly TimelineEntry[], role: TaskRole): string[] {
 export function taskDetail(view: TaskView, entries: readonly TimelineEntry[], name?: string): string {
   const task = entries.find((entry) => entry.kind === "task");
   const state = view.interrupted ? "interrupted" : (view.state ?? "starting").replace(/_/g, " ");
-  const facts = [...(name === undefined ? [] : [name]), state, ...(view.round ? [`round ${view.round}`] : []), ...(view.usage ? [dollars(view.usage.cost)] : []), view.tag];
+  const facts = [...(name === undefined ? [] : [name]), state, ...(view.round ? [`round ${view.round}`] : []), ...(view.usage ? [dollars(view.usage.cost)] : []), ...(view.testSelection ? [`tests ${selectionText(view.testSelection)}`] : []), view.tag];
   const said = messages(entries, view.role);
   return [
     `# ${view.title}`,
