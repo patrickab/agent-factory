@@ -1,8 +1,11 @@
 /**
- * Review per task: the wave's runner has the wave's reviewer judge each task resting `reviewing`, one after another,
- * and hands the verdict to the task (`/factory reviewed`).
+ * Review per task: the wave's runner has the wave's reviewer judge each task resting `reviewing`, one after another
+ * (`nextReview`, the runner's background review), and hands each recorded verdict to its task (`/factory reviewed`,
+ * `handOverVerdicts`, at every look of the runner, independent of a review still running).
  * - The `task_review` event is recorded before the hand-over, so a runner that died after it hands it over again; the
  *   task applies a verdict only while it rests `reviewing` in that round, so a second hand-over changes nothing
+ * - An approval is held until every task it is stacked on merged: a stacked task's merge rebases its own commits
+ *   without its stack commit, so it must never land before them
  * - One reviewer session per wave (session id = the wave's id): model, prompt and tools stay the same at every
  *   resume, so the cached prefix holds. A review the runner's stop cut short records nothing
  * - Each run is in a pi-slot of the wave at the reviewed commit (detached), released after the run
@@ -218,59 +221,85 @@ export function reviewedCommand(review: WaveTaskReview, sessionFilePath: string 
   return `/factory reviewed ${JSON.stringify({ round: review.round, review: data })}`;
 }
 
-/**
- * One step of the wave's review queue: reviews (or hands over again) the first task resting `reviewing`. True when it
- * did something (look again), false when nothing waits or the review was cut short, else the detail that blocks the
- * wave: a verdict whose hand-overs ran out of tries.
- */
-export async function reviewNext(fold: WaveFold, states: TaskStates, deps: ReviewEachDeps): Promise<boolean | string> {
+/** A started task resting `reviewing` in `round`, its runner ended. */
+type RestingTask = { key: string; record: TaskRecord; round: number };
+
+/** The started tasks resting `reviewing`, in declaration order; one whose runner still ends pokes the wave once it rests. */
+async function restingTasks(fold: WaveFold, states: TaskStates): Promise<RestingTask[]> {
   const waiting = fold.tasks.filter((task) => task.started && states.get(task.key) === "reviewing");
-  if (waiting.length === 0) return false;
+  if (waiting.length === 0) return [];
   const records = await tasksById();
+  const resting: RestingTask[] = [];
   for (const task of waiting) {
     const record = records.get(task.id);
     if (record === undefined) continue;
     const state = await lastFactoryState(record.sessionDir, record.sessionId);
     if (state?.state !== "reviewing") continue;
-    // Its runner still ends (or applies a verdict): it pokes the wave once the task rests.
     if ((await liveRunners(record)).length > 0) continue;
-    const handled = `${record.id}:${state.round}`;
-    let recorded = false;
-    let review = fold.taskReviews.find((candidate) => candidate.taskId === record.id && candidate.round === state.round);
-    if (review === undefined) {
-      const event = await reviewTask(fold, task.key, record, state.round, deps);
-      if (event === null) return false;
-      const written = await appendWaveEvents(fold.id, (now) => (now.taskReviews.some((candidate) => candidate.taskId === record.id && candidate.round === state.round) ? null : [event]));
-      if (written === null) return true;
-      review = written[0] as WaveTaskReview & { kind: "task_review" };
-      recorded = true;
-    }
-    // An approved task merges at once: it waits until every task it is stacked on has merged.
-    const stack = review.verdict === "approved" ? stackOf(fold, task.key, states) : [];
-    if (stack.length > 0) {
-      deps.log(`task ${task.key} round ${state.round}: approved, held until ${stack.join(", ")} merged`);
-      if (recorded) return true;
-      continue;
-    }
-    const sent = deps.delivered.get(handled) ?? { tries: 0, why: null };
-    if (sent.tries >= DELIVERIES) {
-      const why = sent.why ?? (await readFile(taskLogPath(record.id), "utf8").catch(() => "")).trim().split("\n").at(-1) ?? "";
-      return `the verdict for task ${task.key} (round ${state.round}) could not be handed over after ${DELIVERIES} tries (${oneLine(why) || "no reason"}); waves.retry tries again`;
-    }
-    const file = await sessionFile({ dir: waveReviewsDir(fold.id), id: fold.id });
-    // `busy`: the task's last runner has not released its lock yet; no try used up. A runner that started and ended
-    // with the task still reviewing is one, found at the next look.
-    let why: string | null = null;
-    let busy = false;
-    await messageTask(record, reviewedCommand(review, file), deps.env).catch((error: unknown) => {
-      busy = isBusy(error);
-      why = oneLine(errorText(error));
-      deps.log(`handing task ${task.key} its verdict: ${why}`);
-    });
-    if (busy) await Bun.sleep(BUSY_WAIT_MS);
-    else deps.delivered.set(handled, { tries: sent.tries + 1, why });
-    deps.log(`task ${task.key} round ${state.round}: ${review.verdict}`);
-    return true;
+    resting.push({ key: task.key, record, round: state.round });
   }
-  return false;
+  return resting;
+}
+
+const recordedReview = (fold: Pick<WaveFold, "taskReviews">, { record, round }: RestingTask) => fold.taskReviews.find((review) => review.taskId === record.id && review.round === round);
+
+/**
+ * The review of the first task resting `reviewing` whose round has no recorded verdict, null when none waits. The
+ * review records its verdict and answers true, false when cut short.
+ */
+export async function nextReview(fold: WaveFold, states: TaskStates, deps: ReviewEachDeps): Promise<(() => Promise<boolean>) | null> {
+  const due = (await restingTasks(fold, states)).find((task) => recordedReview(fold, task) === undefined);
+  if (due === undefined) return null;
+  return async () => {
+    const event = await reviewTask(fold, due.key, due.record, due.round, deps);
+    if (event === null) return false;
+    await appendWaveEvents(fold.id, (now) => (recordedReview(now, due) === undefined ? [event] : null));
+    return true;
+  };
+}
+
+/**
+ * Hands each task resting `reviewing` its recorded verdict when it may receive it: a rejection at once, an approval
+ * once every task it is stacked on merged. True when it handed one over (or found its task's lock busy: look again),
+ * else the detail that blocks the wave: a verdict whose hand-overs ran out of tries.
+ */
+export async function handOverVerdicts(fold: WaveFold, states: TaskStates, deps: ReviewEachDeps): Promise<boolean | string> {
+  let isHandedOver = false;
+  for (const task of await restingTasks(fold, states)) {
+    const review = recordedReview(fold, task);
+    if (review === undefined) continue;
+    const blocked = await handOver(fold, states, task, review, deps);
+    if (typeof blocked === "string") return blocked;
+    isHandedOver ||= blocked;
+  }
+  return isHandedOver;
+}
+
+/** One hand-over of `review` to its task, unless held for its stack: whether it tried, or the detail that blocks the wave. */
+async function handOver(fold: WaveFold, states: TaskStates, { key, record, round }: RestingTask, review: WaveTaskReview, deps: ReviewEachDeps): Promise<boolean | string> {
+  const stack = review.verdict === "approved" ? stackOf(fold, key, states) : [];
+  if (stack.length > 0) {
+    deps.log(`task ${key} round ${round}: approved, held until ${stack.join(", ")} merged`);
+    return false;
+  }
+  const handled = `${record.id}:${round}`;
+  const sent = deps.delivered.get(handled) ?? { tries: 0, why: null };
+  if (sent.tries >= DELIVERIES) {
+    const why = sent.why ?? (await readFile(taskLogPath(record.id), "utf8").catch(() => "")).trim().split("\n").at(-1) ?? "";
+    return `the verdict for task ${key} (round ${round}) could not be handed over after ${DELIVERIES} tries (${oneLine(why) || "no reason"}); waves.retry tries again`;
+  }
+  const file = await sessionFile({ dir: waveReviewsDir(fold.id), id: fold.id });
+  // `busy`: the task's last runner has not released its lock yet; no try used up. A runner that started and ended
+  // with the task still reviewing is one, found at the next look.
+  let why: string | null = null;
+  let busy = false;
+  await messageTask(record, reviewedCommand(review, file), deps.env).catch((error: unknown) => {
+    busy = isBusy(error);
+    why = oneLine(errorText(error));
+    deps.log(`handing task ${key} its verdict: ${why}`);
+  });
+  if (busy) await Bun.sleep(BUSY_WAIT_MS);
+  else deps.delivered.set(handled, { tries: sent.tries + 1, why });
+  deps.log(`task ${key} round ${round}: ${review.verdict}`);
+  return true;
 }

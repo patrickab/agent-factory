@@ -130,7 +130,7 @@ export type WaveEvent =
   | { at: string; kind: "message"; text: string }
   /**
    * A turn of the orchestrator on the wave was given `count` messages it had not been told, `contracts` contract events
-   * and the handoffs of the merged tasks `handoffs` (their keys) (absent: none).
+   * and the handoffs of the coders who finished `handoffs` (their task keys) (absent: none).
    */
   | { at: string; kind: "told"; count: number; contracts?: number; handoffs?: string[] }
   /** A turn of the orchestrator launched on `agent`, working on `turn` (absent: launched before turns were recorded); a rate-limit rerun is the same launch. */
@@ -475,7 +475,7 @@ export function untoldContractChanges(events: readonly WaveEvent[], waveId: stri
   return changes.slice(told);
 }
 
-/** A wave task's handoff (contract merged-task-handoffs): null when it has none, is empty, or the task is not merged. */
+/** A wave task's handoff (contract coder-handoffs): null when its report holds none and it is not `done`, or it is cancelled or not started. */
 export type TaskHandoff = { key: string; title: string; handoff: string | null };
 
 /** The handoffs of `tasks` no turn of the wave's orchestrator was told yet; never an absent one. */

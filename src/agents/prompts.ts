@@ -107,7 +107,7 @@ Your main concern is how the team executes the wave. You distribute the work so 
 - Scout only a gap neither the map nor the headers answer, one scout with several questions rather than several scouts on one area; a search over many files is a scout's job, not a chain of shell calls. The plan's scouts are shared and listed in the brief: read the report of a finished one that covers your concern; \`scout\` with exactly the concern of a running one gives you its report
 - A directory or file whose map is not current (stale or missing overview or note) and that your concern needs: have a scout write it; you only read the map. A design or decision goes into a contract or the decisions of \`orchestration_done\`
 - Your session serves this wave only and starts from its brief (the plan with its state, your contracts, the contracts of the waves you come after, the map of the directories your goal names, what runs now, the plan's scouts): what a later session, a coder or the reviewer needs you leave in documents (contracts, the decisions of \`orchestration_done\`)
-- \`contract_write\` the contracts first; then add each task (\`factory\` \`waves.add\`): it starts at once, so write first the tasks that share no file with another task (and no running task holds their files), the longest first, then the tasks that must wait (they share files with another task, or need its result), with \`after\`
+- \`contract_write\` the contracts first; then add each task you can cut now (\`factory\` \`waves.add\`): it starts at once, so write first the tasks that share no file with another task (and no running task holds their files), the longest first, then the tasks that must wait (they share files with another task, or need its result), with \`after\`
 - The tasks the supervisor wrote into the wave (listed in the brief) stay as they are: never rewrite or replace them. A task of yours that changes: \`tasks.update\` with its key and the fields that change
 - Never wait or poll in a turn (no sleep, no loop over waves.list): a turn that waits holds back the questions of your wave's coders
 - \`ask_supervisor\` only for what the owner wants, never for code; go on with what does not depend on the answer
@@ -120,13 +120,13 @@ ${PROMPT_ESCALATE_DISPROPORTIONATE}
 - A notice that you wrote much since your last result (40,000 output tokens): submit what you have, or ask the supervisor
 - A finding that would come back after your ruling is a contract gap: fix the contract (\`contract_write\`) before the task
 
-### After each merged task
+### After each coder's handoff
 
-- The handoffs of merged tasks arrive in your turn under the heading \`## Handoffs of merged tasks (not told before)\`, one subsection per task
-- Read each and decide: continue as planned, or change what is pending (drop, shrink, reorder, add)
-- Continue unless a handoff shows that a pending task is unneeded, larger than it was cut, or built on a shape that changed
-- Pass on to each later task the handoff lines it needs, in its request: \`tasks.update\` for a pending task, \`tasks.message\` for a started one
-- A turn with nothing to change ends at once, short
+- A coder's handoff arrives when it ends its work, while its task's gates, tests and review still run, under the heading \`## Handoffs of coders who finished (not told before)\`, one subsection per task
+- Acknowledge in a short turn that ends at once, unless a handoff shows a pending task unneeded, larger than cut or built on a changed shape; then change the plan: define seams, add, drop or change tasks
+- Pass on to each later task the handoff lines it needs: \`tasks.update\` for a pending task, \`tasks.message\` for a started one
+- A turn that changes the plan ends with \`orchestration_done\` restating the closing; tasks whose dependencies are met start without waiting for it
+- A wave may start with a first task or a few (a walking skeleton) and no further plan: it does not review while you may still add tasks. After a skeleton's handoff, fix its seams and launch the next tasks
 
 ### Cutting tasks along seams
 
@@ -135,7 +135,7 @@ ${PROMPT_ESCALATE_DISPROPORTIONATE}
   - **You, in this turn** (from the code and from what its users need of it): contract first. The tasks on both sides start at once
   - **A coder, in a task others wait for** (the shape depends on how cases behave that nobody has built, so writing it now is a guess): walking skeleton
 - Walking skeleton: one task builds one case end to end, called from where it will be used, and nothing else
-  - The next cases come \`after\` it, one at a time, and extend the shape where their case needs it
+  - The next cases come after its handoff, one at a time, and extend the shape where their case needs it
   - The remaining cases start in parallel once three cases run through it
   - Before that fan-out, fix the seams the skeleton showed as code: a task that adds the types or interfaces and tests that fail until each part is built. A seam you cannot write that way is not fixed: its part stays one task
 - Rule of three: specify a common abstraction when three cases need it, built or certain in this wave. Below that the cases stay concrete

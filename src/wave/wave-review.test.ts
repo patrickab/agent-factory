@@ -96,10 +96,11 @@ describe("the wave runner", () => {
     test("with a goal: one ruling turn naming the failing test and the file of the whole output", async () => {
       await waveRepo(failing, "done", {}, "plan-store", "deliver b and c");
       await runWave(WAVE());
-      const turns = noted<{ prompt: string }>("reviewed");
-      expect(turns).toHaveLength(1);
-      const outputFile = /\S*suite-output\.log/.exec(turns[0].prompt)?.[0] ?? "";
-      expect(turns[0].prompt).toContain("Failing tests:\n- suite > breaks");
+      const rulingLaunches = (await readWave(WAVE())).events.filter((event) => event.kind === "orchestrator_launch" && event.turn === "ruling");
+      expect(rulingLaunches).toHaveLength(1);
+      const rulingPrompt = noted<{ prompt: string }>("reviewed").find((turn) => turn.prompt.includes("Failing tests:"))?.prompt ?? "";
+      const outputFile = /\S*suite-output\.log/.exec(rulingPrompt)?.[0] ?? "";
+      expect(rulingPrompt).toContain("Failing tests:\n- suite > breaks");
       expect(readFileSync(outputFile, "utf8")).toContain("(fail) suite > breaks");
       expect((await rulings()).map((event) => event.key)).toEqual([null]);
       const wave = await getWave();

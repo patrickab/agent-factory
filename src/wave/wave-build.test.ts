@@ -3,7 +3,8 @@
  * `wave-test-kit.ts`.
  */
 import { describe, expect } from "bun:test";
-import { appendFileSync, existsSync } from "node:fs";
+import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { NO_USAGE } from "../base/util.ts";
 import { join } from "node:path";
 import { callAction } from "../core.ts";
 import { git, noted, until } from "../task/core-test-kit.ts";
@@ -29,26 +30,60 @@ describe("the wave runner", () => {
 
 });
 
-describe("a merged task's handoff", () => {
+describe("a coder's handoff", () => {
   /** Appends the coder's report `text` to the session of the wave's task `key`. */
   const report = (key: string, text: string) => {
     const message = { type: "message", timestamp: "2026-01-01T00:00:00.000Z", message: { role: "assistant", content: [{ type: "text", text }], stopReason: "stop" } };
     appendFileSync(sessionPath(key), `${JSON.stringify(message)}\n`);
   };
   const relayTurns = async () => (await readWave(WAVE())).events.filter((event) => event.kind === "orchestrator_launch" && event.turn === "relaying").length;
+  const toldHandoffs = async () => (await readWave(WAVE())).events.flatMap((event) => (event.kind === "told" ? (event.handoffs ?? []) : []));
 
-  const cases: [name: string, reports: Record<string, string>, turns: number][] = [
-    ["empty or absent: the merges cost no orchestrator turn", { a: "Done.\n**Handoff:**\n", b: "Done, nothing more." }, 0],
-    ["non-empty: one relay turn", { a: "Done.\nHandoff: b needs x" }, 1],
+  const cases: [name: string, reports: Record<string, string>, told: string][] = [
+    ["empty or absent: one relay turn tells each task as (no handoff)", { a: "Done.\n**Handoff:**\n", b: "Done, nothing more." }, "(no handoff)"],
+    ["non-empty: one relay turn", { a: "Done.\nHandoff: b needs x" }, "b needs x"],
   ];
-  for (const [name, reports, turns] of cases) {
+  for (const [name, reports, told] of cases) {
     test(name, async () => {
       await waveRepo(undefined, "done", {}, "plan-store", "deliver b and c");
       for (const [key, text] of Object.entries(reports)) report(key, text);
       await runWave(WAVE());
-      expect([await relayTurns(), (await getWave()).stage]).toEqual([turns, "merged"]);
+      const taskKeys = (await getWave()).tasks.map((task) => task.key);
+      const relayPrompt = noted<{ prompt: string }>("reviewed").find((turn) => turn.prompt.includes("while it builds"))?.prompt;
+      expect([await relayTurns(), (await getWave()).stage]).toEqual([1, "merged"]);
+      expect(relayPrompt).toContain(told);
+      expect((await toldHandoffs()).toSorted()).toEqual(taskKeys.toSorted());
     }, 30_000);
   }
+});
+
+describe("an orchestrator turn running in the background", () => {
+  test("tasks start and verdicts go out while a relay turn runs; the wave reviews only after it ended", async () => {
+    const repo = await waveRepo(undefined, "done", {}, "plan-store", "deliver b and c");
+    // a's handoff is untold: a relay turn, held until the gate opens.
+    const message = { type: "message", timestamp: "2026-01-01T00:00:00.000Z", message: { role: "assistant", content: [{ type: "text", text: "Done.\nHandoff: b needs x" }], stopReason: "stop" } };
+    appendFileSync(sessionPath("a"), `${JSON.stringify(message)}\n`);
+    const gate = join(caseDir, "turn-gate");
+    Object.assign(process.env, { FAKE_REVIEW_GATE: gate, FAKE_PI_START_END: "done" });
+    // b rests reviewing with its approval recorded; c may start.
+    const b = taskRecord(repo, "b", 2);
+    git(repo, "branch", b.branch, BRANCH);
+    setState("b", "reviewing");
+    await appendWaveEvent(WAVE(), { kind: "task_review", key: "b", taskId: b.id, round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: WAVE(), agent: { tier: "small", model: "test/reviewer", thinking: null }, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 1 });
+    await appendWaveEvent(WAVE(), { kind: "tasks", tasks: [{ key: "c", title: "feat: Task c", request: "do c", after: [], id: crypto.randomUUID() }] });
+
+    const running = runWave(WAVE());
+    const statesOf = async () => (await getWave()).tasks.map((task) => task.state);
+    const isRelayHeld = () => noted<string>("reviewing").includes("wave");
+    await until(async () => isRelayHeld() && (await statesOf()).every((state) => state === "done"), 20_000);
+    expect([noted("reviewed"), (await getWave()).stage]).toEqual([[], "building"]);
+
+    const released = new Date().toISOString();
+    writeFileSync(gate, "");
+    await running;
+    const reviewing = (await timeline()).find((event) => event.kind === "stage" && event.stage === "reviewing");
+    expect([(await getWave()).stage, (reviewing?.at ?? "") >= released]).toEqual(["merged", true]);
+  }, 40_000);
 });
 
 describe("a wave stacked on a wave not merged", () => {

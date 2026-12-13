@@ -2,8 +2,9 @@
  * The detached process that drives one wave to rest: `bun wave-runner.ts <wave id>`. No Pi session: the pure steps
  * (`git.ts`, `rebaseWorktree`, `mergeTask`, `review-each.ts`, the merge queue) with the runner's own `Exec`.
  * - Holds the wave's lock for its life (one runner per wave) and loops: clear the poke marker, read the log, act on the
- *   stage (`step`: `orchestrate`, `build`, `review`, `merge`)
+ *   stage (`step`: `build` for orchestrating and building, `review`, `merge`)
  * - Resumable from the log: a stopping runner records no stage change, the next one runs that step again from its start
+ * - Never rests while a background job (an orchestrator turn, a task review) runs, and awaits them before it ends
  * - The process's composition root: it hands its stages what lies above wave (`callFactoryTool`, the plan's steps)
  */
 import { existsSync } from "node:fs";
@@ -16,8 +17,8 @@ import { awaitsWaveRuling, waveRests, waveFinal, waveTasksMerged, type WaveFold 
 import { clearPoke, lockWave, waveLockPath, wavePokePath, appendWaveEvents, readWave } from "./wave-store.ts";
 import { unlockFile } from "../base/lock.ts";
 import type { WaveStage } from "../answers.ts";
-import { MARKER_POLL_MS, type Next, runner, stopping, stopRunner, log, choice, landed, moveStage, releaseReviewSlot } from "./wave-process.ts";
-import { orchestrate, build, findingLine, rule } from "./wave-build.ts";
+import { MARKER_POLL_MS, type Next, runner, stopping, stopRunner, log, choice, moveStage, releaseReviewSlot, isJobRunning, settleJobs } from "./wave-process.ts";
+import { build, findingLine, rule } from "./wave-build.ts";
 import { suiteRulingDetail, review, merge } from "./wave-review.ts";
 import { landFinishedPlan, wavePlanDocument } from "../plan/plan-stage.ts";
 import { recordWavePoints } from "../plan/plan-points.ts";
@@ -94,8 +95,7 @@ async function step(id: string): Promise<Next> {
     return "again";
   }
   if (waveRests(fold.stage)) return "rest";
-  if (fold.stage === "orchestrating") return orchestrate(fold, callFactoryTool, (planned) => wavePlanDocument(planned, callFactoryTool));
-  if (fold.stage === "building") return build(fold, callFactoryTool);
+  if (fold.stage === "orchestrating" || fold.stage === "building") return build(fold, callFactoryTool, (planned) => wavePlanDocument(planned, callFactoryTool));
   const choose = fold.stage === "reviewing" ? await whileAt(id, "reviewing", () => review(fold)) : await merge(fold, recordWavePoints);
   const chosen = await moveStage(fold, fold.stage, choose);
   if (chosen?.to === "merged") await rewritePlanReport(id);
@@ -157,8 +157,9 @@ async function drive(id: string): Promise<void> {
       if (error instanceof FactoryError && error.code === "not_found") return;
       next = "wait";
     }
-    if (next === "rest") return;
-    if (next === "wait") await waitForPoke(id);
+    // A background job still runs: its end pokes the wave, so the runner waits for it instead of resting.
+    if (next === "rest" && !isJobRunning()) return;
+    if (next !== "again") await waitForPoke(id);
   }
 }
 
@@ -189,6 +190,7 @@ export async function runWave(id: string): Promise<number> {
       }
     }
   } finally {
+    await settleJobs();
     await releaseReviewSlot().catch((error: unknown) => log(id, `releasing the review folder: ${errorText(error)}`));
     await unlockFile(waveLockPath(id)).catch(() => undefined);
     recordTimeoutsIn(() => undefined);

@@ -10,7 +10,7 @@ import { writeStore } from "../base/store-test-kit.ts";
 import { lockFile } from "../base/lock.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import { callAction } from "../core.ts";
-import type { ThinkingLevel } from "../answers.ts";
+import type { State, ThinkingLevel } from "../answers.ts";
 import type { NewWaveEvent, WaveEvent } from "./wave-record.ts";
 import { appendWaveEvent, createWave, readWave } from "./wave-store.ts";
 
@@ -116,6 +116,7 @@ test("relayChanges: a turn that ran tells the message and the contract change", 
   for (const text of ["RELAY-MESSAGE", "FACT-OTHER", "api-task"]) expect(prompt).toContain(text);
   expect(await lastLaunchedTurn(id)).toBe("relaying");
   expect((await toldEvents(id)).at(-1)).toMatchObject({ count: 1, contracts: 1 });
+  expect((await readWave(id)).events.findLast((event) => event.kind === "orchestrated")).toMatchObject({ summary: "orchestrated", goal: "GOAL" });
 }, 30_000);
 
 test("relayChanges: a failed turn answers false and tells nothing", async () => {
@@ -126,37 +127,51 @@ test("relayChanges: a failed turn answers false and tells nothing", async () => 
   expect(await toldEvents(id)).toHaveLength(0);
 }, 30_000);
 
-/** Adds to the wave `waveId` the task `key`, merged (`done`), its coder's report `report`. */
-async function mergedTask(waveId: string, repo: string, key: string, report: string): Promise<void> {
+/** Adds to the wave `waveId` the started task `key`, resting `state`, its coder's report `report`. */
+async function reportedTask(waveId: string, repo: string, key: string, report: string, state: State): Promise<void> {
   const id = crypto.randomUUID();
   const record = { id, repo, branch: `task-${key}`, title: `feat: ${key}`, sessionId: `session-${id}`, sessionDir: join(caseDir, "sessions"), createdAt: new Date().toISOString(), tag: "plan/w1", plan: null, wave: waveId, origin: null, start: "" };
   await writeTask(record);
-  const done = { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:01:00.000Z", data: { state: "done", round: 1, reason: null } };
+  const rested = { type: "custom", customType: "factory-state", timestamp: "2026-01-01T00:01:00.000Z", data: { state, round: 1, reason: null } };
   const reported = { type: "message", timestamp: "2026-01-01T00:00:30.000Z", message: { role: "assistant", content: [{ type: "text", text: report }], stopReason: "stop" } };
-  writeSession(record, [TASK_ENTRY, reported, done]);
+  writeSession(record, [TASK_ENTRY, reported, rested]);
   await appendWaveEvent(waveId, { kind: "tasks", tasks: [{ key, title: record.title, request: "r", after: [], id }] });
   await appendWaveEvent(waveId, { kind: "task", key, taskId: id, sessionId: record.sessionId });
 }
 
-/** relayChanges on a wave whose only untold item is the merged task `api-task`'s handoff `HANDOFF-TEXT`. */
+const HANDOFFS_HEADING = "## Handoffs of coders who finished (not told before)";
+
+/** relayChanges on a wave whose only untold item is the handoff `HANDOFF-TEXT` of `api-task`, whose review still runs. */
 const relayHandoff = async () => {
   const { id, repo } = await orchestrateableWave("GOAL", []);
-  await mergedTask(id, repo, "api-task", "Done.\n## Handoff\nHANDOFF-TEXT");
+  await reportedTask(id, repo, "api-task", "Done.\n## Handoff\nHANDOFF-TEXT", "reviewing");
   const { fold } = await readWave(id);
-  const relayed = await relayChanges({ ...fold, plan: fold.plan as string }, [{ key: "api-task", title: "t", state: "done" }], deps);
+  const relayed = await relayChanges({ ...fold, plan: fold.plan as string }, [{ key: "api-task", title: "t", state: "reviewing" }], deps);
   return { id, fold, relayed };
 };
 
-test("relayChanges: a merged task's handoff reaches the turn under its heading once", async () => {
+test("relayChanges: a reviewing task's handoff reaches the turn under its heading once", async () => {
   const { id, fold, relayed } = await relayHandoff();
   expect(relayed).toBe(true);
   const prompt = lastPrompt();
-  const headingAt = prompt.indexOf("## Handoffs of merged tasks (not told before)");
+  const headingAt = prompt.indexOf(HANDOFFS_HEADING);
   expect(headingAt).toBeGreaterThan(-1);
   expect(prompt.indexOf("HANDOFF-TEXT")).toBeGreaterThan(headingAt);
   expect((await toldEvents(id)).at(-1)).toMatchObject({ handoffs: ["api-task"] });
   await answerQuestion({ ...fold, plan: fold.plan as string }, { id: "task-1", key: "a", question: "Which?" }, deps);
   expect(lastPrompt()).not.toContain("HANDOFF-TEXT");
+}, 30_000);
+
+test("a done task without a handoff is told as (no handoff); a running one without and a cancelled one are not", async () => {
+  const { id, repo } = await orchestrateableWave("GOAL", []);
+  await reportedTask(id, repo, "done-task", "Done.", "done");
+  await reportedTask(id, repo, "running-task", "Working.", "running");
+  await reportedTask(id, repo, "cancelled-task", "Stopped.\n## Handoff\nCANCELLED-HANDOFF", "cancelled");
+  await orchestrate(id, repo);
+  const handoffSection = lastPrompt().slice(lastPrompt().indexOf(HANDOFFS_HEADING));
+  expect(handoffSection).toContain("(no handoff)");
+  expect(handoffSection).not.toContain("CANCELLED-HANDOFF");
+  expect((await toldEvents(id)).at(-1)?.handoffs).toEqual(["done-task"]);
 }, 30_000);
 
 test("relayChanges: a failed turn gives the handoff again", async () => {

@@ -33,8 +33,8 @@ import { facts, memoryStoreRoot } from "../base/store.ts";
 import { AGENT_ROLES, type AgentRole } from "../agents/agent-roles.ts";
 import { readToolFailures, type ToolFailure } from "./tool-failures.ts";
 import { tasksById, type TaskRecord } from "../task/tasks.ts";
-import { addUsage, cacheHitRate, dollars, errorText, FactoryError, kiloTokens, short, writeAtomic } from "../base/util.ts";
-import type { WaveFile } from "../wave/wave-record.ts";
+import { addUsage, cacheHitRate, dollars, duration, errorText, FactoryError, kiloTokens, short, writeAtomic } from "../base/util.ts";
+import type { WaveEvent, WaveFile } from "../wave/wave-record.ts";
 import { listWaves } from "../wave/wave-store.ts";
 import { cost, runsUsage, taskCost, unknownRuns } from "../agents/metrics.ts";
 
@@ -52,6 +52,8 @@ export type TaskReport = {
   /** What its latest gate step that printed a selection line ran; null without one. */
   testSelection: TestSelection | null;
   agents: TaskAgents | null;
+  /** From its last approving task review to its merge, ms; null for a task not merged or never approved. */
+  approvalToMergeMs: number | null;
 };
 
 export type WaveReport = {
@@ -72,6 +74,12 @@ export type WaveReport = {
   timeouts: number;
   flaky: string[];
   tasks: TaskReport[];
+  /** From the wave's start to its first task, ms; null before a task started. */
+  timeToFirstTaskMs: number | null;
+  /** Its tasks' time `running` over the wall time from its first task to its first review (or now, or its end); null without a started task. */
+  averageCodersRunning: number | null;
+  /** The sum of its tasks' `approvalToMergeMs`; null when none has one. */
+  approvalToMergeMs: number | null;
 };
 
 /** Each distinct launch (same tier, model and thinking) in order of first use. */
@@ -90,10 +98,29 @@ function readsBeforeFirstTask(waveId: string, orchestrator: WaveLook["orchestrat
   return callsBefore.filter((call) => call.name === "read" && call.arguments.path !== brief).length;
 }
 
+const millisBetween = (from: string, to: string) => Date.parse(to) - Date.parse(from);
+
+/** The wave's start: its first `orchestrating` stage event, else when it began (a declared goal writes no such event). */
+function waveStart(events: readonly WaveEvent[], began: string | null): string | null {
+  const orchestrating = events.find((event) => event.kind === "stage" && event.stage === "orchestrating");
+  return orchestrating?.at ?? began;
+}
+
+/** The average coders running, from `firstTask` to the first review (else `ended`, else now); null without a task or wall time. */
+function averageCodersRunning(events: readonly WaveEvent[], ended: string | null, runningMs: readonly number[], firstTask: string | null): number | null {
+  if (firstTask === null) return null;
+  const reviewStart = events.find((event) => event.kind === "stage" && event.stage === "reviewing")?.at;
+  const wallMs = millisBetween(firstTask, reviewStart ?? ended ?? new Date().toISOString());
+  return wallMs > 0 ? runningMs.reduce((sum, ms) => sum + ms, 0) / wallMs : null;
+}
+
 /** The numbers of `wave` and its agents' runs (a final wave's kept ones); `all` and `records` are a listing's shared reads. */
 export async function waveReport({ declaration, fold }: WaveFile, all: readonly WaveFile[], records: ReadonlyMap<string, TaskRecord>): Promise<{ report: WaveReport; runs: AgentRun[]; window: WaveWindow; orchestratorReads: number | null }> {
   const look = await lookWave(declaration.id, all, { records });
   const { view, events, orchestrator, began, ended } = look;
+  const taskStarts = events.flatMap((event) => (event.kind === "task" ? [event.at] : []));
+  const firstTask = taskStarts.sort()[0] ?? null;
+  const start = waveStart(events, began);
   const runs = fold.kept?.runs ?? look.runs;
   const { views, spents } = await waveTaskViews(fold, { records });
   type Review = { round: number; verdict: string; findings: { file: string }[] };
@@ -102,9 +129,12 @@ export async function waveReport({ declaration, fold }: WaveFile, all: readonly 
   const rejectedWaveReviews = fold.reviews.filter((review) => review.verdict === "rejected").map((review) => cited(review, null));
   const tasks = view.tasks.map(({ key, state, taskId }): TaskReport => {
     const task = views.get(key);
+    const approvedAt = fold.taskReviews.findLast((review) => review.taskId === taskId && review.verdict === "approved")?.at;
+    const approvalToMergeMs = task?.state === "done" && task.at !== null && approvedAt !== undefined ? millisBetween(approvedAt, task.at) : null;
     const taskCostOf = (id: string) => taskCost(runs, fold.taskReviews.filter((review) => review.taskId === id), id);
-    return { key, state, cost: taskId === null ? null : taskCostOf(taskId), rounds: task?.round ?? null, timeMs: spents.get(key) ?? {}, timeouts: task?.timeouts?.length ?? 0, flaky: task?.flaky ?? [], testSelection: task?.testSelection ?? null, agents: task?.agents ?? null };
+    return { key, state, cost: taskId === null ? null : taskCostOf(taskId), rounds: task?.round ?? null, timeMs: spents.get(key) ?? {}, timeouts: task?.timeouts?.length ?? 0, flaky: task?.flaky ?? [], testSelection: task?.testSelection ?? null, agents: task?.agents ?? null, approvalToMergeMs };
   });
+  const approvalToMerge = tasks.flatMap((task) => (task.approvalToMergeMs === null ? [] : [task.approvalToMergeMs]));
   const orchestratorLaunches = events.flatMap((event) => (event.kind === "orchestrator_launch" ? [event.agent] : []));
   const reviews = [...fold.taskReviews, ...fold.reviews].sort((first, second) => first.at.localeCompare(second.at));
   const taskScoutReads = await Promise.all(fold.tasks.flatMap((task) => (task.started ? [readScouts({ kind: "task", id: task.id })] : [])));
@@ -126,6 +156,9 @@ export async function waveReport({ declaration, fold }: WaveFile, all: readonly 
     timeouts: view.timeouts.length,
     flaky,
     tasks,
+    timeToFirstTaskMs: start === null || firstTask === null ? null : millisBetween(start, firstTask),
+    averageCodersRunning: averageCodersRunning(events, ended, [...spents.values()].map((spent) => spent.running ?? 0), firstTask),
+    approvalToMergeMs: approvalToMerge.length === 0 ? null : approvalToMerge.reduce((sum, ms) => sum + ms, 0),
   };
   return { report, runs, window: { began, ended }, orchestratorReads: readsBeforeFirstTask(declaration.id, orchestrator) };
 }
@@ -279,6 +312,8 @@ export async function planReport(store: string) {
   };
 }
 
+const optionalDuration = (ms: number | null) => (ms === null ? "unknown" : duration(ms));
+
 function waveReportMarkdown(wave: WaveReport): string[] {
   const launchText = (launch: AgentLaunch) => `${launch.tier} ${launch.model} thinking ${launch.thinking ?? "default"}`;
   const orchestrator = wave.orchestrator.launches.length === 0 ? "none" : `${wave.orchestrator.launches.map(launchText).join(", ")}, ${wave.orchestrator.output === null ? "?" : kiloTokens(wave.orchestrator.output)} output tokens, ${dollars(wave.orchestrator.cost)}`;
@@ -286,13 +321,14 @@ function waveReportMarkdown(wave: WaveReport): string[] {
     const files = rejected.files.length === 0 ? "" : `: ${rejected.files.join(", ")}`;
     return `  - ${rejected.task ?? "the wave"}, round ${rejected.round}${files}`;
   };
-  const taskLine = (task: TaskReport) => `- ${task.key}: ${task.state}${task.rounds === null ? "" : `, rounds ${task.rounds}`}${task.testSelection === null ? "" : `, tests ${selectionText(task.testSelection)}`}`;
+  const taskLine = (task: TaskReport) => `- ${task.key}: ${task.state}${task.rounds === null ? "" : `, rounds ${task.rounds}`}${task.testSelection === null ? "" : `, tests ${selectionText(task.testSelection)}`}${task.approvalToMergeMs === null ? "" : `, approval to merge ${duration(task.approvalToMergeMs)}`}`;
   return [
     `## ${wave.tag} (${short(wave.id)}): ${wave.stage}`,
     "",
     `- orchestrator: ${orchestrator}`,
     `- cost: ${dollars(wave.cost)}`,
     `- reviews: ${wave.reviews}, rejections: ${wave.rejections.length}`,
+    `- time to first task: ${optionalDuration(wave.timeToFirstTaskMs)}, average coders running: ${wave.averageCodersRunning?.toFixed(2) ?? "unknown"}, approval to merge: ${optionalDuration(wave.approvalToMergeMs)}`,
     ...wave.rejections.map(rejection),
     "",
     "### Tasks",

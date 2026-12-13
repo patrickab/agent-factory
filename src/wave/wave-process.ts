@@ -1,10 +1,12 @@
 /**
- * What the wave runner process's steps share: its `CommandRunner` and stop flag, the log, stage changes and the held
- * review pi-slot, and the type of what the runner entry hands down from above wave (`FactoryToolCall`). Imported only by
- * the runner's modules (the plan stage in plan/ among them): its state is the process's.
+ * What the wave runner process's steps share: its `CommandRunner` and stop flag, the log, stage changes, the held
+ * review pi-slot, its background jobs, and the type of what the runner entry hands down from above wave
+ * (`FactoryToolCall`). Imported only by the runner's modules (the plan stage in plan/ among them): its state is the process's.
  * - A stage change is a compare-and-append on the stage it left: a `waves.add` that came first wins
+ * - Background jobs: at most one orchestrator turn and one task review at a time; the runner awaits them before it ends
  */
-import { withoutPaths } from "../base/util.ts";
+import { writeFile } from "node:fs/promises";
+import { errorText, withoutPaths } from "../base/util.ts";
 import type { FactoryCard } from "../base/card.ts";
 import { loadTaskFiles } from "../base/config.ts";
 import { abortLeftoverRebase, git } from "../base/git.ts";
@@ -13,7 +15,7 @@ import { type ReviewEachDeps } from "./review-each.ts";
 import { CommandRunner } from "../base/run.ts";
 import type { WaveDeclaration, WaveReason, WaveStage } from "../answers.ts";
 import { waveFinal, type NewWaveEvent, type WaveFold } from "./wave-record.ts";
-import { appendWaveEvents } from "./wave-store.ts";
+import { appendWaveEvents, wavePokePath } from "./wave-store.ts";
 import { recordWaveKept } from "./wave-kept.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
 
@@ -134,6 +136,42 @@ export function stopRunner(): void {
   stopping = true;
   stopped.abort();
   runner.cancel();
+}
+
+/** What runs in the runner's background beside its looks: one orchestrator turn, one task review. */
+type JobKind = "turn" | "review";
+
+const jobs = new Map<JobKind, Promise<void>>();
+
+/** Whether a background job of `kind` runs; without `kind`, whether any does. */
+export function isJobRunning(kind?: JobKind): boolean {
+  return kind === undefined ? jobs.size > 0 : jobs.has(kind);
+}
+
+/**
+ * Runs `job` in the background unless one of its `kind` runs or the runner stops. A job that answers true changed what
+ * the next look acts on: it pokes the wave, so the runner looks again at once. A job that throws is logged and pokes
+ * nothing: the next look after the poll picks it again, as a failed step would.
+ */
+export function runInBackground(id: string, kind: JobKind, job: () => Promise<boolean>): void {
+  if (stopping || jobs.has(kind)) return;
+  const run = async () => {
+    let isChanged = false;
+    try {
+      isChanged = await job();
+    } catch (error) {
+      log(id, `${kind}: ${errorText(error)}`);
+    }
+    // Gone from the jobs before the poke: the look it causes may start the next one.
+    jobs.delete(kind);
+    if (isChanged && !stopping) await writeFile(wavePokePath(id), "", "utf8");
+  };
+  jobs.set(kind, run());
+}
+
+/** Waits for the running background jobs: a stopping runner ends only after them, no pi-slot lease outlives it. */
+export async function settleJobs(): Promise<void> {
+  await Promise.all(jobs.values());
 }
 
 /** The review queue's process-wide part (`review-each.ts`). */

@@ -225,3 +225,25 @@ test("plans.report and run/report.md answer the plan's map use: log counts, cite
   expect(await readMapReport(store)).toEqual(map as MapReport);
   expect(readFileSync(join(memoryStoreRoot(), store, "run", "report.md"), "utf8")).toContain("## Map");
 });
+
+test("plans.report answers the wave's time to first task, average coders running and approval-to-merge waits", async () => {
+  const { store, orchestrated, lone } = await planWithTwoWaves();
+  const minute = (n: number) => new Date(Date.parse("2026-01-01T00:00:00.000Z") + n * 60_000).toISOString();
+  const record = { ...fakeRecord(lone, makeRepo(true, "coded")), wave: orchestrated, plan: store };
+  await writeTask(record);
+  const state = (n: number, name: string) => ({ type: "custom", customType: "factory-state", timestamp: minute(n), data: { state: name, round: 1, reason: "" } });
+  writeSession(record, [{ ...TASK_ENTRY, timestamp: minute(10) }, state(40, "reviewing"), state(50, "done")]);
+  await appendWaveEvent(orchestrated, { kind: "stage", stage: "orchestrating", reason: null, at: minute(0) });
+  await appendWaveEvent(orchestrated, { kind: "task", key: "lone", taskId: record.id, sessionId: record.sessionId, at: minute(10) });
+  const review = { round: 1, sessionId: null, agent: { tier: "small", model: "r", thinking: null }, verdict: "approved", status: "ok", findings: [], usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, wallMs: 1 };
+  const taskReview = { key: "lone", taskId: record.id, tree: "t", base: "b", change: "c", contracts: null };
+  await appendWaveEvent(orchestrated, { kind: "task_review", ...review, ...taskReview, at: minute(45) } as Parameters<typeof appendWaveEvent>[1]);
+  await appendWaveEvent(orchestrated, { kind: "stage", stage: "reviewing", reason: null, at: minute(60) });
+
+  type Wave = { id: string; timeToFirstTaskMs: number | null; averageCodersRunning: number | null; approvalToMergeMs: number | null; tasks: { approvalToMergeMs: number | null }[] };
+  const report = (await callAction("plans.report", { plan: store })) as { waves: Wave[] };
+  const waveOf = (id: string) => report.waves.find((wave) => wave.id === id)!;
+  expect(waveOf(orchestrated)).toMatchObject({ timeToFirstTaskMs: 10 * 60_000, averageCodersRunning: 30 / 50, approvalToMergeMs: 5 * 60_000, tasks: [{ approvalToMergeMs: 5 * 60_000 }] });
+  const untouched = report.waves.find((wave) => wave.id !== orchestrated)!;
+  expect(untouched).toMatchObject({ timeToFirstTaskMs: null, averageCodersRunning: null, approvalToMergeMs: null });
+});
