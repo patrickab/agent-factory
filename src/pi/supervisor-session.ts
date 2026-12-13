@@ -26,7 +26,7 @@ const WAVES_WIDGET = "factory-waves";
 /** Terminal rows the widget never takes by dragging: left to Pi's editor and transcript. */
 const ROWS_LEFT_TO_PI = 8;
 /** The tree input before any wave, plan agent or agent exists. */
-const EMPTY_TREE_INPUT: TreeInput = { waves: [], ended: [], unknown: [], plans: [], maps: {}, planIdentities: {}, others: [], brainstorm: null, window: LISTED_WINDOW };
+const EMPTY_TREE_INPUT: TreeInput = { waves: [], ended: [], unknown: [], plans: [], maps: {}, planIdentities: {}, others: [], brainstorm: null, window: LISTED_WINDOW, at: new Date(0).toISOString() };
 /** The `/factory` verbs of a supervisor; every other verb is the task session's. */
 export const SUPERVISOR_VERBS: readonly string[] = ["models", "show", "waves"];
 

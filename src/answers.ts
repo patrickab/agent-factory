@@ -423,7 +423,7 @@ export interface TreeRow {
   mark: TreeMark | null;
   /** ms. */
   time: number | null;
-  /** Tokens; null on a row that is no single agent. */
+  /** Output tokens of all the agent's own calls, every round; null on a row that is no single agent. */
   context: number | null;
   tier: Tier | null;
   /** On a row that is no single agent: shown where context and tier are. null on an agent's row. */
