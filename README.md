@@ -70,29 +70,29 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 ## `factory.yaml`
 
-The repository's contract with the factory, read from a commit of the target branch, never from the coder's tree. Example: `src/base/factory.template.yaml`.
+The repository's contract with the factory, read from a commit of the target branch, not the coder's tree. Example: `src/base/factory.template.yaml`.
 
 | Key | What |
 |---|---|
-| `hooks.after_create` | argv lists run in every worktree the factory makes (install packages here) |
-| `hooks.after_merge` | run in the primary checkout after a merge that changed a lockfile |
-| `hooks.after_land` | run once per landing on a target, detached, in the primary checkout; env `FACTORY_REPO`, `FACTORY_BRANCH`, `FACTORY_COMMIT`, `FACTORY_PLAN` |
+| `hooks.after_create` | argv lists run in every new worktree (install packages here) |
+| `hooks.after_merge` | run in the primary checkout after a merge changing a lockfile |
+| `hooks.after_land` | run once per landing, detached, in the primary checkout; env `FACTORY_REPO`, `FACTORY_BRANCH`, `FACTORY_COMMIT`, `FACTORY_PLAN` |
 | `gates` | fast checks (types, lint): after every coder turn of a wave's task and at every task's merge |
-| `task_gates` | optional: extra commands at every task's merge, after `gates` (the tests the change reaches) |
-| `merge_gates` | every check and the whole suites: once per wave at its review (default: `gates`) |
-| `protected` | globs the coder must not change (default `.factory/**`) |
-| `push` | push a landed target to its upstream (default `true`) |
-| `render_map` | a landing first commits the rendered map (`.docs/module-map.md`, `.docs/map/`) when it changed, before `push` and `after_land`; never blocks; rendered files are protected (default `true`) |
-| `preview` | read by clients only |
+| `task_gates` | optional: extra commands at every task's merge, after `gates` (tests it reaches) |
+| `gates_at_task_merge` | `false`: a wave task's merge runs `task_gates` only; rounds, lone tasks and `merge_gates` unchanged (default `true`) |
+| `merge_gates` | every check and suite: once per wave at its review (default: `gates`) |
+| `protected` | globs the coder must not touch (default `.factory/**`) |
+| `push` | push a landed target upstream (default `true`) |
+| `render_map` | a landing first commits the rendered map if changed (`.docs/module-map.md`, `.docs/map/`), before `push` and `after_land`; never blocks; protected (default `true`) |
+| `preview` | clients only |
 
-Other keys are refused by name. A gate step that exits 0 passes, 75 means a broken environment, anything else fails;
-a failed step runs once more and passing then is `flaky`.
+Other keys are refused by name. A gate step exits 0 to pass, 75 for a broken environment, else fails;
+a failed step runs once more; passing then is `flaky`.
 
-Task gate runs (`gates` in a round, `gates` + `task_gates` at a task's merge) get env `FACTORY_BASE`, the commit the
-change is measured against, and `FACTORY_CHANGED`, a file listing the changed paths; both or neither. `merge_gates`,
-gate proofs, the plan branch's gates and landings get neither and run the whole suite: a reduced run never decides what
-a wave or plan lands. A step may print `factory-tests: <selected>/<total>` or `factory-tests: all <reason>`; the task
-records it, the exit code alone judges.
+Task gate runs (`gates` in a round and at a task's merge, `task_gates`) get env `FACTORY_BASE`, the commit the
+change is measured against, and `FACTORY_CHANGED`, a file of the changed paths; both or neither. `merge_gates`,
+gate proofs, the plan branch's gates and landings get neither and run the whole suite: a reduced run never decides a landing. A step may print `factory-tests: <selected>/<total>` or `factory-tests: all <reason>`; the task
+records it; the exit code alone judges.
 
 ## Install
 

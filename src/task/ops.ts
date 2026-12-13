@@ -83,7 +83,8 @@ export interface OpsDeps {
   /**
    * The wave this task belongs to, null outside a wave, and why the task's merge must not land now (its wave's review
    * began: invariant 2), null when it may. A wave's task merges into the wave's branch with `gates` and `task_gates`
-   * (env `FACTORY_BASE` and `FACTORY_CHANGED`, contract task-gate-env), not `merge_gates`: the wave runs those.
+   * (`task_gates` only when `gates_at_task_merge` is false; env `FACTORY_BASE` and `FACTORY_CHANGED`, contract
+   * task-gate-env), not `merge_gates`: the wave runs those.
    */
   wave(): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[] } | null>;
 }
@@ -193,10 +194,14 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
         if (!session.disposed) record(deps, "factory-merge-intent", data);
       };
       const message = session.snapshot?.commitMessage ?? commitMessageFallback(task.title);
-      // Every task merges on the type check and the repository's `task_gates` (the tests its change reaches): a wave
-      // runs the suites once, before its reviewer. A fast-lane task's rounds ran no gates, so none of them is skipped.
+      // Every task merges on the repository's `task_gates` (the tests its change reaches): a wave runs the suites once,
+      // before its reviewer. `gates` (the type check) too, unless `gates_at_task_merge: false` drops them for a wave's
+      // task: its rounds ran them and the wave's `merge_gates` catch what integration breaks. A task outside a wave
+      // lands on its target, so it keeps them. A fast-lane task's rounds ran no gates, so none of them is skipped.
+      const isGatesAtMerge = wave === null || config.gates_at_task_merge;
+      const mergeGates = isGatesAtMerge ? [...config.gates, ...config.task_gates] : config.task_gates;
       const roundGates = task.settings.lane === "fast" ? { roundGates: [] } : {};
-      const gates = { gates: [...config.gates, ...config.task_gates], baseEnv: true, ...roundGates };
+      const gates = { gates: mergeGates, baseEnv: true, ...roundGates };
       return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
     },
     openRebase: () => rebaseInProgress(runner.run, root),

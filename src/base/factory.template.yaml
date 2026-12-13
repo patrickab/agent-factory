@@ -1,7 +1,8 @@
 # What the agent factory needs to know about this repo. Fill it in, then commit it.
 # gates (the type check) run after every coder turn of a wave's task, not of a task outside a wave.
-# A task's merge runs gates and task_gates; a wave's merge runs
-# merge_gates. The suite(s) only in merge_gates, once per wave.
+# A task's merge runs gates and task_gates (only task_gates for a wave's task
+# under gates_at_task_merge: false); a wave's merge runs merge_gates.
+# The suite(s) only in merge_gates, once per wave.
 # A gate is one argv list, run in the task's worktree and judged by its exit code: 0 passes, 75 means the
 # environment is broken (the task blocks as `infra`), anything else fails. Print a summary of the failure
 # (at most 50 lines) on stdout: that is all the coder gets back. Call the same commands from the repo's CI.
@@ -20,11 +21,13 @@ hooks:
 # Every other gate command takes one of its test slots (FACTORY_SLOTS, default cores / 4 - 1, at least 1) and gets FACTORY_TEST_JOBS =
 # cores / slots as its parallelism; hooks take none. Run tests by hand with `factory slot -- <cmd>`.
 # Agents run in pi-slot folders, at most FACTORY_PI_SLOTS across all repositories (default by memory: 2 below 24 GB, 10 below 48 GB, else 20).
-# gates: after every turn of a wave's task and at every merge.
+# gates: after every turn of a wave's task and at every task's merge
+# (see gates_at_task_merge).
 # Fast checks only: lint, types, format.
 gates: []
 # task_gates: optional extra commands at a task's merge, after gates: the tests the change can reach.
-# A task's gate runs (gates in a round, gates and task_gates at its merge) get two variables, both or neither:
+# A task's gate runs (gates in a round and at its merge, task_gates) get
+# two variables, both or neither:
 #   FACTORY_BASE     the full sha the change is measured against (its branch point; at the merge, what it is rebased on)
 #   FACTORY_CHANGED  a file outside the worktree: the changed paths (committed, staged, unstaged, untracked; a rename
 #                    lists both, a deleted path too), one per line, sorted; empty when nothing changed
@@ -34,6 +37,10 @@ gates: []
 #   factory-tests: <selected>/<total>     ran <selected> of <total> test files
 #   factory-tests: all <reason>           ran every test, and why
 task_gates: []
+# gates_at_task_merge: false skips gates at the merge of a wave's task into its
+# wave's branch (task_gates still run; its rounds still run gates, merge_gates
+# run in full at the wave's end). A task outside a wave is unaffected.
+# gates_at_task_merge: true
 # A runner without a related mode (bun test, pytest): run the test files repo-map selects. Its answer is one path
 # per line, nothing (no test reached) or `all` and a reason; pass the lines of $FACTORY_CHANGED as extra arguments
 # to name the change instead of diffing FACTORY_BASE against the worktree.

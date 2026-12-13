@@ -36,6 +36,11 @@ export interface FactoryConfig {
   push: boolean;
   /** Whether a landing renders the module map into `.docs` as a commit of its own (`land-hook.ts`); `render_map: false` opts out. */
   render_map: boolean;
+  /**
+   * Whether a wave's task merges into its wave's branch with `gates` + `task_gates`; `false`: `task_gates` only, since
+   * its rounds ran `gates` and the wave runs `merge_gates` before it lands. A task outside a wave keeps both.
+   */
+  gates_at_task_merge: boolean;
 }
 
 export const DEFAULT_PROTECTED = [".factory/**"];
@@ -67,7 +72,7 @@ async function afterCreateHooks(worktree: string): Promise<string[][]> {
 const KNOWN_HOOKS = ["after_create", "after_merge", "after_land"];
 
 /** The top-level keys of `factory.yaml`; any other is an error (a misspelt `task_gates` must not pass unnoticed). `preview` belongs to the backend. */
-const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "render_map", "preview"];
+const KNOWN_KEYS = ["hooks", "gates", "merge_gates", "task_gates", "protected", "push", "render_map", "gates_at_task_merge", "preview"];
 
 function argvList(value: unknown, key: string): string[][] {
   if (value === undefined || value === null) return [];
@@ -81,7 +86,7 @@ function argvList(value: unknown, key: string): string[][] {
 /** `raw` is the parsed YAML document. A missing or empty file (`undefined`, `null`) means no hooks and no gates. */
 export function parseFactoryConfig(raw: unknown): FactoryConfig {
   if (raw === undefined || raw === null) {
-    return { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED, push: true, render_map: true };
+    return { hooks: { after_create: [], after_merge: [], after_land: [] }, gates: [], merge_gates: [], task_gates: [], protected: DEFAULT_PROTECTED, push: true, render_map: true, gates_at_task_merge: true };
   }
   if (!isRecord(raw)) throw new Error("factory.yaml: the document must be a mapping");
   const unknown = Object.keys(raw).filter((key) => !KNOWN_KEYS.includes(key));
@@ -100,6 +105,8 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
   if (typeof push !== "boolean") throw new Error("factory.yaml: push must be true or false");
   const renderMap = raw.render_map ?? true;
   if (typeof renderMap !== "boolean") throw new Error("factory.yaml: render_map must be true or false");
+  const gatesAtTaskMerge = raw.gates_at_task_merge ?? true;
+  if (typeof gatesAtTaskMerge !== "boolean") throw new Error("factory.yaml: gates_at_task_merge must be true or false");
   return {
     hooks: {
       after_create: argvList(hooks.after_create, "hooks.after_create"),
@@ -112,6 +119,7 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig {
     protected: globs,
     push,
     render_map: renderMap,
+    gates_at_task_merge: gatesAtTaskMerge,
   };
 }
 

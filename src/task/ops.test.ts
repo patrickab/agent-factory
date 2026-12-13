@@ -166,11 +166,11 @@ describe("the merge step", () => {
    * with work, and `main` moved on after the task branched. Runs one round and the merge; returns what each ran, the
    * commit the task branched from, `main` before the merge and the merge's outcome.
    */
-  async function gatedMerge(wave: string | null) {
+  async function gatedMerge(wave: string | null, factoryYamlExtra = "") {
     const log = join(scratch, `gates-${counter}.log`);
     const changed = `\$(tr "\\n" , < \${FACTORY_CHANGED:-/dev/null})`;
     const line = (name: string) => `  - [sh, -c, 'echo "${name} \${FACTORY_BASE:-unset} ${changed}" >> ${log}']\n`;
-    writeFileSync(join(repo, "factory.yaml"), `gates:\n${line("gates")}task_gates:\n${line("task_gates")}merge_gates:\n${line("merge_gates")}`);
+    writeFileSync(join(repo, "factory.yaml"), `gates:\n${line("gates")}task_gates:\n${line("task_gates")}merge_gates:\n${line("merge_gates")}${factoryYamlExtra}`);
     gitIn(repo, "commit", "--quiet", "-am", "logging gates");
     const branchPoint = gitIn(repo, "rev-parse", "main");
     const worktree = addTaskWorktree();
@@ -200,6 +200,16 @@ describe("the merge step", () => {
     expect(outcome.result.kind).toBe("merged");
     expect(ranAtMerge).toEqual([`gates ${main} task.txt,`, `task_gates ${main} task.txt,`]);
     expect(outcome.gates.map((gate) => gate.phase)).toEqual(["merge_gates", "merge_gates"]);
+  });
+
+  test.each([
+    ["a wave's task merges on task_gates only", "30000000-0000-4000-8000-000000000002", ["task_gates"]],
+    ["a task outside a wave keeps gates at its merge", null, ["gates", "task_gates"]],
+  ])("gates_at_task_merge: false, %s; its round still runs gates", async (_name, wave, mergeGates) => {
+    const { ranInRound, ranAtMerge, branchPoint, main, outcome } = await gatedMerge(wave, "gates_at_task_merge: false\n");
+    expect(ranInRound).toEqual([`gates ${branchPoint} task.txt,`]);
+    expect(outcome.result.kind).toBe("merged");
+    expect(ranAtMerge).toEqual(mergeGates.map((name) => `${name} ${main} task.txt,`));
   });
 });
 
