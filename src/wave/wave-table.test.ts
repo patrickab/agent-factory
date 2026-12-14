@@ -56,3 +56,16 @@ test("a round's gates written together at its end count their summed time as gat
   expect(chain.codingMs).toBe(50_000);
   expect(chain.notCodingMs.gates).toBe(70_000);
 });
+
+test("a task's time waiting for an answer is not coding, in the wave's flow", async () => {
+  await waveRepo();
+  const startMs = Date.now() + 3_600_000;
+  const at = (seconds: number) => new Date(startMs + seconds * 1000).toISOString();
+  const state = (seconds: number, name: string) => ({ type: "custom", customType: "factory-state", timestamp: at(seconds), data: { state: name, round: 1, reason: "" } });
+  writeJsonl(sessionPath("a"), [{ type: "session", version: 3, id: "a", cwd: caseDir }, { ...TASK_ENTRY, timestamp: at(0) }, state(30, "waiting_answer"), state(90, "running"), state(100, "done")]);
+  await appendWaveEvent(WAVE(), { at: at(200), kind: "stage", stage: "merged", reason: null });
+
+  const chain = (await waveTable(WAVE())).flow.longestChain!;
+  expect(chain.codingMs).toBe(40_000);
+  expect(chain.notCodingMs.waiting_answer).toBe(60_000);
+});
