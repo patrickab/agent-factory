@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BRAINSTORM_RECORDS } from "../answers.ts";
 import { brainstormSession, brainstormStore, findBrainstorm, openBrainstorm } from "../plan/brainstorm.ts";
@@ -246,4 +246,31 @@ test("brainstorm.call stores the reason on the edit's log line", async () => {
   await callAction("brainstorm.call", { repo, record: "decision", op: "edit", id: decision.id, based_on_seq: decision.seq, reason: "owner changed his mind", data: { text: "u" } });
   const lines = readFileSync(brainstorm.logs.decision.file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as { op: string; reason?: string });
   expect(lines.at(-1)).toMatchObject({ op: "edit", reason: "owner changed his mind" });
+});
+
+test("an interface approval gives the plan's waves the view's session, else the latest session that opened the brainstorm, else none", async () => {
+  const approveInNewPlan = async (planName: string, origin: string | undefined) => {
+    const repo = await approvalRepo(planName);
+    const brainstorm = await openBrainstorm(repo);
+    await brainstorm.logs.specification.add(specification(planName, "feat: a"), "user");
+    const plan = await brainstorm.logs.plan.add({ plan_name: planName, approved: "no" }, "user");
+    return { repo, plan, approve: () => callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } }, { cwd: repo, origin }) };
+  };
+  const waveOrigin = async (repo: string, planName: string) => (await planWaves(repo, `${basename(repo)}/${planName}`))[0].origin;
+
+  const viewSession = await approveInNewPlan("viewed", "view-session");
+  await viewSession.approve();
+  expect(await waveOrigin(viewSession.repo, "viewed")).toBe("view-session");
+
+  const marked = await approveInNewPlan("marked", undefined);
+  await callAction("brainstorm.open", { repo: marked.repo }, { cwd: marked.repo, origin: "older" });
+  await callAction("brainstorm.open", { repo: marked.repo }, { cwd: marked.repo, origin: "newer" });
+  utimesSync(join(factoryHome(), "brainstorm-sessions", "older.json"), new Date(Date.now() + 60_000), new Date(Date.now() + 60_000));
+  utimesSync(join(factoryHome(), "brainstorm-sessions", "newer.json"), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  await marked.approve();
+  expect(await waveOrigin(marked.repo, "marked")).toBe("older");
+
+  const unmarked = await approveInNewPlan("unmarked", undefined);
+  await unmarked.approve();
+  expect(await waveOrigin(unmarked.repo, "unmarked")).toBeNull();
 });

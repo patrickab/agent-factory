@@ -7,7 +7,7 @@
  * while a live decision's `from` names it (`brainstorm-graph.ts` derives it), so nothing is kept in step by hand.
  * Provides `openBrainstorm`, `findBrainstorm`, `lookBrainstorm`, `itemsByPriority`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`, the check of a task's `from` ids `fromParam`; consumes memory-store's log primitive.
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { choice, line, lines, Log, number, priority, record, Role, schema, text, type Field, type Item, type RecordType } from "memory-store";
@@ -262,6 +262,17 @@ export function brainstormSession(origin: string): BrainstormMark | null {
   } catch (error) {
     throw new FactoryError("invalid", `the brainstorm session mark ${path} is corrupt: ${(error as Error).message}`);
   }
+}
+
+/** The session that last opened the brainstorm of `repo` (the newest mark), null when none did. */
+export function latestBrainstormSession(repo: string): string | null {
+  const directory = join(factoryHome(), "brainstorm-sessions");
+  if (!existsSync(directory)) return null;
+  const openers = readdirSync(directory)
+    .filter((file) => file.endsWith(".json"))
+    .map((file) => ({ origin: decodeURIComponent(file.slice(0, -".json".length)), openedAtMs: statSync(join(directory, file)).mtimeMs }))
+    .filter(({ origin }) => brainstormSession(origin)?.repo === repo);
+  return openers.toSorted((first, second) => second.openedAtMs - first.openedAtMs)[0]?.origin ?? null;
 }
 
 /** The log's live items, highest priority first (stable, so equal priorities keep add order). */
