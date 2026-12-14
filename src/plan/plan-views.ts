@@ -23,17 +23,11 @@ export async function planView(store: string): Promise<PlanView | null> {
  */
 export async function planLook(store: string): Promise<{ view: PlanView; lastFacts: Map<string, string> } | null> {
   const scouts = await readScouts({ kind: "plan", id: store });
-<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
   const architectRead = await readArchitect(store);
   if (architectRead === null && scouts.length === 0) return null;
   const architect = architectRead?.view ?? null;
-  const architectRows = architect === null ? [] : [architectAgentRow(store, architect)];
-=======
-  const architect = await architectView(store);
-  if (architect === null && scouts.length === 0) return null;
   const architectRecords = await readAgentRecords({ kind: "plan", id: store });
   const architectRows = architect === null ? [] : [architectAgentRow(store, architect, agentSessionIds(architectRecords, `architect:${store}`))];
->>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
   const place = { origin: null, plan: store, wave: null, task: null };
   const agents = byStarted([...architectRows, ...scouts.map((scout) => scoutAgentRow(scout, place, null))]);
   const lastFacts = new Map(scoutLastFacts(scouts));
