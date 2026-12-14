@@ -8,7 +8,7 @@
  *   finding's file
  */
 import type { CoderFigures, OrchestratorFigures, ReviewerFigures, ScoutFigures, Severity, Usage } from "../answers.ts";
-import { diffFileCounts } from "../base/git.ts";
+import { diffFileCountsIfPresent } from "../base/git.ts";
 import { runCommand } from "../base/run.ts";
 import type { TaskView } from "../task/task-views.ts";
 import type { ScoutView } from "../agents/scouts.ts";
@@ -29,7 +29,8 @@ function usageTokens(usage: Usage): number {
 export async function coderFigures(task: Pick<TaskView, "repo" | "merged" | "rounds">): Promise<Pick<CoderFigures, "linesChanged" | "rounds">> {
   const rounds = task.rounds.slice(1).map(({ round, trigger }) => ({ round, trigger }));
   if (task.merged === null) return { linesChanged: null, rounds };
-  const files = await diffFileCounts(runCommand, task.repo, `${task.merged}^`, task.merged);
+  const files = await diffFileCountsIfPresent(runCommand, task.repo, `${task.merged}^`, task.merged);
+  if (files === null) return { linesChanged: null, rounds };
   const linesChanged = files.reduce((total, file) => total + file.added + file.removed, 0);
   return { linesChanged, rounds };
 }
@@ -72,18 +73,23 @@ export async function reviewerFigures(repo: string, fold: Pick<WaveFold, "review
   return { findings, reviews: verdicts, tokensPerReview, changeFindings: await changeFindings(repo, fold.taskReviews) };
 }
 
-/** Blocker and major findings of rejected task reviews, and those whose file the task's next review's tree changed. */
+/** Blocker and major findings of rejected task reviews, and those whose file the task's next review's tree changed; `ledToChange` is null when a tree is gone. */
 async function changeFindings(repo: string, taskReviews: readonly WaveTaskReview[]): Promise<ReviewerFigures["changeFindings"]> {
   let total = 0;
-  let ledToChange = 0;
+  let ledToChange: number | null = 0;
   for (const [index, review] of taskReviews.entries()) {
     if (review.verdict !== "rejected") continue;
     const actionable = review.findings.filter((finding) => CHANGE_SEVERITIES.includes(finding.severity));
     total += actionable.length;
     const next = taskReviews.slice(index + 1).find((later) => later.key === review.key);
     if (next === undefined || actionable.length === 0) continue;
-    const changedPaths = new Set((await diffFileCounts(runCommand, repo, review.tree, next.tree)).map((file) => file.path));
-    ledToChange += actionable.filter((finding) => changedPaths.has(finding.file)).length;
+    const changes = await diffFileCountsIfPresent(runCommand, repo, review.tree, next.tree);
+    if (changes === null) {
+      ledToChange = null;
+      continue;
+    }
+    const changedPaths = new Set(changes.map((file) => file.path));
+    if (ledToChange !== null) ledToChange += actionable.filter((finding) => changedPaths.has(finding.file)).length;
   }
   return { total, ledToChange };
 }

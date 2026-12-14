@@ -265,6 +265,18 @@ export async function diffFileCounts(exec: Exec, root: string, base: string, tre
   });
 }
 
+const MISSING_OBJECT_ERROR = /bad object|bad revision|unknown revision|not a valid object name/;
+
+/** `diffFileCounts`, or null when `base` or `tree` is no longer in the repository (gc, deleted branch). */
+export async function diffFileCountsIfPresent(exec: Exec, root: string, base: string, tree: string): Promise<FileCounts[] | null> {
+  try {
+    return await diffFileCounts(exec, root, base, tree);
+  } catch (error) {
+    if (error instanceof Error && MISSING_OBJECT_ERROR.test(error.message)) return null;
+    throw error;
+  }
+}
+
 /**
  * Deletes the package snapshots of the worktree `path` (btrfs subvolumes, `agent-subvol` when on PATH), for a caller
  * that removes the worktree next: one call each, where `git worktree remove` deletes every file of them.

@@ -58,9 +58,18 @@ async function backfillWave(waveId: string): Promise<boolean> {
 
 const waveIds = (await ifMissing(readdir(wavesDir()), [])).filter(isWaveId);
 let filledTotal = 0;
+let doneTotal = 0;
+let failedTotal = 0;
 for (const waveId of waveIds) {
   // A dangling link: its wave was removed.
   if (!existsSync(wavePath(waveId))) continue;
-  if (await backfillWave(waveId)) filledTotal += 1;
+  try {
+    if (await backfillWave(waveId)) filledTotal += 1;
+    else doneTotal += 1;
+  } catch (error) {
+    failedTotal += 1;
+    console.error(`wave ${waveId} failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
 }
-console.log(`${filledTotal} of ${waveIds.length} waves got their table`);
+console.log(`${waveIds.length} waves: ${filledTotal} got their table, ${doneTotal} were already done, ${failedTotal} failed`);
+if (failedTotal > 0) process.exit(1);

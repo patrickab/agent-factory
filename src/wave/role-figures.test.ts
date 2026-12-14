@@ -64,3 +64,21 @@ test("the orchestrator's cut tasks, their longest chain and its relay turns spli
   ];
   expect(orchestratorFigures(await readWave(WAVE()), turns)).toEqual({ tasksCut: 2, longestChain: 2, relays: { changed: 2, acknowledged: 1 } });
 });
+
+const GONE_COMMIT = "47f31d397d32cddeae6981458bb702bcd30c9f37";
+
+test("a commit gone from git makes its figures unknown and leaves the rest", async () => {
+  const repo = await waveRepo();
+  const rounds = [{ round: 1, trigger: "start" as const, coder: agent }];
+  expect(await coderFigures({ repo, merged: GONE_COMMIT, rounds })).toEqual({ linesChanged: null, rounds: [] });
+
+  const treeWithA = git(repo, "rev-parse", `${BRANCH}~2^{tree}`);
+  await appendWaveEvents(WAVE(), [
+    taskReview("a", "2026-01-01T00:01:00.000Z", "rejected", treeWithA, [finding("b.txt", "major")]),
+    taskReview("a", "2026-01-01T00:03:00.000Z", "approved", GONE_COMMIT, []),
+  ]);
+  const figures = await reviewerFigures(repo, (await readWave(WAVE())).fold);
+  expect(figures.changeFindings).toEqual({ total: 1, ledToChange: null });
+  expect(figures.findings.major).toBe(1);
+  expect(figures.reviews).toEqual({ approved: 1, rejected: 1, failed: 0 });
+});

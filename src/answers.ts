@@ -395,8 +395,8 @@ export interface ReviewerFigures {
   reviews: { approved: number; rejected: number; failed: number };
   /** Mean tokens (input of every kind plus output) of its reviews' `usage`; null without a review. */
   tokensPerReview: number | null;
-  /** Blocker and major findings of rejected task reviews: how many, and how many of them name a file the task's next reviewed round changed. */
-  changeFindings: { total: number; ledToChange: number };
+  /** Blocker and major findings of rejected task reviews: how many, and how many of them name a file the task's next reviewed round changed (null when a reviewed tree is gone from git). */
+  changeFindings: { total: number; ledToChange: number | null };
 }
 export interface ScoutFigures {
   /** Its tokens (input of every kind plus output) for its one report; null when it ended without a report or its usage is unknown. */
