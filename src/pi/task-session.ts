@@ -11,6 +11,8 @@
  * - The task's worktree: a system prompt section names it and the main checkout, and a file-writing tool (`write`,
  *   `edit`, `hashline_edit`) is refused a path that resolves outside it. Reads go anywhere; `bash` is not guarded, the
  *   round's check of the main checkout (`task/pipeline.ts`) is what catches a change made there
+ * - The section names the session folder `ctx.cwd` unresolved, never its pi-slot: a slot path in the system prompt
+ *   would make a resume in another slot rewrite the session file (`base/session-move.ts`)
  */
 import { existsSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
@@ -120,9 +122,8 @@ function outsideWorktreeRefusal(event: ToolCallEvent, cwd: string): string | und
 
 /** The system prompt section that tells the agent where its work goes. */
 async function worktreeSection(cwd: string): Promise<string> {
-  const worktree = realpathSync(cwd);
   const { primary } = await primaryCheckout(runCommand, cwd);
-  return `Your worktree is ${worktree}: change files only there, with paths relative to it. ${primary} is this repository's main checkout, not yours: a path into it, also in your task, means the same relative path in your worktree.`;
+  return `Your worktree is ${cwd}: change files only there, with paths relative to it. ${primary} is this repository's main checkout, not yours: a path into it, also in your task, means the same relative path in your worktree.`;
 }
 
 const ASK_PARAMS = obj({
