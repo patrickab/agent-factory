@@ -267,14 +267,30 @@ export async function diffFileCounts(exec: Exec, root: string, base: string, tre
 
 const MISSING_OBJECT_ERROR = /bad object|bad revision|unknown revision|not a valid object name/;
 
-/** `diffFileCounts`, or null when `base` or `tree` is no longer in the repository (gc, deleted branch). */
-export async function diffFileCountsIfPresent(exec: Exec, root: string, base: string, tree: string): Promise<FileCounts[] | null> {
+/** What `read` answers, or null when an object it names is no longer in the repository (gc, deleted branch). */
+async function ifPresent<T>(read: Promise<T>): Promise<T | null> {
   try {
-    return await diffFileCounts(exec, root, base, tree);
+    return await read;
   } catch (error) {
     if (error instanceof Error && MISSING_OBJECT_ERROR.test(error.message)) return null;
     throw error;
   }
+}
+
+/** `diffFileCounts`, or null when `base` or `tree` is no longer in the repository. */
+export async function diffFileCountsIfPresent(exec: Exec, root: string, base: string, tree: string): Promise<FileCounts[] | null> {
+  return ifPresent(diffFileCounts(exec, root, base, tree));
+}
+
+/** The short hash and subject line of each of `commits` (full hashes) still in the repository, by full hash: one git spawn. */
+export async function commitTitlesIfPresent(exec: Exec, root: string, commits: readonly string[]): Promise<Map<string, { hash: string; title: string }>> {
+  if (commits.length === 0) return new Map();
+  const output = await git(exec, root, ["log", "--no-walk", "--ignore-missing", "--format=%H%x00%h%x00%s", ...commits]);
+  const lines = output.split("\n").filter((line) => line !== "");
+  return new Map(lines.map((line) => {
+    const [full = "", hash = "", title = ""] = line.split("\0");
+    return [full, { hash, title }] as const;
+  }));
 }
 
 /**

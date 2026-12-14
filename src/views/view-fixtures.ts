@@ -10,7 +10,7 @@ import type { TaskView } from "../task/task-views.ts";
 import { ANSWER_VERSIONS, type WaveTable, type WaveTableRow, type AgentType, type Insights, type SessionFigures, type AgentRow, type ArchitectView, type BrainstormAnswer, type BrainstormLook, type PlanAnswer, type PlanSpecification, type PlanState, type PlanView, type WavesListAnswer, type WaveView } from "../answers.ts";
 import type { EndedFold } from "../wave/wave-record.ts";
 import type { ProofView } from "../wave/gates-prove.ts";
-import { brainstormGraph, type GraphAgentInput } from "../plan/brainstorm-graph.ts";
+import { brainstormGraph, type GraphAgentInput, type GraphTaskInput } from "../plan/brainstorm-graph.ts";
 import { planNameOf } from "../plan/plan-store.ts";
 import { planStageFields, specificationState } from "./plan-answer.ts";
 import { insightsOf, type InsightWave } from "../stats/insights.ts";
@@ -305,12 +305,21 @@ function brainstormLook(): BrainstormLook {
   return { repo, store: "app/brainstorm", logs };
 }
 
+/** The building wave's timeline: its done task merged, an agent's last fact a minute after it started, the cache split shown. */
 function brainstormSample(look: BrainstormLook): BrainstormAnswer {
   const [building] = LISTED;
-  const tasks = building.view.tasks.map(({ id, title, state }) => ({ id, title, state }));
-  const waves = [{ id: building.view.id, tag: building.view.tag, title: building.view.title, planName: PLAN_NAME, stage: building.view.stage, specifications: [SPECIFICATION.id], tasks }];
-  const waveAgents: GraphAgentInput[] = building.agents.map((run) => ({ run, parentId: run.type === "coder" ? run.id.slice(run.id.indexOf(":") + 1) : building.view.id }));
-  const planAgents: GraphAgentInput[] = planView().agents.map((run) => ({ run, planName: PLAN_NAME }));
+  const taskInput = ({ id, title, state }: WaveTask): GraphTaskInput => {
+    if (state === "pending") return { id, title, state, span: null };
+    const span = { start: "2025-01-02T10:01:00.000Z", end: state === "done" ? "2025-01-02T10:21:00.000Z" : null };
+    return state === "done" ? { id, title, state, span, commit: { hash: "0ab12cd", title } } : { id, title, state, span };
+  };
+  const tasks = building.view.tasks.map(taskInput);
+  const span = { start: building.view.createdAt, end: null };
+  const waves = [{ id: building.view.id, tag: building.view.tag, title: building.view.title, planName: PLAN_NAME, stage: building.view.stage, specifications: [SPECIFICATION.id], span, tasks }];
+  const lastFact = "2025-01-02T10:02:00.000Z";
+  const waveAgents: GraphAgentInput[] = building.agents.map((run) => ({ run, lastFact, parentId: run.type === "coder" ? run.id.slice(run.id.indexOf(":") + 1) : building.view.id }));
+  const cachedUsage = { input: 10, output: 10, cacheRead: 4000, cacheWrite: 1200, cost: 1.5 };
+  const planAgents: GraphAgentInput[] = planView().agents.map((run) => ({ run: { ...run, usage: cachedUsage }, lastFact: "2025-01-02T09:55:00.000Z", planName: PLAN_NAME }));
   const graph = brainstormGraph({ logs: look.logs, plans: [{ planName: PLAN_NAME, status: "building" }], waves, tasks: [], agents: [...waveAgents, ...planAgents] });
   return { ...look, version: ANSWER_VERSIONS["brainstorm.get"], graph };
 }

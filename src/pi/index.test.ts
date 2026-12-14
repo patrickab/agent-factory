@@ -4,7 +4,7 @@
  */
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
@@ -293,6 +293,41 @@ describe("how a run ends", () => {
     cancelled.flags.idle = true;
     await cancelled.command("cancel");
     expect(cancelled.notes).toHaveLength(1);
+  });
+});
+
+describe("the task's worktree", () => {
+  test("a file-writing tool is refused a path outside the worktree, also through the session's symlinked cwd; reads go anywhere", async () => {
+    const worktree = addTaskWorktree();
+    const linkedCwd = join(scratch, `linked-${counter}.cwd`);
+    symlinkSync(worktree, linkedCwd);
+    const pi = session(linkedCwd);
+    await pi.start();
+    const cases: [toolName: string, input: unknown, isRefused: boolean][] = [
+      ["write", { path: "src/new.ts" }, false],
+      ["edit", { path: join(worktree, "README.md") }, false],
+      ["hashline_edit", { input: "[README.md#1A2B]\nPUT 1.=1:\n+[elsewhere/x.md#1A2B]" }, false],
+      ["read", { path: join(repo, "README.md") }, false],
+      ["write", { path: join(repo, "README.md") }, true],
+      ["edit", { path: "../outside.txt" }, true],
+      ["hashline_edit", { input: `[README.md#1A2B]\nPUT 1.=1:\n+x\nMV ${join(repo, "moved.md")}` }, true],
+    ];
+    const results = [];
+    for (const [toolName, input] of cases) results.push((await pi.emit("tool_call", { toolName, input })) as { block?: boolean; reason?: string } | undefined);
+    expect(results.map((result) => result?.block === true)).toEqual(cases.map(([, , isRefused]) => isRefused));
+    expect(results.at(-1)?.reason).toContain(worktree);
+  });
+
+  test("a round without a change while the main checkout changed ends blocked, naming the paths changed since the start", async () => {
+    const pi = session(addTaskWorktree());
+    writeFileSync(join(repo, "dirty-before.txt"), "left by the user\n");
+    await pi.start();
+    writeFileSync(join(repo, "README.md"), "the coder's work, in the main checkout\n");
+    writeFileSync(join(repo, "stray.txt"), "stray\n");
+    await pi.boundary();
+    const { state, reason } = pi.of("factory-state").at(-1);
+    const named = ["README.md", "stray.txt", "dirty-before.txt"].map((path) => reason.includes(path));
+    expect([state, ...named]).toEqual(["blocked", true, true, false]);
   });
 });
 

@@ -1469,10 +1469,12 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "title": "waves",
             "state": null,
             "status": "building",
-            "cost": 7.5,
+            "cost": 9,
             "tokens": {
-              "input": 500,
-              "output": 10000
+              "input": 510,
+              "output": 10010,
+              "cacheWrite": 1200,
+              "cacheRead": 5500
             },
             "from": [],
             "missing": [],
@@ -1499,10 +1501,12 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "title": "The wave merges once",
             "state": null,
             "status": "building",
-            "cost": 7.5,
+            "cost": 9,
             "tokens": {
-              "input": 500,
-              "output": 10000
+              "input": 510,
+              "output": 10010,
+              "cacheWrite": 1200,
+              "cacheRead": 5500
             },
             "from": [
               "question-1"
@@ -1519,7 +1523,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cost": 9,
             "tokens": {
               "input": 510,
-              "output": 10010
+              "output": 10010,
+              "cacheWrite": 1200,
+              "cacheRead": 5500
             },
             "from": [
               "decision-1"
@@ -1533,10 +1539,12 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "title": "feat(waves): declare a wave",
             "state": null,
             "status": "building",
-            "cost": 7.5,
+            "cost": 9,
             "tokens": {
-              "input": 500,
-              "output": 10000
+              "input": 510,
+              "output": 10010,
+              "cacheWrite": 1200,
+              "cacheRead": 5500
             },
             "from": [
               "plan-1",
@@ -1551,17 +1559,23 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "title": "factory/w1: the wave mechanism",
             "state": "building",
             "status": "building",
-            "cost": 7.5,
+            "cost": 9,
             "tokens": {
-              "input": 500,
-              "output": 10000
+              "input": 510,
+              "output": 10010,
+              "cacheWrite": 1200,
+              "cacheRead": 5500
             },
             "from": [
               "plan-1",
               "specification-1"
             ],
             "missing": [],
-            "needsOwner": false
+            "needsOwner": false,
+            "span": {
+              "start": "2025-01-02T10:00:00.000Z",
+              "end": null
+            }
           },
           {
             "kind": "task",
@@ -1572,13 +1586,23 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cost": 1.5,
             "tokens": {
               "input": 100,
-              "output": 2000
+              "output": 2000,
+              "cacheWrite": 0,
+              "cacheRead": 300
             },
             "from": [
               "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
             ],
             "missing": [],
-            "needsOwner": false
+            "needsOwner": false,
+            "span": {
+              "start": "2025-01-02T10:01:00.000Z",
+              "end": "2025-01-02T10:21:00.000Z"
+            },
+            "commit": {
+              "hash": "0ab12cd",
+              "title": "the record"
+            }
           },
           {
             "kind": "task",
@@ -1589,13 +1613,19 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cost": 1.5,
             "tokens": {
               "input": 100,
-              "output": 2000
+              "output": 2000,
+              "cacheWrite": 0,
+              "cacheRead": 300
             },
             "from": [
               "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
             ],
             "missing": [],
-            "needsOwner": false
+            "needsOwner": false,
+            "span": {
+              "start": "2025-01-02T10:01:00.000Z",
+              "end": null
+            }
           },
           {
             "kind": "task",
@@ -1609,18 +1639,55 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
             ],
             "missing": [],
-            "needsOwner": false
+            "needsOwner": false,
+            "span": null
+          },
+          {
+            "kind": "agent",
+            "id": "architect:agent-factory/waves",
+            "title": "done",
+            "state": "done",
+            "status": "building",
+            "cost": 1.5,
+            "tokens": {
+              "input": 10,
+              "output": 10,
+              "cacheWrite": 1200,
+              "cacheRead": 4000
+            },
+            "from": [
+              "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
+            ],
+            "missing": [],
+            "needsOwner": false,
+            "agent": {
+              "role": "architect",
+              "tier": "big",
+              "model": "test/big",
+              "thinking": null,
+              "cacheShare": null,
+              "handle": "architect:agent-factory/waves",
+              "sessionIds": [
+                "session-architect:agent-factory/waves"
+              ]
+            },
+            "span": {
+              "start": "2025-01-02T09:50:00.000Z",
+              "end": "2025-01-02T09:55:00.000Z"
+            }
           },
           {
             "kind": "agent",
             "id": "orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
-            "title": "orchestrating",
+            "title": "",
             "state": "orchestrating",
             "status": "building",
             "cost": 1.5,
             "tokens": {
               "input": 100,
-              "output": 2000
+              "output": 2000,
+              "cacheWrite": 0,
+              "cacheRead": 300
             },
             "from": [
               "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
@@ -1637,18 +1704,24 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "sessionIds": [
                 "session-orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
               ]
+            },
+            "span": {
+              "start": "2025-01-02T10:00:00.000Z",
+              "end": null
             }
           },
           {
             "kind": "agent",
             "id": "reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
-            "title": "idle",
+            "title": "",
             "state": "idle",
             "status": "building",
             "cost": 1.5,
             "tokens": {
               "input": 100,
-              "output": 2000
+              "output": 2000,
+              "cacheWrite": 0,
+              "cacheRead": 300
             },
             "from": [
               "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
@@ -1665,6 +1738,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "sessionIds": [
                 "session-reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
               ]
+            },
+            "span": {
+              "start": "2025-01-02T10:01:00.000Z",
+              "end": "2025-01-02T10:02:00.000Z"
             }
           },
           {
@@ -1676,7 +1753,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cost": 1.5,
             "tokens": {
               "input": 100,
-              "output": 2000
+              "output": 2000,
+              "cacheWrite": 0,
+              "cacheRead": 300
             },
             "from": [
               "record00-1111-4222-8333-944445555666"
@@ -1693,6 +1772,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "sessionIds": [
                 "session-coder:record00-1111-4222-8333-944445555666"
               ]
+            },
+            "span": {
+              "start": "2025-01-02T10:01:00.000Z",
+              "end": "2025-01-02T10:02:00.000Z"
             }
           },
           {
@@ -1704,7 +1787,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cost": 1.5,
             "tokens": {
               "input": 100,
-              "output": 2000
+              "output": 2000,
+              "cacheWrite": 0,
+              "cacheRead": 300
             },
             "from": [
               "actions0-1111-4222-8333-944445555666"
@@ -1721,6 +1806,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "sessionIds": [
                 "session-coder:actions0-1111-4222-8333-944445555666"
               ]
+            },
+            "span": {
+              "start": "2025-01-02T10:01:00.000Z",
+              "end": null
             }
           },
           {
@@ -1732,7 +1821,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cost": 1.5,
             "tokens": {
               "input": 100,
-              "output": 2000
+              "output": 2000,
+              "cacheWrite": 0,
+              "cacheRead": 300
             },
             "from": [
               "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
@@ -1749,34 +1840,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "sessionIds": [
                 "session-scout:5c0a1234-0000-4000-8000-000000000001"
               ]
-            }
-          },
-          {
-            "kind": "agent",
-            "id": "architect:agent-factory/waves",
-            "title": "done",
-            "state": "done",
-            "status": "building",
-            "cost": 1.5,
-            "tokens": {
-              "input": 10,
-              "output": 10
             },
-            "from": [
-              "plan-1"
-            ],
-            "missing": [],
-            "needsOwner": false,
-            "agent": {
-              "role": "architect",
-              "tier": "big",
-              "model": "test/big",
-              "thinking": null,
-              "cacheShare": null,
-              "handle": "architect:agent-factory/waves",
-              "sessionIds": [
-                "session-architect:agent-factory/waves"
-              ]
+            "span": {
+              "start": "2025-01-02T10:01:00.000Z",
+              "end": null
             }
           }
         ],
@@ -1906,10 +1973,12 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "title": "waves",
           "state": null,
           "status": "building",
-          "cost": 7.5,
+          "cost": 9,
           "tokens": {
-            "input": 500,
-            "output": 10000
+            "input": 510,
+            "output": 10010,
+            "cacheWrite": 1200,
+            "cacheRead": 5500
           },
           "from": [],
           "missing": [],
@@ -1936,10 +2005,12 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "title": "The wave merges once",
           "state": null,
           "status": "building",
-          "cost": 7.5,
+          "cost": 9,
           "tokens": {
-            "input": 500,
-            "output": 10000
+            "input": 510,
+            "output": 10010,
+            "cacheWrite": 1200,
+            "cacheRead": 5500
           },
           "from": [
             "question-1"
@@ -1956,7 +2027,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "cost": 9,
           "tokens": {
             "input": 510,
-            "output": 10010
+            "output": 10010,
+            "cacheWrite": 1200,
+            "cacheRead": 5500
           },
           "from": [
             "decision-1"
@@ -1970,10 +2043,12 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "title": "feat(waves): declare a wave",
           "state": null,
           "status": "building",
-          "cost": 7.5,
+          "cost": 9,
           "tokens": {
-            "input": 500,
-            "output": 10000
+            "input": 510,
+            "output": 10010,
+            "cacheWrite": 1200,
+            "cacheRead": 5500
           },
           "from": [
             "plan-1",
@@ -1988,17 +2063,23 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "title": "factory/w1: the wave mechanism",
           "state": "building",
           "status": "building",
-          "cost": 7.5,
+          "cost": 9,
           "tokens": {
-            "input": 500,
-            "output": 10000
+            "input": 510,
+            "output": 10010,
+            "cacheWrite": 1200,
+            "cacheRead": 5500
           },
           "from": [
             "plan-1",
             "specification-1"
           ],
           "missing": [],
-          "needsOwner": false
+          "needsOwner": false,
+          "span": {
+            "start": "2025-01-02T10:00:00.000Z",
+            "end": null
+          }
         },
         {
           "kind": "task",
@@ -2009,13 +2090,23 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "cost": 1.5,
           "tokens": {
             "input": 100,
-            "output": 2000
+            "output": 2000,
+            "cacheWrite": 0,
+            "cacheRead": 300
           },
           "from": [
             "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
           ],
           "missing": [],
-          "needsOwner": false
+          "needsOwner": false,
+          "span": {
+            "start": "2025-01-02T10:01:00.000Z",
+            "end": "2025-01-02T10:21:00.000Z"
+          },
+          "commit": {
+            "hash": "0ab12cd",
+            "title": "the record"
+          }
         },
         {
           "kind": "task",
@@ -2026,13 +2117,19 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "cost": 1.5,
           "tokens": {
             "input": 100,
-            "output": 2000
+            "output": 2000,
+            "cacheWrite": 0,
+            "cacheRead": 300
           },
           "from": [
             "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
           ],
           "missing": [],
-          "needsOwner": false
+          "needsOwner": false,
+          "span": {
+            "start": "2025-01-02T10:01:00.000Z",
+            "end": null
+          }
         },
         {
           "kind": "task",
@@ -2046,18 +2143,55 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
           ],
           "missing": [],
-          "needsOwner": false
+          "needsOwner": false,
+          "span": null
+        },
+        {
+          "kind": "agent",
+          "id": "architect:agent-factory/waves",
+          "title": "done",
+          "state": "done",
+          "status": "building",
+          "cost": 1.5,
+          "tokens": {
+            "input": 10,
+            "output": 10,
+            "cacheWrite": 1200,
+            "cacheRead": 4000
+          },
+          "from": [
+            "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
+          ],
+          "missing": [],
+          "needsOwner": false,
+          "agent": {
+            "role": "architect",
+            "tier": "big",
+            "model": "test/big",
+            "thinking": null,
+            "cacheShare": null,
+            "handle": "architect:agent-factory/waves",
+            "sessionIds": [
+              "session-architect:agent-factory/waves"
+            ]
+          },
+          "span": {
+            "start": "2025-01-02T09:50:00.000Z",
+            "end": "2025-01-02T09:55:00.000Z"
+          }
         },
         {
           "kind": "agent",
           "id": "orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
-          "title": "orchestrating",
+          "title": "",
           "state": "orchestrating",
           "status": "building",
           "cost": 1.5,
           "tokens": {
             "input": 100,
-            "output": 2000
+            "output": 2000,
+            "cacheWrite": 0,
+            "cacheRead": 300
           },
           "from": [
             "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
@@ -2074,18 +2208,24 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "sessionIds": [
               "session-orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
             ]
+          },
+          "span": {
+            "start": "2025-01-02T10:00:00.000Z",
+            "end": null
           }
         },
         {
           "kind": "agent",
           "id": "reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
-          "title": "idle",
+          "title": "",
           "state": "idle",
           "status": "building",
           "cost": 1.5,
           "tokens": {
             "input": 100,
-            "output": 2000
+            "output": 2000,
+            "cacheWrite": 0,
+            "cacheRead": 300
           },
           "from": [
             "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
@@ -2102,6 +2242,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "sessionIds": [
               "session-reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
             ]
+          },
+          "span": {
+            "start": "2025-01-02T10:01:00.000Z",
+            "end": "2025-01-02T10:02:00.000Z"
           }
         },
         {
@@ -2113,7 +2257,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "cost": 1.5,
           "tokens": {
             "input": 100,
-            "output": 2000
+            "output": 2000,
+            "cacheWrite": 0,
+            "cacheRead": 300
           },
           "from": [
             "record00-1111-4222-8333-944445555666"
@@ -2130,6 +2276,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "sessionIds": [
               "session-coder:record00-1111-4222-8333-944445555666"
             ]
+          },
+          "span": {
+            "start": "2025-01-02T10:01:00.000Z",
+            "end": "2025-01-02T10:02:00.000Z"
           }
         },
         {
@@ -2141,7 +2291,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "cost": 1.5,
           "tokens": {
             "input": 100,
-            "output": 2000
+            "output": 2000,
+            "cacheWrite": 0,
+            "cacheRead": 300
           },
           "from": [
             "actions0-1111-4222-8333-944445555666"
@@ -2158,6 +2310,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "sessionIds": [
               "session-coder:actions0-1111-4222-8333-944445555666"
             ]
+          },
+          "span": {
+            "start": "2025-01-02T10:01:00.000Z",
+            "end": null
           }
         },
         {
@@ -2169,7 +2325,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
           "cost": 1.5,
           "tokens": {
             "input": 100,
-            "output": 2000
+            "output": 2000,
+            "cacheWrite": 0,
+            "cacheRead": 300
           },
           "from": [
             "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
@@ -2186,34 +2344,10 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "sessionIds": [
               "session-scout:5c0a1234-0000-4000-8000-000000000001"
             ]
-          }
-        },
-        {
-          "kind": "agent",
-          "id": "architect:agent-factory/waves",
-          "title": "done",
-          "state": "done",
-          "status": "building",
-          "cost": 1.5,
-          "tokens": {
-            "input": 10,
-            "output": 10
           },
-          "from": [
-            "plan-1"
-          ],
-          "missing": [],
-          "needsOwner": false,
-          "agent": {
-            "role": "architect",
-            "tier": "big",
-            "model": "test/big",
-            "thinking": null,
-            "cacheShare": null,
-            "handle": "architect:agent-factory/waves",
-            "sessionIds": [
-              "session-architect:agent-factory/waves"
-            ]
+          "span": {
+            "start": "2025-01-02T10:01:00.000Z",
+            "end": null
           }
         }
       ],

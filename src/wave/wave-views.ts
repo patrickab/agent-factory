@@ -7,7 +7,7 @@
  * - Imports nothing above wave/: the answers joining plans, the brainstorm and the tree live in `src/views/`
  */
 import type { AgentRow, AgentRun, MinorFinding, ScoutRow, State, Unknown, Usage, WaveDeclaration, WaveView } from "../answers.ts";
-import { readScouts, refusal, sessionSummary, taskLook, type ScoutRead, type SessionSummary, type TaskLook, type TaskView, type TaskWave } from "../task/task-views.ts";
+import { readScouts, refusal, scoutLastFacts, sessionSummary, taskLastFacts, taskLook, type ScoutRead, type SessionSummary, type TaskLook, type TaskView, type TaskWave } from "../task/task-views.ts";
 import { minorFindings, type Spent } from "../task/state.ts";
 import { tasksById, type TaskRecord } from "../task/tasks.ts";
 import { cacheHitRate, FactoryError, NO_USAGE } from "../base/util.ts";
@@ -113,9 +113,11 @@ export function waveNeedsAttention(look: { view: WaveView }): boolean {
 /**
  * A wave's view and the log it was folded from (a notice keys on it), its agents, when it left the queue and when it
  * reached its final stage. `orchestrator`: its session read once for the look, null before its first turn. `runs`: its
- * agents' runs and the unknown runs of tasks whose record is gone; `unknown`: the runs of unknown usage.
+ * agents' runs and the unknown runs of tasks whose record is gone; `unknown`: the runs of unknown usage. `taskLooks`:
+ * its started tasks' looks by key. `lastFacts`: the time of the last fact its records hold of each agent's run, by
+ * handle (`waveLastFacts`); an agent without one is absent.
  */
-export type WaveLook = { view: WaveView; events: WaveEvent[]; orchestratorUsage: Usage | null; orchestrator: WaveOrchestrator | null; agents: AgentRow[]; runs: AgentRun[]; unknown: Unknown[]; began: string | null; ended: string | null };
+export type WaveLook = { view: WaveView; events: WaveEvent[]; orchestratorUsage: Usage | null; orchestrator: WaveOrchestrator | null; agents: AgentRow[]; runs: AgentRun[]; unknown: Unknown[]; began: string | null; ended: string | null; taskLooks: ReadonlyMap<string, TaskLook>; lastFacts: ReadonlyMap<string, string> };
 
 /** What a row takes from its agent's sessions (or the records of their spending): `usage` its own calls, null: unknown. */
 type SessionPart = Pick<AgentRow, "usage" | "context" | "firstTurn" | "sessionIds">;
@@ -209,7 +211,19 @@ export async function lookWave(id: string, all?: readonly WaveFile[], read: List
   const view: WaveView = { ...fold, stackedOn, stages, scouts: scouting || fold.stage === "orchestrating" ? scouts : [], minors, notes, running, interrupted, stuck, attention, tasks, counts: taskCount(tasks), usage: runsUsage(runs), time, silentSince, actions, ...(waitingForSlot ? { waitingForSlot } : {}) };
   const began = full.started ? (file.events.find((event) => event.kind === "start")?.at ?? full.createdAt) : null;
   const ended = waveFinal(full.stage) ? full.spent.since : null;
-  return { view, events: file.events, orchestratorUsage: orchestrator?.summary.ownUsage ?? null, orchestrator, agents, runs, unknown: unknownRuns(runs), began, ended };
+  const lastFacts = waveLastFacts(full, orchestrator, waveScoutReads, looks);
+  return { view, events: file.events, orchestratorUsage: orchestrator?.summary.ownUsage ?? null, orchestrator, agents, runs, unknown: unknownRuns(runs), began, ended, taskLooks: looks, lastFacts };
+}
+
+/** The last fact of each agent's run: the orchestrator's last write, the reviewer's latest pass, each scout's end, each task's (`taskLastFacts`). */
+function waveLastFacts(fold: WaveFold, orchestrator: WaveOrchestrator | null, waveScoutReads: ScoutRead[], looks: Map<string, TaskLook>): Map<string, string> {
+  const orchestratorLast = orchestrator?.turns.at(-1)?.last;
+  const latestPass = [...fold.taskReviews, ...fold.reviews].map((pass) => pass.at).sort().at(-1);
+  const facts = new Map(scoutLastFacts(waveScoutReads));
+  if (orchestratorLast !== undefined) facts.set(`orchestrator:${fold.id}`, orchestratorLast);
+  if (latestPass !== undefined) facts.set(`reviewer:${fold.id}`, latestPass);
+  for (const look of looks.values()) for (const [handle, at] of taskLastFacts(look)) facts.set(handle, at);
+  return facts;
 }
 
 /** The run of a started task whose record is gone: its usage unknown. */

@@ -82,6 +82,7 @@ function fakeSteps(overrides: Partial<PipelineSteps> = {}): PipelineSteps & { ca
       return commandResult(0);
     }),
     diff: async () => ({ base: "tree", paths: ["src/a.ts"], patch: "diff" }),
+    mainCheckoutChanges: async () => [],
     merge: async () => {
       calls.push("merge");
       return { gates: [], result: { kind: "merged", merge: merged } };

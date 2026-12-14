@@ -59,6 +59,8 @@ export interface Task extends StartPayload {
   mainBranch: string;
   /** The payload's `baseSha`, else HEAD at start. */
   baseSha: string;
+  /** `git status --porcelain` entries of the repository's main checkout at start; absent in a task started before it was recorded. */
+  mainCheckoutStatus?: string[];
 }
 
 export interface RoundData {
