@@ -8,7 +8,7 @@
 import { arr, bool, oneOf, opt, str } from "@earendil-works/pi-schema";
 import { action, namespace, primaryOf, REPO, TAG, tagParam, WAVE_ID, WAVE_TASK_ITEM } from "./action.ts";
 import { THINKING_LEVELS } from "../answers.ts";
-import { decision, waveCard, waveState } from "../views/cards.ts";
+import { decision, waveCard, waveState, waveTableCard } from "../views/cards.ts";
 import { card } from "../base/card.ts";
 import { orchestratorQuestionCause, waveCause } from "../notify/decisions.ts";
 import { WAVE_PLAN_STEPS, waveRetryBase } from "../plan/plan-store.ts";
@@ -19,6 +19,8 @@ import { addWaveTasks, declareWave } from "../wave/wave-declare.ts";
 import { cancelWave } from "../wave/wave-cancel.ts";
 import { messageOrchestrator } from "../wave/wave-message.ts";
 import { removeWaveWithTasks } from "../wave/wave-remove.ts";
+import { findWave } from "../wave/wave-store.ts";
+import { waveTable } from "../wave/wave-table.ts";
 import { retryWave } from "../wave/wave-retry.ts";
 import { updateWave } from "../wave/wave-update.ts";
 import { listWaveAnswer, waveDetail } from "../views/wave-answers.ts";
@@ -76,6 +78,14 @@ export const WAVES = namespace({
       mutates: false,
       run: (params) => waveDetail(params.id),
       view: (result) => waveCard(result.wave, `wave ${result.wave.tag}`),
+    }),
+    "waves.table": action({
+      summary: "Show a wave's table: one row per agent with its tokens, tools, time, cost and role figures, the sums by role and the wave's flow",
+      help: "- A merged or cancelled wave answers the table kept when it ended; any other is computed now\n- Text: the agents as CSV, one line per agent (per tool columns tool_<name>_calls, tool_<name>_out_tokens, tool_<name>_in_tokens; empty cells for a tool it never called), then the sums by role; the flow and the note on estimated figures as rows\n- An orchestrator's call reads its own wave whatever it passes\n- Answers the WaveTable `{wave, tag, plan, at, rows, byRole, flow, estimated}`; costs in dollars and times in ms, unrounded, null when unknown\n- Refused (not_found): no wave matches wave",
+      params: { wave: WAVE_ID },
+      mutates: false,
+      run: async (params) => waveTable((await findWave(params.wave)).declaration.id),
+      view: (result) => waveTableCard(result),
     }),
     "waves.list": action({
       summary: "List waves with their orchestrators, plans' agents, factory tree and agents table",

@@ -70,7 +70,7 @@ function mapText(map: MapReport): string {
   return `${map.pagesDelivered} pages delivered (${map.pagesCurrent} current), ${map.pagesCited} cited, writes: ${writes}; orchestrator reads before its first task: ${reads}`;
 }
 
-/** Each role with a first-turn cache share, as a rounded percentage. */
+/** Each role with a cache share over its agents' whole sessions, as a rounded percentage. */
 function cacheText(cache: Record<ModelRole, number | null>): string {
   const shares = MODEL_ROLES.flatMap((role) => (cache[role] === null ? [] : [`${role} ${Math.round(cache[role] * 100)}%`]));
   return shares.length === 0 ? "none" : shares.join(", ");
@@ -166,7 +166,7 @@ export const PLANS = namespace({
         "- `stage` (open, landed, landing_failed), `landed {target, commit, at} | null` (the last landing), `landingFailure {reason, at} | null` (the last failed landing, cleared by a landing), `minorsWaves` (ids of the minors waves the plan declared)",
         "- `orchestrator {cost}`: the waves' orchestrators summed (already inside each wave's cost)",
         "- `architect {cost, launches}` (its turns), `scouts {cost}` (the plan's own scouts); launches are distinct (tier, model, thinking) in order of first use",
-        "- `cache {coder, reviewer, orchestrator, scout, architect}`: per role the share of first-turn input tokens read from the cache, 0..1; null without one",
+        "- `cache {coder, reviewer, orchestrator, scout, architect}`: per role the share of all input tokens of its agents' sessions read from the cache, 0..1; null without one",
         "- `coldResumes {role, count, extraCost}[]`: per role with any, requests sent after the prompt cache expired and their extra cost in dollars",
         "- `toolFailures {role, count, failures {at, role, agent, tool, action, error}[]}[]`: per role with any, failed tool calls oldest first; the supervisor's while the plan's waves ran",
         "- `specifications {id, title, cost, waves}[]`: per specification of the plan its waves and summed cost; a wave serving several counts whole in each",

@@ -1,10 +1,8 @@
 # agent-factory
 
-Background coding work for agents. A **task** is one request in its own git worktree and branch: a coder agent (Pi)
-works on it in rounds, gates check them, and a passed round lands on the target branch. A
+Background coding for agents. A **task** is one request in its own git worktree and branch: a coder agent (Pi) works in rounds, gates check them, and a passed round lands on the target branch. A
 **wave** is a planned set of tasks on a branch of its own: each task is reviewed, then how they fit together, and the
-wave lands on its target as a whole. Agents and hosts reach the factory through one core (`src/core.ts`): the CLI
-`factory` and the Pi extension. State is plain files; there is no daemon.
+wave lands on its target as a whole. Agents and hosts reach the factory through one core (`src/core.ts`): the CLI `factory` and the Pi extension. State is plain files; there is no daemon.
 
 ## Concepts
 
@@ -27,15 +25,15 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 - Nothing reaches a target but a commit rebased onto it that passed the gates on exactly that tree; a target only fast-forwards
 - A failed git step never leaves a checkout half merged: it returns to its commit, uncommitted changes restored
-- A task that changed a file whose note is stale is returned to its coder and not merged
-- Whoever approves a change did not write it: the reviewer never edits
+- A task that changed a file with a stale note goes back to its coder, not to merge
+- Whoever approves a change did not write it; the reviewer never edits
 - A wave never waits silently: whatever needs the supervisor is a resting stage whose detail says why
-- Every notice is delivered once per key, also across restarts; a changed state is a new key
-- A notice starts the supervisor's turn only when a plan is done, something went wrong, or an agent addresses it; all else is one quiet line
-- Sessions on one repository hear of each other's merges, settings and contract changes as peer notes, never a turn
-- Work found interrupted is retried once by its session; a second interruption goes to the supervisor
+- Every notice is delivered once per key, across restarts too; a changed state is a new key
+- A notice starts the supervisor's turn only when a plan is done, something went wrong or an agent addresses it; all else is one quiet line
+- Sessions on one repository hear of each other's merges, settings and contract changes as peer notes, not a turn
+- Interrupted work is retried once by its session; a second interruption goes to the supervisor
 - A gate proof, land hook, scout or the architect runs detached; `src/base/job.ts` tells running, ended and interrupted apart
-- An agent at work that writes nothing for 20 minutes is a notice that needs an answer; nothing is stopped
+- An agent at work writing nothing for 20 minutes is a notice that needs an answer; nothing is stopped
 - A step hitting a limit records a timeout; every agent's cost is stored with its cause
 
 ## Lifecycles
@@ -58,8 +56,9 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 - Every cost, time and count comes from `src/agents/metrics.ts`: one run per agent, from the sessions its records name
 - Costs are dollars, unrounded, in every answer; a card's `cost` is the one field in cents
-- What cannot be known (a started agent whose session file is gone) is `null`, never 0: left out of every sum and named in `unknown`
-- Every per-task number names its window (the plans it spans); a table's foot sums its rows
+- What cannot be known (an agent whose session file is gone) is `null`, never 0: left out of sums, named in `unknown`
+- Every per-task number names its window (plans spanned); a table's foot sums its rows
+- The per-wave agent table (`waves.table`): `VIEWS.md`, "The wave table"
 
 ## The supervisor's loop
 
@@ -70,14 +69,14 @@ wave lands on its target as a whole. Agents and hosts reach the factory through 
 
 ## `factory.yaml`
 
-The repository's contract with the factory, read from a commit of the target branch, not the coder's tree. Example: `src/base/factory.template.yaml`.
+The repository's contract with the factory, read from a target-branch commit, not the coder's tree. Example: `src/base/factory.template.yaml`.
 
 | Key | What |
 |---|---|
 | `hooks.after_create` | argv lists run in every new worktree (install packages here) |
 | `hooks.after_merge` | run in the primary checkout after a merge changing a lockfile |
 | `hooks.after_land` | run once per landing, detached, in the primary checkout; env `FACTORY_REPO`, `FACTORY_BRANCH`, `FACTORY_COMMIT`, `FACTORY_PLAN` |
-| `gates` | fast checks (types, lint): after every coder turn of a wave's task and at every task's merge |
+| `gates` | fast checks (types, lint): after every coder turn of a wave's task and every task's merge |
 | `task_gates` | optional: extra commands at every task's merge, after `gates` (tests it reaches) |
 | `gates_at_task_merge` | `false`: a wave task's merge runs `task_gates` only; rounds, lone tasks and `merge_gates` unchanged (default `true`) |
 | `merge_gates` | every check and suite: once per wave at its review (default: `gates`) |
@@ -89,10 +88,7 @@ The repository's contract with the factory, read from a commit of the target bra
 Other keys are refused by name. A gate step exits 0 to pass, 75 for a broken environment, else fails;
 a failed step runs once more; passing then is `flaky`.
 
-Task gate runs (`gates` in a round and at a task's merge, `task_gates`) get env `FACTORY_BASE`, the commit the
-change is measured against, and `FACTORY_CHANGED`, a file of the changed paths; both or neither. `merge_gates`,
-gate proofs, the plan branch's gates and landings get neither and run the whole suite: a reduced run never decides a landing. A step may print `factory-tests: <selected>/<total>` or `factory-tests: all <reason>`; the task
-records it; the exit code alone judges.
+Task gate runs (`gates` in a round or at a task's merge, `task_gates`) get env `FACTORY_BASE` (the commit the change is measured against) and `FACTORY_CHANGED` (a file of the changed paths); both or neither. `merge_gates`, gate proofs, the plan branch's gates and landings get neither and run the whole suite: a reduced run never decides a landing. A step may print `factory-tests: <selected>/<total>` or `factory-tests: all <reason>`; the task records it; the exit code alone judges.
 
 ## Install
 
@@ -133,14 +129,14 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/agents.yaml` | per-machine `agents` override (below) |
 | `<home>/repos/<path>.yaml`, `models.yaml` | a repository's settings, the factory models |
 | `<home>/locks/`, `contracts.lock` | plan, approval, report and contracts locks |
-| `<home>/pi-slots/`, `test-slots/`, `gates-slots/` | the pools' state and holds |
+| `<home>/pi-slots/`, `test-slots/`, `gates-slots/` | the pools' state, holds |
 | `<home>/releases/<commit>/`, `releases/current` | promoted releases; the current and the previous |
 | `<root>/<repo>/` (map store) | the repository's map |
 | `<root>/<repo>/brainstorm/run/` | the brainstorm's logs (idea, question, decision, plan, specification, point, feedback) |
 | `<root>/<repo>/<plan>/run/` | `plan.jsonl`, `plan.fold`, `contract/`, `report.md`, `tool-failures.jsonl`, `map-use.jsonl` |
 | `<root>/<repo>/<plan>/run/waves/<tag>/<id 8>/` | a wave's home: `wave.jsonl`, `wave.fold`, `orchestrator/`, `reviews/`, `sessions/`, `suite-output.log` |
 | repository git dir | `factory-merge.lock`, `factory-merge-pool/` (the merge queue), a pi-slot worktree's `pi-slot.packages.json`; refs `refs/factory/{waves,scouts,plans}/...` |
-| `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs and plans' central branches (`agent-worktree` places a plan's when on PATH) |
+| `<repo>/../worktrees/<repo>/` | worktrees of pi-slots, gate proofs, plans' central branches (`agent-worktree` places a plan's when on PATH) |
 
 The extensions every factory pi loads, the extension tools the reading roles see, the hidden tools and the prompt fragment files per role come from `defaults.yaml`'s `agents`; `<home>/agents.yaml` replaces each key it sets whole. A missing extension or fragment file fails the launch.
 

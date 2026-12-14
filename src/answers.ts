@@ -340,6 +340,119 @@ export type BrainstormGraph = { nodes: GraphNode[]; roots: string[] };
 // Views
 
 export type AgentType = ModelRole | TaskRole;
+
+/** What opened a task's round. */
+export const ROUND_TRIGGERS = ["start", "gates", "review", "protected", "message", "retry", "conflict", "tests", "map"] as const;
+export type RoundTrigger = (typeof ROUND_TRIGGERS)[number];
+
+/** Output tokens by kind. `reasoning`: as the provider reported it (`usage.reasoning`, 0 when absent); `toolArguments`: estimated; `text`: the rest of `total`, never below 0. */
+export type OutputTokens = { total: number; reasoning: number; toolArguments: number; text: number };
+/** Input tokens by kind, as reported; `uncached` is `Usage.input`. */
+export type InputTokens = { total: number; cacheRead: number; cacheWrite: number; uncached: number };
+/** One tool's calls by one agent: `outTokens` their arguments written, `inTokens` their results read, both estimated. */
+export type ToolUse = { calls: number; outTokens: number; inTokens: number };
+/** What an agent's session files give, summed over its sessions. */
+export interface SessionFigures {
+  output: OutputTokens;
+  input: InputTokens;
+  /** By tool name; a tool it never called is absent (its cells stay empty). */
+  tools: Record<string, ToolUse>;
+  /** Tool calls that failed or were refused; a bash command that ran and exited non-zero is a result, not a failure. */
+  failedCalls: number;
+  /** Its model calls that are assistant messages (a `usage` entry of kind cache_warm is no turn). */
+  turns: number;
+  /** The most input tokens (input + cacheRead + cacheWrite) one of its requests sent: the largest context it reached. */
+  peakContext: number;
+  /**
+   * ms it waited on another party, never on the model, summed: a `scout` call until its result, an `ask_supervisor` call
+   * until the next user message, and a coder's or documenter's task time in `waiting_answer`.
+   */
+  waitingMs: number;
+}
+export interface CoderFigures {
+  /** Output tokens of its calls before the first call that changes a file; its whole output when it changed none. null: no session. */
+  outputBeforeFirstChange: number | null;
+  /** Lines added plus removed by its merged change; null: not merged. */
+  linesChanged: number | null;
+  /** `linesChanged` per 1,000 output tokens; null when either is unknown or its output is 0. */
+  linesPerThousandOutput: number | null;
+  /** Every round after its first, with the trigger that opened it, oldest first. */
+  rounds: { round: number; trigger: RoundTrigger }[];
+}
+export interface OrchestratorFigures {
+  /** Its calls (output and input tokens of every kind) and the wave's time from its start to its first task's start; null while no task started. */
+  beforeFirstTask: { output: number; input: number; ms: number } | null;
+  /** The wave's tasks its `waves.add` calls added, and the most of them on one `after` chain (1: none waits for another; 0: none cut). */
+  tasksCut: number;
+  longestChain: number;
+  /** Its relay turns (`orchestratorTurnAt` = "relaying"): those that made a `factory` or `contract_write` call, and those that made none. */
+  relays: { changed: number; acknowledged: number };
+}
+export interface ReviewerFigures {
+  /** Findings of every task and wave review, by severity. */
+  findings: Record<Severity, number>;
+  /** Task and wave reviews by verdict. */
+  reviews: { approved: number; rejected: number; failed: number };
+  /** Mean tokens (input of every kind plus output) of its reviews' `usage`; null without a review. */
+  tokensPerReview: number | null;
+  /** Blocker and major findings of rejected task reviews: how many, and how many of them name a file the task's next reviewed round changed. */
+  changeFindings: { total: number; ledToChange: number };
+}
+export interface ScoutFigures {
+  /** Its tokens (input of every kind plus output) for its one report; null when it ended without a report or its usage is unknown. */
+  tokensPerReport: number | null;
+}
+/** One agent of a wave. */
+export interface WaveTableRow {
+  role: AgentType;
+  /** A task's title, a scout's concern, "orchestrator", "reviewer". */
+  name: string;
+  /** `AgentRun.id`, the `<type>:<id>` handle by which it is opened (`contexts.get`) or messaged. */
+  id: string;
+  /** Of its latest recorded launch; null without one. */
+  tier: Tier | null;
+  model: string | null;
+  /** null: its session files are missing. */
+  figures: SessionFigures | null;
+  /** `AgentRun.time`. */
+  wallMs: number | null;
+  /** Dollars, unrounded; `AgentRun.usage.cost`, null: unknown. */
+  cost: number | null;
+  /** On a coder's and a documenter's row only; likewise each other role's on its own rows. */
+  coder?: CoderFigures;
+  orchestrator?: OrchestratorFigures;
+  reviewer?: ReviewerFigures;
+  scout?: ScoutFigures;
+}
+/** Rows of one role summed: `figures` summed (`peakContext` the largest), null when no row has figures; `wallMs` and `cost` as `sumKnown`. */
+export interface RoleSum {
+  count: number;
+  figures: SessionFigures | null;
+  wallMs: number | null;
+  cost: number | null;
+}
+/** How the wave's time flowed between its tasks and agents. */
+export interface WaveFlow {
+  /** Task agents running, and tasks free to start, over the wave's building window: their time averages and peaks. null while no task started. */
+  coders: { averageRunning: number; peakRunning: number; averageFree: number; peakFree: number } | null;
+  /** The `after` chain with the most wall time, each task counted from when it became free to when it was done (or the window's end). `codingMs`: time in `running`; `notCodingMs`: the rest by state, `unstarted` for free but not yet started. null without a started task. */
+  longestChain: { keys: string[]; ms: number; codingMs: number; notCodingMs: Partial<Record<State | "gates" | "unstarted", number>> } | null;
+  /** ms of the wave's wall time in which no agent ran: no orchestrator turn, review, running task agent or running scout. */
+  idleMs: number;
+}
+export interface WaveTable {
+  wave: string;
+  tag: string;
+  plan: string;
+  /** ISO: when it was computed; a final wave's is its kept one. */
+  at: string;
+  /** By `AgentRun.started`, oldest first. */
+  rows: WaveTableRow[];
+  byRole: Partial<Record<AgentType, RoleSum>>;
+  flow: WaveFlow;
+  /** The one note saying which figures are estimates (characters divided by the factory's chars-per-token). */
+  estimated: string;
+}
 /** One agent, wherever it ran (contract `metrics`). */
 export interface AgentRun {
   /** `<type>:<id>`, its `contexts.get` handle. */

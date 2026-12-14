@@ -9,7 +9,7 @@
 import type { StaleReason } from "repo-map";
 import type { CommitMessage } from "./commitmsg.ts";
 import type { MapGaps } from "./map-gaps.ts";
-import type { AgentLaunch, Finding, MergeData, MinorFinding, NoteData, Settings, State, TaskRole, Timeout, Usage } from "../answers.ts";
+import type { AgentLaunch, Finding, MergeData, MinorFinding, NoteData, RoundTrigger, Settings, State, TaskRole, Timeout, Usage } from "../answers.ts";
 import type { CommandResult } from "../base/run.ts";
 import type { GateStep, TestSelection } from "./gates.ts";
 
@@ -27,7 +27,7 @@ export const isResting = (state: State): boolean => STATES[state].rests;
 export const isFactoryTurn = (state: State): boolean => STATES[state].factoryTurn === true;
 export const isFinal = (state: State): boolean => STATES[state].final === true;
 export type GatePhase = "gates" | "merge_gates" | "after_merge";
-export type Trigger = "start" | "gates" | "review" | "protected" | "message" | "retry" | "conflict" | "tests" | "map";
+export type Trigger = RoundTrigger;
 export type ReviewStatus = "ok" | "malformed" | "aborted" | "failed" | "no_diff";
 
 /** A task's launches, written once by `launchTask`: they do not change between rounds. */
@@ -225,7 +225,7 @@ export interface CommitAskDraft {
 
 export type Draft = EntryDraft | FeedbackDraft | CommitAskDraft;
 
-const RUN_TRIGGERS: readonly Trigger[] = ["start", "message", "retry"];
+const RUN_TRIGGERS: readonly RoundTrigger[] = ["start", "message", "retry"];
 
 type Reducer<K extends EntryType> = (snapshot: Snapshot | undefined, data: EntryData[K], at: string) => Snapshot | undefined;
 

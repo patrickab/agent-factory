@@ -109,6 +109,17 @@ No field is undefined and no list empty: a card survives JSON unchanged. A notic
 - **Tones**: `attention` for what needs a ruling (a question, blocked, interrupted,
   tasks that can never start, failing gates); everything else, a merged wave included, is `quiet`
 
+## The wave table
+
+One row per agent of a wave, read on demand with `waves.table` by the supervisor, the orchestrator (always its own wave, whatever `wave` it passes) and the reviewer (a factory pi only). No brief, notice or listing holds it.
+
+- Kept in the wave's `kept` event when it ends; an open wave's is computed on read; `scripts/backfill-wave-tables.ts` gave older waves theirs
+- Row: agent, tier, model, wall time, cost; output and input tokens by kind; per tool calls and tokens; failed calls, turns, peak context, `waitingMs`
+- `waitingMs`: time waiting on another party (a coder's question, `ask_supervisor`, a scout's report), never on the model
+- Role figures: coder (output before its first change, lines changed, lines per 1,000 output tokens, rounds with their trigger), orchestrator (cost before the first task, tasks cut, longest chain, relays that changed or only acknowledged), reviewer (findings, verdicts, tokens per review, findings that led to a change), scout (tokens per report)
+- Also sums by role and the flow: coders running and free, the longest `after` chain by state, idle time
+- Estimated (characters per token): tool-argument tokens and per-tool tokens; unknown is `null`
+
 ## Pi
 
 Notices (`factory-notice`) and the `factory` tool's calls and results are drawn as cards (`src/pi/cards-tui.ts`):

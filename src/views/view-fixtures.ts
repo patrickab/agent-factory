@@ -7,7 +7,7 @@
  */
 import type { Item } from "memory-store";
 import type { TaskView } from "../task/task-views.ts";
-import { ANSWER_VERSIONS, type AgentRow, type ArchitectView, type BrainstormAnswer, type BrainstormLook, type PlanAnswer, type PlanSpecification, type PlanState, type PlanView, type WavesListAnswer, type WaveView } from "../answers.ts";
+import { ANSWER_VERSIONS, type WaveTable, type AgentRow, type ArchitectView, type BrainstormAnswer, type BrainstormLook, type PlanAnswer, type PlanSpecification, type PlanState, type PlanView, type WavesListAnswer, type WaveView } from "../answers.ts";
 import type { EndedFold } from "../wave/wave-record.ts";
 import type { ProofView } from "../wave/gates-prove.ts";
 import { brainstormGraph, type GraphAgentInput } from "../plan/brainstorm-graph.ts";
@@ -18,6 +18,8 @@ import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput, type TreeWave }
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";
 export const WAVE_ID = "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd";
 export const SESSION = "0197c0de-5555-7666-8777-888899990000";
+/** A kept wave's table without agents, for fixtures whose readers ignore it. */
+export const EMPTY_TABLE: WaveTable = { wave: WAVE_ID, tag: "factory/w1", plan: "", at: "2025-01-02T10:30:00.000Z", rows: [], byRole: {}, flow: { coders: null, longestChain: null, idleMs: 0 }, estimated: "" };
 
 export function task(over: Partial<TaskView> = {}): TaskView {
   return {
@@ -159,6 +161,7 @@ export function waveFold(over: Partial<EndedFold> = {}): EndedFold {
       tasks: [{ key: "record", id: FOLD_TASK_ID, role: "coder", state: "done", time: 1_200_000 }],
       began: "2025-01-02T10:00:00.000Z",
       ended: "2025-01-02T10:30:00.000Z",
+      table: EMPTY_TABLE,
     },
     ...over,
   };

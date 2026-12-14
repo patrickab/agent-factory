@@ -201,9 +201,9 @@ function toolFailureMarkdown(summary: ToolFailureSummary): string[] {
   return lines.length === 0 ? [] : ["## Tool failures", "", ...lines, ""];
 }
 
-/** Per role, the cache share of its agents' first turns summed (`cacheHitRate`), null without one. */
-function firstTurnCache(runs: readonly AgentRun[]): Record<ModelRole, number | null> {
-  const rate = (role: ModelRole) => cacheHitRate(runs.filter((run) => run.type === role).reduce<Usage | null>((sum, run) => addUsage(sum, run.firstTurn), null));
+/** Per role, the cache share of all its agents' calls summed (`cacheHitRate`), null without one. */
+function wholeSessionCache(runs: readonly AgentRun[]): Record<ModelRole, number | null> {
+  const rate = (role: ModelRole) => cacheHitRate(runs.filter((run) => run.type === role).reduce<Usage | null>((sum, run) => addUsage(sum, run.usage), null));
   return Object.fromEntries(MODEL_ROLES.map((role) => [role, rate(role)])) as Record<ModelRole, number | null>;
 }
 
@@ -301,7 +301,7 @@ export async function planReport(store: string) {
     orchestrator: { cost: cost(runsOfType(waveRuns, "orchestrator")) },
     architect: { cost: cost(runsOfType(planRuns, "architect")), launches: launchesOf(await readArchitectLog(plan.plan)) },
     scouts: { cost: cost(runsOfType(planRuns, "scout")) },
-    cache: firstTurnCache(runs),
+    cache: wholeSessionCache(runs),
     coldResumes: coldResumeSummary(await readColdResumes(plan.plan)),
     toolFailures: await toolFailureSummary(plan.plan, waveWindows),
     specifications: specifications.map((specification) => ({ id: specification.id, title: specification.title, ...specificationState(specification, waveReports) })),

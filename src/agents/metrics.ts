@@ -4,6 +4,8 @@
  * times or counts.
  * - An agent's run is computed from its agent records (`agent-runs.ts`): its id is their handle, its usage that of the
  *   sessions they name; a final wave keeps its runs (`Kept`) so they outlive the session files
+ * - A final wave keeps its table (contract agent-table) too: `session-figures.ts`, `wave-flow.ts` and the wave's
+ *   `role-figures.ts` compute its figures, `wave-table.ts` assembles it; none of them adds costs, they read `AgentRun`
  * - A model call is an assistant message with `usage`, or a `usage` entry (kind `cache_warm`) with its own `usage`;
  *   both count for every role
  * - A `factory-review` custom entry is a review handed to a task session, never the session's own call
@@ -12,7 +14,7 @@
  * - Imports at run time only `base/util.ts`, so runner-loaded modules (`scouts.ts`, `cold-resumes.ts`) may import it; the
  *   wave's spans reach `waveTime` already closed (`waveSpentUntil` of `wave-record.ts`)
  */
-import type { AgentRun, AgentType, PerTask, State, TaskRole, Unknown, Usage, WaveGate, WaveReview, WaveStage, WaveTime, Window } from "../answers.ts";
+import type { AgentRun, AgentType, PerTask, State, TaskRole, Unknown, Usage, WaveGate, WaveReview, WaveStage, WaveTable, WaveTime, Window } from "../answers.ts";
 import { addUsage, isRecord, NO_USAGE, piUsage } from "../base/util.ts";
 
 type Entry = Record<string, unknown>;
@@ -44,12 +46,13 @@ export interface TaskFact {
   time: number | null;
 }
 
-/** A final wave's kept record: its runs and task facts, not sums. `began`: its start event, else its declaration; `ended`: its final stage. */
+/** A final wave's kept record: its runs and task facts, not sums, and its table. `began`: its start event, else its declaration; `ended`: its final stage. */
 export interface Kept {
   runs: AgentRun[];
   tasks: TaskFact[];
   began: string;
   ended: string;
+  table: WaveTable;
 }
 
 /** Per agent type: how many, their cost (dollars) and time (ms), each summed as `sumKnown`. */

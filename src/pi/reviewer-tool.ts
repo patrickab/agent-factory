@@ -7,7 +7,8 @@
  *   diff reaches it (`REVIEW_DIFF_ENV`)
  * - A wave's reviewer session is resumed for every review: each tool result older than its assignment reaches the model
  *   as a `STUB_PREFIX` line through Pi's `context` hook; the same stubs at every request keep the cached prefix
- * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, and `notify_supervisor` (`registerReviewerTools`)
+ * - A wave's reviewer (`REVIEW_WAVE_ENV`) also has `scout`, `feedback`, and `notify_supervisor` (`registerReviewerTools`),
+ *   and in a factory pi `factory` for the actions its role row lists (`waves.table`)
  * - `bash` refuses a command that writes (`read-only-bash.ts`)
  * - The plan's orchestrator (`ORCHESTRATOR_PLAN_ENV`, `orchestrator.ts`) has `factory` (its own wave's tasks, `factory-tool.ts`),
  *   `scout`, `feedback`, `contract_write`, `map_read` (the repository's map, `map-tools.ts`), `ask_supervisor`
@@ -361,6 +362,9 @@ function registerReviewTools(pi: ExtensionAPI): void {
         return toolText(readDiffText(readFileSync(diffFile, "utf8"), paths), {});
       },
     });
+    registerFactoryTool(pi);
+    // A warm pi serves the next agent: the factory tool's schema follows the assigned role.
+    pi.on("session_start", () => registerFactoryTool(pi));
   }
   pi.registerTool({
     name: "submit_verdict",

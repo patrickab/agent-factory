@@ -93,7 +93,7 @@ test("plans.report answers the distinct recorded launches of orchestrator, revie
   expect(report.waves.some((candidate) => "thinking" in candidate)).toBe(false);
 });
 
-test("plans.report answers per role the cache share of the first assistant message of each session", async () => {
+test("plans.report answers per role the cache reads over all input tokens of its agents' whole sessions", async () => {
   const { store, orchestrated, lone } = await planWithTwoWaves();
   const assistant = (usage: object) => ({ type: "message", timestamp: new Date().toISOString(), message: { role: "assistant", content: [{ type: "text", text: "done" }], usage: { output: 1, cost: { total: 0 }, ...usage } } });
   const home = orchestratorHome(orchestrated);
@@ -104,7 +104,7 @@ test("plans.report answers per role the cache share of the first assistant messa
   writeSession(record, [TASK_ENTRY, assistant({ input: 20, cacheRead: 60, cacheWrite: 20 })]);
   await appendWaveEvent(orchestrated, { kind: "task", key: "lone", taskId: record.id, sessionId: record.sessionId });
   const { cache } = (await callAction("plans.report", { plan: store })) as { cache: Record<string, number | null> };
-  expect(cache).toEqual({ orchestrator: expect.closeTo(0.6), coder: expect.closeTo(0.6), reviewer: null, architect: null, scout: null });
+  expect(cache).toEqual({ orchestrator: expect.closeTo(0.2), coder: expect.closeTo(0.6), reviewer: null, architect: null, scout: null });
 });
 test("writePlanReport records each cold resume once and plans.report and run/report.md answer them per role", async () => {
   const { store, orchestrated } = await planWithTwoWaves();

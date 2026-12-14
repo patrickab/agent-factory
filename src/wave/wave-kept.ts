@@ -1,6 +1,6 @@
 /**
- * The kept record of a final wave: its runs and its tasks' facts as its look computed them (`keptOf`), recorded once as
- * a `kept` event (`recordWaveKept`) so a reader outside the listing needs its fold alone.
+ * The kept record of a final wave: its runs and its tasks' facts as its look computed them and its table (`keptOf`, the
+ * one builder), recorded once as a `kept` event (`recordWaveKept`) so a reader outside the listing needs its fold alone.
  * - Its and its tasks' scouts still running are cancelled before the record: no run writes after it
  * - Recorded by the wave runner at a final stage (`wave-process.ts`); computed for a final wave without one by the tree's
  *   input (`views/tree-input.ts`)
@@ -11,12 +11,14 @@ import { cancelScouts } from "../agents/scouts.ts";
 import type { Kept } from "../agents/metrics.ts";
 import { appendWaveEvent, readWave } from "./wave-store.ts";
 import { lookWave, type WaveLook } from "./wave-views.ts";
+import { computeWaveTable } from "./wave-table.ts";
 
-/** The kept record of a final wave from its look: its runs and its tasks' facts, exactly what the look computed. */
-export function keptOf({ view, runs, began, ended }: WaveLook): Kept {
+/** The kept record of a final wave from its look: its runs and its tasks' facts, exactly what the look computed, and its table. */
+export async function keptOf(look: WaveLook): Promise<Kept> {
+  const { view, runs, began, ended } = look;
   if (ended === null) throw new FactoryError("refused", `wave ${view.id} has no kept record before its final stage, it is ${view.stage}`);
   const tasks = view.tasks.map(({ key, id, role, state, time }) => ({ key, id, role, state, time }));
-  return { runs: runs.map(agentRun), tasks, began: began ?? view.createdAt, ended };
+  return { runs: runs.map(agentRun), tasks, began: began ?? view.createdAt, ended, table: await computeWaveTable(look) };
 }
 
 /** A run without the view fields of its row. */
@@ -29,5 +31,5 @@ export async function recordWaveKept(id: string): Promise<void> {
   const { fold } = await readWave(id);
   await cancelScouts({ kind: "wave", id });
   for (const task of fold.tasks) if (task.started) await cancelScouts({ kind: "task", id: task.id });
-  await appendWaveEvent(id, { kind: "kept", ...keptOf(await lookWave(id)) });
+  await appendWaveEvent(id, { kind: "kept", ...(await keptOf(await lookWave(id))) });
 }

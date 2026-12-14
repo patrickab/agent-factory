@@ -10,13 +10,13 @@
  */
 import type { Settings } from "../answers.ts";
 import { isRecord } from "../base/util.ts";
+import { FILE_CHANGE_TOOLS } from "../agents/session-figures.ts";
 
 /** The reason a task rests `blocked` with after its stop. */
 export const OUTPUT_LIMIT_REASON = "output limit";
 export const OUTPUT_REPORT_TYPE = "factory-output-report";
 export const OUTPUT_STOP_TYPE = "factory-output-stop";
 
-const FILE_CHANGE_TOOLS = ["write", "edit", "hashline_edit"];
 const REPORT_TOOL = "factory_ask_supervisor";
 
 export type SessionEntry = { type: string; customType?: unknown; message?: unknown };

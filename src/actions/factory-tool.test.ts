@@ -47,9 +47,9 @@ test("offeredActions(\"supervisor\") leaves out the repair actions, which stay c
 const OFFERED_BY_ROLE: Record<string, ActionName[]> = {
   coder: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
   documenter: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
-  reviewer: [],
+  reviewer: ["waves.table"],
   scout: [],
-  orchestrator: ["waves.add", "tasks.update", "tasks.retry", "tasks.cancel", "tasks.message"],
+  orchestrator: ["waves.add", "tasks.update", "tasks.retry", "tasks.cancel", "tasks.message", "waves.table"],
   architect: [],
 };
 

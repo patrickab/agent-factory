@@ -9,8 +9,8 @@ import { join } from "node:path";
 import type { AgentRole } from "./agent-roles.ts";
 import { readJsonl } from "../base/util.ts";
 
-/** Estimated characters per token: a part's token count is an estimate, no tokenizer runs. */
-const CHARS_PER_TOKEN = 4;
+/** Estimated characters per token: the factory's one token estimate, no tokenizer runs. */
+export const CHARS_PER_TOKEN = 4;
 
 /** One rendered part of an agent's first context, as the agent got it. */
 export type ContextPartRecord = { name: string; source: string; stable: boolean; chars: number; tokens: number; text: string };

@@ -2,7 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentRow, BrainstormLook, FactoryTree, TreeRow, WaveView } from "../answers.ts";
 import type { MapReport } from "../agents/map-use.ts";
-import { agent, NOW, PLAN, planView, wave, waveFold, waveLook, waveTask } from "./view-fixtures.ts";
+import { agent, EMPTY_TABLE, NOW, PLAN, planView, wave, waveFold, waveLook, waveTask } from "./view-fixtures.ts";
 import { agentTable, factoryTree, LISTED_WINDOW, type PlanIdentity, type TreeInput, type TreeWave } from "./view-rows.ts";
 
 const MINUTE = 60_000;
@@ -87,7 +87,7 @@ describe("factoryTree groups", () => {
 
   test("a plan row of two stores sums specifications, repositories, cost, duration and map numbers", () => {
     const merged = look(1, "p/a", { stage: "merged", plan: "app/p", specifications: ["s1", "s2"] }, { runs: [agent({ id: "coder:1rec", type: "coder", usage: usage(2) })], began: minutesBeforeNow(60), ended: minutesBeforeNow(30) });
-    const cancelled = waveFold({ id: waveId(2), repo: "/home/me/git/bot", plan: "bot/p", stage: "cancelled", specifications: ["s2", "s3"], createdAt: minutesBeforeNow(70), spent: { since: minutesBeforeNow(10), ms: {} }, kept: { runs: [agent({ id: "reviewer:2", type: "reviewer", usage: usage(1) })], tasks: [], began: minutesBeforeNow(70), ended: minutesBeforeNow(10) } });
+    const cancelled = waveFold({ id: waveId(2), repo: "/home/me/git/bot", plan: "bot/p", stage: "cancelled", specifications: ["s2", "s3"], createdAt: minutesBeforeNow(70), spent: { since: minutesBeforeNow(10), ms: {} }, kept: { runs: [agent({ id: "reviewer:2", type: "reviewer", usage: usage(1) })], tasks: [], began: minutesBeforeNow(70), ended: minutesBeforeNow(10), table: EMPTY_TABLE } });
     const architect = planView({ plan: "bot/p", usage: usage(1.5) });
     const maps = { "app/p": mapReport(1), "bot/p": mapReport(2), "other/p": mapReport(4) };
     const brainstormPlan: PlanIdentity = { key: "brain/p", name: "p" };
@@ -106,7 +106,7 @@ describe("factoryTree groups", () => {
     const plan = (k: number) => {
       const runs = [agent({ id: `coder:t${k}`, type: "coder", task: `t${k}`, usage: usage(k) }), agent({ id: `reviewer:${k}`, type: "reviewer", usage: usage(1) })];
       const tasks = [{ key: "t", id: `t${k}`, role: "coder" as const, state: "done" as const, time: (k / 2) * MINUTE }];
-      return waveFold({ id: waveId(k), plan: `app/p${k}`, createdAt: minutesBeforeNow(60), spent: { since: minutesBeforeNow(60 - k), ms: {} }, kept: { runs, tasks, began: minutesBeforeNow(60), ended: minutesBeforeNow(60 - k) } });
+      return waveFold({ id: waveId(k), plan: `app/p${k}`, createdAt: minutesBeforeNow(60), spent: { since: minutesBeforeNow(60 - k), ms: {} }, kept: { runs, tasks, began: minutesBeforeNow(60), ended: minutesBeforeNow(60 - k), table: EMPTY_TABLE } });
     };
     const ended = Array.from({ length: 12 }, (_, index) => plan(index + 1));
     const outside = agent({ id: "coder:outside", type: "coder", wave: null, active: true, status: "running", usage: usage(0.5) });
@@ -222,7 +222,7 @@ test("agentTable rows are the listed waves' agents and the plan and outside agen
   const oldButActive = agent({ id: "coder:old-active", type: "coder", wave: null, started: dayAgo(30), active: true, usage: usage(0.75) });
   const oldOutside = agent({ id: "coder:old", type: "coder", wave: null, started: dayAgo(1), usage: usage(4) });
   const keptReviewer = agent({ id: "reviewer:kept", type: "reviewer", usage: usage(3) });
-  const ended = [waveFold({ id: waveId(3), kept: { runs: [keptReviewer], tasks: [], began: dayAgo(90), ended: dayAgo(60) } })];
+  const ended = [waveFold({ id: waveId(3), kept: { runs: [keptReviewer], tasks: [], began: dayAgo(90), ended: dayAgo(60), table: EMPTY_TABLE } })];
   // The session's runs are the waves' `runs`, not their rows' agents: the listed waves hold none here.
   const input: TreeInput = { ...empty, waves: [first, second], plans: [plan], others: [outside, oldButActive, oldOutside], ended };
 

@@ -12,7 +12,7 @@ import type { ContractChange } from "../wave/contracts.ts";
 import type { Notice } from "../notify/notify.ts";
 import type { TaskView } from "../task/task-views.ts";
 import type { ProofView } from "../wave/gates-prove.ts";
-import type { Finding, MinorFinding, SlotWait, Timeout, WaveUpdate, WaveView } from "../answers.ts";
+import type { Finding, MinorFinding, SessionFigures, SlotWait, Timeout, WaveTable, WaveTableRow, WaveUpdate, WaveView } from "../answers.ts";
 import { timeoutText } from "../base/run.ts";
 import type { ScoutView } from "../agents/scouts.ts";
 import { isFinal } from "../task/state.ts";
@@ -213,6 +213,139 @@ export function proofCard(proof: ProofView, title: string, tone: CardTone = "qui
       { label: "next", text: runs ? "none, it runs (tasks.wait {ids})" : proof.state === "failing" || proof.interrupted ? "fix the branch, then gates.prove again" : "waves.start on it" },
     ],
     text: proof.failing === null ? undefined : (fenced(tail(proof.failing.tail)) ?? "no output"),
+  });
+}
+
+/** One cell of a table line; null and undefined are empty. */
+type Cell = string | number | null | undefined;
+type Column<Item> = { name: string; cell: (item: Item) => Cell };
+/** What a row and a role's sum share. */
+type Measured = { figures: SessionFigures | null; wallMs: number | null; cost: number | null };
+
+/** Decimals kept of a dollar cost and of a rate. */
+const COST_DECIMALS = 4;
+const RATE_DECIMALS = 1;
+const rounded = (value: number | null | undefined, decimals: number): Cell => (value === null || value === undefined ? null : Number(value.toFixed(decimals)));
+
+const MEASURED_COLUMNS: Column<Measured>[] = [
+  { name: "wall_ms", cell: (item) => item.wallMs },
+  { name: "cost", cell: (item) => rounded(item.cost, COST_DECIMALS) },
+  { name: "output", cell: (item) => item.figures?.output.total },
+  { name: "output_reasoning", cell: (item) => item.figures?.output.reasoning },
+  { name: "output_tool_arguments", cell: (item) => item.figures?.output.toolArguments },
+  { name: "output_text", cell: (item) => item.figures?.output.text },
+  { name: "input", cell: (item) => item.figures?.input.total },
+  { name: "input_cache_read", cell: (item) => item.figures?.input.cacheRead },
+  { name: "input_cache_write", cell: (item) => item.figures?.input.cacheWrite },
+  { name: "input_uncached", cell: (item) => item.figures?.input.uncached },
+  { name: "failed_calls", cell: (item) => item.figures?.failedCalls },
+  { name: "turns", cell: (item) => item.figures?.turns },
+  { name: "peak_context", cell: (item) => item.figures?.peakContext },
+  { name: "waiting_ms", cell: (item) => item.figures?.waitingMs },
+];
+
+/** The role figures' columns, each group shown only when a row has its role's figures. */
+const ROLE_COLUMNS: { has: (row: WaveTableRow) => boolean; columns: Column<WaveTableRow>[] }[] = [
+  {
+    has: (row) => row.coder !== undefined,
+    columns: [
+      { name: "coder_output_before_first_change", cell: (row) => row.coder?.outputBeforeFirstChange },
+      { name: "coder_lines_changed", cell: (row) => row.coder?.linesChanged },
+      { name: "coder_lines_per_thousand_output", cell: (row) => rounded(row.coder?.linesPerThousandOutput, RATE_DECIMALS) },
+      { name: "coder_rounds", cell: (row) => row.coder?.rounds.map(({ round, trigger }) => `${round}:${trigger}`).join(" ") },
+    ],
+  },
+  {
+    has: (row) => row.orchestrator !== undefined,
+    columns: [
+      { name: "orchestrator_before_task_output", cell: (row) => row.orchestrator?.beforeFirstTask?.output },
+      { name: "orchestrator_before_task_input", cell: (row) => row.orchestrator?.beforeFirstTask?.input },
+      { name: "orchestrator_before_task_ms", cell: (row) => row.orchestrator?.beforeFirstTask?.ms },
+      { name: "orchestrator_tasks_cut", cell: (row) => row.orchestrator?.tasksCut },
+      { name: "orchestrator_longest_chain", cell: (row) => row.orchestrator?.longestChain },
+      { name: "orchestrator_relays_changed", cell: (row) => row.orchestrator?.relays.changed },
+      { name: "orchestrator_relays_acknowledged", cell: (row) => row.orchestrator?.relays.acknowledged },
+    ],
+  },
+  {
+    has: (row) => row.reviewer !== undefined,
+    columns: [
+      { name: "reviewer_blockers", cell: (row) => row.reviewer?.findings.blocker },
+      { name: "reviewer_majors", cell: (row) => row.reviewer?.findings.major },
+      { name: "reviewer_minors", cell: (row) => row.reviewer?.findings.minor },
+      { name: "reviewer_approved", cell: (row) => row.reviewer?.reviews.approved },
+      { name: "reviewer_rejected", cell: (row) => row.reviewer?.reviews.rejected },
+      { name: "reviewer_failed", cell: (row) => row.reviewer?.reviews.failed },
+      { name: "reviewer_tokens_per_review", cell: (row) => rounded(row.reviewer?.tokensPerReview, 0) },
+      { name: "reviewer_change_findings", cell: (row) => row.reviewer?.changeFindings.total },
+      { name: "reviewer_findings_led_to_change", cell: (row) => row.reviewer?.changeFindings.ledToChange },
+    ],
+  },
+  {
+    has: (row) => row.scout !== undefined,
+    columns: [{ name: "scout_tokens_per_report", cell: (row) => rounded(row.scout?.tokensPerReport, 0) }],
+  },
+];
+
+/** Three columns per tool any of `items` called; a tool an item never called leaves its cells empty. */
+function toolColumns(items: readonly Measured[]): Column<Measured>[] {
+  const tools = [...new Set(items.flatMap((item) => Object.keys(item.figures?.tools ?? {})))].sort();
+  return tools.flatMap((tool) => [
+    { name: `tool_${tool}_calls`, cell: (item: Measured) => item.figures?.tools[tool]?.calls },
+    { name: `tool_${tool}_out_tokens`, cell: (item: Measured) => item.figures?.tools[tool]?.outTokens },
+    { name: `tool_${tool}_in_tokens`, cell: (item: Measured) => item.figures?.tools[tool]?.inTokens },
+  ]);
+}
+
+/** A CSV cell: quoted when it holds a comma, a quote or a line break. */
+function csvCell(value: Cell): string {
+  if (value === null || value === undefined) return "";
+  const text = String(value);
+  return /[",\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+/** `items` as CSV under a header of the column names. */
+function csv<Item>(items: readonly Item[], columns: readonly Column<Item>[]): string {
+  const lines = [columns.map((column) => column.name), ...items.map((item) => columns.map((column) => csvCell(column.cell(item))))];
+  return lines.map((cells) => cells.join(",")).join("\n");
+}
+
+/** The flow as rows: coders running and free, the longest chain, the idle time. */
+function flowRows({ coders, longestChain, idleMs }: WaveTable["flow"]): CardRow[] {
+  const notCoding = longestChain && Object.entries(longestChain.notCodingMs).map(([state, ms]) => `${state} ${duration(ms ?? 0)}`).join(", ");
+  return [
+    ...row("coders running", coders && `average ${coders.averageRunning.toFixed(RATE_DECIMALS)}, peak ${coders.peakRunning}`),
+    ...row("tasks free", coders && `average ${coders.averageFree.toFixed(RATE_DECIMALS)}, peak ${coders.peakFree}`),
+    ...row("longest chain", longestChain && `${longestChain.keys.join(" > ")}: ${duration(longestChain.ms)}, coding ${duration(longestChain.codingMs)}${notCoding ? `, not coding: ${notCoding}` : ""}`),
+    ...row("idle", duration(idleMs)),
+  ];
+}
+
+/** A wave's table: one CSV line per agent, then the sums by role; the flow and the estimate note as rows. */
+export function waveTableCard(table: WaveTable): FactoryCard {
+  const roleColumns = ROLE_COLUMNS.filter((group) => table.rows.some(group.has)).flatMap((group) => group.columns);
+  const agentColumns: Column<WaveTableRow>[] = [
+    { name: "role", cell: (agent) => agent.role },
+    { name: "name", cell: (agent) => agent.name },
+    { name: "id", cell: (agent) => agent.id },
+    { name: "tier", cell: (agent) => agent.tier },
+    { name: "model", cell: (agent) => agent.model },
+    ...MEASURED_COLUMNS,
+    ...roleColumns,
+    ...toolColumns(table.rows),
+  ];
+  const sums = Object.entries(table.byRole).map(([role, sum]) => ({ role, ...sum! }));
+  const sumColumns: Column<(typeof sums)[number]>[] = [
+    { name: "role", cell: (sum) => sum.role },
+    { name: "count", cell: (sum) => sum.count },
+    ...MEASURED_COLUMNS,
+    ...toolColumns(sums),
+  ];
+  return card("wave", "quiet", `table of wave ${table.tag}`, {
+    tag: table.tag,
+    id: short(table.wave),
+    rows: [...row("at", table.at), ...flowRows(table.flow), ...row("estimated", table.estimated)],
+    text: ["Agents:", fenced(csv(table.rows, agentColumns), "csv"), "By role:", fenced(csv(sums, sumColumns), "csv")].join("\n"),
   });
 }
 

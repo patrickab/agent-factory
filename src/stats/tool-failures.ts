@@ -4,7 +4,7 @@
  * - Plan known and its store folder present: `<memoryStoreRoot()>/<store>/run/tool-failures.jsonl`
  * - Otherwise (the supervisor, a standalone task, a missing store): `<factoryHome()>/tool-failures.jsonl`
  * - A bash command that ran and exited non-zero (grep without a match) is its result, not a failure; 126/127 (the shell
- *   could not run it), a timeout and a refused call are. Pi's bash appends the exit status as a line of its text
+ *   could not run it), a timeout and a refused call are: the rule lives in `agents/session-figures.ts`
  */
 import { existsSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
@@ -13,11 +13,10 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { line, Log, record, text } from "memory-store";
 import { factoryHome } from "../base/settings.ts";
 import { memoryStoreRoot } from "../base/store.ts";
+import { isCommandExitResult } from "../agents/session-figures.ts";
 
 export const MAX_ERROR_CHARS = 2000;
 const LOG_FILE = "tool-failures.jsonl";
-const SHELL_COULD_NOT_RUN_EXIT_CODES = [126, 127];
-const COMMAND_EXIT_STATUS = /^Command exited with code (\d+)$/m;
 
 export type ToolFailure = { at: string; role: string; agent: string; tool: string; action: string | null; error: string };
 
@@ -33,12 +32,6 @@ const resultText = (result: unknown): string => {
   const content = (result as { content?: { type: string; text?: string }[] } | undefined)?.content ?? [];
   return content.filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n");
 };
-
-function isCommandExitResult(toolName: string, text: string): boolean {
-  if (toolName !== "bash") return false;
-  const exitStatus = COMMAND_EXIT_STATUS.exec(text);
-  return exitStatus !== null && !SHELL_COULD_NOT_RUN_EXIT_CODES.includes(Number(exitStatus[1]));
-}
 
 /** Records every failed tool call of `pi`, attributed to the role and plan `attribute` names at its end (null: nothing is recorded). */
 export function recordToolFailures(

@@ -9,6 +9,7 @@ import { lockFile } from "../base/lock.ts";
 import type { OrchestratorView, TreeRow, WaveView } from "../answers.ts";
 import { lookWave } from "../wave/wave-views.ts";
 import { recordWaveKept } from "../wave/wave-kept.ts";
+import { EMPTY_TABLE } from "./view-fixtures.ts";
 import { writeMapReport } from "../agents/map-use.ts";
 import { recordScoutState, scoutDir, writeScoutDeclaration } from "../agents/scouts.ts";
 import type { AgentCaller } from "../agents/agent-runs.ts";
@@ -142,7 +143,7 @@ describe("waves", () => {
       await appendWaveEvent(id, { at: longAgo, kind: "stage", stage: "cancelled", reason: null });
       const run = { id: `reviewer:${id}`, type: "reviewer" as const, origin: null, plan: null, wave: id, task: null, started: longAgo, time: 0, usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: 1.5 }, firstTurn: null, active: false };
       const tasks = ["a", "b"].map((key) => ({ key, id: `${key}-${id}`, role: "coder" as const, state: "done" as const, time: 0 }));
-      await appendWaveEvent(id, { at: longAgo, kind: "kept", runs: [run], tasks, began: longAgo, ended: longAgo });
+      await appendWaveEvent(id, { at: longAgo, kind: "kept", runs: [run], tasks, began: longAgo, ended: longAgo, table: EMPTY_TABLE });
     }
     const report = { pagesDelivered: 4, pagesCurrent: 3, confirms: 2, replacements: 1, refusedWrites: 0, pagesCited: 5, orchestratorReadsBeforeFirstTask: [] };
     await writeMapReport(store, report);
@@ -260,7 +261,7 @@ describe("waves", () => {
     await appendWaveEvent(recent, { kind: "task", key: "t", taskId: record.id, sessionId: record.sessionId });
     await appendWaveEvent(recent, { kind: "stage", stage: "merged", reason: null });
     await appendWaveEvent(old, { at: longAgo, kind: "stage", stage: "merged", reason: null });
-    await appendWaveEvent(old, { at: longAgo, kind: "kept", runs: [], tasks: [], began: longAgo, ended: longAgo });
+    await appendWaveEvent(old, { at: longAgo, kind: "kept", runs: [], tasks: [], began: longAgo, ended: longAgo, table: EMPTY_TABLE });
 
     const { tree } = (await callAction("waves.list", { origin: "session-a" }, { cwd: repo })) as Listing;
     const allRows = (rows: TreeRow[]): TreeRow[] => rows.flatMap((row) => [row, ...allRows(row.rows)]);

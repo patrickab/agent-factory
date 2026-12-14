@@ -118,7 +118,7 @@ async function sessionEndedFolds(origin: string, shownIds: ReadonlySet<string>, 
   const unknown: Unknown[] = [];
   for (const fold of (await readWaveFolds()).filter(isChosen)) {
     try {
-      ended.push({ ...fold, kept: fold.kept ?? keptOf(await lookWave(fold.id)) });
+      ended.push({ ...fold, kept: fold.kept ?? (await keptOf(await lookWave(fold.id))) });
     } catch (error) {
       unknown.push({ kind: "wave", id: fold.id, why: `its kept record could not be computed: ${oneLine(errorText(error))}` });
     }
