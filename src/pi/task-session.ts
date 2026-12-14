@@ -8,8 +8,13 @@
  * - The coder's scouts (`scout-tool.ts`) are owed to it: its turn end waits for their reports
  * - Output limits (`task/output-limits.ts`), read from the branch: a turn end tells the agent to report or stop; after
  *   the stop every tool call is refused and terminates the run, and the round ends `blocked` without its pipeline
+ * - The task's worktree: a system prompt section names it and the main checkout, and a file-writing tool (`write`,
+ *   `edit`, `hashline_edit`) is refused a path that resolves outside it. Reads go anywhere; `bash` is not guarded, the
+ *   round's check of the main checkout (`task/pipeline.ts`) is what catches a change made there
  */
-import { dirname } from "node:path";
+import { existsSync, realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type {
   AgentBeforeSettleEvent,
   AgentBeforeSettleEventResult,
@@ -20,6 +25,7 @@ import type {
   ExtensionContext,
   InputEvent,
   InputEventResult,
+  ToolCallEvent,
   ToolCallEventResult,
   TurnEndEvent,
   TurnEndEventResult,
@@ -28,7 +34,7 @@ import { arr, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schem
 import type { State } from "../answers.ts";
 import { isConventionalTitle, parseCommitMessage } from "../task/commitmsg.ts";
 import { withContractsLock } from "../wave/contracts.ts";
-import { snapshotCommit, snapshotTree } from "../base/git.ts";
+import { primaryCheckout, snapshotCommit, snapshotTree } from "../base/git.ts";
 import { DONE_REFUSAL, refusesDone } from "../task/launch.ts";
 import { dueTelling, isOutputStopped, OUTPUT_LIMIT_REASON, tellingDraft } from "../task/output-limits.ts";
 import {
@@ -72,7 +78,52 @@ import { toolError, toolText } from "./tool.ts";
 
 /** Tag of the system prompt section that carries `.factory/agents/coder.md`. */
 const ROLE_SECTION = "factory_role";
+/** Tag of the system prompt section that names the task's worktree and the repository's main checkout. */
+const WORKTREE_SECTION = "factory_worktree";
 const OPTION_LETTERS = "abcd";
+/** A `hashline_edit` input's file headers (`[PATH#TAG]`) and move targets (`MV PATH`); its body rows start with `+`. */
+const HASHLINE_TARGETS = /^(?:\[(.+)#[0-9A-Fa-f]{4}\]|MV\s+(.+?))\s*$/gm;
+
+/** The paths a call of a file-writing tool changes, as the call names them; none for any other tool. */
+function writtenPaths(event: ToolCallEvent): string[] {
+  const input: unknown = event.input;
+  if (!isRecord(input)) return [];
+  if (event.toolName === "write" || event.toolName === "edit") return typeof input.path === "string" ? [input.path] : [];
+  if (event.toolName !== "hashline_edit" || typeof input.input !== "string") return [];
+  return [...input.input.matchAll(HASHLINE_TARGETS)].map((match) => match[1] ?? match[2] ?? "");
+}
+
+/** `path` resolved from `cwd` as Pi's tools resolve it (`@` and `~` prefixes), symlinks of its existing part followed. */
+function realTarget(path: string, cwd: string): string {
+  const expanded = path.replace(/^@/, "").replace(/^~(?=$|\/)/, homedir());
+  const missingParts: string[] = [];
+  let existing = resolve(cwd, expanded);
+  while (!existsSync(existing)) {
+    missingParts.unshift(basename(existing));
+    existing = dirname(existing);
+  }
+  return join(realpathSync(existing), ...missingParts);
+}
+
+function isInside(root: string, path: string): boolean {
+  const fromRoot = relative(root, path);
+  return fromRoot !== ".." && !fromRoot.startsWith(`..${sep}`) && !isAbsolute(fromRoot);
+}
+
+/** Why a file-writing tool call must not run: a path it writes lies outside the worktree `cwd`; undefined when it may. */
+function outsideWorktreeRefusal(event: ToolCallEvent, cwd: string): string | undefined {
+  const worktree = realpathSync(cwd);
+  const outside = writtenPaths(event).filter((path) => !isInside(worktree, realTarget(path, cwd)));
+  if (outside.length === 0) return undefined;
+  return `${event.toolName} refused: ${outside.join(", ")} lies outside your worktree ${worktree}. Write with paths relative to the worktree; a path into the repository's main checkout means the same relative path in the worktree`;
+}
+
+/** The system prompt section that tells the agent where its work goes. */
+async function worktreeSection(cwd: string): Promise<string> {
+  const worktree = realpathSync(cwd);
+  const { primary } = await primaryCheckout(runCommand, cwd);
+  return `Your worktree is ${worktree}: change files only there, with paths relative to it. ${primary} is this repository's main checkout, not yours: a path into it, also in your task, means the same relative path in your worktree.`;
+}
 
 const ASK_PARAMS = obj({
   question: str({ description: "The question, self-contained: the supervisor has not seen your work" }),
@@ -164,7 +215,7 @@ export interface TaskSession {
   beforeAgentStart(event: BeforeAgentStartEvent, ctx: ExtensionContext): Promise<BeforeAgentStartEventResult | undefined>;
   agentStart(ctx: ExtensionContext): void;
   turnEnd(event: TurnEndEvent, ctx: ExtensionContext): TurnEndEventResult | undefined;
-  toolCall(ctx: ExtensionContext): ToolCallEventResult | undefined;
+  toolCall(event: ToolCallEvent, ctx: ExtensionContext): ToolCallEventResult | undefined;
   beforeSettle(event: AgentBeforeSettleEvent, ctx: ExtensionContext): Promise<AgentBeforeSettleEventResult | undefined>;
   settled(event: AgentSettledEvent, ctx: ExtensionContext): Promise<void>;
 }
@@ -395,6 +446,7 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       // A `factory.yaml` that does not parse is reported by the round, not here.
       const taskFilesNow = await taskFiles(ops, atRest.task).catch(() => undefined);
       if (taskFilesNow?.prompts.coder) event.systemPromptOptions.sections[ROLE_SECTION] = taskFilesNow.prompts.coder;
+      event.systemPromptOptions.sections[WORKTREE_SECTION] = await worktreeSection(ctx.cwd);
       // The user's message and the conflict both reach the coder in this run.
       if (opens && opening.conflict !== undefined) return { message: conflictMessage(atRest.round, opening.conflict) };
     },
@@ -413,9 +465,13 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       return { entries: [...event.entries, tellingDraft(telling, current.task.settings)], continue: true };
     },
 
-    toolCall(ctx) {
-      if (session.snapshot?.state !== "running" || !isOutputStopped(ctx.sessionManager.getBranch())) return;
-      return { block: true, reason: "the round reached its output limit: write your handoff as text, no tool call", terminate: true };
+    toolCall(event, ctx) {
+      if (!session.snapshot) return;
+      if (session.snapshot.state === "running" && isOutputStopped(ctx.sessionManager.getBranch())) {
+        return { block: true, reason: "the round reached its output limit: write your handoff as text, no tool call", terminate: true };
+      }
+      const refusal = outsideWorktreeRefusal(event, ctx.cwd);
+      return refusal === undefined ? undefined : { block: true, reason: refusal };
     },
 
     async beforeSettle(event, ctx) {

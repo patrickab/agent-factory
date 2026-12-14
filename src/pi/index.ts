@@ -53,7 +53,7 @@ export default function (pi: ExtensionAPI) {
     if (kind === "task") return task.turnEnd(event, ctx);
     await supervisor.turnEnd(ctx);
   });
-  pi.on("tool_call", (_event, ctx) => (kind === "task" ? task.toolCall(ctx) : undefined));
+  pi.on("tool_call", (event, ctx) => (kind === "task" ? task.toolCall(event, ctx) : undefined));
   pi.on("before_agent_start", (event, ctx) => (kind === "task" ? task.beforeAgentStart(event, ctx) : supervisor.beforeAgentStart(event, ctx)));
   pi.on("session_tree", (_event, ctx) => (kind === "task" ? task.sessionTree(ctx) : undefined));
   pi.on("input", (event, ctx) => (kind === "task" ? task.input(event, ctx) : undefined));

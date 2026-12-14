@@ -8,6 +8,8 @@
  *   ends `blocked` without feedback to the coder
  * - A fast-lane task (every task outside a wave) runs no gates in its rounds: its merge runs `gates` and `task_gates`
  *   on the rebased branch
+ * - A round without a change ends `done`, unless the repository's main checkout changed during the task: the coder's
+ *   work may sit there, so the task ends `blocked`, naming the changed paths
  */
 import { COMMIT_MESSAGE_PROMPT, commitMessageFallback, parseCommitMessage } from "./commitmsg.ts";
 import { protectedPaths, type FactoryConfig } from "../base/config.ts";
@@ -28,6 +30,8 @@ export interface PipelineSteps {
   /** The task's checkout the round's gates run in, `base` the commit the task branched from (as its diff is taken). */
   checkout: Pick<GateTree, "root" | "exec" | "cleanup" | "base">;
   diff(): Promise<TaskDiff>;
+  /** The paths of the repository's main checkout whose `git status` entry was not there at the task's start. */
+  mainCheckoutChanges(): Promise<string[]>;
   merge(config: FactoryConfig): Promise<MergeOutcome>;
   /** The conflicting files of a rebase in progress in the folder of the task's run, null when none is. */
   openRebase(): Promise<string[] | null>;
@@ -168,7 +172,11 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     steps.status(`round ${round}: diff`);
     const diff = await steps.diff();
     // Nothing differs from the diff base, whatever opened the round: nothing to review, approve or merge.
-    if (diff.paths.length === 0) return end("done", "no_changes");
+    if (diff.paths.length === 0) {
+      const mainCheckoutChanges = await steps.mainCheckoutChanges();
+      if (mainCheckoutChanges.length === 0) return end("done", "no_changes");
+      return end("blocked", `main_checkout_changed: the worktree has no change, but the main checkout changed during the task: ${mainCheckoutChanges.join(", ")}`);
+    }
     const touched = protectedPaths(diff.paths, config.protected);
     if (touched.length > 0) return problem("protected", protectedFeedback(round, touched));
     // A follow-up run on a merged task diffs against the merged base: its tests are in the first commit.

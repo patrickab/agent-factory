@@ -4,6 +4,8 @@
  * state, invalid payload, not a worktree) as `{ ok: false }` and never throws for it; showing it is the caller's job.
  * - A task outside a wave whose merge lands (also found landed on resume) pushes its target and starts
  *   `hooks.after_land` (`land-hook.ts`, once per landing); a wave's task does neither. A hook that does not start leaves the task `done`, its reason says why
+ * - The start records the main checkout's `git status`: a round without a change compares against it, so work a coder
+ *   left in the main checkout blocks the task instead of ending it done
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -33,11 +35,11 @@ import { pushLanded, renderLanded, startLandHook } from "./land-hook.ts";
 import { confirmCarriedNotes, mapGaps } from "./map-gaps.ts";
 import { mergeTask, prepareTaskBranch, rebaseWorktree } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
-import { CommandRunner } from "../base/run.ts";
+import { CommandRunner, type Exec } from "../base/run.ts";
 import type { MergeData, State } from "../answers.ts";
 import { applyEntry, conflictFeedback, customDraft, FEEDBACK_TYPE, isFinal, mergeFailedPrompt, parseStartPayload, RETRY_PROMPT, stateDraft, type CustomEntry, type Draft, type EntryData, type EntryType, type FeedbackDraft, type MergeIntentData, type Snapshot, type ReviewData, type Task, type Trigger } from "./state.ts";
 import { sessionTask } from "./tasks.ts";
-import { errorText } from "../base/util.ts";
+import { errorText, outputTail } from "../base/util.ts";
 
 /** Shows what the pipeline does: set while a round, a review or a merge runs. */
 export const STATUS_KEY = "factory";
@@ -169,6 +171,20 @@ export async function openRun(deps: OpsDeps, current: Snapshot): Promise<RunOpen
   }
 }
 
+const STATUS_MAX_CHARS = 1_000_000;
+
+/** The `git status --porcelain` entries (`XY path`) of the main checkout of the repository `cwd` belongs to. */
+async function mainCheckoutStatus(exec: Exec, cwd: string): Promise<string[]> {
+  const { primary } = await primaryCheckout(exec, cwd);
+  // Not `git()`: its trim would cut the leading space of an entry like ` M path`.
+  const result = await exec(
+    ["git", "--no-optional-locks", "status", "--porcelain", "--no-renames", "-z"],
+    { cwd: primary, maxStdoutChars: STATUS_MAX_CHARS },
+  );
+  if (result.exitCode !== 0 || result.killed || result.stdoutTruncated) throw new Error(`git status in ${primary}: ${outputTail(result.output)}`);
+  return nulList(result.stdout);
+}
+
 export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles, liveness: boolean): PipelineSteps {
   const { session, cwd: root } = deps;
   const { runner } = session;
@@ -203,6 +219,11 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       const roundGates = task.settings.lane === "fast" ? { roundGates: [] } : {};
       const gates = { gates: mergeGates, baseEnv: true, ...roundGates };
       return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
+    },
+    mainCheckoutChanges: async () => {
+      const atStart = new Set(task.mainCheckoutStatus);
+      const now = await mainCheckoutStatus(runner.run, root);
+      return now.filter((entry) => !atStart.has(entry)).map((entry) => entry.slice("XY ".length));
     },
     openRebase: () => rebaseInProgress(runner.run, root),
     // A follow-up run on a done task is a commit of its own: the task title already named the first one.
@@ -354,9 +375,10 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
       const taskGitFacts = await taskGit(session.runner.run, deps.cwd, payload.settings.branch);
       const baseSha = payload.baseSha ?? taskGitFacts.baseSha;
       const loaded = await loadTaskFiles(session.runner.run, deps.cwd, baseSha);
+      const mainCheckout = await mainCheckoutStatus(session.runner.run, deps.cwd);
       const coder = payload.agents.coder.model;
       if (!(await deps.setModel(coder))) return { ok: false, error: `model ${coder} is not available` };
-      const task: Task = { title: payload.title, request: payload.request, settings: payload.settings, agents: payload.agents, ...taskGitFacts, baseSha };
+      const task: Task = { title: payload.title, request: payload.request, settings: payload.settings, agents: payload.agents, ...taskGitFacts, baseSha, mainCheckoutStatus: mainCheckout };
       session.files = Promise.resolve(loaded);
       record(deps, "factory-task", task);
       record(deps, "factory-round", { round: 1, trigger: "start" });
