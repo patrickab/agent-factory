@@ -107,7 +107,7 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
     const node = newNode("agent", run.id, run.description, run.status);
     runs.set(run.id, run);
     usageOf(node, [run.id]);
-    node.agent = { role: run.type, tier: run.agent?.tier ?? null, model: run.agent?.model ?? null, thinking: run.agent?.thinking ?? null, cacheShare: cacheHitRate(run.firstTurn), handle: run.id };
+    node.agent = { role: run.type, tier: run.agent?.tier ?? null, model: run.agent?.model ?? null, thinking: run.agent?.thinking ?? null, cacheShare: cacheHitRate(run.firstTurn), handle: run.id, sessionIds: run.sessionIds };
     draft.push({ node, parents: "planName" in parent ? planRecordIds(parent.planName) : [parent.parentId], work: null });
   }
 

@@ -53,6 +53,11 @@ export function agentSessions(records: readonly AgentRecord[], handle: string): 
   return sessionRecords(records.filter((record) => record.handle === handle)).map((record) => record.session);
 }
 
+/** The Pi session ids of the distinct sessions of `handle`, oldest first. */
+export function agentSessionIds(records: readonly AgentRecord[], handle: string): string[] {
+  return agentSessions(records, handle).map((session) => session.id);
+}
+
 /**
  * Every record of the agent `<type>:<id>`, `id` its own or a unique prefix of it, over every caller's log; none without
  * a match. A prefix that matches more than one handle is `invalid`.

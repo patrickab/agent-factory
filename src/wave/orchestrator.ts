@@ -62,9 +62,9 @@ export const ORCHESTRATOR_QUESTION_TASK_ENV = "FACTORY_ORCHESTRATOR_QUESTION_TAS
 export const ORCHESTRATOR_WORKTREE_ENV = "FACTORY_ORCHESTRATOR_WORKTREE";
 /** In the orchestrator's directory: held while a turn runs, so views know one does. */
 export const ORCHESTRATOR_TURN_LOCK = "turn.lock";
-/** The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's reviews. */
+/** The session directory (brief, turn lock) and the session id of the orchestrator of wave `waveId`, beside the wave's reviews; the id holds the wave, so `findSession` finds this wave's session. */
 export function orchestratorHome(waveId: string): { dir: string; sessionId: string } {
-  return { dir: join(waveDir(waveId), "orchestrator"), sessionId: "orchestrator" };
+  return { dir: join(waveDir(waveId), "orchestrator"), sessionId: `orchestrator-${waveId}` };
 }
 
 /** The orchestrator's closing of a wave, restated in full by every `orchestration_done`. */

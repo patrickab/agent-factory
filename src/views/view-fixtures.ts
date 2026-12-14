@@ -222,6 +222,7 @@ export function agent(over: Partial<AgentRow> & Pick<AgentRow, "id" | "type">): 
     agent: { tier: "big", model: "test/big", thinking: null },
     tag: "factory/w1",
     usage: { input: 100, output: 2000, cacheRead: 300, cacheWrite: 0, cost: 1.5 },
+    sessionIds: [`session-${over.id}`],
     context: 4000,
     cacheHit: 0.75,
     firstTurn: null,

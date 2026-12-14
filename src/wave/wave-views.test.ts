@@ -70,6 +70,13 @@ describe("waves", () => {
       ["scout", "plan/w3", "small", 0.1, false],
       ["scout", "plan/w3", "small", 0.25, false],
     ]);
+    expect(building.agents.map((agent) => [agent.type, agent.sessionIds])).toEqual([
+      ["orchestrator", [orchestrator.sessionId]],
+      ["coder", [record.sessionId]],
+      ["reviewer", [id]],
+      ["scout", ["scout"]],
+      ["scout", ["scout"]],
+    ]);
     const coder = building.agents[1]!;
     expect([coder.status, coder.cacheHit]).toEqual(["blocked", 30 / (20 + 30)]);
     expect([building.began, building.ended]).toEqual([at(0), null]);
