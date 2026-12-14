@@ -7,6 +7,7 @@ import { assignAgentValues } from "../task/core-test-kit.ts";
 import { ORCHESTRATOR_PLAN_ENV } from "../wave/orchestrator.ts";
 import { writeTask } from "../task/tasks.ts";
 import { readToolFailures } from "../stats/tool-failures.ts";
+import { readRunFacts, recordRunFact } from "../base/run-facts.ts";
 import { AGENT_ROLE_ENV, visibleTools } from "../agents/agent-roles.ts";
 import factoryAgent from "./factory-agent.ts";
 
@@ -132,6 +133,38 @@ for (const { role, values, sessionId } of attributions) {
     expect(failures.map(({ at: _at, ...failure }) => failure)).toEqual([{ role, agent: sessionId, tool: "factory", action: "waves.get", error: ERROR }]);
   });
 }
+
+test("a factory agent's session records its model's prices once and a prune's context sizes before and after", async () => {
+  const undoStores = useStores();
+  const undoValues = assignAgentValues({ [AGENT_ROLE_ENV]: "coder" });
+  unassign = () => { undoValues(); undoStores(); };
+  const session = "coder-session";
+  await recordRunFact({
+    fact: "launch", at: "2026-01-01T00:00:00.000Z", agent: "coder:abc", role: "coder", wave: null, plan: null, model: "m", provider: "p",
+    session, tier: null, thinking: null, release: null, parts: [],
+  });
+  const { pi, fire } = fakePi();
+  await factoryAgent(pi);
+  const prices = { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 };
+  const context = { tokens: 0 };
+  const ctx = {
+    ...sessionCtx(session),
+    model: { provider: "p", id: "m", cost: prices },
+    getContextUsage: () => ({ tokens: context.tokens, contextWindow: 200_000, percent: null }),
+  };
+  const response = (totalTokens: number) => ({ message: { role: "assistant", usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens } } });
+
+  await fire("message_end", response(1000), ctx);
+  context.tokens = 1000;
+  await fire("tool_execution_end", { toolCallId: "c1", toolName: "context_prune", result: { details: { ok: true } }, isError: false }, ctx);
+  // Repriced model of the same id: the session's prices stay as first recorded
+  ctx.model.cost = { ...prices, input: 99 };
+  await fire("message_end", response(400), ctx);
+
+  const facts = await readRunFacts("all");
+  expect(facts.launches.map((launch) => launch.prices)).toEqual([prices]);
+  expect(facts.contextChanges.map(({ at: _at, ...change }) => change)).toEqual([{ session, tool: "context_prune", beforeTokens: 1000, afterTokens: 400 }]);
+});
 
 test("a reviewer without a plan records its failure in the factory home", async () => {
   const undoStores = useStores();

@@ -6,6 +6,8 @@
  *   `hooks.after_land` (`land-hook.ts`, once per landing); a wave's task does neither. A hook that does not start leaves the task `done`, its reason says why
  * - The start records the main checkout's `git status`: a round without a change compares against it, so work a coder
  *   left in the main checkout blocks the task instead of ending it done
+ * - The start adds the role part and first message to the session's launch: in its context record and as a
+ *   `launch_parts` run fact (the runner recorded the `launch` before the agent started)
  */
 import { existsSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -16,6 +18,8 @@ import { initDraft } from "../base/draft.ts";
 import { coderFirstMessage } from "./launch.ts";
 import { contextPart, recordContext } from "../agents/agent-contexts.ts";
 import { deliveredUses } from "../agents/context-map.ts";
+import { factParts } from "../agents/context-launcher.ts";
+import { recordRunFact } from "../base/run-facts.ts";
 import { recordMapUse } from "../agents/map-use.ts";
 import {
   abortLeftoverRebase,
@@ -33,7 +37,7 @@ import {
 } from "../base/git.ts";
 import { pushLanded, renderLanded, startLandHook } from "./land-hook.ts";
 import { confirmCarriedNotes, mapGaps } from "./map-gaps.ts";
-import { mergeTask, prepareTaskBranch, rebaseWorktree } from "./merge.ts";
+import { mergeTask, prepareTaskBranch, rebaseWorktree, type MergeRecord } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
 import { CommandRunner, type Exec } from "../base/run.ts";
 import type { MergeData, State } from "../answers.ts";
@@ -88,7 +92,7 @@ export interface OpsDeps {
    * (`task_gates` only when `gates_at_task_merge` is false; env `FACTORY_BASE` and `FACTORY_CHANGED`, contract
    * task-gate-env), not `merge_gates`: the wave runs those.
    */
-  wave(): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[] } | null>;
+  wave(): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[]; key: string | null; plan: string | null } | null>;
 }
 
 export function newTaskSession(): TaskSession {
@@ -192,12 +196,19 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
     deps.setStatus(STATUS_KEY, text);
     if (liveness) deps.setStatus(LIVENESS_KEY, text);
   };
+  /** Whose this task's gate runs and merge are in the run facts: a wave's task by its key, any other by its id. */
+  const scope = async (): Promise<Omit<MergeRecord, "kind">> => {
+    const [wave, record] = await Promise.all([deps.wave(), sessionTask(deps.sessionId())]);
+    const taskId = record?.id ?? null;
+    return { wave: wave?.id ?? null, plan: wave?.plan ?? null, task: wave?.key ?? taskId, taskId };
+  };
   return {
     status,
     cancelled: () => runner.cancelled,
     pendingMessages: () => deps.hasPendingMessages(),
     config: () => taskFilesNow.config,
     checkout: { root, exec: runner.run, cleanup: runner.cleanup, base: () => taskBase(runner.run, root, task) },
+    scope,
     diff: async () => treeDiff(runner.run, root, await taskBase(runner.run, root, task), await snapshotTree(runner.run, root)),
     merge: async (config) => {
       const round = session.snapshot?.round ?? 0;
@@ -218,7 +229,8 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       const mergeGates = isGatesAtMerge ? [...config.gates, ...config.task_gates] : config.task_gates;
       const roundGates = task.settings.lane === "fast" ? { roundGates: [] } : {};
       const gates = { gates: mergeGates, baseEnv: true, ...roundGates };
-      return mergeTask({ exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
+      const recordAs: MergeRecord = { ...(await scope()), kind: "merge" };
+      return mergeTask({ recordAs, exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
     },
     mainCheckoutChanges: async () => {
       const atStart = new Set(task.mainCheckoutStatus);
@@ -387,7 +399,9 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult> {
       // A wave task's contracts and the map go before the request in this first message only; the task records the request without them.
       const firstMessage = await coderFirstMessage(payload, deps.cwd);
       const rolePart = loaded.prompts.coder ? [contextPart("factory_role", ".factory/agents/coder.md", true, loaded.prompts.coder)] : [];
-      await recordContext(deps.contextSession(), { type: "parts", parts: [...rolePart, ...firstMessage.parts] });
+      const addedParts = [...rolePart, ...firstMessage.parts];
+      await recordContext(deps.contextSession(), { type: "parts", parts: addedParts });
+      await recordRunFact({ fact: "launch_parts", session: deps.sessionId(), at: new Date().toISOString(), parts: factParts(addedParts) });
       await recordMapUse(payload.plan ?? null, deliveredUses(firstMessage.delivered, payload.role ?? "coder", deps.sessionId()));
       deps.sendUserMessage(firstMessage.text);
       return { ok: true };

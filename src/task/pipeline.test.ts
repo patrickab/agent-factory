@@ -81,6 +81,7 @@ function fakeSteps(overrides: Partial<PipelineSteps> = {}): PipelineSteps & { ca
       calls.push(argv.join(" "));
       return commandResult(0);
     }),
+    scope: async () => ({ wave: null, plan: null, task: null }),
     diff: async () => ({ base: "tree", paths: ["src/a.ts"], patch: "diff" }),
     mainCheckoutChanges: async () => [],
     merge: async () => {

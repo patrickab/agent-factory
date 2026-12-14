@@ -22,6 +22,7 @@ import { branchFolder, caseDir, eachWave, sessionPath, setState, taskId, useWave
 import { type TaskStates } from "./wave-tasks.ts";
 import { NO_USAGE } from "../base/util.ts";
 import { loadSettings, resolveSettings } from "../base/settings.ts";
+import { readRunFacts } from "../base/run-facts.ts";
 
 const test = useWaveFixture();
 
@@ -48,6 +49,16 @@ describe("review per task", () => {
     expect((await taskReviews()).map((review) => [review.key, review.round, review.verdict, review.base])).toEqual([["a", 1, "approved", call!.base]]);
     // Every task done: the wave then reviews and merges as before.
     expect((await readWave(WAVE())).fold.stage).toBe("merged");
+  });
+
+  test("a task's round handed to review leaves one review_wait span of its coder, ending when its reviewer starts", async () => {
+    await eachWave(["a"]);
+    expect(await runWave(WAVE())).toBe(0);
+    const [call] = taskCalls();
+    const { spans } = await readRunFacts({ wave: WAVE() });
+    const waits = spans.filter((span) => span.kind === "review_wait");
+    expect(waits.map((span) => [span.agent, span.startedAt])).toEqual([[`coder:${taskId(1)}`, "2026-01-01T00:00:00.000Z"]]);
+    expect(Date.parse(waits[0]!.endedAt)).toBeLessThanOrEqual(call!.start);
   });
 
   test("a task's review records the reviewer's launch: the repository's reviewer tier, its model, no thinking level", async () => {

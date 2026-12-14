@@ -9,16 +9,18 @@
  * - Inbox lines go to Pi as follow-ups; how far it was sent is stored before the send, so no line goes out twice. A line
  *   that came after the run closed is the sender's to deliver (`messageTask`)
  * - Inbox and session reads: `session-inbox.ts`
+ * - Every run records its run facts (`recordLaunch`) before the agent starts: its system parts here, the plugin adds
+ *   the role part and first message of a start (`ops.ts`); wave and plan from the task record
  * - Imports node built-ins, flat `src/` modules and packages from the checkout's `node_modules`
  */
 import { TASK_ROLES, type TaskRole } from "../answers.ts";
 import { stat } from "node:fs/promises";
 import { recordAgentLaunch, sessionFile } from "../agents/agent-runs.ts";
 import { contractCheck } from "../wave/contracts.ts";
-import { compose } from "../agents/context-launcher.ts";
+import { compose, factParts } from "../agents/context-launcher.ts";
 import { recordContext } from "../agents/agent-contexts.ts";
 import { acquireSlot, lookPiSlots, type PiSlot } from "../pool/pi-slots.ts";
-import { startAgent, type AgentRun, type Assignment, type PiEvent } from "../pool/pi-slot-host.ts";
+import { recordLaunch, startAgent, type AgentRun, type Assignment, type PiEvent, type SlotWait } from "../pool/pi-slot-host.ts";
 import { lastSlotDir } from "../base/session-move.ts";
 import { readTask } from "./tasks.ts";
 import { rebuild, isResting, type StartPayload, type StateData } from "./state.ts";
@@ -91,10 +93,11 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
   process.on("SIGINT", stop);
   try {
     const prefer = (await lastSlotDir({ dir: sessionDir, id: sessionId })) ?? undefined;
+    const askedAt = new Date().toISOString();
     const lease = await acquireSlot({ repo: record.repo, checkout: { branch: record.branch }, owner: { kind: "task", id: taskId }, prefer, stop: () => isStopping, saveDeadHolderWork: saveDeadTaskWork });
     if (lease === null) return 0;
     try {
-      return await runInSlot(lease.slot);
+      return await runInSlot(lease.slot, { askedAt, gotAt: new Date().toISOString() });
     } finally {
       await commitTaskWork(lease.slot.dir, sessionDir, sessionId);
       await lease.release();
@@ -105,7 +108,7 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
   }
 
   /** The command's run in the slot's warm pi, until the task rests after it left its rest; the run is closed after. */
-  async function runInSlot(slot: PiSlot): Promise<number> {
+  async function runInSlot(slot: PiSlot, slotWait: SlotWait): Promise<number> {
     const startCount = (await readFactoryStates(sessionDir, sessionId)).count;
     /** Not a command: a message for the coder, which the factory plugin opens a run for (a `factory-state` entry). */
     const plain = !command.trimStart().startsWith("/");
@@ -130,17 +133,18 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
       message,
     };
     if (isStopping) return 0;
-    if (isStartRun) {
-      const systemParts = composed.parts.filter((part) => part.stable);
-      await recordContext(contextSession, { type: "launch", at: new Date().toISOString(), role, parts: systemParts });
-    }
-    await recordAgentLaunch({ handle: `${role}:${taskId}`, role, caller: { kind: "task", id: taskId }, session: contextSession, at: new Date().toISOString() });
+    const handle = `${role}:${taskId}`;
+    const systemParts = composed.parts.filter((part) => part.stable);
+    if (isStartRun) await recordContext(contextSession, { type: "launch", at: new Date().toISOString(), role, parts: systemParts });
+    await recordAgentLaunch({ handle, role, caller: { kind: "task", id: taskId }, session: contextSession, at: new Date().toISOString() });
+    const launchRecord = await recordLaunch({ agent: handle, role, wave: record.wave, plan: record.plan }, assignment, factParts(systemParts), slotWait);
     let firstAnswerRecord: Promise<void> | undefined;
     let agent: AgentRun;
     try {
       agent = await startAgent({ slot, release: async () => {} }, assignment);
     } catch (error) {
       console.error(`runner: the agent did not start: ${errorText(error)}`);
+      await launchRecord.exited();
       return 1;
     }
     run = agent;
@@ -271,6 +275,7 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
       }
     };
     const onEvent = (event: PiEvent) => {
+      launchRecord.observe(event);
       const isFirstAnswer = isStartRun && firstAnswerRecord === undefined && event.type === "message_end" && isRecord(event.message) && event.message.role === "assistant";
       if (isFirstAnswer) {
         const cacheShare = cacheHitRate(piUsage((event.message as { usage?: unknown }).usage));
@@ -322,6 +327,7 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
     await agent.close();
     await readEvents;
     await firstAnswerRecord;
+    await launchRecord.exited();
     if (!answered) {
       console.error("runner: the agent ended before pi answered the prompt");
       return 1;

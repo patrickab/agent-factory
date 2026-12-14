@@ -5,6 +5,7 @@
  * - The role's configured fragment files (`agentConfig().prompts`, `fastPrompts` for the fast lane) lead its system
  *   prompt; a missing file or a key naming no role fails the compose, never an empty part
  * - The map inputs come from `context-map.ts`
+ * - `factParts`: each part's `ContextPartKind` for the run facts (contract run-facts), by its name and stability
  * - Imports only `node:`, plain modules, `settings.ts` and packages: the scout runner and the coder's Pi load it
  */
 import { existsSync, readFileSync } from "node:fs";
@@ -14,6 +15,7 @@ import { AGENT_ROLES, ROLES, type AgentRole, type ContextRole, type RoleRow } fr
 import { contextPart, type ContextPartRecord } from "./agent-contexts.ts";
 import { agentConfig, agentConfigPath } from "../base/settings.ts";
 import type { Settings } from "../answers.ts";
+import type { ContextPartKind, PromptPartInput } from "../base/run-facts.ts";
 
 /** The named inputs a launcher supplies. */
 export type ContextInput =
@@ -102,6 +104,23 @@ function configuredFragments(rowRole: AgentRole, isFastLane: boolean): string[] 
 function fragmentPart(path: string, rowRole: AgentRole): ContextPartRecord {
   if (!existsSync(path)) throw new Error(`The prompt fragment ${path} configured for ${rowRole} (${agentConfigPath()}) does not exist`);
   return contextPart(basename(path), path, true, readFileSync(path, "utf8").trim());
+}
+
+const MAP_INPUTS: readonly string[] = ["mapIndex", "mapViews"] satisfies ContextInput[];
+const CONTRACT_INPUTS: readonly string[] = ["contracts", "earlierContracts", "ownContracts", "planContracts"] satisfies ContextInput[];
+
+/** Map and contract inputs by name; else the system prompt's parts, the factory's fixed instructions of a message, the brief. */
+function partKind(part: ContextPartRecord): ContextPartKind {
+  const isInput = part.source === "input";
+  if (isInput && MAP_INPUTS.includes(part.name)) return "map";
+  if (isInput && CONTRACT_INPUTS.includes(part.name)) return "contracts";
+  if (part.stable) return "systemPrompt";
+  return part.source === PROMPTS_SOURCE ? "other" : "brief";
+}
+
+/** Recorded context parts as run-fact parts, each in exactly one kind. */
+export function factParts(parts: readonly ContextPartRecord[]): PromptPartInput[] {
+  return parts.map((part) => ({ name: part.name, kind: partKind(part), text: part.text }));
 }
 
 /** The `role`'s system prompt and first message from `inputs`, and their parts. */

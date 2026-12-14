@@ -7,6 +7,7 @@ import { lookPiSlots, type PiSlot, type SlotOwner } from "../pool/pi-slots.ts";
 import { contextPart, readAgentContexts } from "./agent-contexts.ts";
 import { rateLimitError, runRoleChild, withRoleSlot, type RoleLaunch } from "./role-child.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
+import { readPromptText, readRunFacts } from "../base/run-facts.ts";
 
 useCoreFixture();
 
@@ -135,6 +136,36 @@ describe("role children in pi-slots, with the host's fake pi", () => {
       expect(first.cacheShare).toBe(5 / 106);
       expect(stable(second.parts).map((part) => part.name)).toEqual(["system-prompt.md"]);
       expect(volatile(second.parts).map(({ name, text }) => ({ name, text }))).toEqual([{ name: "message", text: "go on" }]);
+    },
+    HOST_TEST_TIMEOUT_MS,
+  );
+
+  test(
+    "records each run's launch facts: parts by kind, slot wait, agent time and the provider's trouble",
+    async () => {
+      process.env.FAKE_RATE_LIMIT = "1";
+      process.env.FACTORY_RATE_LIMIT_WAIT_MS = "1";
+      const promptParts = [contextPart("mapIndex", "input", false, "the index"), contextPart("contracts", "input", false, "the contract"), contextPart("request", "input", false, "review it")];
+      const prompt = promptParts.map((part) => part.text).join("\n\n");
+      await withRoleSlot(slotRequest(), (slot) => runRoleChild("reviewer", { ...roleLaunch(slot), prompt, promptParts, values: { FACTORY_REVIEW_PLAN: "p1" } }));
+      const facts = await readRunFacts({ wave: "w1" });
+
+      const [limited, retried] = facts.launches;
+      expect(facts.launches).toHaveLength(2);
+      expect(limited).toMatchObject({ agent: "reviewer:w1", role: "reviewer", wave: "w1", plan: "p1", session: "wave-session", provider: "test", model: "reviewer", tier: "small", thinking: null });
+      expect(limited.chars).toMatchObject({ map: "the index".length, contracts: "the contract".length, brief: "review it".length, other: 0 });
+      const [recorded] = await readAgentContexts({ dir: join(caseDir, "reviews"), id: "wave-session" });
+      const systemChars = recorded.parts.filter((part) => part.stable).reduce((sum, part) => sum + part.chars, 0);
+      expect(limited.chars.systemPrompt).toBe(systemChars);
+      const requestPart = limited.parts.find((part) => part.name === "request");
+      expect(await readPromptText(requestPart!.hash)).toBe("review it");
+
+      const spans = facts.spans.map(({ kind, agent }) => ({ kind, agent }));
+      expect(spans).toContainEqual({ kind: "slot_wait", agent: "reviewer:w1" });
+      expect(spans.filter((span) => span.kind === "agent")).toHaveLength(2);
+      const kinds = facts.providerEvents.map((event) => event.kind).sort();
+      expect(kinds).toEqual(["rate_limit", "stop_reason"]);
+      expect(facts.providerEvents.every((event) => event.agent === "reviewer:w1" && event.at >= limited.at && event.at <= retried.at)).toBe(true);
     },
     HOST_TEST_TIMEOUT_MS,
   );

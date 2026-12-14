@@ -13,6 +13,7 @@ import { abortLeftoverRebase, snapshotTree, taskBase, taskGit, treeDiff } from "
 import { STACK_SUBJECT } from "./launch.ts";
 import { CHECKOUT_RESET_EXIT, commitRestingWork, MERGE_ATTEMPTS, mergeTask, moveBranch, rebaseWorktree, squashCommit, type MergeInput, type MergeOutcome } from "./merge.ts";
 import { pool, type Pool } from "../pool/pool.ts";
+import { readRunFacts } from "../base/run-facts.ts";
 import { caseSerial, caseTests, restoreEnv, TASK_AGENTS, until } from "./core-test-kit.ts";
 import { CommandRunner, type Exec } from "../base/run.ts";
 import { slotPool, withSlot } from "../pool/test-slots.ts";
@@ -71,7 +72,7 @@ async function taskIn(root: string, title = "Task title"): Promise<Task> {
 const mergeQueue = (): Pool<string> => pool<string>({ dir: join(repo(), ".git", "factory-merge-pool"), size: 1, pollMs: 10 });
 
 function input(root: string, task: Task, config: FactoryConfig, round = 1): MergeInput {
-  return { exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent: () => undefined };
+  return { recordAs: { kind: "merge", wave: null, plan: null, task: null, taskId: null }, exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent: () => undefined };
 }
 
 describe("taskGit and the task's diff", () => {
@@ -194,6 +195,29 @@ describe("mergeTask", () => {
     expect(readFileSync(join(repo(), "feature.txt"), "utf8")).toBe("feature\n");
     expect(existsSync(join(repo(), ".git", "factory-merge.lock"))).toBe(true);
     expect(existsSync(join(repo(), "synced"))).toBe(false);
+  });
+
+  test("a merged task leaves one merge fact: the landed commit and the lines added and removed per file, null for a binary file", async () => {
+    const worktree = addWorktree("task-facts");
+    const task = await taskIn(worktree, "Change files");
+    writeFileSync(join(worktree, "README.md"), "new readme\nsecond line\n");
+    writeFileSync(join(worktree, "blob.bin"), Buffer.from([0, 1, 2, 0, 255]));
+    const wave = crypto.randomUUID();
+    const recordAs = { kind: "merge" as const, wave, plan: "plan-a", task: "key-a", taskId: "task-id-a" };
+
+    mergeData(await mergeTask({ ...input(worktree, task, noGates), recordAs }));
+
+    const { merges } = await readRunFacts({ wave });
+    expect(merges).toHaveLength(1);
+    const [fact] = merges;
+    expect(fact).toMatchObject({ wave, plan: "plan-a", task: "key-a", taskId: "task-id-a", commit: gitIn(repo(), "rev-parse", "HEAD") });
+    expect(fact.files).toHaveLength(2);
+    expect(fact.files).toEqual(
+      expect.arrayContaining([
+        { path: "README.md", added: 2, removed: 1 },
+        { path: "blob.bin", added: null, removed: null },
+      ]),
+    );
   });
 
   // The user's uncommitted change to `lines.txt` in the primary checkout, the task's change to it (or none).

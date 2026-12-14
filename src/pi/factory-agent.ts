@@ -8,12 +8,16 @@
  * - Loads the factory extension of every role with the same `pi` (`registerVariants`): each tool name once, each
  *   module's handlers only for its roles
  * - Records every failed tool call of any role in the plan's failure log (`tool-failures.ts`)
+ * - Records the run facts only the agent's Pi knows, keyed by its session (`run-facts.ts`): its model's prices once per
+ *   session and model, and each prune, fold and compaction of its context. A change's size after is the context of the
+ *   first model response once the change applies (a fold with the next prompt); a change still waiting at shutdown has none
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { calculateContextTokens, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { obj } from "@earendil-works/pi-schema";
 import { AGENT_ROLES, AGENT_ROLE_ENV, type AgentRole, ROLES, type RoleRow, VISIBILITY_TOOL, visibleTools } from "../agents/agent-roles.ts";
 import { sessionTask } from "../task/tasks.ts";
 import { recordToolFailures } from "../stats/tool-failures.ts";
+import { recordRunFact } from "../base/run-facts.ts";
 import { agentValue, assignmentSystemPrompt } from "./agent-values.ts";
 import { toolError } from "./tool.ts";
 
@@ -31,6 +35,58 @@ function currentRole(): AgentRole {
   const role = assignedRole();
   if (role === undefined) throw new Error(`${AGENT_ROLE_ENV} is not set: this pi runs no agent`);
   return role;
+}
+
+const CONTEXT_CHANGE_TOOLS = ["context_prune", "context_fold"];
+const FOLD_TOOL = "context_fold";
+const COMPACTION = "compaction";
+
+type PendingContextChange = { at: string; session: string; tool: string; beforeTokens: number | null; isApplied: boolean };
+
+/** Records the model's prices and the context's prunes, folds and compactions of every session this pi runs. */
+function recordContextFacts(pi: ExtensionAPI): void {
+  const pricedModels = new Set<string>();
+  let pending: PendingContextChange[] = [];
+
+  const recordChanges = async (changes: PendingContextChange[], afterTokens: number | null) => {
+    for (const { isApplied: _isApplied, ...change } of changes) await recordRunFact({ fact: "context_change", ...change, afterTokens });
+  };
+  const recordPrices = async (ctx: ExtensionContext) => {
+    const session = ctx.sessionManager.getSessionId();
+    const model = ctx.model;
+    const modelKey = `${session}/${model?.provider}/${model?.id}`;
+    if (model === undefined || pricedModels.has(modelKey)) return;
+    pricedModels.add(modelKey);
+    const { input, output, cacheRead, cacheWrite } = model.cost;
+    await recordRunFact({ fact: "prices", session, at: new Date().toISOString(), prices: { input, output, cacheRead, cacheWrite } });
+  };
+  const addPending = (ctx: ExtensionContext, tool: string, beforeTokens: number | null) => {
+    pending.push({ at: new Date().toISOString(), session: ctx.sessionManager.getSessionId(), tool, beforeTokens, isApplied: tool !== FOLD_TOOL });
+  };
+
+  pi.on("tool_execution_end", (event, ctx) => {
+    const isContextChanged = CONTEXT_CHANGE_TOOLS.includes(event.toolName) && !event.isError && event.result?.details?.ok === true;
+    if (isContextChanged) addPending(ctx, event.toolName, ctx.getContextUsage()?.tokens ?? null);
+  });
+  pi.on("session_compact", (event, ctx) => addPending(ctx, COMPACTION, event.compactionEntry.tokensBefore));
+  pi.on("agent_start", () => {
+    for (const change of pending) change.isApplied = true;
+  });
+  pi.on("message_end", async (event, ctx) => {
+    if (event.message.role !== "assistant") return;
+    await recordPrices(ctx);
+    // A failed response reports no usage: the size after waits for one that does
+    const contextTokens = calculateContextTokens(event.message.usage);
+    if (contextTokens === 0) return;
+    const applied = pending.filter((change) => change.isApplied);
+    pending = pending.filter((change) => !change.isApplied);
+    await recordChanges(applied, contextTokens);
+  });
+  pi.on("session_shutdown", async () => {
+    const unmeasured = pending;
+    pending = [];
+    await recordChanges(unmeasured, null);
+  });
 }
 
 type ToolDefinition = Parameters<ExtensionAPI["registerTool"]>[0];
@@ -129,6 +185,7 @@ export default async function (pi: ExtensionAPI) {
     const plan = planValue === undefined ? (await sessionTask(ctx.sessionManager.getSessionId()))?.plan : agentValue(planValue);
     return { role, plan: plan || null };
   });
+  recordContextFacts(pi);
 
   const extensions = new Map<string, (pi: ExtensionAPI) => unknown>();
   for (const path of EXTENSIONS) extensions.set(path, ((await import(path)) as { default: (pi: ExtensionAPI) => unknown }).default);

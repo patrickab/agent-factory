@@ -8,16 +8,20 @@
  * - Its system prompt is a file in its session dir, written when its session starts: a resumed session keeps it
  * - A session's cwd is its folder (`session-move.ts`), pointed at the slot it runs in: a resume in another slot keeps
  *   its prompt cache
+ * - Every run records its run facts (`recordLaunch`): its `facts` when given (the scout runner), else wave from a wave
+ *   caller and plan from the role's plan value; the
+ *   slot wait goes with the first run in a lease only (`slotWaits`, keyed by the leased slot object)
  */
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { git, nulList, snapshotTree } from "../base/git.ts";
 import { compose, type ContextInput } from "./context-launcher.ts";
 import { contextPart, recordContext, type ContextPartRecord } from "./agent-contexts.ts";
-import { startAgent, type AgentRun, type Assignment, type PiEvent, type RunEnd } from "../pool/pi-slot-host.ts";
+import { isAssistantEnd, RATE_LIMIT_PATTERN, recordLaunch, startAgent, type AgentRun, type Assignment, type LaunchRecord, type PiEvent, type RunEnd, type SlotWait } from "../pool/pi-slot-host.ts";
 import { acquireSlot, type PiSlot, type SaveDeadHolderWork, type SlotOwner } from "../pool/pi-slots.ts";
 import type { SlotCheckout } from "../pool/pi-slots-folder.ts";
-import type { AgentRole } from "./agent-roles.ts";
+import { ROLES, type AgentRole, type RoleRow } from "./agent-roles.ts";
+import { factParts } from "./context-launcher.ts";
 import { recordAgentLaunch, sessionFile, type AgentCaller } from "./agent-runs.ts";
 import { runCommand } from "../base/run.ts";
 import { lastSlotDir, moveSession, sessionFolder } from "../base/session-move.ts";
@@ -28,7 +32,9 @@ import { cacheHitRate, FactoryError, piUsage } from "../base/util.ts";
 export const RATE_LIMIT_RETRIES = 5;
 const FIRST_RATE_LIMIT_WAIT_MS = 60_000;
 const CANCEL_POLL_MS = 1000;
-const RATE_LIMIT_PATTERN = /\b429\b|rate[ _-]?limit|too many requests/i;
+
+/** The wait for each leased slot, taken by the first run in it: `withRoleSlot`'s callers hand the slot on, not the wait. */
+const slotWaits = new WeakMap<PiSlot, SlotWait>();
 
 /** The role child's system prompt in its session dir: written when its session starts, the assignment's `systemPrompt`. */
 const SYSTEM_PROMPT_FILE = "system-prompt.md";
@@ -57,6 +63,8 @@ export interface RoleLaunch {
   promptParts?: readonly ContextPartRecord[];
   /** The agent values its tools read. */
   values?: Record<string, string>;
+  /** The wave and plan its run facts carry; absent: a wave caller's wave and the plan its role's plan value names. */
+  facts?: { wave: string | null; plan: string | null };
   /** The wave's or the task's log. */
   log: (text: string) => void;
   /** Aborts the run, or ends a rate-limit wait early. */
@@ -114,8 +122,10 @@ export interface RoleSlotRequest {
 export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSlot, folder: string) => Promise<T>): Promise<T | null> {
   const { session } = request;
   const prefer = session === undefined ? undefined : ((await lastSlotDir(session)) ?? undefined);
+  const askedAt = new Date().toISOString();
   const lease = await acquireSlot({ repo: request.repo, checkout: request.checkout, owner: request.owner, prefer, child: request.child, stop: request.cancelled, saveDeadHolderWork: request.saveDeadHolderWork });
   if (lease === null) return null;
+  slotWaits.set(lease.slot, { askedAt, gotAt: new Date().toISOString() });
   try {
     if (session === undefined) return await run(lease.slot, lease.slot.dir);
     await moveSession(session, await sessionFile(session), lease.slot.dir);
@@ -164,15 +174,18 @@ async function runRoleChildOnce(role: "reviewer" | "orchestrator" | "architect" 
   const systemPrompt = await readFile(systemPromptFile, "utf8");
   const session = { dir: input.dir, id: input.sessionId };
   const at = new Date().toISOString();
-  await recordContext(session, { type: "launch", at, role: input.agentRole, parts: launchParts(input, isFileDue, context.parts, systemPromptFile, systemPrompt) });
+  const parts = launchParts(input, isFileDue, context.parts, systemPromptFile, systemPrompt);
+  await recordContext(session, { type: "launch", at, role: input.agentRole, parts });
   await recordAgentLaunch({ handle: input.handle, role: input.agentRole, caller: input.caller, session, at });
   // The folder as it starts. `runCommand`: what a cancel does not stop, so a changed folder is always put back.
   const head = () => git(runCommand, folder, ["rev-parse", "HEAD"]);
   const start = { head: await head(), tree: await snapshotTree(runCommand, folder) };
   const assignment = { role: input.agentRole, agent: input.agent, systemPrompt, session: { dir: input.dir, id: input.sessionId }, values: input.values ?? {}, message: input.prompt };
+  const launch = await recordRoleLaunch(input, assignment, parts);
   const startedAt = Date.now();
-  const { events, end } = await runInHost(input, assignment, async (usage) => recordContext(session, { type: "first_answer", cacheShare: cacheHitRate(piUsage(usage)) }));
+  const { events, end } = await runInHost(input, assignment, launch, async (usage) => recordContext(session, { type: "first_answer", cacheShare: cacheHitRate(piUsage(usage)) }));
   const durationMs = Date.now() - startedAt;
+  await launch.exited();
   const finish = { head: await head(), tree: await snapshotTree(runCommand, folder) };
   const edited = nulList(await git(runCommand, folder, ["diff", "--name-only", "-z", start.tree, finish.tree]));
   if (finish.head !== start.head) edited.push(`HEAD moved to ${finish.head.slice(0, 12)}`);
@@ -193,13 +206,23 @@ function launchParts(input: RoleLaunch, isFileDue: boolean, composed: readonly C
   return [...stable, ...promptParts, ...message];
 }
 
-const isAssistantEnd = (event: PiEvent): boolean => event.type === "message_end" && (event.message as { role?: string } | undefined)?.role === "assistant";
+/** The run facts of a role child's run: its `facts`, else a wave caller's wave and the plan its role's plan value names. */
+function recordRoleLaunch(input: RoleLaunch, assignment: Assignment, parts: readonly ContextPartRecord[]): Promise<LaunchRecord> {
+  const { planValue } = ROLES[input.agentRole] as RoleRow;
+  const { wave, plan } = input.facts ?? {
+    wave: input.caller.kind === "wave" ? input.caller.id : null,
+    plan: planValue === undefined ? null : (input.values?.[planValue] ?? null),
+  };
+  const slotWait = slotWaits.get(input.slot) ?? null;
+  slotWaits.delete(input.slot);
+  return recordLaunch({ agent: input.handle, role: input.agentRole, wave, plan }, assignment, factParts(parts), slotWait);
+}
 
 /**
  * One assignment in the slot's host: every event, and how it ended; a refused start ends `failed`.
  * `onFirstAnswer` gets the usage of the run's first assistant message.
  */
-async function runInHost(input: RoleLaunch, assignment: Assignment, onFirstAnswer: (usage: unknown) => Promise<void>): Promise<{ events: PiEvent[]; end: RunEnd }> {
+async function runInHost(input: RoleLaunch, assignment: Assignment, launch: LaunchRecord, onFirstAnswer: (usage: unknown) => Promise<void>): Promise<{ events: PiEvent[]; end: RunEnd }> {
   const events: PiEvent[] = [];
   let run: AgentRun;
   try {
@@ -212,6 +235,7 @@ async function runInHost(input: RoleLaunch, assignment: Assignment, onFirstAnswe
     let isAnswered = false;
     for await (const event of run.events()) {
       events.push(event);
+      launch.observe(event);
       if (!isAnswered && isAssistantEnd(event)) {
         isAnswered = true;
         await onFirstAnswer((event.message as { usage?: unknown }).usage);

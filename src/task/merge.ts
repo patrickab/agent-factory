@@ -14,12 +14,15 @@
  * - Reports the step that cannot be undone (`intent`) right before it, so a resume can tell whether it happened
  * - `saveDeadTaskWork` is what the pi-slot pool runs (`acquireSlot`) on the folder of a task that died holding it
  * - The factory's own commits run no commit hooks and are not signed (`--no-verify --no-gpg-sign`)
+ * - Its gate runs are recorded for `recordAs`; a landed merge of a task (`recordAs.taskId` set) records one merge fact
+ *   (contract run-facts) with the per-file lines of the one numstat its changed files come from
  */
 import { basename, join } from "node:path";
 import { repoStoreName } from "repo-map";
 import { commitMessageFallback, commitText, type CommitMessage } from "./commitmsg.ts";
 import { hookTimeoutMs, loadTaskFiles, type FactoryConfig } from "../base/config.ts";
-import { gateStep, runGates, type GateRun } from "./gates.ts";
+import { gateStep, runGates, type GateRecord, type GateRun } from "./gates.ts";
+import { recordRunFact, type MergeFact } from "../base/run-facts.ts";
 import { staleNotes } from "./map-gaps.ts";
 import {
   addAllArgs,
@@ -68,7 +71,11 @@ export const MERGE_ATTEMPTS = 3;
 /** The shell program that moves the main branch (arguments and exit codes in its header); a release holds it beside this file. */
 const MOVE_TARGET_SCRIPT = join(import.meta.dirname, "move-target.sh");
 
+/** Whose merge it is: its gate runs' record, and the task's id for its merge fact (null: no merge fact, a wave or plan landing). */
+export type MergeRecord = GateRecord & { taskId: string | null };
+
 export interface MergeInput {
+  recordAs: MergeRecord;
   exec: Exec;
   /** Runs what a cancel must not stop or prevent. */
   cleanup: Exec;
@@ -402,6 +409,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
         exec,
         cleanup,
         ...(input.baseEnv ? { base: async () => onto } : {}),
+        recordAs: { kind: input.recordAs.kind, wave: input.recordAs.wave, plan: input.recordAs.plan, task: input.recordAs.task },
         // A type check of `gates` must not queue behind test runs: it takes the gates queue, every other command a test slot.
         gatesQueue: config.gates,
         // Checked clean above: what lies untracked after the gates is their output, which a retry must not see.
@@ -429,7 +437,10 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     const [before, moved] = moveResult.stdout.trim().split(" ");
     const commit = await git(cleanup, primary, ["rev-parse", `refs/heads/${task.mainBranch}`]);
     if (commit !== landing) return fail(`${task.mainBranch} is at ${commit} after the update, not at the task's commit ${landing}`);
-    const changed = (await git(cleanup, primary, ["diff", "--name-only", before, commit])).split("\n").filter((path) => path !== "");
+    const files = numstat(await git(cleanup, primary, ["diff", "--numstat", "--no-renames", "-z", before, commit]));
+    const changed = files.map((file) => file.path);
+    const { taskId, task: taskKey, wave, plan } = input.recordAs;
+    if (taskId !== null && taskKey !== null) await recordRunFact({ fact: "merge", at: new Date().toISOString(), wave, plan, task: taskKey, taskId, commit, files });
     const merged = (commit: string, error: string | null, depsSynced: boolean): MergeResult => ({
       kind: "merged",
       merge: { ok: true, commit, error, depsSynced, files: changed.length, config: changed.includes("factory.yaml") },
@@ -477,6 +488,15 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   } finally {
     await queue.release(slot);
   }
+}
+
+/** `git diff --numstat --no-renames -z` as a merge fact's files: a binary file's `-` counts are null. */
+function numstat(output: string): MergeFact["files"] {
+  return nulList(output).map((record) => {
+    const [added, removed, ...pathParts] = record.split("\t");
+    const count = (text: string) => (text === "-" ? null : Number(text));
+    return { path: pathParts.join("\t"), added: count(added), removed: count(removed) };
+  });
 }
 
 interface BranchMove {

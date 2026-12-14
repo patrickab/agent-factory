@@ -4,6 +4,8 @@
  * - A plan's wave that gets a gate proof starts on its central branch synced with the plan's target
  * - A wave without `after` starts at once on a base proof (`gates-prove.ts`); one with `after` waits in the queue (`wave-queue.ts`)
  * - The plan's steps (`WavePlanSteps`) come from the caller in plan/ or actions/: plan/ lies above wave
+ * - A declared wave records its `wave` run fact (contract run-facts) once it stands: it puts the wave into the covered
+ *   waves; recording never fails the declaration
  */
 import { realpath, rm } from "node:fs/promises";
 import { baseProof } from "./gates-prove.ts";
@@ -12,6 +14,7 @@ import { cancelTask, findTask } from "./wave-task-steps.ts";
 import { checkedOutBranch, git } from "../base/git.ts";
 import { deleteTask, localBranchExists, type RunnerEnv, requireTarget } from "../task/launch.ts";
 import { runCommand } from "../base/run.ts";
+import { recordRunFact, storeText } from "../base/run-facts.ts";
 import { requireModels } from "../base/models.ts";
 import type { PlanState, StoredSettings, ThinkingLevel, WaveDeclaration, WaveOverrides, WaveStage } from "../answers.ts";
 import { loadSettings, registeredRepos, resolveSettings, roleModel, coderModels } from "../base/settings.ts";
@@ -183,6 +186,7 @@ export async function declareWave(params: WaveInput, { cwd, env, origin }: Decla
     await undoWaveStart(declaration).catch(() => undefined);
     throw error;
   }
+  await recordWaveFact(declaration);
   return { wave: (await lookWave(declaration.id)).view };
 }
 
@@ -229,6 +233,15 @@ export async function addWaveTasks(waveId: string, tasks: unknown[], env: Runner
   }
   await pokeWaveRunner(id, env);
   return { wave: (await lookWave(id)).view };
+}
+
+const FACTORY_YAML_MAX_CHARS = 1_000_000;
+
+/** Records the declared wave's `wave` fact: its settings are the factory.yaml text at its base, stored once by hash. */
+async function recordWaveFact({ id, plan, repo, base, createdAt }: WaveDeclaration): Promise<void> {
+  const factoryYaml = await runCommand(["git", "show", `${base}:factory.yaml`], { cwd: repo, maxStdoutChars: FACTORY_YAML_MAX_CHARS });
+  const factoryYamlHash = factoryYaml.exitCode === 0 ? await storeText(factoryYaml.stdout) : null;
+  await recordRunFact({ fact: "wave", at: createdAt, wave: id, plan, repo, base, factoryYaml: factoryYamlHash });
 }
 
 /** Undoes a `waves.start` that failed midway: its runner, any task it started, its home, its record and its branch. */

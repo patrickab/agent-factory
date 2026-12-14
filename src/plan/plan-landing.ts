@@ -155,7 +155,8 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
   // Synced, the central branch holds the target: its base is the target's tip, no stack commit.
   const baseSha = await git(runCommand, plan.repo, ["merge-base", tip, `refs/heads/${target}`]);
   const task = { title: `merge plan ${plan.plan}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha };
-  const { result } = await mergeTask({ exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
+  const recordAs = { kind: "plan", wave: null, plan: plan.plan, task: null, taskId: null } as const;
+  const { result } = await mergeTask({ recordAs, exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
   if (result.kind === "conflict" && slot !== null) return declareFixWave(plan, slot, await targetConflictFix(plan, tip, await tipOf(plan, target), result.files), caller);
   if (result.kind === "gate_failed" && slot !== null) return declareFixWave(plan, slot, gateFailureFix(plan, tip, await gateFailure(plan, slot, result.run.failing)), caller);
   if (result.kind !== "merged") return failLanding(plan, landingFailure(plan, result));

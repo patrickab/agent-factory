@@ -1447,7 +1447,8 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
                 "No second way onto a branch."
               ],
               "plan_name": "waves",
-              "repo": ""
+              "repo": "",
+              "estimate": "two days"
             }
           ]
         },
@@ -1951,7 +1952,8 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "No second way onto a branch."
             ],
             "plan_name": "waves",
-            "repo": ""
+            "repo": "",
+            "estimate": "two days"
           }
         ]
       },

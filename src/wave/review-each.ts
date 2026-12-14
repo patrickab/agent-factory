@@ -9,6 +9,8 @@
  * - One reviewer session per wave (session id = the wave's id): model, prompt and tools stay the same at every
  *   resume, so the cached prefix holds. A review the runner's stop cut short records nothing
  * - Each run is in a pi-slot of the wave at the reviewed commit (detached), released after the run
+ * - A due review records its round's `review_wait` span (contract run-facts): from the task's `reviewing` state entry
+ *   to the review's start, before the reviewer waits for its slot (that wait is the reviewer's own `slot_wait`)
  */
 import { join } from "node:path";
 import { compose, type ContextInputs } from "../agents/context-launcher.ts";
@@ -24,9 +26,10 @@ import { composedPrompt, withRoleSlot, type ComposedPrompt } from "../agents/rol
 import { gatesSection, runReviewer, STUB_PREFIX, VERDICT_TOOL, type ReviewerRun } from "../task/reviewer.ts";
 import type { Exec } from "../base/run.ts";
 import { sessionFile } from "../agents/agent-runs.ts";
-import { lastFactoryState, sessionEntries } from "../task/session-inbox.ts";
+import { sessionEntries } from "../task/session-inbox.ts";
+import { recordRunFact } from "../base/run-facts.ts";
 import type { Finding } from "../answers.ts";
-import { approvedFrom, type Task, followUpMessages, type GateData, rejectingLines, type ReviewData, type ReviewStatus } from "../task/state.ts";
+import { approvedFrom, type StateData, type Task, followUpMessages, type GateData, rejectingLines, type ReviewData, type ReviewStatus } from "../task/state.ts";
 import { tasksById, taskLogPath, type TaskRecord } from "../task/tasks.ts";
 import { errorText, isBusy, NO_USAGE, oneLine } from "../base/util.ts";
 import { taskMarkdown } from "../task/task-shape.ts";
@@ -221,8 +224,8 @@ export function reviewedCommand(review: WaveTaskReview, sessionFilePath: string 
   return `/factory reviewed ${JSON.stringify({ round: review.round, review: data })}`;
 }
 
-/** A started task resting `reviewing` in `round`, its runner ended. */
-type RestingTask = { key: string; record: TaskRecord; round: number };
+/** A started task resting `reviewing` in `round`, its runner ended; `since`: when it was handed to review. */
+type RestingTask = { key: string; record: TaskRecord; round: number; since: string };
 
 /** The started tasks resting `reviewing`, in declaration order; one whose runner still ends pokes the wave once it rests. */
 async function restingTasks(fold: WaveFold, states: TaskStates): Promise<RestingTask[]> {
@@ -233,10 +236,12 @@ async function restingTasks(fold: WaveFold, states: TaskStates): Promise<Resting
   for (const task of waiting) {
     const record = records.get(task.id);
     if (record === undefined) continue;
-    const state = await lastFactoryState(record.sessionDir, record.sessionId);
+    const states = await sessionEntries(await sessionFile({ dir: record.sessionDir, id: record.sessionId }), "factory-state");
+    const last = states.at(-1);
+    const state = last?.data as StateData | undefined;
     if (state?.state !== "reviewing") continue;
     if ((await liveRunners(record)).length > 0) continue;
-    resting.push({ key: task.key, record, round: state.round });
+    resting.push({ key: task.key, record, round: state.round, since: String(last?.timestamp) });
   }
   return resting;
 }
@@ -251,6 +256,8 @@ export async function nextReview(fold: WaveFold, states: TaskStates, deps: Revie
   const due = (await restingTasks(fold, states)).find((task) => recordedReview(fold, task) === undefined);
   if (due === undefined) return null;
   return async () => {
+    const coder = `${due.record.role ?? "coder"}:${due.record.id}`;
+    await recordRunFact({ fact: "span", wave: fold.id, kind: "review_wait", agent: coder, startedAt: due.since, endedAt: new Date().toISOString() });
     const event = await reviewTask(fold, due.key, due.record, due.round, deps);
     if (event === null) return false;
     await appendWaveEvents(fold.id, (now) => (recordedReview(now, due) === undefined ? [event] : null));

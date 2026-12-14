@@ -70,6 +70,7 @@ const specificationRecord = record("specification", {
     today: lines({ describe: "how things are today" }),
     requirements: lines({ describe: "what must hold when done" }),
     constraints: lines({ describe: "limits the work must keep" }),
+    estimate: text({ describe: "the supervisor's estimate of the work, free text; empty: none given" }),
     priority: priority({ describe: "ordering, higher first" }),
     from: lines({
       describe: "ids of the ideas, questions, decisions, plans or specifications this record comes from; the specifications of the same plan named here are the ones it builds on: its wave waits for theirs",

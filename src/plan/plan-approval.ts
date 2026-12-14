@@ -5,14 +5,21 @@
  * - Run after each brainstorm write of a plan or specification (`brainstorm.call` through `performUserCall`, the
  *   brainstorm session), after an architect's done turn (`architect-runner.ts`) and after a landing (`plan-landing.ts`)
  * - A store whose architect is pending gets no wave yet: its architect starts and runs the approval again
+ * - A store it creates records its spec inputs (contract run-facts `PlanSpecInputs`); a failure to measure them is a
+ *   tool failure of the factory, never a failed approval
  */
+import { readFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import type { Item } from "memory-store";
+import { noteStates } from "repo-map";
 import { card } from "../base/card.ts";
+import { git, nulList } from "../base/git.ts";
 import { withLock } from "../base/lock.ts";
+import { runCommand } from "../base/run.ts";
+import { appendToolFailure, recordRunFact, type MapCoverage } from "../base/run-facts.ts";
 import { factoryHome } from "../base/settings.ts";
 import { ls } from "../base/store.ts";
-import { FactoryError } from "../base/util.ts";
+import { errorText, FactoryError, ifMissing } from "../base/util.ts";
 import type { BrainstormRecordName, GraphNode, PlanSpecification, SpecificationContracts, WaveStage } from "../answers.ts";
 import { isConventionalTitle } from "../task/commitmsg.ts";
 import type { RunnerEnv } from "../task/launch.ts";
@@ -28,8 +35,8 @@ import { createPlanStore, isPlanLanded, planSpecificationOf, specificationMarkdo
 const RESERVED_PLAN_NAMES = ["map", "brainstorm"];
 const USER_ROLE = "user";
 
-/** One specification as approval sees it, with the ids of the plan's specifications it builds on. */
-type ApprovedSpecification = PlanSpecification & { buildsOn: string[] };
+/** One specification as approval sees it, with the ids of the plan's specifications it builds on and the supervisor's estimate. */
+type ApprovedSpecification = PlanSpecification & { buildsOn: string[]; estimate: string | null };
 type ApprovedPlan = { plan: Item; specifications: ApprovedSpecification[]; openQuestions: GraphNode[]; missingLinks: string[] };
 
 /**
@@ -50,7 +57,9 @@ async function approvedSpecifications(brainstorm: Brainstorm, planName: string):
   const specifications = await Promise.all(
     items.map(async (item) => {
       const specification = await planSpecificationOf(brainstorm, item);
-      return { ...specification, buildsOn: specification.from.filter((id) => specificationIds.has(id)) };
+      // A specification written before the estimate field has none.
+      const estimate = (item.estimate as string | undefined) || null;
+      return { ...specification, buildsOn: specification.from.filter((id) => specificationIds.has(id)), estimate };
     }),
   );
   return { plan, specifications, openQuestions, missingLinks };
@@ -104,14 +113,63 @@ async function requireStartable(planName: string, approved: ApprovedPlan): Promi
   }
 }
 
-/** Per repository: its plan store, created when missing and recorded in `factory_plans`. */
+/** Git modes of the tracked entries that are files, not symlinks or submodules. */
+const FILE_MODES = new Set(["100644", "100755"]);
+const NUL_BYTE = 0;
+
+/** The tracked text files of `repo` (a NUL byte marks a binary one, as git judges it) and their characters. */
+async function repositorySize(repo: string, paths: string[]): Promise<{ sourceFiles: number; sourceChars: number }> {
+  let sourceFiles = 0;
+  let sourceChars = 0;
+  for (const path of paths) {
+    // A tracked file deleted in the working tree is no source of the plan's start.
+    const content = await ifMissing(readFile(join(repo, path)), null);
+    if (content === null || content.includes(NUL_BYTE)) continue;
+    sourceFiles += 1;
+    sourceChars += content.toString("utf8").length;
+  }
+  return { sourceFiles, sourceChars };
+}
+
+/** The file counts of `paths` per note state of repo-map; a path that is no file of its module tree counts in none. */
+async function mapCoverage(repo: string, paths: string[]): Promise<MapCoverage> {
+  const coverage: MapCoverage = { unexplored: 0, stale: 0, check: 0, current: 0 };
+  for (const entry of await noteStates(repo, paths)) coverage[entry.status.state] += 1;
+  return coverage;
+}
+
+/** Records the spec inputs of the new plan store `store`: its specifications, and `repo`'s size and map coverage now. */
+async function recordSpecInputs(store: string, repo: string, specifications: ApprovedSpecification[]): Promise<void> {
+  try {
+    const at = new Date().toISOString();
+    const stagedEntries = nulList(await git(runCommand, repo, ["ls-files", "--stage", "-z"]));
+    const trackedFiles = stagedEntries.filter((entry) => FILE_MODES.has(entry.split(" ")[0])).map((entry) => entry.slice(entry.indexOf("\t") + 1));
+    const map = await mapCoverage(repo, trackedFiles);
+    const size = await repositorySize(repo, trackedFiles);
+    const storeSpecifications = specifications.filter((specification) => specification.repo === repo);
+    const specificationInputs = storeSpecifications.map((specification) => ({
+      id: specification.id,
+      requirements: specification.requirements.length,
+      textChars: specificationMarkdown(specification).length,
+      estimate: specification.estimate,
+    }));
+    await recordRunFact({ fact: "spec_inputs", plan: store, at, repo: { ...size, map }, specifications: specificationInputs });
+  } catch (error) {
+    await appendToolFailure(null, { tool: "run-facts", action: "spec_inputs", error: errorText(error), agent: "" }, "factory");
+  }
+}
+
+/** Per repository: its plan store, created when missing and recorded in `factory_plans`; a created store records its spec inputs. */
 async function writePlanStores(brainstorm: Brainstorm, planName: string, approved: ApprovedPlan, origin: string | undefined): Promise<void> {
   let plan = approved.plan;
   for (const repo of new Set(approved.specifications.map((specification) => specification.repo))) {
     const store = storeOf(repo, planName);
     const factoryPlans = plan.factory_plans as string[];
     if (!factoryPlans.includes(store)) {
-      if ((await ls(store)) === null) await createPlanStore(repo, planName, brainstorm.repo, origin);
+      if ((await ls(store)) === null) {
+        await createPlanStore(repo, planName, brainstorm.repo, origin);
+        await recordSpecInputs(store, repo, approved.specifications);
+      }
       plan = await brainstorm.logs.plan.edit(plan.id, { factory_plans: [...factoryPlans, store] }, "factory", plan.seq, `the approval created ${store}`);
     }
   }

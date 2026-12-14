@@ -5,28 +5,18 @@
  * - Otherwise (the supervisor, a standalone task, a missing store): `<factoryHome()>/tool-failures.jsonl`
  * - A bash command that ran and exited non-zero (grep without a match) is its result, not a failure; 126/127 (the shell
  *   could not run it), a timeout and a refused call are: the rule lives in `agents/session-figures.ts`
+ * - The log's record and location live in `base/run-facts.ts`, whose own failed writes land in the factory home's log
  */
 import { existsSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { line, Log, record, text } from "memory-store";
-import { factoryHome } from "../base/settings.ts";
+import { appendToolFailure, toolFailureLog } from "../base/run-facts.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import { isCommandExitResult } from "../agents/session-figures.ts";
 
 export const MAX_ERROR_CHARS = 2000;
-const LOG_FILE = "tool-failures.jsonl";
 
 export type ToolFailure = { at: string; role: string; agent: string; tool: string; action: string | null; error: string };
-
-const toolFailureRecord = record("tool-failure", {
-  describe: "A tool call of an agent that ended in an error",
-  fields: { tool: line({ required: true }), action: line(), error: text({ required: true }), agent: line() },
-});
-
-const failureLog = (store: string | null) =>
-  new Log(toolFailureRecord, store === null ? join(factoryHome(), LOG_FILE) : join(memoryStoreRoot(), store, "run", LOG_FILE), {});
 
 const resultText = (result: unknown): string => {
   const content = (result as { content?: { type: string; text?: string }[] } | undefined)?.content ?? [];
@@ -53,10 +43,8 @@ export function recordToolFailures(
       if (attribution === null) return;
       const { role, plan } = attribution;
       const store = plan !== null && existsSync(join(memoryStoreRoot(), plan)) ? plan : null;
-      const log = failureLog(store);
-      await mkdir(dirname(log.file), { recursive: true });
       const action = typeof args?.action === "string" ? args.action : "";
-      await log.add({ tool: event.toolName, action, error: error.slice(0, MAX_ERROR_CHARS), agent: ctx.sessionManager.getSessionId() }, role);
+      await appendToolFailure(store, { tool: event.toolName, action, error: error.slice(0, MAX_ERROR_CHARS), agent: ctx.sessionManager.getSessionId() }, role);
     } catch (error) {
       console.error("factory: recording a tool failure failed", error);
     }
@@ -65,7 +53,7 @@ export function recordToolFailures(
 
 /** The failures of `store`'s log, or with null of the factory home's, oldest first. */
 export async function readToolFailures(store: string | null): Promise<ToolFailure[]> {
-  const log = failureLog(store);
+  const log = toolFailureLog(store);
   if (!existsSync(log.file)) return [];
   const items = await log.query(() => true);
   return items.map((item) => ({ at: item.at, role: item.by, agent: item.agent, tool: item.tool, action: item.action === "" ? null : item.action, error: item.error }));

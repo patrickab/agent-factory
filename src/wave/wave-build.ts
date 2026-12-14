@@ -7,6 +7,7 @@
  *   `orchestrating`, not while it awaits the supervisor's answer), a relay turn for anything untold (messages, contract
  *   changes, coders' handoffs: contract coder-handoffs)
  * - The wave reviews only once no background job runs and nothing is untold: its orchestrator may still add tasks
+ * - An answer that reaches a coder records the coder's `answer_wait` span (contract run-facts) from its `waiting_answer` state on
  * The runner entry hands down the `factory` tool and the plan's document (actions/ and plan/ lie above wave).
  */
 import { answerQuestion, relayChanges, ruleOn, runOrchestrator, untoldTaskHandoffs, type OrchestratingSituation } from "./orchestrator.ts";
@@ -27,6 +28,7 @@ import { tasksById } from "../task/tasks.ts";
 import { allCancelled, readyForReview, stackOf, strandedKeys, stuckKeys, type TaskStates, waveTaskState } from "./wave-tasks.ts";
 import { type FactoryToolCall, type Next, runner, stopping, stopped, log, type Chooser, choice, moveStage, reviewEachDeps, isJobRunning, runInBackground } from "./wave-process.ts";
 import { OUTPUT_LIMIT_REASON } from "../task/output-limits.ts";
+import { recordRunFact } from "../base/run-facts.ts";
 
 /** Reads the plan's document of an orchestrated wave (`plan-stage.ts`, handed down by the runner entry). */
 type PlanDocumentOf = (fold: WaveFold) => Promise<string | null>;
@@ -146,11 +148,16 @@ function questionTurn(fold: WaveFold, views: ReadonlyMap<string, TaskView>, even
   if (asked === undefined) return null;
   const [key, task] = asked;
   const question = { id: task.id, key, question: task.question as string };
+  // SAFETY: a task waiting for an answer has a state, so the time of its state entry.
+  const askedAt = task.at as string;
   return async () => {
     const turn = await answerQuestion({ ...fold, plan }, question, turnDeps(fold.id));
     if (turn === null || turn.passedOn) return true;
     if (turn.answer === "" || turn.edited.length > 0) await noteToSupervisor(fold.id, `The orchestrator gave no answer to: ${question.question}`, task.id, "orchestrator");
-    else await callTool({ action: "tasks.message", key, text: turn.answer }, "orchestrator", { wave: fold.id });
+    else {
+      await callTool({ action: "tasks.message", key, text: turn.answer }, "orchestrator", { wave: fold.id });
+      await recordRunFact({ fact: "span", wave: fold.id, kind: "answer_wait", agent: task.contextHandles.coder, startedAt: askedAt, endedAt: new Date().toISOString() });
+    }
     return true;
   };
 }

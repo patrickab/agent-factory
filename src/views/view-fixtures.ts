@@ -298,7 +298,7 @@ function brainstormLook(): BrainstormLook {
     question: brainstormLog({ id: "question-1", title: "Who merges a wave?", text: "Each task, or the wave once?", from: ["idea-1"] }),
     decision: brainstormLog({ id: "decision-1", title: "The wave merges once", text: "One review and one merge per wave.", from: ["question-1"] }),
     plan: brainstormLog({ id: "plan-1", plan_name: PLAN_NAME, approved: "yes", architect: "no", factory_plans: [PLAN], from: ["decision-1"] }),
-    specification: brainstormLog({ ...specification, plan_name: PLAN_NAME, repo: "" }),
+    specification: brainstormLog({ ...specification, plan_name: PLAN_NAME, repo: "", estimate: "two days" }),
     point: brainstormLog(),
     feedback: brainstormLog(),
   };

@@ -5,6 +5,9 @@
  *   extension that is not installed or does not exist fails the launch, naming it) and the host's file layout
  * - One socket connection is one assignment, JSON lines both ways; a connection that closes without `close` is a close,
  *   so a dead holder frees the host at once
+ * - `recordLaunch`: the run facts (contract run-facts) of one launch, for both launch points (`task/runner.ts`,
+ *   `agents/role-child.ts`): its `launch` fact, written before `startAgent` so the session's later facts find its wave,
+ *   its slot_wait and agent spans (a wave's agents only) and the provider events of its Pi event stream
  */
 import { once } from "node:events";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
@@ -15,7 +18,8 @@ import { createInterface } from "node:readline";
 import { lockFile, lockHeld, startRunner } from "../base/lock.ts";
 import { factoryExtensions } from "../base/settings.ts";
 import { onPath, stopProcesses } from "../base/spawn.ts";
-import type { AgentLaunch } from "../answers.ts";
+import type { AgentLaunch, AgentType } from "../answers.ts";
+import { recordRunFact, type PromptPartInput, type ProviderEventKind } from "../base/run-facts.ts";
 import { FactoryError, type FactoryErrorCode } from "../base/util.ts";
 
 export interface Assignment {
@@ -96,13 +100,18 @@ export function hostPaths(hostLock: string) {
   };
 }
 
+/** The commit of the factory checkout this process runs; null when git cannot tell. */
+function factoryRelease(): string | null {
+  const head = Bun.spawnSync(["git", "-C", import.meta.dirname, "rev-parse", "HEAD"]).stdout.toString().trim();
+  return head === "" ? null : head;
+}
+
 /** The code a host runs: `pi` on PATH, the factory checkout's HEAD and every factory extension source. */
 export function codeStamp(): string {
   const pi = onPath("pi");
   if (pi === null) throw new FactoryError("failed", "pi is not on PATH");
   const piPath = realpathSync(pi);
-  const head = Bun.spawnSync(["git", "-C", import.meta.dirname, "rev-parse", "HEAD"]).stdout.toString().trim();
-  return [`pi ${piPath} ${statSync(piPath).mtimeMs}`, `factory ${head}`, ...factoryExtensions().map(extensionStamp)].join("\n");
+  return [`pi ${piPath} ${statSync(piPath).mtimeMs}`, `factory ${factoryRelease() ?? ""}`, ...factoryExtensions().map(extensionStamp)].join("\n");
 }
 
 /** A `builtin:` source by its name, an installed package by its version, any other path by its mtime. */
@@ -265,4 +274,94 @@ class SocketRun implements AgentRun {
     }
     await this.lease.release();
   }
+}
+
+/** Whom a launch works for, as its run facts name it; `agent` is its `<type>:<id>` handle. */
+export interface LaunchSubject {
+  agent: string;
+  role: AgentType;
+  wave: string | null;
+  plan: string | null;
+}
+
+/** When a launch asked for its pi-slot and when it got it, ISO. */
+export interface SlotWait {
+  askedAt: string;
+  gotAt: string;
+}
+
+/** A recorded launch: give it every event of the agent, then its exit. */
+export interface LaunchRecord {
+  observe(event: PiEvent): void;
+  exited(): Promise<void>;
+}
+
+/** A model response that takes longer than this, request to its end, is a `slow_response`. */
+const SLOW_RESPONSE_LIMIT_MS = 180_000;
+export const RATE_LIMIT_PATTERN = /\b429\b|rate[ _-]?limit|too many requests/i;
+const OVERLOAD_PATTERN = /\b529\b|\b503\b|overloaded/i;
+/** Stop reasons of a response that ended as asked; "aborted" is the factory's own cancel, no provider trouble. */
+const NORMAL_STOP_REASONS = new Set(["stop", "toolUse", "aborted"]);
+
+type ProviderTrouble = { kind: ProviderEventKind; message: string; latencyMs: number | null };
+
+function errorKind(errorMessage: string): ProviderEventKind {
+  if (RATE_LIMIT_PATTERN.test(errorMessage)) return "rate_limit";
+  if (OVERLOAD_PATTERN.test(errorMessage)) return "overload";
+  return "provider_error";
+}
+
+/** The provider trouble one Pi event shows: a retry, or an abnormal stop as `stop_reason` plus, for an error, its kind. */
+function providerTrouble(event: PiEvent): ProviderTrouble[] {
+  if (event.type === "auto_retry_start") return [{ kind: "retry", message: String(event.errorMessage ?? ""), latencyMs: null }];
+  if (event.type !== "message_end") return [];
+  const message = event.message as { role?: string; stopReason?: string; errorMessage?: unknown } | undefined;
+  const stopReason = message?.role === "assistant" ? message.stopReason : undefined;
+  if (stopReason === undefined || NORMAL_STOP_REASONS.has(stopReason)) return [];
+  const errorMessage = typeof message?.errorMessage === "string" ? message.errorMessage : "";
+  const stop: ProviderTrouble = { kind: "stop_reason", message: errorMessage === "" ? stopReason : `${stopReason}: ${errorMessage}`, latencyMs: null };
+  if (stopReason !== "error") return [stop];
+  return [stop, { kind: errorKind(errorMessage), message: errorMessage, latencyMs: null }];
+}
+
+export const isAssistantEnd = (event: PiEvent): boolean => event.type === "message_end" && (event.message as { role?: string } | undefined)?.role === "assistant";
+
+/**
+ * Records the `launch` fact of `assignment` (awaited: call it before `startAgent`) and the slot wait before it; the
+ * answer records the provider events of the agent's events and, at its exit, its agent span. Never throws.
+ */
+export async function recordLaunch(subject: LaunchSubject, assignment: Assignment, parts: PromptPartInput[], slotWait: SlotWait | null): Promise<LaunchRecord> {
+  const launchedAt = new Date().toISOString();
+  const { agent, wave } = subject;
+  const fullModel = assignment.agent.model;
+  const slash = fullModel.indexOf("/");
+  const provider = slash < 0 ? null : fullModel.slice(0, slash);
+  const model = fullModel.slice(slash + 1);
+  const { tier, thinking } = assignment.agent;
+  await recordRunFact({ fact: "launch", at: launchedAt, ...subject, session: assignment.session.id, model, provider, tier, thinking, release: factoryRelease(), parts });
+  const writes: Promise<void>[] = [];
+  const recordSpan = (kind: "slot_wait" | "agent", startedAt: string, endedAt: string) => {
+    if (wave !== null) writes.push(recordRunFact({ fact: "span", wave, kind, agent, startedAt, endedAt }));
+  };
+  if (slotWait !== null) recordSpan("slot_wait", slotWait.askedAt, slotWait.gotAt);
+  let requestStartedAt: number | null = null;
+  const observe = (event: PiEvent) => {
+    const now = Date.now();
+    if (event.type === "turn_start") requestStartedAt = now;
+    // The retry's request starts after its delay.
+    if (event.type === "auto_retry_start") requestStartedAt = now + Number(event.delayMs ?? 0);
+    const troubles = providerTrouble(event);
+    if (isAssistantEnd(event) && requestStartedAt !== null) {
+      const latencyMs = now - requestStartedAt;
+      requestStartedAt = null;
+      if (latencyMs > SLOW_RESPONSE_LIMIT_MS) troubles.push({ kind: "slow_response", message: `a response took ${latencyMs} ms`, latencyMs });
+    }
+    const at = new Date(now).toISOString();
+    for (const trouble of troubles) writes.push(recordRunFact({ fact: "provider_event", at, ...subject, model, provider, ...trouble }));
+  };
+  const exited = async () => {
+    recordSpan("agent", launchedAt, new Date().toISOString());
+    await Promise.all(writes);
+  };
+  return { observe, exited };
 }

@@ -3,7 +3,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { failingTests, rerunsTrailer, runGates, testSelection, type GateTree } from "./gates.ts";
+import { failingTests, rerunsTrailer, runGates, testSelection, type GateRecord, type GateTree } from "./gates.ts";
+import { readRunFacts } from "../base/run-facts.ts";
 import { type CommandResult, runCommand } from "../base/run.ts";
 
 const dirs: string[] = [];
@@ -15,6 +16,9 @@ function result(exitCode: number | null, output = "", over: Partial<CommandResul
   return { exitCode, killed: false, timedOut: false, durationMs: 5, stdout: "", stdoutTruncated: false, output, ...over };
 }
 
+/** A gate run of no wave: its fact lands outside every wave's facts. */
+const NO_RECORD: GateRecord = { kind: "task", wave: null, plan: null, task: null };
+
 /** A tree whose steps answer `results[argv[0]]` in turn, the runs of each counted in `runs`. */
 function fakeTree(results: Record<string, CommandResult[]>, over: Partial<GateTree> = {}): GateTree & { runs: Record<string, number> } {
   const runs: Record<string, number> = {};
@@ -25,7 +29,7 @@ function fakeTree(results: Record<string, CommandResult[]>, over: Partial<GateTr
     const answers = results[name];
     return answers[Math.min(count, answers.length - 1)];
   };
-  return { runs, root: "/tree", exec, cleanup: async () => result(0), gatesQueue: [], stop: () => false, ...over };
+  return { runs, root: "/tree", exec, cleanup: async () => result(0), recordAs: NO_RECORD, gatesQueue: [], stop: () => false, ...over };
 }
 
 describe("failingTests", () => {
@@ -33,6 +37,40 @@ describe("failingTests", () => {
     const output = ["(pass) a > ok [1ms]", "(fail) a > b [12.50ms]", "  ✕ adds (3 ms)", "--- FAIL: TestX (0.01s)", "FAILED tests/t.py::test_y - boom", "(fail) a > b [1ms]"].join("\n");
     expect(failingTests(output)).toEqual(["a > b", "adds", "TestX", "tests/t.py::test_y"]);
     expect(failingTests("Error: something broke\n")).toEqual([]);
+  });
+});
+
+describe("the gate fact", () => {
+  test("a gate run leaves one fact: its kind, each step's time and exit, the tests its outputs count, the flaky names", async () => {
+    const wave = crypto.randomUUID();
+    const bunSummary = " 11 pass\n 1 fail\nRan 12 tests across 3 files. [1.20s]\n";
+    const tree = fakeTree(
+      {
+        types: [result(0, "ok")],
+        unit: [result(1, "(fail) slow > under load [9ms]\n"), result(0, " 12 pass\n 0 fail\nRan 12 tests across 3 files.\n")],
+        suite: [result(1, `${bunSummary}`), result(2, "Tests: 2 failed, 8 passed, 10 total\n")],
+      },
+      { recordAs: { kind: "landing", wave, plan: "plan-a", task: null } },
+    );
+    await runGates([["types"], ["unit"], ["suite"], ["never"]], tree);
+    const { gates } = await readRunFacts({ wave });
+    expect(gates).toHaveLength(1);
+    const [fact] = gates;
+    expect(fact).toMatchObject({
+      kind: "landing",
+      wave,
+      plan: "plan-a",
+      task: null,
+      steps: [
+        { name: "types", durationMs: 5, exit: 0 },
+        { name: "unit", durationMs: 10, exit: 0 },
+        { name: "suite", durationMs: 10, exit: 2 },
+      ],
+      passed: false,
+      tests: { run: 22, failed: 2 },
+      flaky: ["slow > under load"],
+    });
+    expect(fact.queuedAt <= fact.startedAt && fact.startedAt <= fact.endedAt).toBe(true);
   });
 });
 
@@ -123,7 +161,7 @@ describe("runGates on a real tree", () => {
   }
 
   function realTree(root: string, over: Partial<GateTree> = {}): GateTree {
-    return { root, exec: runCommand, cleanup: runCommand, gatesQueue: [], stop: () => false, ...over };
+    return { root, exec: runCommand, cleanup: runCommand, recordAs: NO_RECORD, gatesQueue: [], stop: () => false, ...over };
   }
 
   test("clean removes the gates' untracked output, also of a failing step", async () => {

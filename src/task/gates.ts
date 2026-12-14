@@ -9,11 +9,14 @@
  *   before the step from the worktree as it is then; a git failure computing them leaves both unset and the step runs
  * - A task gate step's whole output may hold the selection line (`factory-tests: …`, contract task-gate-env): its step
  *   keeps the last valid one as `selection`; it never changes the verdict, which stays the exit code's
+ * - Every run with a step records one gate fact (contract run-facts) for its caller's `recordAs`: queue wait before
+ *   the first slot, each step's time and exit, the tests counted in the steps' output tails, the flaky names
  */
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { git, removeUntracked, worktreeChangedPaths } from "../base/git.ts";
+import { recordRunFact, type GateFact } from "../base/run-facts.ts";
 import type { CommandResult, Exec } from "../base/run.ts";
 import { INFRA_EXIT, OUTPUT_TAIL_CHARS, passed } from "./state.ts";
 import { slotPool, withSlot } from "../pool/test-slots.ts";
@@ -70,9 +73,13 @@ export interface GateRun {
   failing: (GateStep & { output: string }) | null;
 }
 
+/** Whose gate run it is, as its gate fact names it (contract run-facts). */
+export type GateRecord = Pick<GateFact, "kind" | "wave" | "plan" | "task">;
+
 export interface GateTree {
   /** The worktree the steps run in. */
   root: string;
+  recordAs: GateRecord;
   exec: Exec;
   /** Runs the clean-up, which a cancel must not cut short. */
   cleanup: Exec;
@@ -133,18 +140,78 @@ export function failingTests(output: string): string[] {
   return names.slice(0, MAX_NAMES);
 }
 
+/** Bun's summary: ` 1 fail` before `Ran 13 tests across 2 files.` */
+const BUN_FAILED = /^(\d+) fail$/;
+const BUN_RAN = /^Ran (\d+) tests? across/;
+/** A summary line of jest, vitest, pytest or the repository's own runner: `1 failed, 12 passed`, in either order. */
+const PASSED_COUNT = /\b(\d+) passed\b/;
+const FAILED_COUNT = /\b(\d+) failed\b/;
+
+/** The tests the last summary line of `output` counts; null without one. */
+export function testCounts(output: string): { run: number; failed: number } | null {
+  let counts: { run: number; failed: number } | null = null;
+  let bunFailed = 0;
+  for (const line of output.split("\n").map((text) => text.trim())) {
+    const bunFailedMatch = BUN_FAILED.exec(line);
+    if (bunFailedMatch !== null) bunFailed = Number(bunFailedMatch[1]);
+    const bunRan = BUN_RAN.exec(line);
+    if (bunRan !== null) counts = { run: Number(bunRan[1]), failed: bunFailed };
+    const passedCount = PASSED_COUNT.exec(line);
+    const failedCount = FAILED_COUNT.exec(line);
+    if (passedCount === null && failedCount === null) continue;
+    const failed = Number(failedCount?.[1] ?? 0);
+    counts = { run: Number(passedCount?.[1] ?? 0) + failed, failed };
+  }
+  return counts;
+}
+
+/** A gate fact's exit of a step a signal ended (`GateStep.exitCode` null). */
+const KILLED_EXIT = -1;
+
+/** The gate fact of `run`, ended now. */
+function gateFact(recordAs: GateRecord, run: GateRun, queuedAt: string, startedAt: string | null): GateFact {
+  const endedAt = new Date().toISOString();
+  const counted = run.steps.flatMap((step) => testCounts(step.outputTail) ?? []);
+  const tests = counted.length === 0 ? null : { run: counted.reduce((sum, counts) => sum + counts.run, 0), failed: counted.reduce((sum, counts) => sum + counts.failed, 0) };
+  return {
+    kind: recordAs.kind,
+    wave: recordAs.wave,
+    plan: recordAs.plan,
+    task: recordAs.task,
+    queuedAt,
+    // A run cut short in the queue never got a slot: its whole time was the wait.
+    startedAt: startedAt ?? endedAt,
+    endedAt,
+    steps: run.steps.map((step) => ({ name: step.argv.join(" "), durationMs: step.durationMs, exit: step.exitCode ?? KILLED_EXIT })),
+    passed: run.failing === null,
+    tests,
+    flaky: [...new Set(run.steps.flatMap((step) => step.flaky ?? []))],
+  };
+}
+
 /** Whether a failed run may run again: not after exit `INFRA_EXIT`, a kill or a timeout. */
 function rerunnable(result: CommandResult): boolean {
   return !passed(result) && !result.killed && !result.timedOut && result.exitCode !== null && result.exitCode !== INFRA_EXIT;
 }
 
-/** Runs the gates of `list` on `tree` up to the first failing one. */
+/** Runs the gates of `list` on `tree` up to the first failing one; a run with a step leaves its gate fact. */
 export async function runGates(list: readonly string[][], tree: GateTree): Promise<GateRun> {
   if (tree.root === "") throw new Error("runGates: the tree's root is empty");
+  const queuedAt = new Date().toISOString();
+  let startedAt: string | null = null;
+  const run = await runSteps(list, tree, () => {
+    startedAt ??= new Date().toISOString();
+  });
+  if (run.steps.length > 0) await recordRunFact({ fact: "gate", ...gateFact(tree.recordAs, run, queuedAt, startedAt) });
+  return run;
+}
+
+/** `runGates` without its fact; `onSlot` is called each time a step got its slot. */
+async function runSteps(list: readonly string[][], tree: GateTree, onSlot: () => void): Promise<GateRun> {
   const steps: GateStep[] = [];
   try {
     for (const argv of list) {
-      const { result, flaky } = await runStep(argv, tree);
+      const { result, flaky } = await runStep(argv, tree, onSlot);
       const step = gateStep(argv, result, flaky);
       const selection = tree.base === undefined ? null : testSelection(result.output);
       if (selection !== null) step.selection = selection;
@@ -172,10 +239,14 @@ function failedVerdict(result: CommandResult): GateVerdict {
 }
 
 /** One step, once more when it failed and may (`rerunnable`), did not rerun inside and `stop` allows. */
-async function runStep(argv: string[], tree: GateTree): Promise<{ result: CommandResult; flaky: string[] | null }> {
+async function runStep(argv: string[], tree: GateTree, onSlot: () => void): Promise<{ result: CommandResult; flaky: string[] | null }> {
   const isGatesQueue = tree.gatesQueue.some((gate) => JSON.stringify(gate) === JSON.stringify(argv));
   const pool = isGatesQueue ? slotPool("gates") : slotPool();
-  const slotted = () => withChangeEnv(tree, (changeEnv) => withSlot(pool, tree.stop, (slotEnv) => tree.exec(argv, { cwd: tree.root, env: { ...slotEnv, ...changeEnv } })));
+  const run = (env: Record<string, string>) => {
+    onSlot();
+    return tree.exec(argv, { cwd: tree.root, env });
+  };
+  const slotted = () => withChangeEnv(tree, (changeEnv) => withSlot(pool, tree.stop, (slotEnv) => run({ ...slotEnv, ...changeEnv })));
   const first = await slotted();
   const inner = innerReruns(first.output);
   if (passed(first)) return { result: first, flaky: inner.flaky.length > 0 ? inner.flaky : null };

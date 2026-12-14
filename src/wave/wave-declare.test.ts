@@ -10,6 +10,7 @@ import { listTasks } from "../task/tasks.ts";
 import { liveWaveRunners, pokeWave, stopWaveRunners, wavePokePath, appendWaveEvent, listWaves, readWave } from "./wave-store.ts";
 import type { WaveView } from "../answers.ts";
 import { FactoryError } from "../base/util.ts";
+import { readPromptText, readRunFacts } from "../base/run-facts.ts";
 
 useCoreFixture();
 
@@ -22,6 +23,20 @@ describe("waves", () => {
     const { wave } = (await callAction("waves.start", params, { cwd: repo })) as { wave: WaveView };
     expect(wave.origin).toBeNull();
     expect(waveCard(wave, "started").rows?.map((row) => row.text)?.join("\n")).toContain("reports to nobody");
+  });
+
+  test("a declared wave is covered by the run facts, its factory.yaml at its base readable by the wave fact's hash", async () => {
+    const repo = await registeredRepo();
+    const wave = await startWave(repo, [spec("a")]);
+    try {
+      const facts = await readRunFacts({ wave: wave.id });
+      expect(facts.coveredWaves).toEqual([wave.id]);
+      const [fact] = facts.waves;
+      expect(fact!.base).toBe((await readWave(wave.id)).fold.base);
+      expect((await readPromptText(fact!.factoryYaml!))?.trim()).toBe(git(repo, "show", `${fact!.base}:factory.yaml`));
+    } finally {
+      await stopWaveRunners(wave.id);
+    }
   });
 
   test("a task added while the wave orchestrates starts at once, the wave still orchestrating", async () => {

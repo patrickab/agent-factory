@@ -13,7 +13,7 @@
  */
 import { COMMIT_MESSAGE_PROMPT, commitMessageFallback, parseCommitMessage } from "./commitmsg.ts";
 import { protectedPaths, type FactoryConfig } from "../base/config.ts";
-import { runGates, type GateTree } from "./gates.ts";
+import { runGates, type GateRecord, type GateTree } from "./gates.ts";
 import type { TaskDiff } from "../base/git.ts";
 import { NO_MAP_GAPS, type MapGaps } from "./map-gaps.ts";
 import type { MergeOutcome } from "./merge.ts";
@@ -29,6 +29,8 @@ export interface PipelineSteps {
   config(): FactoryConfig;
   /** The task's checkout the round's gates run in, `base` the commit the task branched from (as its diff is taken). */
   checkout: Pick<GateTree, "root" | "exec" | "cleanup" | "base">;
+  /** Whose the round's gate runs are (contract run-facts): the task's wave, plan and key (a task outside a wave: its id). */
+  scope(): Promise<Omit<GateRecord, "kind">>;
   diff(): Promise<TaskDiff>;
   /** The paths of the repository's main checkout whose `git status` entry was not there at the task's start. */
   mainCheckoutChanges(): Promise<string[]>;
@@ -161,7 +163,9 @@ export async function runRound(snapshot: Snapshot, steps: PipelineSteps): Promis
     const roundGates = task.settings.lane === "fast" ? [] : config.gates;
     if (roundGates.length > 0) steps.status(`round ${round}: gates`);
     // The round's gates are all of `config.gates`: every step takes the gates queue.
-    const gateRun = await runGates(roundGates, { ...steps.checkout, gatesQueue: roundGates, stop: steps.cancelled });
+    const { wave, plan, task: taskKey } = await steps.scope();
+    const recordAs: GateRecord = { kind: "task", wave, plan, task: taskKey };
+    const gateRun = await runGates(roundGates, { ...steps.checkout, recordAs, gatesQueue: roundGates, stop: steps.cancelled });
     const gates: GateData[] = gateRun.steps.map((step) => ({ ...step, round, phase: "gates" }));
     drafts.push(...gates.map((gate) => customDraft("factory-gate", gate)));
     if (gates.length > 0 && steps.cancelled()) return end("cancelled", "cancelled");

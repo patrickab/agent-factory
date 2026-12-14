@@ -10,6 +10,7 @@
  * - `sendScout` takes its caller, plan, primary checkout and wave overrides from its caller (the scouts namespace finds
  *   them from pi-slots, task and wave records). Its store is the repository's map (`repoStoreName`), its `writes` the
  *   directories whose overview it may write; its file notes are not limited
+ * - The declaration keeps no wave: the runner reads a task caller's wave from its task record for the scout's run facts
  * - A caller joins a queued or running scout of the same map on the same concern instead of starting one, whatever its plan
  * - The scout runs on its role's model: the wave's settings, else the repository's; the supervisor may pick mini or small (`scoutTier`)
  * - Imports only Bun, `node:` and plain plugin modules

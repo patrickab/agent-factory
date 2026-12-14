@@ -152,7 +152,7 @@ describe("the merge step", () => {
     let asked = 0;
     pi.deps.wave = async () => {
       asked += 1;
-      return { id: "w", mergeRefusal: "its wave is reviewing", testFiles: [] };
+      return { id: "w", mergeRefusal: "its wave is reviewing", testFiles: [], key: null, plan: null };
     };
     const main = gitIn(repo, "rev-parse", "main");
     const files = await loadTaskFiles(new CommandRunner().run, worktree, main);
@@ -180,7 +180,7 @@ describe("the merge step", () => {
     const main = gitIn(repo, "rev-parse", "main");
     const pi = fake(worktree);
     pi.holdTask("running");
-    pi.deps.wave = async () => (wave === null ? null : { id: wave, mergeRefusal: null, testFiles: [] });
+    pi.deps.wave = async () => (wave === null ? null : { id: wave, mergeRefusal: null, testFiles: [], key: null, plan: null });
     writeFileSync(join(worktree, "task.txt"), "work\n");
     const files = await loadTaskFiles(new CommandRunner().run, worktree, main);
     const steps = pipelineSteps(pi.deps, pi.deps.session.snapshot!.task, files, false);
@@ -221,7 +221,7 @@ describe("hooks.after_land at a task's merge", () => {
     const worktree = addTaskWorktree();
     const pi = fake(worktree);
     pi.holdTask("merging");
-    pi.deps.wave = async () => (wave === null ? null : { id: wave, mergeRefusal: null, testFiles: [] });
+    pi.deps.wave = async () => (wave === null ? null : { id: wave, mergeRefusal: null, testFiles: [], key: null, plan: null });
     pi.deps.session.files = loadTaskFiles(new CommandRunner().run, worktree, gitIn(repo, "rev-parse", "main"));
     writeFileSync(join(worktree, "task.txt"), "work\n");
     await finishMerge(pi.deps, pi.deps.session.snapshot!);

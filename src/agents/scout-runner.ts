@@ -4,6 +4,8 @@
  *   folder (`scoutSnapshotRef`, deleted on the way out; `withRoleSlot`, `runRoleChild`): read-only tools, a read-only `git` and the map tools (`context-map.ts`)
  * - Its main runs through `runJob` (`base/job.ts`): a thrown error records `failed`, the snapshot ref is deleted, then the job module gives the lock up
  * - The brief is the first message itself (the host has no `@file` inlining); `prompt.md` keeps it for the record
+ * - Its run facts carry its caller's wave (a task caller's: the task record's, null once the task is gone) and the
+ *   declaration's plan
  * - `report.md` is the model's last text plus a MEMORY section built from the written log (`writtenLog`), not from the model
  */
 import { writeFile } from "node:fs/promises";
@@ -38,6 +40,7 @@ import { errorText, isRecord } from "../base/util.ts";
 import type { PiEvent } from "../pool/pi-slot-host.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
 import { messageText } from "../task/state.ts";
+import { readTask } from "../task/tasks.ts";
 
 const POLL_MS = 1_000;
 
@@ -79,6 +82,14 @@ async function memorySection(dir: string): Promise<string> {
   return `\n\n${SCOUT_MEMORY_SECTION}\n${entries.join("\n")}`;
 }
 
+/** The wave the scout's run facts carry: a wave caller's, a task caller's task's, else null. */
+async function callerWave({ caller }: ScoutDeclaration): Promise<string | null> {
+  if (caller.kind === "wave") return caller.id;
+  if (caller.kind !== "task" || caller.id === null) return null;
+  // A removed task leaves its scout's facts without a wave: recording never fails a scout.
+  return readTask(caller.id).then((task) => task.wave, () => null);
+}
+
 async function finalState(dir: string): Promise<boolean> {
   return FINAL_SCOUT_STATES.includes((await readScout(dir)).fold.state);
 }
@@ -106,6 +117,7 @@ async function main(dir: string): Promise<void> {
 
   const snapshot = await git(runCommand, declaration.repo, ["rev-parse", scoutSnapshotRef(declaration.id)]);
   const output = new ScoutOutput();
+  const facts = { wave: await callerWave(declaration), plan: declaration.plan };
   const run = await withRoleSlot(
     { repo: declaration.repo, checkout: { commit: snapshot }, owner: { kind: "scout", id: declaration.id }, child: declaration.caller.kind !== "session", cancelled: () => isStopping, saveDeadHolderWork: saveDeadTaskWork },
     async (slot) => {
@@ -124,6 +136,7 @@ async function main(dir: string): Promise<void> {
         rolePrompt: undefined,
         prompt: brief.text,
         promptParts: brief.parts,
+        facts,
         values: { [SCOUT_DIR_ENV]: dir, [SCOUT_MAP_STORE_ENV]: declaration.mapStore, [SCOUT_COMMIT_ENV]: declaration.commit, [SCOUT_ID_ENV]: declaration.id },
         log: (text) => console.error(text),
         cancelled: () => isStopping,

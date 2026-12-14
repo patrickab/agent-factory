@@ -1,6 +1,8 @@
 /**
  * The wave runner's stages reviewing and merging: the wave review, its gates and suites, the merge as one commit.
  * The runner entry hands down the recording of a merged wave's points in its plan (`RecordPoints`): plan/ lies above wave.
+ * - Its suite and merge gates are recorded as `landing` gate facts; a landing records one `landing` span from right before
+ *   the target's move, after every gate, to the merged result (contract run-facts); a landing found done on resume none
  */
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,6 +15,7 @@ import { conflictTask, REVIEWER_FIX_CAP, reviewerFixEvents } from "./wave-fixes.
 import { fitFix, reviewFit } from "./review-each.ts";
 import { CONFLICT_TASKS, type GateData } from "../task/state.ts";
 import { errorText, ifMissing, oneLine, outputTail } from "../base/util.ts";
+import { recordRunFact } from "../base/run-facts.ts";
 import type { NewWaveEvent, WaveEvent, WaveFold } from "./wave-record.ts";
 import { waveDir, appendWaveEvents, noteToSupervisor } from "./wave-store.ts";
 import { testFiles } from "../task/task-shape.ts";
@@ -114,6 +117,7 @@ export async function review(fold: WaveFold): Promise<Chooser | null> {
     const gated = await git(runner.run, root, ["rev-parse", "HEAD"]);
     log(id, "gates");
     const gateRun = await runGates(config.merge_gates, {
+      recordAs: { kind: "landing", wave: id, plan: fold.plan, task: null },
       root,
       exec: runner.run,
       cleanup: runner.cleanup,
@@ -277,7 +281,9 @@ export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise
     return choice("blocked", "infra", `the merge folder: ${oneLine(errorText(error))}`);
   }
   let before: string | null = null;
+  let landingStartedAt: string | null = null;
   const outcome = await mergeTask({
+    recordAs: { kind: "landing", wave: id, plan: fold.plan, task: null, taskId: null },
     exec: runner.run,
     cleanup: runner.cleanup,
     root,
@@ -286,6 +292,8 @@ export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise
     config,
     intent: (data) => {
       before = data.before;
+      // Right before the move, after every gate: a retried move starts the landing again.
+      landingStartedAt = new Date().toISOString();
     },
     status: (text) => log(id, `merge: ${text}`),
     asIs: true,
@@ -300,6 +308,7 @@ export async function merge(fold: WaveFold, recordPoints: RecordPoints): Promise
   const { result } = outcome;
   switch (result.kind) {
     case "merged": {
+      if (landingStartedAt !== null) await recordRunFact({ fact: "span", wave: id, kind: "landing", agent: null, startedAt: landingStartedAt, endedAt: new Date().toISOString() });
       const range = { from: before ?? result.merge.commit ?? "", to: result.merge.commit ?? "" };
       // The ref, the count and the subjects from git; a wave without commits sets no ref and lists none.
       const squashed = await landedSquash(fold).catch((error: unknown) => {

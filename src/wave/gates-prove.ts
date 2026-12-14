@@ -274,7 +274,7 @@ export async function runProof(id: string): Promise<void> {
     }
     if (hooked) {
       log(id, "gates");
-      const gateRun = await runGates(config.merge_gates, { root: path, exec: runner.run, cleanup: runner.cleanup, gatesQueue: config.gates, stop: () => stopping });
+      const gateRun = await runGates(config.merge_gates, { recordAs: { kind: "proof", wave: null, plan: null, task: null }, root: path, exec: runner.run, cleanup: runner.cleanup, gatesQueue: config.gates, stop: () => stopping });
       steps = gateRun.steps;
       if (gateRun.failing !== null) await fail(gateRun.failing.argv.join(" "), gateRun.failing.output);
       if (gateRun.verdict === "flaky") end = { state: "flaky" };

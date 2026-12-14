@@ -143,9 +143,10 @@ const NOTE_PARAMS = obj({
  * its gates and reviewer never saw, or that are lost once it merged. The plugin asks right before a task merges, so
  * no path (an action, a `/factory` command typed into the session, a resume) gets past it. A task outside a wave
  * merges as before. `testFiles`: the test files the wave's task names now, read at every call so a `tasks.update`
- * holds for the next round.
+ * holds for the next round. `key` (null when the wave lists no such task) and `plan` name the task's gate runs and merge
+ * in the run facts.
  */
-export async function sessionWave(sessionId: string): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[] } | null> {
+export async function sessionWave(sessionId: string): Promise<{ id: string; mergeRefusal: string | null; testFiles: string[]; key: string | null; plan: string | null } | null> {
   const record = await sessionTask(sessionId);
   if (record === undefined || record.wave === null) return null;
   const id = record.wave;
@@ -153,14 +154,15 @@ export async function sessionWave(sessionId: string): Promise<{ id: string; merg
   try {
     file = await readWave(id);
   } catch (error) {
-    if (error instanceof FactoryError && error.code === "not_found") return { id, mergeRefusal: `its wave ${short(id)} is removed: nothing more reaches its branch`, testFiles: [] };
+    if (error instanceof FactoryError && error.code === "not_found") return { id, mergeRefusal: `its wave ${short(id)} is removed: nothing more reaches its branch`, testFiles: [], key: null, plan: null };
     throw error;
   }
-  const { stage, branch, reviewBegan, tasks } = file.fold;
+  const { stage, branch, reviewBegan, tasks, plan } = file.fold;
   const waveTask = tasks.find((task) => task.id === record.id);
   const files = waveTask === undefined ? [] : testFiles(waveTask);
-  if (!reviewBegan) return { id, mergeRefusal: null, testFiles: files };
-  return { id, mergeRefusal: `its wave ${short(id)} is ${stage}, its review began: nothing more reaches its branch ${branch} (the reviewed tree is what merges); give the work to the wave with waves.add`, testFiles: files };
+  const identity = { key: waveTask?.key ?? null, plan };
+  if (!reviewBegan) return { id, mergeRefusal: null, testFiles: files, ...identity };
+  return { id, mergeRefusal: `its wave ${short(id)} is ${stage}, its review began: nothing more reaches its branch ${branch} (the reviewed tree is what merges); give the work to the wave with waves.add`, testFiles: files, ...identity };
 }
 
 /** Sets the title of the task in the Pi session `sessionId`: its record and, for a wave's task, the wave's `update` event. */
