@@ -46,7 +46,8 @@ try {
 
   const now = Date.now();
   const ago = (minutes: number) => new Date(now - minutes * MINUTE_MS).toISOString();
-  const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, stderr: "inherit" }).stdout.toString().trim();
+  const GIT_IDENTITY = { GIT_AUTHOR_NAME: "sample", GIT_AUTHOR_EMAIL: "sample@example.com", GIT_COMMITTER_NAME: "sample", GIT_COMMITTER_EMAIL: "sample@example.com" };
+  const git = (...args: string[]) => Bun.spawnSync(["git", ...args], { cwd: repo, env: { ...process.env, ...GIT_IDENTITY }, stderr: "inherit" }).stdout.toString().trim();
   const writeJsonl = (path: string, entries: readonly object[]) => {
     mkdirSync(join(path, ".."), { recursive: true });
     writeFileSync(path, entries.map((entry) => `${JSON.stringify(entry)}\n`).join(""));

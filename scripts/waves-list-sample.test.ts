@@ -17,7 +17,7 @@ test("the sample prints one complete waves.list answer and leaves the given home
   const homes = { PI_CODING_AGENT_DIR: join(root, "agent"), MEMORY_STORE_ROOT: join(root, "stores"), HOME: join(root, "home") };
   for (const dir of Object.values(homes)) mkdirSync(dir);
   try {
-    const sample = Bun.spawn(["bun", join(import.meta.dir, "waves-list-sample.ts")], { env: { ...process.env, ...homes }, stdout: "pipe", stderr: "inherit" });
+    const sample = Bun.spawn(["bun", join(import.meta.dir, "waves-list-sample.ts")], { env: { ...process.env, ...homes, BUN_RUNTIME_TRANSPILER_CACHE_PATH: "0" }, stdout: "pipe", stderr: "inherit" });
     const stdout = await new Response(sample.stdout).text();
     expect(await sample.exited).toBe(0);
 
