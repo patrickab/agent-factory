@@ -1,5 +1,5 @@
 /**
- * `agent-factory/answers`: the answer types of `waves.list`, `brainstorm.get` and `plans.get` and every type and
+ * `agent-factory/answers`: the answer types of `waves.list`, `brainstorm.get`, `plans.get` and `insights` and every type and
  * enumeration they reach, for clients such as gigachad-bot (contract `factory-answer-types`). Their one home: the
  * factory's modules import them from here.
  * - A closed set: it imports nothing, so a client type-checks it without Bun, node or Pi types (`answers.test.ts`)
@@ -8,7 +8,7 @@
  *   and a removed or retyped key path raises it (`answer-shapes.json` holds the committed shapes)
  */
 /** The current version of each published answer; a break of `brainstorm.get` raises `waves.list` too, which nests it. */
-export const ANSWER_VERSIONS = { "waves.list": 1, "brainstorm.get": 1, "plans.get": 1 } as const;
+export const ANSWER_VERSIONS = { "waves.list": 1, "brainstorm.get": 1, "plans.get": 1, insights: 1 } as const;
 /** A brainstorm record's item as memory-store stores it: its record's fields beside these. */
 export type BrainstormItem = { id: string; seq: number; at: string; by: string } & Record<string, unknown>;
 
@@ -475,6 +475,48 @@ export interface AgentRun {
   /** The first-turn usages of its sessions summed; null without one. */
   firstTurn: Usage | null;
   active: boolean;
+}
+// Insights (contract insights-answer): dollars and ms, unrounded; null means unknown, never 0 for unknown.
+
+/** Five-number summary of `n` known values; quartiles interpolated linearly between closest ranks (numpy's default). */
+export type FiveNumbers = { min: number; q1: number; median: number; q3: number; max: number; n: number };
+/** A task of the scope that left `pending`. `cost`: its own runs and its scouts', its reviews not counted; `rounds`: 0 without a coder or documenter row. */
+export type InsightTask = { wave: string; key: string; title: string; durationMs: number | null; cost: number | null; rounds: number };
+/** An agent row strictly above its role's `threshold` (Q3 + 1.5 × IQR within the scope); `agent`: its `<type>:<id>` handle. Never on cost. */
+export type InsightOutlier = { metric: "wallMs" | "output"; agent: string; wave: string; tag: string; value: number; roleMedian: number; threshold: number };
+/** One role's rows of the scope. `tokensByKind`: its rows' tokens by kind (`reasoning` is part of `output`); `cost` a separate total. */
+export interface RoleInsight {
+  agents: number;
+  input: InputTokens;
+  output: OutputTokens;
+  cost: number | null;
+  tokensByKind: { uncached: number; cacheRead: number; cacheWrite: number; output: number; reasoning: number };
+  wallMs: { sum: number | null; median: number | null };
+  turns: number;
+  failedCalls: number;
+  box: { cost: FiveNumbers | null; wallMs: FiveNumbers | null; output: FiveNumbers | null };
+  outliers: InsightOutlier[];
+}
+/** One run of a wave on its timeline: ms since the wave began; `endMs` null when its time at work is unknown. */
+export type InsightLane = { agent: string; role: AgentType; name: string; startMs: number; endMs: number | null };
+/** One landed plan's waves in scope, per done task; every per-task figure is null at 0 done tasks. */
+export type TrendPoint = { plan: string; landedAt: string; tasks: number; costPerTask: number | null; durationPerTask: number | null; cacheShare: number | null; roundsPerTask: number | null };
+/** The `insights` answer: every final wave's kept figures (`all`), or one wave's (`wave`). `lanes` only for a wave, `trend` only for all. */
+export interface Insights {
+  version: number;
+  scope: { kind: "all" } | { kind: "wave"; wave: string; tag: string; plan: string };
+  /** ISO, when computed. */
+  at: string;
+  waves: number;
+  /** The note on which figures are estimates. */
+  estimated: string;
+  /** `cacheShare`: cache reads over all input tokens of every row, 0..1; null without input tokens. */
+  totals: { cost: number | null; wallMs: number | null; tasks: number; cacheShare: number | null };
+  tasks: InsightTask[];
+  roles: Partial<Record<AgentType, RoleInsight>>;
+  taskBox: { durationMs: FiveNumbers | null; cost: FiveNumbers | null };
+  lanes: InsightLane[] | null;
+  trend: TrendPoint[] | null;
 }
 /** Data a derivation could not know; `why`: one line. */
 export interface Unknown {

@@ -77,13 +77,13 @@ const EDITING_TOOLS = {
 const SCOUT_TOOLS = { actions: [], factoryTools: ["git", "map_read", "map_write"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
 // Its actions act on its own wave only (`factory-tool.ts`)
 const ORCHESTRATOR_TOOLS = {
-  actions: ["waves.add", "tasks.update", "tasks.retry", "tasks.cancel", "tasks.message", "waves.table"] as const,
+  actions: ["waves.add", "tasks.update", "tasks.retry", "tasks.cancel", "tasks.message", "waves.table", "insights"] as const,
   factoryTools: ["factory", "scout", "feedback", "contract_write", "map_read", "ask_supervisor", "orchestration_done"],
   otherTools: [...READING_AND_BASH_TOOLS, ...PRUNING_TOOLS],
 } satisfies RoleTools;
 const ARCHITECT_TOOLS = { actions: [], factoryTools: ["map_read", "contract_write", "architect_done"], otherTools: READING_AND_BASH_TOOLS } satisfies RoleTools;
 const REVIEWER_TOOLS = {
-  actions: ["waves.table"] as const,
+  actions: ["waves.table", "insights"] as const,
   factoryTools: ["factory", "read_diff", "scout", "feedback", "notify_supervisor", "submit_verdict"],
   otherTools: READING_AND_BASH_TOOLS,
 } satisfies RoleTools;
@@ -235,6 +235,7 @@ export const SUPERVISOR_TOOLS = {
     "waves.cancel",
     "waves.message",
     "waves.table",
+    "insights",
     "brainstorm.open",
     "contracts.apply",
     "decisions.list",

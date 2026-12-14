@@ -12,7 +12,7 @@ import type { ContractChange } from "../wave/contracts.ts";
 import type { Notice } from "../notify/notify.ts";
 import type { TaskView } from "../task/task-views.ts";
 import type { ProofView } from "../wave/gates-prove.ts";
-import type { Finding, MinorFinding, SessionFigures, SlotWait, Timeout, WaveTable, WaveTableRow, WaveUpdate, WaveView } from "../answers.ts";
+import type { Finding, InsightOutlier, Insights, MinorFinding, SessionFigures, SlotWait, Timeout, WaveTable, WaveTableRow, WaveUpdate, WaveView } from "../answers.ts";
 import { timeoutText } from "../base/run.ts";
 import type { ScoutView } from "../agents/scouts.ts";
 import { isFinal } from "../task/state.ts";
@@ -346,6 +346,51 @@ export function waveTableCard(table: WaveTable): FactoryCard {
     id: short(table.wave),
     rows: [...row("at", table.at), ...flowRows(table.flow), ...row("estimated", table.estimated)],
     text: ["Agents:", fenced(csv(table.rows, agentColumns), "csv"), "By role:", fenced(csv(sums, sumColumns), "csv")].join("\n"),
+  });
+}
+
+const PERCENT = 100;
+const knownDuration = (ms: number | null): string => (ms === null ? "?" : duration(ms));
+const share = (fraction: number | null): string => (fraction === null ? "?" : `${Math.round(fraction * PERCENT)}%`);
+const perTask = (value: number | null): string => (value === null ? "?" : value.toFixed(RATE_DECIMALS));
+/** Outliers shown per role and metric; the answer keeps all of them (over the whole history they filled most of the text). */
+const SHOWN_OUTLIERS = 3;
+const OUTLIER_METRICS: readonly InsightOutlier["metric"][] = ["wallMs", "output"];
+
+/** Per role and metric: the count of its outliers, then the `SHOWN_OUTLIERS` with the largest value. */
+function outlierLines(roles: Insights["roles"]): string[] {
+  const shown = (metric: InsightOutlier["metric"], value: number): string => (metric === "wallMs" ? duration(value) : String(value));
+  return Object.entries(roles).flatMap(([role, insight]) =>
+    OUTLIER_METRICS.flatMap((metric) => {
+      const outliers = insight!.outliers.filter((outlier) => outlier.metric === metric);
+      if (outliers.length === 0) return [];
+      const largest = [...outliers].sort((a, b) => b.value - a.value).slice(0, SHOWN_OUTLIERS);
+      const { roleMedian, threshold } = outliers[0];
+      const head = `${role} ${metric}: ${plural(outliers.length, "outlier")} > ${shown(metric, threshold)} (role median ${shown(metric, roleMedian)})`;
+      return [head, ...largest.map(({ agent, tag, value }) => `  ${agent} (${tag}) ${shown(metric, value)}`)];
+    }),
+  );
+}
+
+/** The `insights` answer for an agent: totals, a line per role, the outliers by role and metric and, over all waves, a line per landed plan. */
+export function insightsCard(answer: Insights): FactoryCard {
+  const { scope, totals } = answer;
+  const roleLines = Object.entries(answer.roles).map(([role, insight]) => {
+    const { agents, cost, wallMs, output, turns, failedCalls } = insight!;
+    return `${role}: ${plural(agents, "agent")}, ${dollars(cost)}, median wall ${knownDuration(wallMs.median)}, output ${output.total}, ${plural(turns, "turn")}, ${failedCalls} failed calls`;
+  });
+  const outliers = outlierLines(answer.roles);
+  const trendLines = (answer.trend ?? []).map(
+    (point) =>
+      `${point.plan} landed ${point.landedAt}: ${plural(point.tasks, "done task")}, ${dollars(point.costPerTask)}/task, ${knownDuration(point.durationPerTask)}/task, ${perTask(point.roundsPerTask)} rounds/task, cache ${share(point.cacheShare)}`,
+  );
+  const totalsLine = `${plural(answer.waves, "wave")}, ${plural(totals.tasks, "task")}, ${dollars(totals.cost)}, wall ${knownDuration(totals.wallMs)}, cache ${share(totals.cacheShare)}`;
+  const sections = [`Totals: ${totalsLine}`, "By role:", ...roleLines, ...(outliers.length === 0 ? [] : ["Outliers:", ...outliers]), ...(trendLines.length === 0 ? [] : ["Trend per landed plan:", ...trendLines])];
+  const title = scope.kind === "wave" ? `insights of wave ${scope.tag}` : "insights of all waves";
+  return card("action", "quiet", title, {
+    ...(scope.kind === "wave" ? { tag: scope.tag, id: short(scope.wave) } : {}),
+    rows: [...row("at", answer.at), ...row("estimated", answer.estimated)],
+    text: sections.join("\n"),
   });
 }
 

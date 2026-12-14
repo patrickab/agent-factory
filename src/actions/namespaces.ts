@@ -17,6 +17,7 @@ import { CONTRACTS } from "./actions-contracts.ts";
 import { DECISIONS } from "./actions-decisions.ts";
 import { GATES } from "./actions-gates.ts";
 import { helpNamespace } from "./actions-help.ts";
+import { INSIGHTS } from "./actions-insights.ts";
 import { noticesNamespace } from "./actions-notices.ts";
 import { PLANS } from "./actions-plans.ts";
 import { SCOUTS } from "./actions-scouts.ts";
@@ -37,6 +38,7 @@ export const NAMESPACES = [
   DECISIONS,
   GATES,
   helpNamespace((): Readonly<Record<string, ActionSpec>> => ACTIONS),
+  INSIGHTS,
   noticesNamespace(namespaceNotices),
   PLANS,
   SCOUTS,

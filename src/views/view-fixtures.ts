@@ -7,12 +7,13 @@
  */
 import type { Item } from "memory-store";
 import type { TaskView } from "../task/task-views.ts";
-import { ANSWER_VERSIONS, type WaveTable, type AgentRow, type ArchitectView, type BrainstormAnswer, type BrainstormLook, type PlanAnswer, type PlanSpecification, type PlanState, type PlanView, type WavesListAnswer, type WaveView } from "../answers.ts";
+import { ANSWER_VERSIONS, type WaveTable, type WaveTableRow, type AgentType, type Insights, type SessionFigures, type AgentRow, type ArchitectView, type BrainstormAnswer, type BrainstormLook, type PlanAnswer, type PlanSpecification, type PlanState, type PlanView, type WavesListAnswer, type WaveView } from "../answers.ts";
 import type { EndedFold } from "../wave/wave-record.ts";
 import type { ProofView } from "../wave/gates-prove.ts";
 import { brainstormGraph, type GraphAgentInput } from "../plan/brainstorm-graph.ts";
 import { planNameOf } from "../plan/plan-store.ts";
 import { planStageFields, specificationState } from "./plan-answer.ts";
+import { insightsOf, type InsightWave } from "../stats/insights.ts";
 import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";
@@ -334,12 +335,51 @@ function planSample(): PlanAnswer {
   return { version: ANSWER_VERSIONS["plans.get"], plan: PLAN, ...planStageFields(plan), specifications, waves, unknown: [] };
 }
 
-type AnswerSamples = { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer };
+/** A table row with session figures; `rounds`: a coder's rounds after its first. */
+function tableRow(role: AgentType, id: string, wallMs: number, output: number, cost: number, rounds?: number): WaveTableRow {
+  const figures: SessionFigures = {
+    output: { total: output, reasoning: output / 4, toolArguments: output / 4, text: output / 2 },
+    input: { total: output * 10, cacheRead: output * 8, cacheWrite: output, uncached: output },
+    tools: { read: { calls: 3, outTokens: 30, inTokens: 900 } },
+    failedCalls: 1,
+    turns: 4,
+    peakContext: output * 5,
+    waitingMs: 0,
+  };
+  const coder = rounds === undefined ? {} : { coder: { outputBeforeFirstChange: output / 2, linesChanged: 40, linesPerThousandOutput: 40_000 / output, rounds: Array.from({ length: rounds }, (_, index) => ({ round: index + 2, trigger: "review" as const })) } };
+  return { role, name: id, id, tier: "big", model: "test/big", figures, wallMs, cost, ...coder };
+}
 
-/** One full answer of `waves.list`, `brainstorm.get` and `plans.get` each, over one fixture brainstorm, plan and waves. */
+/** A merged wave of `PLAN`: an orchestrator, a reviewer, a coder per task and five scouts, the last one far slower. */
+function insightWave(id: string, tag: string, began: string, ended: string, keys: readonly string[]): InsightWave {
+  const taskIds = keys.map((key) => `${key}0000-1111-4222-8333-944445555666`);
+  const coders = taskIds.map((taskId, index) => tableRow("coder", `coder:${taskId}`, 600_000 * (index + 1), 20_000, 2.5, index));
+  const scoutTimes = [60_000, 90_000, 120_000, 150_000, 900_000];
+  const scouts = scoutTimes.map((time, index) => tableRow("scout", `scout:${id.slice(0, 8)}-${index}`, time, 1000, 0.1));
+  const rows = [tableRow("orchestrator", `orchestrator:${id}`, 1_200_000, 8000, 1.2), tableRow("reviewer", `reviewer:${id}`, 300_000, 3000, 0.8), ...coders, ...scouts];
+  // The scouts work for the first task; the orchestrator and reviewer for none.
+  const runs = rows.map(({ id: agent, role, wallMs, cost }, index) => {
+    const coderIndex = coders.findIndex((coder) => coder.id === agent);
+    const task = coderIndex !== -1 ? taskIds[coderIndex] : role === "scout" ? taskIds[0] : null;
+    return { id: agent, type: role, task, started: began, time: wallMs, usage: { input: index, output: index, cacheRead: 0, cacheWrite: 0, cost: cost ?? 0 } };
+  });
+  const tasks = keys.map((key, index) => ({ key, id: taskIds[index], state: "done" as const, time: 600_000 * (index + 1) }));
+  const table: WaveTable = { ...EMPTY_TABLE, wave: id, tag, plan: PLAN, at: ended, rows, estimated: "Estimated: tool argument and result tokens are characters divided by 4." };
+  return { id, tag, plan: PLAN, began, ended, table, runs, tasks, titles: Object.fromEntries(keys.map((key) => [key, `feat: ${key}`])) };
+}
+
+/** `insights` over all waves: two merged waves of `PLAN`, which landed. */
+function insightsSample(): Insights {
+  const waves = [insightWave(WAVE_ID, "factory/w1", "2025-01-02T10:00:00.000Z", "2025-01-02T10:30:00.000Z", ["record", "store"]), insightWave("77b0c2e1-0000-4000-8000-000000000000", "factory/w0", "2025-01-02T09:00:00.000Z", "2025-01-02T09:40:00.000Z", ["fold"])];
+  return insightsOf({ scope: "all", waves, landings: [{ plan: PLAN, landedAt: "2025-01-02T10:45:00.000Z" }], at: NOW });
+}
+
+type AnswerSamples = { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer; insights: Insights };
+
+/** One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan and waves. */
 export function answerSamples(): AnswerSamples {
   const look = brainstormLook();
-  return { "waves.list": wavesListSample(look), "brainstorm.get": brainstormSample(look), "plans.get": planSample() };
+  return { "waves.list": wavesListSample(look), "brainstorm.get": brainstormSample(look), "plans.get": planSample(), insights: insightsSample() };
 }
 
 /** An answer's shape: its version and each key path (`waves[].tasks[].key`) to the JSON types seen there, sorted and joined by `|`. */

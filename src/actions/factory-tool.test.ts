@@ -47,11 +47,18 @@ test("offeredActions(\"supervisor\") leaves out the repair actions, which stay c
 const OFFERED_BY_ROLE: Record<string, ActionName[]> = {
   coder: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
   documenter: ["help", "tasks.list", "tasks.get", "tasks.diff", "waves.get"],
-  reviewer: ["waves.table"],
+  reviewer: ["waves.table", "insights"],
   scout: [],
-  orchestrator: ["waves.add", "tasks.update", "tasks.retry", "tasks.cancel", "tasks.message", "waves.table"],
+  orchestrator: ["waves.add", "tasks.update", "tasks.retry", "tasks.cancel", "tasks.message", "waves.table", "insights"],
   architect: [],
 };
+
+test("insights is offered to exactly the roles offered waves.table: orchestrator, reviewer and supervisor", () => {
+  const roles: ToolRole[] = [...AGENT_ROLES, "supervisor"];
+  const offeredInsights = roles.filter((role) => offeredActions(role).includes("insights"));
+  expect(offeredInsights).toEqual(roles.filter((role) => offeredActions(role).includes("waves.table")));
+  expect(offeredInsights.sort()).toEqual(["orchestrator", "reviewer", "supervisor"]);
+});
 
 test.each([...AGENT_ROLES])("offeredActions(%s) is the role's declared list", (role) => {
   expect(offeredActions(role)).toEqual(OFFERED_BY_ROLE[role]!);
