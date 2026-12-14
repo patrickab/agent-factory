@@ -5,10 +5,10 @@
  * - A standalone task joins when it comes from a brainstorm record (`from`)
  * - A plan reads cancelled when every store has waves, all of them cancelled, and none landed
  * - Timeline facts come from records already kept: a wave's span from its look (`began`, `ended`), a task's from its
- *   view (`taskSpan`), an agent's last fact from the looks' `lastFacts`, a merged task's commit title from git
+ *   view (`taskSpan`), an agent's last fact from the looks' `lastFacts`, merged tasks' commit titles from one git call per repository
  */
 import { ANSWER_VERSIONS, type BrainstormAnswer, type BrainstormLook } from "../answers.ts";
-import { commitTitleIfPresent } from "../base/git.ts";
+import { commitTitlesIfPresent } from "../base/git.ts";
 import { runCommand } from "../base/run.ts";
 import { brainstormGraph, type GraphAgentInput, type GraphPlanInput, type GraphTaskInput, type GraphWaveInput, type PlanStatus } from "../plan/brainstorm-graph.ts";
 import { isPlanLanded, planNamesByStore } from "../plan/plan-store.ts";
@@ -39,11 +39,23 @@ async function planStatusOf(stores: readonly string[], wavesOfStore: Map<string,
   return stores.every(isStoreAbandoned) ? "cancelled" : "building";
 }
 
+type CommitTitles = Map<string, { hash: string; title: string }>;
+
+/** The titles of the merged commits of `views`, in one git call per repository. */
+async function mergedCommitTitles(views: readonly TaskView[]): Promise<CommitTitles> {
+  const mergedByRepo = new Map<string, string[]>();
+  for (const view of views) {
+    if (view.merged !== null) mergedByRepo.set(view.repo, [...(mergedByRepo.get(view.repo) ?? []), view.merged]);
+  }
+  const titles = await Promise.all([...mergedByRepo].map(([repo, commits]) => commitTitlesIfPresent(runCommand, repo, commits)));
+  return new Map(titles.flatMap((repoTitles) => [...repoTitles]));
+}
+
 /** The graph's input of a started task: its span, and its commit once its change merged (and is still in its repository). */
-async function startedTaskInput(view: TaskView): Promise<GraphTaskInput> {
+function startedTaskInput(view: TaskView, commits: CommitTitles): GraphTaskInput {
   const task = { id: view.id, title: view.title, state: view.state ?? ("pending" as const), span: taskSpan(view) };
-  const commit = view.merged === null ? null : await commitTitleIfPresent(runCommand, view.repo, view.merged);
-  return commit === null ? task : { ...task, commit };
+  const commit = view.merged === null ? undefined : commits.get(view.merged);
+  return commit === undefined ? task : { ...task, commit };
 }
 
 export async function brainstormAnswer(look: BrainstormLook): Promise<BrainstormAnswer> {
@@ -63,22 +75,24 @@ export async function brainstormAnswer(look: BrainstormLook): Promise<Brainstorm
     const { view, agents: waveRuns, taskLooks, lastFacts, began, ended } = await lookWave(file.declaration.id, openWaves, read);
     // A run of the wave hangs under its task, else under the wave.
     const waveAgents: GraphAgentInput[] = waveRuns.map((run) => ({ run, lastFact: lastFacts.get(run.id) ?? null, parentId: run.task ?? view.id }));
-    const tasks = await Promise.all(view.tasks.map(async (task) => {
-      const look = taskLooks.get(task.key);
-      // Not started, or started with its record gone: no launch is known.
-      return look === undefined ? { id: task.id, title: task.title, state: task.state, span: null } : startedTaskInput(look.view);
-    }));
+    // Not started, or started with its record gone: no launch is known.
+    const taskEntries = view.tasks.map((task) => ({ task, started: taskLooks.get(task.key)?.view }));
     const specifications = servedSpecifications(file.declaration.specifications, specificationsOf(planName));
     const span = began === null ? null : { start: began, end: ended };
-    const wave: GraphWaveInput = { id: view.id, tag: view.tag, title: view.title, planName, stage: view.stage, specifications, span, tasks };
-    return { wave, agents: waveAgents };
+    const wave = { id: view.id, tag: view.tag, title: view.title, planName, stage: view.stage, specifications, span };
+    return { wave, taskEntries, agents: waveAgents };
   }));
-  const waves = waveLooks.map(({ wave }) => wave);
   const agents = waveLooks.flatMap((waveLook) => waveLook.agents);
   const plans: GraphPlanInput[] = await Promise.all([...storesOf].map(async ([planName, stores]) => ({ planName, status: await planStatusOf(stores, wavesOfStore) })));
   const standalone = [...records.values()].filter((record) => record.repo === look.repo && record.wave === null && (record.from?.length ?? 0) > 0);
   const standaloneLooks = await Promise.all(standalone.map(async (record) => ({ record, look: await taskLook(record, await taskWave(record)) })));
-  const tasks = await Promise.all(standaloneLooks.map(async ({ record, look }) => ({ ...(await startedTaskInput(look.view)), from: record.from ?? [] })));
+  const startedViews = [...waveLooks.flatMap(({ taskEntries }) => taskEntries.flatMap(({ started }) => started ?? [])), ...standaloneLooks.map(({ look }) => look.view)];
+  const commits = await mergedCommitTitles(startedViews);
+  const waves: GraphWaveInput[] = waveLooks.map(({ wave, taskEntries }) => ({
+    ...wave,
+    tasks: taskEntries.map(({ task, started }) => started === undefined ? { id: task.id, title: task.title, state: task.state, span: null } : startedTaskInput(started, commits)),
+  }));
+  const tasks = standaloneLooks.map(({ record, look }) => ({ ...startedTaskInput(look.view, commits), from: record.from ?? [] }));
   // A task's reviewer outside a wave belongs to no task by its run (contract metrics): its record names the parent.
   for (const { record, look } of standaloneLooks) {
     const lastFacts = taskLastFacts(look);

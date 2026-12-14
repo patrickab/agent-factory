@@ -282,12 +282,15 @@ export async function diffFileCountsIfPresent(exec: Exec, root: string, base: st
   return ifPresent(diffFileCounts(exec, root, base, tree));
 }
 
-/** The short hash and subject line of `commit`, or null when it is no longer in the repository. */
-export async function commitTitleIfPresent(exec: Exec, root: string, commit: string): Promise<{ hash: string; title: string } | null> {
-  const line = await ifPresent(git(exec, root, ["log", "-1", "--format=%h%x00%s", commit]));
-  if (line === null) return null;
-  const [hash = "", title = ""] = line.split("\0");
-  return { hash, title };
+/** The short hash and subject line of each of `commits` (full hashes) still in the repository, by full hash: one git spawn. */
+export async function commitTitlesIfPresent(exec: Exec, root: string, commits: readonly string[]): Promise<Map<string, { hash: string; title: string }>> {
+  if (commits.length === 0) return new Map();
+  const output = await git(exec, root, ["log", "--no-walk", "--ignore-missing", "--format=%H%x00%h%x00%s", ...commits]);
+  const lines = output.split("\n").filter((line) => line !== "");
+  return new Map(lines.map((line) => {
+    const [full = "", hash = "", title = ""] = line.split("\0");
+    return [full, { hash, title }] as const;
+  }));
 }
 
 /**
