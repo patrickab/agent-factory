@@ -21,7 +21,7 @@ import { listWaves, noteToSupervisor } from "../wave/wave-store.ts";
 import { declareWave } from "../wave/wave-declare.ts";
 import { updateWave } from "../wave/wave-update.ts";
 import { architectContracts, architectPending, startArchitect } from "./architect.ts";
-import { findBrainstorm, lookBrainstorm, type Brainstorm } from "./brainstorm.ts";
+import { findBrainstorm, latestBrainstormSession, lookBrainstorm, type Brainstorm } from "./brainstorm.ts";
 import { recordGraph } from "./brainstorm-graph.ts";
 import { createPlanStore, isPlanLanded, planSpecificationOf, specificationMarkdown, specificationRepo, WAVE_PLAN_STEPS } from "./plan-store.ts";
 
@@ -308,8 +308,10 @@ export async function performUserCall(
   const item = await log.perform(USER_ROLE, userOp, data, USER_ROLE);
   const planName = approvalPlanName(record, item);
   if (planName === undefined) return { item, started: null };
+  // A view opened for no session writes without an origin: the session that last opened this brainstorm takes its waves.
+  const origin = context.origin ?? latestBrainstormSession(brainstorm.repo) ?? undefined;
   try {
-    return { item, started: await startApprovedPlan(brainstorm.repo, planName, context) };
+    return { item, started: await startApprovedPlan(brainstorm.repo, planName, { ...context, origin }) };
   } catch (error) {
     if (!(error instanceof FactoryError)) throw error;
     throw new FactoryError(error.code, `brainstorm.call: ${item!.id} was written, but the plan ${planName} did not start: ${error.message}`);

@@ -10,9 +10,10 @@ import { callAction } from "../core.ts";
 import { git, noted, runnerHolding, until } from "../task/core-test-kit.ts";
 import { liveWaveRunners, pokeWave, waveLockPath, wavePokePath, waveReviewsDir, appendWaveEvent } from "./wave-store.ts";
 import { listTasks, writeTask } from "../task/tasks.ts";
+import { lookWave } from "./wave-views.ts";
 import { runWave } from "./wave-runner.ts";
 import { startWaveTasks } from "./wave-task-start.ts";
-import { BRANCH, caseDir, commit, expectLandedAsOne, getWave, holding, waveHeldSlots, setState, taskId, taskRecord, timeline, useWaveFixture, WAVE, waveRepo } from "./wave-test-kit.ts";
+import { BRANCH, caseDir, commit, expectLandedAsOne, getWave, holding, waveHeldSlots, setState, taskId, taskRecord, timeline, useWaveFixture, WAVE, waveRepo, seedAgentRecord } from "./wave-test-kit.ts";
 import type { WaveView } from "../answers.ts";
 import { NO_USAGE } from "../base/util.ts";
 
@@ -174,20 +175,22 @@ describe("the wave's view", () => {
   });
 
   /** b rests `reviewing` after a merging a; the reviewer's session was written after b came to rest. */
-  const silentSince = async (isVerdictRecorded: boolean) => {
+  const reviewerLook = async (isVerdictRecorded: boolean) => {
     await waveRepo(undefined, "reviewing");
     setState("a", "merging");
     const bId = (await getWave()).tasks.find((task) => task.key === "b")?.id as string;
     if (isVerdictRecorded) await appendWaveEvent(WAVE(), { kind: "task_review", key: "b", taskId: bId, round: 1, tree: "t", base: "b", change: "c", contracts: null, sessionId: null, agent: { tier: "small", model: "test/reviewer", thinking: null }, verdict: "approved", status: "ok", findings: [], usage: NO_USAGE, wallMs: 0 });
     mkdirSync(waveReviewsDir(WAVE()), { recursive: true });
-    writeFileSync(join(waveReviewsDir(WAVE()), "reviewer.jsonl"), "{}\n");
+    writeFileSync(join(waveReviewsDir(WAVE()), "0_reviewer.jsonl"), "{}\n");
+    await seedAgentRecord(`reviewer:${WAVE()}`, "reviewer", { kind: "wave", id: WAVE() }, { dir: waveReviewsDir(WAVE()), id: "reviewer" });
     const end = join(caseDir, "runner-end");
     const runner = await runnerHolding(waveLockPath(WAVE()), WAVE(), { ...process.env, FAKE_RUNNER_END: end });
     try {
       await until(async () => (await liveWaveRunners(WAVE())).length === 1);
       const wave = await getWave();
       expect(wave.stage).toBe("building");
-      return wave.silentSince;
+      const reviewer = (await lookWave(WAVE())).agents.find((agent) => agent.type === "reviewer");
+      return { silentSince: wave.silentSince, isReviewerActive: reviewer?.active, reviewerSessionIds: reviewer?.sessionIds };
     } finally {
       writeFileSync(end, "");
       await runner.exited;
@@ -195,10 +198,19 @@ describe("the wave's view", () => {
   };
 
   test("(waves.get) of a building wave whose runner's lock is held: a recorded verdict is no silent reviewer", async () => {
-    expect(await silentSince(true)).toBeNull();
+    expect((await reviewerLook(true)).silentSince).toBeNull();
   });
 
   test("(waves.get) of a building wave whose runner's lock is held: an awaited verdict is", async () => {
-    expect(await silentSince(false)).not.toBeNull();
+    expect((await reviewerLook(false)).silentSince).not.toBeNull();
+  });
+
+  test("a reviewer is active from its launch, before it has written, and names its session", async () => {
+    const awaited = await reviewerLook(false);
+    expect([awaited.isReviewerActive, awaited.reviewerSessionIds]).toEqual([true, ["reviewer"]]);
+  });
+
+  test("a reviewer whose verdict is recorded is no longer active", async () => {
+    expect((await reviewerLook(true)).isReviewerActive).toBe(false);
   });
 });

@@ -8,9 +8,14 @@ const items = (...fields: Record<string, unknown>[]) => ({ seq: fields.length, i
 const logsOf = (partial: Partial<Logs>): Logs => ({ idea: items(), question: items(), decision: items(), plan: items(), specification: items(), point: items(), feedback: items(), ...partial });
 const wave = (stage: WaveStage, specifications: string[]): GraphWaveInput => ({ id: "w1", tag: "p/w1", title: "feat", planName: "p", stage, specifications, span: null, tasks: [{ id: "t1", title: "task", state: "pending", span: null }] });
 const plan = (status: PlanStatus = "building"): GraphPlanInput => ({ planName: "p", status });
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
 const agentIn = (id: string, cost: number, parent: { parentId: string } | { planName: string }, type: AgentRow["type"] = "coder", started = ""): GraphAgentInput => ({
   run: { id, type, origin: null, plan: null, wave: null, task: null, started, time: 0, agent: { tier: "big", model: "a/b", thinking: "high" }, tag: null, usage: { input: 10, output: 5, cacheRead: 3, cacheWrite: 2, cost }, context: null, cacheHit: null, firstTurn: { input: 50, output: 1, cacheRead: 150, cacheWrite: 0, cost: 0 }, status: "done", active: false, name: id, description: id },
   lastFact: null,
+=======
+const agentIn = (id: string, cost: number, parent: { parentId: string } | { planName: string }, type: AgentRow["type"] = "coder"): GraphAgentInput => ({
+  run: { id, type, origin: null, plan: null, wave: null, task: null, started: "", time: 0, agent: { tier: "big", model: "a/b", thinking: "high" }, tag: null, usage: { input: 10, output: 5, cacheRead: 0, cacheWrite: 0, cost }, sessionIds: [`s-${id}`], context: null, cacheHit: null, firstTurn: { input: 50, output: 1, cacheRead: 150, cacheWrite: 0, cost: 0 }, status: "done", active: false, name: id, description: id },
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
   ...parent,
 });
 const nodeOf = (graph: ReturnType<typeof brainstormGraph>, id: string) => graph.nodes.find((node) => node.id === id)!;

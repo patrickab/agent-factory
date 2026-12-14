@@ -123,10 +123,15 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
     const node = newNode("agent", run.id, isUntitled ? "" : run.description, run.status);
     runs.set(run.id, run);
     usageOf(node, [run.id]);
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
     node.agent = { role: run.type, tier: run.agent?.tier ?? null, model: run.agent?.model ?? null, thinking: run.agent?.thinking ?? null, cacheShare: cacheHitRate(run.firstTurn), handle: run.id };
     const isFactBeforeStart = lastFact === null || lastFact < run.started;
     node.span = { start: run.started, end: run.active ? null : isFactBeforeStart ? run.started : lastFact };
     draft.push({ node, parents: "planName" in parent ? planAgentParents(parent.planName) : [parent.parentId], work: null });
+=======
+    node.agent = { role: run.type, tier: run.agent?.tier ?? null, model: run.agent?.model ?? null, thinking: run.agent?.thinking ?? null, cacheShare: cacheHitRate(run.firstTurn), handle: run.id, sessionIds: run.sessionIds };
+    draft.push({ node, parents: "planName" in parent ? planRecordIds(parent.planName) : [parent.parentId], work: null });
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
   }
 
   const nodeIds = new Set(draft.map(({ node }) => node.id));

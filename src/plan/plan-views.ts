@@ -5,7 +5,7 @@
 import { readScouts, scoutLastFacts, sessionSummary } from "../task/task-views.ts";
 import type { AgentRow, ArchitectTurnView, ArchitectView, PlanView, Usage } from "../answers.ts";
 import { architectJob } from "./architect.ts";
-import { readAgentRecords, sessionFile } from "../agents/agent-runs.ts";
+import { agentSessionIds, readAgentRecords, sessionFile } from "../agents/agent-runs.ts";
 import { addUsage, NO_USAGE } from "../base/util.ts";
 import { readJob } from "../base/job.ts";
 import { runsUsage, sumKnown } from "../agents/metrics.ts";
@@ -23,10 +23,17 @@ export async function planView(store: string): Promise<PlanView | null> {
  */
 export async function planLook(store: string): Promise<{ view: PlanView; lastFacts: Map<string, string> } | null> {
   const scouts = await readScouts({ kind: "plan", id: store });
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
   const architectRead = await readArchitect(store);
   if (architectRead === null && scouts.length === 0) return null;
   const architect = architectRead?.view ?? null;
   const architectRows = architect === null ? [] : [architectAgentRow(store, architect)];
+=======
+  const architect = await architectView(store);
+  if (architect === null && scouts.length === 0) return null;
+  const architectRecords = await readAgentRecords({ kind: "plan", id: store });
+  const architectRows = architect === null ? [] : [architectAgentRow(store, architect, agentSessionIds(architectRecords, `architect:${store}`))];
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
   const place = { origin: null, plan: store, wave: null, task: null };
   const agents = byStarted([...architectRows, ...scouts.map((scout) => scoutAgentRow(scout, place, null))]);
   const lastFacts = new Map(scoutLastFacts(scouts));
@@ -79,10 +86,10 @@ async function readArchitect(store: string): Promise<{ view: ArchitectView; ende
   return { view, ended };
 }
 
-function architectAgentRow(store: string, architect: ArchitectView): AgentRow {
+function architectAgentRow(store: string, architect: ArchitectView, sessionIds: string[]): AgentRow {
   const latest = architect.turns.at(-1)!;
   const caller = { origin: null, plan: store, wave: null, task: null, started: architect.turns[0]!.at, time: architect.time, agent: architect.agent, tag: null, status: latest.state, active: latest.state === "running", name: "architect", description: latest.error ?? latest.state };
-  return agentRow(`architect:${store}`, caller, architect);
+  return agentRow(`architect:${store}`, caller, { ...architect, sessionIds });
 }
 
 /** Every plan with an architect turn. */

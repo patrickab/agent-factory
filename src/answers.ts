@@ -333,7 +333,7 @@ export type GraphSpan = { start: string; end: string | null };
 /** A merged task's commit: git's short hash and its subject line. */
 export type GraphCommit = { hash: string; title: string };
 /** An agent node's launch (null while none is recorded), first-request cache share and its `contexts.get` handle. */
-export type GraphAgent = { role: AgentRow["type"]; tier: string | null; model: string | null; thinking: string | null; cacheShare: number | null; handle: string };
+export type GraphAgent = { role: AgentRow["type"]; tier: string | null; model: string | null; thinking: string | null; cacheShare: number | null; handle: string; sessionIds: string[] };
 /**
  * `state`: a wave's stage, a task's state, an agent's status; null for a brainstorm record.
  * `cost` (dollars, unrounded) and `tokens`: an agent's own; a plan's, wave's and task's those of the agents below it; null: unknown.
@@ -502,6 +502,8 @@ export interface AgentRow extends AgentRun {
   context: number | null;
   /** `cacheHitRate(usage)`: cache reads over all input tokens, 0..1; null without input tokens. */
   cacheHit: number | null;
+  /** The Pi session ids of all its sessions (`findSession`), oldest first: an orchestrator, reviewer and coder have one, an architect one per turn, a scout one; empty when none is known. */
+  sessionIds: string[];
   /** Its state in its type's own words. */
   status: string;
   name: string;

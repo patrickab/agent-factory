@@ -10,7 +10,7 @@ import type { AgentLaunch, Finding, GraphSpan, MinorFinding, NoteData, Settings,
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DONE_REFUSAL, liveRunners, MERGING_REFUSAL, refusesDone } from "./launch.ts";
-import { latestSessionFile, readAgentRecords, sessionFile, type AgentCaller } from "../agents/agent-runs.ts";
+import { agentSessionIds, latestSessionFile, readAgentRecords, sessionFile, type AgentCaller } from "../agents/agent-runs.ts";
 import { sessionEntries } from "./session-inbox.ts";
 import { factoryHome } from "../base/settings.ts";
 import { COMMIT_ASK_TYPE, isFactoryTurn, isFinal, isFactoryPrompt, messageText, rebuild, isResting, SNAPSHOT_VERSION, spentUntil, type RoundData, type TaskAgents, type Trigger, type Snapshot, type Spent } from "./state.ts";
@@ -242,7 +242,7 @@ export async function sessionSummary(sessionPath: string | null): Promise<Sessio
 }
 
 /** A scout's view, its own usage (contract runs: null once it began running without a session file), the tokens its session holds now and its first turn's usage. */
-export type ScoutRead = { view: ScoutView; usage: Usage | null; context: number | null; firstTurn: Usage | null };
+export type ScoutRead = { view: ScoutView; usage: Usage | null; context: number | null; firstTurn: Usage | null; sessionIds: string[] };
 
 /** The scouts started for `caller`, oldest first; their sessions from the caller's agent records. */
 export async function readScouts(caller: AgentCaller): Promise<ScoutRead[]> {
@@ -252,7 +252,7 @@ export async function readScouts(caller: AgentCaller): Promise<ScoutRead[]> {
     const sessionPath = await latestSessionFile(records, `scout:${view.id}`);
     const { ownUsage, context, firstTurnUsage } = await sessionSummary(sessionPath);
     const isUnknown = sessionPath === null && view.runningSince !== null;
-    return { view, usage: isUnknown ? null : (ownUsage ?? { ...NO_USAGE }), context, firstTurn: firstTurnUsage };
+    return { view, usage: isUnknown ? null : (ownUsage ?? { ...NO_USAGE }), context, firstTurn: firstTurnUsage, sessionIds: agentSessionIds(records, `scout:${view.id}`) };
   });
   return (await Promise.all(reads)).sort((a, b) => a.view.createdAt.localeCompare(b.view.createdAt));
 }

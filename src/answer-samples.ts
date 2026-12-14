@@ -321,6 +321,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "cacheWrite": 0,
               "cost": 1.5
             },
+            "sessionIds": [
+              "session-architect:agent-factory/waves"
+            ],
             "context": 4000,
             "cacheHit": 0.75,
             "firstTurn": null,
@@ -1098,6 +1101,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cacheWrite": 0,
             "cost": 1.5
           },
+          "sessionIds": [
+            "session-architect:agent-factory/waves"
+          ],
           "context": 4000,
           "cacheHit": 0.75,
           "firstTurn": null,
@@ -1128,6 +1134,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cacheWrite": 0,
             "cost": 1.5
           },
+          "sessionIds": [
+            "session-orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
+          ],
           "context": 4000,
           "cacheHit": 0.75,
           "firstTurn": null,
@@ -1158,6 +1167,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cacheWrite": 0,
             "cost": 1.5
           },
+          "sessionIds": [
+            "session-reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
+          ],
           "context": 4000,
           "cacheHit": 0.75,
           "firstTurn": null,
@@ -1188,6 +1200,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cacheWrite": 0,
             "cost": 1.5
           },
+          "sessionIds": [
+            "session-coder:record00-1111-4222-8333-944445555666"
+          ],
           "context": 4000,
           "cacheHit": 0.75,
           "firstTurn": null,
@@ -1218,6 +1233,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cacheWrite": 0,
             "cost": 1.5
           },
+          "sessionIds": [
+            "session-coder:actions0-1111-4222-8333-944445555666"
+          ],
           "context": 4000,
           "cacheHit": 0.75,
           "firstTurn": null,
@@ -1248,6 +1266,9 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "cacheWrite": 0,
             "cost": 1.5
           },
+          "sessionIds": [
+            "session-scout:5c0a1234-0000-4000-8000-000000000001"
+          ],
           "context": 4000,
           "cacheHit": 0.75,
           "firstTurn": null,
@@ -1676,11 +1697,18 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "model": "test/big",
               "thinking": null,
               "cacheShare": null,
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
               "handle": "orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
             },
             "span": {
               "start": "2025-01-02T10:00:00.000Z",
               "end": null
+=======
+              "handle": "orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+              "sessionIds": [
+                "session-orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
+              ]
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
             }
           },
           {
@@ -1707,11 +1735,18 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "model": "test/big",
               "thinking": null,
               "cacheShare": null,
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
               "handle": "reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
             },
             "span": {
               "start": "2025-01-02T10:01:00.000Z",
               "end": "2025-01-02T10:02:00.000Z"
+=======
+              "handle": "reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+              "sessionIds": [
+                "session-reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
+              ]
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
             }
           },
           {
@@ -1738,11 +1773,18 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "model": "test/big",
               "thinking": null,
               "cacheShare": null,
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
               "handle": "coder:record00-1111-4222-8333-944445555666"
             },
             "span": {
               "start": "2025-01-02T10:01:00.000Z",
               "end": "2025-01-02T10:02:00.000Z"
+=======
+              "handle": "coder:record00-1111-4222-8333-944445555666",
+              "sessionIds": [
+                "session-coder:record00-1111-4222-8333-944445555666"
+              ]
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
             }
           },
           {
@@ -1769,11 +1811,18 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "model": "test/big",
               "thinking": null,
               "cacheShare": null,
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
               "handle": "coder:actions0-1111-4222-8333-944445555666"
             },
             "span": {
               "start": "2025-01-02T10:01:00.000Z",
               "end": null
+=======
+              "handle": "coder:actions0-1111-4222-8333-944445555666",
+              "sessionIds": [
+                "session-coder:actions0-1111-4222-8333-944445555666"
+              ]
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
             }
           },
           {
@@ -1800,11 +1849,46 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
               "model": "test/big",
               "thinking": null,
               "cacheShare": null,
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
               "handle": "scout:5c0a1234-0000-4000-8000-000000000001"
             },
             "span": {
               "start": "2025-01-02T10:01:00.000Z",
               "end": null
+=======
+              "handle": "scout:5c0a1234-0000-4000-8000-000000000001",
+              "sessionIds": [
+                "session-scout:5c0a1234-0000-4000-8000-000000000001"
+              ]
+            }
+          },
+          {
+            "kind": "agent",
+            "id": "architect:agent-factory/waves",
+            "title": "done",
+            "state": "done",
+            "status": "building",
+            "cost": 1.5,
+            "tokens": {
+              "input": 10,
+              "output": 10
+            },
+            "from": [
+              "plan-1"
+            ],
+            "missing": [],
+            "needsOwner": false,
+            "agent": {
+              "role": "architect",
+              "tier": "big",
+              "model": "test/big",
+              "thinking": null,
+              "cacheShare": null,
+              "handle": "architect:agent-factory/waves",
+              "sessionIds": [
+                "session-architect:agent-factory/waves"
+              ]
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
             }
           }
         ],
@@ -2162,11 +2246,18 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null,
             "cacheShare": null,
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
             "handle": "orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
           },
           "span": {
             "start": "2025-01-02T10:00:00.000Z",
             "end": null
+=======
+            "handle": "orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "sessionIds": [
+              "session-orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
+            ]
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
           }
         },
         {
@@ -2193,11 +2284,18 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null,
             "cacheShare": null,
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
             "handle": "reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
           },
           "span": {
             "start": "2025-01-02T10:01:00.000Z",
             "end": "2025-01-02T10:02:00.000Z"
+=======
+            "handle": "reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "sessionIds": [
+              "session-reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
+            ]
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
           }
         },
         {
@@ -2224,11 +2322,18 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null,
             "cacheShare": null,
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
             "handle": "coder:record00-1111-4222-8333-944445555666"
           },
           "span": {
             "start": "2025-01-02T10:01:00.000Z",
             "end": "2025-01-02T10:02:00.000Z"
+=======
+            "handle": "coder:record00-1111-4222-8333-944445555666",
+            "sessionIds": [
+              "session-coder:record00-1111-4222-8333-944445555666"
+            ]
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
           }
         },
         {
@@ -2255,11 +2360,18 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null,
             "cacheShare": null,
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
             "handle": "coder:actions0-1111-4222-8333-944445555666"
           },
           "span": {
             "start": "2025-01-02T10:01:00.000Z",
             "end": null
+=======
+            "handle": "coder:actions0-1111-4222-8333-944445555666",
+            "sessionIds": [
+              "session-coder:actions0-1111-4222-8333-944445555666"
+            ]
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
           }
         },
         {
@@ -2286,11 +2398,46 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
             "model": "test/big",
             "thinking": null,
             "cacheShare": null,
+<<<<<<< 455dcdc2dab542a7083e6be47d42d1ce6b5b2f5f
             "handle": "scout:5c0a1234-0000-4000-8000-000000000001"
           },
           "span": {
             "start": "2025-01-02T10:01:00.000Z",
             "end": null
+=======
+            "handle": "scout:5c0a1234-0000-4000-8000-000000000001",
+            "sessionIds": [
+              "session-scout:5c0a1234-0000-4000-8000-000000000001"
+            ]
+          }
+        },
+        {
+          "kind": "agent",
+          "id": "architect:agent-factory/waves",
+          "title": "done",
+          "state": "done",
+          "status": "building",
+          "cost": 1.5,
+          "tokens": {
+            "input": 10,
+            "output": 10
+          },
+          "from": [
+            "plan-1"
+          ],
+          "missing": [],
+          "needsOwner": false,
+          "agent": {
+            "role": "architect",
+            "tier": "big",
+            "model": "test/big",
+            "thinking": null,
+            "cacheShare": null,
+            "handle": "architect:agent-factory/waves",
+            "sessionIds": [
+              "session-architect:agent-factory/waves"
+            ]
+>>>>>>> 4140cf781751407a56cd285eaf752a2512971e64
           }
         }
       ],
