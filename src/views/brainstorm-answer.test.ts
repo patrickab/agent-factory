@@ -4,11 +4,12 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { markBrainstormSession, openBrainstorm } from "../plan/brainstorm.ts";
 import { callAction } from "../core.ts";
-import { startPlanStore, caseDir, caseTests, fakeRecord, git, makeRepo, registeredRepo, spec, startWave, taskId, useCoreFixture } from "../task/core-test-kit.ts";
+import { writeFileSync } from "node:fs";
+import { startPlanStore, caseDir, caseTests, fakeRecord, git, makeRepo, registeredRepo, runnerHolding, spec, startWave, TASK_ENTRY, taskId, useCoreFixture, writeSession } from "../task/core-test-kit.ts";
 import { appendPlanEvent } from "../plan/plan-state.ts";
-import type { FactoryTree } from "../answers.ts";
-import { writeTask } from "../task/tasks.ts";
-import { appendWaveEvent, RECENT_WAVES_MS } from "../wave/wave-store.ts";
+import type { BrainstormGraph, FactoryTree } from "../answers.ts";
+import { taskLockPath, writeTask } from "../task/tasks.ts";
+import { appendWaveEvent, createWave, RECENT_WAVES_MS } from "../wave/wave-store.ts";
 
 useCoreFixture();
 
@@ -75,6 +76,49 @@ describe("waves", () => {
     expect([waveNode.id, waveNode.from.includes("plan-1") || waveNode.from.includes("specification-1")]).toEqual([id, true]);
     const statusOf = (nodeId: string) => graph.nodes.find((node) => node.id === nodeId)!.status;
     expect([statusOf("plan-1"), statusOf("plan-2")]).toEqual(["landed", "building"]);
+  });
+
+  test("the graph's timeline: a merged task's commit, a finished agent's span ends, an active one's is open, a queued wave has none", async () => {
+    mkdirSync(join(caseDir, "stores"));
+    Object.assign(process.env, { MEMORY_STORE_ROOT: join(caseDir, "stores") });
+    const repo = await registeredRepo();
+    const { plan: store } = await startPlanStore(repo);
+    const plans = (await openBrainstorm(repo)).logs.plan;
+    const planRecord = await plans.add({ plan_name: "timeline", approved: "yes" }, "user");
+    await plans.edit(planRecord.id, { factory_plans: [store] }, "factory", planRecord.seq);
+    const declare = async (tag: string, after: string[]) => {
+      const id = crypto.randomUUID();
+      await createWave({ id, repo, tag, plan: store, specifications: [], title: "feat: timeline", request: "r", branch: `main-${tag.replace("/", "-")}`, target: "main", base: "abc", origin: null, createdAt: "2026-01-01T00:00:00.000Z", overrides: {}, after });
+      return id;
+    };
+    const building = await declare("timeline/building", []);
+    const queued = await declare("timeline/queued", [building]);
+    const merged = git(repo, "rev-parse", "HEAD").trim();
+    const subject = git(repo, "log", "-1", "--format=%s").trim();
+    const stateEntry = (state: string, timestamp: string) => ({ type: "custom", customType: "factory-state", timestamp, data: { state, round: 1, reason: "test" } });
+    const done = { ...fakeRecord(taskId(1), repo), wave: building, plan: store };
+    const running = { ...fakeRecord(taskId(2), repo), wave: building, plan: store };
+    await writeTask(done);
+    await writeTask(running);
+    const mergeEntry = { type: "custom", customType: "factory-merge", timestamp: "2026-01-01T00:00:05.000Z", data: { ok: true, commit: merged, error: null, depsSynced: false } };
+    writeSession(done, [TASK_ENTRY, stateEntry("running", "2026-01-01T00:00:02.000Z"), mergeEntry, stateEntry("done", "2026-01-01T00:00:06.000Z")]);
+    writeSession(running, [TASK_ENTRY, stateEntry("running", "2026-01-01T00:00:03.000Z")]);
+    await appendWaveEvent(building, { kind: "tasks", tasks: [{ ...spec("done"), id: done.id }, { ...spec("running"), id: running.id }] });
+    for (const [key, record] of [["done", done], ["running", running]] as const) await appendWaveEvent(building, { kind: "task", key, taskId: record.id, sessionId: record.sessionId });
+    const runnerEnd = join(caseDir, "runner-end");
+    const runner = await runnerHolding(taskLockPath(running.id), running.sessionId, { ...process.env, FAKE_RUNNER_END: runnerEnd });
+    try {
+      const { graph } = (await callAction("brainstorm.get", { repo })) as { graph: BrainstormGraph };
+      const nodeOf = (id: string) => graph.nodes.find((node) => node.id === id)!;
+      expect(nodeOf(done.id).commit).toEqual({ hash: git(repo, "rev-parse", "--short", "HEAD").trim(), title: subject });
+      const finished = nodeOf(`coder:${done.id}`).span!;
+      expect(finished.end !== null && finished.end >= finished.start).toBe(true);
+      expect(nodeOf(`coder:${running.id}`).span!.end).toBeNull();
+      expect(nodeOf(queued).span).toBeNull();
+    } finally {
+      writeFileSync(runnerEnd, "");
+      await runner.exited;
+    }
   });
 
   test("a plan reads cancelled once every wave of its stores is cancelled, building while one is not", async () => {

@@ -6,7 +6,7 @@
  *   its caller hands in: the wave tier's `taskWave` (`wave/wave-task-steps.ts`) reads it
  * - A session's summary is parsed again only when its file changed; a finished task's is cached on disk
  */
-import type { AgentLaunch, Finding, MinorFinding, NoteData, Settings, SlotWait, State, TaskRole, Timeout, Usage, WaveStage } from "../answers.ts";
+import type { AgentLaunch, Finding, GraphSpan, MinorFinding, NoteData, Settings, SlotWait, State, TaskRole, Timeout, Usage, WaveStage } from "../answers.ts";
 import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { DONE_REFUSAL, liveRunners, MERGING_REFUSAL, refusesDone } from "./launch.ts";
@@ -255,6 +255,25 @@ export async function readScouts(caller: AgentCaller): Promise<ScoutRead[]> {
     return { view, usage: isUnknown ? null : (ownUsage ?? { ...NO_USAGE }), context, firstTurn: firstTurnUsage };
   });
   return (await Promise.all(reads)).sort((a, b) => a.view.createdAt.localeCompare(b.view.createdAt));
+}
+
+/** The end of each scout that ended, by agent handle. */
+export function scoutLastFacts(scouts: readonly ScoutRead[]): [string, string][] {
+  return scouts.flatMap(({ view }) => (view.endedAt === null ? [] : [[`scout:${view.id}`, view.endedAt] as [string, string]]));
+}
+
+/** The last fact its records hold of each run of the task, by agent handle: its coder's last state entry, its scouts' ends. */
+export function taskLastFacts({ view, scouts }: TaskLook): Map<string, string> {
+  const coder: [string, string][] = view.at === null ? [] : [[view.contextHandles.coder, view.at]];
+  return new Map([...coder, ...scoutLastFacts(scouts)]);
+}
+
+const SPAN_END_STATES: readonly (State | null)[] = ["done", "cancelled", "blocked"];
+
+/** From its launch to its last state entry while it rests (done, cancelled or blocked, not interrupted), else open. */
+export function taskSpan(view: TaskView): GraphSpan {
+  const isAtRest = SPAN_END_STATES.includes(view.state) && !view.interrupted;
+  return { start: view.createdAt, end: isAtRest ? view.at : null };
 }
 
 /** A task's review records (contract review-records): its wave's `task_review` events of it; none outside a wave. */

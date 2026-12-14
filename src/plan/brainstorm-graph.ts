@@ -9,23 +9,32 @@
  * Work in a subtree: a started plan's records (landed with their plan, so records above an approved plan without waves
  * read building; ignored when their plan is cancelled), a wave and its tasks (landed when its plan is landed, ignored
  * when cancelled), a standalone task. A cancelled plan's specification without live work below reads cancelled.
- * Pure: `brainstormAnswer` (wave-views.ts) gathers the input. `from` may hold cycles: every walk keeps a visited set.
+ * Timeline: waves and tasks carry the span (and a merged task its commit) their input gives; an agent's span runs from
+ * its start to null while active, else to its last recorded fact (`lastFact`), never earlier than its start. A plan's
+ * own agents hang under every wave of the plan's specifications, under its plan records while it has none; agent nodes
+ * are listed by start, so those of one parent are too. An orchestrator's and a reviewer's title is "".
+ * Pure: `brainstormAnswer` (views/brainstorm-answer.ts) gathers the input. `from` may hold cycles: every walk keeps a visited set.
  */
 import type { Item } from "memory-store";
-import { type AgentRow, BRAINSTORM_RECORDS, type BrainstormGraph, type BrainstormLook, type BrainstormRecordName, type GraphNode, type GraphNodeKind, type GraphStatus, type State, type WaveStage } from "../answers.ts";
+import { type AgentRow, BRAINSTORM_RECORDS, type BrainstormGraph, type BrainstormLook, type BrainstormRecordName, type GraphCommit, type GraphNode, type GraphNodeKind, type GraphSpan, type GraphStatus, type State, type WaveStage } from "../answers.ts";
 import { runsUsage } from "../agents/metrics.ts";
 import { cacheHitRate } from "../base/util.ts";
 
-export type GraphTaskInput = { id: string; title: string; state: State | "pending" };
-export type GraphWaveInput = { id: string; tag: string; title: string; planName: string; stage: WaveStage; specifications: string[]; tasks: GraphTaskInput[] };
+/** `span` null before the task started; `commit` once its change merged. */
+export type GraphTaskInput = { id: string; title: string; state: State | "pending"; span: GraphSpan | null; commit?: GraphCommit };
+/** `span` null before the wave started. */
+export type GraphWaveInput = { id: string; tag: string; title: string; planName: string; stage: WaveStage; specifications: string[]; span: GraphSpan | null; tasks: GraphTaskInput[] };
 /**
  * A plan's status from its stores: `planned` names none, `building` names some not all landed, `landed` all landed,
  * `cancelled` every store has waves, all cancelled, and none landed.
  */
 export type PlanStatus = "planned" | "building" | "landed" | "cancelled";
 export type GraphPlanInput = { planName: string; status: PlanStatus };
-/** An agent's run hangs under its plan's plan records (`planName`) or under the wave or task `parentId`. */
-export type GraphAgentInput = { run: AgentRow } & ({ planName: string } | { parentId: string });
+/**
+ * An agent's run belongs to its plan (`planName`) or to the wave or task `parentId`. `lastFact`: the time of the last
+ * fact its records hold of its run, null when they hold none.
+ */
+export type GraphAgentInput = { run: AgentRow; lastFact: string | null } & ({ planName: string } | { parentId: string });
 export type BrainstormGraphInput = { logs: BrainstormLook["logs"]; plans: GraphPlanInput[]; waves: GraphWaveInput[]; tasks: (GraphTaskInput & { from: string[] })[]; agents: GraphAgentInput[] };
 
 type WorkItem = { isLanded: boolean; isCancelled: boolean };
@@ -58,6 +67,7 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
 
   const draft: { node: GraphNode; parents: string[]; work: WorkItem | null }[] = [];
   const newNode = (kind: GraphNodeKind, id: string, title: string, state: string | null, status: GraphStatus = "decided", needsOwner = false): GraphNode => ({ kind, id, title, state, status, cost: null, tokens: null, from: [], missing: [], needsOwner });
+  const taskNode = (task: GraphTaskInput): GraphNode => ({ ...newNode("task", task.id, task.title, task.state), span: task.span, ...(task.commit ? { commit: task.commit } : {}) });
   const parkedIdeas = new Set<string>();
   const workStatusItems = new Map<string, WorkItem>();
   for (const name of BRAINSTORM_RECORDS) {
@@ -84,31 +94,39 @@ export function brainstormGraph(input: BrainstormGraphInput): BrainstormGraph {
   }
   for (const wave of input.waves) {
     const work = { isLanded: planStatusOf(wave.planName) === "landed", isCancelled: wave.stage === "cancelled" };
-    const node = newNode("wave", wave.id, `${wave.tag}: ${wave.title}`, wave.stage);
+    const node = { ...newNode("wave", wave.id, `${wave.tag}: ${wave.title}`, wave.stage), span: wave.span };
     workStatusItems.set(wave.id, work);
     draft.push({ node, parents: [...planRecordIds(wave.planName), ...wave.specifications], work });
     for (const task of wave.tasks) {
       workStatusItems.set(task.id, work);
-      draft.push({ node: newNode("task", task.id, task.title, task.state), parents: [wave.id], work: null });
+      draft.push({ node: taskNode(task), parents: [wave.id], work: null });
     }
   }
   for (const task of input.tasks) {
     const work = { isLanded: task.state === "done", isCancelled: task.state === "cancelled" };
     workStatusItems.set(task.id, work);
-    draft.push({ node: newNode("task", task.id, task.title, task.state), parents: task.from, work });
+    draft.push({ node: taskNode(task), parents: task.from, work });
   }
   const runs = new Map<string, AgentRow>();
   const usageOf = (node: GraphNode, agentIds: Iterable<string>) => {
     const usage = runsUsage([...agentIds].map((id) => runs.get(id)!));
     node.cost = usage?.cost ?? null;
-    node.tokens = usage === null ? null : { input: usage.input, output: usage.output };
+    node.tokens = usage === null ? null : { input: usage.input, output: usage.output, cacheWrite: usage.cacheWrite, cacheRead: usage.cacheRead };
   };
-  for (const { run, ...parent } of input.agents) {
-    const node = newNode("agent", run.id, run.description, run.status);
+  const planAgentParents = (planName: string): string[] => {
+    const specificationWaves = input.waves.filter((wave) => wave.planName === planName && wave.specifications.length > 0);
+    return specificationWaves.length > 0 ? specificationWaves.map((wave) => wave.id) : planRecordIds(planName);
+  };
+  const agentsByStart = input.agents.toSorted((a, b) => a.run.started.localeCompare(b.run.started));
+  for (const { run, lastFact, ...parent } of agentsByStart) {
+    const isUntitled = run.type === "orchestrator" || run.type === "reviewer";
+    const node = newNode("agent", run.id, isUntitled ? "" : run.description, run.status);
     runs.set(run.id, run);
     usageOf(node, [run.id]);
     node.agent = { role: run.type, tier: run.agent?.tier ?? null, model: run.agent?.model ?? null, thinking: run.agent?.thinking ?? null, cacheShare: cacheHitRate(run.firstTurn), handle: run.id };
-    draft.push({ node, parents: "planName" in parent ? planRecordIds(parent.planName) : [parent.parentId], work: null });
+    const isFactBeforeStart = lastFact === null || lastFact < run.started;
+    node.span = { start: run.started, end: run.active ? null : isFactBeforeStart ? run.started : lastFact };
+    draft.push({ node, parents: "planName" in parent ? planAgentParents(parent.planName) : [parent.parentId], work: null });
   }
 
   const nodeIds = new Set(draft.map(({ node }) => node.id));

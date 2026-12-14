@@ -326,15 +326,25 @@ export type BrainstormLog = { seq: number; items: BrainstormItem[] };
 export type BrainstormLook = { repo: string; store: string; logs: Record<BrainstormRecordName, BrainstormLog> };
 export type GraphNodeKind = BrainstormRecordName | "wave" | "task" | "agent";
 export type GraphStatus = "parked" | "open" | "answered" | "decided" | "planned" | "building" | "landed" | "cancelled";
-export type GraphTokens = { input: number; output: number };
+/** `input` the uncached input: the four never overlap. */
+export type GraphTokens = { input: number; output: number; cacheWrite: number; cacheRead: number };
+/** ISO times; `end` null while it runs or does not rest, never earlier than `start`. */
+export type GraphSpan = { start: string; end: string | null };
+/** A merged task's commit: git's short hash and its subject line. */
+export type GraphCommit = { hash: string; title: string };
 /** An agent node's launch (null while none is recorded), first-request cache share and its `contexts.get` handle. */
 export type GraphAgent = { role: AgentRow["type"]; tier: string | null; model: string | null; thinking: string | null; cacheShare: number | null; handle: string };
 /**
  * `state`: a wave's stage, a task's state, an agent's status; null for a brainstorm record.
  * `cost` (dollars, unrounded) and `tokens`: an agent's own; a plan's, wave's and task's those of the agents below it; null: unknown.
  * `needsOwnerCount` (roots only): nodes needing the owner in the root's subtree, the root included.
+ * `span` (wave, task and agent nodes only): null while the wave or task has not started; an agent's is never null.
+ * `commit` (task nodes only): present once the task's change merged.
+ * `from` of an agent: the node it worked for; a plan's own agents list every wave of the plan's specifications (its
+ * plan record while there is none). Agents of one first `from` are listed by `span.start`. An orchestrator's and a
+ * reviewer's `title` is "".
  */
-export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string | null; status: GraphStatus; cost: number | null; tokens: GraphTokens | null; from: string[]; missing: string[]; needsOwner: boolean; needsOwnerCount?: number; agent?: GraphAgent };
+export type GraphNode = { kind: GraphNodeKind; id: string; title: string; state: string | null; status: GraphStatus; cost: number | null; tokens: GraphTokens | null; from: string[]; missing: string[]; needsOwner: boolean; needsOwnerCount?: number; agent?: GraphAgent; span?: GraphSpan | null; commit?: GraphCommit };
 export type BrainstormGraph = { nodes: GraphNode[]; roots: string[] };
 
 // Views

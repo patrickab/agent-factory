@@ -2,7 +2,7 @@
  * A plan's own agents (architect, plan scouts) as clients see them; the architect's turn sessions from the plan's agent
  * records (`agent-runs.ts`).
  */
-import { readScouts, sessionSummary } from "../task/task-views.ts";
+import { readScouts, scoutLastFacts, sessionSummary } from "../task/task-views.ts";
 import type { AgentRow, ArchitectTurnView, ArchitectView, PlanView, Usage } from "../answers.ts";
 import { architectJob } from "./architect.ts";
 import { readAgentRecords, sessionFile } from "../agents/agent-runs.ts";
@@ -14,17 +14,29 @@ import { agentRow, byStarted, scoutAgentRow } from "../wave/wave-views.ts";
 
 /** The plan's agents of `store`, null when it has neither an architect turn nor a scout. */
 export async function planView(store: string): Promise<PlanView | null> {
+  return (await planLook(store))?.view ?? null;
+}
+
+/**
+ * `planView` and the time of the last fact its records hold of each agent's run, by handle: the architect's last ended
+ * turn, each scout's end; an agent without one is absent.
+ */
+export async function planLook(store: string): Promise<{ view: PlanView; lastFacts: Map<string, string> } | null> {
   const scouts = await readScouts({ kind: "plan", id: store });
-  const architect = await architectView(store);
-  if (architect === null && scouts.length === 0) return null;
+  const architectRead = await readArchitect(store);
+  if (architectRead === null && scouts.length === 0) return null;
+  const architect = architectRead?.view ?? null;
   const architectRows = architect === null ? [] : [architectAgentRow(store, architect)];
   const place = { origin: null, plan: store, wave: null, task: null };
   const agents = byStarted([...architectRows, ...scouts.map((scout) => scoutAgentRow(scout, place, null))]);
-  return { plan: store, architect, usage: runsUsage(agents), agents };
+  const lastFacts = new Map(scoutLastFacts(scouts));
+  const architectEnded = architectRead?.ended ?? null;
+  if (architectEnded !== null) lastFacts.set(`architect:${store}`, architectEnded);
+  return { view: { plan: store, architect, usage: runsUsage(agents), agents }, lastFacts };
 }
 
-/** The architect of `store`, null before its first turn. */
-export async function architectView(store: string): Promise<ArchitectView | null> {
+/** The architect of `store` and the end of its last ended turn (null: none known), null before its first turn. */
+async function readArchitect(store: string): Promise<{ view: ArchitectView; ended: string | null } | null> {
   const { record: events, state: jobState } = await readJob(architectJob, store);
   const starts = events.flatMap((event) => (event.kind === "turn" ? [event] : []));
   if (starts.length === 0) return null;
@@ -48,14 +60,15 @@ export async function architectView(store: string): Promise<ArchitectView | null
       const time = endedAt === null ? null : Date.parse(endedAt) - Date.parse(start.at);
       const summary = await sessionSummary(sessionPath);
       const isUsageUnknown = sessionPath === null && state !== "running";
-      return { turn, time, summary, usage: isUsageUnknown ? null : (summary.ownUsage ?? { ...NO_USAGE }) };
+      return { turn, time, endedAt, summary, usage: isUsageUnknown ? null : (summary.ownUsage ?? { ...NO_USAGE }) };
     }),
   );
   const isTimeKnown = reads.every((read) => read.time !== null);
   const isUsageKnown = reads.every((read) => read.usage !== null);
   const firstTurn = reads.reduce<Usage | null>((sum, read) => addUsage(sum, read.summary.firstTurnUsage), null);
   const agent = events.findLast((event) => event.kind === "launch")?.agent ?? null;
-  return {
+  const ended = reads.findLast((read) => read.turn.state !== "running" && read.endedAt !== null)?.endedAt ?? null;
+  const view = {
     agent,
     usage: isUsageKnown ? runsUsage(reads) : null,
     context: reads.at(-1)!.summary.context,
@@ -63,6 +76,7 @@ export async function architectView(store: string): Promise<ArchitectView | null
     time: isTimeKnown ? sumKnown(reads.map((read) => read.time)) : null,
     turns: reads.map((read) => read.turn),
   };
+  return { view, ended };
 }
 
 function architectAgentRow(store: string, architect: ArchitectView): AgentRow {
