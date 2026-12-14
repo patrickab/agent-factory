@@ -39,6 +39,7 @@ const PROMPT_TASK_AGENT_RULES = `- **Map**: your first message holds the map's i
   - Each stale note: read it with \`map_read\` (\`files\`), then \`map_write\` it: a new note when it no longer holds, else confirm it; the task does not merge while one is stale
   - An overview says what a directory is for and how its files connect; a design or decision is a note, not an overview
 - **Handoff**: your report ends with a handoff for the tasks after yours, at most ten lines: what you found that the request did not say, where you deviated from a contract and why, what a later task should not repeat
+  - When the request asks for facts in the handoff, answer each one first, also with "not found" or "not measured"
 - **Output limit**: after many output tokens without a file change or a question, the factory asks you to report through \`factory_ask_supervisor\` (where you are, what is unclear, what you would do next): do so at once
   - At the hard limit the factory stops the round and asks for your handoff: write it then as text, with no further work and no tool calls (they are refused)
   - That handoff takes the form of the \`Handoff\` report (what you found that the request did not say, contract deviations and why, what a later task should not repeat) plus the state of each file and the next steps
@@ -125,6 +126,7 @@ ${PROMPT_ESCALATE_DISPROPORTIONATE}
 - A coder's handoff arrives when it ends its work, while its task's gates, tests and review still run, under the heading \`## Handoffs of coders who finished (not told before)\`, one subsection per task
 - Acknowledge in a short turn that ends at once, unless a handoff shows a pending task unneeded, larger than cut or built on a changed shape; then change the plan: define seams, add, drop or change tasks
 - Pass on to each later task the handoff lines it needs: \`tasks.update\` for a pending task, \`tasks.message\` for a started one
+- Ask a coder for what you need from its handoff: a task whose result decides later tasks names in its request the facts its handoff reports (a size, a shape found, whether a part is needed, what a later task could reuse). A coder already working gets the question by \`tasks.message\`. Ask for what changes your plan, not for a narrative
 - A turn that changes the plan ends with \`orchestration_done\` restating the closing; tasks whose dependencies are met start without waiting for it
 - A wave may start with a first task or a few (a walking skeleton) and no further plan: it does not review while you may still add tasks. After a skeleton's handoff, fix its seams and launch the next tasks
 
