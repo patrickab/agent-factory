@@ -896,3 +896,100 @@ describe("a task on a stack commit", () => {
     expect(gitIn(repo(), "rev-parse", "main")).toBe(tip);
   });
 });
+
+describe("mergeTask: the module map rendered into a landing on the target", () => {
+  /** A worktree whose branch holds `app.ts` in a commit of its own author; as a merge: main moved on and merged in. */
+  async function landingBranch(isMerge: boolean): Promise<{ worktree: string; task: Task; tip: string }> {
+    const worktree = addWorktree("central");
+    const task = await taskIn(worktree);
+    writeFileSync(join(worktree, "app.ts"), "export const app = 1;\n");
+    gitIn(worktree, "add", "app.ts");
+    gitIn(worktree, "-c", "user.name=Lander", "-c", "user.email=lander@test.invalid", "commit", "--quiet", "--date=2020-01-02T03:04:05+0100", "-m", "feat: add app\n\nWith a body.");
+    if (isMerge) {
+      writeFileSync(join(repo(), "other.txt"), "other\n");
+      gitIn(repo(), "add", "other.txt");
+      gitIn(repo(), "commit", "--quiet", "-m", "main moves on");
+      gitIn(worktree, "-c", "user.name=Lander", "-c", "user.email=lander@test.invalid", "merge", "--quiet", "--no-edit", "main");
+    }
+    return { worktree, task, tip: gitIn(worktree, "rev-parse", "HEAD") };
+  }
+  const landedFields = (rev: string) => gitIn(repo(), "show", "-s", "--format=%P%n%an%n%ae%n%ad%n%B", rev);
+  const landedPaths = (rev: string) => gitIn(repo(), "ls-tree", "-r", "--name-only", rev).split("\n");
+
+  for (const [kind, isMerge] of [
+    ["one commit", false],
+    ["a merge commit", true],
+  ] as const) {
+    test(`a landing of ${kind} lands as one commit holding .docs, with its parents, author and message, its gates run once before the render`, async () => {
+      const { worktree, task, tip } = await landingBranch(isMerge);
+      const gateTree = join(worktree, "..", `gate-tree-${caseSerial()}`);
+      const config = { ...noGates, merge_gates: [["sh", "-c", `git rev-parse 'HEAD^{tree}' > ${gateTree}`]] };
+      const failures: string[] = [];
+
+      const outcome = await mergeTask({ ...input(worktree, task, config), asIs: true, renderFailed: (reason) => failures.push(reason) });
+
+      const landed = gitIn(repo(), "rev-parse", "main");
+      expect(mergeData(outcome)).toMatchObject({ ok: true, commit: landed });
+      expect(failures).toEqual([]);
+      expect(landed).not.toBe(tip);
+      expect(landedFields(landed)).toBe(landedFields(tip));
+      expect(landedPaths(landed)).toContain(".docs/module-map.md");
+      expect(outcome.gates).toHaveLength(1);
+      expect(readFileSync(gateTree, "utf8").trim()).toBe(gitIn(repo(), "rev-parse", `${tip}^{tree}`));
+      // The branch is the landed commit, so a plan's landing finds its central tip on the target.
+      expect(gitIn(worktree, "rev-parse", "HEAD")).toBe(landed);
+      expect(gitIn(worktree, "status", "--porcelain")).toBe("");
+    });
+  }
+
+  for (const [name, config, isTargetLanding] of [
+    ["render_map: false", { ...noGates, render_map: false }, true],
+    ["a merge that is no landing on the target (a wave's or a wave task's)", noGates, false],
+  ] as const) {
+    test(`${name} lands the commit as it is`, async () => {
+      const { worktree, task, tip } = await landingBranch(false);
+      const failures: string[] = [];
+      const render = isTargetLanding ? { renderFailed: (reason: string) => failures.push(reason) } : {};
+
+      const outcome = await mergeTask({ ...input(worktree, task, config), asIs: true, ...render });
+
+      expect(mergeData(outcome).commit).toBe(tip);
+      expect(gitIn(repo(), "rev-parse", "main")).toBe(tip);
+      expect(failures).toEqual([]);
+    });
+  }
+
+  test("a render that changes nothing lands the commit as it is", async () => {
+    const first = await landingBranch(false);
+    await mergeTask({ ...input(first.worktree, first.task, noGates), asIs: true, renderFailed: () => undefined });
+    const worktree = addWorktree("next");
+    const task = await taskIn(worktree);
+    writeFileSync(join(worktree, "app.ts"), "export const app = 2;\n");
+    gitIn(worktree, "commit", "--quiet", "-am", "fix: app");
+    const tip = gitIn(worktree, "rev-parse", "HEAD");
+
+    const outcome = await mergeTask({ ...input(worktree, task, noGates), asIs: true, renderFailed: () => undefined });
+
+    expect(mergeData(outcome).commit).toBe(tip);
+    expect(gitIn(repo(), "rev-parse", "main")).toBe(tip);
+  });
+
+  test("a render that fails lands the commit without it and tells why", async () => {
+    const worktree = addWorktree("task-r");
+    const task = await taskIn(worktree);
+    writeFileSync(join(worktree, "feature.txt"), "feature\n");
+    // An uncommitted protected page the render would overwrite: its checkout refuses.
+    mkdirSync(join(worktree, ".docs"));
+    writeFileSync(join(worktree, ".docs", "module-map.md"), "local\n");
+    const config = { ...noGates, protected: [...DEFAULT_PROTECTED, ".docs/**"] };
+    const failures: string[] = [];
+
+    const outcome = await mergeTask({ ...input(worktree, task, config), renderFailed: (reason) => failures.push(reason) });
+
+    expect(mergeData(outcome).ok).toBe(true);
+    expect(failures).toHaveLength(1);
+    expect(landedPaths("main")).not.toContain(".docs/module-map.md");
+    expect(gitIn(repo(), "log", "--format=%s", "main")).toBe(`${task.title}\nbase`);
+    expect(readFileSync(join(worktree, ".docs", "module-map.md"), "utf8")).toBe("local\n");
+  });
+});

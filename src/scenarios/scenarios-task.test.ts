@@ -165,18 +165,17 @@ const writesB: Script = ({ prompt }) => {
 };
 
 scenario(
-  "S19 a landing renders the module map as one commit on top; a landing that leaves the map unchanged renders none",
+  "S19 a landing renders the module map into its own commit; a landing that leaves the map unchanged changes no page",
   writesB,
   async (c) => {
     const before = c.git("rev-parse", "main");
     const first = await c.act("tasks.start", { title: "feat: add b", request: "B=first" });
     await c.wait({ ids: [first.id] });
     expect((await c.act("tasks.get", { id: first.id })).state).toBe("done");
-    expect(c.git("log", "-1", "--format=%s", "main")).toBe("docs(map): render the module map");
-    expect([c.git("rev-parse", "main~2"), c.git("show", "main~1:b.txt")]).toEqual([before, "first"]);
-    const renderedPaths = c.git("diff-tree", "--no-commit-id", "--name-only", "-r", "main").split("\n");
-    expect(renderedPaths).toContain(".docs/module-map.md");
-    expect(renderedPaths.filter((path) => path !== ".docs/module-map.md" && !path.startsWith(".docs/map/"))).toEqual([]);
+    expect([c.git("rev-parse", "main~1"), c.git("log", "-1", "--format=%s", "main"), c.git("show", "main:b.txt")]).toEqual([before, "feat: add b", "first"]);
+    const landedPaths = c.git("diff-tree", "--no-commit-id", "--name-only", "-r", "main").split("\n");
+    expect(landedPaths).toContain(".docs/module-map.md");
+    expect(landedPaths.filter((path) => path !== ".docs/module-map.md" && !path.startsWith(".docs/map/"))).toEqual(["b.txt"]);
 
     // Another content of b.txt, no note and no header comment: the map stays as rendered.
     const rendered = c.git("rev-parse", "main");
@@ -184,6 +183,7 @@ scenario(
     await c.wait({ ids: [second.id] });
     expect((await c.act("tasks.get", { id: second.id })).state).toBe("done");
     expect([c.git("rev-parse", "main~1"), c.git("show", "main:b.txt")]).toEqual([rendered, "second"]);
+    expect(c.git("diff-tree", "--no-commit-id", "--name-only", "-r", "main")).toBe("b.txt");
   },
   { renderMap: true },
 );

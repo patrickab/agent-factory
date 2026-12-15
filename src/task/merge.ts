@@ -16,9 +16,14 @@
  * - The factory's own commits run no commit hooks and are not signed (`--no-verify --no-gpg-sign`)
  * - Its gate runs are recorded for `recordAs`; a landed merge of a task (`recordAs.taskId` set) records one merge fact
  *   (contract run-facts) with the per-file lines of the one numstat its changed files come from
+ * - A landing on the repository's target (`renderFailed` set: a plan's landing, a task outside a wave) gets the module
+ *   map rendered into its commit (`renderMapInto`) after its merge gates passed, before the target fast-forwards; it
+ *   adds only rendered pages, so no gate runs again. A retry or a stop drops the render, a failed render lands without it
  */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { repoStoreName } from "repo-map";
+import { isRenderedPath, renderMap, repoStoreName } from "repo-map";
 import { commitMessageFallback, commitText, type CommitMessage } from "./commitmsg.ts";
 import { hookTimeoutMs, loadTaskFiles, type FactoryConfig } from "../base/config.ts";
 import { gateStep, runGates, type GateRecord, type GateRun } from "./gates.ts";
@@ -109,6 +114,11 @@ export interface MergeInput {
    * the subjects of its commits in order (called on every landing attempt, only for two or more commits).
    */
   squash?: SquashLanding;
+  /**
+   * Set for a landing on the repository's target: the module map is rendered into the landing commit (`render_map`).
+   * Called with why a render failed; that attempt lands without it.
+   */
+  renderFailed?: (reason: string) => void;
 }
 
 export interface SquashLanding {
@@ -339,6 +349,48 @@ async function deleteAcceptanceTests(exec: Exec, root: string, onto: string, acc
   return git(exec, root, ["rev-parse", "HEAD"]);
 }
 
+const RENDERED_DIR = ".docs";
+
+/** The tree of `commit` with its rendered paths replaced by `renderedFiles` (relative to `.docs`) under `worktree`, built on a scratch index. */
+async function renderedTree(exec: Exec, root: string, commit: string, worktree: string, renderedFiles: string[]): Promise<string> {
+  const scratch = await mkdtemp(join(tmpdir(), "factory-render-index-"));
+  const env = { GIT_INDEX_FILE: join(scratch, "index") };
+  try {
+    await git(exec, root, ["read-tree", commit], env);
+    const committedPaths = (await git(exec, root, ["ls-files"], env)).split("\n").filter(isRenderedPath);
+    const rendered = renderedFiles.map((file) => `${RENDERED_DIR}/${file}`);
+    // Committed pages the render no longer writes are absent from the worktree, so `add -A` removes them.
+    const pathspecs = [...new Set([...committedPaths, ...rendered])];
+    if (pathspecs.length > 0) await git(exec, root, [`--work-tree=${worktree}`, "add", "-A", "-f", "--", ...pathspecs], env);
+    return await git(exec, root, ["write-tree"], env);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Folds the module map of `head` (the HEAD of `root`) into it: a commit of the rendered tree with `head`'s parents,
+ * author and message, checked out in `root` (`reset --keep`, so uncommitted protected paths stay). `head` itself when
+ * the render changes nothing.
+ */
+async function renderMapInto(exec: Exec, root: string, head: string): Promise<string> {
+  const worktree = await mkdtemp(join(tmpdir(), "factory-render-"));
+  try {
+    const render = await renderMap(root, { store: await repoStoreName(root), commit: head, out: join(worktree, RENDERED_DIR) });
+    const tree = await renderedTree(exec, root, head, worktree, render.files);
+    if (tree === (await git(exec, root, ["rev-parse", `${head}^{tree}`]))) return head;
+    const fields = await git(exec, root, ["show", "-s", "--date=raw", "--format=%P%x00%an%x00%ae%x00%ad%x00%B", head]);
+    const [parents, name, email, date, message] = fields.split("\0");
+    const parentArgs = parents.split(" ").flatMap((parent) => ["-p", parent]);
+    const author = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date };
+    const commit = await git(exec, root, ["commit-tree", "--no-gpg-sign", tree, ...parentArgs, "-m", message], author);
+    await git(exec, root, ["reset", "-q", "--keep", commit]);
+    return commit;
+  } finally {
+    await rm(worktree, { recursive: true, force: true });
+  }
+}
+
 async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<MergeResult> {
   const { exec, cleanup, root, round, task, config, intent } = input;
   const asIs = input.asIs === true;
@@ -373,6 +425,25 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   const conflicts = await integrateTarget(exec, cleanup, root, task, stack);
   if (conflicts) return { kind: "conflict", files: conflicts, stack };
 
+  /** The landing commit before the module map was rendered into it, while the branch holds the render that did not land. */
+  let unrendered: string | null = null;
+  /** Checks the unrendered commit out again: a retry brings the target into it, a stop leaves no render on the branch. */
+  const dropRender = async () => {
+    if (unrendered === null) return;
+    await git(cleanup, root, ["reset", "-q", "--keep", unrendered]);
+    unrendered = null;
+  };
+  const withRenderedMap = async (head: string, renderFailed: (reason: string) => void): Promise<string> => {
+    try {
+      const rendered = await renderMapInto(exec, root, head);
+      if (rendered !== head) unrendered = head;
+      return rendered;
+    } catch (error) {
+      renderFailed(`rendering the module map failed: ${errorText(error)}`);
+      return head;
+    }
+  };
+
   /** The ticket's turn: rebase, merge gates, move the target. Again from the rebase when the target moved anyway. */
   const turn = async (): Promise<MergeResult> => {
     // Rebase, gates, move: again from the rebase while another merge lands on the main branch during the gates.
@@ -380,6 +451,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     let head: string;
     let landing: string;
     for (let attempt = 1; ; attempt++) {
+      await dropRender();
       // The first attempt brings the target in only when it moved since that before the queue.
       if (attempt > 1 || (await targetMoved(exec, root, task))) {
         status(attempt === 1 ? `bring ${task.mainBranch} in` : `bring ${task.mainBranch} in again, it moved (attempt ${attempt})`);
@@ -422,6 +494,9 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       ontoBefore = onto;
       // The fast-forward moves the target to HEAD: an `asIs` working tree must be what was gated.
       if (asIs && (await worktreeChanges(exec, root, false))) return { kind: "dirty" };
+      // After the gates: the render adds only rendered pages, which no gate judges.
+      const { renderFailed } = input;
+      if (renderFailed && config.render_map && head !== onto) head = await withRenderedMap(head, renderFailed);
 
       status("fast-forward");
       await assertCheckoutReady(exec, root, task.branch);
@@ -434,6 +509,8 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       if (!passed(moveResult)) return fail(`update of ${task.mainBranch} refused: ${tail(moveResult.output)}`);
       break;
     }
+    // Landed: the render stays.
+    unrendered = null;
     const [before, moved] = moveResult.stdout.trim().split(" ");
     const commit = await git(cleanup, primary, ["rev-parse", `refs/heads/${task.mainBranch}`]);
     if (commit !== landing) return fail(`${task.mainBranch} is at ${commit} after the update, not at the task's commit ${landing}`);
@@ -487,6 +564,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     return await turn();
   } finally {
     await queue.release(slot);
+    await dropRender();
   }
 }
 

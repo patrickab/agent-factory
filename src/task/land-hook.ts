@@ -9,24 +9,17 @@
  *   exclusively before the job starts; a start that fails removes it again, so a later start can run it
  * - A kind of `src/base/job.ts`: it owns the runner's lock; the runner writes `.exit` before `runJob` gives the lock up
  * - The commands run in order; the first that fails ends the run with its exit code
- * - `renderLanded`: the module map of the landed commit rendered (repo-map `renderMap`) and, when it differs from the
- *   commit's, landed as one commit on top through `moveBranch`; it runs before push and hook, which get the new tip.
- *   It never undoes a landing: a failure leaves the target at the landed commit and is answered, never thrown
  */
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { isRenderedPath, renderMap, repoStoreName } from "repo-map";
 import { hookTimeoutMs, type FactoryConfig } from "../base/config.ts";
 import { git } from "../base/git.ts";
 import { jobsOf, runJob, startJob, type JobKind } from "../base/job.ts";
 import { runCommand } from "../base/run.ts";
 import { factoryHome } from "../base/settings.ts";
 import type { RunnerEnv } from "../base/spawn.ts";
-import { errorText, FactoryError, ifMissing, outputTail, short, writeAtomic } from "../base/util.ts";
-import { moveBranch } from "./merge.ts";
-import { passed } from "./state.ts";
+import { errorText, FactoryError, ifMissing, short, writeAtomic } from "../base/util.ts";
 
 export interface LandHook {
   repo: string;
@@ -147,51 +140,6 @@ export async function pushLanded(repo: string, branch: string, commit: string, c
   const lines = result.output.split("\n").map((line) => line.trim());
   const error = lines.find((line) => /^(error|fatal):|^! /.test(line)) ?? (result.timedOut ? `git push timed out after ${hookTimeoutMs()} ms` : `git push exited ${result.exitCode}`);
   return { line: `push refused: ${error}`, error };
-}
-
-/** What a landing's render did: the target's tip after it, and why no render landed when one failed. */
-export interface RenderOutcome {
-  tip: string;
-  error: string | null;
-}
-
-const RENDER_SUBJECT = "docs(map): render the module map";
-const RENDERED_DIR = ".docs";
-
-/** The tree of `commit` with its rendered paths replaced by `renderedFiles` (relative to `.docs`) under `worktree`, built on a scratch index. */
-async function renderedTree(repo: string, commit: string, worktree: string, renderedFiles: string[]): Promise<string> {
-  const scratch = await mkdtemp(join(tmpdir(), "factory-render-index-"));
-  const env = { GIT_INDEX_FILE: join(scratch, "index") };
-  try {
-    await git(runCommand, repo, ["read-tree", commit], env);
-    const committedPaths = (await git(runCommand, repo, ["ls-files"], env)).split("\n").filter(isRenderedPath);
-    const rendered = renderedFiles.map((file) => `${RENDERED_DIR}/${file}`);
-    // Committed pages the render no longer writes are absent from the worktree, so `add -A` removes them.
-    const pathspecs = [...new Set([...committedPaths, ...rendered])];
-    if (pathspecs.length > 0) await git(runCommand, repo, [`--work-tree=${worktree}`, "add", "-A", "-f", "--", ...pathspecs], env);
-    return await git(runCommand, repo, ["write-tree"], env);
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
-}
-
-/** Renders the map of `commit`, landed on `branch`, and lands it on top when it differs; the tip push and hook get. */
-export async function renderLanded(repo: string, branch: string, commit: string, config: FactoryConfig): Promise<RenderOutcome> {
-  if (!config.render_map) return { tip: commit, error: null };
-  const worktree = await mkdtemp(join(tmpdir(), "factory-render-"));
-  try {
-    const render = await renderMap(repo, { store: await repoStoreName(repo), commit, out: join(worktree, RENDERED_DIR) });
-    const tree = await renderedTree(repo, commit, worktree, render.files);
-    if (tree === (await git(runCommand, repo, ["rev-parse", `${commit}^{tree}`]))) return { tip: commit, error: null };
-    const rendered = await git(runCommand, repo, ["commit-tree", "--no-gpg-sign", tree, "-p", commit, "-m", RENDER_SUBJECT]);
-    const moved = await moveBranch({ exec: runCommand, cleanup: runCommand, cwd: repo, branch, commit: rendered, before: commit, name: rendered });
-    if (!passed(moved)) return { tip: commit, error: `the rendered module map did not land on ${branch}: ${outputTail(moved.output)}` };
-    return { tip: rendered, error: null };
-  } catch (error) {
-    return { tip: commit, error: `rendering the module map failed: ${errorText(error)}` };
-  } finally {
-    await rm(worktree, { recursive: true, force: true });
-  }
 }
 
 /** The ended hooks `origin` declared. */

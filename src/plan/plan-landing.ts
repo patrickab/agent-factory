@@ -6,8 +6,8 @@
  *   `<plan name>/fix-<n>` instead of failing (`declareFixWave`, its fix text and markers commit from `targetConflictFix`,
  *   `worktreeConflictFix`, `gateFailureFix`); past `PLAN_FIX_WAVES` it fails
  * - The report and the card lie above plan: the caller hands them down (`LandingCaller`)
- * - After the landing the module map's render (`renderLanded`) may land on top; push and hook get its tip, the `landed`
- *   event keeps the landed commit, a failed render is told in the landing note
+ * - The landing commit gets the module map rendered into it (`MergeInput.renderFailed`), so the central branch's tip
+ *   is the target's; a failed render lands without it and is told in the landing note
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
@@ -20,7 +20,7 @@ import { factoryHome } from "../base/settings.ts";
 import { errorText, FactoryError, outputTail } from "../base/util.ts";
 import type { PlanState } from "../answers.ts";
 import type { RunnerEnv } from "../task/launch.ts";
-import { pushLanded, renderLanded, startLandHook } from "../task/land-hook.ts";
+import { pushLanded, startLandHook } from "../task/land-hook.ts";
 import { mergeTask, moveBranch, type FailedGateRun, type MergeResult } from "../task/merge.ts";
 import { passed } from "../task/state.ts";
 import { baseProof, failingProof, proofView, redProof } from "../wave/gates-prove.ts";
@@ -156,7 +156,11 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
   const baseSha = await git(runCommand, plan.repo, ["merge-base", tip, `refs/heads/${target}`]);
   const task = { title: `merge plan ${plan.plan}`, request: "", settings, branch: plan.branch, mainBranch: target, baseSha };
   const recordAs = { kind: "plan", wave: null, plan: plan.plan, task: null, taskId: null } as const;
-  const { result } = await mergeTask({ recordAs, exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip });
+  let renderError: string | null = null;
+  const renderFailed = (reason: string) => {
+    renderError = reason;
+  };
+  const { result } = await mergeTask({ recordAs, exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip, renderFailed });
   if (result.kind === "conflict" && slot !== null) return declareFixWave(plan, slot, await targetConflictFix(plan, tip, await tipOf(plan, target), result.files), caller);
   if (result.kind === "gate_failed" && slot !== null) return declareFixWave(plan, slot, gateFailureFix(plan, tip, await gateFailure(plan, slot, result.run.failing)), caller);
   if (result.kind !== "merged") return failLanding(plan, landingFailure(plan, result));
@@ -164,13 +168,12 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
   // A `merged` result always carries the landed commit (`merge.ts` reads it from the target); `MergeData` types it for every outcome.
   const commit = result.merge.commit as string;
   await appendPlanEvent(plan.plan, { kind: "landed", target, commit });
-  const render = await renderLanded(plan.repo, target, commit, config);
-  const push = await pushLanded(plan.repo, target, render.tip, config);
-  const hook = { repo: plan.repo, branch: target, commit: render.tip, plan: plan.plan, origin: origin ?? null, commands: config.hooks.after_land, pushError: push?.error ?? null };
+  const push = await pushLanded(plan.repo, target, commit, config);
+  const hook = { repo: plan.repo, branch: target, commit, plan: plan.plan, origin: origin ?? null, commands: config.hooks.after_land, pushError: push?.error ?? null };
   await startLandHook(hook, env ?? process.env).catch((error: unknown) => {
     throw new FactoryError("failed", `plans.finish: ${plan.branch} landed on ${target} at ${commit} (${push?.line ?? "push: false"}), but hooks.after_land did not start: ${errorText(error)}`);
   });
-  await reportLanding(plan, waves, { target, commit, renderError: render.error }, caller);
+  await reportLanding(plan, waves, { target, commit, renderError }, caller);
   return { plan: plan.plan, branch: plan.branch, target, commit, alreadyLanded: false, push: push?.line ?? null };
 }
 

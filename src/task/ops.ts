@@ -4,6 +4,7 @@
  * state, invalid payload, not a worktree) as `{ ok: false }` and never throws for it; showing it is the caller's job.
  * - A task outside a wave whose merge lands (also found landed on resume) pushes its target and starts
  *   `hooks.after_land` (`land-hook.ts`, once per landing); a wave's task does neither. A hook that does not start leaves the task `done`, its reason says why
+ * - Its merge renders the module map into the landing commit (`MergeInput.renderFailed`); a failed render lands without it, the reason says why
  * - The start records the main checkout's `git status`: a round without a change compares against it, so work a coder
  *   left in the main checkout blocks the task instead of ending it done
  * - The start adds the role part and first message to the session's launch: in its context record and as a
@@ -35,7 +36,7 @@ import {
   taskGit,
   treeDiff,
 } from "../base/git.ts";
-import { pushLanded, renderLanded, startLandHook } from "./land-hook.ts";
+import { pushLanded, startLandHook } from "./land-hook.ts";
 import { confirmCarriedNotes, mapGaps } from "./map-gaps.ts";
 import { mergeTask, prepareTaskBranch, rebaseWorktree, type MergeRecord } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
@@ -189,7 +190,8 @@ async function mainCheckoutStatus(exec: Exec, cwd: string): Promise<string[]> {
   return nulList(result.stdout);
 }
 
-export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles, liveness: boolean): PipelineSteps {
+/** `renderFailed`: told why the module map was not rendered into the landing of a task outside a wave; without it none is rendered. */
+export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles, liveness: boolean, renderFailed?: (reason: string) => void): PipelineSteps {
   const { session, cwd: root } = deps;
   const { runner } = session;
   const status = (text: string) => {
@@ -230,7 +232,8 @@ export function pipelineSteps(deps: OpsDeps, task: Task, taskFilesNow: TaskFiles
       const roundGates = task.settings.lane === "fast" ? { roundGates: [] } : {};
       const gates = { gates: mergeGates, baseEnv: true, ...roundGates };
       const recordAs: MergeRecord = { ...(await scope()), kind: "merge" };
-      return mergeTask({ recordAs, exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates });
+      const render = wave === null && renderFailed ? { renderFailed } : {};
+      return mergeTask({ recordAs, exec: runner.run, cleanup: runner.cleanup, root, round, task, config, intent, status: mergeStatus, message, stop: () => runner.cancelled, ...gates, ...render });
     },
     mainCheckoutChanges: async () => {
       const atStart = new Set(task.mainCheckoutStatus);
@@ -267,8 +270,12 @@ export async function finishMerge(deps: OpsDeps, current: Snapshot): Promise<voi
   const { session } = deps;
   let drafts: Draft[];
   try {
-    const mergeSteps = pipelineSteps(deps, current.task, await taskFiles(deps, current.task), true);
-    drafts = await withLandHook(deps, current, await runMerge(current, mergeSteps.config(), mergeSteps));
+    let renderFailure: string | null = null;
+    const mergeSteps = pipelineSteps(deps, current.task, await taskFiles(deps, current.task), true, (reason) => {
+      renderFailure = reason;
+    });
+    const merged = await runMerge(current, mergeSteps.config(), mergeSteps);
+    drafts = await withLandHook(deps, current, merged, renderFailure);
   } catch (error) {
     drafts = [session.runner.cancelled ? stateDraft("cancelled", current.round, "cancelled") : stateDraft("blocked", current.round, `${isConfigError(error) ? "infra" : "pipeline_error"}: ${errorText(error)}`)];
   }
@@ -312,12 +319,12 @@ function landedCommit(drafts: Draft[]): string | null {
 }
 
 /**
- * Renders the module map, pushes the target and starts `hooks.after_land` once the merge entries `drafts` of a task
- * outside a wave landed it on its target (contract after-land-hook); push and hook get the render's tip, the push's
- * outcome follows the merge entry (`factory-push`). A render that fails or a hook that does not start never undoes the
- * merge: the task ends `done` all the same, its reason naming the cause.
+ * Pushes the target and starts `hooks.after_land` once the merge entries `drafts` of a task outside a wave landed it
+ * on its target (contract after-land-hook); the push's outcome follows the merge entry (`factory-push`). A failed
+ * render of the module map (`renderFailure`) or a hook that does not start never undoes the merge: the task ends
+ * `done` all the same, its reason naming the cause.
  */
-async function withLandHook(deps: OpsDeps, current: Snapshot, drafts: Draft[]): Promise<Draft[]> {
+async function withLandHook(deps: OpsDeps, current: Snapshot, drafts: Draft[], renderFailure: string | null): Promise<Draft[]> {
   const commit = landedCommit(drafts);
   if (commit === null) return drafts;
   let landedDrafts = drafts;
@@ -326,12 +333,11 @@ async function withLandHook(deps: OpsDeps, current: Snapshot, drafts: Draft[]): 
     const { config } = await taskFiles(deps, current.task);
     const { primary } = await primaryCheckout(deps.session.runner.cleanup, deps.cwd);
     const branch = current.task.mainBranch;
-    const render = await renderLanded(primary, branch, commit, config);
-    if (render.error !== null) landedDrafts = withDoneFailure(landedDrafts, render.error);
-    const push = await pushLanded(primary, branch, render.tip, config);
+    if (renderFailure !== null) landedDrafts = withDoneFailure(landedDrafts, renderFailure);
+    const push = await pushLanded(primary, branch, commit, config);
     if (push !== null) landedDrafts = landedDrafts.flatMap((draft): Draft[] => (isMergeDraft(draft) ? [draft, customDraft("factory-push", { line: push.line })] : [draft]));
     const origin = (await sessionTask(deps.sessionId()))?.origin ?? null;
-    await startLandHook({ repo: primary, branch, commit: render.tip, plan: null, origin, commands: config.hooks.after_land, pushError: push?.error ?? null }, process.env);
+    await startLandHook({ repo: primary, branch, commit, plan: null, origin, commands: config.hooks.after_land, pushError: push?.error ?? null }, process.env);
     return landedDrafts;
   } catch (error) {
     return withDoneFailure(landedDrafts, `hooks.after_land did not start for the landed commit ${commit}: ${errorText(error)}`);
@@ -360,7 +366,8 @@ export async function resumeTask(deps: OpsDeps, current: Snapshot): Promise<void
     } catch (error) {
       if (isConfigError(error)) return endState(deps, current, "blocked", `infra: ${errorText(error)}`);
     }
-    if (landed) return recordDrafts(deps, await withLandHook(deps, current, landed));
+    // A render failure of the session that went down is not known: the landed commit is what it is.
+    if (landed) return recordDrafts(deps, await withLandHook(deps, current, landed, null));
   }
   if (current.state === "merging") await abortLeftoverRebase(deps.session.runner.cleanup, deps.cwd).catch(() => undefined);
   endState(deps, current, "blocked", "interrupted");

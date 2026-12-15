@@ -34,7 +34,7 @@ export interface FactoryConfig {
   protected: string[];
   /** Whether a landing pushes its target to the branch's upstream (`land-hook.ts`); `push: false` opts out. */
   push: boolean;
-  /** Whether a landing renders the module map into `.docs` as a commit of its own (`land-hook.ts`); `render_map: false` opts out. */
+  /** Whether a landing on the target renders the module map into `.docs` of its commit (`merge.ts`); `render_map: false` opts out. */
   render_map: boolean;
   /**
    * Whether a wave's task merges into its wave's branch with `gates` + `task_gates`; `false`: `task_gates` only, since
