@@ -1,6 +1,6 @@
 /**
- * `agent-factory/answers`: the answer types of `waves.list`, `brainstorm.get`, `plans.get` and `insights` and every type and
- * enumeration they reach, for clients such as gigachad-bot (contract `factory-answer-types`). Their one home: the
+ * `agent-factory/answers`: the answer types of `waves.list`, `brainstorm.get`, `plans.get`, `insights` and
+ * `map.agentView` and every type and enumeration they reach, for clients such as gigachad-bot (contract `factory-answer-types`). Their one home: the
  * factory's modules import them from here.
  * - A closed set: it imports nothing, so a client type-checks it without Bun, node or Pi types (`answers.test.ts`)
  * - Sample answers: `agent-factory/answer-samples`
@@ -752,4 +752,24 @@ export interface PerTask {
   allInCost: number | null;
   time: number | null;
   throughput: number | null;
+}
+
+// Map views (`map.agentView`): what an agent sees of a repository's map; tokens are characters / 4, rounded up.
+
+/** `orchestrator` stands for the orchestrator and the architect, `coder` for every role launched on a task's paths. */
+export const MAP_VIEW_ROLES = ["orchestrator", "coder"] as const;
+export type MapViewRole = (typeof MAP_VIEW_ROLES)[number];
+/** `always`: in every launch context of the role; `on-demand`: in a launch whose goal or task names the directory. */
+export type MapPartKind = "always" | "on-demand";
+/** One part as the launch context renders it; `path` the directory of an on-demand part, `""` the root and every always part. */
+export type MapViewPart = { name: string; path: string; kind: MapPartKind; chars: number; tokens: number; text: string };
+/** `note` only when the map cannot be read: then `parts` is empty. */
+export interface MapAgentView {
+  repo: string;
+  role: MapViewRole;
+  parts: MapViewPart[];
+  alwaysTokens: number;
+  onDemandTokens: number;
+  totalTokens: number;
+  note?: string;
 }

@@ -6,6 +6,7 @@
  *   directories, and the repository owner's writer instructions for file notes
  * - A map or instructions that cannot be read never fail a launch: the part names the error and points to `map_read`
  * - `pageOrNull` is the one read of a page that may be absent; `task/map-gaps.ts` reads it here
+ * - `agentMapView` (`map.agentView`): every part a role's launch may hold, rendered as above, with token estimates
  */
 import { statSync } from "node:fs";
 import { join, posix } from "node:path";
@@ -26,6 +27,8 @@ import {
   type RepositoryIndex,
   type StoreOptions,
 } from "repo-map";
+import type { MapAgentView, MapPartKind, MapViewPart, MapViewRole } from "../answers.ts";
+import { CHARS_PER_TOKEN } from "./agent-contexts.ts";
 import type { AgentRole } from "./agent-roles.ts";
 import type { ContextInput } from "./context-launcher.ts";
 import { directoryOverviewState, type MapUse, type OverviewState } from "./map-use.ts";
@@ -115,6 +118,40 @@ async function taskDirectoriesMap(dir: string, paths: readonly string[], commit:
   } catch (error) {
     return unreadableMap(error);
   }
+}
+
+function mapViewPart(name: string, path: DirectoryPath, kind: MapPartKind, text: string): MapViewPart {
+  return { name, path, kind, chars: text.length, tokens: Math.ceil(text.length / CHARS_PER_TOKEN), text };
+}
+
+const tokensOf = (parts: readonly MapViewPart[]): number => parts.reduce((sum, part) => sum + part.tokens, 0);
+
+/**
+ * What a launch of `role` sees of the map at HEAD: the parts every launch holds (`always`: goalMap's index with files,
+ * or taskMap's index of directories and writer instructions) and one part per directory a goal or task may name
+ * (`on-demand`: its view at the role's detail), each rendered exactly as `goalMap` and `taskMap` render it.
+ * - A map that cannot be read answers no parts and a `note` naming the error
+ */
+export async function agentMapView(dir: string, role: MapViewRole): Promise<MapAgentView> {
+  const isGoalRole = role === "orchestrator";
+  let index: RepositoryIndex;
+  let views: DirectoryMapView[];
+  try {
+    const options = await mapReadOptions(dir, undefined);
+    index = await readRepositoryIndex(dir, { ...options, files: isGoalRole });
+    const directories = index.directories.map((directory) => directory.path);
+    views = (await readMapViews(dir, { directories, detail: isGoalRole ? "full" : "description" }, options)) as DirectoryMapView[];
+  } catch (error) {
+    const note = `No map: it could not be read (${errorText(error)}).`;
+    return { repo: dir, role, parts: [], alwaysTokens: 0, onDemandTokens: 0, totalTokens: 0, note };
+  }
+  const alwaysParts = [mapViewPart(isGoalRole ? "module map" : "map index", ROOT_DIRECTORY, "always", renderRepositoryIndex(index))];
+  const writerInstructions = isGoalRole ? undefined : await writerInstructionsInput(dir);
+  if (writerInstructions !== undefined) alwaysParts.push(mapViewPart("writer instructions", ROOT_DIRECTORY, "always", writerInstructions));
+  const onDemandParts = views.map((view) => mapViewPart(view.path === ROOT_DIRECTORY ? "(repository root)" : `${view.path}/`, view.path, "on-demand", renderMapViews([view])));
+  const alwaysTokens = tokensOf(alwaysParts);
+  const onDemandTokens = tokensOf(onDemandParts);
+  return { repo: dir, role, parts: [...alwaysParts, ...onDemandParts], alwaysTokens, onDemandTokens, totalTokens: alwaysTokens + onDemandTokens };
 }
 
 /** The path-like tokens of `goal` (a run of path characters holding a `/`), cleaned of a leading `./` and trailing punctuation. */

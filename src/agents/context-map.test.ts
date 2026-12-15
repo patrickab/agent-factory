@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { repoStoreName, writeOverview } from "repo-map";
-import { goalMap, taskMap } from "./context-map.ts";
+import { agentMapView, goalMap, taskMap } from "./context-map.ts";
 import { git, makeRepo, useCoreFixture } from "../task/core-test-kit.ts";
 
 useCoreFixture();
@@ -102,4 +102,42 @@ test("a map that cannot be read names the error and delivers nothing", async () 
 
   expect(map.inputs.mapIndex).toContain("map_read");
   expect(map.delivered).toEqual([]);
+});
+
+test("agentMapView: the parts each role's launch holds always, one on-demand part per directory as the launch renders it, and their totals", async () => {
+  const repo = await mapRepo();
+  const storeDirectory = join(process.env.MEMORY_STORE_ROOT as string, await repoStoreName(repo));
+  writeFileSync(join(storeDirectory, "INSTRUCTIONS.md"), "OWNER-RULES\n");
+  const directories = ["", "lib", "src", "src/pi"];
+  const textOf = (view: Awaited<ReturnType<typeof agentMapView>>, kind: string, path: string) =>
+    view.parts.find((part) => part.kind === kind && part.path === path)?.text;
+
+  const orchestrator = await agentMapView(repo, "orchestrator");
+  const goalLaunch = await goalMap(repo, "Change src/pi/");
+  expect(orchestrator.parts.filter((part) => part.kind === "always").map((part) => part.text)).toEqual([goalLaunch.inputs.mapIndex!]);
+  expect(orchestrator.parts.filter((part) => part.kind === "on-demand").map((part) => part.path)).toEqual(directories);
+  expect(textOf(orchestrator, "on-demand", "src/pi")).toBe(goalLaunch.inputs.mapViews!);
+
+  const coder = await agentMapView(repo, "coder");
+  const taskLaunch = await taskMap(repo, ["src/pi/"]);
+  const coderAlways = coder.parts.filter((part) => part.kind === "always").map((part) => part.text);
+  expect(coderAlways).toEqual([taskLaunch.inputs.mapIndex!, taskLaunch.inputs.writerInstructions!]);
+  expect(coder.parts.filter((part) => part.kind === "on-demand").map((part) => part.path)).toEqual(directories);
+  expect(textOf(coder, "on-demand", "src/pi")).toBe(taskLaunch.inputs.mapViews!);
+
+  for (const view of [orchestrator, coder]) {
+    const tokensOf = (kind: string) => view.parts.filter((part) => part.kind === kind).reduce((sum, part) => sum + Math.ceil(part.text.length / 4), 0);
+    expect([view.alwaysTokens, view.onDemandTokens, view.totalTokens]).toEqual([tokensOf("always"), tokensOf("on-demand"), tokensOf("always") + tokensOf("on-demand")]);
+    expect(view.note).toBeUndefined();
+  }
+});
+
+test("agentMapView of a directory without a map answers no parts and a note", async () => {
+  const notARepo = join(root, "plain");
+  mkdirSync(notARepo);
+
+  const view = await agentMapView(notARepo, "coder");
+
+  expect(view).toMatchObject({ parts: [], alwaysTokens: 0, onDemandTokens: 0, totalTokens: 0 });
+  expect(view.note).toBeDefined();
 });

@@ -240,6 +240,7 @@ export const SUPERVISOR_TOOLS = {
     "contracts.apply",
     "decisions.list",
     "help",
+    "map.agentView",
     "tasks.update",
     "waves.update",
     "plans.finish",
