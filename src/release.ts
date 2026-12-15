@@ -22,14 +22,10 @@ import { join } from "node:path";
 import { git, isAncestor, nulList } from "./base/git.ts";
 import { withLock } from "./base/lock.ts";
 import { runCommand } from "./base/run.ts";
-import { factoryHome } from "./base/settings.ts";
+import { releasesDir } from "./base/settings.ts";
 import { errorText, ifMissing, outputTail } from "./base/util.ts";
 
 const ONE_TIME_SCRIPT = /^scripts\/(migrate|remove|drop|backfill)-[^/]*\.ts$/;
-
-function releasesDir(): string {
-  return join(factoryHome(), "releases");
-}
 
 /** Runs `act` as the Publish step `step` of `commit`: its failure names the commit and the step. */
 async function step<T>(commit: string, name: string, act: () => Promise<T>): Promise<T> {

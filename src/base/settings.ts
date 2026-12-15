@@ -204,6 +204,11 @@ export function factoryHome(): string {
   return join(agentDir(), "factory");
 }
 
+/** The factory's releases (`src/release.ts`): its link `current` names the commit every runner and Pi's plugin run. */
+export function releasesDir(): string {
+  return join(factoryHome(), "releases");
+}
+
 /** Pi's directory name of a path (`/a/b` -> `--a-b--`): one sessions folder per repository, as pi-host names it. */
 export function repoDirName(repo: string): string {
   return `--${resolve(repo).replace(/^[/\\]/, "").replace(/[/\\:]/g, "-")}--`;

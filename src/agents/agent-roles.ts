@@ -248,6 +248,8 @@ export const SUPERVISOR_TOOLS = {
     "plans.report",
     "scouts.start",
     "scouts.get",
+    "release.status",
+    "release.promote",
   ] as const,
   factoryTools: ["factory", "scout", "brainstorm"],
   otherTools: "every-loaded",

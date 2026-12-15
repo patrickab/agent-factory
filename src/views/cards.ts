@@ -12,6 +12,7 @@ import type { ContractChange } from "../wave/contracts.ts";
 import type { Notice } from "../notify/notify.ts";
 import type { TaskView } from "../task/task-views.ts";
 import type { ProofView } from "../wave/gates-prove.ts";
+import type { Promotion, ReleaseStatus } from "../wave/release-promotion.ts";
 import {
   CONTEXT_PART_KINDS,
   RUNTIME_PARTS,
@@ -240,6 +241,46 @@ export function proofCard(proof: ProofView, title: string, tone: CardTone = "qui
       { label: "next", text: runs ? "none, it runs (tasks.wait {ids})" : proof.state === "failing" || proof.interrupted ? "fix the branch, then gates.prove again" : "waves.start on it" },
     ],
     text: proof.failing === null ? undefined : (fenced(tail(proof.failing.tail)) ?? "no output"),
+  });
+}
+
+/** A promotion's rows: what it moves, its state, its end and log. */
+function promotionRows(promotion: Promotion): CardRow[] {
+  return [
+    { label: "promotion", text: `${promotion.state}: ${promotion.from === null ? "none" : short(promotion.from)} -> ${short(promotion.to)}, started ${promotion.startedAt}` },
+    ...row("ended", promotion.endedAt),
+    ...row("error", promotion.error),
+    { label: "log", text: promotion.log },
+  ];
+}
+
+/** The release the factory runs against master: what waits, what runs, the last promotion. */
+export function releaseCard(status: ReleaseStatus): FactoryCard {
+  const { tasks, waves } = status.running;
+  const title = status.behind ? `the factory's release is ${plural(status.ahead, "commit")} behind master` : "the factory runs master's head";
+  return card("action", status.lastPromotion?.state === "failed" ? "attention" : "quiet", title, {
+    rows: [
+      { label: "current", text: status.current === null ? "none" : `${short(status.current)}${status.promotedAt === null ? "" : `, since ${status.promotedAt}`}` },
+      { label: "master", text: short(status.master) },
+      ...status.commits.map((subject) => ({ label: "waiting", text: subject })),
+      { label: "running", text: `${plural(tasks, "task")}, ${plural(waves, "wave")}` },
+      ...(status.lastPromotion === null ? [] : promotionRows(status.lastPromotion)),
+      { label: "next", text: releaseNext(status) },
+    ],
+  });
+}
+
+function releaseNext(status: ReleaseStatus): string {
+  if (status.canPromote) return "release.promote";
+  if (status.promoting) return "none, it promotes (release.status)";
+  if (status.behind) return "release.promote once no task or wave runs";
+  return "none";
+}
+
+/** A promotion just started. */
+export function promotionCard(promotion: Promotion): FactoryCard {
+  return card("action", "quiet", `promoting ${short(promotion.to)}: scenario tests, then the switch`, {
+    rows: [...promotionRows(promotion), { label: "next", text: "none, it promotes (release.status)" }],
   });
 }
 
