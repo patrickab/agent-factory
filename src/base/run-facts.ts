@@ -14,18 +14,14 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, appendFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { line, Log, record, text } from "memory-store";
-import type { AgentType, Tier } from "../answers.ts";
+import { CONTEXT_PART_KINDS, type AgentType, type ContextPartKind, type GateKind, type MapCoverage, type ProviderEventKind, type Tier } from "../answers.ts";
 import { factoryHome } from "./settings.ts";
 import { memoryStoreRoot } from "./store.ts";
 import { errorText, ifMissing, jsonLines, writeAtomic } from "./util.ts";
 
-const CONTEXT_PART_KINDS = ["systemPrompt", "brief", "map", "contracts", "other"] as const;
-export type ContextPartKind = (typeof CONTEXT_PART_KINDS)[number];
 
 /** agent: launch to exit; slot_wait: before a launch; review_wait: a round before its reviewer; answer_wait: on a question; landing: a wave's landing, gates excluded. */
 export type SpanKind = "agent" | "slot_wait" | "review_wait" | "answer_wait" | "landing";
-export type GateKind = "task" | "merge" | "plan" | "landing" | "proof";
-export type ProviderEventKind = "provider_error" | "rate_limit" | "overload" | "retry" | "stop_reason" | "slow_response";
 
 export type PromptPart = { name: string; kind: ContextPartKind; hash: string; chars: number };
 export type TokenPrices = { input: number; output: number; cacheRead: number; cacheWrite: number };
@@ -52,7 +48,6 @@ export type GateFact = {
 
 export type ProviderEvent = { at: string; agent: string; role: AgentType; wave: string | null; plan: string | null; model: string | null; provider: string | null; kind: ProviderEventKind; message: string; latencyMs: number | null };
 
-export type MapCoverage = { unexplored: number; stale: number; check: number; current: number };
 export type PlanSpecInputs = {
   plan: string; at: string;
   repo: { sourceFiles: number; sourceChars: number; map: MapCoverage };

@@ -4,22 +4,29 @@
  * - `insightsOf` is the pure core over plain per-wave inputs (the answer sample is built through it); `insights` the
  *   reading shell: a final wave reads its kept record, any other wave is computed now from its look and table
  * - Scope all reads only waves with a kept record: no session file is read, which keeps it fast over the whole history
+ * - The shell reads the run facts once and the tool-failure logs scoped (contract insights-sections); each section of
+ *   that contract is one pure function of `insights-runtime.ts`, `insights-roles.ts`, `insights-errors.ts`, `insights-specs.ts`
  * - Dollars and ms, unrounded; null means unknown, never 0
  */
 import { ANSWER_VERSIONS, type AgentRun, type AgentType, type FiveNumbers, type InputTokens, type InsightLane, type InsightOutlier, type Insights, type InsightTask, type OutputTokens, type RoleInsight, type TrendPoint, type WaveTable, type WaveTableRow } from "../answers.ts";
 import { CHARS_PER_TOKEN } from "../agents/agent-contexts.ts";
-import { cost, sumKnown, type TaskFact } from "../agents/metrics.ts";
+import { cost, fiveNumbers, known, sumKnown, type TaskFact } from "../agents/metrics.ts";
 import { sumFigures } from "../agents/session-figures.ts";
+import { readRunFacts, type RunFacts } from "../base/run-facts.ts";
 import { readPlanState } from "../plan/plan-state.ts";
 import type { WaveFold } from "../wave/wave-record.ts";
 import { findWave, listWaves } from "../wave/wave-store.ts";
 import { computeWaveTable } from "../wave/wave-table.ts";
 import { lookWave } from "../wave/wave-views.ts";
+import { errorsOf, failuresOf } from "./insights-errors.ts";
+import { contextOf, overheadOf, parallelismOf, toolInputOf, waitingOf } from "./insights-roles.ts";
+import { runtimeOf } from "./insights-runtime.ts";
+import { roundsOf, specificationsOf } from "./insights-specs.ts";
+import { readToolFailures, type ToolFailure } from "./tool-failures.ts";
 
 /** The same note as a wave table's, for a scope without a table. */
 const ESTIMATED = `Estimated: tool argument and result tokens (tool_*_out_tokens, tool_*_in_tokens, output toolArguments and text) are characters divided by ${CHARS_PER_TOKEN}.`;
 const OUTLIER_IQR_FACTOR = 1.5;
-const TASK_ROLES_WITH_ROUNDS: readonly AgentType[] = ["coder", "documenter"];
 const NO_INPUT: InputTokens = { total: 0, cacheRead: 0, cacheWrite: 0, uncached: 0 };
 const NO_OUTPUT: OutputTokens = { total: 0, reasoning: 0, toolArguments: 0, text: 0 };
 
@@ -34,11 +41,15 @@ export type InsightWave = {
   runs: readonly Pick<AgentRun, "id" | "type" | "task" | "started" | "time" | "usage">[];
   tasks: readonly Pick<TaskFact, "key" | "id" | "state" | "time">[];
   titles: Readonly<Record<string, string>>;
+  specifications: readonly string[];
 };
 /** A landed plan store and when it landed (ISO). */
 export type PlanLanding = { plan: string; landedAt: string };
-/** `at`: ISO, now; a live wave's wall time runs to it. */
-export type InsightsInput = { at: string } & ({ scope: "all"; waves: readonly InsightWave[]; landings: readonly PlanLanding[] } | { scope: "wave"; wave: InsightWave });
+/**
+ * `at`: ISO, now; a live wave's wall time runs to it. `facts`: the scope's run facts; `failures`: the scope's
+ * tool-failure entries, null when no log covers the scope.
+ */
+export type InsightsInput = { at: string; facts: RunFacts; failures: readonly ToolFailure[] | null } & ({ scope: "all"; waves: readonly InsightWave[]; landings: readonly PlanLanding[] } | { scope: "wave"; wave: InsightWave });
 
 /** A table row with the wave it belongs to. */
 type ScopedRow = { row: WaveTableRow; wave: string; tag: string };
@@ -47,8 +58,9 @@ type WaveTasks = { wave: InsightWave; tasks: InsightTask[]; done: InsightTask[] 
 
 /** The `Insights` of `input`'s waves. */
 export function insightsOf(input: InsightsInput): Insights {
-  const { at } = input;
+  const { at, facts } = input;
   const waves = input.scope === "wave" ? [input.wave] : input.waves;
+  const covered = new Set(facts.coveredWaves);
   const rows = waves.flatMap(scopedRows);
   const waveTasks = waves.map(tasksOf);
   const tasks = waveTasks.flatMap((part) => part.tasks);
@@ -64,6 +76,16 @@ export function insightsOf(input: InsightsInput): Insights {
     taskBox: { durationMs: fiveNumbers(known(tasks.map((task) => task.durationMs))), cost: fiveNumbers(known(tasks.map((task) => task.cost))) },
     lanes: input.scope === "wave" ? lanesOf(input.wave) : null,
     trend: input.scope === "all" ? trendOf(waveTasks, input.landings) : null,
+    facts: { covered: waves.filter((wave) => covered.has(wave.id)).map((wave) => wave.id), uncovered: waves.filter((wave) => !covered.has(wave.id)).map((wave) => wave.id) },
+    context: contextOf(waves, facts),
+    runtime: runtimeOf(waves, facts, at, input.scope),
+    toolInput: toolInputOf(waves),
+    overhead: overheadOf(waves),
+    parallelism: parallelismOf(waves, at),
+    failures: failuresOf(input.failures),
+    waiting: waitingOf(waves),
+    errors: errorsOf(waves, facts, input.scope),
+    specifications: input.scope === "all" ? specificationsOf(waves, facts) : null,
   };
 }
 
@@ -72,23 +94,40 @@ export async function insights(wave?: string): Promise<Insights> {
   const at = new Date().toISOString();
   if (wave !== undefined) {
     const { fold } = await findWave(wave);
-    const insightWave = fold.kept === undefined ? await liveWave(fold) : keptWave(fold, fold.kept);
-    return insightsOf({ scope: "wave", wave: insightWave, at });
+    const [insightWave, facts] = await Promise.all([fold.kept === undefined ? liveWave(fold) : keptWave(fold, fold.kept), readRunFacts({ wave: fold.id })]);
+    return insightsOf({ scope: "wave", wave: insightWave, at, facts, failures: await waveFailures(insightWave, facts) });
   }
   const files = await listWaves({ scope: "all" });
   const waves = files.flatMap(({ fold }) => (fold.kept === undefined ? [] : [keptWave(fold, fold.kept)]));
-  return insightsOf({ scope: "all", waves, landings: await landingsOf(waves), at });
+  const [landings, facts, failures] = await Promise.all([landingsOf(waves), readRunFacts("all"), plansFailures(waves)]);
+  return insightsOf({ scope: "all", waves, landings, at, facts, failures });
+}
+
+/** The entries of the wave's plan log made by one of its launched sessions; null for a wave that predates the run facts. */
+async function waveFailures(wave: InsightWave, facts: RunFacts): Promise<ToolFailure[] | null> {
+  if (!facts.coveredWaves.includes(wave.id)) return null;
+  const sessions = new Set(facts.launches.filter((launch) => launch.wave === wave.id).map((launch) => launch.session));
+  const failures = await readToolFailures(wave.plan === "" ? null : wave.plan);
+  return failures.filter((failure) => sessions.has(failure.agent));
+}
+
+/** Every entry of the logs of the waves' plan stores; null when no wave has a plan. */
+async function plansFailures(waves: readonly InsightWave[]): Promise<ToolFailure[] | null> {
+  const plans = [...new Set(waves.map((wave) => wave.plan))].filter((plan) => plan !== "");
+  if (plans.length === 0) return null;
+  const logs = await Promise.all(plans.map(readToolFailures));
+  return logs.flat();
 }
 
 function keptWave(fold: WaveFold, kept: NonNullable<WaveFold["kept"]>): InsightWave {
-  return { id: fold.id, tag: fold.tag, plan: fold.plan ?? "", began: kept.began, ended: kept.ended, table: kept.table, runs: kept.runs, tasks: kept.tasks, titles: titlesOf(fold) };
+  return { id: fold.id, tag: fold.tag, plan: fold.plan ?? "", began: kept.began, ended: kept.ended, table: kept.table, runs: kept.runs, tasks: kept.tasks, titles: titlesOf(fold), specifications: fold.specifications ?? [] };
 }
 
 /** A wave without a kept record, computed now; its start as a kept record takes it (its declaration before it started). */
 async function liveWave(fold: WaveFold): Promise<InsightWave> {
   const look = await lookWave(fold.id);
   const table = await computeWaveTable(look);
-  return { id: fold.id, tag: fold.tag, plan: fold.plan ?? "", began: look.began ?? look.view.createdAt, ended: look.ended, table, runs: look.runs, tasks: look.view.tasks, titles: titlesOf(fold) };
+  return { id: fold.id, tag: fold.tag, plan: fold.plan ?? "", began: look.began ?? look.view.createdAt, ended: look.ended, table, runs: look.runs, tasks: look.view.tasks, titles: titlesOf(fold), specifications: fold.specifications ?? [] };
 }
 
 function titlesOf(fold: WaveFold): Record<string, string> {
@@ -120,10 +159,7 @@ function tasksOf(wave: InsightWave): WaveTasks {
 /** The task's cost over its own runs (its agent and its scouts), its rounds from its coder or documenter row. */
 function taskInsight(wave: InsightWave, task: InsightWave["tasks"][number]): InsightTask {
   const ownRuns = wave.runs.filter((run) => run.task === task.id);
-  const agentRun = ownRuns.find((run) => TASK_ROLES_WITH_ROUNDS.includes(run.type));
-  const agentRow = wave.table.rows.find((row) => row.id === agentRun?.id);
-  const rounds = agentRow === undefined ? 0 : 1 + (agentRow.coder?.rounds.length ?? 0);
-  return { wave: wave.id, key: task.key, title: wave.titles[task.key] ?? task.key, durationMs: task.time, cost: cost(ownRuns), rounds };
+  return { wave: wave.id, key: task.key, title: wave.titles[task.key] ?? task.key, durationMs: task.time, cost: cost(ownRuns), rounds: roundsOf(wave, task.id) };
 }
 
 function rowsCost(rows: readonly ScopedRow[]): number | null {
@@ -206,21 +242,4 @@ function trendOf(waveTasks: readonly WaveTasks[], landings: readonly PlanLanding
       roundsPerTask: perTask(done.reduce((sum, task) => sum + task.rounds, 0)),
     };
   });
-}
-
-function known(values: readonly (number | null)[]): number[] {
-  return values.filter((value) => value !== null);
-}
-
-/** Min, quartiles and max of `values`, quartiles interpolated at (n − 1) × p of the sorted values; null for none. */
-function fiveNumbers(values: readonly number[]): FiveNumbers | null {
-  if (values.length === 0) return null;
-  const sorted = values.toSorted((first, second) => first - second);
-  const quantile = (share: number) => {
-    const position = (sorted.length - 1) * share;
-    const lower = sorted[Math.floor(position)]!;
-    const upper = sorted[Math.ceil(position)]!;
-    return lower + (upper - lower) * (position - Math.floor(position));
-  };
-  return { min: sorted[0]!, q1: quantile(0.25), median: quantile(0.5), q3: quantile(0.75), max: sorted.at(-1)!, n: sorted.length };
 }

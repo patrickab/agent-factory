@@ -12,12 +12,39 @@ import type { ContractChange } from "../wave/contracts.ts";
 import type { Notice } from "../notify/notify.ts";
 import type { TaskView } from "../task/task-views.ts";
 import type { ProofView } from "../wave/gates-prove.ts";
-import type { Finding, InsightOutlier, Insights, MinorFinding, SessionFigures, SlotWait, Timeout, WaveTable, WaveTableRow, WaveUpdate, WaveView } from "../answers.ts";
+import {
+  CONTEXT_PART_KINDS,
+  RUNTIME_PARTS,
+  type LaunchComposition,
+  type ErrorLog,
+  type Finding,
+  type FiveNumbers,
+  type InsightOutlier,
+  type Insights,
+  type MinorFinding,
+  type OrchestrationOverhead,
+  type ParallelismInsight,
+  type RoleContext,
+  type RoleWaiting,
+  type RuntimeBreakdown,
+  type RuntimeInsight,
+  type SessionFigures,
+  type SlotWait,
+  type SpecificationOutcome,
+  type Timeout,
+  type ToolFailures,
+  type ToolInputShare,
+  type WaveTable,
+  type WaveTableRow,
+  type WaveUpdate,
+  type WaveView,
+} from "../answers.ts";
+import { CHARS_PER_TOKEN } from "../agents/agent-contexts.ts";
 import { timeoutText } from "../base/run.ts";
 import type { ScoutView } from "../agents/scouts.ts";
 import { isFinal } from "../task/state.ts";
 import { selectionText } from "../task/gates.ts";
-import { dollars, duration, oneLine, plural, short, toCents } from "../base/util.ts";
+import { dollars, duration, kiloTokens, oneLine, plural, short, toCents } from "../base/util.ts";
 import { card, type CardFinding, type CardKind, type CardRow, type CardSpecification, type CardTask, type CardTone, type FactoryCard } from "../base/card.ts";
 
 /** `text` as a fenced block (output, logs): code, never markdown. */
@@ -385,13 +412,157 @@ export function insightsCard(answer: Insights): FactoryCard {
       `${point.plan} landed ${point.landedAt}: ${plural(point.tasks, "done task")}, ${dollars(point.costPerTask)}/task, ${knownDuration(point.durationPerTask)}/task, ${perTask(point.roundsPerTask)} rounds/task, cache ${share(point.cacheShare)}`,
   );
   const totalsLine = `${plural(answer.waves, "wave")}, ${plural(totals.tasks, "task")}, ${dollars(totals.cost)}, wall ${knownDuration(totals.wallMs)}, cache ${share(totals.cacheShare)}`;
-  const sections = [`Totals: ${totalsLine}`, "By role:", ...roleLines, ...(outliers.length === 0 ? [] : ["Outliers:", ...outliers]), ...(trendLines.length === 0 ? [] : ["Trend per landed plan:", ...trendLines])];
+  const sections = [
+    `Totals: ${totalsLine}`,
+    "By role:",
+    ...roleLines,
+    ...(outliers.length === 0 ? [] : ["Outliers:", ...outliers]),
+    ...(trendLines.length === 0 ? [] : ["Trend per landed plan:", ...trendLines]),
+    ...contextLines(answer.context),
+    ...runtimeLines(answer.runtime),
+    ...toolInputLines(answer.toolInput),
+    ...overheadLines(answer.overhead),
+    ...parallelismLines(answer.parallelism),
+    ...failureLines(answer.failures),
+    ...waitingLines(answer.waiting),
+    ...errorLines(answer.errors),
+    ...specificationOutcomeLines(answer.specifications),
+  ];
   const title = scope.kind === "wave" ? `insights of wave ${scope.tag}` : "insights of all waves";
   return card("action", "quiet", title, {
     ...(scope.kind === "wave" ? { tag: scope.tag, id: short(scope.wave) } : {}),
     rows: [...row("at", answer.at), ...row("estimated", answer.estimated)],
     text: sections.join("\n"),
   });
+}
+
+const PREDATES_RUN_FACTS = "unknown: its waves predate the run facts";
+/** Items shown per list of a section (tools, steps, failing tools, errors); the answer keeps all of them. */
+const SHOWN_ITEMS = 5;
+const SHOWN_ERRORS = 10;
+
+const ratio = (value: number | null): string => (value === null ? "?" : value.toFixed(RATE_DECIMALS));
+const moreThanShown = (count: number): string[] => (count > SHOWN_ITEMS ? [`+${count - SHOWN_ITEMS} more`] : []);
+const fiveNumbersText = (box: FiveNumbers, shown: (value: number) => string): string =>
+  `min ${shown(box.min)}, q1 ${shown(box.q1)}, median ${shown(box.median)}, q3 ${shown(box.q3)}, max ${shown(box.max)} (n ${box.n})`;
+
+function launchCompositionText({ launches, chars, share: shares }: LaunchComposition): string {
+  const partTexts = CONTEXT_PART_KINDS.map((part) => `${part} ${kiloTokens(chars[part])} chars ${share(shares[part])}`);
+  return `${plural(launches, "launch")}: ${partTexts.join(", ")}`;
+}
+
+/** Context cost per role: tokens summed and median per agent, cache share, and the launch context by part. */
+export function contextLines(context: Partial<Record<string, RoleContext>>): string[] {
+  const tokensText = ({ uncached, cacheRead, output }: RoleContext["tokens"]): string => `uncached ${kiloTokens(uncached)}, cache read ${kiloTokens(cacheRead)}, output ${kiloTokens(output)}`;
+  const lines = Object.entries(context).map(([role, roleContext]) => {
+    const { tokens, medianPerAgent, cacheShare, launch } = roleContext!;
+    const median = medianPerAgent === null ? "?" : tokensText(medianPerAgent);
+    const launchText = launch === null ? `launch ${PREDATES_RUN_FACTS}` : launchCompositionText(launch);
+    return `${role}: ${tokensText(tokens)}, cache ${share(cacheShare)}; median per agent ${median}; ${launchText}`;
+  });
+  return lines.length === 0 ? [] : ["Context per role:", ...lines];
+}
+
+function breakdownText({ wallMs, parts }: RuntimeBreakdown): string {
+  const partTexts = RUNTIME_PARTS.map((part) => `${part} ${duration(parts[part].ms)} ${share(parts[part].share)}`);
+  return `wall ${duration(wallMs)}: ${partTexts.join(", ")}`;
+}
+
+/** Runtime: the parts of the summed wall time with its gates and slowest gate steps, then each wave's parts. */
+export function runtimeLines(runtime: RuntimeInsight): string[] {
+  const { total } = runtime;
+  const waveLines = runtime.waves.map(({ tag, breakdown }) => `  ${tag}: ${breakdown === null ? PREDATES_RUN_FACTS : breakdownText(breakdown)}`);
+  if (total === null) return [`Runtime: ${PREDATES_RUN_FACTS}`, ...waveLines];
+  const gateTexts = Object.entries(total.gates).map(([kind, gate]) => `${kind} ${plural(gate!.runs, "run")} queued ${duration(gate!.queueMs)} ran ${duration(gate!.runMs)}`);
+  const stepTexts = total.steps.slice(0, SHOWN_ITEMS).map(({ name, runs, ms }) => `${name} ${plural(runs, "run")} ${duration(ms)}`);
+  return [
+    `Runtime: ${breakdownText(total)}`,
+    ...(gateTexts.length === 0 ? [] : [`Gates (overlapping, summed): ${gateTexts.join(", ")}`]),
+    ...(stepTexts.length === 0 ? [] : [`Slowest gate steps: ${[...stepTexts, ...moreThanShown(total.steps.length)].join(", ")}`]),
+    "By wave:",
+    ...waveLines,
+  ];
+}
+
+/** Per role: the tools with the largest share of its tool input, an estimate from characters. */
+export function toolInputLines(toolInput: Partial<Record<string, ToolInputShare[]>>): string[] {
+  const lines = Object.entries(toolInput).map(([role, shares]) => {
+    const shown = shares!.slice(0, SHOWN_ITEMS).map(({ tool, inTokens, share: fraction }) => `${tool} ${kiloTokens(inTokens)} ${share(fraction)}`);
+    return `${role}: ${[...shown, ...moreThanShown(shares!.length)].join(", ")}`;
+  });
+  return lines.length === 0 ? [] : [`Tool input per role (estimated: characters / ${CHARS_PER_TOKEN}):`, ...lines];
+}
+
+/** Orchestration overhead: cost and output of orchestrators, architects and scouts, and each wave's time to its first task. */
+export function overheadLines({ cost, costShare, output, outputShare, firstTask }: OrchestrationOverhead): string[] {
+  const waveTexts = firstTask.waves.map(({ tag, ms }) => `${tag} ${knownDuration(ms)}`);
+  return [
+    `Orchestration (orchestrator, architect, scout): ${dollars(cost)} ${share(costShare)} of cost, output ${output} ${share(outputShare)} of output`,
+    `  first task after: median ${knownDuration(firstTask.median)}${waveTexts.length === 0 ? "" : `; ${waveTexts.join(", ")}`}`,
+  ];
+}
+
+/** Effective parallelism per wave (agent time over wall time) and its five numbers. */
+export function parallelismLines({ waves, box }: ParallelismInsight): string[] {
+  if (waves.length === 0) return [];
+  const waveLines = waves.map(
+    ({ tag, agentMs, wallMs, effective, codersAverage, codersPeak }) =>
+      `  ${tag}: ${ratio(effective)}x (agents ${knownDuration(agentMs)}, wall ${duration(wallMs)}), coders average ${ratio(codersAverage)}, peak ${codersPeak ?? "?"}`,
+  );
+  return [`Parallelism (agent time / wall time): ${box === null ? "?" : fiveNumbersText(box, ratio)}`, ...waveLines];
+}
+
+/** The tools with most failed calls, by role. */
+export function failureLines(failures: readonly ToolFailures[] | null): string[] {
+  if (failures === null) return ["Failed tool calls: unknown: no tool-failure log covers the scope, or its wave predates the run facts"];
+  if (failures.length === 0) return ["Failed tool calls: none"];
+  const lines = failures.slice(0, SHOWN_ITEMS).map(({ tool, failures: count, byRole }) => {
+    const roleTexts = Object.entries(byRole).map(([role, roleCount]) => `${role} ${roleCount}`);
+    return `  ${tool}: ${count} (${roleTexts.join(", ")})`;
+  });
+  return ["Failed tool calls:", ...lines, ...moreThanShown(failures.length).map((more) => `  ${more}`)];
+}
+
+/** Per role: the share of its wall time spent waiting, and its rows that waited the largest share. */
+export function waitingLines(waiting: Partial<Record<string, RoleWaiting>>): string[] {
+  const lines = Object.entries(waiting).flatMap(([role, roleWaiting]) => {
+    const { waitingMs, wallMs, share: fraction, top } = roleWaiting!;
+    const topLines = top.map(({ agent, name, tag, waitingMs: agentWaitingMs, share: agentShare }) => `  ${agent} ${name} (${tag}) ${duration(agentWaitingMs)} ${share(agentShare)}`);
+    return [`${role}: ${duration(waitingMs)} of ${duration(wallMs)} wall ${share(fraction)}`, ...topLines];
+  });
+  return lines.length === 0 ? [] : ["Waiting per role:", ...lines];
+}
+
+/** Provider events: counts by kind, incidents by provider, then the latest events. */
+export function errorLines(errors: ErrorLog | null): string[] {
+  if (errors === null) return [`Provider errors: ${PREDATES_RUN_FACTS}`];
+  const { rows, byKind, incidents, byProvider } = errors;
+  if (rows.length === 0) return ["Provider errors: none"];
+  const kindTexts = Object.entries(byKind).map(([kind, count]) => `${kind} ${count}`);
+  const providerTexts = Object.entries(byProvider).map(([provider, count]) => `${provider} ${count}`);
+  const latest = rows.slice(-SHOWN_ERRORS).map(
+    ({ at, agent, kind, provider, model, latencyMs, message }) =>
+      `  ${at} ${agent} ${kind} ${provider ?? "?"}/${model ?? "?"}${latencyMs === null ? "" : ` after ${Math.round(latencyMs / 1000)}s`}: ${oneLine(message)}`,
+  );
+  return [
+    `Provider errors: ${plural(rows.length, "event")} (${kindTexts.join(", ")}), ${plural(incidents, "incident")}${providerTexts.length === 0 ? "" : ` (${providerTexts.join(", ")})`}`,
+    ...(rows.length > SHOWN_ERRORS ? [`  latest ${SHOWN_ERRORS}:`] : []),
+    ...latest,
+  ];
+}
+
+/** Each specification's inputs against its outcome; nothing in a wave scope. */
+export function specificationOutcomeLines(specifications: readonly SpecificationOutcome[] | null): string[] {
+  if (specifications === null || specifications.length === 0) return [];
+  const lines = specifications.map(({ plan, id, inputs, waves, tasks, rounds, cost, durationMs }) => {
+    const outcome = `${plural(waves, "wave")}, ${plural(tasks, "task")}, ${plural(rounds, "round")}, ${dollars(cost)}, ${durationMs === null ? "running" : duration(durationMs)}`;
+    if (inputs === null) return `${plan} ${id}: inputs unknown: none recorded for its plan -> ${outcome}`;
+    const { requirements, textChars, estimate, repo } = inputs;
+    const { unexplored, stale, check, current } = repo.map;
+    const map = `map ${current} current, ${check} check, ${stale} stale, ${unexplored} unexplored`;
+    return `${plan} ${id}: ${plural(requirements, "requirement")}, ${textChars} chars, estimate ${estimate ?? "?"}, repo ${plural(repo.sourceFiles, "source file")} ${kiloTokens(repo.sourceChars)} chars, ${map} -> ${outcome}`;
+  });
+  return ["Specifications (inputs -> outcome):", ...lines];
 }
 
 /** The row naming a changed part: added, removed or changed, by path and section. */

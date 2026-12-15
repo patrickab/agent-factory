@@ -15,7 +15,8 @@ import { AGENT_ROLES, ROLES, type AgentRole, type ContextRole, type RoleRow } fr
 import { contextPart, type ContextPartRecord } from "./agent-contexts.ts";
 import { agentConfig, agentConfigPath } from "../base/settings.ts";
 import type { Settings } from "../answers.ts";
-import type { ContextPartKind, PromptPartInput } from "../base/run-facts.ts";
+import type { ContextPartKind } from "../answers.ts";
+import type { PromptPartInput } from "../base/run-facts.ts";
 
 /** The named inputs a launcher supplies. */
 export type ContextInput =

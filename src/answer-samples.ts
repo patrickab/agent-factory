@@ -2782,6 +2782,498 @@ export const ANSWER_SAMPLES: { "waves.list": WavesListAnswer; "brainstorm.get": 
         "cacheShare": 0.8,
         "roundsPerTask": 1.3333333333333333
       }
+    ],
+    "facts": {
+      "covered": [
+        "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd"
+      ],
+      "uncovered": [
+        "77b0c2e1-0000-4000-8000-000000000000"
+      ]
+    },
+    "context": {
+      "orchestrator": {
+        "tokens": {
+          "uncached": 16000,
+          "cacheRead": 128000,
+          "output": 16000
+        },
+        "medianPerAgent": {
+          "uncached": 8000,
+          "cacheRead": 64000,
+          "output": 8000
+        },
+        "cacheShare": 0.8,
+        "launch": {
+          "launches": 1,
+          "chars": {
+            "systemPrompt": 12000,
+            "brief": 4000,
+            "map": 6000,
+            "contracts": 3000,
+            "other": 1000
+          },
+          "share": {
+            "systemPrompt": 0.46153846153846156,
+            "brief": 0.15384615384615385,
+            "map": 0.23076923076923078,
+            "contracts": 0.11538461538461539,
+            "other": 0.038461538461538464
+          }
+        }
+      },
+      "reviewer": {
+        "tokens": {
+          "uncached": 6000,
+          "cacheRead": 48000,
+          "output": 6000
+        },
+        "medianPerAgent": {
+          "uncached": 3000,
+          "cacheRead": 24000,
+          "output": 3000
+        },
+        "cacheShare": 0.8,
+        "launch": null
+      },
+      "coder": {
+        "tokens": {
+          "uncached": 60000,
+          "cacheRead": 480000,
+          "output": 60000
+        },
+        "medianPerAgent": {
+          "uncached": 20000,
+          "cacheRead": 160000,
+          "output": 20000
+        },
+        "cacheShare": 0.8,
+        "launch": {
+          "launches": 1,
+          "chars": {
+            "systemPrompt": 10000,
+            "brief": 2000,
+            "map": 5000,
+            "contracts": 3000,
+            "other": 0
+          },
+          "share": {
+            "systemPrompt": 0.5,
+            "brief": 0.1,
+            "map": 0.25,
+            "contracts": 0.15,
+            "other": 0
+          }
+        }
+      },
+      "scout": {
+        "tokens": {
+          "uncached": 10000,
+          "cacheRead": 80000,
+          "output": 10000
+        },
+        "medianPerAgent": {
+          "uncached": 1000,
+          "cacheRead": 8000,
+          "output": 1000
+        },
+        "cacheShare": 0.8,
+        "launch": null
+      }
+    },
+    "runtime": {
+      "waves": [
+        {
+          "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+          "tag": "factory/w1",
+          "breakdown": {
+            "wallMs": 1800000,
+            "parts": {
+              "landing": {
+                "ms": 120000,
+                "share": 0.06666666666666667
+              },
+              "gateRun": {
+                "ms": 60000,
+                "share": 0.03333333333333333
+              },
+              "orchestrating": {
+                "ms": 300000,
+                "share": 0.16666666666666666
+              },
+              "agents": {
+                "ms": 1320000,
+                "share": 0.7333333333333333
+              },
+              "gateQueue": {
+                "ms": 0,
+                "share": 0
+              },
+              "reviewWait": {
+                "ms": 0,
+                "share": 0
+              },
+              "answerWait": {
+                "ms": 0,
+                "share": 0
+              },
+              "slotWait": {
+                "ms": 0,
+                "share": 0
+              },
+              "unaccounted": {
+                "ms": 0,
+                "share": 0
+              }
+            },
+            "gates": {
+              "task": {
+                "runs": 1,
+                "queueMs": 60000,
+                "runMs": 60000
+              }
+            },
+            "steps": [
+              {
+                "name": "bun run types",
+                "runs": 1,
+                "ms": 40000
+              },
+              {
+                "name": "bun scripts/changed-tests.ts",
+                "runs": 1,
+                "ms": 20000
+              }
+            ]
+          }
+        },
+        {
+          "wave": "77b0c2e1-0000-4000-8000-000000000000",
+          "tag": "factory/w0",
+          "breakdown": null
+        }
+      ],
+      "total": {
+        "wallMs": 1800000,
+        "parts": {
+          "landing": {
+            "ms": 120000,
+            "share": 0.06666666666666667
+          },
+          "gateRun": {
+            "ms": 60000,
+            "share": 0.03333333333333333
+          },
+          "orchestrating": {
+            "ms": 300000,
+            "share": 0.16666666666666666
+          },
+          "agents": {
+            "ms": 1320000,
+            "share": 0.7333333333333333
+          },
+          "gateQueue": {
+            "ms": 0,
+            "share": 0
+          },
+          "reviewWait": {
+            "ms": 0,
+            "share": 0
+          },
+          "answerWait": {
+            "ms": 0,
+            "share": 0
+          },
+          "slotWait": {
+            "ms": 0,
+            "share": 0
+          },
+          "unaccounted": {
+            "ms": 0,
+            "share": 0
+          }
+        },
+        "gates": {
+          "task": {
+            "runs": 1,
+            "queueMs": 60000,
+            "runMs": 60000
+          }
+        },
+        "steps": [
+          {
+            "name": "bun run types",
+            "runs": 1,
+            "ms": 40000
+          },
+          {
+            "name": "bun scripts/changed-tests.ts",
+            "runs": 1,
+            "ms": 20000
+          }
+        ]
+      }
+    },
+    "toolInput": {
+      "orchestrator": [
+        {
+          "tool": "read",
+          "inTokens": 1800,
+          "share": 1
+        }
+      ],
+      "reviewer": [
+        {
+          "tool": "read",
+          "inTokens": 1800,
+          "share": 1
+        }
+      ],
+      "coder": [
+        {
+          "tool": "read",
+          "inTokens": 2700,
+          "share": 1
+        }
+      ],
+      "scout": [
+        {
+          "tool": "read",
+          "inTokens": 9000,
+          "share": 1
+        }
+      ]
+    },
+    "overhead": {
+      "cost": 3.400000000000001,
+      "costShare": 0.27200000000000013,
+      "output": 26000,
+      "outputShare": 0.2826086956521739,
+      "firstTask": {
+        "median": null,
+        "waves": [
+          {
+            "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "tag": "factory/w1",
+            "ms": null
+          },
+          {
+            "wave": "77b0c2e1-0000-4000-8000-000000000000",
+            "tag": "factory/w0",
+            "ms": null
+          }
+        ]
+      }
+    },
+    "parallelism": {
+      "waves": [
+        {
+          "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+          "tag": "factory/w1",
+          "agentMs": 4620000,
+          "wallMs": 1800000,
+          "effective": 2.566666666666667,
+          "codersAverage": null,
+          "codersPeak": null
+        },
+        {
+          "wave": "77b0c2e1-0000-4000-8000-000000000000",
+          "tag": "factory/w0",
+          "agentMs": 3420000,
+          "wallMs": 2400000,
+          "effective": 1.425,
+          "codersAverage": null,
+          "codersPeak": null
+        }
+      ],
+      "box": {
+        "min": 1.425,
+        "q1": 1.7104166666666667,
+        "median": 1.9958333333333336,
+        "q3": 2.28125,
+        "max": 2.566666666666667,
+        "n": 2
+      }
+    },
+    "failures": [
+      {
+        "tool": "edit",
+        "failures": 1,
+        "byRole": {
+          "coder": 1
+        }
+      }
+    ],
+    "waiting": {
+      "orchestrator": {
+        "waitingMs": 0,
+        "wallMs": 2400000,
+        "share": 0,
+        "top": [
+          {
+            "agent": "orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "name": "orchestrator:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "tag": "factory/w1",
+            "waitingMs": 0,
+            "share": 0
+          },
+          {
+            "agent": "orchestrator:77b0c2e1-0000-4000-8000-000000000000",
+            "name": "orchestrator:77b0c2e1-0000-4000-8000-000000000000",
+            "wave": "77b0c2e1-0000-4000-8000-000000000000",
+            "tag": "factory/w0",
+            "waitingMs": 0,
+            "share": 0
+          }
+        ]
+      },
+      "reviewer": {
+        "waitingMs": 0,
+        "wallMs": 600000,
+        "share": 0,
+        "top": [
+          {
+            "agent": "reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "name": "reviewer:3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "tag": "factory/w1",
+            "waitingMs": 0,
+            "share": 0
+          },
+          {
+            "agent": "reviewer:77b0c2e1-0000-4000-8000-000000000000",
+            "name": "reviewer:77b0c2e1-0000-4000-8000-000000000000",
+            "wave": "77b0c2e1-0000-4000-8000-000000000000",
+            "tag": "factory/w0",
+            "waitingMs": 0,
+            "share": 0
+          }
+        ]
+      },
+      "coder": {
+        "waitingMs": 0,
+        "wallMs": 2400000,
+        "share": 0,
+        "top": [
+          {
+            "agent": "coder:record0000-1111-4222-8333-944445555666",
+            "name": "coder:record0000-1111-4222-8333-944445555666",
+            "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "tag": "factory/w1",
+            "waitingMs": 0,
+            "share": 0
+          },
+          {
+            "agent": "coder:store0000-1111-4222-8333-944445555666",
+            "name": "coder:store0000-1111-4222-8333-944445555666",
+            "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "tag": "factory/w1",
+            "waitingMs": 0,
+            "share": 0
+          },
+          {
+            "agent": "coder:fold0000-1111-4222-8333-944445555666",
+            "name": "coder:fold0000-1111-4222-8333-944445555666",
+            "wave": "77b0c2e1-0000-4000-8000-000000000000",
+            "tag": "factory/w0",
+            "waitingMs": 0,
+            "share": 0
+          }
+        ]
+      },
+      "scout": {
+        "waitingMs": 0,
+        "wallMs": 2640000,
+        "share": 0,
+        "top": [
+          {
+            "agent": "scout:3f2a91c0-0",
+            "name": "scout:3f2a91c0-0",
+            "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "tag": "factory/w1",
+            "waitingMs": 0,
+            "share": 0
+          },
+          {
+            "agent": "scout:3f2a91c0-1",
+            "name": "scout:3f2a91c0-1",
+            "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "tag": "factory/w1",
+            "waitingMs": 0,
+            "share": 0
+          },
+          {
+            "agent": "scout:3f2a91c0-2",
+            "name": "scout:3f2a91c0-2",
+            "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+            "tag": "factory/w1",
+            "waitingMs": 0,
+            "share": 0
+          }
+        ]
+      }
+    },
+    "errors": {
+      "rows": [
+        {
+          "at": "2025-01-02T10:10:00.000Z",
+          "agent": "coder:record0000-1111-4222-8333-944445555666",
+          "role": "coder",
+          "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+          "model": "test/big",
+          "provider": "test",
+          "kind": "stop_reason",
+          "message": "429 Too Many Requests",
+          "latencyMs": null
+        },
+        {
+          "at": "2025-01-02T10:10:00.000Z",
+          "agent": "coder:record0000-1111-4222-8333-944445555666",
+          "role": "coder",
+          "wave": "3f2a91c0-aaaa-4bbb-8ccc-dddddddddddd",
+          "model": "test/big",
+          "provider": "test",
+          "kind": "rate_limit",
+          "message": "429 Too Many Requests",
+          "latencyMs": null
+        }
+      ],
+      "byKind": {
+        "stop_reason": 1,
+        "rate_limit": 1
+      },
+      "incidents": 1,
+      "byProvider": {
+        "test": 1
+      }
+    },
+    "specifications": [
+      {
+        "plan": "agent-factory/waves",
+        "id": "specification-1",
+        "inputs": {
+          "at": "2025-01-02T09:55:00.000Z",
+          "requirements": 1,
+          "textChars": 900,
+          "estimate": "one wave",
+          "repo": {
+            "sourceFiles": 120,
+            "sourceChars": 480000,
+            "map": {
+              "unexplored": 10,
+              "stale": 5,
+              "check": 3,
+              "current": 102
+            }
+          }
+        },
+        "waves": 1,
+        "tasks": 2,
+        "rounds": 3,
+        "cost": 7.499999999999998,
+        "durationMs": 1800000
+      }
     ]
   }
 };

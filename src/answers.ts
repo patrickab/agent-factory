@@ -507,6 +507,83 @@ export interface RoleInsight {
   box: { cost: FiveNumbers | null; wallMs: FiveNumbers | null; output: FiveNumbers | null };
   outliers: InsightOutlier[];
 }
+/** Every kind of part in an agent's first context. */
+export const CONTEXT_PART_KINDS = ["systemPrompt", "brief", "map", "contracts", "other"] as const;
+export type ContextPartKind = (typeof CONTEXT_PART_KINDS)[number];
+export const GATE_KINDS = ["task", "merge", "plan", "landing", "proof"] as const;
+export type GateKind = (typeof GATE_KINDS)[number];
+export const PROVIDER_EVENT_KINDS = ["provider_error", "rate_limit", "overload", "retry", "stop_reason", "slow_response"] as const;
+export type ProviderEventKind = (typeof PROVIDER_EVENT_KINDS)[number];
+/** File counts of a repository's map by state. */
+export type MapCoverage = { unexplored: number; stale: number; check: number; current: number };
+
+/** ms and its share (0..1) of the whole it is part of; share null when that whole is 0. */
+export type TimeShare = { ms: number; share: number | null };
+
+/** Launch contexts of a role: chars summed over `launches`, `share` of their sum. */
+export type LaunchComposition = { launches: number; chars: Record<ContextPartKind, number>; share: Record<ContextPartKind, number | null> };
+/** Context cost of a role: tokens from its table rows with figures, `launch` from its agents' launch facts; null: no launch recorded in scope. */
+export type RoleContext = {
+  tokens: { uncached: number; cacheRead: number; output: number };
+  medianPerAgent: { uncached: number; cacheRead: number; output: number } | null;
+  cacheShare: number | null;
+  launch: LaunchComposition | null;
+};
+
+/** A wave's wall time split so that every instant counts in exactly one part, in this precedence; parts sum to `wallMs`. */
+export const RUNTIME_PARTS = ["landing", "gateRun", "orchestrating", "agents", "gateQueue", "reviewWait", "answerWait", "slotWait", "unaccounted"] as const;
+export type RuntimePart = (typeof RUNTIME_PARTS)[number];
+/** Summed over gate facts; parallel gates overlap, so not part of the partition. */
+export type GateTime = { runs: number; queueMs: number; runMs: number };
+export type RuntimeBreakdown = {
+  wallMs: number;
+  parts: Record<RuntimePart, TimeShare>;
+  gates: Partial<Record<GateKind, GateTime>>;
+  /** Gate step durations summed by step name, most ms first. */
+  steps: { name: string; runs: number; ms: number }[];
+};
+/** `breakdown` null: the wave predates the run facts; `total`: the covered waves' breakdowns summed, null: none covered. */
+export type RuntimeInsight = {
+  waves: { wave: string; tag: string; breakdown: RuntimeBreakdown | null }[];
+  total: RuntimeBreakdown | null;
+};
+
+/** Share of a role's summed tool input tokens (estimated: characters / CHARS_PER_TOKEN); most first. */
+export type ToolInputShare = { tool: string; inTokens: number; share: number };
+
+/** Rows of roles orchestrator, architect and scout against all rows of the scope; `firstTask`: ms from a wave's start to its first task's start. */
+export type OrchestrationOverhead = {
+  cost: number | null; costShare: number | null; output: number; outputShare: number | null;
+  firstTask: { median: number | null; waves: { wave: string; tag: string; ms: number | null }[] };
+};
+
+/** Sum of a wave's rows' known wallMs over its wall time; `coders*` from the table's flow. */
+export type WaveParallelism = { wave: string; tag: string; agentMs: number | null; wallMs: number; effective: number | null; codersAverage: number | null; codersPeak: number | null };
+export type ParallelismInsight = { waves: WaveParallelism[]; box: FiveNumbers | null };
+
+/** Failed calls of a tool, from the tool-failure logs. */
+export type ToolFailures = { tool: string; failures: number; byRole: Partial<Record<AgentType, number>> };
+
+/** waitingMs over wallMs of a role's rows with both known; `top`: the 3 rows of highest share, highest first. */
+export type RoleWaiting = { waitingMs: number; wallMs: number; share: number | null; top: { agent: string; name: string; wave: string; tag: string; waitingMs: number; share: number }[] };
+
+export type ErrorRow = { at: string; agent: string; role: AgentType; wave: string | null; model: string | null; provider: string | null; kind: ProviderEventKind; message: string; latencyMs: number | null };
+/** Provider events in scope, oldest first; `incidents` count events of kind stop_reason or slow_response, `byProvider` them per provider ("unknown" for null). */
+export type ErrorLog = {
+  rows: ErrorRow[];
+  byKind: Partial<Record<ProviderEventKind, number>>;
+  incidents: number;
+  byProvider: Record<string, number>;
+};
+
+/** A specification's inputs against its outcome; `inputs` null: its plan has no spec inputs recorded, `durationMs` null while a wave runs. */
+export type SpecificationOutcome = {
+  plan: string; id: string;
+  inputs: { at: string; requirements: number; textChars: number; estimate: string | null; repo: { sourceFiles: number; sourceChars: number; map: MapCoverage } } | null;
+  waves: number; tasks: number; rounds: number;
+  cost: number | null;
+  durationMs: number | null;
+};
 /** One run of a wave on its timeline: ms since the wave began; `endMs` null when its time at work is unknown. */
 export type InsightLane = { agent: string; role: AgentType; name: string; startMs: number; endMs: number | null };
 /** One landed plan's waves in scope, per done task; every per-task figure is null at 0 done tasks. */
@@ -527,6 +604,20 @@ export interface Insights {
   taskBox: { durationMs: FiveNumbers | null; cost: FiveNumbers | null };
   lanes: InsightLane[] | null;
   trend: TrendPoint[] | null;
+  /** The scope's wave ids recorded from their declaration (`covered`) and those that predate the run facts. */
+  facts: { covered: string[]; uncovered: string[] };
+  context: Partial<Record<AgentType, RoleContext>>;
+  runtime: RuntimeInsight;
+  toolInput: Partial<Record<AgentType, ToolInputShare[]>>;
+  overhead: OrchestrationOverhead;
+  parallelism: ParallelismInsight;
+  /** Most failures first; null: no tool-failure log covers the scope. */
+  failures: ToolFailures[] | null;
+  waiting: Partial<Record<AgentType, RoleWaiting>>;
+  /** null: no wave of the scope is covered. */
+  errors: ErrorLog | null;
+  /** null in a wave scope. */
+  specifications: SpecificationOutcome[] | null;
 }
 /** Data a derivation could not know; `why`: one line. */
 export interface Unknown {

@@ -19,7 +19,8 @@ import { lockFile, lockHeld, startRunner } from "../base/lock.ts";
 import { factoryExtensions } from "../base/settings.ts";
 import { onPath, stopProcesses } from "../base/spawn.ts";
 import type { AgentLaunch, AgentType } from "../answers.ts";
-import { recordRunFact, type PromptPartInput, type ProviderEventKind } from "../base/run-facts.ts";
+import type { ProviderEventKind } from "../answers.ts";
+import { recordRunFact, type PromptPartInput } from "../base/run-facts.ts";
 import { FactoryError, type FactoryErrorCode } from "../base/util.ts";
 
 export interface Assignment {

@@ -14,6 +14,8 @@ import { brainstormGraph, type GraphAgentInput, type GraphTaskInput } from "../p
 import { planNameOf } from "../plan/plan-store.ts";
 import { planStageFields, specificationState } from "./plan-answer.ts";
 import { insightsOf, type InsightWave } from "../stats/insights.ts";
+import type { ToolFailure } from "../stats/tool-failures.ts";
+import type { LaunchFact, RunFacts } from "../base/run-facts.ts";
 import { agentTable, factoryTree, LISTED_WINDOW, type TreeInput, type TreeWave } from "./view-rows.ts";
 
 export const TASK_ID = "4ae7325b-1111-4222-8333-944445555666";
@@ -360,7 +362,7 @@ function tableRow(role: AgentType, id: string, wallMs: number, output: number, c
 }
 
 /** A merged wave of `PLAN`: an orchestrator, a reviewer, a coder per task and five scouts, the last one far slower. */
-function insightWave(id: string, tag: string, began: string, ended: string, keys: readonly string[]): InsightWave {
+function insightWave(id: string, tag: string, began: string, ended: string, keys: readonly string[], specifications: readonly string[]): InsightWave {
   const taskIds = keys.map((key) => `${key}0000-1111-4222-8333-944445555666`);
   const coders = taskIds.map((taskId, index) => tableRow("coder", `coder:${taskId}`, 600_000 * (index + 1), 20_000, 2.5, index));
   const scoutTimes = [60_000, 90_000, 120_000, 150_000, 900_000];
@@ -374,13 +376,59 @@ function insightWave(id: string, tag: string, began: string, ended: string, keys
   });
   const tasks = keys.map((key, index) => ({ key, id: taskIds[index], state: "done" as const, time: 600_000 * (index + 1) }));
   const table: WaveTable = { ...EMPTY_TABLE, wave: id, tag, plan: PLAN, at: ended, rows, estimated: "Estimated: tool argument and result tokens are characters divided by 4." };
-  return { id, tag, plan: PLAN, began, ended, table, runs, tasks, titles: Object.fromEntries(keys.map((key) => [key, `feat: ${key}`])) };
+  return { id, tag, plan: PLAN, began, ended, table, runs, tasks, titles: Object.fromEntries(keys.map((key) => [key, `feat: ${key}`])), specifications };
 }
 
-/** `insights` over all waves: two merged waves of `PLAN`, which landed. */
+const CODER_SESSION = "0197c0de-6666-7666-8777-888899990000";
+
+function launchFact(at: string, agent: string, role: AgentType, session: string, chars: LaunchFact["chars"]): LaunchFact {
+  return { at, agent, role, wave: WAVE_ID, plan: PLAN, model: "test/big", provider: "test", chars, session, tier: "big", thinking: "medium", release: null, parts: [], prices: null };
+}
+
+/**
+ * Run facts of `factory/w1` only (`factory/w0` predates them), 10:00 to 10:30: the orchestrator works throughout, the
+ * coder waits 1 min for a slot, works 10:05-10:25 under one rate-limit incident, its gate queues 1 min and runs 1 min,
+ * the landing takes 2 min.
+ */
+function insightRunFacts(): RunFacts {
+  const coder = "coder:record0000-1111-4222-8333-944445555666";
+  const rateLimit = { at: "2025-01-02T10:10:00.000Z", agent: coder, role: "coder" as const, wave: WAVE_ID, plan: PLAN, model: "test/big", provider: "test", message: "429 Too Many Requests", latencyMs: null };
+  return {
+    coveredWaves: [WAVE_ID],
+    launches: [
+      launchFact("2025-01-02T10:00:00.000Z", `orchestrator:${WAVE_ID}`, "orchestrator", SESSION, { systemPrompt: 12_000, brief: 4000, map: 6000, contracts: 3000, other: 1000 }),
+      launchFact("2025-01-02T10:05:00.000Z", coder, "coder", CODER_SESSION, { systemPrompt: 10_000, brief: 2000, map: 5000, contracts: 3000, other: 0 }),
+    ],
+    spans: [
+      { wave: WAVE_ID, kind: "agent", agent: `orchestrator:${WAVE_ID}`, startedAt: "2025-01-02T10:00:00.000Z", endedAt: "2025-01-02T10:30:00.000Z" },
+      { wave: WAVE_ID, kind: "slot_wait", agent: coder, startedAt: "2025-01-02T10:04:00.000Z", endedAt: "2025-01-02T10:05:00.000Z" },
+      { wave: WAVE_ID, kind: "agent", agent: coder, startedAt: "2025-01-02T10:05:00.000Z", endedAt: "2025-01-02T10:25:00.000Z" },
+      { wave: WAVE_ID, kind: "landing", agent: null, startedAt: "2025-01-02T10:27:00.000Z", endedAt: "2025-01-02T10:29:00.000Z" },
+    ],
+    gates: [
+      {
+        kind: "task", wave: WAVE_ID, plan: PLAN, task: "record",
+        queuedAt: "2025-01-02T10:24:00.000Z", startedAt: "2025-01-02T10:25:00.000Z", endedAt: "2025-01-02T10:26:00.000Z",
+        steps: [{ name: "bun run types", durationMs: 40_000, exit: 0 }, { name: "bun scripts/changed-tests.ts", durationMs: 20_000, exit: 0 }],
+        passed: true, tests: { run: 12, failed: 0 }, flaky: [],
+      },
+    ],
+    providerEvents: [{ ...rateLimit, kind: "stop_reason" }, { ...rateLimit, kind: "rate_limit" }],
+    specInputs: [{ plan: PLAN, at: "2025-01-02T09:55:00.000Z", repo: { sourceFiles: 120, sourceChars: 480_000, map: { unexplored: 10, stale: 5, check: 3, current: 102 } }, specifications: [{ id: SPECIFICATION.id, requirements: 1, textChars: 900, estimate: "one wave" }] }],
+    merges: [],
+    waves: [{ at: "2025-01-02T10:00:00.000Z", wave: WAVE_ID, plan: PLAN, repo: "/home/me/git/app", base: "master", factoryYaml: null }],
+    contextChanges: [],
+  };
+}
+
+/** `insights` over all waves: two merged waves of `PLAN`, which landed; the first serves `SPECIFICATION` and has run facts. */
 function insightsSample(): Insights {
-  const waves = [insightWave(WAVE_ID, "factory/w1", "2025-01-02T10:00:00.000Z", "2025-01-02T10:30:00.000Z", ["record", "store"]), insightWave("77b0c2e1-0000-4000-8000-000000000000", "factory/w0", "2025-01-02T09:00:00.000Z", "2025-01-02T09:40:00.000Z", ["fold"])];
-  return insightsOf({ scope: "all", waves, landings: [{ plan: PLAN, landedAt: "2025-01-02T10:45:00.000Z" }], at: NOW });
+  const waves = [
+    insightWave(WAVE_ID, "factory/w1", "2025-01-02T10:00:00.000Z", "2025-01-02T10:30:00.000Z", ["record", "store"], [SPECIFICATION.id]),
+    insightWave("77b0c2e1-0000-4000-8000-000000000000", "factory/w0", "2025-01-02T09:00:00.000Z", "2025-01-02T09:40:00.000Z", ["fold"], []),
+  ];
+  const failures: ToolFailure[] = [{ at: "2025-01-02T10:12:00.000Z", role: "coder", agent: CODER_SESSION, tool: "edit", action: null, error: "oldText not found" }];
+  return insightsOf({ scope: "all", waves, landings: [{ plan: PLAN, landedAt: "2025-01-02T10:45:00.000Z" }], at: NOW, facts: insightRunFacts(), failures });
 }
 
 type AnswerSamples = { "waves.list": WavesListAnswer; "brainstorm.get": BrainstormAnswer; "plans.get": PlanAnswer; insights: Insights };

@@ -14,7 +14,7 @@
  * - Imports at run time only `base/util.ts`, so runner-loaded modules (`scouts.ts`, `cold-resumes.ts`) may import it; the
  *   wave's spans reach `waveTime` already closed (`waveSpentUntil` of `wave-record.ts`)
  */
-import type { AgentRun, AgentType, PerTask, State, TaskRole, Unknown, Usage, WaveGate, WaveReview, WaveStage, WaveTable, WaveTime, Window } from "../answers.ts";
+import type { AgentRun, AgentType, FiveNumbers, PerTask, State, TaskRole, Unknown, Usage, WaveGate, WaveReview, WaveStage, WaveTable, WaveTime, Window } from "../answers.ts";
 import { addUsage, isRecord, NO_USAGE, piUsage } from "../base/util.ts";
 
 type Entry = Record<string, unknown>;
@@ -164,4 +164,21 @@ export function waveTime(wave: WaveSpans, tasks: readonly Partial<Record<State |
     waiting: sum("waiting_answer") + sum("blocked") + of("blocked"),
     total: Object.values(ms).reduce((total, part) => total + part, 0),
   };
+}
+
+export function known(values: readonly (number | null)[]): number[] {
+  return values.filter((value) => value !== null);
+}
+
+/** Min, quartiles and max of `values`, quartiles interpolated at (n − 1) × p of the sorted values; null for none. */
+export function fiveNumbers(values: readonly number[]): FiveNumbers | null {
+  if (values.length === 0) return null;
+  const sorted = values.toSorted((first, second) => first - second);
+  const quantile = (share: number) => {
+    const position = (sorted.length - 1) * share;
+    const lower = sorted[Math.floor(position)]!;
+    const upper = sorted[Math.ceil(position)]!;
+    return lower + (upper - lower) * (position - Math.floor(position));
+  };
+  return { min: sorted[0]!, q1: quantile(0.25), median: quantile(0.5), q3: quantile(0.75), max: sorted.at(-1)!, n: sorted.length };
 }
