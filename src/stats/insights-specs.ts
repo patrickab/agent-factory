@@ -42,13 +42,11 @@ function inputsOf(plan: string, id: string, specInputs: readonly PlanSpecInputs[
 }
 
 /** The task's rounds from its coder or documenter row; 0 without one. */
-function roundsOf(wave: InsightWave, taskId: string): number {
+export function roundsOf(wave: InsightWave, taskId: string): number {
   const agentRun = wave.runs.find((run) => run.task === taskId && TASK_ROLES_WITH_ROUNDS.includes(run.type));
   const agentRow = wave.table.rows.find((row) => row.id === agentRun?.id);
   return agentRow === undefined ? 0 : 1 + (agentRow.coder?.rounds.length ?? 0);
 }
-
-export { roundsOf };
 
 /** The first wave's start to the last wave's end; null while one runs. */
 function durationOf(waves: readonly InsightWave[]): number | null {

@@ -7,6 +7,7 @@
  *   session's launch), `texts/<sha256>` (each text once)
  * - Session-keyed facts (`launch_parts`, `prices`, `context_change`) go to the wave of the session's recorded launch,
  *   so a `{ wave }` read parses one wave file and one plan file; a session not launched yet goes to `unscoped.jsonl`
+ *   and never joins: the writers must record `launch` before the agent process starts
  * - Append only: one line is one `appendFile` call with O_APPEND, so concurrent processes never interleave a line
  * - Writes never throw: a failure becomes a tool failure of the factory (`by` "factory") and the caller goes on
  */
@@ -17,8 +18,7 @@ import { line, Log, record, text } from "memory-store";
 import { CONTEXT_PART_KINDS, type AgentType, type ContextPartKind, type GateKind, type MapCoverage, type ProviderEventKind, type Tier } from "../answers.ts";
 import { factoryHome } from "./settings.ts";
 import { memoryStoreRoot } from "./store.ts";
-import { errorText, ifMissing, jsonLines, writeAtomic } from "./util.ts";
-
+import { errorText, ifMissing, readJsonl, writeAtomic } from "./util.ts";
 
 /** agent: launch to exit; slot_wait: before a launch; review_wait: a round before its reviewer; answer_wait: on a question; landing: a wave's landing, gates excluded. */
 export type SpanKind = "agent" | "slot_wait" | "review_wait" | "answer_wait" | "landing";
@@ -203,14 +203,10 @@ export async function recordRunFact(input: RunFactInput): Promise<void> {
 
 // Reading
 
-async function readLines(file: string): Promise<StoredFact[]> {
-  return jsonLines<StoredFact>(await ifMissing(readFile(file, "utf8"), ""));
-}
-
 async function readDirLines(dir: string): Promise<StoredFact[]> {
   // recursive: plan ids contain a slash, so their files sit in subfolders
   const names = (await ifMissing(readdir(dir, { recursive: true }), [] as string[])).filter((name) => name.endsWith(".jsonl")).sort();
-  const files = await Promise.all(names.map((name) => readLines(join(dir, name))));
+  const files = await Promise.all(names.map((name) => readJsonl<StoredFact>(join(dir, name))));
   return files.flat();
 }
 
@@ -263,11 +259,11 @@ function foldFacts(lines: StoredFact[]): RunFacts {
  */
 export async function readRunFacts(scope: { wave: string } | "all"): Promise<RunFacts> {
   if (scope === "all") {
-    const [waves, plans, unscoped] = await Promise.all([readDirLines(join(factsDir(), "waves")), readDirLines(join(factsDir(), "plans")), readLines(unscopedFile())]);
+    const [waves, plans, unscoped] = await Promise.all([readDirLines(join(factsDir(), "waves")), readDirLines(join(factsDir(), "plans")), readJsonl<StoredFact>(unscopedFile())]);
     return foldFacts([...waves, ...plans, ...unscoped]);
   }
-  const waveLines = await readLines(waveFile(scope.wave));
+  const waveLines = await readJsonl<StoredFact>(waveFile(scope.wave));
   const plan = waveLines.find((stored) => stored.fact === "wave")?.plan ?? null;
-  const planLines = plan === null ? [] : await readLines(planFile(plan));
+  const planLines = plan === null ? [] : await readJsonl<StoredFact>(planFile(plan));
   return foldFacts([...waveLines, ...planLines]);
 }

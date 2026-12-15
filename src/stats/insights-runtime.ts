@@ -21,8 +21,8 @@ type Interval = { part: RuntimePart; startMs: number; endMs: number };
 /** The `RuntimeInsight` of `waves`; a live wave's wall time runs to `at`. */
 export function runtimeOf(waves: readonly InsightWave[], facts: RunFacts, at: string, scope: "all" | "wave"): RuntimeInsight {
   const covered = new Set(facts.coveredWaves);
-  const spansByWave = groupBy(facts.spans, (span) => span.wave);
-  const gatesByWave = groupBy(facts.gates, (gate) => gate.wave);
+  const spansByWave = Map.groupBy(facts.spans, (span) => span.wave);
+  const gatesByWave = Map.groupBy(facts.gates, (gate) => gate.wave);
   const coveredWaves = waves.filter((wave) => covered.has(wave.id));
   const breakdowns = new Map(
     coveredWaves.map((wave) => [wave.id, breakdownOf(wave, spansByWave.get(wave.id) ?? [], gatesByWave.get(wave.id) ?? [], firstWorkerLaunchMs(wave, facts), at)]),
@@ -142,13 +142,3 @@ function firstWorkerLaunchMs(wave: InsightWave, facts: RunFacts): number {
   return Math.min(Infinity, ...workerLaunches.map((launch) => Date.parse(launch.at)));
 }
 
-function groupBy<Item>(items: readonly Item[], keyOf: (item: Item) => string | null): Map<string | null, Item[]> {
-  const groups = new Map<string | null, Item[]>();
-  for (const item of items) {
-    const key = keyOf(item);
-    const group = groups.get(key) ?? [];
-    group.push(item);
-    groups.set(key, group);
-  }
-  return groups;
-}

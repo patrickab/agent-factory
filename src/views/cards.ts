@@ -448,7 +448,7 @@ const fiveNumbersText = (box: FiveNumbers, shown: (value: number) => string): st
 
 function launchCompositionText({ launches, chars, share: shares }: LaunchComposition): string {
   const partTexts = CONTEXT_PART_KINDS.map((part) => `${part} ${kiloTokens(chars[part])} chars ${share(shares[part])}`);
-  return `${plural(launches, "launch")}: ${partTexts.join(", ")}`;
+  return `${launches} ${launches === 1 ? "launch" : "launches"}: ${partTexts.join(", ")}`;
 }
 
 /** Context cost per role: tokens summed and median per agent, cache share, and the launch context by part. */
