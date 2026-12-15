@@ -13,7 +13,7 @@ import { once } from "node:events";
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { readFile, rm } from "node:fs/promises";
 import { createConnection, type Socket } from "node:net";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { lockFile, lockHeld, startRunner } from "../base/lock.ts";
 import { factoryExtensions } from "../base/settings.ts";
@@ -101,13 +101,20 @@ export function hostPaths(hostLock: string) {
   };
 }
 
-/** The commit of the factory checkout this process runs; null when git cannot tell. */
+/** The factory code this process runs (a realpath: Bun and Pi resolve the `current` link when they load it). */
+const FACTORY_ROOT = join(import.meta.dirname, "..", "..");
+
+/**
+ * The commit of the factory code this process runs: a release's folder name, else the checkout's HEAD; null when git
+ * cannot tell. A release is a `git archive` tree under `releases/<commit>`, so git knows no HEAD there.
+ */
 function factoryRelease(): string | null {
-  const head = Bun.spawnSync(["git", "-C", import.meta.dirname, "rev-parse", "HEAD"]).stdout.toString().trim();
+  if (basename(dirname(FACTORY_ROOT)) === "releases") return basename(FACTORY_ROOT);
+  const head = Bun.spawnSync(["git", "-C", FACTORY_ROOT, "rev-parse", "HEAD"]).stdout.toString().trim();
   return head === "" ? null : head;
 }
 
-/** The code a host runs: `pi` on PATH, the factory checkout's HEAD and every factory extension source. */
+/** The code a host runs: `pi` on PATH, the factory's release and every factory extension source. */
 export function codeStamp(): string {
   const pi = onPath("pi");
   if (pi === null) throw new FactoryError("failed", "pi is not on PATH");

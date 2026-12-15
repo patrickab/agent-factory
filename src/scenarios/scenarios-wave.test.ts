@@ -4,6 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { bash, events, scenario, verdict, write, writesNamed } from "./scenario-kit.ts";
 import { readWave } from "../wave/wave-store.ts";
+import { readRunFacts } from "../base/run-facts.ts";
 
 scenario(
   "S4 a wave of two chained tasks lands as one commit on the target, a parallel wave lands on top",
@@ -36,6 +37,26 @@ scenario(
     // A merged wave's task commits landed as one commit: its removal needs no force.
     expect(await c.act("waves.remove", { id: a.id })).toEqual({ removed: a.id });
   },
+);
+
+scenario(
+  "S20 a landed wave's run facts: its declaration, its agents' launches with the release, gates, merge, review wait and landing",
+  writesNamed,
+  async (c) => {
+    await c.act("repos.add");
+    const { wave } = await c.act("waves.start", { tag: "s20", title: "feat: wave", request: "review", tasks: [{ key: "x", title: "feat: add b", request: "WRITE b.txt" }] });
+    const waited = await c.wait({ wave: wave.id });
+    expect([waited.timedOut, waited.attention]).toEqual([false, []]);
+    const facts = await readRunFacts({ wave: wave.id });
+    expect(facts.coveredWaves).toEqual([wave.id]);
+    expect(new Set(facts.launches.map((launch) => launch.role))).toEqual(new Set(["coder", "reviewer"]));
+    expect(facts.launches.filter((launch) => launch.release === null)).toEqual([]);
+    expect(new Set(facts.gates.map((gate) => gate.kind))).toEqual(new Set(["task", "landing"]));
+    expect(facts.merges.map((merge) => merge.task)).toEqual(["x"]);
+    const spanKinds = new Set(facts.spans.map((span) => span.kind));
+    for (const kind of ["agent", "review_wait", "landing"] as const) expect(spanKinds).toContain(kind);
+  },
+  { factory: 'gates:\n  - [sh, -c, "true"]\n' },
 );
 
 /** Holds every task's merge until `$HOME/release` exists. */
