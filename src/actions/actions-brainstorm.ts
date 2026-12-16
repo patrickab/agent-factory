@@ -11,7 +11,7 @@
 import { map, num, opt, str, unknown } from "@earendil-works/pi-schema";
 import { action, namespace, primaryOf, REPO } from "./action.ts";
 import { BRAINSTORM_RECORDS, type BrainstormRecordName, type PlanView } from "../answers.ts";
-import { lookBrainstorm, openBrainstormSession, requireBrainstorm, type Brainstorm } from "../plan/brainstorm.ts";
+import { lookBrainstorm, markBrainstormSession, requireBrainstorm, type Brainstorm } from "../plan/brainstorm.ts";
 import { lineNotice, notice } from "../views/cards.ts";
 import { card } from "../base/card.ts";
 import type { Notice } from "../notify/notify.ts";
@@ -118,7 +118,7 @@ export const BRAINSTORM = namespace({
       mutates: true,
       run: async ({ repo: repoParam }, { cwd, origin }) => {
         if (!origin) throw new FactoryError("invalid", "brainstorm.open needs the calling session");
-        return openBrainstormSession(origin, await primaryOf(repoParam as string, cwd));
+        return markBrainstormSession(origin, await primaryOf(repoParam as string, cwd));
       },
       view: (result) =>
         card("brainstorm", "quiet", "brainstorm open", {

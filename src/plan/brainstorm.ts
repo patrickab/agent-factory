@@ -231,7 +231,8 @@ export function requireBrainstorm(repo: string): Brainstorm {
   return brainstorm;
 }
 
-export type BrainstormMark = { repo: string; store: string };
+/** `seqs`: each log's last seq when the session opened the brainstorm; absent in marks written before it was stored. */
+export type BrainstormMark = { repo: string; store: string; seqs?: Record<BrainstormRecordName, number> };
 
 /** The mark of a factory session: keyed by origin, so it survives reloads and branches of the session. */
 function markPath(origin: string): string {
@@ -239,19 +240,13 @@ function markPath(origin: string): string {
   return join(factoryHome(), "brainstorm-sessions", `${encodeURIComponent(origin)}.json`);
 }
 
-/** Make `origin` a factory session of the brainstorm of `repo`; a later call overwrites: a session works with the brainstorm it opened last. */
-export async function markBrainstormSession(origin: string, repo: string): Promise<BrainstormMark> {
-  const mark = { repo, store: brainstormStore(repo) };
+/** Make `origin` a factory session of the brainstorm of `repo`, with each log's last seq as its baseline; a later call overwrites: a session works with the brainstorm it opened last. */
+export async function markBrainstormSession(origin: string, repo: string): Promise<BrainstormMark & { seqs: Record<BrainstormRecordName, number> }> {
+  const { logs } = await lookBrainstorm(await openBrainstorm(repo));
+  const seqs = Object.fromEntries(BRAINSTORM_RECORDS.map((name) => [name, logs[name].seq])) as Record<BrainstormRecordName, number>;
+  const mark = { repo, store: brainstormStore(repo), seqs };
   await writeAtomic(markPath(origin), JSON.stringify(mark));
   return mark;
-}
-
-/** `brainstorm.open`: `origin` marked a factory session of the brainstorm of `repo` (created when missing), with each log's last seq. */
-export async function openBrainstormSession(origin: string, repo: string): Promise<BrainstormMark & { seqs: Record<BrainstormRecordName, number> }> {
-  const { logs } = await lookBrainstorm(await openBrainstorm(repo));
-  const mark = await markBrainstormSession(origin, repo);
-  const seqs = Object.fromEntries(BRAINSTORM_RECORDS.map((name) => [name, logs[name].seq])) as Record<BrainstormRecordName, number>;
-  return { ...mark, seqs };
 }
 
 /** The brainstorm `origin` opened, null for an ordinary session. */

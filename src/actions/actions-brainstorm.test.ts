@@ -230,7 +230,7 @@ test("brainstorm.open marks the calling session idempotently and refuses a call 
   const repo = makeRepo();
   const first = (await callAction("brainstorm.open", { repo }, { cwd: repo, origin: "s1" })) as { repo: string; store: string; seqs: Record<string, number> };
   expect(findBrainstorm(repo)).not.toBeNull();
-  expect(brainstormSession("s1")).toEqual({ repo, store: brainstormStore(repo) });
+  expect(brainstormSession("s1")).toEqual({ repo, store: brainstormStore(repo), seqs: first.seqs });
   expect(Object.keys(first.seqs).toSorted()).toEqual([...BRAINSTORM_RECORDS].toSorted());
   expect(await callAction("brainstorm.open", { repo }, { cwd: repo, origin: "s1" })).toEqual(first);
   const marks = join(factoryHome(), "brainstorm-sessions");

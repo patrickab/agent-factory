@@ -11,7 +11,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { fenced } from "../views/cards.ts";
 import { card, type FactoryCard } from "../base/card.ts";
 import { BRAINSTORM_RECORDS, type BrainstormRecordName } from "../answers.ts";
-import { brainstormSession, openBrainstorm, type Brainstorm, type BrainstormRoleName } from "../plan/brainstorm.ts";
+import { brainstormSession, markBrainstormSession, openBrainstorm, type Brainstorm, type BrainstormRoleName } from "../plan/brainstorm.ts";
 import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../plan/plan-approval.ts";
 import { errorText } from "../base/util.ts";
 import type { Action, Item } from "memory-store";
@@ -98,9 +98,9 @@ function withApproval(brainstorm: Brainstorm, origin: string, tool: BrainstormTo
   };
 }
 
-/** Per log, the to_seq of the latest diff message on the branch that holds that log. */
-function seenSeqs(repo: string, branch: Iterable<BranchEntry>): Record<string, number> {
-  const seen: Record<string, number> = {};
+/** Per log, the to_seq of the latest diff message on the branch that holds that log, over the mark's baseline. */
+function seenSeqs(repo: string, baseline: Record<string, number>, branch: Iterable<BranchEntry>): Record<string, number> {
+  const seen: Record<string, number> = { ...baseline };
   for (const entry of branch) {
     const details = entry.details as TurnDiffDetails | undefined;
     if (entry.type !== "custom_message" || entry.customType !== BRAINSTORM_DIFF || details?.repo !== repo) continue;
@@ -149,7 +149,7 @@ async function supervisorDiffs(brainstorm: Brainstorm, seen: Record<string, numb
   const countsByPlan = new Map<string, Map<BrainstormRecordName, Set<string>>>();
   for (const name of BRAINSTORM_RECORDS) {
     const log = brainstorm.log(name);
-    const fromSeq = seen[name] ?? 0;
+    const fromSeq = seen[name];
     const actions = await log.since(fromSeq);
     logs[name] = { from_seq: fromSeq, to_seq: Math.max(fromSeq, ...actions.map((action) => action.seq)) };
     const ownSeqsOfLog = own.get(name) ?? new Set<number>();
@@ -184,9 +184,14 @@ async function supervisorDiffs(brainstorm: Brainstorm, seen: Record<string, numb
 export async function brainstormDiffMessage(origin: string, branch: Iterable<BranchEntry>) {
   const mark = brainstormSession(origin);
   if (mark === null) return undefined;
+  // A mark from before baselines were stored: its first turn sets the baseline and sends no history.
+  if (mark.seqs === undefined) {
+    await markBrainstormSession(origin, mark.repo);
+    return undefined;
+  }
   const brainstorm = await openBrainstorm(mark.repo);
   const entries = [...branch];
-  const diff = await supervisorDiffs(brainstorm, seenSeqs(mark.repo, entries), ownSeqs(mark.repo, entries));
+  const diff = await supervisorDiffs(brainstorm, seenSeqs(mark.repo, mark.seqs, entries), ownSeqs(mark.repo, entries));
   if (diff.text === "") return undefined;
   return diffMessage(mark.repo, diff.logs, diff.text);
 }

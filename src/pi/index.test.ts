@@ -6,11 +6,11 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:tes
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import factory from "./index.ts";
 import { BRAINSTORM_DIFF } from "./brainstorm-session.ts";
-import { brainstormStore, markBrainstormSession, openBrainstorm } from "../plan/brainstorm.ts";
+import { brainstormSession, brainstormStore, markBrainstormSession, openBrainstorm } from "../plan/brainstorm.ts";
 import { ASSIGNMENT_ENV } from "./agent-values.ts";
 import { CODER_REQUEST_LINE } from "../agents/prompts.ts";
 import { until } from "../task/core-test-kit.ts";
@@ -589,28 +589,50 @@ describe("a factory session's brainstorm", () => {
   const userTurn = async (pi: ReturnType<typeof session>, messageType = "user") =>
     ((await pi.emit("before_agent_start", { messageType, prompt: "go", systemPromptOptions: { sections: {} } })) as { message: any } | undefined)?.message;
 
-  test("a user turn carries the changes since the last one, once; a custom-started run and an unmarked session none", async () => {
+  test("a user turn carries the changes since the baseline, once; a custom-started run and an unmarked session none", async () => {
     const brainstorm = await openBrainstorm(repo);
-    const idea = await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
-    await brainstorm.logs.idea.edit(idea.id, { text: "y" }, "user", idea.seq);
-    await brainstorm.logs.question.add({ title: "a question", text: "z" }, "user");
+    await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
     expect(await userTurn(await factorySession())).toBeUndefined();
 
     await markBrainstormSession(ORIGIN, repo);
     const pi = await factorySession();
+    expect(await userTurn(pi)).toBeUndefined();
+
+    const idea = await brainstorm.logs.idea.get("idea-1");
+    await brainstorm.logs.idea.edit("idea-1", { text: "y" }, "user", idea!.seq);
     const first = await userTurn(pi);
     expect(first).toMatchObject({ customType: BRAINSTORM_DIFF, display: true });
-    expect(first.content).toContain("add idea-1");
     expect(first.content).toContain("edit idea-1");
-    expect(first.content).toContain("add question-1");
-    const unchanged = { from_seq: 0, to_seq: 0 };
-    expect(first.details.logs).toEqual({ idea: { from_seq: 0, to_seq: 2 }, question: { from_seq: 0, to_seq: 1 }, decision: unchanged, plan: unchanged, specification: unchanged, point: unchanged, feedback: unchanged });
+    expect(first.content).not.toContain("add idea-1");
+    expect(first.details.logs.idea).toEqual({ from_seq: 1, to_seq: 2 });
     expect(first.details.card.kind).toBe("brainstorm");
     pi.stored.push({ type: "custom_message", ...first });
 
     expect(await userTurn(pi)).toBeUndefined();
     await brainstorm.logs.idea.add({ title: "another idea", text: "w" }, "user");
     expect(await userTurn(pi, "custom")).toBeUndefined();
+  });
+
+  test("a mark without a baseline sends no history on its first turn and gets the baseline then", async () => {
+    const brainstorm = await openBrainstorm(repo);
+    await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
+    const { factoryHome } = await import("../base/settings.ts");
+    const markFile = join(factoryHome(), "brainstorm-sessions", `${encodeURIComponent(ORIGIN)}.json`);
+    mkdirSync(dirname(markFile), { recursive: true });
+    writeFileSync(markFile, JSON.stringify({ repo, store: brainstormStore(repo) }));
+    const pi = await factorySession();
+    expect(await userTurn(pi)).toBeUndefined();
+    expect(brainstormSession(ORIGIN)?.seqs?.idea).toBe(1);
+    await brainstorm.logs.idea.add({ title: "another idea", text: "w" }, "user");
+    expect((await userTurn(pi)).content).toContain("add idea-2");
+  });
+
+  test("marking again resets the baseline to the current seqs", async () => {
+    const brainstorm = await openBrainstorm(repo);
+    await markBrainstormSession(ORIGIN, repo);
+    await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
+    await markBrainstormSession(ORIGIN, repo);
+    expect(await userTurn(await factorySession())).toBeUndefined();
   });
 
   test("brainstorm writes sent in parallel each record their own seq and show as one line by you", async () => {
@@ -634,8 +656,8 @@ describe("a factory session's brainstorm", () => {
 
   test("a restart reads the seqs from the branch: nothing resent over the stored message, all again without it", async () => {
     const brainstorm = await openBrainstorm(repo);
-    await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
     await markBrainstormSession(ORIGIN, repo);
+    await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
     const sent = await userTurn(await factorySession());
     const withMessage = await factorySession([{ type: "custom_message", ...sent }]);
     const withoutMessage = await factorySession();
