@@ -590,7 +590,7 @@ describe("a factory session's brainstorm", () => {
     ((await pi.emit("before_agent_start", { messageType, prompt: "go", systemPromptOptions: { sections: {} } })) as { message: any } | undefined)?.message;
 
   test("a user turn carries the changes since the baseline, once; a custom-started run and an unmarked session none", async () => {
-    const brainstorm = await openBrainstorm(repo);
+    const brainstorm = await openBrainstorm(repo, ORIGIN);
     await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
     expect(await userTurn(await factorySession())).toBeUndefined();
 
@@ -614,7 +614,7 @@ describe("a factory session's brainstorm", () => {
   });
 
   test("a mark without a baseline sends no history on its first turn and gets the baseline then", async () => {
-    const brainstorm = await openBrainstorm(repo);
+    const brainstorm = await openBrainstorm(repo, ORIGIN);
     await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
     const { factoryHome } = await import("../base/settings.ts");
     const markFile = join(factoryHome(), "brainstorm-sessions", `${encodeURIComponent(ORIGIN)}.json`);
@@ -655,7 +655,7 @@ describe("a factory session's brainstorm", () => {
   });
 
   test("a restart reads the seqs from the branch: nothing resent over the stored message, all again without it", async () => {
-    const brainstorm = await openBrainstorm(repo);
+    const brainstorm = await openBrainstorm(repo, ORIGIN);
     await markBrainstormSession(ORIGIN, repo);
     await brainstorm.logs.idea.add({ title: "an idea", text: "x" }, "user");
     const sent = await userTurn(await factorySession());

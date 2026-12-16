@@ -1,8 +1,10 @@
 /**
  * The repository's brainstorm inside a factory session: a Pi session that holds no task and whose origin (session id) is
  * marked by `brainstorm.open` (`brainstormSession` of src/plan/brainstorm.ts, a file under the factory home). Once marked, the session gets
- * the supervisor's brainstorm tool, and each user turn carries the brainstorm's changes since the last one: the owner's and
- * other supervisor sessions' verbatim, this session's own writes as one line each (id, op, field names), the factory's as counts per plan.
+ * the supervisor's brainstorm tool, whose adds are stamped with this session (`sessions`), and each user turn carries the
+ * changes since the last one to the records whose `sessions` names this session: the user's verbatim, this session's own
+ * writes as one line each (id, op, field names), the factory's as counts per own plan. Other sessions' records and records
+ * without `sessions` never show; the tool's explicit reads still see every record.
  * Everything read lives in the session branch, so a reload keeps it: the seqs read so far are the `details.logs` of its last
  * `brainstorm-diff` message; the seqs this session wrote are the `details.seqs` of its `brainstorm` tool results. `by` cannot
  * tell supervisor sessions apart: all of them write as `supervisor`.
@@ -11,7 +13,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { fenced } from "../views/cards.ts";
 import { card, type FactoryCard } from "../base/card.ts";
 import { BRAINSTORM_RECORDS, type BrainstormRecordName } from "../answers.ts";
-import { brainstormSession, markBrainstormSession, openBrainstorm, type Brainstorm, type BrainstormRoleName } from "../plan/brainstorm.ts";
+import { brainstormSession, markBrainstormSession, openBrainstorm, sessionsOf, type Brainstorm, type BrainstormRoleName } from "../plan/brainstorm.ts";
 import { approvalPlanName, requireSpecificationEditable, startApprovedPlan } from "../plan/plan-approval.ts";
 import { errorText } from "../base/util.ts";
 import type { Action, Item } from "memory-store";
@@ -26,7 +28,7 @@ type TurnDiffDetails = { repo: string; logs: Record<string, LogRange>; card: Fac
 type OwnWriteDetails = { repo: string; seqs: Record<string, number[]> };
 type ToolResultMessage = { role?: string; toolName?: string; details?: unknown };
 
-const DIFF_HEADING = "The brainstorm's changes since your last turn (the user's edits through the views and other sessions' edits; your own writes as one line each):";
+const DIFF_HEADING = "The changes to this session's brainstorm records since your last turn (the user's edits through the views; your own writes as one line each):";
 const FACTORY_COUNTS_HEADING = "# the factory's writes per plan (read them with the brainstorm tool's list)";
 
 /** The `by` of actions shown verbatim; every other `by` is the factory's, shown as counts. */
@@ -40,7 +42,7 @@ export async function registerBrainstormTools(pi: ExtensionAPI, origin: string):
   const mark = brainstormSession(origin);
   if (mark === null) return;
   registered.add(pi);
-  const brainstorm = await openBrainstorm(mark.repo);
+  const brainstorm = await openBrainstorm(mark.repo, origin);
   pi.registerTool(withApproval(brainstorm, origin, brainstorm.role("supervisor").tool(BRAINSTORM_TOOL)) as never);
 }
 
@@ -141,17 +143,31 @@ function diffMessage(repo: string, logs: Record<string, LogRange>, text: string)
   return { customType: BRAINSTORM_DIFF, content: `${DIFF_HEADING}\n\n${text}`, display: true, details };
 }
 
-/** The supervisor's view of each brainstorm log's changes since the seqs `seen`, with the seq range read per log. */
-async function supervisorDiffs(brainstorm: Brainstorm, seen: Record<string, number>, own: Map<string, Set<number>>): Promise<{ text: string; logs: Record<string, LogRange> }> {
+/**
+ * The supervisor's view of each brainstorm log's changes since the seqs `seen` to the records of session `origin`, with
+ * the seq range read per log; the range spans every action, so other records' changes are passed over for good.
+ */
+async function supervisorDiffs(
+  brainstorm: Brainstorm,
+  origin: string,
+  seen: Record<string, number>,
+  own: Map<string, Set<number>>,
+): Promise<{ text: string; logs: Record<string, LogRange> }> {
   const logs: Record<string, LogRange> = {};
   const parts: string[] = [];
-  const planRecords = new Map((await brainstorm.logs.plan.state()).map((plan) => [plan.id, plan]));
+  const sessionPlans = (await brainstorm.logs.plan.state()).filter((plan) => sessionsOf(plan).includes(origin));
+  const planRecords = new Map(sessionPlans.map((plan) => [plan.id, plan]));
   const countsByPlan = new Map<string, Map<BrainstormRecordName, Set<string>>>();
   for (const name of BRAINSTORM_RECORDS) {
     const log = brainstorm.log(name);
     const fromSeq = seen[name];
-    const actions = await log.since(fromSeq);
-    logs[name] = { from_seq: fromSeq, to_seq: Math.max(fromSeq, ...actions.map((action) => action.seq)) };
+    const history = await log.since(0);
+    // A record's sessions are set on its add or by the edit that adopts it; read from the log, they outlive a remove.
+    const sessionsById = new Map(history.filter((action) => action.data?.sessions !== undefined).map((action) => [action.id, sessionsOf(action.data)]));
+    const isSessionRecord = (action: Action) => sessionsById.get(action.id)?.includes(origin) ?? false;
+    const changes = history.filter((action) => action.seq > fromSeq);
+    logs[name] = { from_seq: fromSeq, to_seq: Math.max(fromSeq, ...changes.map((action) => action.seq)) };
+    const actions = changes.filter(isSessionRecord);
     const ownSeqsOfLog = own.get(name) ?? new Set<number>();
     const shown = log.schema("supervisor");
     const verbatimActions = actions.filter((action) => VERBATIM_AUTHORS.has(action.by));
@@ -191,7 +207,7 @@ export async function brainstormDiffMessage(origin: string, branch: Iterable<Bra
   }
   const brainstorm = await openBrainstorm(mark.repo);
   const entries = [...branch];
-  const diff = await supervisorDiffs(brainstorm, seenSeqs(mark.repo, mark.seqs, entries), ownSeqs(mark.repo, entries));
+  const diff = await supervisorDiffs(brainstorm, origin, seenSeqs(mark.repo, mark.seqs, entries), ownSeqs(mark.repo, entries));
   if (diff.text === "") return undefined;
   return diffMessage(mark.repo, diff.logs, diff.text);
 }

@@ -1,11 +1,11 @@
 # `src/pi/brainstorm-session.ts`
 
-Brainstorm tool and per-turn change diff for a supervisor session marked as a brainstorm session.
+Brainstorm tool and per-turn change diff, scoped to the session's own records, for a marked brainstorm session.
 
-Once `brainstorm.open` has marked a session origin, registers the supervisor's `brainstorm` tool (wrapped by `withApproval`: serialises writes, refuses edits of specifications whose wave takes no goal, records the written seq in `details`, and runs `startApprovedPlan` after a plan/specification add or edit). Before each user turn builds a `brainstorm-diff` message: owner's and other sessions' writes verbatim, this session's own writes as one line, factory writes as counts per plan. Seen seqs start from the mark's baseline and are overridden by diff messages on the session branch, so reloads keep them.
+Once `brainstorm.open` has marked a session origin, registers the supervisor's `brainstorm` tool over a brainstorm bound to that origin, so its adds belong to the session (wrapped by `withApproval`: serialises writes, refuses edits of specifications whose wave takes no goal, records the written seq in `details`, and runs `startApprovedPlan` after a plan/specification add or edit). Before each user turn builds a `brainstorm-diff` message from the changes of records whose `sessions` names this origin only: the user's verbatim, this session's own writes as one line, factory writes as counts per own plan. Seen seqs start from the mark's baseline and are overridden by diff messages on the session branch, so reloads keep them.
 
 Consumes:
-- plan/brainstorm.ts brainstormSession, markBrainstormSession, openBrainstorm, role tool
+- plan/brainstorm.ts brainstormSession, markBrainstormSession, openBrainstorm, sessionsOf, role tool
 - plan/plan-approval.ts startApprovedPlan, requireSpecificationEditable, approvalPlanName
 - views/cards.ts fenced
 - session branch entries
@@ -17,6 +17,9 @@ Provides:
 - BranchEntry type
 
 Invariants:
+- Other sessions' records and records without `sessions` never appear in the diff; the tool's explicit reads still show every record
+- A record's owner is the last `sessions` its log's actions wrote (add or adopting edit), so removes of own records still show
+- Each diff's seq range spans every action of the log, so skipped records are not re-read
 - Tool registration happens once per extension (WeakSet)
 - Writes run one at a time so parallel calls cannot share a seq
 - `by` cannot tell supervisor sessions apart: all write as `supervisor`
@@ -46,14 +49,14 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`BRAINSTORM_DIFF`](#interface-BRAINSTORM_DIFF) | constant | ×1 | ×1 |  | `src/pi/brainstorm-session.ts:19` |
-| [`brainstormDiffMessage`](#interface-brainstormDiffMessage) | function | ×1 | ×1 | The marked brainstorm's turn diff for its supervisor. | `src/pi/brainstorm-session.ts:184-197` |
-| [`registerBrainstormTools`](#interface-registerBrainstormTools) | function | ×1 | ×2 | Once `origin` is marked, open its brainstorm and register the supervisor's brainstorm tool, once per extension. | `src/pi/brainstorm-session.ts:38-45` |
-| [`BranchEntry`](#interface-BranchEntry) | type | ×0 | ×0 |  | `src/pi/brainstorm-session.ts:22` |
+| [`BRAINSTORM_DIFF`](#interface-BRAINSTORM_DIFF) | constant | ×1 | ×1 |  | `src/pi/brainstorm-session.ts:21` |
+| [`brainstormDiffMessage`](#interface-brainstormDiffMessage) | function | ×1 | ×1 | The marked brainstorm's turn diff for its supervisor. | `src/pi/brainstorm-session.ts:200-213` |
+| [`registerBrainstormTools`](#interface-registerBrainstormTools) | function | ×1 | ×2 | Once `origin` is marked, open its brainstorm and register the supervisor's brainstorm tool, once per extension. | `src/pi/brainstorm-session.ts:40-47` |
+| [`BranchEntry`](#interface-BranchEntry) | type | ×0 | ×0 |  | `src/pi/brainstorm-session.ts:24` |
 
 <a id="interface-BRAINSTORM_DIFF"></a>
 
-**`BRAINSTORM_DIFF`** · `src/pi/brainstorm-session.ts:19` · constant · ×1 files · ×1 uses
+**`BRAINSTORM_DIFF`** · `src/pi/brainstorm-session.ts:21` · constant · ×1 files · ×1 uses
 
 ```ts
 export const BRAINSTORM_DIFF
@@ -61,7 +64,7 @@ export const BRAINSTORM_DIFF
 
 <a id="interface-brainstormDiffMessage"></a>
 
-**`brainstormDiffMessage`** · `src/pi/brainstorm-session.ts:184-197` · function · ×1 files · ×1 uses
+**`brainstormDiffMessage`** · `src/pi/brainstorm-session.ts:200-213` · function · ×1 files · ×1 uses
 
 ```ts
 export async function brainstormDiffMessage(origin: string, branch: Iterable<BranchEntry>)
@@ -71,7 +74,7 @@ The marked brainstorm's turn diff for its supervisor.
 
 <a id="interface-registerBrainstormTools"></a>
 
-**`registerBrainstormTools`** · `src/pi/brainstorm-session.ts:38-45` · function · ×1 files · ×2 uses
+**`registerBrainstormTools`** · `src/pi/brainstorm-session.ts:40-47` · function · ×1 files · ×2 uses
 
 ```ts
 export async function registerBrainstormTools(pi: ExtensionAPI, origin: string): Promise<void>
@@ -81,7 +84,7 @@ Once `origin` is marked, open its brainstorm and register the supervisor's brain
 
 <a id="interface-BranchEntry"></a>
 
-**`BranchEntry`** · `src/pi/brainstorm-session.ts:22` · type · ×0 files · ×0 uses
+**`BranchEntry`** · `src/pi/brainstorm-session.ts:24` · type · ×0 files · ×0 uses
 
 ```ts
 export type BranchEntry

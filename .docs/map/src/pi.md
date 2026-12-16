@@ -11,7 +11,7 @@
 | Name                                                   | Description |
 | ------------------------------------------------------ | --- |
 | [`agent-values.ts`](pi/agent-values.ts.md)             | Agent values a factory pi's tools and hooks read, taken only from the slot host's assignment file. |
-| [`brainstorm-session.ts`](pi/brainstorm-session.ts.md) | Brainstorm tool and per-turn change diff for a supervisor session marked as a brainstorm session. |
+| [`brainstorm-session.ts`](pi/brainstorm-session.ts.md) | Brainstorm tool and per-turn change diff, scoped to the session's own records, for a marked brainstorm session. |
 | [`cards-tui.ts`](pi/cards-tui.ts.md)                   | Draws FactoryCards in Pi's TUI (notices, brainstorm diffs, factory tool results) with an agent-text switch. |
 | [`defaults-command.ts`](pi/defaults-command.ts.md)     | `/factory-defaults`: shows a repository's tier models and role tiers and stores a pick via settings.set. |
 | [`factory-agent.ts`](pi/factory-agent.ts.md)           | The extension every factory pi loads first: role tool visibility, every role's extension, run-fact recording. |

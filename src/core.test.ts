@@ -58,7 +58,7 @@ describe("callAction", () => {
       { params: { record: "plan", op: "add", data: {} }, code: "invalid", message: "field approved" },
     ] as const;
     for (const { params, code, message } of cases) {
-      const error = await failure(callAction("brainstorm.call", { repo, ...params }));
+      const error = await failure(callAction("brainstorm.call", { repo, ...params }, { origin: "view-session" }));
       expect(error.code).toBe(code);
       expect(error.message).toContain(message);
     }

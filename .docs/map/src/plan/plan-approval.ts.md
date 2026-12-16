@@ -2,10 +2,10 @@
 
 Starts an approved plan: plan stores, one wave per ready specification, goal updates; guards spec edits.
 
-`startApprovedPlan` (idempotent, under an `approval-<repo>-<plan>` lock) takes an approved plan record and its specifications, checks it is startable (not a reserved name, has specifications, no open questions on the ideas, no missing links, conventional titles, no builds-on cycle, stores not owned by others), creates a plan store per repository (recording its spec inputs), waits for a pending architect (starting it), declares waves in passes for specifications whose builds-on waves are ready (same repo: any non-cancelled; other repo: merged and landed) with the architect's contracts and thinking `high`, notes unlinked specifications to the supervisor, and updates goals/titles of waves that still take one. `performUserCall` runs a user op on a brainstorm record then starts the approval; `requireSpecificationEditable` refuses edits of a specification whose wave is reviewing/merging/merged.
+`startApprovedPlan` (idempotent, under an `approval-<repo>-<plan>` lock) takes an approved plan record and its specifications, checks it is startable (not a reserved name, has specifications, no open questions on the ideas, no missing links, conventional titles, no builds-on cycle, stores not owned by others), creates a plan store per repository (recording its spec inputs), waits for a pending architect (starting it), declares waves in passes for specifications whose builds-on waves are ready (same repo: any non-cancelled; other repo: merged and landed) with the architect's contracts and thinking `high`, notes unlinked specifications to the supervisor, and updates goals/titles of waves that still take one. `performUserCall` runs a user op on a brainstorm record as the calling session, then starts the approval with that session as the waves' origin; `requireSpecificationEditable` refuses edits of a specification whose wave is reviewing/merging/merged.
 
 Consumes:
-- brainstorm.ts, brainstorm-graph.ts recordGraph
+- brainstorm.ts findBrainstorm, lookBrainstorm, sessionsOf; brainstorm-graph.ts recordGraph
 - plan-store.ts createPlanStore, planSpecificationOf, specificationMarkdown, WAVE_PLAN_STEPS, isPlanLanded
 - architect.ts architectPending, startArchitect, architectContracts
 - wave/wave-declare.ts declareWave, wave-update.ts updateWave, wave-store.ts listWaves, noteToSupervisor
@@ -16,12 +16,13 @@ Consumes:
 
 Provides:
 - startApprovedPlan(brainstormRepo, planName, context)
-- performUserCall(brainstorm, record, call, context)
+- performUserCall(brainstorm, record, call, context): context.origin is required; the brainstorm must be bound to that origin
 - requireSpecificationEditable(brainstorm, id)
 - approvalPlanName(record, item)
 
 Invariants:
 - Every refusal is checked before anything is created
+- performUserCall refuses (`refused`) an edit or purge of a record whose `sessions` names other sessions only; a record without `sessions` may be changed by any session
 - A store whose architect is pending gets no wave yet; its architect runs the approval again after a done turn
 - A plan that fails to start after a user write keeps the item written; the error says so
 - A wave takes a new goal unless final, closed or reviewing
@@ -70,7 +71,7 @@ Facts:
 | --- | --- | --- | --- | --- | --- |
 | [`startApprovedPlan`](#interface-startApprovedPlan) | function | ×3 | ×3 | Starts the approved plan `planName` of `brainstormRepo`'s brainstorm: its plan stores, the waves its specifications may… | `src/plan/plan-approval.ts:316-337` |
 | [`approvalPlanName`](#interface-approvalPlanName) | function | ×1 | ×1 | The plan name a written plan or specification item belongs to; undefined for any other record or a purge. | `src/plan/plan-approval.ts:340-343` |
-| [`performUserCall`](#interface-performUserCall) | function | ×1 | ×1 | `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification. | `src/plan/plan-approval.ts:353-378` |
+| [`performUserCall`](#interface-performUserCall) | function | ×1 | ×1 | `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification. | `src/plan/plan-approval.ts:355-383` |
 | [`requireSpecificationEditable`](#interface-requireSpecificationEditable) | function | ×1 | ×1 | Throws `refused` when the specification `id` has a wave that takes no new goal any more (reviewing, merging, merged). | `src/plan/plan-approval.ts:198-207` |
 
 <a id="interface-startApprovedPlan"></a>
@@ -97,18 +98,20 @@ The plan name a written plan or specification item belongs to; undefined for any
 
 <a id="interface-performUserCall"></a>
 
-**`performUserCall`** · `src/plan/plan-approval.ts:353-378` · function · ×1 files · ×1 uses
+**`performUserCall`** · `src/plan/plan-approval.ts:355-383` · function · ×1 files · ×1 uses
 
 ```ts
 export async function performUserCall(
   brainstorm: Brainstorm,
   record: BrainstormRecordName,
   call: UserBrainstormCall,
-  context: { origin?: string; env?: RunnerEnv },
+  context: { origin: string; env?: RunnerEnv },
 ): Promise<{ item: Item | null; started: Awaited<ReturnType<typeof startApprovedPlan>> | null }>
 ```
 
 `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification.
+- `brainstorm` writes as the calling session `context.origin`: an add belongs to it, an edit adopts a record without owner
+- An edit or purge of a record of another brainstorm session is refused before the write
 - An edit of a specification whose wave takes no new goal is refused before the write
 - A plan that fails to start after the write keeps the item written; the error says so
 

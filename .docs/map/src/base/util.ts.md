@@ -153,7 +153,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](#interface-FactoryError) | class | ×73 | ×246 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`FactoryError`](#interface-FactoryError) | class | ×73 | ×248 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
 | [`errorText`](#interface-errorText) | function | ×43 | ×101 |  | `src/base/util.ts:52-54` |
 | [`short`](#interface-short) | function | ×29 | ×122 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
 | [`isRecord`](#interface-isRecord) | function | ×21 | ×53 |  | `src/base/util.ts:56-58` |
@@ -185,7 +185,7 @@ Invariants:
 
 <a id="interface-FactoryError"></a>
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×73 files · ×246 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×73 files · ×248 uses
 
 ```ts
 export class FactoryError extends Error

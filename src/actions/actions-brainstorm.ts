@@ -2,7 +2,7 @@
  * The brainstorm namespace: the views' access to the repository's brainstorm (`brainstorm.ts`) as the human role
  * `user`, and the notice of a plan's ended architect turn.
  * - `brainstorm.get` reads every log and their relation graph, `brainstorm.call` runs one of the user's generated tools
- *   through `Log.perform` (`performUserCall`, `plan-approval.ts`), which then runs the approval of a written plan or
+ *   as the calling session (its records belong to that session) through `Log.perform` (`performUserCall`, `plan-approval.ts`), which then runs the approval of a written plan or
  *   specification
  * - `brainstorm.get` and `brainstorm.call` have no view: an agent is never offered them, since they write under the user's name
  * - `brainstorm.open` marks the calling session as a factory session of the repository's brainstorm (creating the store);
@@ -19,8 +19,8 @@ import { performUserCall } from "../plan/plan-approval.ts";
 import { FactoryError } from "../base/util.ts";
 import { brainstormAnswer } from "../views/brainstorm-answer.ts";
 
-async function brainstormOf(repoParam: string | undefined, cwd: string | undefined): Promise<Brainstorm> {
-  return requireBrainstorm(await primaryOf(repoParam as string, cwd));
+async function brainstormOf(repoParam: string | undefined, cwd: string | undefined, origin?: string): Promise<Brainstorm> {
+  return requireBrainstorm(await primaryOf(repoParam as string, cwd), origin);
 }
 
 /** The notice of a plan's ended latest architect turn, to the session it ran for; none while it runs. */
@@ -70,6 +70,7 @@ export const BRAINSTORM = namespace({
         "- Ops: `add` takes `data`; `edit` takes `id`, `based_on_seq` (the item's seq you last saw) and `data` (only the fields to change); `purge` takes `id`",
         "- `purge` deletes every line of the item from its log, leaving only a purge line: no data of it stays, its id is not reused",
         "- `reason`: optional on every op, stored on the log line",
+        "- Runs as the calling session (`origin`): an added record belongs to it, an edit makes it the owner of a record without one; only the owner's turn diffs show a record's changes",
         "- `data` fields per record (every record also has `from`: ids `<record>-<n>` of live items of any of the seven records it comes from; `priority`: a number, higher first, default 0):",
         "  - idea: `title` (one line), `text`, `priority`",
         "  - question: `title`, `text`; it is answered while a live decision's `from` names it",
@@ -85,6 +86,7 @@ export const BRAINSTORM = namespace({
         "- Refused:",
         "  - an unknown record or op, `edit`/`purge` without `id`, `edit` without `based_on_seq`, a field the record does not have",
         "  - a ref or `from` id that names no live item of its log",
+        "  - a call without a calling session; an edit or purge of a record of another brainstorm session",
         "  - a stale edit (the item changed after `based_on_seq`): nothing is written, the message shows the item's changes since",
         "  - an edit of a specification whose wave reviews, merges or merged: nothing is written; add a new specification for the change",
         "  - after the write, when the approved plan cannot start: no specification, an open question on its ideas, a link to no live record, a title that is no conventional commit title, a builds-on cycle, a repository that is no git repository, a reserved plan name, or a foreign store of that name; the item stays written",
@@ -102,7 +104,8 @@ export const BRAINSTORM = namespace({
       run: async (params, { cwd, origin, env }) => {
         const record = params.record as BrainstormRecordName;
         if (!BRAINSTORM_RECORDS.includes(record)) throw new FactoryError("invalid", `brainstorm.call: ${record} is no brainstorm record`);
-        const brainstorm = await brainstormOf(params.repo, cwd);
+        if (!origin) throw new FactoryError("invalid", "brainstorm.call needs the calling session (origin): every record belongs to the brainstorm session it is written from");
+        const brainstorm = await brainstormOf(params.repo, cwd, origin);
         const { op, id, based_on_seq, data, reason } = params;
         return performUserCall(brainstorm, record, { op, id, based_on_seq, data, reason }, { origin, env });
       },

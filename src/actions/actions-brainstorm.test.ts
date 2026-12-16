@@ -1,5 +1,5 @@
 import { expect } from "bun:test";
-import { existsSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BRAINSTORM_RECORDS } from "../answers.ts";
 import { brainstormSession, brainstormStore, findBrainstorm, openBrainstorm } from "../plan/brainstorm.ts";
@@ -24,7 +24,7 @@ type BrainstormView = { repo: string; store: string; logs: Record<string, LogVie
 const call = async (repo: string, tool: string, args: Record<string, unknown>) => {
   const [record, op] = tool.split("_");
   const { id, based_on_seq, ...data } = args;
-  return ((await callAction("brainstorm.call", { repo, record, op, id, based_on_seq, data })) as { item: Item | null }).item;
+  return ((await callAction("brainstorm.call", { repo, record, op, id, based_on_seq, data }, { origin: "view-session" })) as { item: Item | null }).item;
 };
 
 test("brainstorm.call writes as the user and brainstorm.get answers every log in priority order", async () => {
@@ -68,7 +68,7 @@ test("brainstorm.get without a store is not_found, and brainstorm.call refuses o
   ] as const;
   for (const { code, ...params } of cases) {
     const before = readFileSync(brainstorm.logs.idea.file, "utf8");
-    expect((await failure(callAction("brainstorm.call", { repo, ...params }))).code).toBe(code);
+    expect((await failure(callAction("brainstorm.call", { repo, ...params }, { origin: "view-session" }))).code).toBe(code);
     expect(readFileSync(brainstorm.logs.idea.file, "utf8")).toBe(before);
   }
 });
@@ -91,7 +91,7 @@ test("approving a plan through brainstorm.call creates its store and declares a 
   await brainstorm.logs.specification.add(specification("p", "feat: b", { from: [a.id] }), "user");
   const plan = await brainstorm.logs.plan.add({ plan_name: "p", approved: "no" }, "user");
 
-  await callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } });
+  await callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } }, { origin: "view-session" });
   const store = `${basename(repo)}/p`;
   expect((await readPlanState(store))?.brainstormRepo).toBe(repo);
   expect((await brainstorm.logs.plan.state())[0].factory_plans).toEqual([store]);
@@ -103,7 +103,7 @@ test("approving a plan through brainstorm.call creates its store and declares a 
   ]);
   expect(waveOf("specification-2").after).toEqual([waveOf("specification-1").id]);
 
-  const edited = (await callAction("brainstorm.call", { repo, record: "specification", op: "edit", id: a.id, based_on_seq: a.seq, data: { priority: 3 } })) as { started: { declared: string[] } };
+  const edited = (await callAction("brainstorm.call", { repo, record: "specification", op: "edit", id: a.id, based_on_seq: a.seq, data: { priority: 3 } }, { origin: "view-session" })) as { started: { declared: string[] } };
   expect(edited.started.declared).toEqual([]);
   expect(await planWaves(repo, store)).toHaveLength(2);
 });
@@ -119,7 +119,7 @@ test("an edited specification changes its open wave's goal and title, and an edi
   const waveOf = (id: string) => waves.find((wave) => wave.specifications?.includes(id))!;
   const waveView = async (id: string) => ((await callAction("waves.get", { id: waveOf(id).id })) as { wave: { goal?: string; title: string; stage: string } }).wave;
   const edit = async (item: Item, data: Record<string, unknown>) =>
-    (await callAction("brainstorm.call", { repo, record: "specification", op: "edit", id: item.id, based_on_seq: item.seq, data })) as { started: { updated: string[] } };
+    (await callAction("brainstorm.call", { repo, record: "specification", op: "edit", id: item.id, based_on_seq: item.seq, data }, { origin: "view-session" })) as { started: { updated: string[] } };
 
   for (const [item, title] of [[a, "feat: a2"], [b, "feat: b2"]] as const) {
     const edited = await edit(item, { title, requirements: [`REQ ${title}`] });
@@ -155,7 +155,7 @@ test("approval refuses a plan with an unconventional title or an open question, 
     await brainstorm.logs.specification.add(specification("p", setup.title, { from: [idea.id] }), "user");
     const plan = await brainstorm.logs.plan.add({ plan_name: "p", approved: "no" }, "user");
 
-    const refusal = await failure(callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } }));
+    const refusal = await failure(callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } }, { origin: "view-session" }));
     expect(["refused", "invalid"]).toContain(refusal.code);
     expect(refusal.message).toContain(setup.reason);
     expect((await brainstorm.logs.plan.state())[0].approved).toBe("yes");
@@ -165,7 +165,7 @@ test("approval refuses a plan with an unconventional title or an open question, 
 
     await brainstorm.logs.decision.add({ title: "d", text: "t", from: ["question-1"] }, "user");
     const approved = (await brainstorm.logs.plan.state())[0];
-    await callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: approved.id, based_on_seq: approved.seq, data: { approved: "yes" } });
+    await callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: approved.id, based_on_seq: approved.seq, data: { approved: "yes" } }, { origin: "view-session" });
     expect(await listWaves({ repo })).toHaveLength(1);
   }
 });
@@ -243,12 +243,12 @@ test("brainstorm.call stores the reason on the edit's log line", async () => {
   const repo = makeRepo();
   const brainstorm = await openBrainstorm(repo);
   const decision = await brainstorm.logs.decision.add({ title: "d", text: "t" }, "user");
-  await callAction("brainstorm.call", { repo, record: "decision", op: "edit", id: decision.id, based_on_seq: decision.seq, reason: "owner changed his mind", data: { text: "u" } });
+  await callAction("brainstorm.call", { repo, record: "decision", op: "edit", id: decision.id, based_on_seq: decision.seq, reason: "owner changed his mind", data: { text: "u" } }, { origin: "view-session" });
   const lines = readFileSync(brainstorm.logs.decision.file, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line) as { op: string; reason?: string });
   expect(lines.at(-1)).toMatchObject({ op: "edit", reason: "owner changed his mind" });
 });
 
-test("an interface approval gives the plan's waves the view's session, else the latest session that opened the brainstorm, else none", async () => {
+test("an interface approval gives the plan's waves the view's session; a call without a session is refused and writes nothing", async () => {
   const approveInNewPlan = async (planName: string, origin: string | undefined) => {
     const repo = await approvalRepo(planName);
     const brainstorm = await openBrainstorm(repo);
@@ -262,15 +262,7 @@ test("an interface approval gives the plan's waves the view's session, else the 
   await viewSession.approve();
   expect(await waveOrigin(viewSession.repo, "viewed")).toBe("view-session");
 
-  const marked = await approveInNewPlan("marked", undefined);
-  await callAction("brainstorm.open", { repo: marked.repo }, { cwd: marked.repo, origin: "older" });
-  await callAction("brainstorm.open", { repo: marked.repo }, { cwd: marked.repo, origin: "newer" });
-  utimesSync(join(factoryHome(), "brainstorm-sessions", "older.json"), new Date(Date.now() + 60_000), new Date(Date.now() + 60_000));
-  utimesSync(join(factoryHome(), "brainstorm-sessions", "newer.json"), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
-  await marked.approve();
-  expect(await waveOrigin(marked.repo, "marked")).toBe("older");
-
-  const unmarked = await approveInNewPlan("unmarked", undefined);
-  await unmarked.approve();
-  expect(await waveOrigin(unmarked.repo, "unmarked")).toBeNull();
+  const sessionless = await approveInNewPlan("sessionless", undefined);
+  expect((await failure(sessionless.approve())).code).toBe("invalid");
+  expect((await (await openBrainstorm(sessionless.repo)).logs.plan.get(sessionless.plan.id))?.approved).toBe("no");
 });

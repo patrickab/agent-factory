@@ -157,7 +157,7 @@ Facts:
 | [`WaveTable`](#interface-WaveTable) | interface | ×6 | ×10 |  | `src/answers.ts:453-465` |
 | [`ANSWER_VERSIONS`](#interface-ANSWER_VERSIONS) | constant | ×5 | ×7 | The current version of each published answer; a break of `brainstorm.get` raises `waves.list` too, which nests it. | `src/answers.ts:11` |
 | [`BrainstormLook`](#interface-BrainstormLook) | type | ×5 | ×11 |  | `src/answers.ts:326` |
-| [`BrainstormRecordName`](#interface-BrainstormRecordName) | type | ×5 | ×16 |  | `src/answers.ts:324` |
+| [`BrainstormRecordName`](#interface-BrainstormRecordName) | type | ×5 | ×17 |  | `src/answers.ts:324` |
 | [`PlanView`](#interface-PlanView) | interface | ×5 | ×17 | A plan's own agents as clients see them: its architect and its scouts (caller kind `plan`), rows above the waves.… | `src/answers.ts:274-281` |
 | [`Settings`](#interface-Settings) | interface | ×5 | ×7 |  | `src/answers.ts:24-34` |
 | [`Timeout`](#interface-Timeout) | type | ×5 | ×9 | A limit a step ran into: what timed out, after how long. | `src/answers.ts:92` |
@@ -463,7 +463,7 @@ export type BrainstormLook
 
 <a id="interface-BrainstormRecordName"></a>
 
-**`BrainstormRecordName`** · `src/answers.ts:324` · type · ×5 files · ×16 uses
+**`BrainstormRecordName`** · `src/answers.ts:324` · type · ×5 files · ×17 uses
 
 ```ts
 export type BrainstormRecordName

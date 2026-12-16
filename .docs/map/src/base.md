@@ -51,13 +51,13 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](base/util.ts.md#interface-FactoryError) | class | ×69 | ×235 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`FactoryError`](base/util.ts.md#interface-FactoryError) | class | ×69 | ×237 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
 | [`errorText`](base/util.ts.md#interface-errorText) | function | ×38 | ×92 |  | `src/base/util.ts:52-54` |
 | [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×32 | ×140 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
 | [`short`](base/util.ts.md#interface-short) | function | ×29 | ×122 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
 | [`git`](base/git.ts.md#interface-git) | function | ×27 | ×133 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
 | [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | type | ×21 | ×40 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
-| [`factoryHome`](base/settings.ts.md#interface-factoryHome) | function | ×20 | ×23 |  | `src/base/settings.ts:203-205` |
+| [`factoryHome`](base/settings.ts.md#interface-factoryHome) | function | ×20 | ×22 |  | `src/base/settings.ts:203-205` |
 | [`isRecord`](base/util.ts.md#interface-isRecord) | function | ×19 | ×47 |  | `src/base/util.ts:56-58` |
 | [`card`](base/card.ts.md#interface-card) | function | ×17 | ×54 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
 | [`ifMissing`](base/util.ts.md#interface-ifMissing) | re-export | ×16 | ×37 |  | `src/base/util.ts:14` |
@@ -201,7 +201,7 @@
 | [`worktreeChangedPaths`](base/git.ts.md#interface-worktreeChangedPaths) | function | ×1 | ×1 | The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included). | `src/base/git.ts:237-239` |
 | [`writeStore`](base/store-test-kit.ts.md#interface-writeStore) | function | ×1 | ×1 |  | `src/base/store-test-kit.ts:27-39` |
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×69 files · ×235 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×69 files · ×237 uses
 
 ```ts
 export class FactoryError extends Error
@@ -247,7 +247,7 @@ export type RunnerEnv
 
 The environment of the runners a caller starts (`process.env` when it gives none).
 
-**`factoryHome`** · `src/base/settings.ts:203-205` · function · ×20 files · ×23 uses
+**`factoryHome`** · `src/base/settings.ts:203-205` · function · ×20 files · ×22 uses
 
 ```ts
 export function factoryHome(): string

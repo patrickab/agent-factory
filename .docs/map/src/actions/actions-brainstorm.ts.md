@@ -2,7 +2,7 @@
 
 Brainstorm namespace: brainstorm.get, brainstorm.call (as the user), brainstorm.open, and architect-turn notices.
 
-`get` reads all logs and the relation graph (brainstormAnswer); `call` runs one add/edit/purge on a record via performUserCall, which then runs plan approval; `open` marks the calling session as a brainstorm session (creating the store) and resets its diff baseline to the current seqs. Only `open` has a view, so only it is offered to agents. Notice: a plan's latest ended architect turn goes to the session that caused it (done: quiet line with provides/consumes per specification; failed/interrupted: attention, needs answer).
+`get` reads all logs and the relation graph (brainstormAnswer); `call` runs one add/edit/purge on a record via performUserCall as the calling session, so its records belong to that session, and then runs plan approval; `open` marks the calling session as a brainstorm session (creating the store) and resets its diff baseline to the current seqs. Only `open` has a view, so only it is offered to agents. Notice: a plan's latest ended architect turn goes to the session that caused it (done: quiet line with provides/consumes per specification; failed/interrupted: attention, needs answer).
 
 Consumes:
 - src/plan/brainstorm.ts (lookBrainstorm, requireBrainstorm, markBrainstormSession)
@@ -17,7 +17,7 @@ Provides:
 
 Invariants:
 - brainstorm.get/call write or read under the user's name: no view, never offered to an agent
-- brainstorm.open refused without a calling session
+- brainstorm.call and brainstorm.open are refused (`invalid`) without a calling session
 
 ## Directory
 
@@ -43,11 +43,11 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`BRAINSTORM`](#interface-BRAINSTORM) | constant | ×1 | ×1 |  | `src/actions/actions-brainstorm.ts:49-134` |
+| [`BRAINSTORM`](#interface-BRAINSTORM) | constant | ×1 | ×1 |  | `src/actions/actions-brainstorm.ts:49-137` |
 
 <a id="interface-BRAINSTORM"></a>
 
-**`BRAINSTORM`** · `src/actions/actions-brainstorm.ts:49-134` · constant · ×1 files · ×1 uses
+**`BRAINSTORM`** · `src/actions/actions-brainstorm.ts:49-137` · constant · ×1 files · ×1 uses
 
 ```ts
 export const BRAINSTORM

@@ -29,7 +29,7 @@ import { listWaves, noteToSupervisor } from "../wave/wave-store.ts";
 import { declareWave } from "../wave/wave-declare.ts";
 import { updateWave } from "../wave/wave-update.ts";
 import { architectContracts, architectPending, startArchitect } from "./architect.ts";
-import { findBrainstorm, latestBrainstormSession, lookBrainstorm, type Brainstorm } from "./brainstorm.ts";
+import { findBrainstorm, lookBrainstorm, sessionsOf, type Brainstorm } from "./brainstorm.ts";
 import { recordGraph } from "./brainstorm-graph.ts";
 import { createPlanStore, isPlanLanded, planSpecificationOf, specificationMarkdown, specificationRepo, WAVE_PLAN_STEPS } from "./plan-store.ts";
 
@@ -347,6 +347,8 @@ type UserBrainstormCall = { op: string; id?: string; based_on_seq?: number; data
 
 /**
  * `brainstorm.call`: one op of the user's schema on `record`, then the approval of a written plan or specification.
+ * - `brainstorm` writes as the calling session `context.origin`: an add belongs to it, an edit adopts a record without owner
+ * - An edit or purge of a record of another brainstorm session is refused before the write
  * - An edit of a specification whose wave takes no new goal is refused before the write
  * - A plan that fails to start after the write keeps the item written; the error says so
  */
@@ -354,7 +356,7 @@ export async function performUserCall(
   brainstorm: Brainstorm,
   record: BrainstormRecordName,
   call: UserBrainstormCall,
-  context: { origin?: string; env?: RunnerEnv },
+  context: { origin: string; env?: RunnerEnv },
 ): Promise<{ item: Item | null; started: Awaited<ReturnType<typeof startApprovedPlan>> | null }> {
   const log = brainstorm.log(record);
   const userOps = log.schema(USER_ROLE).ops.filter((userOp): userOp is Exclude<typeof userOp, "list"> => userOp !== "list");
@@ -363,14 +365,17 @@ export async function performUserCall(
   if (userOp !== "add" && call.id === undefined) throw new FactoryError("invalid", `brainstorm.call: ${userOp} needs an id`);
   if (userOp === "edit" && call.based_on_seq === undefined) throw new FactoryError("invalid", "brainstorm.call: edit needs based_on_seq");
   const data = { ...call.data, id: call.id, based_on_seq: call.based_on_seq, reason: call.reason };
+  if (userOp !== "add") {
+    const owners = sessionsOf(await log.get(call.id as string));
+    const isOtherSessionRecord = owners.length > 0 && !owners.includes(context.origin);
+    if (isOtherSessionRecord) throw new FactoryError("refused", `brainstorm.call: ${call.id} belongs to another brainstorm session`);
+  }
   if (record === "specification" && userOp === "edit") await requireSpecificationEditable(brainstorm, call.id as string);
   const item = await log.perform(USER_ROLE, userOp, data, USER_ROLE);
   const planName = approvalPlanName(record, item);
   if (planName === undefined) return { item, started: null };
-  // A view opened for no session writes without an origin: the session that last opened this brainstorm takes its waves.
-  const origin = context.origin ?? latestBrainstormSession(brainstorm.repo) ?? undefined;
   try {
-    return { item, started: await startApprovedPlan(brainstorm.repo, planName, { ...context, origin }) };
+    return { item, started: await startApprovedPlan(brainstorm.repo, planName, context) };
   } catch (error) {
     if (!(error instanceof FactoryError)) throw error;
     throw new FactoryError(error.code, `brainstorm.call: ${item!.id} was written, but the plan ${planName} did not start: ${error.message}`);

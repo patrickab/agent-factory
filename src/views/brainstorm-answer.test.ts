@@ -18,8 +18,8 @@ describe("waves", () => {
   test("waves.list {origin} answers the brainstorm of a session marked by brainstorm.open, null for an unmarked one", async () => {
     const repo = makeRepo();
     await openBrainstorm(repo);
-    await callAction("brainstorm.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } });
-    await callAction("brainstorm.call", { repo, record: "question", op: "add", data: { title: "a question", text: "t" } });
+    await callAction("brainstorm.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } }, { origin: "view-session" });
+    await callAction("brainstorm.call", { repo, record: "question", op: "add", data: { title: "a question", text: "t" } }, { origin: "view-session" });
     const marked = `marked-${crypto.randomUUID()}`;
     await markBrainstormSession(marked, repo);
     type BrainstormListing = { brainstorm: unknown; tree: FactoryTree };
@@ -35,7 +35,7 @@ describe("waves", () => {
   test("waves.list answers a standalone task from an idea in the brainstorm graph", async () => {
     const repo = makeRepo();
     await openBrainstorm(repo);
-    await callAction("brainstorm.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } });
+    await callAction("brainstorm.call", { repo, record: "idea", op: "add", data: { title: "an idea", text: "t", priority: 1 } }, { origin: "view-session" });
     const marked = `marked-${crypto.randomUUID()}`;
     await markBrainstormSession(marked, repo);
     await writeTask({ ...fakeRecord(taskId(1), repo), from: ["idea-1"] });
@@ -58,7 +58,7 @@ describe("waves", () => {
     const { plan: store, target, worktree } = await startPlanStore(factoryRepo);
     const { plan: startedStore } = await startPlanStore(factoryRepo);
     const specification = { plan_name: "idea-plan", title: "s" };
-    await callAction("brainstorm.call", { repo: brainstormRepo, record: "specification", op: "add", data: specification });
+    await callAction("brainstorm.call", { repo: brainstormRepo, record: "specification", op: "add", data: specification }, { origin: "view-session" });
     // Written by the log, not brainstorm.call: this test links stores by hand instead of approving the plans.
     const plans = (await openBrainstorm(brainstormRepo)).logs.plan;
     await plans.add({ plan_name: "idea-plan", approved: "yes" }, "user");

@@ -5,9 +5,12 @@
  * The role tables live here, not in memory-store's log: they name this repository's Logs, which the package cannot know
  * `from` is the only link: every `from` id is checked to name a live record when written; a question is answered
  * while a live decision's `from` names it (`brainstorm-graph.ts` derives it), so nothing is kept in step by hand.
- * Provides `openBrainstorm`, `findBrainstorm`, `lookBrainstorm`, `itemsByPriority`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`, the check of a task's `from` ids `fromParam`; consumes memory-store's log primitive.
+ * `sessions` names the factory sessions a record belongs to, set on add: the writing session's own, else the union of
+ * its `from` records'; absent on records older than the field until a session's edit adopts them. No role's schema shows
+ * or writes it.
+ * Provides `openBrainstorm`, `findBrainstorm`, `lookBrainstorm`, `itemsByPriority`, `brainstormStore`, the session marks `markBrainstormSession`/`brainstormSession`, the check of a task's `from` ids `fromParam`, a record's owners `sessionsOf`; consumes memory-store's log primitive.
  */
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { choice, line, lines, Log, number, priority, record, Role, schema, text, type Field, type Item, type RecordType } from "memory-store";
@@ -18,6 +21,12 @@ import { FactoryError, writeAtomic } from "../base/util.ts";
 
 /** Each record gets its own `from` field: `record()` names the field object it is given. */
 const fromField = () => lines({ describe: "ids of the ideas, questions, decisions, plans or specifications this record comes from" });
+const sessionsField = () => lines({ describe: "origins of the factory sessions the record belongs to; only their turn diffs show it", editable: false });
+
+/** The sessions a record's values name; none for a record older than the field. */
+export function sessionsOf(values: Record<string, unknown> | undefined): string[] {
+  return (values?.sessions as string[] | undefined) ?? [];
+}
 
 const ideaRecord = record("idea", {
   describe: "An idea for the repository, before it is worked out; it stays when questions are added to it.",
@@ -27,6 +36,7 @@ const ideaRecord = record("idea", {
     priority: priority({ describe: "ordering, higher first" }),
     parked: choice(["yes", "no"], { describe: "yes while the owner has set the idea aside", initial: "no" }),
     from: fromField(),
+    sessions: sessionsField(),
   },
 });
 
@@ -36,6 +46,7 @@ const questionRecord = record("question", {
     title: line({ describe: "the question in one line" }),
     text: text({ describe: "what must be settled" }),
     from: fromField(),
+    sessions: sessionsField(),
   },
 });
 
@@ -46,6 +57,7 @@ const decisionRecord = record("decision", {
     text: text({ describe: "what was decided and why" }),
     priority: priority({ describe: "ordering, higher first" }),
     from: fromField(),
+    sessions: sessionsField(),
   },
 });
 
@@ -58,6 +70,7 @@ const planRecord = record("plan", {
     factory_plans: lines({ describe: "factory plan stores the approval created for this plan; only the approval writes it", editable: false }),
     priority: priority({ describe: "ordering, higher first" }),
     from: fromField(),
+    sessions: sessionsField(),
   },
 });
 
@@ -75,6 +88,7 @@ const specificationRecord = record("specification", {
     from: lines({
       describe: "ids of the ideas, questions, decisions, plans or specifications this record comes from; the specifications of the same plan named here are the ones it builds on: its wave waits for theirs",
     }),
+    sessions: sessionsField(),
   },
 });
 
@@ -97,12 +111,13 @@ const pointRecord = record("point", {
     task: line(),
     why: text({ describe: "why the minors task left it" }),
     from: planFromField(),
+    sessions: sessionsField(),
   },
 });
 
 const feedbackRecord = record("feedback", {
   describe: "What cost an agent of a plan's wave runtime or context",
-  fields: { kind: choice(FEEDBACK_KINDS), what: text({ required: true }), cost: text(), suggestion: text(), task: line(), wave: line(), from: planFromField() },
+  fields: { kind: choice(FEEDBACK_KINDS), what: text({ required: true }), cost: text(), suggestion: text(), task: line(), wave: line(), from: planFromField(), sessions: sessionsField() },
 });
 
 export type BrainstormRoleName = "user" | "supervisor";
@@ -112,38 +127,49 @@ type Changes<F extends Fields> = Parameters<Log<F>["add"]>[0];
 
 type LogOf = (name: BrainstormRecordName) => Log;
 
-/** A log whose `from` ids must name live brainstorm items, checked before anything is written. */
+/**
+ * A log whose `from` ids must name live brainstorm items, checked before anything is written. An add is stamped with
+ * its `sessions`: `[origin]` for the log of a session, else the sessions of the records its `from` names. A session's
+ * edit of a record without `sessions` makes the session its owner.
+ */
 class LinkedLog<F extends Fields> extends Log<F> {
   constructor(
     owner: RecordType<F>,
     file: string,
     schemas: ConstructorParameters<typeof Log<F>>[2],
     private readonly logOf: LogOf,
+    private readonly origin: string | null,
   ) {
     super(owner, file, schemas);
   }
 
   override async add(data: Changes<F>, by: string, reason?: string): Promise<Item<F>> {
-    await this.requireKnownLinks(data);
-    return super.add(data, by, reason);
+    const linkedItems = await this.requireLinkedItems(data);
+    const sessions = this.origin === null ? [...new Set(linkedItems.flatMap(sessionsOf))] : [this.origin];
+    return super.add({ ...data, sessions } as Changes<F>, by, reason);
   }
 
   override async edit(id: string, changes: Changes<F>, by: string, based_on_seq: number, reason?: string): Promise<Item<F>> {
-    await this.requireKnownLinks(changes);
-    return super.edit(id, changes, by, based_on_seq, reason);
+    await this.requireLinkedItems(changes);
+    const isAdopted = this.origin !== null && sessionsOf(await this.get(id)).length === 0;
+    const ownedChanges = isAdopted ? { ...changes, sessions: [this.origin] } : changes;
+    return super.edit(id, ownedChanges as Changes<F>, by, based_on_seq, reason);
   }
 
-  private async requireKnownLinks(values: Changes<F>): Promise<void> {
+  private async requireLinkedItems(values: Changes<F>): Promise<Item[]> {
     const fromIds = (values as { from?: string[] }).from ?? [];
-    for (const fromId of fromIds) await this.requireLiveItem(fromId);
+    const linkedItems: Item[] = [];
+    for (const fromId of fromIds) linkedItems.push(await this.requireLiveItem(fromId));
+    return linkedItems;
   }
 
-  private async requireLiveItem(id: string): Promise<void> {
+  private async requireLiveItem(id: string): Promise<Item> {
     const recordName = id.slice(0, id.lastIndexOf("-"));
     const isBrainstormRecord = (BRAINSTORM_RECORDS as readonly string[]).includes(recordName);
     if (!isBrainstormRecord) throw new FactoryError("invalid", `${this.record.name} from names ${id}, which is no brainstorm record`);
-    const known = (await this.logOf(recordName as BrainstormRecordName).state()).some((item) => item.id === id);
-    if (!known) throw new FactoryError("invalid", `${this.record.name} from names ${id}, which is no ${recordName} of this brainstorm`);
+    const item = (await this.logOf(recordName as BrainstormRecordName).state()).find((live) => live.id === id);
+    if (!item) throw new FactoryError("invalid", `${this.record.name} from names ${id}, which is no ${recordName} of this brainstorm`);
+    return item;
   }
 }
 
@@ -167,9 +193,9 @@ export type Brainstorm = {
 const SUPERVISOR_OPS: ("add" | "edit" | "list")[] = ["add", "edit", "list"];
 const USER_OPS: ("add" | "edit" | "purge")[] = ["add", "edit", "purge"];
 
-/** One schema per role that sees the record, every field in the record's order. */
+/** One schema per role that sees the record, every field but `sessions` in the record's order. */
 function roleSchemas(owner: RecordType) {
-  const fields = Object.values(owner.fields);
+  const fields = Object.values(owner.fields).filter((field) => field !== owner.fields.sessions);
   return {
     supervisor: schema({ fields, ops: SUPERVISOR_OPS }),
     user: schema({ fields, ops: USER_OPS }),
@@ -184,21 +210,22 @@ const runDirectory = (repo: string): string => join(memoryStoreRoot(), brainstor
 
 const brainstorms = new Map<string, Brainstorm>();
 
-function brainstormOf(repo: string): Brainstorm {
-  const known = brainstorms.get(repo);
+function brainstormOf(repo: string, origin: string | null): Brainstorm {
+  const key = JSON.stringify([repo, origin]);
+  const known = brainstorms.get(key);
   if (known) return known;
   const fileOf = (name: BrainstormRecordName): string => join(runDirectory(repo), `${name}.jsonl`);
   // SAFETY: logOf callers use only the record-independent Log API, never record fields
   const logOf: LogOf = (name) => logs[name] as unknown as Log;
-  const question = new LinkedLog(questionRecord, fileOf("question"), roleSchemas(questionRecord), logOf);
+  const linkedLog = <F extends Fields>(owner: RecordType<F>) => new LinkedLog(owner, fileOf(owner.name as BrainstormRecordName), roleSchemas(owner), logOf, origin);
   const logs: Brainstorm["logs"] = {
-    idea: new LinkedLog(ideaRecord, fileOf("idea"), roleSchemas(ideaRecord), logOf),
-    question,
-    decision: new LinkedLog(decisionRecord, fileOf("decision"), roleSchemas(decisionRecord), logOf),
-    plan: new LinkedLog(planRecord, fileOf("plan"), roleSchemas(planRecord), logOf),
-    specification: new LinkedLog(specificationRecord, fileOf("specification"), roleSchemas(specificationRecord), logOf),
-    point: new LinkedLog(pointRecord, fileOf("point"), roleSchemas(pointRecord), logOf),
-    feedback: new LinkedLog(feedbackRecord, fileOf("feedback"), roleSchemas(feedbackRecord), logOf),
+    idea: linkedLog(ideaRecord),
+    question: linkedLog(questionRecord),
+    decision: linkedLog(decisionRecord),
+    plan: linkedLog(planRecord),
+    specification: linkedLog(specificationRecord),
+    point: linkedLog(pointRecord),
+    feedback: linkedLog(feedbackRecord),
   };
   const brainstorm: Brainstorm = {
     repo,
@@ -209,26 +236,25 @@ function brainstormOf(repo: string): Brainstorm {
       return new Role(name, BRAINSTORM_RECORDS.map((recordName) => [brainstorm.log(recordName), name]));
     },
   };
-  brainstorms.set(repo, brainstorm);
+  brainstorms.set(key, brainstorm);
   return brainstorm;
 }
 
-/** The brainstorm of `repo` (its primary checkout), its store created when missing. */
-export async function openBrainstorm(repo: string): Promise<Brainstorm> {
+/** The brainstorm of `repo` (its primary checkout), its store created when missing; with `origin`, each add is stamped as that session's. */
+export async function openBrainstorm(repo: string, origin?: string): Promise<Brainstorm> {
   await mkdir(runDirectory(repo), { recursive: true });
-  return brainstormOf(repo);
+  return brainstormOf(repo, origin ?? null);
 }
 
 /** The brainstorm of `repo`, or null when it has no brainstorm store. */
 export function findBrainstorm(repo: string): Brainstorm | null {
-  return existsSync(runDirectory(repo)) ? brainstormOf(repo) : null;
+  return existsSync(runDirectory(repo)) ? brainstormOf(repo, null) : null;
 }
 
-/** The brainstorm of `repo`; `not_found` when it has no brainstorm store. */
-export function requireBrainstorm(repo: string): Brainstorm {
-  const brainstorm = findBrainstorm(repo);
-  if (brainstorm === null) throw new FactoryError("not_found", `${repo} has no brainstorm store`);
-  return brainstorm;
+/** The brainstorm of `repo`, its writes as `origin`'s like `openBrainstorm`'s; `not_found` when it has no brainstorm store. */
+export function requireBrainstorm(repo: string, origin?: string): Brainstorm {
+  if (findBrainstorm(repo) === null) throw new FactoryError("not_found", `${repo} has no brainstorm store`);
+  return brainstormOf(repo, origin ?? null);
 }
 
 /** `seqs`: each log's last seq when the session opened the brainstorm; absent in marks written before it was stored. */
@@ -258,17 +284,6 @@ export function brainstormSession(origin: string): BrainstormMark | null {
   } catch (error) {
     throw new FactoryError("invalid", `the brainstorm session mark ${path} is corrupt: ${(error as Error).message}`);
   }
-}
-
-/** The session that last opened the brainstorm of `repo` (the newest mark), null when none did. */
-export function latestBrainstormSession(repo: string): string | null {
-  const directory = join(factoryHome(), "brainstorm-sessions");
-  if (!existsSync(directory)) return null;
-  const openers = readdirSync(directory)
-    .filter((file) => file.endsWith(".json"))
-    .map((file) => ({ origin: decodeURIComponent(file.slice(0, -".json".length)), openedAtMs: statSync(join(directory, file)).mtimeMs }))
-    .filter(({ origin }) => brainstormSession(origin)?.repo === repo);
-  return openers.toSorted((first, second) => second.openedAtMs - first.openedAtMs)[0]?.origin ?? null;
 }
 
 /** The log's live items, highest priority first (stable, so equal priorities keep add order). */

@@ -84,7 +84,7 @@
 │   │   └── notify.ts                Pure rules for which notices a session is owed: wave, task, reviewer, peer, silence, folded notices and their keys.
 │   ├── pi/                          ?
 │   │   ├── agent-values.ts          Agent values a factory pi's tools and hooks read, taken only from the slot host's assignment file.
-│   │   ├── brainstorm-session.ts    Brainstorm tool and per-turn change diff for a supervisor session marked as a brainstorm session.
+│   │   ├── brainstorm-session.ts    Brainstorm tool and per-turn change diff, scoped to the session's own records, for a marked brainstorm session.
 │   │   ├── cards-tui.ts             Draws FactoryCards in Pi's TUI (notices, brainstorm diffs, factory tool results) with an agent-text switch.
 │   │   ├── defaults-command.ts      `/factory-defaults`: shows a repository's tier models and role tiers and stores a pick via settings.set.
 │   │   ├── factory-agent.ts         The extension every factory pi loads first: role tool visibility, every role's extension, run-fact recording.
@@ -105,7 +105,7 @@
 │   │   ├── architect-runner.ts      Detached runner entry for the architect job: one turn, then the plan's approval again.
 │   │   ├── architect.ts             The plan architect: a read-only Pi child that writes contracts between specifications; job, log and turn runner.
 │   │   ├── brainstorm-graph.ts      Pure relation graph of brainstorm records, waves, tasks and agents with status, cost, tokens and timeline.
-│   │   ├── brainstorm.ts            A repository's brainstorm: seven memory-store Logs, their role schemas, session marks and `from` checks.
+│   │   ├── brainstorm.ts            A repository's brainstorm: seven memory-store Logs, role schemas, record ownership by session, marks, `from` checks.
 │   │   ├── feedback.ts              Stores and reads agents' feedback as brainstorm `feedback` records tied to a plan store's plan record.
 │   │   ├── plan-approval.ts         Starts an approved plan: plan stores, one wave per ready specification, goal updates; guards spec edits.
 │   │   ├── plan-landing.ts          `plans.finish`: lands a plan's proven central branch on its target, or declares a fix wave on a stop.
