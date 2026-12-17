@@ -4,6 +4,8 @@
  * - Supervisor (`supervisor-session.ts`): every other session; it ends for good once `/factory start` gives it a task
  * - Each Pi event is registered once here and runs the current kind's handler; `/factory` goes by its verb
  * - What serves both kinds stays here: the card renderers and the `factory` tool with the scout tracker
+ * - A supervisor session hides the `factory` tool until the user asks for the factory with `/skill:factory`
+ *   (or `/skill:brainstorm`, whose approved plans land in the factory); from then on it stays for the session
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerCardRenderers } from "./cards-tui.ts";
@@ -16,13 +18,17 @@ type SessionKind = "task" | "supervisor";
 
 export default function (pi: ExtensionAPI) {
   let kind: SessionKind = isFactoryPi() ? "task" : "supervisor";
+  let factorySkillSeen = false;
   const task = createTaskSession(pi, () => {
     if (kind === "task") return;
     kind = "task";
     supervisor.end();
+    // The session now works its task: the factory tool joins the model's set.
+    registerFactoryTool(pi, task.scouts, cards);
   });
   const cards = registerCardRenderers(pi);
-  registerFactoryTool(pi, task.scouts, cards);
+  // A factory pi or a runner's Pi serves a task from the start; every other session hides the tool until asked.
+  registerFactoryTool(pi, task.scouts, cards, isFactoryPi() || isTaskSession([]) ? "direct" : "hidden");
   const supervisor = createSupervisorSession(pi, task.scouts);
   task.registerTools();
 
@@ -36,10 +42,11 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_start", async (_event, ctx) => {
-    // A factory pi serves the next agent: the factory tool's schema follows the assigned role.
-    if (isFactoryPi()) registerFactoryTool(pi, task.scouts, cards);
     // A runner's Pi is a task's own session from the start.
     kind = isFactoryPi() || isTaskSession(ctx.sessionManager.getBranch()) ? "task" : "supervisor";
+    // A factory pi serves the next agent (the tool's schema follows the assigned role); a session holding a task
+    // works it through the tool, so a hidden registration turns visible.
+    if (kind === "task") registerFactoryTool(pi, task.scouts, cards);
     // Pi may switch sessions in process: the other kind's notifier and widget go, the task follows the new branch.
     if (kind === "task") supervisor.end();
     else await supervisor.sessionStart(ctx);
@@ -56,7 +63,14 @@ export default function (pi: ExtensionAPI) {
   pi.on("tool_call", (event, ctx) => (kind === "task" ? task.toolCall(event, ctx) : undefined));
   pi.on("before_agent_start", (event, ctx) => (kind === "task" ? task.beforeAgentStart(event, ctx) : supervisor.beforeAgentStart(event, ctx)));
   pi.on("session_tree", (_event, ctx) => (kind === "task" ? task.sessionTree(ctx) : undefined));
-  pi.on("input", (event, ctx) => (kind === "task" ? task.input(event, ctx) : undefined));
+  pi.on("input", (event, ctx) => {
+    if (kind === "task") return task.input(event, ctx);
+    // `/skill:factory` (or `/skill:brainstorm`, whose approved plans land in the factory) is the user asking for
+    // the factory: the tool joins the model's set for the rest of the session.
+    if (factorySkillSeen || !/^\/skill:(factory|brainstorm)(\s|$)/.test(String(event.text ?? "").trim())) return;
+    factorySkillSeen = true;
+    registerFactoryTool(pi, task.scouts, cards);
+  });
   pi.on("agent_start", (_event, ctx) => (kind === "task" ? task.agentStart(ctx) : undefined));
   pi.on("agent_before_settle", (event, ctx) => (kind === "task" ? task.beforeSettle(event, ctx) : undefined));
   pi.on("agent_settled", (event, ctx) => (kind === "task" ? task.settled(event, ctx) : undefined));

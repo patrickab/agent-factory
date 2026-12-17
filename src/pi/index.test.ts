@@ -76,14 +76,14 @@ function session(cwd: string, branch: Entry[] = [], stored: Record<string, unkno
   const notes: string[] = [];
   const statuses: [string, string | undefined][] = [];
   const flags = { idle: true, pending: false, aborts: 0 };
-  const toolDefs = new Map<string, { execute: (...args: unknown[]) => Promise<any> }>();
+  const toolDefs = new Map<string, { name: string; execute: (...args: unknown[]) => Promise<any>; exposure?: string }>();
   const pi = {
     registerMessageRenderer: () => undefined,
     registerShortcut: () => undefined,
     registerCommand: (_name: string, options: { handler: typeof commandHandler }) => {
       commandHandler = options.handler;
     },
-    registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<any> }) => toolDefs.set(tool.name, tool),
+    registerTool: (tool: { name: string; execute: (...args: unknown[]) => Promise<any>; exposure?: string }) => toolDefs.set(tool.name, tool),
     on: (name: string, handler: (event: any, ctx: any) => unknown) => handlers.set(name, handler),
     appendEntry: (customType: string, data: unknown) => entries.push({ customType, data }),
     sendUserMessage: (text: string) => messages.push(text),
@@ -129,6 +129,8 @@ function session(cwd: string, branch: Entry[] = [], stored: Record<string, unkno
     tool: (name: string, params: unknown) => toolDefs.get(name)!.execute("call", params, undefined, undefined, ctx),
     /** The names of the tools registered so far. */
     toolNames: () => [...toolDefs.keys()],
+    /** The exposure a tool was last registered with (`undefined` when the default). */
+    toolExposure: (name: string) => toolDefs.get(name)?.exposure,
     of: (customType: string) => entries.filter((entry) => entry.customType === customType).map((entry) => entry.data),
     start: (settings: Partial<Settings> = {}, agents: TaskAgents = TASK_AGENTS) =>
       commandHandler(`start ${JSON.stringify({ request: "Add task.txt", title: "feat: add task file", settings: { branch: "main", maxRounds: 3, ...settings }, agents })}`, ctx),
@@ -204,6 +206,49 @@ describe("/factory start", () => {
     const mapTools = (names: string[]) => names.filter((name) => name.startsWith("map_")).sort();
     expect(mapTools(coder.toolNames())).toEqual(["map_read", "map_write"]);
     expect(mapTools(idle.toolNames())).toEqual(["map_read"]);
+  });
+});
+
+describe("the factory tool's visibility", () => {
+  // The suite may run inside a factory pi, whose assignment marks every session as a task session.
+  const savedToolEnv = { ...process.env };
+  beforeEach(() => {
+    delete process.env[ASSIGNMENT_ENV];
+  });
+  afterEach(() => restoreEnv(savedToolEnv));
+
+  test("a supervisor session hides the tool until the user asks for the factory", async () => {
+    const pi = session(repo);
+    expect(pi.toolExposure("factory")).toBe("hidden");
+    await pi.emit("input", { text: "how are my waves doing?" });
+    expect(pi.toolExposure("factory")).toBe("hidden");
+    await pi.emit("input", { text: "/skill:factory" });
+    expect(pi.toolExposure("factory")).toBe("direct");
+  });
+
+  test("/skill:brainstorm asks for the factory too; other skills do not", async () => {
+    const pi = session(repo);
+    await pi.emit("input", { text: "/skill:grilling" });
+    expect(pi.toolExposure("factory")).toBe("hidden");
+    await pi.emit("input", { text: "/skill:brainstorm" });
+    expect(pi.toolExposure("factory")).toBe("direct");
+  });
+
+  test("a factory pi declares the tool from the start", () => {
+    process.env[ASSIGNMENT_ENV] = join(scratch, "absent-assignment.json");
+    expect(session(repo).toolExposure("factory")).toBe("direct");
+  });
+
+  test("a session holding a task declares the tool from its session start; a start gives it", async () => {
+    const fromBranch = session(repo, [{ customType: "factory-task", data: {} }]);
+    expect(fromBranch.toolExposure("factory")).toBe("hidden");
+    await fromBranch.emit("session_start");
+    expect(fromBranch.toolExposure("factory")).toBe("direct");
+
+    const byStart = session(addTaskWorktree());
+    expect(byStart.toolExposure("factory")).toBe("hidden");
+    await byStart.start();
+    expect(byStart.toolExposure("factory")).toBe("direct");
   });
 });
 

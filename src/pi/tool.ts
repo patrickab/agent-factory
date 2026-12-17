@@ -9,7 +9,7 @@
  * - `factoryCall`: the plugin's own action calls through the same spawn (`--call`: no role check, no view), so no
  *   module under `src/pi/` runs an action in process
  */
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ToolExposure } from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
 import { agentError, factoryToolError } from "../views/agent-view.ts";
 import type { FactoryCard } from "../base/card.ts";
@@ -123,8 +123,14 @@ export function toolRole(branch: Iterable<{ type: string }>): ToolRole {
   return isTaskSession(branch) ? "coder" : "supervisor";
 }
 
-/** `view`: the session's card switch (`registerCardRenderers`), shared with the notices. */
-export function registerFactoryTool(pi: ExtensionAPI, scouts?: ScoutTracker, view: CardSwitch = { agentText: false }): void {
+/** `view`: the session's card switch (`registerCardRenderers`), shared with the notices.
+ * `exposure`: a supervisor session passes `hidden` until the user asks for the factory; re-register to change. */
+export function registerFactoryTool(
+  pi: ExtensionAPI,
+  scouts?: ScoutTracker,
+  view: CardSwitch = { agentText: false },
+  exposure: ToolExposure = "direct",
+): void {
   // An assigned role is known at registration (a factory pi registers again at each session start); a session that
   // gets its task later is checked per call.
   const role = toolRole([]);
@@ -135,6 +141,7 @@ export function registerFactoryTool(pi: ExtensionAPI, scouts?: ScoutTracker, vie
     description,
     promptSnippet: "Look up the factory's tasks and waves, and act on them as far as your role allows (help lists the actions)",
     parameters,
+    exposure,
     executionMode: "sequential",
     ...factoryToolRenderers(view),
     async execute(_toolCallId, params, signal, _onUpdate, ctx) {
