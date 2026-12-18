@@ -220,10 +220,12 @@ describe("the factory tool's visibility", () => {
   test("a supervisor session hides the tool until the user asks for the factory", async () => {
     const pi = session(repo);
     expect(pi.toolExposure("factory")).toBe("hidden");
+    expect(pi.toolExposure("map_read")).toBe("hidden");
     await pi.emit("input", { text: "how are my waves doing?" });
     expect(pi.toolExposure("factory")).toBe("hidden");
     await pi.emit("input", { text: "/skill:factory" });
     expect(pi.toolExposure("factory")).toBe("direct");
+    expect(pi.toolExposure("map_read")).toBe("direct");
   });
 
   test("/skill:brainstorm asks for the factory too; other skills do not", async () => {
@@ -237,6 +239,13 @@ describe("the factory tool's visibility", () => {
   test("a factory pi declares the tool from the start", () => {
     process.env[ASSIGNMENT_ENV] = join(scratch, "absent-assignment.json");
     expect(session(repo).toolExposure("factory")).toBe("direct");
+  });
+
+  test("a session that becomes a task declares the supervisor's `map_read` again", async () => {
+    const byStart = session(addTaskWorktree());
+    expect(byStart.toolExposure("map_read")).toBe("hidden");
+    await byStart.start();
+    expect(byStart.toolExposure("map_read")).toBe("direct");
   });
 
   test("a session holding a task declares the tool from its session start; a start gives it", async () => {

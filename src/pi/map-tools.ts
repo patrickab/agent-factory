@@ -3,7 +3,8 @@
  * - `map_read`: without a path the repository index (`files: true` adds each directory's files); a list of `directories`
  *   or of `files` answers their views at the context's commit (default detail: full for one path, description for several);
  *   an unknown path is answered as unknown in its entry and fails nothing else
- * - A supervisor session gets `map_read` only (`registerSupervisorMapRead`): its cwd's checkout at HEAD, nothing logged
+ * - A supervisor session gets `map_read` only (`registerSupervisorMapRead`): its cwd's checkout at HEAD, nothing logged;
+ *   it registers hidden until the user asks for the factory, then direct (task sessions always register theirs direct)
  * - `map_write`: a structured overview (or its confirm), a file note, a batch of notes or a confirm of notes; notes are
  *   checked against the working tree of `cwd`
  * - A batch writes each note on its own, as a single note call would: a refused entry never blocks the others
@@ -14,7 +15,7 @@
  * - A scout's accepted writes (`scoutDir` in the context) are appended to its written log
  * - With `writes` in the context `map_write` refuses every other directory's overview; notes are not limited by it
  */
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, ToolExposure } from "@earendil-works/pi-coding-agent";
 import { arr, bool, obj, oneOf, opt, str, union, type Schema, type Static } from "@earendil-works/pi-schema";
 import {
   confirmNotes,
@@ -74,14 +75,20 @@ type MapToolResult = ReturnType<typeof toolText>;
 type MapToolDefinition<Params> = { label: string; description: string; promptSnippet: string; parameters: Schema<Params> };
 type MapTool<Params, Context> = MapToolDefinition<Params> & { run: (params: Params, context: Context) => Promise<MapToolResult> };
 type MapContextOf<Context = MapToolContext> = (ctx: ExtensionContext) => Promise<Context>;
-/** Registers one map tool under `name`; `context` is asked at every call. */
-type MapToolRegistration<Context = MapToolContext> = (pi: ExtensionAPI, name: MapToolName, context: MapContextOf<Context>) => void;
+/** Registers one map tool under `name`; `context` is asked at every call; `exposure` defaults to direct. */
+type MapToolRegistration<Context = MapToolContext> = (
+  pi: ExtensionAPI,
+  name: MapToolName,
+  context: MapContextOf<Context>,
+  exposure?: ToolExposure,
+) => void;
 
 /** `tool`'s registration: its schema's type reaches `run`. */
 function mapTool<Params, Context>({ run, ...definition }: MapTool<Params, Context>): MapToolRegistration<Context> {
-  return (pi, name, context) =>
+  return (pi, name, context, exposure) =>
     pi.registerTool({
       name,
+      exposure: exposure ?? "direct",
       ...definition,
       async execute(_toolCallId, params: Params, _signal, _onUpdate, ctx) {
         try {
@@ -347,6 +354,6 @@ export function registerMapTools(pi: ExtensionAPI, names: readonly MapToolName[]
 const SUPERVISOR_MAP_READ = mapTool({ ...MAP_READ, run: (params, location: MapLocation) => readMap(params, location, null) });
 
 /** A supervisor session's read-only `map_read`: the repository its cwd is a checkout of, at HEAD; no plan, so nothing is logged. */
-export function registerSupervisorMapRead(pi: ExtensionAPI): void {
-  SUPERVISOR_MAP_READ(pi, "map_read", async (ctx) => mapLocation(ctx.cwd, await headCommit(ctx.cwd)));
+export function registerSupervisorMapRead(pi: ExtensionAPI, exposure: ToolExposure = "direct"): void {
+  SUPERVISOR_MAP_READ(pi, "map_read", async (ctx) => mapLocation(ctx.cwd, await headCommit(ctx.cwd)), exposure);
 }

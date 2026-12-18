@@ -4,12 +4,13 @@
  * - Supervisor (`supervisor-session.ts`): every other session; it ends for good once `/factory start` gives it a task
  * - Each Pi event is registered once here and runs the current kind's handler; `/factory` goes by its verb
  * - What serves both kinds stays here: the card renderers and the `factory` tool with the scout tracker
- * - A supervisor session hides the `factory` tool until the user asks for the factory with `/skill:factory`
- *   (or `/skill:brainstorm`, whose approved plans land in the factory); from then on it stays for the session
+ * - A supervisor session hides the `factory` tool and its own `map_read` until the user asks for the factory with
+ *   `/skill:factory` (or `/skill:brainstorm`, whose approved plans land in the factory); from then on they stay
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { registerCardRenderers } from "./cards-tui.ts";
 import { isFactoryPi } from "./agent-values.ts";
+import { registerSupervisorMapRead } from "./map-tools.ts";
 import { createSupervisorSession, SUPERVISOR_VERBS } from "./supervisor-session.ts";
 import { createTaskSession } from "./task-session.ts";
 import { isTaskSession, registerFactoryTool } from "./tool.ts";
@@ -66,10 +67,11 @@ export default function (pi: ExtensionAPI) {
   pi.on("input", (event, ctx) => {
     if (kind === "task") return task.input(event, ctx);
     // `/skill:factory` (or `/skill:brainstorm`, whose approved plans land in the factory) is the user asking for
-    // the factory: the tool joins the model's set for the rest of the session.
+    // the factory: the tool and the supervisor's `map_read` join the model's set for the rest of the session.
     if (factorySkillSeen || !/^\/skill:(factory|brainstorm)(\s|$)/.test(String(event.text ?? "").trim())) return;
     factorySkillSeen = true;
     registerFactoryTool(pi, task.scouts, cards);
+    registerSupervisorMapRead(pi);
   });
   pi.on("agent_start", (_event, ctx) => (kind === "task" ? task.agentStart(ctx) : undefined));
   pi.on("agent_before_settle", (event, ctx) => (kind === "task" ? task.beforeSettle(event, ctx) : undefined));

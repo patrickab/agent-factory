@@ -67,7 +67,8 @@ export function createSupervisorSession(pi: ExtensionAPI, scouts: ScoutTracker):
   // A coder has no scout: it reads its files and the map, and asks. A factory pi's scout is the role children's.
   if (!isFactoryPi()) registerScoutTool(pi, scouts);
   // A factory pi registers its role's map tools; a later task session's map tools replace this one by name.
-  if (!isFactoryPi()) registerSupervisorMapRead(pi);
+  // The supervisor's `map_read` waits hidden until the user asks for the factory, like the `factory` tool.
+  if (!isFactoryPi()) registerSupervisorMapRead(pi, "hidden");
   // Inside a factory pi this module is the coder kinds' variant: factory-agent.ts records their failures.
   if (!isFactoryPi()) recordToolFailures(pi, async () => ({ role: "supervisor", plan: null }));
   pi.registerCommand("factory-defaults", {
