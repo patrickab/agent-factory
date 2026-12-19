@@ -5,7 +5,7 @@ Wave record: event union, WaveFold, the pure fold (`applyWaveEvent`), stage tabl
 Pure, no I/O. Defines every wave event kind, the stage table (rests/final/attention/closed/keepsReview/tasksMerged), the active-stage list views show, `initialFold`, `applyWaveEvent`, and event readers (untold messages, contract changes and task handoffs, open orchestrator question, rulings, orchestrator turn at a time). `wave-store.ts` keeps the log and folds it with this.
 
 Consumes:
-- answers.ts wave types
+- answers.ts wave types, DecisionAsk
 - task/state closeSpan, isFinal, Spent
 - task/gates GateStep, task-shape TaskBody
 
@@ -27,6 +27,7 @@ Invariants:
 Facts:
 - A repeated task key in a hand-edited log keeps its first declaration
 - An unknown event kind throws
+- A `note` event's optional `ask` holds a structured ask (contract decision-ask), set only by the orchestrator's ask_supervisor; its `text` then holds the ask rendered
 
 ## Directory
 
@@ -100,41 +101,41 @@ Facts:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`waveFinal`](#interface-waveFinal) | constant | ×22 | ×42 |  | `src/wave/wave-record.ts:64` |
-| [`WaveFile`](#interface-WaveFile) | interface | ×20 | ×47 |  | `src/wave/wave-record.ts:188-192` |
-| [`WaveFold`](#interface-WaveFold) | interface | ×19 | ×120 | Everything of a `WaveView` that needs no task state, and the last stage event's `detail`. | `src/wave/wave-record.ts:217-259` |
-| [`NewWaveEvent`](#interface-NewWaveEvent) | type | ×11 | ×26 | An event to append; `at` defaults to now. | `src/wave/wave-record.ts:186` |
-| [`WaveEvent`](#interface-WaveEvent) | type | ×11 | ×27 | One line after the declaration. | `src/wave/wave-record.ts:99-152` |
+| [`WaveFile`](#interface-WaveFile) | interface | ×20 | ×47 |  | `src/wave/wave-record.ts:189-193` |
+| [`WaveFold`](#interface-WaveFold) | interface | ×19 | ×120 | Everything of a `WaveView` that needs no task state, and the last stage event's `detail`. | `src/wave/wave-record.ts:218-260` |
+| [`NewWaveEvent`](#interface-NewWaveEvent) | type | ×11 | ×26 | An event to append; `at` defaults to now. | `src/wave/wave-record.ts:187` |
+| [`WaveEvent`](#interface-WaveEvent) | type | ×11 | ×27 | One line after the declaration. | `src/wave/wave-record.ts:99-153` |
 | [`WaveTaskReview`](#interface-WaveTaskReview) | type | ×5 | ×6 | One review of a task of a wave (`review-each.ts`): `key`/`taskId` the task, `round` the task's round judged, `tree` the… | `src/wave/wave-record.ts:90` |
 | [`waveClosed`](#interface-waveClosed) | constant | ×4 | ×4 |  | `src/wave/wave-record.ts:66` |
-| [`EndedFold`](#interface-EndedFold) | type | ×3 | ×8 | An ended wave's fold with its kept record. | `src/wave/wave-record.ts:262` |
-| [`openOrchestratorQuestionIndex`](#interface-openOrchestratorQuestionIndex) | function | ×3 | ×3 | The index of the orchestrator's last own question that no `message` event follows; -1 when none. | `src/wave/wave-record.ts:456-459` |
-| [`orchestratorTurnAt`](#interface-orchestratorTurnAt) | function | ×3 | ×3 | The turn recorded by the wave's latest orchestrator launch at or before `at`; null: none, or one launched without a… | `src/wave/wave-record.ts:428-432` |
-| [`untoldContractChanges`](#interface-untoldContractChanges) | function | ×3 | ×3 | The contract changes no turn of the wave's orchestrator was told yet; never its own writes. | `src/wave/wave-record.ts:470-476` |
-| [`untoldMessages`](#interface-untoldMessages) | function | ×3 | ×3 | The supervisor's messages no turn of the orchestrator was told yet, each with the orchestrator's question it answers… | `src/wave/wave-record.ts:435-447` |
+| [`EndedFold`](#interface-EndedFold) | type | ×3 | ×8 | An ended wave's fold with its kept record. | `src/wave/wave-record.ts:263` |
+| [`openOrchestratorQuestionIndex`](#interface-openOrchestratorQuestionIndex) | function | ×3 | ×3 | The index of the orchestrator's last own question that no `message` event follows; -1 when none. | `src/wave/wave-record.ts:457-460` |
+| [`orchestratorTurnAt`](#interface-orchestratorTurnAt) | function | ×3 | ×3 | The turn recorded by the wave's latest orchestrator launch at or before `at`; null: none, or one launched without a… | `src/wave/wave-record.ts:429-433` |
+| [`untoldContractChanges`](#interface-untoldContractChanges) | function | ×3 | ×3 | The contract changes no turn of the wave's orchestrator was told yet; never its own writes. | `src/wave/wave-record.ts:471-477` |
+| [`untoldMessages`](#interface-untoldMessages) | function | ×3 | ×3 | The supervisor's messages no turn of the orchestrator was told yet, each with the orchestrator's question it answers… | `src/wave/wave-record.ts:436-448` |
 | [`waveTasksMerged`](#interface-waveTasksMerged) | constant | ×3 | ×3 | A wave whose tasks are all merged into its branch: a wave after it may start on its change (`afterLook`). | `src/wave/wave-record.ts:68` |
-| [`FoldedTask`](#interface-FoldedTask) | type | ×2 | ×7 | A wave's task as the log knows it: `started` and `sessionId` set by the `task` event that started it. `dropped`: never… | `src/wave/wave-record.ts:198-214` |
-| [`OrchestratorTurn`](#interface-OrchestratorTurn) | type | ×2 | ×2 | What an orchestrator turn works on, recorded at its launch: orchestrating, a ruling, a relay, or a coder's question… | `src/wave/wave-record.ts:425` |
+| [`FoldedTask`](#interface-FoldedTask) | type | ×2 | ×7 | A wave's task as the log knows it: `started` and `sessionId` set by the `task` event that started it. `dropped`: never… | `src/wave/wave-record.ts:199-215` |
+| [`OrchestratorTurn`](#interface-OrchestratorTurn) | type | ×2 | ×2 | What an orchestrator turn works on, recorded at its launch: orchestrating, a ruling, a relay, or a coder's question… | `src/wave/wave-record.ts:426` |
 | [`WaveTaskEntry`](#interface-WaveTaskEntry) | type | ×2 | ×3 | A task spec as the `tasks` event stores it, its body (`TaskBody`) flat on it. `key` unique in the wave,… | `src/wave/wave-record.ts:24` |
-| [`awaitsOrchestratorAnswer`](#interface-awaitsOrchestratorAnswer) | function | ×2 | ×2 | Whether an orchestrating wave without a task waits on its orchestrator's open question (`waves.message` answers it):… | `src/wave/wave-record.ts:465-467` |
-| [`awaitsRuling`](#interface-awaitsRuling) | function | ×2 | ×2 | Whether the orchestrator of an orchestrated wave rules on the block of task `key` (null: the rejection) since `since`. | `src/wave/wave-record.ts:158-161` |
-| [`awaitsWaveRuling`](#interface-awaitsWaveRuling) | function | ×2 | ×2 | Whether an orchestrated wave still awaits its orchestrator's ruling on the wave: its rejection, or its own suites… | `src/wave/wave-record.ts:169-177` |
-| [`isRoundsBlock`](#interface-isRoundsBlock) | function | ×2 | ×2 | A wave task's block its orchestrator rules on: its rounds used up (`max_rounds: &lt;gates or review>`) or stopped at the… | `src/wave/wave-record.ts:180-182` |
+| [`awaitsOrchestratorAnswer`](#interface-awaitsOrchestratorAnswer) | function | ×2 | ×2 | Whether an orchestrating wave without a task waits on its orchestrator's open question (`waves.message` answers it):… | `src/wave/wave-record.ts:466-468` |
+| [`awaitsRuling`](#interface-awaitsRuling) | function | ×2 | ×2 | Whether the orchestrator of an orchestrated wave rules on the block of task `key` (null: the rejection) since `since`. | `src/wave/wave-record.ts:159-162` |
+| [`awaitsWaveRuling`](#interface-awaitsWaveRuling) | function | ×2 | ×2 | Whether an orchestrated wave still awaits its orchestrator's ruling on the wave: its rejection, or its own suites… | `src/wave/wave-record.ts:170-178` |
+| [`isRoundsBlock`](#interface-isRoundsBlock) | function | ×2 | ×2 | A wave task's block its orchestrator rules on: its rounds used up (`max_rounds: &lt;gates or review>`) or stopped at the… | `src/wave/wave-record.ts:181-183` |
 | [`waveRests`](#interface-waveRests) | constant | ×2 | ×3 |  | `src/wave/wave-record.ts:43` |
 | [`DEFAULT_THINKING`](#interface-DEFAULT_THINKING) | constant | ×1 | ×1 | The level of a wave whose declaration names none. | `src/wave/wave-record.ts:82` |
 | [`WaveConflict`](#interface-WaveConflict) | type | ×1 | ×2 | A rebase onto the target that conflicted (`wave-review.ts`): the wave builds again with the task `key`, whose worktree… | `src/wave/wave-record.ts:96` |
 | [`activeStages`](#interface-activeStages) | function | ×1 | ×1 |  | `src/wave/wave-record.ts:61-63` |
-| [`applyWaveEvent`](#interface-applyWaveEvent) | function | ×1 | ×1 | Applies one event to `fold` in place. | `src/wave/wave-record.ts:303-415` |
-| [`gateStepPassed`](#interface-gateStepPassed) | function | ×1 | ×1 | Whether a gate step passed: exit 0, not killed. | `src/wave/wave-record.ts:283-285` |
-| [`initialFold`](#interface-initialFold) | function | ×1 | ×1 | A declared wave's state: `building` (`orchestrating` with a goal), `queued` with `after`. | `src/wave/wave-record.ts:270-275` |
-| [`isAnsweredAt`](#interface-isAnsweredAt) | constant | ×1 | ×1 | Whether a `message` event follows the event at `index`. | `src/wave/wave-record.ts:453` |
+| [`applyWaveEvent`](#interface-applyWaveEvent) | function | ×1 | ×1 | Applies one event to `fold` in place. | `src/wave/wave-record.ts:304-416` |
+| [`gateStepPassed`](#interface-gateStepPassed) | function | ×1 | ×1 | Whether a gate step passed: exit 0, not killed. | `src/wave/wave-record.ts:284-286` |
+| [`initialFold`](#interface-initialFold) | function | ×1 | ×1 | A declared wave's state: `building` (`orchestrating` with a goal), `queued` with `after`. | `src/wave/wave-record.ts:271-276` |
+| [`isAnsweredAt`](#interface-isAnsweredAt) | constant | ×1 | ×1 | Whether a `message` event follows the event at `index`. | `src/wave/wave-record.ts:454` |
 | [`milestoneEnded`](#interface-milestoneEnded) | function | ×1 | ×1 | Whether a milestone with its waves at `stages` has ended: every one final and one merged (a milestone with nothing… | `src/wave/wave-record.ts:76-78` |
-| [`orchestratedGoal`](#interface-orchestratedGoal) | function | ×1 | ×1 | The goal the orchestrator's last finished turn was given, null before any. | `src/wave/wave-record.ts:418-422` |
+| [`orchestratedGoal`](#interface-orchestratedGoal) | function | ×1 | ×1 | The goal the orchestrator's last finished turn was given, null before any. | `src/wave/wave-record.ts:419-423` |
 | [`tagPrefix`](#interface-tagPrefix) | function | ×1 | ×1 | A milestone's tag prefix: the tag up to and including its last `/`; a one-segment tag: "". | `src/wave/wave-record.ts:71-73` |
-| [`untoldHandoffs`](#interface-untoldHandoffs) | function | ×1 | ×1 | The handoffs of `tasks` no turn of the wave's orchestrator was told yet; never an absent one. | `src/wave/wave-record.ts:482-485` |
+| [`untoldHandoffs`](#interface-untoldHandoffs) | function | ×1 | ×1 | The handoffs of `tasks` no turn of the wave's orchestrator was told yet; never an absent one. | `src/wave/wave-record.ts:483-486` |
 | [`waveAttention`](#interface-waveAttention) | constant | ×1 | ×1 |  | `src/wave/wave-record.ts:65` |
-| [`waveSpentUntil`](#interface-waveSpentUntil) | function | ×1 | ×1 | The wave's wall time by stage until `now`: the open span counts for its stage, for `blocked` when its runner died, for… | `src/wave/wave-record.ts:265-267` |
+| [`waveSpentUntil`](#interface-waveSpentUntil) | function | ×1 | ×1 | The wave's wall time by stage until `now`: the open span counts for its stage, for `blocked` when its runner died, for… | `src/wave/wave-record.ts:266-268` |
 | [`StageFacts`](#interface-StageFacts) | type | ×0 | ×0 | What the active stages are judged on: the stored stage, its tasks' states, whether its scouts and its orchestrator work… | `src/wave/wave-record.ts:46` |
-| [`TaskHandoff`](#interface-TaskHandoff) | type | ×0 | ×0 | A wave task's handoff (contract coder-handoffs): null when its report holds none and it is not `done`, or it is… | `src/wave/wave-record.ts:479` |
+| [`TaskHandoff`](#interface-TaskHandoff) | type | ×0 | ×0 | A wave task's handoff (contract coder-handoffs): null when its report holds none and it is not `done`, or it is… | `src/wave/wave-record.ts:480` |
 
 <a id="interface-waveFinal"></a>
 
@@ -146,7 +147,7 @@ export const waveFinal
 
 <a id="interface-WaveFile"></a>
 
-**`WaveFile`** · `src/wave/wave-record.ts:188-192` · interface · ×20 files · ×47 uses
+**`WaveFile`** · `src/wave/wave-record.ts:189-193` · interface · ×20 files · ×47 uses
 
 ```ts
 export interface WaveFile
@@ -154,7 +155,7 @@ export interface WaveFile
 
 <a id="interface-WaveFold"></a>
 
-**`WaveFold`** · `src/wave/wave-record.ts:217-259` · interface · ×19 files · ×120 uses
+**`WaveFold`** · `src/wave/wave-record.ts:218-260` · interface · ×19 files · ×120 uses
 
 ```ts
 export interface WaveFold extends WaveDeclaration
@@ -164,7 +165,7 @@ Everything of a `WaveView` that needs no task state, and the last stage event's 
 
 <a id="interface-NewWaveEvent"></a>
 
-**`NewWaveEvent`** · `src/wave/wave-record.ts:186` · type · ×11 files · ×26 uses
+**`NewWaveEvent`** · `src/wave/wave-record.ts:187` · type · ×11 files · ×26 uses
 
 ```ts
 export type NewWaveEvent
@@ -174,7 +175,7 @@ An event to append; `at` defaults to now.
 
 <a id="interface-WaveEvent"></a>
 
-**`WaveEvent`** · `src/wave/wave-record.ts:99-152` · type · ×11 files · ×27 uses
+**`WaveEvent`** · `src/wave/wave-record.ts:99-153` · type · ×11 files · ×27 uses
 
 ```ts
 export type WaveEvent
@@ -205,7 +206,7 @@ export const waveClosed
 
 <a id="interface-EndedFold"></a>
 
-**`EndedFold`** · `src/wave/wave-record.ts:262` · type · ×3 files · ×8 uses
+**`EndedFold`** · `src/wave/wave-record.ts:263` · type · ×3 files · ×8 uses
 
 ```ts
 export type EndedFold
@@ -215,7 +216,7 @@ An ended wave's fold with its kept record.
 
 <a id="interface-openOrchestratorQuestionIndex"></a>
 
-**`openOrchestratorQuestionIndex`** · `src/wave/wave-record.ts:456-459` · function · ×3 files · ×3 uses
+**`openOrchestratorQuestionIndex`** · `src/wave/wave-record.ts:457-460` · function · ×3 files · ×3 uses
 
 ```ts
 export function openOrchestratorQuestionIndex(events: readonly { kind: string }[]): number
@@ -225,7 +226,7 @@ The index of the orchestrator's last own question that no `message` event follow
 
 <a id="interface-orchestratorTurnAt"></a>
 
-**`orchestratorTurnAt`** · `src/wave/wave-record.ts:428-432` · function · ×3 files · ×3 uses
+**`orchestratorTurnAt`** · `src/wave/wave-record.ts:429-433` · function · ×3 files · ×3 uses
 
 ```ts
 export function orchestratorTurnAt(events: readonly WaveEvent[], at: string): OrchestratorTurn | null
@@ -235,7 +236,7 @@ The turn recorded by the wave's latest orchestrator launch at or before `at`; nu
 
 <a id="interface-untoldContractChanges"></a>
 
-**`untoldContractChanges`** · `src/wave/wave-record.ts:470-476` · function · ×3 files · ×3 uses
+**`untoldContractChanges`** · `src/wave/wave-record.ts:471-477` · function · ×3 files · ×3 uses
 
 ```ts
 export function untoldContractChanges(events: readonly WaveEvent[], waveId: string): Extract<WaveEvent, { kind: "contract" }>[]
@@ -245,7 +246,7 @@ The contract changes no turn of the wave's orchestrator was told yet; never its 
 
 <a id="interface-untoldMessages"></a>
 
-**`untoldMessages`** · `src/wave/wave-record.ts:435-447` · function · ×3 files · ×3 uses
+**`untoldMessages`** · `src/wave/wave-record.ts:436-448` · function · ×3 files · ×3 uses
 
 ```ts
 export function untoldMessages(events: readonly WaveEvent[]): { text: string; question: string | null }[]
@@ -265,7 +266,7 @@ A wave whose tasks are all merged into its branch: a wave after it may start on 
 
 <a id="interface-FoldedTask"></a>
 
-**`FoldedTask`** · `src/wave/wave-record.ts:198-214` · type · ×2 files · ×7 uses
+**`FoldedTask`** · `src/wave/wave-record.ts:199-215` · type · ×2 files · ×7 uses
 
 ```ts
 export type FoldedTask
@@ -276,7 +277,7 @@ started, and a later `tasks` event dropped it (it could never start, or `tasks.c
 
 <a id="interface-OrchestratorTurn"></a>
 
-**`OrchestratorTurn`** · `src/wave/wave-record.ts:425` · type · ×2 files · ×2 uses
+**`OrchestratorTurn`** · `src/wave/wave-record.ts:426` · type · ×2 files · ×2 uses
 
 ```ts
 export type OrchestratorTurn
@@ -299,7 +300,7 @@ given when it is declared and taken by its launch.
 
 <a id="interface-awaitsOrchestratorAnswer"></a>
 
-**`awaitsOrchestratorAnswer`** · `src/wave/wave-record.ts:465-467` · function · ×2 files · ×2 uses
+**`awaitsOrchestratorAnswer`** · `src/wave/wave-record.ts:466-468` · function · ×2 files · ×2 uses
 
 ```ts
 export function awaitsOrchestratorAnswer(fold: Pick<WaveFold, "stage" | "tasks">, events: readonly WaveEvent[]): boolean
@@ -310,7 +311,7 @@ its runner takes no turn and rests, and the wave is not interrupted.
 
 <a id="interface-awaitsRuling"></a>
 
-**`awaitsRuling`** · `src/wave/wave-record.ts:158-161` · function · ×2 files · ×2 uses
+**`awaitsRuling`** · `src/wave/wave-record.ts:159-162` · function · ×2 files · ×2 uses
 
 ```ts
 export function awaitsRuling(events: readonly WaveEvent[], key: string | null, since: string): boolean
@@ -320,7 +321,7 @@ Whether the orchestrator of an orchestrated wave rules on the block of task `key
 
 <a id="interface-awaitsWaveRuling"></a>
 
-**`awaitsWaveRuling`** · `src/wave/wave-record.ts:169-177` · function · ×2 files · ×2 uses
+**`awaitsWaveRuling`** · `src/wave/wave-record.ts:170-178` · function · ×2 files · ×2 uses
 
 ```ts
 export function awaitsWaveRuling(stage: WaveStage, isOrchestrated: boolean, events: readonly WaveEvent[]): boolean
@@ -332,7 +333,7 @@ event before its stage event and stays the supervisor's, as does `infra`.
 
 <a id="interface-isRoundsBlock"></a>
 
-**`isRoundsBlock`** · `src/wave/wave-record.ts:180-182` · function · ×2 files · ×2 uses
+**`isRoundsBlock`** · `src/wave/wave-record.ts:181-183` · function · ×2 files · ×2 uses
 
 ```ts
 export function isRoundsBlock(task: { state: State | null; reason: string | null; running: boolean; interrupted: boolean }): boolean
@@ -380,7 +381,7 @@ export function activeStages(facts: StageFacts): string[]
 
 <a id="interface-applyWaveEvent"></a>
 
-**`applyWaveEvent`** · `src/wave/wave-record.ts:303-415` · function · ×1 files · ×1 uses
+**`applyWaveEvent`** · `src/wave/wave-record.ts:304-416` · function · ×1 files · ×1 uses
 
 ```ts
 export function applyWaveEvent(fold: WaveFold, declaration: WaveDeclaration, event: WaveEvent): void
@@ -390,7 +391,7 @@ Applies one event to `fold` in place.
 
 <a id="interface-gateStepPassed"></a>
 
-**`gateStepPassed`** · `src/wave/wave-record.ts:283-285` · function · ×1 files · ×1 uses
+**`gateStepPassed`** · `src/wave/wave-record.ts:284-286` · function · ×1 files · ×1 uses
 
 ```ts
 export function gateStepPassed(step: GateStep): boolean
@@ -400,7 +401,7 @@ Whether a gate step passed: exit 0, not killed.
 
 <a id="interface-initialFold"></a>
 
-**`initialFold`** · `src/wave/wave-record.ts:270-275` · function · ×1 files · ×1 uses
+**`initialFold`** · `src/wave/wave-record.ts:271-276` · function · ×1 files · ×1 uses
 
 ```ts
 export function initialFold(declaration: WaveDeclaration): WaveFold
@@ -410,7 +411,7 @@ A declared wave's state: `building` (`orchestrating` with a goal), `queued` with
 
 <a id="interface-isAnsweredAt"></a>
 
-**`isAnsweredAt`** · `src/wave/wave-record.ts:453` · constant · ×1 files · ×1 uses
+**`isAnsweredAt`** · `src/wave/wave-record.ts:454` · constant · ×1 files · ×1 uses
 
 ```ts
 export const isAnsweredAt
@@ -430,7 +431,7 @@ Whether a milestone with its waves at `stages` has ended: every one final and on
 
 <a id="interface-orchestratedGoal"></a>
 
-**`orchestratedGoal`** · `src/wave/wave-record.ts:418-422` · function · ×1 files · ×1 uses
+**`orchestratedGoal`** · `src/wave/wave-record.ts:419-423` · function · ×1 files · ×1 uses
 
 ```ts
 export function orchestratedGoal(file: Pick<WaveFile, "declaration" | "events">): string | null
@@ -450,7 +451,7 @@ A milestone's tag prefix: the tag up to and including its last `/`; a one-segmen
 
 <a id="interface-untoldHandoffs"></a>
 
-**`untoldHandoffs`** · `src/wave/wave-record.ts:482-485` · function · ×1 files · ×1 uses
+**`untoldHandoffs`** · `src/wave/wave-record.ts:483-486` · function · ×1 files · ×1 uses
 
 ```ts
 export function untoldHandoffs(events: readonly WaveEvent[], tasks: readonly TaskHandoff[]): (TaskHandoff & { handoff: string })[]
@@ -468,7 +469,7 @@ export const waveAttention
 
 <a id="interface-waveSpentUntil"></a>
 
-**`waveSpentUntil`** · `src/wave/wave-record.ts:265-267` · function · ×1 files · ×1 uses
+**`waveSpentUntil`** · `src/wave/wave-record.ts:266-268` · function · ×1 files · ×1 uses
 
 ```ts
 export function waveSpentUntil(fold: WaveFold, interrupted: boolean, now: string): Spent<WaveStage>["ms"]
@@ -488,7 +489,7 @@ What the active stages are judged on: the stored stage, its tasks' states, wheth
 
 <a id="interface-TaskHandoff"></a>
 
-**`TaskHandoff`** · `src/wave/wave-record.ts:479` · type · ×0 files · ×0 uses
+**`TaskHandoff`** · `src/wave/wave-record.ts:480` · type · ×0 files · ×0 uses
 
 ```ts
 export type TaskHandoff

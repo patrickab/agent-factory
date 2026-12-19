@@ -41,7 +41,7 @@
 | [`AnswerShapes`](src/views/view-fixtures.ts.md#interface-AnswerShapes) | type | ×1 | ×1 | The shape file `answer-shapes.json`: one shape per action. | `src/views/view-fixtures.ts:445` |
 | [`CommandRunner`](src/base/run.ts.md#interface-CommandRunner) | class | ×1 | ×1 |  | `src/base/run.ts:158-188` |
 | [`SCENARIOS_DIR`](src/release.ts.md#interface-SCENARIOS_DIR) | constant | ×1 | ×1 | The end-to-end scenario tests, relative to the repository. | `src/release.ts:152` |
-| [`WaveTable`](src/answers.ts.md#interface-WaveTable) | interface | ×1 | ×1 |  | `src/answers.ts:457-469` |
+| [`WaveTable`](src/answers.ts.md#interface-WaveTable) | interface | ×1 | ×1 |  | `src/answers.ts:461-473` |
 | [`answerSamples`](src/views/view-fixtures.ts.md#interface-answerSamples) | function | ×1 | ×1 | One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan… | `src/views/view-fixtures.ts:437-440` |
 | [`computeWaveTable`](src/wave/wave-table.ts.md#interface-computeWaveTable) | function | ×1 | ×1 | The table of the wave as `look` shows it, computed now. | `src/wave/wave-table.ts:50-79` |
 | [`ifMissing`](src/base/util.ts.md#interface-ifMissing) | re-export | ×1 | ×1 |  | `src/base/util.ts:14` |
@@ -79,7 +79,7 @@ export const SCENARIOS_DIR
 
 The end-to-end scenario tests, relative to the repository.
 
-**`WaveTable`** · `src/answers.ts:457-469` · interface · ×1 files · ×1 uses
+**`WaveTable`** · `src/answers.ts:461-473` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface WaveTable

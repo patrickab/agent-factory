@@ -54,7 +54,7 @@
 | [`ScoutView`](agents/scouts.ts.md#interface-ScoutView) | interface | ×7 | ×18 | A scout as clients see it. `running`: its runner lives. `interrupted`: not final, its runner gone. | `src/agents/scouts.ts:84-99` |
 | [`AgentRole`](agents/agent-roles.ts.md#interface-AgentRole) | type | ×6 | ×11 |  | `src/agents/agent-roles.ts:206` |
 | [`cost`](agents/metrics.ts.md#interface-cost) | function | ×6 | ×16 | The runs' known costs summed; null when none is known. A run of unknown usage is never summed as 0: `unknownRuns` names… | `src/agents/metrics.ts:78-80` |
-| [`AGENT_ROLE_ENV`](agents/agent-roles.ts.md#interface-AGENT_ROLE_ENV) | constant | ×5 | ×10 |  | `src/agents/agent-roles.ts:267` |
+| [`AGENT_ROLE_ENV`](agents/agent-roles.ts.md#interface-AGENT_ROLE_ENV) | constant | ×5 | ×10 |  | `src/agents/agent-roles.ts:268` |
 | [`ROLES`](agents/agent-roles.ts.md#interface-ROLES) | constant | ×5 | ×7 |  | `src/agents/agent-roles.ts:97-204` |
 | [`compose`](agents/context-launcher.ts.md#interface-compose) | function | ×5 | ×5 | The `role`'s system prompt and first message from `inputs`, and their parts. | `src/agents/context-launcher.ts:128-138` |
 | [`readAgentRecords`](agents/agent-runs.ts.md#interface-readAgentRecords) | function | ×5 | ×7 | The caller's records in file order; none without a log. | `src/agents/agent-runs.ts:37-39` |
@@ -77,7 +77,7 @@
 | [`runRoleChild`](agents/role-child.ts.md#interface-runRoleChild) | function | ×3 | ×4 | A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early. | `src/agents/role-child.ts:147-158` |
 | [`scoutView`](agents/scouts.ts.md#interface-scoutView) | function | ×3 | ×4 | The scout's view; `usage.cost` in dollars, unrounded. | `src/agents/scouts.ts:276-297` |
 | [`withRoleSlot`](agents/role-child.ts.md#interface-withRoleSlot) | function | ×3 | ×3 | Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued. `run` gets the… | `src/agents/role-child.ts:125-139` |
-| [`CACHE_RETENTION`](agents/agent-roles.ts.md#interface-CACHE_RETENTION) | constant | ×2 | ×3 | The one cache retention of every agent's pi. | `src/agents/agent-roles.ts:271` |
+| [`CACHE_RETENTION`](agents/agent-roles.ts.md#interface-CACHE_RETENTION) | constant | ×2 | ×3 | The one cache retention of every agent's pi. | `src/agents/agent-roles.ts:272` |
 | [`Kept`](agents/metrics.ts.md#interface-Kept) | interface | ×2 | ×4 | A final wave's kept record: its runs and task facts, not sums, and its table. `began`: its start event, else its… | `src/agents/metrics.ts:50-56` |
 | [`SCOUT_COMMIT_ENV`](agents/scouts.ts.md#interface-SCOUT_COMMIT_ENV) | constant | ×2 | ×2 |  | `src/agents/scouts.ts:49` |
 | [`SCOUT_DIR_ENV`](agents/scouts.ts.md#interface-SCOUT_DIR_ENV) | constant | ×2 | ×2 | The scout child's environment: its directory, its map's store and the commit it stamps facts with. | `src/agents/scouts.ts:47` |
@@ -115,14 +115,14 @@
 | [`RoleRow`](agents/agent-roles.ts.md#interface-RoleRow) | interface | ×1 | ×1 | - `fastSystem`: the system prompt of a fast-lane task, for the roles a task runs as | `src/agents/agent-roles.ts:48-55` |
 | [`RoleRun`](agents/role-child.ts.md#interface-RoleRun) | interface | ×1 | ×1 | A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).… | `src/agents/role-child.ts:99-105` |
 | [`SCOUT_LENGTHS`](agents/scouts.ts.md#interface-SCOUT_LENGTHS) | constant | ×1 | ×1 | How long a scout's report may be; each has its budget text (`SCOUT_REPORT_BUDGETS`). | `src/agents/scouts.ts:58` |
-| [`SCOUT_MEMORY_SECTION`](agents/prompts.ts.md#interface-SCOUT_MEMORY_SECTION) | constant | ×1 | ×1 | The report's last section, appended by the scout runner from its written log, never asked of the model. | `src/agents/prompts.ts:252` |
-| [`SCOUT_REPORT_HEAD_COUNT`](agents/prompts.ts.md#interface-SCOUT_REPORT_HEAD_COUNT) | constant | ×1 | ×2 |  | `src/agents/prompts.ts:250` |
-| [`SCOUT_REPORT_SECTIONS`](agents/prompts.ts.md#interface-SCOUT_REPORT_SECTIONS) | constant | ×1 | ×2 | The scout report's sections in order, each with what goes in it. The first `SCOUT_REPORT_HEAD_COUNT` form its head… | `src/agents/prompts.ts:242-249` |
+| [`SCOUT_MEMORY_SECTION`](agents/prompts.ts.md#interface-SCOUT_MEMORY_SECTION) | constant | ×1 | ×1 | The report's last section, appended by the scout runner from its written log, never asked of the model. | `src/agents/prompts.ts:264` |
+| [`SCOUT_REPORT_HEAD_COUNT`](agents/prompts.ts.md#interface-SCOUT_REPORT_HEAD_COUNT) | constant | ×1 | ×2 |  | `src/agents/prompts.ts:262` |
+| [`SCOUT_REPORT_SECTIONS`](agents/prompts.ts.md#interface-SCOUT_REPORT_SECTIONS) | constant | ×1 | ×2 | The scout report's sections in order, each with what goes in it. The first `SCOUT_REPORT_HEAD_COUNT` form its head… | `src/agents/prompts.ts:254-261` |
 | [`SUPERVISOR_SCOUT_TIERS`](agents/scouts.ts.md#interface-SUPERVISOR_SCOUT_TIERS) | constant | ×1 | ×1 | The tiers the supervisor may pick for its scouts. | `src/agents/scouts.ts:366` |
-| [`SUPERVISOR_TOOLS`](agents/agent-roles.ts.md#interface-SUPERVISOR_TOOLS) | constant | ×1 | ×1 | The user's own pi: it loads the plugin directly, without the visibility filter. The rest is reached by `help {about}`… | `src/agents/agent-roles.ts:220-257` |
+| [`SUPERVISOR_TOOLS`](agents/agent-roles.ts.md#interface-SUPERVISOR_TOOLS) | constant | ×1 | ×1 | The user's own pi: it loads the plugin directly, without the visibility filter. The rest is reached by `help {about}`… | `src/agents/agent-roles.ts:220-258` |
 | [`Span`](agents/wave-flow.ts.md#interface-Span) | type | ×1 | ×2 |  | `src/agents/wave-flow.ts:12` |
 | [`TaskFact`](agents/metrics.ts.md#interface-TaskFact) | interface | ×1 | ×1 | A task's fact: `time` from its first state to done (or to its last state), all states, ms; `pending`: never started. | `src/agents/metrics.ts:41-47` |
-| [`VISIBILITY_TOOL`](agents/agent-roles.ts.md#interface-VISIBILITY_TOOL) | constant | ×1 | ×4 |  | `src/agents/agent-roles.ts:268` |
+| [`VISIBILITY_TOOL`](agents/agent-roles.ts.md#interface-VISIBILITY_TOOL) | constant | ×1 | ×4 |  | `src/agents/agent-roles.ts:269` |
 | [`addDoneTasks`](agents/metrics.ts.md#interface-addDoneTasks) | function | ×1 | ×1 | Several waves' done tasks as one. | `src/agents/metrics.ts:122-124` |
 | [`agentMapView`](agents/context-map.ts.md#interface-agentMapView) | function | ×1 | ×1 | What a launch of `role` sees of the map at HEAD: the parts every launch holds (`always`: goalMap's index with files, or… | `src/agents/context-map.ts:135-155` |
 | [`agentSessions`](agents/agent-runs.ts.md#interface-agentSessions) | function | ×1 | ×1 | The distinct sessions the records of `handle` name, in order of their first launch. | `src/agents/agent-runs.ts:52-54` |
@@ -132,7 +132,7 @@
 | [`directoryOverviewState`](agents/map-use.ts.md#interface-directoryOverviewState) | function | ×1 | ×1 | A map view's `DirectoryState` as this log records it. | `src/agents/map-use.ts:26-28` |
 | [`directoryPath`](agents/scouts.ts.md#interface-directoryPath) | function | ×1 | ×2 | `path` as repo-map's DirectoryPath: no leading `./`, no trailing `/`; `.` is the root (""). | `src/agents/scouts.ts:37-40` |
 | [`doneTasks`](agents/metrics.ts.md#interface-doneTasks) | function | ×1 | ×2 | The done ones of `tasks`, summed. | `src/agents/metrics.ts:116-119` |
-| [`extensionArgs`](agents/agent-roles.ts.md#interface-extensionArgs) | function | ×1 | ×1 | The pi argv part every factory pi gets: only the factory's extensions, no context files, skills, prompts or themes. | `src/agents/agent-roles.ts:291-294` |
+| [`extensionArgs`](agents/agent-roles.ts.md#interface-extensionArgs) | function | ×1 | ×1 | The pi argv part every factory pi gets: only the factory's extensions, no context files, skills, prompts or themes. | `src/agents/agent-roles.ts:292-295` |
 | [`handleRecords`](agents/agent-runs.ts.md#interface-handleRecords) | function | ×1 | ×1 | Every record of the agent `&lt;type>:&lt;id>`, `id` its own or a unique prefix of it, over every caller's log; none without a… | `src/agents/agent-runs.ts:65-72` |
 | [`isCommandExitResult`](agents/session-figures.ts.md#interface-isCommandExitResult) | function | ×1 | ×1 | Whether a failed result is a bash command that ran and exited non-zero: its result, not a failure; 126/127 (not run)… | `src/agents/session-figures.ts:25-29` |
 | [`modelCall`](agents/metrics.ts.md#interface-modelCall) | function | ×1 | ×2 | The record of the model call `entry` holds (its `usage`, `provider`, `model`): the message's or the `usage` entry's;… | `src/agents/metrics.ts:23-28` |
@@ -146,7 +146,7 @@
 | [`readMapUse`](agents/map-use.ts.md#interface-readMapUse) | function | ×1 | ×1 | The uses of `plan`, oldest first. | `src/agents/map-use.ts:66-77` |
 | [`readScout`](agents/scouts.ts.md#interface-readScout) | function | ×1 | ×1 |  | `src/agents/scouts.ts:231-235` |
 | [`recordScoutState`](agents/scouts.ts.md#interface-recordScoutState) | function | ×1 | ×2 | Sets the scout's state unless it is final already; a stale read is read again. | `src/agents/scouts.ts:198-218` |
-| [`roleTools`](agents/agent-roles.ts.md#interface-roleTools) | function | ×1 | ×1 | The tools and `factory` actions a role may use. | `src/agents/agent-roles.ts:260-265` |
+| [`roleTools`](agents/agent-roles.ts.md#interface-roleTools) | function | ×1 | ×1 | The tools and `factory` actions a role may use. | `src/agents/agent-roles.ts:261-266` |
 | [`scoutDir`](agents/scouts.ts.md#interface-scoutDir) | function | ×1 | ×1 |  | `src/agents/scouts.ts:105-107` |
 | [`scoutDirOf`](agents/scouts.ts.md#interface-scoutDirOf) | function | ×1 | ×1 | The folder of the scout whose id is `id` or starts with it. | `src/agents/scouts.ts:454-456` |
 | [`scoutTier`](agents/scouts.ts.md#interface-scoutTier) | function | ×1 | ×1 | The tier `tier` a scout of a `caller` runs on; undefined: the `scout` role's. | `src/agents/scouts.ts:370-375` |
@@ -154,7 +154,7 @@
 | [`sendScout`](agents/scouts.ts.md#interface-sendScout) | function | ×1 | ×1 | The scout for `request`: the one of its repository's map working on the concern (joined), else a new one. `dir`: the… | `src/agents/scouts.ts:428-451` |
 | [`sessionFigures`](agents/session-figures.ts.md#interface-sessionFigures) | function | ×1 | ×1 | The figures of one or several sessions' entries, concatenated. | `src/agents/session-figures.ts:56-70` |
 | [`taskUsage`](agents/metrics.ts.md#interface-taskUsage) | function | ×1 | ×1 | A task's whole usage: its own run and its scouts' (the runs of its id) and its review records (contract review-records). | `src/agents/metrics.ts:104-106` |
-| [`visibleTools`](agents/agent-roles.ts.md#interface-visibleTools) | function | ×1 | ×1 | The subset of `loaded` that the role's model sees; the configured hidden tools never. | `src/agents/agent-roles.ts:281-288` |
+| [`visibleTools`](agents/agent-roles.ts.md#interface-visibleTools) | function | ×1 | ×1 | The subset of `loaded` that the role's model sees; the configured hidden tools never. | `src/agents/agent-roles.ts:282-289` |
 | [`waitForScout`](agents/scouts.ts.md#interface-waitForScout) | function | ×1 | ×1 | Waits until the scout in `dir` ended or was interrupted, 15 minutes at the latest. | `src/agents/scouts.ts:385-393` |
 | [`waveFlow`](agents/wave-flow.ts.md#interface-waveFlow) | function | ×1 | ×1 |  | `src/agents/wave-flow.ts:30-39` |
 | [`waveTime`](agents/metrics.ts.md#interface-waveTime) | function | ×1 | ×1 | Where the wave's wall time went. `tasks`: each started task's time by state (`spentUntil`). The wave's `reviewing` and… | `src/agents/metrics.ts:152-167` |
@@ -200,7 +200,7 @@ export function cost(runs: readonly Pick<AgentRun, "usage">[]): number | null
 
 The runs' known costs summed; null when none is known. A run of unknown usage is never summed as 0: `unknownRuns` names it.
 
-**`AGENT_ROLE_ENV`** · `src/agents/agent-roles.ts:267` · constant · ×5 files · ×10 uses
+**`AGENT_ROLE_ENV`** · `src/agents/agent-roles.ts:268` · constant · ×5 files · ×10 uses
 
 ```ts
 export const AGENT_ROLE_ENV
@@ -380,7 +380,7 @@ export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSl
 Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued.
 `run` gets the folder its prompts name and read: the request's session folder, else the slot's.
 
-**`CACHE_RETENTION`** · `src/agents/agent-roles.ts:271` · constant · ×2 files · ×3 uses
+**`CACHE_RETENTION`** · `src/agents/agent-roles.ts:272` · constant · ×2 files · ×3 uses
 
 ```ts
 export const CACHE_RETENTION: "short" | "long"
@@ -668,7 +668,7 @@ export const SCOUT_LENGTHS
 
 How long a scout's report may be; each has its budget text (`SCOUT_REPORT_BUDGETS`).
 
-**`SCOUT_MEMORY_SECTION`** · `src/agents/prompts.ts:252` · constant · ×1 files · ×1 uses
+**`SCOUT_MEMORY_SECTION`** · `src/agents/prompts.ts:264` · constant · ×1 files · ×1 uses
 
 ```ts
 export const SCOUT_MEMORY_SECTION
@@ -676,13 +676,13 @@ export const SCOUT_MEMORY_SECTION
 
 The report's last section, appended by the scout runner from its written log, never asked of the model.
 
-**`SCOUT_REPORT_HEAD_COUNT`** · `src/agents/prompts.ts:250` · constant · ×1 files · ×2 uses
+**`SCOUT_REPORT_HEAD_COUNT`** · `src/agents/prompts.ts:262` · constant · ×1 files · ×2 uses
 
 ```ts
 export const SCOUT_REPORT_HEAD_COUNT
 ```
 
-**`SCOUT_REPORT_SECTIONS`** · `src/agents/prompts.ts:242-249` · constant · ×1 files · ×2 uses
+**`SCOUT_REPORT_SECTIONS`** · `src/agents/prompts.ts:254-261` · constant · ×1 files · ×2 uses
 
 ```ts
 export const SCOUT_REPORT_SECTIONS
@@ -699,7 +699,7 @@ export const SUPERVISOR_SCOUT_TIERS
 
 The tiers the supervisor may pick for its scouts.
 
-**`SUPERVISOR_TOOLS`** · `src/agents/agent-roles.ts:220-257` · constant · ×1 files · ×1 uses
+**`SUPERVISOR_TOOLS`** · `src/agents/agent-roles.ts:220-258` · constant · ×1 files · ×1 uses
 
 ```ts
 export const SUPERVISOR_TOOLS
@@ -723,7 +723,7 @@ export interface TaskFact
 
 A task's fact: `time` from its first state to done (or to its last state), all states, ms; `pending`: never started.
 
-**`VISIBILITY_TOOL`** · `src/agents/agent-roles.ts:268` · constant · ×1 files · ×4 uses
+**`VISIBILITY_TOOL`** · `src/agents/agent-roles.ts:269` · constant · ×1 files · ×4 uses
 
 ```ts
 export const VISIBILITY_TOOL
@@ -802,7 +802,7 @@ export function doneTasks(tasks: readonly { state: State | "pending"; cost: numb
 
 The done ones of `tasks`, summed.
 
-**`extensionArgs`** · `src/agents/agent-roles.ts:291-294` · function · ×1 files · ×1 uses
+**`extensionArgs`** · `src/agents/agent-roles.ts:292-295` · function · ×1 files · ×1 uses
 
 ```ts
 export function extensionArgs(): string[]
@@ -913,7 +913,7 @@ export async function recordScoutState(dir: string, state: ScoutState, error?: s
 
 Sets the scout's state unless it is final already; a stale read is read again.
 
-**`roleTools`** · `src/agents/agent-roles.ts:260-265` · function · ×1 files · ×1 uses
+**`roleTools`** · `src/agents/agent-roles.ts:261-266` · function · ×1 files · ×1 uses
 
 ```ts
 export function roleTools(role: ToolRole): RoleTools
@@ -973,7 +973,7 @@ export function taskUsage(runs: readonly Pick<AgentRun, "task" | "usage">[], rev
 
 A task's whole usage: its own run and its scouts' (the runs of its id) and its review records (contract review-records).
 
-**`visibleTools`** · `src/agents/agent-roles.ts:281-288` · function · ×1 files · ×1 uses
+**`visibleTools`** · `src/agents/agent-roles.ts:282-289` · function · ×1 files · ×1 uses
 
 ```ts
 export function visibleTools(role: AgentRole, loaded: readonly string[]): string[]

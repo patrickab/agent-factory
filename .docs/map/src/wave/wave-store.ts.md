@@ -14,7 +14,7 @@ Provides:
 - createWave, appendWaveEvent(s), readWave, listWaves, findWave, readWaveFolds, removeWave, rebuildWaveState
 - pokeWave, pokeWaveRunner, clearPoke, lockWave, liveWaveRunners, stopWaveRunners
 - paths: waveDir, wavePath, waveLockPath, wavePokePath, waveChangedPath, waveReviewsDir, waveLogPath; waveHome
-- waveRecords, noteToSupervisor, WAVE_RUNNER_PATH, RECENT_WAVES_MS
+- waveRecords, noteToSupervisor (optional structured `ask` written onto the note event only when given), WAVE_RUNNER_PATH, RECENT_WAVES_MS
 - planNameOf(store): the plan name of a store `<repo dir>/<plan name>`; the one home of that rule for every tier
 - storeDependencies(store): the dependencies of the store's most recently declared wave that has any, [] when none (contract dependency-checkouts)
 - waveSlotDependencies(declaration): the `.deps` links of a wave's pi-slots (plan name + declared dependencies), undefined without a plan
@@ -231,7 +231,7 @@ The wave's live runner: the holder of its lock (`lockRunner`), named by the wave
 **`noteToSupervisor`** · `src/wave/wave-store.ts:443-445` · function · ×6 files · ×12 uses
 
 ```ts
-export async function noteToSupervisor(waveId: string, text: string, taskId: string | null, by?: "orchestrator" | "plan" | "plan_failed", card?: FactoryCard): Promise<void>
+export async function noteToSupervisor(waveId: string, text: string, taskId: string | null, by?: "orchestrator" | "plan" | "plan_failed", card?: FactoryCard, ask?: DecisionAsk): Promise<void>
 ```
 
 The reviewer's `notify_supervisor`: one `note` event, which `notify.ts` turns into one notice to the wave's origin.

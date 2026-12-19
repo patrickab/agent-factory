@@ -27,7 +27,7 @@
 │   │   ├── actions-brainstorm.ts    Brainstorm namespace: brainstorm.get, brainstorm.call (as the user), brainstorm.open, and architect-turn notices.
 │   │   ├── actions-contexts.ts      contexts.get: the recorded launch contexts and cache share of an agent by handle <type>:<id>.
 │   │   ├── actions-contracts.ts     contracts.apply: change one contract fact (a memory-store op) and tell the waves that list it.
-│   │   ├── actions-decisions.ts     decisions.list: a session's recorded decisions in order.
+│   │   ├── actions-decisions.ts     The decisions namespace: lists a session's decisions and records ones the supervisor took on the owner's behalf.
 │   │   ├── actions-gates.ts         gates.prove: run a branch's merge_gates in the background, plus notices of ended/interrupted proofs.
 │   │   ├── actions-help.ts          help: one action's full text, or every action one line each.
 │   │   ├── actions-insights.ts      The insights namespace: `insights`, the waves' tables aggregated (`stats/insights.ts`, contracts insights-answer and…
@@ -61,6 +61,7 @@
 │   ├── base/                        ?
 │   │   ├── card.ts                  The FactoryCard view model (v1) types and the `card()` builder every factory event uses.
 │   │   ├── config.ts                Parses factory.yaml and role prompts as the task's base commit holds them; runs after_create hooks.
+│   │   ├── decision-ask.ts          Structured asks to the supervisor (contract decision-ask): the optional params both ask tools add beside `question`…
 │   │   ├── dependency-checkouts.ts  Cross-repository dependencies of a plan wave as read-only shared checkouts, linked into every directory where the…
 │   │   ├── draft.ts                 Drafts a factory.yaml from the shipped template, filling gates from factory/gates.sh when present.
 │   │   ├── factory.template.yaml    The shipped factory.yaml template with commented guidance on hooks, gates and test-selecting task gates.

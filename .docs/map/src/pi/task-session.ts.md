@@ -7,6 +7,7 @@ After each coder turn (`agent_before_settle`) runs the round pipeline (gates, pr
 Consumes:
 - task/ops.ts, task/pipeline.ts, task/state.ts, task/tasks.ts
 - task/output-limits.ts dueTelling, isOutputStopped, tellingDraft, OUTPUT_LIMIT_REASON
+- base/decision-ask.ts DECISION_ASK_PARAMS, decisionAsk, renderDecisionAsk (the coder's structured ask)
 - wave/wave-store.ts, wave-update.ts handOver, contracts.ts withContractsLock
 - base/git.ts primaryCheckout/snapshotCommit/snapshotTree, run.ts
 - scout-tool.ts, feedback-tool.ts, map-tools.ts, agent-values.ts
@@ -20,6 +21,8 @@ Invariants:
 - factory.yaml and role prompts come from the task's base commit, never the tree the coder edits
 - A wave task's merge is refused once its wave's review began (invariant 2); checked right before every merge
 - factory_ask_supervisor is refused next to another tool call or while a message is queued, so an accepted question always ends the turn
+- factory_ask_supervisor refuses an ask decisionAsk rejects; an accepted one is recorded with text = the rendered ask (or the free question) and the structured ask beside it
+- An answer to an open question passes to the coder unchanged (no option-letter mapping)
 - An aborted run is classified in agent_settled, not in agent_before_settle
 - Output-limit state is read from the session branch, never kept in memory: a report is told only when the agent goes on (tool results), the stop always gets one handoff turn
 - After the stop every tool call is blocked with terminate, and agent_before_settle ends the round blocked with reason `output limit`, skipping scouts, gates and review
@@ -37,6 +40,7 @@ State:
 ## Imports
 
 - [`src/answers.ts`](../answers.ts.md)
+- [`src/base/decision-ask.ts`](../base/decision-ask.ts.md)
 - [`src/base/git.ts`](../base/git.ts.md)
 - [`src/base/run.ts`](../base/run.ts.md)
 - [`src/base/util.ts`](../base/util.ts.md)
@@ -67,14 +71,14 @@ State:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`createTaskSession`](#interface-createTaskSession) | function | ×1 | ×1 | The task session of `pi`; `onTask` is told each time `/factory start` leaves the session holding a task. | `src/pi/task-session.ts:227-553` |
+| [`createTaskSession`](#interface-createTaskSession) | function | ×1 | ×1 | The task session of `pi`; `onTask` is told each time `/factory start` leaves the session holding a task. | `src/pi/task-session.ts:227-554` |
 | [`TaskSession`](#interface-TaskSession) | interface | ×0 | ×0 | The task session's part of the extension: `pi/index.ts` runs its hooks while the session is a task's. | `src/pi/task-session.ts:207-224` |
 | [`retitleSessionTask`](#interface-retitleSessionTask) | function | ×0 | ×0 | Sets the title of the task in the Pi session `sessionId`: its record and, for a wave's task, the wave's `update` event. | `src/pi/task-session.ts:170-183` |
 | [`sessionWave`](#interface-sessionWave) | function | ×0 | ×0 | The wave of the task in the Pi session `sessionId` (null: none) and why the task's merge must not land now… | `src/pi/task-session.ts:150-167` |
 
 <a id="interface-createTaskSession"></a>
 
-**`createTaskSession`** · `src/pi/task-session.ts:227-553` · function · ×1 files · ×1 uses
+**`createTaskSession`** · `src/pi/task-session.ts:227-554` · function · ×1 files · ×1 uses
 
 ```ts
 export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSession

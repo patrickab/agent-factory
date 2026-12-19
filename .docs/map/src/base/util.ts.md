@@ -153,14 +153,14 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](#interface-FactoryError) | class | ×73 | ×250 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](#interface-errorText) | function | ×43 | ×102 |  | `src/base/util.ts:52-54` |
+| [`FactoryError`](#interface-FactoryError) | class | ×73 | ×251 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](#interface-errorText) | function | ×44 | ×104 |  | `src/base/util.ts:52-54` |
 | [`short`](#interface-short) | function | ×29 | ×122 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
 | [`isRecord`](#interface-isRecord) | function | ×21 | ×53 |  | `src/base/util.ts:56-58` |
 | [`ifMissing`](#interface-ifMissing) | re-export | ×20 | ×46 |  | `src/base/util.ts:14` |
 | [`writeAtomic`](#interface-writeAtomic) | re-export | ×17 | ×20 |  | `src/base/util.ts:14` |
 | [`oneLine`](#interface-oneLine) | function | ×14 | ×26 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
-| [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×20 |  | `src/base/util.ts:151-153` |
+| [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`outputTail`](#interface-outputTail) | function | ×12 | ×19 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
 | [`plural`](#interface-plural) | function | ×10 | ×35 |  | `src/base/util.ts:81-83` |
 | [`isBusy`](#interface-isBusy) | re-export | ×7 | ×8 |  | `src/base/util.ts:14` |
@@ -185,7 +185,7 @@ Invariants:
 
 <a id="interface-FactoryError"></a>
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×73 files · ×250 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×73 files · ×251 uses
 
 ```ts
 export class FactoryError extends Error
@@ -195,7 +195,7 @@ One sentence with a code (`core.ts` names them).
 
 <a id="interface-errorText"></a>
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×43 files · ×102 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×44 files · ×104 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -239,7 +239,7 @@ One line: each newline with the whitespace around it becomes one space (git outp
 
 <a id="interface-nonEmpty"></a>
 
-**`nonEmpty`** · `src/base/util.ts:151-153` · function · ×12 files · ×20 uses
+**`nonEmpty`** · `src/base/util.ts:151-153` · function · ×12 files · ×22 uses
 
 ```ts
 export function nonEmpty(value: unknown): string | undefined

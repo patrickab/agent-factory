@@ -6,7 +6,8 @@ Registers, through `registerVariants`, the reviewer's `submit_verdict` (terminat
 
 Consumes:
 - agent-values.ts values and env names
-- wave/contracts.ts, wave/wave-store.ts, wave/orchestrator.ts constants
+- wave/contracts.ts, wave/wave-store.ts (noteToSupervisor), wave/orchestrator.ts constants
+- base/decision-ask.ts DECISION_ASK_PARAMS, decisionAsk, renderDecisionAsk (the orchestrator's structured ask)
 - plan/architect.ts ARCHITECT_DONE_TOOL
 - task/reviewer.ts REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX
 - task/output-limits.ts outputSpan, callsTool (the span counting of the coder's limits)
@@ -25,6 +26,7 @@ Invariants:
 - Values are read at each use: a warm pi serves the next agent
 - Stubbed results use the same text each request to keep the cached prefix
 - The orchestrator notice is told once per span and only when the turn made tool calls (a turn without any ends the agent)
+- ask_supervisor refuses an ask decisionAsk rejects; it stores the note with text = the rendered ask (or the free question) and the structured ask beside it, by orchestrator, for the coder's task in a question turn
 
 ## Directory
 
@@ -33,6 +35,7 @@ Invariants:
 ## Imports
 
 - [`src/answers.ts`](../answers.ts.md)
+- [`src/base/decision-ask.ts`](../base/decision-ask.ts.md)
 - [`src/base/store.ts`](../base/store.ts.md)
 - [`src/base/util.ts`](../base/util.ts.md)
 - [`src/pi/agent-values.ts`](agent-values.ts.md)
@@ -54,17 +57,17 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`NOTIFY_TOOL`](#interface-NOTIFY_TOOL) | constant | ×0 | ×0 |  | `src/pi/reviewer-tool.ts:44` |
-| [`ORCHESTRATOR_NOTICE_TOKENS`](#interface-ORCHESTRATOR_NOTICE_TOKENS) | constant | ×0 | ×0 |  | `src/pi/reviewer-tool.ts:166` |
-| [`ORCHESTRATOR_NOTICE_TYPE`](#interface-ORCHESTRATOR_NOTICE_TYPE) | constant | ×0 | ×0 |  | `src/pi/reviewer-tool.ts:167` |
-| [`ReviewerIds`](#interface-ReviewerIds) | interface | ×0 | ×0 | Whose reviewer this is: the wave, the task under review (null: none) and the plan store (null: none). | `src/pi/reviewer-tool.ts:47-51` |
-| [`default`](#interface-default) | function | ×0 | ×0 |  | `src/pi/reviewer-tool.ts:388-393` |
-| [`registerOutputNotice`](#interface-registerOutputNotice) | function | ×0 | ×0 | Tells the orchestrator once per crossing, before its next model turn, to submit what it has or ask the supervisor. | `src/pi/reviewer-tool.ts:175-184` |
-| [`registerReviewerTools`](#interface-registerReviewerTools) | function | ×0 | ×0 | `scout`, `feedback` and `notify_supervisor` of a wave's reviewer; none ends the review. | `src/pi/reviewer-tool.ts:249-272` |
+| [`NOTIFY_TOOL`](#interface-NOTIFY_TOOL) | constant | ×0 | ×0 |  | `src/pi/reviewer-tool.ts:45` |
+| [`ORCHESTRATOR_NOTICE_TOKENS`](#interface-ORCHESTRATOR_NOTICE_TOKENS) | constant | ×0 | ×0 |  | `src/pi/reviewer-tool.ts:170` |
+| [`ORCHESTRATOR_NOTICE_TYPE`](#interface-ORCHESTRATOR_NOTICE_TYPE) | constant | ×0 | ×0 |  | `src/pi/reviewer-tool.ts:171` |
+| [`ReviewerIds`](#interface-ReviewerIds) | interface | ×0 | ×0 | Whose reviewer this is: the wave, the task under review (null: none) and the plan store (null: none). | `src/pi/reviewer-tool.ts:48-52` |
+| [`default`](#interface-default) | function | ×0 | ×0 |  | `src/pi/reviewer-tool.ts:399-404` |
+| [`registerOutputNotice`](#interface-registerOutputNotice) | function | ×0 | ×0 | Tells the orchestrator once per crossing, before its next model turn, to submit what it has or ask the supervisor. | `src/pi/reviewer-tool.ts:179-188` |
+| [`registerReviewerTools`](#interface-registerReviewerTools) | function | ×0 | ×0 | `scout`, `feedback` and `notify_supervisor` of a wave's reviewer; none ends the review. | `src/pi/reviewer-tool.ts:260-283` |
 
 <a id="interface-NOTIFY_TOOL"></a>
 
-**`NOTIFY_TOOL`** · `src/pi/reviewer-tool.ts:44` · constant · ×0 files · ×0 uses
+**`NOTIFY_TOOL`** · `src/pi/reviewer-tool.ts:45` · constant · ×0 files · ×0 uses
 
 ```ts
 export const NOTIFY_TOOL
@@ -72,7 +75,7 @@ export const NOTIFY_TOOL
 
 <a id="interface-ORCHESTRATOR_NOTICE_TOKENS"></a>
 
-**`ORCHESTRATOR_NOTICE_TOKENS`** · `src/pi/reviewer-tool.ts:166` · constant · ×0 files · ×0 uses
+**`ORCHESTRATOR_NOTICE_TOKENS`** · `src/pi/reviewer-tool.ts:170` · constant · ×0 files · ×0 uses
 
 ```ts
 export const ORCHESTRATOR_NOTICE_TOKENS
@@ -80,7 +83,7 @@ export const ORCHESTRATOR_NOTICE_TOKENS
 
 <a id="interface-ORCHESTRATOR_NOTICE_TYPE"></a>
 
-**`ORCHESTRATOR_NOTICE_TYPE`** · `src/pi/reviewer-tool.ts:167` · constant · ×0 files · ×0 uses
+**`ORCHESTRATOR_NOTICE_TYPE`** · `src/pi/reviewer-tool.ts:171` · constant · ×0 files · ×0 uses
 
 ```ts
 export const ORCHESTRATOR_NOTICE_TYPE
@@ -88,7 +91,7 @@ export const ORCHESTRATOR_NOTICE_TYPE
 
 <a id="interface-ReviewerIds"></a>
 
-**`ReviewerIds`** · `src/pi/reviewer-tool.ts:47-51` · interface · ×0 files · ×0 uses
+**`ReviewerIds`** · `src/pi/reviewer-tool.ts:48-52` · interface · ×0 files · ×0 uses
 
 ```ts
 export interface ReviewerIds
@@ -98,7 +101,7 @@ Whose reviewer this is: the wave, the task under review (null: none) and the pla
 
 <a id="interface-default"></a>
 
-**`default`** · `src/pi/reviewer-tool.ts:388-393` · function · ×0 files · ×0 uses
+**`default`** · `src/pi/reviewer-tool.ts:399-404` · function · ×0 files · ×0 uses
 
 ```ts
 export default function (pi: ExtensionAPI)
@@ -106,7 +109,7 @@ export default function (pi: ExtensionAPI)
 
 <a id="interface-registerOutputNotice"></a>
 
-**`registerOutputNotice`** · `src/pi/reviewer-tool.ts:175-184` · function · ×0 files · ×0 uses
+**`registerOutputNotice`** · `src/pi/reviewer-tool.ts:179-188` · function · ×0 files · ×0 uses
 
 ```ts
 export function registerOutputNotice(pi: ExtensionAPI): void
@@ -116,7 +119,7 @@ Tells the orchestrator once per crossing, before its next model turn, to submit 
 
 <a id="interface-registerReviewerTools"></a>
 
-**`registerReviewerTools`** · `src/pi/reviewer-tool.ts:249-272` · function · ×0 files · ×0 uses
+**`registerReviewerTools`** · `src/pi/reviewer-tool.ts:260-283` · function · ×0 files · ×0 uses
 
 ```ts
 export function registerReviewerTools(pi: ExtensionAPI, ids: ReviewerIds): void

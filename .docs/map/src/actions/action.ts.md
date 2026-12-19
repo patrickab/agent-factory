@@ -24,7 +24,7 @@ Provides:
 Invariants:
 - A `repo` param is a path inside the repository, relative to the caller's cwd
 - Without a `view` an action is never offered to an agent
-- A key shared by two or more offered actions needs a PARAM_DESCRIPTIONS entry that is true for all
+- A key shared by two or more offered actions needs a PARAM_DESCRIPTIONS entry that is true for all (e.g. `about`: help and decisions.record)
 - ActionContext.sender is always set: who a message to a task is from (supervisor or orchestrator)
 
 ## Directory
@@ -76,30 +76,30 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`action`](#interface-action) | function | ×15 | ×50 | An action; its JSON keeps the key order clients print: summary, help, params, mutates, repair. | `src/actions/action.ts:80-92` |
+| [`action`](#interface-action) | function | ×15 | ×51 | An action; its JSON keeps the key order clients print: summary, help, params, mutates, repair. | `src/actions/action.ts:80-92` |
 | [`namespace`](#interface-namespace) | function | ×15 | ×15 | `declared` as it is, its action names and types inferred for `ActionName` and `ActionResult`. | `src/actions/action.ts:104-106` |
-| [`primaryOf`](#interface-primaryOf) | function | ×9 | ×18 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:170-177` |
-| [`REPO`](#interface-REPO) | constant | ×7 | ×14 |  | `src/actions/action.ts:136` |
+| [`primaryOf`](#interface-primaryOf) | function | ×9 | ×18 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:171-178` |
+| [`REPO`](#interface-REPO) | constant | ×7 | ×14 |  | `src/actions/action.ts:137` |
 | [`ActionSpec`](#interface-ActionSpec) | interface | ×3 | ×2 | What an action's JSON holds. | `src/actions/action.ts:45-53` |
 | [`AnyAction`](#interface-AnyAction) | type | ×2 | ×4 | An action as the core and the `factory` tool call it: params checked by the schema, result plain JSON. | `src/actions/action.ts:65` |
-| [`TAG`](#interface-TAG) | constant | ×2 | ×3 |  | `src/actions/action.ts:155` |
-| [`WAVE_ID`](#interface-WAVE_ID) | constant | ×2 | ×9 |  | `src/actions/action.ts:138` |
-| [`agentActions`](#interface-agentActions) | function | ×2 | ×3 | The action list, one line per action: `name {params} - summary`. With `name`: that action's summary and every param in… | `src/actions/action.ts:222-229` |
-| [`repoPath`](#interface-repoPath) | function | ×2 | ×2 | `repo` resolved against `cwd`; a relative one without `cwd` is `invalid`. | `src/actions/action.ts:163-167` |
-| [`tagParam`](#interface-tagParam) | function | ×2 | ×5 | A tag param, `invalid` unless it is segments joined by `/` (`isTaskTag`). | `src/actions/action.ts:180-183` |
-| [`ID`](#interface-ID) | constant | ×1 | ×8 |  | `src/actions/action.ts:137` |
+| [`TAG`](#interface-TAG) | constant | ×2 | ×3 |  | `src/actions/action.ts:156` |
+| [`WAVE_ID`](#interface-WAVE_ID) | constant | ×2 | ×9 |  | `src/actions/action.ts:139` |
+| [`agentActions`](#interface-agentActions) | function | ×2 | ×3 | The action list, one line per action: `name {params} - summary`. With `name`: that action's summary and every param in… | `src/actions/action.ts:223-230` |
+| [`repoPath`](#interface-repoPath) | function | ×2 | ×2 | `repo` resolved against `cwd`; a relative one without `cwd` is `invalid`. | `src/actions/action.ts:164-168` |
+| [`tagParam`](#interface-tagParam) | function | ×2 | ×5 | A tag param, `invalid` unless it is segments joined by `/` (`isTaskTag`). | `src/actions/action.ts:181-184` |
+| [`ActionContext`](#interface-ActionContext) | interface | ×1 | ×1 | `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the… | `src/actions/action.ts:33-39` |
+| [`ID`](#interface-ID) | constant | ×1 | ×8 |  | `src/actions/action.ts:138` |
 | [`JsonSchema`](#interface-JsonSchema) | type | ×1 | ×5 | A JSON schema as an action's spec holds it: read by the help text and the `factory` tool's merged parameters. | `src/actions/action.ts:42` |
 | [`Namespace`](#interface-Namespace) | interface | ×1 | ×1 | A namespace module's one value: its actions, its notices and its sentences of the `factory` tool's description. | `src/actions/action.ts:95-101` |
-| [`PARAM_DESCRIPTIONS`](#interface-PARAM_DESCRIPTIONS) | constant | ×1 | ×1 | The tool schema's description of each param key two or more offered actions declare: true for every one of them. | `src/actions/action.ts:111-134` |
-| [`TAG_FILTER`](#interface-TAG_FILTER) | constant | ×1 | ×2 |  | `src/actions/action.ts:156` |
-| [`WAIT_TIMEOUT_MS`](#interface-WAIT_TIMEOUT_MS) | constant | ×1 | ×5 |  | `src/actions/action.ts:160` |
-| [`WAVE_TASK_ITEM`](#interface-WAVE_TASK_ITEM) | constant | ×1 | ×2 | One task of `waves.start` / `waves.add`. | `src/actions/action.ts:154` |
+| [`PARAM_DESCRIPTIONS`](#interface-PARAM_DESCRIPTIONS) | constant | ×1 | ×1 | The tool schema's description of each param key two or more offered actions declare: true for every one of them. | `src/actions/action.ts:111-135` |
+| [`TAG_FILTER`](#interface-TAG_FILTER) | constant | ×1 | ×2 |  | `src/actions/action.ts:157` |
+| [`WAIT_TIMEOUT_MS`](#interface-WAIT_TIMEOUT_MS) | constant | ×1 | ×5 |  | `src/actions/action.ts:161` |
+| [`WAVE_TASK_ITEM`](#interface-WAVE_TASK_ITEM) | constant | ×1 | ×2 | One task of `waves.start` / `waves.add`. | `src/actions/action.ts:155` |
 | [`Action`](#interface-Action) | interface | ×0 | ×0 | Methods, so an action of any params and result is an `AnyAction`. | `src/actions/action.ts:56-62` |
-| [`ActionContext`](#interface-ActionContext) | interface | ×0 | ×0 | `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the… | `src/actions/action.ts:33-39` |
 
 <a id="interface-action"></a>
 
-**`action`** · `src/actions/action.ts:80-92` · function · ×15 files · ×50 uses
+**`action`** · `src/actions/action.ts:80-92` · function · ×15 files · ×51 uses
 
 ```ts
 export function action<const P extends Properties, R>(declared: ActionDeclaration<P, R>): Action<StaticObject<P>, R>
@@ -119,7 +119,7 @@ export function namespace<const Actions extends Record<string, AnyAction>>(decla
 
 <a id="interface-primaryOf"></a>
 
-**`primaryOf`** · `src/actions/action.ts:170-177` · function · ×9 files · ×18 uses
+**`primaryOf`** · `src/actions/action.ts:171-178` · function · ×9 files · ×18 uses
 
 ```ts
 export async function primaryOf(repo: string, cwd: string | undefined): Promise<string>
@@ -129,7 +129,7 @@ The primary checkout of the repository `repo` is in.
 
 <a id="interface-REPO"></a>
 
-**`REPO`** · `src/actions/action.ts:136` · constant · ×7 files · ×14 uses
+**`REPO`** · `src/actions/action.ts:137` · constant · ×7 files · ×14 uses
 
 ```ts
 export const REPO
@@ -157,7 +157,7 @@ An action as the core and the `factory` tool call it: params checked by the sche
 
 <a id="interface-TAG"></a>
 
-**`TAG`** · `src/actions/action.ts:155` · constant · ×2 files · ×3 uses
+**`TAG`** · `src/actions/action.ts:156` · constant · ×2 files · ×3 uses
 
 ```ts
 export const TAG
@@ -165,7 +165,7 @@ export const TAG
 
 <a id="interface-WAVE_ID"></a>
 
-**`WAVE_ID`** · `src/actions/action.ts:138` · constant · ×2 files · ×9 uses
+**`WAVE_ID`** · `src/actions/action.ts:139` · constant · ×2 files · ×9 uses
 
 ```ts
 export const WAVE_ID
@@ -173,7 +173,7 @@ export const WAVE_ID
 
 <a id="interface-agentActions"></a>
 
-**`agentActions`** · `src/actions/action.ts:222-229` · function · ×2 files · ×3 uses
+**`agentActions`** · `src/actions/action.ts:223-230` · function · ×2 files · ×3 uses
 
 ```ts
 export function agentActions(actions: Readonly<Record<string, ActionSpec>>, name?: string): string
@@ -184,7 +184,7 @@ in full (type, bounds, description, nested fields), then its `help` text.
 
 <a id="interface-repoPath"></a>
 
-**`repoPath`** · `src/actions/action.ts:163-167` · function · ×2 files · ×2 uses
+**`repoPath`** · `src/actions/action.ts:164-168` · function · ×2 files · ×2 uses
 
 ```ts
 export function repoPath(repo: string, cwd: string | undefined): string
@@ -194,7 +194,7 @@ export function repoPath(repo: string, cwd: string | undefined): string
 
 <a id="interface-tagParam"></a>
 
-**`tagParam`** · `src/actions/action.ts:180-183` · function · ×2 files · ×5 uses
+**`tagParam`** · `src/actions/action.ts:181-184` · function · ×2 files · ×5 uses
 
 ```ts
 export function tagParam(name: ActionName, tag: string | undefined): string | undefined
@@ -202,9 +202,21 @@ export function tagParam(name: ActionName, tag: string | undefined): string | un
 
 A tag param, `invalid` unless it is segments joined by `/` (`isTaskTag`).
 
+<a id="interface-ActionContext"></a>
+
+**`ActionContext`** · `src/actions/action.ts:33-39` · interface · ×1 files · ×1 uses
+
+```ts
+export interface ActionContext
+```
+
+`cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the
+environment of every runner the action starts. `origin`: the calling Pi session's id. `sender`: who a message to a
+task is from.
+
 <a id="interface-ID"></a>
 
-**`ID`** · `src/actions/action.ts:137` · constant · ×1 files · ×8 uses
+**`ID`** · `src/actions/action.ts:138` · constant · ×1 files · ×8 uses
 
 ```ts
 export const ID
@@ -232,7 +244,7 @@ A namespace module's one value: its actions, its notices and its sentences of th
 
 <a id="interface-PARAM_DESCRIPTIONS"></a>
 
-**`PARAM_DESCRIPTIONS`** · `src/actions/action.ts:111-134` · constant · ×1 files · ×1 uses
+**`PARAM_DESCRIPTIONS`** · `src/actions/action.ts:111-135` · constant · ×1 files · ×1 uses
 
 ```ts
 export const PARAM_DESCRIPTIONS: Readonly<Record<string, string>>
@@ -242,7 +254,7 @@ The tool schema's description of each param key two or more offered actions decl
 
 <a id="interface-TAG_FILTER"></a>
 
-**`TAG_FILTER`** · `src/actions/action.ts:156` · constant · ×1 files · ×2 uses
+**`TAG_FILTER`** · `src/actions/action.ts:157` · constant · ×1 files · ×2 uses
 
 ```ts
 export const TAG_FILTER
@@ -250,7 +262,7 @@ export const TAG_FILTER
 
 <a id="interface-WAIT_TIMEOUT_MS"></a>
 
-**`WAIT_TIMEOUT_MS`** · `src/actions/action.ts:160` · constant · ×1 files · ×5 uses
+**`WAIT_TIMEOUT_MS`** · `src/actions/action.ts:161` · constant · ×1 files · ×5 uses
 
 ```ts
 export const WAIT_TIMEOUT_MS
@@ -258,7 +270,7 @@ export const WAIT_TIMEOUT_MS
 
 <a id="interface-WAVE_TASK_ITEM"></a>
 
-**`WAVE_TASK_ITEM`** · `src/actions/action.ts:154` · constant · ×1 files · ×2 uses
+**`WAVE_TASK_ITEM`** · `src/actions/action.ts:155` · constant · ×1 files · ×2 uses
 
 ```ts
 export const WAVE_TASK_ITEM
@@ -275,15 +287,3 @@ export interface Action<P, R> extends ActionSpec
 ```
 
 Methods, so an action of any params and result is an `AnyAction`.
-
-<a id="interface-ActionContext"></a>
-
-**`ActionContext`** · `src/actions/action.ts:33-39` · interface · ×0 files · ×0 uses
-
-```ts
-export interface ActionContext
-```
-
-`cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the
-environment of every runner the action starts. `origin`: the calling Pi session's id. `sender`: who a message to a
-task is from.

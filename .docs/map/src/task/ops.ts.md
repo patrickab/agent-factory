@@ -18,6 +18,7 @@ Provides:
 
 Invariants:
 - `record` appends the entry and advances the in-memory snapshot with the same reducer
+- askSupervisor records `factory-question` as {text} for a free-text ask and {text, ask} for a structured one, then rests the task in waiting_answer
 - Only a task outside a wave renders the module map into its landing (`pipelineSteps`' renderFailed, passed by finishMerge); a wave's task never does
 - Push and after_land get the landed commit itself: the render is part of it
 - A failed render or a hook that does not start never undoes a landed merge: the task ends done and its reason names the cause
@@ -150,7 +151,7 @@ starts the coder; out of rounds or no verdict: `blocked` (`reviewedDrafts`).
 **`askSupervisor`** · `src/task/ops.ts:131-134` · function · ×1 files · ×1 uses
 
 ```ts
-export function askSupervisor(deps: OpsDeps, current: Snapshot, question: string): void
+export function askSupervisor(deps: OpsDeps, current: Snapshot, text: string, ask?: DecisionAsk): void
 ```
 
 The coder's question to the supervisor (`factory_ask_supervisor`): the task rests in `waiting_answer` until the next message.

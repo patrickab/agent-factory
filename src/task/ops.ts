@@ -41,10 +41,9 @@ import { confirmCarriedNotes, mapGaps } from "./map-gaps.ts";
 import { mergeTask, prepareTaskBranch, rebaseWorktree, type MergeRecord } from "./merge.ts";
 import { reviewedDrafts, runMerge, type PipelineSteps } from "./pipeline.ts";
 import { CommandRunner, type Exec } from "../base/run.ts";
-import type { MergeData, State } from "../answers.ts";
+import type { DecisionAsk, MergeData, State } from "../answers.ts";
 import { applyEntry, conflictFeedback, customDraft, FEEDBACK_TYPE, isFinal, mergeFailedPrompt, parseStartPayload, RETRY_PROMPT, stateDraft, type CustomEntry, type Draft, type EntryData, type EntryType, type FeedbackDraft, type MergeIntentData, type Snapshot, type ReviewData, type Task, type Trigger } from "./state.ts";
 import { sessionTask } from "./tasks.ts";
-import type { DecisionAsk } from "../answers.ts";
 import { errorText, outputTail } from "../base/util.ts";
 
 /** Shows what the pipeline does: set while a round, a review or a merge runs. */

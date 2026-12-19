@@ -67,14 +67,14 @@
 | [`saveDeadTaskWork`](task/merge.ts.md#interface-saveDeadTaskWork) | function | ×5 | ×5 | Commits a dead task holder's work on its branch (contract task-branch) before the pool resets or removes its folder. A… | `src/task/merge.ts:190-205` |
 | [`sessionEntries`](task/session-inbox.ts.md#interface-sessionEntries) | function | ×5 | ×7 | The entries of the session file at `path` (none: none), only the `custom` ones of `customType` when given. A torn line… | `src/task/session-inbox.ts:21-26` |
 | [`messageTask`](task/launch.ts.md#interface-messageTask) | function | ×4 | ×4 | A message for the task's coder. A live runner holds the task: one line in its inbox, which it sends to Pi as a… | `src/task/launch.ts:315-373` |
-| [`messageText`](task/state.ts.md#interface-messageText) | function | ×4 | ×5 | The text parts of a message's content (a string, or parts of which only `text` ones count), joined by newlines. | `src/task/state.ts:306-310` |
+| [`messageText`](task/state.ts.md#interface-messageText) | function | ×4 | ×5 | The text parts of a message's content (a string, or parts of which only `text` ones count), joined by newlines. | `src/task/state.ts:311-315` |
 | [`readTask`](task/tasks.ts.md#interface-readTask) | function | ×4 | ×7 | The record in `&lt;id>.json`. Throws an `Error` naming the file when `id` is no task id or the file is invalid. | `src/task/tasks.ts:100-110` |
 | [`requireConventionalTitle`](task/commitmsg.ts.md#interface-requireConventionalTitle) | function | ×4 | ×4 | Refuses a wave or task title that is no conventional commit subject; `what` names it in the refusal. | `src/task/commitmsg.ts:32-34` |
 | [`sessionSummary`](task/task-views.ts.md#interface-sessionSummary) | function | ×4 | ×4 | The summary of the session file `sessionPath` (none: empty), parsed again only when its size or mtime changed. A… | `src/task/task-views.ts:219-242` |
 | [`taskMarkdown`](task/task-shape.ts.md#interface-taskMarkdown) | function | ×4 | ×6 | The task's text as markdown: what its coder, its reviewer and every view read. | `src/task/task-shape.ts:101-111` |
 | [`GateStep`](task/gates.ts.md#interface-GateStep) | interface | ×3 | ×8 |  | `src/task/gates.ts:26-38` |
 | [`OUTPUT_LIMIT_REASON`](task/output-limits.ts.md#interface-OUTPUT_LIMIT_REASON) | constant | ×3 | ×3 | The reason a task rests `blocked` with after its stop. | `src/task/output-limits.ts:16` |
-| [`Spent`](task/state.ts.md#interface-Spent) | type | ×3 | ×4 | Wall time by key of the closed spans (ms); `since`: when the open span began. Computed while folding, never stored. A… | `src/task/state.ts:113` |
+| [`Spent`](task/state.ts.md#interface-Spent) | type | ×3 | ×4 | Wall time by key of the closed spans (ms); `since`: when the open span began. Computed while folding, never stored. A… | `src/task/state.ts:116` |
 | [`TASK_SESSION_ENV`](task/session-inbox.ts.md#interface-TASK_SESSION_ENV) | constant | ×3 | ×3 | Set to `1` in the environment of the Pi a runner starts: that Pi holds a task's session (`tool.ts` reads it). | `src/task/session-inbox.ts:14` |
 | [`deleteTask`](task/launch.ts.md#interface-deleteTask) | function | ×3 | ×3 | Removes the task's own branch (through git), its record, its runner log, its lock and its inbox. The session file stays. | `src/task/launch.ts:417-424` |
 | [`liveRunners`](task/launch.ts.md#interface-liveRunners) | function | ×3 | ×3 | The task's live runner: the holder of its lock (`lockRunner`), named by the task's session id; as a list. | `src/task/launch.ts:381-384` |
@@ -85,7 +85,7 @@
 | [`stopRunners`](task/launch.ts.md#interface-stopRunners) | function | ×3 | ×3 | Ends the task's runners (SIGTERM: the runner aborts its run and frees its pi-slot). | `src/task/launch.ts:387-389` |
 | [`taskLook`](task/task-views.ts.md#interface-taskLook) | function | ×3 | ×4 | The task as clients see it, its coder's own usage (no reviews, no scouts; null: unknown, its session file missing while… | `src/task/task-views.ts:293-344` |
 | [`writeTask`](task/tasks.ts.md#interface-writeTask) | function | ×3 | ×7 |  | `src/task/tasks.ts:95-97` |
-| [`CONFLICT_TASKS`](task/state.ts.md#interface-CONFLICT_TASKS) | constant | ×2 | ×2 | How many conflict rounds in a row a task gets, and conflict tasks (`conflict-&lt;n>`) a wave; the next conflict blocks it. | `src/task/state.ts:360` |
+| [`CONFLICT_TASKS`](task/state.ts.md#interface-CONFLICT_TASKS) | constant | ×2 | ×2 | How many conflict rounds in a row a task gets, and conflict tasks (`conflict-&lt;n>`) a wave; the next conflict blocks it. | `src/task/state.ts:365` |
 | [`FailedGateRun`](task/merge.ts.md#interface-FailedGateRun) | type | ×2 | ×2 | The gate run of a failed merge gate: its `failing` step is set. | `src/task/merge.ts:136` |
 | [`GateData`](task/state.ts.md#interface-GateData) | type | ×2 | ×4 | A gate step of a round (`gates`), a merge (`merge_gates`) or an `after_merge` hook, as the session stores it. | `src/task/state.ts:72` |
 | [`REVIEW_DIFF_ENV`](task/reviewer.ts.md#interface-REVIEW_DIFF_ENV) | constant | ×2 | ×2 |  | `src/task/reviewer.ts:20` |
@@ -106,7 +106,7 @@
 | [`mergeTask`](task/merge.ts.md#interface-mergeTask) | function | ×2 | ×2 |  | `src/task/merge.ts:632-639` |
 | [`moveBranch`](task/merge.ts.md#interface-moveBranch) | function | ×2 | ×2 | Moves `branch` to `commit` under the merge lock (`MOVE_TARGET_SCRIPT`); exit `TARGET_MOVED_EXIT` when the branch moved… | `src/task/merge.ts:615-630` |
 | [`needsAttention`](task/task-views.ts.md#interface-needsAttention) | function | ×2 | ×2 | It rests and waits for someone: every resting state but `done`. | `src/task/task-views.ts:400-402` |
-| [`passed`](task/state.ts.md#interface-passed) | function | ×2 | ×2 |  | `src/task/state.ts:365-367` |
+| [`passed`](task/state.ts.md#interface-passed) | function | ×2 | ×2 |  | `src/task/state.ts:370-372` |
 | [`removeHome`](task/core-test-kit.ts.md#interface-removeHome) | function | ×2 | ×2 | Stops every process whose command line holds `home` (a unique temporary directory), then removes it. | `src/task/core-test-kit.ts:445-470` |
 | [`runGates`](task/gates.ts.md#interface-runGates) | function | ×2 | ×2 | Runs the gates of `list` on `tree` up to the first failing one; a run with a step leaves its gate fact. | `src/task/gates.ts:198-207` |
 | [`scoutLastFacts`](task/task-views.ts.md#interface-scoutLastFacts) | function | ×2 | ×2 | The end of each scout that ended, by agent handle. | `src/task/task-views.ts:261-263` |
@@ -122,7 +122,7 @@
 | [`ContractRef`](task/task-shape.ts.md#interface-ContractRef) | type | ×1 | ×2 | What the task builds against: a contract of the plan, or one fact of it. | `src/task/task-shape.ts:18` |
 | [`ContractStamp`](task/tasks.ts.md#interface-ContractStamp) | type | ×1 | ×4 | A contract as a task saw it: the hash of the whole and of each fact (by its path in the store). | `src/task/tasks.ts:53` |
 | [`DONE_REFUSAL`](task/launch.ts.md#interface-DONE_REFUSAL) | constant | ×1 | ×1 | A done task of a wave takes no message: more work for the wave is `waves.add`; a cancelled one keeps what it did. | `src/task/launch.ts:300` |
-| [`Draft`](task/state.ts.md#interface-Draft) | type | ×1 | ×1 |  | `src/task/state.ts:228` |
+| [`Draft`](task/state.ts.md#interface-Draft) | type | ×1 | ×1 |  | `src/task/state.ts:233` |
 | [`GIT_ENV`](task/core-test-kit.ts.md#interface-GIT_ENV) | constant | ×1 | ×1 | The git identity and config every fixture runs git with. | `src/task/core-test-kit.ts:372-379` |
 | [`LandHookEnd`](task/land-hook.ts.md#interface-LandHookEnd) | interface | ×1 | ×2 |  | `src/task/land-hook.ts:48-55` |
 | [`LaunchInput`](task/launch.ts.md#interface-LaunchInput) | interface | ×1 | ×1 |  | `src/task/launch.ts:131-174` |
@@ -140,7 +140,7 @@
 | [`ScoutRead`](task/task-views.ts.md#interface-ScoutRead) | type | ×1 | ×4 | A scout's view, its own usage (contract runs: null once it began running without a session file), the tokens its… | `src/task/task-views.ts:245` |
 | [`SessionEntry`](task/output-limits.ts.md#interface-SessionEntry) | type | ×1 | ×1 |  | `src/task/output-limits.ts:22` |
 | [`SquashLanding`](task/merge.ts.md#interface-SquashLanding) | interface | ×1 | ×1 |  | `src/task/merge.ts:128-133` |
-| [`StateData`](task/state.ts.md#interface-StateData) | interface | ×1 | ×1 |  | `src/task/state.ts:103-107` |
+| [`StateData`](task/state.ts.md#interface-StateData) | interface | ×1 | ×1 |  | `src/task/state.ts:106-110` |
 | [`TARGET_MOVED_EXIT`](task/merge.ts.md#interface-TARGET_MOVED_EXIT) | constant | ×1 | ×1 | Exit code of `move-target.sh` when the branch moved past the base of the commit it was to move to: read again and retry. | `src/task/merge.ts:73` |
 | [`TASK_ENTRY`](task/core-test-kit.ts.md#interface-TASK_ENTRY) | constant | ×1 | ×2 |  | `src/task/core-test-kit.ts:583` |
 | [`TASK_WAVE_ENV`](task/launch.ts.md#interface-TASK_WAVE_ENV) | constant | ×1 | ×1 | The env var naming a wave task's wave to its runner, which pokes that wave when it ends with the task at rest. | `src/task/launch.ts:28` |
@@ -152,16 +152,16 @@
 | [`TextBody`](task/task-shape.ts.md#interface-TextBody) | type | ×1 | ×1 | A task as one text: the supervisor's, the reviewer's fix, the factory's own (conflict, minors). | `src/task/task-shape.ts:20` |
 | [`TimelineKind`](task/task-views.ts.md#interface-TimelineKind) | type | ×1 | ×0 |  | `src/task/task-views.ts:114` |
 | [`VERDICT_TOOL`](task/reviewer.ts.md#interface-VERDICT_TOOL) | constant | ×1 | ×2 |  | `src/task/reviewer.ts:19` |
-| [`applyEntry`](task/state.ts.md#interface-applyEntry) | function | ×1 | ×2 |  | `src/task/state.ts:284-287` |
+| [`applyEntry`](task/state.ts.md#interface-applyEntry) | function | ×1 | ×2 |  | `src/task/state.ts:289-292` |
 | [`applyReviewed`](task/ops.ts.md#interface-applyReviewed) | function | ×1 | ×1 | The wave reviewer's verdict on this task (`/factory reviewed {round, review}`, `review-each.ts`): applied only while… | `src/task/ops.ts:427-450` |
-| [`approvedFrom`](task/state.ts.md#interface-approvedFrom) | function | ×1 | ×1 | `approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects. | `src/task/state.ts:370-372` |
+| [`approvedFrom`](task/state.ts.md#interface-approvedFrom) | function | ×1 | ×1 | `approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects. | `src/task/state.ts:375-377` |
 | [`askSupervisor`](task/ops.ts.md#interface-askSupervisor) | function | ×1 | ×1 | The coder's question to the supervisor (`factory_ask_supervisor`): the task rests in `waiting_answer` until the next… | `src/task/ops.ts:131-134` |
 | [`callsTool`](task/output-limits.ts.md#interface-callsTool) | function | ×1 | ×1 | Whether the entry is an assistant message calling one of `tools`. | `src/task/output-limits.ts:37-40` |
 | [`cancelTask`](task/ops.ts.md#interface-cancelTask) | function | ×1 | ×1 | Kills the running command group. A merge or a round in flight ends itself `cancelled`, an idle task is cancelled here. | `src/task/ops.ts:472-487` |
 | [`caseDigits`](task/core-test-kit.ts.md#interface-caseDigits) | constant | ×1 | ×2 | `n` as the last group of an id: 12 digits. | `src/task/core-test-kit.ts:355` |
 | [`caseSerial`](task/core-test-kit.ts.md#interface-caseSerial) | constant | ×1 | ×5 | The running test's serial, 1 and up; 0 outside a `caseTests` body. | `src/task/core-test-kit.ts:352` |
 | [`caseTests`](task/core-test-kit.ts.md#interface-caseTests) | function | ×1 | ×2 | A `test` whose body (after `setup`, when given) runs in a scope of its own. | `src/task/core-test-kit.ts:358-369` |
-| [`closeSpan`](task/state.ts.md#interface-closeSpan) | function | ×1 | ×4 | Closes the open span at `at` and counts it for `key`. | `src/task/state.ts:116-118` |
+| [`closeSpan`](task/state.ts.md#interface-closeSpan) | function | ×1 | ×4 | Closes the open span at `at` and counts it for `key`. | `src/task/state.ts:119-121` |
 | [`commitAnswerDrafts`](task/pipeline.ts.md#interface-commitAnswerDrafts) | function | ×1 | ×1 | The entries after the coder answered the commit message ask of a round that passed into `passedInto`: the message (the… | `src/task/pipeline.ts:69-73` |
 | [`conflictMessage`](task/ops.ts.md#interface-conflictMessage) | function | ×1 | ×1 | The feedback message of a `conflict` round that opens a run. | `src/task/ops.ts:104-106` |
 | [`createWorktree`](task/launch.ts.md#interface-createWorktree) | function | ×1 | ×1 | The new worktree's path. A failure removes what the attempt left (a worktree on `name`, the branch `name`). | `src/task/launch.ts:84-101` |
@@ -169,7 +169,7 @@
 | [`endState`](task/ops.ts.md#interface-endState) | function | ×1 | ×4 |  | `src/task/ops.ts:114-116` |
 | [`endedLandHooksOf`](task/land-hook.ts.md#interface-endedLandHooksOf) | function | ×1 | ×1 | The ended hooks `origin` declared. | `src/task/land-hook.ts:166-177` |
 | [`finishMerge`](task/ops.ts.md#interface-finishMerge) | function | ×1 | ×1 | The merge of a task in `merging`, with the entries it ends in. Started without being awaited, from `agent_settled`… | `src/task/ops.ts:269-289` |
-| [`followUpMessages`](task/state.ts.md#interface-followUpMessages) | function | ×1 | ×1 | The user's messages to the task of a session branch after its request, in order: the user `message` entries after the… | `src/task/state.ts:322-341` |
+| [`followUpMessages`](task/state.ts.md#interface-followUpMessages) | function | ×1 | ×1 | The user's messages to the task of a session branch after its request, in order: the user `message` entries after the… | `src/task/state.ts:327-346` |
 | [`gatesSection`](task/reviewer.ts.md#interface-gatesSection) | function | ×1 | ×2 | The prompt lines on the gates the reviewed state passed (each step's command, time and output tail, which names a test… | `src/task/reviewer.ts:223-228` |
 | [`initConfig`](task/ops.ts.md#interface-initConfig) | function | ×1 | ×1 | The draft `factory.yaml` into the repo's main checkout, uncommitted. Needs no task, never overwrites. | `src/task/ops.ts:490-500` |
 | [`innerReruns`](task/gates.ts.md#interface-innerReruns) | function | ×1 | ×1 | What the output's last line, its trailer (`rerunsTrailer`), says the step reran: `flaky` (passed then), `failing`… | `src/task/gates.ts:107-121` |
@@ -193,10 +193,10 @@
 | [`readDiffText`](task/reviewer.ts.md#interface-readDiffText) | function | ×1 | ×1 | `read_diff`'s text of the diff file `json` (`{paths, patch}`): all of it, or only `paths` when given. | `src/task/reviewer.ts:85-96` |
 | [`readFactoryStates`](task/session-inbox.ts.md#interface-readFactoryStates) | function | ×1 | ×2 | The `factory-state` entries of the session file so far: how many, and the data of the last one. | `src/task/session-inbox.ts:29-32` |
 | [`rebaseWorktree`](task/merge.ts.md#interface-rebaseWorktree) | function | ×1 | ×1 | Rebases the branch of `root` onto `mainBranch`. A conflicting rebase is aborted with `cleanup` and its conflicting… | `src/task/merge.ts:212-234` |
-| [`rebuild`](task/state.ts.md#interface-rebuild) | function | ×1 | ×2 | The task of a session branch, or undefined when the branch holds no `factory-task` entry. Unknown `factory-*` entries… | `src/task/state.ts:290-298` |
+| [`rebuild`](task/state.ts.md#interface-rebuild) | function | ×1 | ×2 | The task of a session branch, or undefined when the branch holds no `factory-task` entry. Unknown `factory-*` entries… | `src/task/state.ts:295-303` |
 | [`record`](task/ops.ts.md#interface-record) | function | ×1 | ×2 | Appends an entry and keeps the snapshot in step with it. | `src/task/ops.ts:109-112` |
 | [`refusesDone`](task/launch.ts.md#interface-refusesDone) | constant | ×1 | ×1 | The one rule for a message to a done task, sent by an action or typed into its session: refused in a wave, else it runs… | `src/task/launch.ts:302` |
-| [`rejectingLines`](task/state.ts.md#interface-rejectingLines) | function | ×1 | ×1 | The blocker and major findings, one line each. | `src/task/state.ts:429-434` |
+| [`rejectingLines`](task/state.ts.md#interface-rejectingLines) | function | ×1 | ×1 | The blocker and major findings, one line each. | `src/task/state.ts:434-439` |
 | [`requireRunnerStarted`](task/launch.ts.md#interface-requireRunnerStarted) | function | ×1 | ×2 | After a command that starts the task's runner: waits until the session has more than `statesBefore` `factory-state`… | `src/task/launch.ts:257-270` |
 | [`rerunsTrailer`](task/gates.ts.md#interface-rerunsTrailer) | function | ×1 | ×1 | The trailer line of a step that reran `flaky` (passed then) and `reran` (failed again) itself; null when it reran… | `src/task/gates.ts:99-101` |
 | [`restoreEnv`](task/core-test-kit.ts.md#interface-restoreEnv) | function | ×1 | ×1 | Sets the environment back to `saved`: a variable set since is removed. | `src/task/core-test-kit.ts:473-476` |
@@ -212,7 +212,7 @@
 | [`startLandHook`](task/land-hook.ts.md#interface-startLandHook) | function | ×1 | ×1 | Starts the detached runner of `hook` in its repository with `env` plus `landHookEnv`, once per landing. Nothing to run… | `src/task/land-hook.ts:114-125` |
 | [`startRun`](task/ops.ts.md#interface-startRun) | function | ×1 | ×1 |  | `src/task/ops.ts:122-128` |
 | [`startTask`](task/ops.ts.md#interface-startTask) | function | ×1 | ×1 | Records the task of a `{"request", "title", "settings"}` payload and starts the coder. | `src/task/ops.ts:385-419` |
-| [`stateDraft`](task/state.ts.md#interface-stateDraft) | function | ×1 | ×1 |  | `src/task/state.ts:351-353` |
+| [`stateDraft`](task/state.ts.md#interface-stateDraft) | function | ×1 | ×1 |  | `src/task/state.ts:356-358` |
 | [`taskDiff`](task/task-steps.ts.md#interface-taskDiff) | function | ×1 | ×1 | `tasks.diff`: the patch of the task's branch against where it branched off its target, and its files' counts. | `src/task/task-steps.ts:14-23` |
 | [`taskFiles`](task/ops.ts.md#interface-taskFiles) | function | ×1 | ×2 | The rules of the current run, read once per run from the task's base. | `src/task/ops.ts:146-150` |
 | [`taskLockPath`](task/tasks.ts.md#interface-taskLockPath) | function | ×1 | ×1 |  | `src/task/tasks.ts:91-93` |
@@ -306,7 +306,7 @@ keeps Pi open for a line it holds, so a line already in the inbox is left there 
 (a line appended meanwhile is taken back), a `busy` FactoryError while another holds its lock; a line already
 appended is never refused, it goes with the next runner. A done task outside a wave is not final here: it runs again.
 
-**`messageText`** · `src/task/state.ts:306-310` · function · ×4 files · ×5 uses
+**`messageText`** · `src/task/state.ts:311-315` · function · ×4 files · ×5 uses
 
 ```ts
 export function messageText(message: { content?: unknown }): string
@@ -362,7 +362,7 @@ export const OUTPUT_LIMIT_REASON
 
 The reason a task rests `blocked` with after its stop.
 
-**`Spent`** · `src/task/state.ts:113` · type · ×3 files · ×4 uses
+**`Spent`** · `src/task/state.ts:116` · type · ×3 files · ×4 uses
 
 ```ts
 export type Spent<K extends string>
@@ -455,7 +455,7 @@ while no runner starts it), its wall time by state and its scouts.
 export async function writeTask(record: TaskRecord): Promise<void>
 ```
 
-**`CONFLICT_TASKS`** · `src/task/state.ts:360` · constant · ×2 files · ×2 uses
+**`CONFLICT_TASKS`** · `src/task/state.ts:365` · constant · ×2 files · ×2 uses
 
 ```ts
 export const CONFLICT_TASKS
@@ -613,7 +613,7 @@ export function needsAttention(view: TaskView): boolean
 
 It rests and waits for someone: every resting state but `done`.
 
-**`passed`** · `src/task/state.ts:365-367` · function · ×2 files · ×2 uses
+**`passed`** · `src/task/state.ts:370-372` · function · ×2 files · ×2 uses
 
 ```ts
 export function passed(result: CommandResult): boolean
@@ -740,7 +740,7 @@ export const DONE_REFUSAL
 
 A done task of a wave takes no message: more work for the wave is `waves.add`; a cancelled one keeps what it did.
 
-**`Draft`** · `src/task/state.ts:228` · type · ×1 files · ×1 uses
+**`Draft`** · `src/task/state.ts:233` · type · ×1 files · ×1 uses
 
 ```ts
 export type Draft
@@ -869,7 +869,7 @@ export type SessionEntry
 export interface SquashLanding
 ```
 
-**`StateData`** · `src/task/state.ts:103-107` · interface · ×1 files · ×1 uses
+**`StateData`** · `src/task/state.ts:106-110` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface StateData
@@ -954,7 +954,7 @@ export type TimelineKind
 export const VERDICT_TOOL
 ```
 
-**`applyEntry`** · `src/task/state.ts:284-287` · function · ×1 files · ×2 uses
+**`applyEntry`** · `src/task/state.ts:289-292` · function · ×1 files · ×2 uses
 
 ```ts
 export function applyEntry<K extends EntryType>(snapshot: Snapshot | undefined, customType: K, data: EntryData[K], at = new Date().toISOString()): Snapshot | undefined
@@ -971,7 +971,7 @@ the task rests `reviewing` in that round, so a verdict delivered twice changes n
 (`task_gates`, commit, merge into the wave's branch); a blocker or major finding: the next round, its feedback
 starts the coder; out of rounds or no verdict: `blocked` (`reviewedDrafts`).
 
-**`approvedFrom`** · `src/task/state.ts:370-372` · function · ×1 files · ×1 uses
+**`approvedFrom`** · `src/task/state.ts:375-377` · function · ×1 files · ×1 uses
 
 ```ts
 export function approvedFrom(status: ReviewStatus, findings: Finding[]): boolean
@@ -982,7 +982,7 @@ export function approvedFrom(status: ReviewStatus, findings: Finding[]): boolean
 **`askSupervisor`** · `src/task/ops.ts:131-134` · function · ×1 files · ×1 uses
 
 ```ts
-export function askSupervisor(deps: OpsDeps, current: Snapshot, question: string): void
+export function askSupervisor(deps: OpsDeps, current: Snapshot, text: string, ask?: DecisionAsk): void
 ```
 
 The coder's question to the supervisor (`factory_ask_supervisor`): the task rests in `waiting_answer` until the next message.
@@ -1027,7 +1027,7 @@ export function caseTests(setup?: () => void | Promise<void>): (name: string, bo
 
 A `test` whose body (after `setup`, when given) runs in a scope of its own.
 
-**`closeSpan`** · `src/task/state.ts:116-118` · function · ×1 files · ×4 uses
+**`closeSpan`** · `src/task/state.ts:119-121` · function · ×1 files · ×4 uses
 
 ```ts
 export function closeSpan<K extends string>(spent: Spent<K>, key: K, at: string): Spent<K>
@@ -1092,7 +1092,7 @@ The merge of a task in `merging`, with the entries it ends in. Started without b
 after a passed `auto` round and from `applyReviewed`. A rebase that conflicts, or a merge gate that fails on the
 rebased branch, sends its feedback, which starts the coder's round unless the run's rounds are used up.
 
-**`followUpMessages`** · `src/task/state.ts:322-341` · function · ×1 files · ×1 uses
+**`followUpMessages`** · `src/task/state.ts:327-346` · function · ×1 files · ×1 uses
 
 ```ts
 export function followUpMessages(entries: Iterable<{ type: string }>): string[]
@@ -1287,7 +1287,7 @@ Rebases the branch of `root` onto `mainBranch`. A conflicting rebase is aborted 
 files returned, else null. Any other failure throws. `--autostash` carries what is not committed (protected paths)
 over the rebase; when it does not apply back, the branch is reset to its commit before with them restored, and throws.
 
-**`rebuild`** · `src/task/state.ts:290-298` · function · ×1 files · ×2 uses
+**`rebuild`** · `src/task/state.ts:295-303` · function · ×1 files · ×2 uses
 
 ```ts
 export function rebuild(entries: Iterable<{ type?: unknown }>): Snapshot | undefined
@@ -1311,7 +1311,7 @@ export const refusesDone
 
 The one rule for a message to a done task, sent by an action or typed into its session: refused in a wave, else it runs again.
 
-**`rejectingLines`** · `src/task/state.ts:429-434` · function · ×1 files · ×1 uses
+**`rejectingLines`** · `src/task/state.ts:434-439` · function · ×1 files · ×1 uses
 
 ```ts
 export function rejectingLines(findings: readonly Finding[]): string
@@ -1446,7 +1446,7 @@ export function startTask(deps: OpsDeps, json: string): Promise<OpResult>
 
 Records the task of a `{"request", "title", "settings"}` payload and starts the coder.
 
-**`stateDraft`** · `src/task/state.ts:351-353` · function · ×1 files · ×1 uses
+**`stateDraft`** · `src/task/state.ts:356-358` · function · ×1 files · ×1 uses
 
 ```ts
 export function stateDraft(state: State, round: number, reason: string): CustomEntry<"factory-state">

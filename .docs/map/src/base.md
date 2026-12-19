@@ -12,6 +12,7 @@
 | ------------------------------------------------------------ | --- |
 | [`card.ts`](base/card.ts.md)                                 | The FactoryCard view model (v1) types and the `card()` builder every factory event uses. |
 | [`config.ts`](base/config.ts.md)                             | Parses factory.yaml and role prompts as the task's base commit holds them; runs after_create hooks. |
+| [`decision-ask.ts`](base/decision-ask.ts.md)                 | Structured asks to the supervisor (contract decision-ask): the optional params both ask tools add beside `question`… |
 | [`dependency-checkouts.ts`](base/dependency-checkouts.ts.md) | Cross-repository dependencies of a plan wave as read-only shared checkouts, linked into every directory where the… |
 | [`draft.ts`](base/draft.ts.md)                               | Drafts a factory.yaml from the shipped template, filling gates from factory/gates.sh when present. |
 | [`factory.template.yaml`](base/factory.template.yaml.md)     | The shipped factory.yaml template with commented guidance on hooks, gates and test-selecting task gates. |
@@ -52,20 +53,20 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](base/util.ts.md#interface-FactoryError) | class | ×69 | ×239 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](base/util.ts.md#interface-errorText) | function | ×38 | ×93 |  | `src/base/util.ts:52-54` |
+| [`FactoryError`](base/util.ts.md#interface-FactoryError) | class | ×69 | ×240 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](base/util.ts.md#interface-errorText) | function | ×39 | ×95 |  | `src/base/util.ts:52-54` |
 | [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×32 | ×142 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
 | [`short`](base/util.ts.md#interface-short) | function | ×29 | ×122 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
 | [`git`](base/git.ts.md#interface-git) | function | ×27 | ×134 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
 | [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | type | ×21 | ×40 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
 | [`factoryHome`](base/settings.ts.md#interface-factoryHome) | function | ×20 | ×22 |  | `src/base/settings.ts:203-205` |
 | [`isRecord`](base/util.ts.md#interface-isRecord) | function | ×19 | ×47 |  | `src/base/util.ts:56-58` |
-| [`card`](base/card.ts.md#interface-card) | function | ×17 | ×55 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
+| [`card`](base/card.ts.md#interface-card) | function | ×17 | ×56 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
 | [`ifMissing`](base/util.ts.md#interface-ifMissing) | re-export | ×16 | ×38 |  | `src/base/util.ts:14` |
 | [`oneLine`](base/util.ts.md#interface-oneLine) | function | ×14 | ×26 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`FactoryCard`](base/card.ts.md#interface-FactoryCard) | interface | ×13 | ×53 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
 | [`writeAtomic`](base/util.ts.md#interface-writeAtomic) | re-export | ×13 | ×15 |  | `src/base/util.ts:14` |
-| [`nonEmpty`](base/util.ts.md#interface-nonEmpty) | function | ×12 | ×20 |  | `src/base/util.ts:151-153` |
+| [`nonEmpty`](base/util.ts.md#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`recordRunFact`](base/run-facts.ts.md#interface-recordRunFact) | function | ×11 | ×14 | Appends one fact; never throws: a failed write is a tool failure of the factory and the caller goes on. | `src/base/run-facts.ts:196-202` |
 | [`outputTail`](base/util.ts.md#interface-outputTail) | function | ×10 | ×13 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
 | [`plural`](base/util.ts.md#interface-plural) | function | ×10 | ×35 |  | `src/base/util.ts:81-83` |
@@ -125,6 +126,7 @@
 | [`worktreePath`](base/git.ts.md#interface-worktreePath) | function | ×3 | ×3 | Where a worktree named `name` of `repo` lies when `agent-worktree` does not choose. | `src/base/git.ts:305-307` |
 | [`CardFinding`](base/card.ts.md#interface-CardFinding) | type | ×2 | ×4 |  | `src/base/card.ts:10` |
 | [`CardSpecification`](base/card.ts.md#interface-CardSpecification) | type | ×2 | ×3 | One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`. | `src/base/card.ts:16-27` |
+| [`DECISION_ASK_PARAMS`](base/decision-ask.ts.md#interface-DECISION_ASK_PARAMS) | constant | ×2 | ×2 | The structured fields an ask tool's params spread beside its own `question`. | `src/base/decision-ask.ts:12-26` |
 | [`FactoryErrorDetail`](base/util.ts.md#interface-FactoryErrorDetail) | type | ×2 | ×1 | `{force: true}`: a refused `tasks.remove` that `force: true` would carry out. | `src/base/util.ts:28` |
 | [`GateFact`](base/run-facts.ts.md#interface-GateFact) | type | ×2 | ×9 |  | `src/base/run-facts.ts:40-47` |
 | [`LOCKFILES`](base/git.ts.md#interface-LOCKFILES) | constant | ×2 | ×2 | Lockfiles: their bodies are noise in a review and go last in a patch. A change to one makes a merge run… | `src/base/git.ts:22` |
@@ -132,6 +134,7 @@
 | [`PromptPartInput`](base/run-facts.ts.md#interface-PromptPartInput) | type | ×2 | ×2 | A part of an agent's first context as its writer has it; the store keeps its text once by hash. | `src/base/run-facts.ts:74` |
 | [`agentConfig`](base/settings.ts.md#interface-agentConfig) | function | ×2 | ×2 | The shipped `agents` with each key the machine file sets replaced; `~/` expanded in every path. | `src/base/settings.ts:137-143` |
 | [`appendToolFailure`](base/run-facts.ts.md#interface-appendToolFailure) | function | ×2 | ×2 |  | `src/base/run-facts.ts:119-123` |
+| [`decisionAsk`](base/decision-ask.ts.md#interface-decisionAsk) | function | ×2 | ×2 | The structured ask in `params`, or null for a free-text ask; throws naming the first broken rule. | `src/base/decision-ask.ts:32-49` |
 | [`factoryExtensions`](base/settings.ts.md#interface-factoryExtensions) | function | ×2 | ×2 | Pi's `-e` sources of every factory pi in load order: the factory entry, then the configured extensions, an `npm:` one… | `src/base/settings.ts:190-192` |
 | [`fileStamp`](base/util.ts.md#interface-fileStamp) | function | ×2 | ×5 | What changes when a file is written: size and mtime; null when it is gone. | `src/base/util.ts:17-20` |
 | [`hookTimeoutMs`](base/config.ts.md#interface-hookTimeoutMs) | function | ×2 | ×3 | The limit of one hook run (`after_create`, `after_merge`): 10 min, `FACTORY_HOOK_TIMEOUT_MS` in tests. | `src/base/config.ts:49-51` |
@@ -144,6 +147,7 @@
 | [`recordTimeoutsIn`](base/run.ts.md#interface-recordTimeoutsIn) | function | ×2 | ×3 | Where this process records the timeouts that end a step: a task's session (its Pi), a wave's log (its runner). | `src/base/run.ts:58-60` |
 | [`registeredRepos`](base/settings.ts.md#interface-registeredRepos) | function | ×2 | ×5 | The repositories that have a settings file, sorted. | `src/base/settings.ts:227-232` |
 | [`releasesDir`](base/settings.ts.md#interface-releasesDir) | function | ×2 | ×15 | The factory's releases (`src/release.ts`): its link `current` names the commit every runner and Pi's plugin run. | `src/base/settings.ts:208-210` |
+| [`renderDecisionAsk`](base/decision-ask.ts.md#interface-renderDecisionAsk) | function | ×2 | ×2 | The ask as plain text: question, problem, implications, then each option with the recommended and default marked. | `src/base/decision-ask.ts:52-59` |
 | [`repoDirName`](base/settings.ts.md#interface-repoDirName) | function | ×2 | ×2 | Pi's directory name of a path (`/a/b` -> `--a-b--`): one sessions folder per repository, as pi-host names it. | `src/base/settings.ts:213-215` |
 | [`roleModel`](base/settings.ts.md#interface-roleModel) | function | ×2 | ×3 | The model `role` runs on: the model of its `roleTier`. | `src/base/settings.ts:288-290` |
 | [`runAfterCreate`](base/config.ts.md#interface-runAfterCreate) | function | ×2 | ×2 | Runs `hooks` (default: `hooks.after_create` of the worktree's `factory.yaml`) in `worktree`; throws on the first that… | `src/base/config.ts:54-62` |
@@ -204,7 +208,7 @@
 | [`worktreeChangedPaths`](base/git.ts.md#interface-worktreeChangedPaths) | function | ×1 | ×1 | The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included). | `src/base/git.ts:237-239` |
 | [`writeStore`](base/store-test-kit.ts.md#interface-writeStore) | function | ×1 | ×1 |  | `src/base/store-test-kit.ts:27-39` |
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×69 files · ×239 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×69 files · ×240 uses
 
 ```ts
 export class FactoryError extends Error
@@ -212,7 +216,7 @@ export class FactoryError extends Error
 
 One sentence with a code (`core.ts` names them).
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×38 files · ×93 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×39 files · ×95 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -262,7 +266,7 @@ export function factoryHome(): string
 export function isRecord(value: unknown): value is Record<string, unknown>
 ```
 
-**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×55 uses
+**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×56 uses
 
 ```ts
 export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft = {}): FactoryCard
@@ -290,7 +294,7 @@ Version 1 (contract `cards`). A renderer ignores fields it does not know.
 
 **`writeAtomic`** · `src/base/util.ts:14` · re-export · ×13 files · ×15 uses
 
-**`nonEmpty`** · `src/base/util.ts:151-153` · function · ×12 files · ×20 uses
+**`nonEmpty`** · `src/base/util.ts:151-153` · function · ×12 files · ×22 uses
 
 ```ts
 export function nonEmpty(value: unknown): string | undefined
@@ -729,6 +733,14 @@ export type CardSpecification
 
 One specification of a landed plan; `cost` in DOLLARS, unlike `FactoryCard.cost`.
 
+**`DECISION_ASK_PARAMS`** · `src/base/decision-ask.ts:12-26` · constant · ×2 files · ×2 uses
+
+```ts
+export const DECISION_ASK_PARAMS
+```
+
+The structured fields an ask tool's params spread beside its own `question`.
+
 **`FactoryErrorDetail`** · `src/base/util.ts:28` · type · ×2 files · ×1 uses
 
 ```ts
@@ -778,6 +790,14 @@ The shipped `agents` with each key the machine file sets replaced; `~/` expanded
 ```ts
 export async function appendToolFailure(store: string | null, failure: { tool: string; action: string; error: string; agent: string }, by: string): Promise<void>
 ```
+
+**`decisionAsk`** · `src/base/decision-ask.ts:32-49` · function · ×2 files · ×2 uses
+
+```ts
+export function decisionAsk(params: AskParams): DecisionAsk | null
+```
+
+The structured ask in `params`, or null for a free-text ask; throws naming the first broken rule.
 
 **`factoryExtensions`** · `src/base/settings.ts:190-192` · function · ×2 files · ×2 uses
 
@@ -875,6 +895,14 @@ export function releasesDir(): string
 ```
 
 The factory's releases (`src/release.ts`): its link `current` names the commit every runner and Pi's plugin run.
+
+**`renderDecisionAsk`** · `src/base/decision-ask.ts:52-59` · function · ×2 files · ×2 uses
+
+```ts
+export function renderDecisionAsk(ask: DecisionAsk): string
+```
+
+The ask as plain text: question, problem, implications, then each option with the recommended and default marked.
 
 **`repoDirName`** · `src/base/settings.ts:213-215` · function · ×2 files · ×2 uses
 

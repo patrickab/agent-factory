@@ -22,6 +22,7 @@ Invariants:
 - The brainstorm sample shows agent spans, an active agent (end null), a done task with commit and nonzero cacheWrite/cacheRead (contract brainstorm-graph-timeline)
 - The insights sample (scope all, two merged waves of the landed fixture plan) has coder rounds, scout outliers and a trend point, so every nested path but lanes is published
 - The insights sample's run facts cover only factory/w1 (launches, spans, a task gate, one rate-limit incident, spec inputs, one tool failure) and w1 serves specification-1; its coder handle must match insightWave's task ids
+- The first listed waves.list wave carries a structured orchestrator ask and an `actions` task waiting_answer with a free-text ask, so both ask paths (object and null decision) are published (contract decision-ask)
 
 ## Directory
 

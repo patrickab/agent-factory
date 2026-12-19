@@ -14,7 +14,7 @@
 | [`actions-brainstorm.ts`](actions/actions-brainstorm.ts.md) | Brainstorm namespace: brainstorm.get, brainstorm.call (as the user), brainstorm.open, and architect-turn notices. |
 | [`actions-contexts.ts`](actions/actions-contexts.ts.md)     | contexts.get: the recorded launch contexts and cache share of an agent by handle &lt;type>:&lt;id>. |
 | [`actions-contracts.ts`](actions/actions-contracts.ts.md)   | contracts.apply: change one contract fact (a memory-store op) and tell the waves that list it. |
-| [`actions-decisions.ts`](actions/actions-decisions.ts.md)   | decisions.list: a session's recorded decisions in order. |
+| [`actions-decisions.ts`](actions/actions-decisions.ts.md)   | The decisions namespace: lists a session's decisions and records ones the supervisor took on the owner's behalf. |
 | [`actions-gates.ts`](actions/actions-gates.ts.md)           | gates.prove: run a branch's merge_gates in the background, plus notices of ended/interrupted proofs. |
 | [`actions-help.ts`](actions/actions-help.ts.md)             | help: one action's full text, or every action one line each. |
 | [`actions-insights.ts`](actions/actions-insights.ts.md)     | The insights namespace: `insights`, the waves' tables aggregated (`stats/insights.ts`, contracts insights-answer and… |
@@ -58,11 +58,11 @@
 | [`callFactoryTool`](actions/factory-tool.ts.md#interface-callFactoryTool) | function | ×3 | ×5 | Runs one `factory` tool call: `result` the full view, `card` and `text` its view (`actionView`). An action the agent is… | `src/actions/factory-tool.ts:90-102` |
 | [`ACTIONS`](actions/namespaces.ts.md#interface-ACTIONS) | constant | ×2 | ×6 | Every namespace's actions, in the namespaces' order. Two namespaces naming one action fail on load. | `src/actions/namespaces.ts:70-78` |
 | [`ActionName`](actions/namespaces.ts.md#interface-ActionName) | type | ×2 | ×1 | The name of an action of a namespace in `NAMESPACES`. | `src/actions/namespaces.ts:62` |
-| [`primaryOf`](actions/action.ts.md#interface-primaryOf) | function | ×2 | ×2 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:170-177` |
+| [`primaryOf`](actions/action.ts.md#interface-primaryOf) | function | ×2 | ×2 | The primary checkout of the repository `repo` is in. | `src/actions/action.ts:171-178` |
 | [`ActionSpec`](actions/action.ts.md#interface-ActionSpec) | interface | ×1 | ×0 | What an action's JSON holds. | `src/actions/action.ts:45-53` |
 | [`CallOptions`](actions/namespaces.ts.md#interface-CallOptions) | interface | ×1 | ×0 | `cwd`: where relative `repo` params start. `signal`: aborts a `tasks.start` before its runner is spawned. `env`: the… | `src/actions/namespaces.ts:86-92` |
 | [`actionView`](actions/factory-tool.ts.md#interface-actionView) | function | ×1 | ×2 | The card of `name`'s result from its view, and the agent's text of it; with a cause (`decisions.ts`) the card is a… | `src/actions/factory-tool.ts:133-148` |
-| [`agentActions`](actions/action.ts.md#interface-agentActions) | function | ×1 | ×1 | The action list, one line per action: `name {params} - summary`. With `name`: that action's summary and every param in… | `src/actions/action.ts:222-229` |
+| [`agentActions`](actions/action.ts.md#interface-agentActions) | function | ×1 | ×1 | The action list, one line per action: `name {params} - summary`. With `name`: that action's summary and every param in… | `src/actions/action.ts:223-230` |
 | [`factoryToolDescription`](actions/factory-tool.ts.md#interface-factoryToolDescription) | function | ×1 | ×1 | The opening sentence, the blurb of each namespace offering an action (namespaces' order), how answers work. | `src/actions/factory-tool.ts:23-32` |
 | [`factoryToolParameters`](actions/factory-tool.ts.md#interface-factoryToolParameters) | function | ×1 | ×1 | `action` and every param key of `actions` once, described by `PARAM_DESCRIPTIONS` else its first action. Keys whose… | `src/actions/factory-tool.ts:63-81` |
 | [`hasView`](actions/factory-tool.ts.md#interface-hasView) | function | ×1 | ×1 | Whether an agent may call `name`: it has a view. | `src/actions/factory-tool.ts:38-40` |
@@ -109,7 +109,7 @@ export type ActionName
 
 The name of an action of a namespace in `NAMESPACES`.
 
-**`primaryOf`** · `src/actions/action.ts:170-177` · function · ×2 files · ×2 uses
+**`primaryOf`** · `src/actions/action.ts:171-178` · function · ×2 files · ×2 uses
 
 ```ts
 export async function primaryOf(repo: string, cwd: string | undefined): Promise<string>
@@ -145,7 +145,7 @@ export function actionView(name: string, params: unknown, result: unknown, cause
 The card of `name`'s result from its view, and the agent's text of it; with a cause (`decisions.ts`) the
 card is a decision, answering the notice key the cause names. A view that fails is a receipt, never a failure.
 
-**`agentActions`** · `src/actions/action.ts:222-229` · function · ×1 files · ×1 uses
+**`agentActions`** · `src/actions/action.ts:223-230` · function · ×1 files · ×1 uses
 
 ```ts
 export function agentActions(actions: Readonly<Record<string, ActionSpec>>, name?: string): string

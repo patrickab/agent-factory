@@ -5,7 +5,7 @@ The wave as clients see it: lookWave, task views, agent rows, rest/attention che
 `lookWave` builds a `WaveView` plus its log, orchestrator, agent rows and runs from the fold, the tasks' looks, runner liveness, the queue look and scouts. `agentRow` is the one row builder for every agent. Also `waveTaskViews` (reads task records once per listing via `ListingReads`), `taskWave`/`taskView`, `wavesAfter`, `removalBlockers`, and the `waveLookRests`/`waveNeedsAttention` checks the runner, plugin and notifier ask. Imports nothing above wave/.
 
 Consumes:
-- wave-store, wave-record, wave-tasks, wave-queue (afterLook, queueStalled)
+- wave-store, wave-record (openOrchestratorQuestionIndex among others), wave-tasks, wave-queue (afterLook, queueStalled)
 - task/task-views (taskLook, readScouts, sessionSummary, taskLastFacts, scoutLastFacts), task/reviewer lastReviewerWrite
 - agents/agent-runs, agents/metrics, orchestrator-session readWaveOrchestrator
 - pool/pi-slots, pool/test-slots
@@ -13,6 +13,7 @@ Consumes:
 Provides:
 - lookWave, WaveLook, waveTaskViews, taskView, taskWave, wavesAfter, removalBlockers
 - waveLookRests, waveNeedsAttention, agentRow, sessionPart, coderRow, scoutAgentRow, byStarted, RunPlace
+- WaveView.ask and WaveView.tasks[].ask (contract decision-ask)
 - WaveLook.taskLooks (started tasks' looks by key) and WaveLook.lastFacts (last recorded fact per agent handle), internal only
 
 Invariants:
@@ -23,6 +24,8 @@ Invariants:
 - A queued wave that can still start does not rest
 - Last facts: orchestrator's last turn write, reviewer's latest review pass, each scout's end, each task's (coder's last state entry)
 - WaveLook.began is null while the wave has not started; ended is set once its stage is final
+- WaveView.ask comes from the open orchestrator note (openOrchestratorQuestionIndex): its text, its event time, its stored `ask` or null; never parsed from text
+- A task row's ask is its TaskView.ask; null for a pending or missing task
 
 ## Directory
 

@@ -5,7 +5,7 @@ Pure task state: session entry shapes, the reducer that rebuilds a task Snapshot
 Defines the `factory-*` custom entry data (task, round, gate, review, merge-intent, merge, state, commit-message, question, timeout, note, push), the `REDUCERS` table behind `applyEntry` (live) and `rebuild` (from a session), the state table (rests/factoryTurn/final), spent-time accounting, `roundsUsed`, `parseStartPayload`, and the feedback texts the coder reads (command, protected, missing tests, map gaps, conflict, review). No Pi, git or I/O.
 
 Consumes:
-- answers.ts types (State, Finding, MergeData, ...)
+- answers.ts types (State, Finding, MergeData, DecisionAsk, ...)
 - CommitMessage, MapGaps, GateStep, TestSelection types
 - CommandResult (base/run.ts)
 
@@ -15,6 +15,7 @@ Provides:
 - feedback builders, followUpMessages, messageText, isFactoryPrompt, parseStartPayload
 - INFRA_EXIT, CONFLICT_TASKS, OUTPUT_TAIL_CHARS, SNAPSHOT_VERSION
 - Snapshot.testSelection: the selection of the latest factory-gate entry that carried one
+- Snapshot.question and Snapshot.ask: the coder's open question and its structured fields (contract decision-ask), from the latest factory-question entry
 
 Invariants:
 - Raise SNAPSHOT_VERSION with every change of Snapshot or of the cached session summary
@@ -23,6 +24,10 @@ Invariants:
 - Unknown factory-* entries are skipped by rebuild
 - A task's gate time moves from the state it ran in to `gates`
 - A gate entry without a selection keeps the earlier one
+- question and ask are cleared together when a factory-state entry leaves waiting_answer
+
+Facts:
+- factory-question entry: `text` is the free text or the rendered structured ask; `ask` is absent for a free-text ask
 
 ## Directory
 
@@ -75,59 +80,59 @@ Invariants:
 | --- | --- | --- | --- | --- | --- |
 | [`isFinal`](#interface-isFinal) | constant | ×12 | ×14 |  | `src/task/state.ts:28` |
 | [`GateData`](#interface-GateData) | type | ×5 | ×10 | A gate step of a round (`gates`), a merge (`merge_gates`) or an `after_merge` hook, as the session stores it. | `src/task/state.ts:72` |
-| [`messageText`](#interface-messageText) | function | ×5 | ×7 | The text parts of a message's content (a string, or parts of which only `text` ones count), joined by newlines. | `src/task/state.ts:306-310` |
-| [`rebuild`](#interface-rebuild) | function | ×5 | ×7 | The task of a session branch, or undefined when the branch holds no `factory-task` entry. Unknown `factory-*` entries… | `src/task/state.ts:290-298` |
-| [`Spent`](#interface-Spent) | type | ×4 | ×5 | Wall time by key of the closed spans (ms); `since`: when the open span began. Computed while folding, never stored. A… | `src/task/state.ts:113` |
+| [`messageText`](#interface-messageText) | function | ×5 | ×7 | The text parts of a message's content (a string, or parts of which only `text` ones count), joined by newlines. | `src/task/state.ts:311-315` |
+| [`rebuild`](#interface-rebuild) | function | ×5 | ×7 | The task of a session branch, or undefined when the branch holds no `factory-task` entry. Unknown `factory-*` entries… | `src/task/state.ts:295-303` |
+| [`Spent`](#interface-Spent) | type | ×4 | ×5 | Wall time by key of the closed spans (ms); `since`: when the open span began. Computed while folding, never stored. A… | `src/task/state.ts:116` |
 | [`TaskAgents`](#interface-TaskAgents) | interface | ×4 | ×4 | A task's launches, written once by `launchTask`: they do not change between rounds. | `src/task/state.ts:34-36` |
 | [`isResting`](#interface-isResting) | constant | ×4 | ×9 |  | `src/task/state.ts:26` |
-| [`passed`](#interface-passed) | function | ×4 | ×10 |  | `src/task/state.ts:365-367` |
-| [`CONFLICT_TASKS`](#interface-CONFLICT_TASKS) | constant | ×3 | ×4 | How many conflict rounds in a row a task gets, and conflict tasks (`conflict-&lt;n>`) a wave; the next conflict blocks it. | `src/task/state.ts:360` |
-| [`Draft`](#interface-Draft) | type | ×3 | ×22 |  | `src/task/state.ts:228` |
+| [`passed`](#interface-passed) | function | ×4 | ×10 |  | `src/task/state.ts:370-372` |
+| [`CONFLICT_TASKS`](#interface-CONFLICT_TASKS) | constant | ×3 | ×4 | How many conflict rounds in a row a task gets, and conflict tasks (`conflict-&lt;n>`) a wave; the next conflict blocks it. | `src/task/state.ts:365` |
+| [`Draft`](#interface-Draft) | type | ×3 | ×22 |  | `src/task/state.ts:233` |
 | [`ReviewData`](#interface-ReviewData) | interface | ×3 | ×3 |  | `src/task/state.ts:78-87` |
-| [`Snapshot`](#interface-Snapshot) | interface | ×3 | ×19 | What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. | `src/task/state.ts:129-175` |
-| [`StateData`](#interface-StateData) | interface | ×3 | ×5 |  | `src/task/state.ts:103-107` |
+| [`Snapshot`](#interface-Snapshot) | interface | ×3 | ×19 | What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. | `src/task/state.ts:132-180` |
+| [`StateData`](#interface-StateData) | interface | ×3 | ×5 |  | `src/task/state.ts:106-110` |
 | [`Task`](#interface-Task) | interface | ×3 | ×5 |  | `src/task/state.ts:55-64` |
 | [`Trigger`](#interface-Trigger) | type | ×3 | ×5 |  | `src/task/state.ts:30` |
-| [`stateDraft`](#interface-stateDraft) | function | ×3 | ×20 |  | `src/task/state.ts:351-353` |
-| [`COMMIT_ASK_TYPE`](#interface-COMMIT_ASK_TYPE) | constant | ×2 | ×2 | The `custom_message` that asks the coder for the commit message once the last round passed. | `src/task/state.ts:179` |
+| [`stateDraft`](#interface-stateDraft) | function | ×3 | ×20 |  | `src/task/state.ts:356-358` |
+| [`COMMIT_ASK_TYPE`](#interface-COMMIT_ASK_TYPE) | constant | ×2 | ×2 | The `custom_message` that asks the coder for the commit message once the last round passed. | `src/task/state.ts:184` |
 | [`MergeIntentData`](#interface-MergeIntentData) | interface | ×2 | ×2 | Written right before the step of a merge that cannot be undone, so a session that dies during it can tell on resume… | `src/task/state.ts:93-96` |
 | [`ReviewStatus`](#interface-ReviewStatus) | type | ×2 | ×3 |  | `src/task/state.ts:31` |
 | [`StartPayload`](#interface-StartPayload) | interface | ×2 | ×4 |  | `src/task/state.ts:38-53` |
-| [`applyEntry`](#interface-applyEntry) | function | ×2 | ×3 |  | `src/task/state.ts:284-287` |
-| [`conflictFeedback`](#interface-conflictFeedback) | function | ×2 | ×4 | The task branch does not rebase cleanly onto `branch`: the conflicting files and how to resolve them. `leftOpen`: a… | `src/task/state.ts:414-421` |
-| [`customDraft`](#interface-customDraft) | function | ×2 | ×10 |  | `src/task/state.ts:347-349` |
+| [`applyEntry`](#interface-applyEntry) | function | ×2 | ×3 |  | `src/task/state.ts:289-292` |
+| [`conflictFeedback`](#interface-conflictFeedback) | function | ×2 | ×4 | The task branch does not rebase cleanly onto `branch`: the conflicting files and how to resolve them. `leftOpen`: a… | `src/task/state.ts:419-426` |
+| [`customDraft`](#interface-customDraft) | function | ×2 | ×10 |  | `src/task/state.ts:352-354` |
 | [`isFactoryTurn`](#interface-isFactoryTurn) | constant | ×2 | ×2 |  | `src/task/state.ts:27` |
-| [`CommitAskDraft`](#interface-CommitAskDraft) | interface | ×1 | ×1 |  | `src/task/state.ts:220-226` |
-| [`CustomEntry`](#interface-CustomEntry) | interface | ×1 | ×2 |  | `src/task/state.ts:204-208` |
-| [`EntryData`](#interface-EntryData) | interface | ×1 | ×2 | The data of each `custom` entry the extension writes, by its `customType`. | `src/task/state.ts:186-200` |
-| [`EntryType`](#interface-EntryType) | type | ×1 | ×2 |  | `src/task/state.ts:202` |
-| [`FEEDBACK_TYPE`](#interface-FEEDBACK_TYPE) | constant | ×1 | ×2 |  | `src/task/state.ts:177` |
-| [`FeedbackDraft`](#interface-FeedbackDraft) | interface | ×1 | ×2 |  | `src/task/state.ts:212-218` |
-| [`INFRA_EXIT`](#interface-INFRA_EXIT) | constant | ×1 | ×2 | Exit code of a hook or gate whose environment is broken (missing packages, tools, services): not the coder's to fix. | `src/task/state.ts:363` |
-| [`OUTPUT_TAIL_CHARS`](#interface-OUTPUT_TAIL_CHARS) | constant | ×1 | ×1 |  | `src/task/state.ts:183` |
-| [`RETRY_PROMPT`](#interface-RETRY_PROMPT) | constant | ×1 | ×1 | The prompt of `/factory retry`. | `src/task/state.ts:181` |
+| [`CommitAskDraft`](#interface-CommitAskDraft) | interface | ×1 | ×1 |  | `src/task/state.ts:225-231` |
+| [`CustomEntry`](#interface-CustomEntry) | interface | ×1 | ×2 |  | `src/task/state.ts:209-213` |
+| [`EntryData`](#interface-EntryData) | interface | ×1 | ×2 | The data of each `custom` entry the extension writes, by its `customType`. | `src/task/state.ts:191-205` |
+| [`EntryType`](#interface-EntryType) | type | ×1 | ×2 |  | `src/task/state.ts:207` |
+| [`FEEDBACK_TYPE`](#interface-FEEDBACK_TYPE) | constant | ×1 | ×2 |  | `src/task/state.ts:182` |
+| [`FeedbackDraft`](#interface-FeedbackDraft) | interface | ×1 | ×2 |  | `src/task/state.ts:217-223` |
+| [`INFRA_EXIT`](#interface-INFRA_EXIT) | constant | ×1 | ×2 | Exit code of a hook or gate whose environment is broken (missing packages, tools, services): not the coder's to fix. | `src/task/state.ts:368` |
+| [`OUTPUT_TAIL_CHARS`](#interface-OUTPUT_TAIL_CHARS) | constant | ×1 | ×1 |  | `src/task/state.ts:188` |
+| [`RETRY_PROMPT`](#interface-RETRY_PROMPT) | constant | ×1 | ×1 | The prompt of `/factory retry`. | `src/task/state.ts:186` |
 | [`RoundData`](#interface-RoundData) | interface | ×1 | ×2 |  | `src/task/state.ts:66-69` |
-| [`SNAPSHOT_VERSION`](#interface-SNAPSHOT_VERSION) | constant | ×1 | ×2 | The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise… | `src/task/state.ts:126` |
-| [`approvedFrom`](#interface-approvedFrom) | function | ×1 | ×1 | `approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects. | `src/task/state.ts:370-372` |
-| [`closeSpan`](#interface-closeSpan) | function | ×1 | ×4 | Closes the open span at `at` and counts it for `key`. | `src/task/state.ts:116-118` |
-| [`commandFeedback`](#interface-commandFeedback) | function | ×1 | ×2 |  | `src/task/state.ts:374-377` |
-| [`feedbackDraft`](#interface-feedbackDraft) | function | ×1 | ×1 |  | `src/task/state.ts:355-357` |
-| [`followUpMessages`](#interface-followUpMessages) | function | ×1 | ×1 | The user's messages to the task of a session branch after its request, in order: the user `message` entries after the… | `src/task/state.ts:322-341` |
-| [`isFactoryPrompt`](#interface-isFactoryPrompt) | function | ×1 | ×2 | A user message the plugin sent itself: a `/factory` command or the prompt of `/factory retry`. | `src/task/state.ts:313-315` |
-| [`mapGapsFeedback`](#interface-mapGapsFeedback) | function | ×1 | ×2 | The map gaps of the change (`mapGaps`): the files to give a header comment and the overviews and notes to confirm or… | `src/task/state.ts:390-408` |
-| [`mergeFailedPrompt`](#interface-mergeFailedPrompt) | function | ×1 | ×1 | The prompt of `/factory retry` after a failed merge: no message the coder saw holds the merge's error. | `src/task/state.ts:301-303` |
+| [`SNAPSHOT_VERSION`](#interface-SNAPSHOT_VERSION) | constant | ×1 | ×2 | The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise… | `src/task/state.ts:129` |
+| [`approvedFrom`](#interface-approvedFrom) | function | ×1 | ×1 | `approved` is never the reviewer's own claim: it follows from the severities. Only a blocker or major finding rejects. | `src/task/state.ts:375-377` |
+| [`closeSpan`](#interface-closeSpan) | function | ×1 | ×4 | Closes the open span at `at` and counts it for `key`. | `src/task/state.ts:119-121` |
+| [`commandFeedback`](#interface-commandFeedback) | function | ×1 | ×2 |  | `src/task/state.ts:379-382` |
+| [`feedbackDraft`](#interface-feedbackDraft) | function | ×1 | ×1 |  | `src/task/state.ts:360-362` |
+| [`followUpMessages`](#interface-followUpMessages) | function | ×1 | ×1 | The user's messages to the task of a session branch after its request, in order: the user `message` entries after the… | `src/task/state.ts:327-346` |
+| [`isFactoryPrompt`](#interface-isFactoryPrompt) | function | ×1 | ×2 | A user message the plugin sent itself: a `/factory` command or the prompt of `/factory retry`. | `src/task/state.ts:318-320` |
+| [`mapGapsFeedback`](#interface-mapGapsFeedback) | function | ×1 | ×2 | The map gaps of the change (`mapGaps`): the files to give a header comment and the overviews and notes to confirm or… | `src/task/state.ts:395-413` |
+| [`mergeFailedPrompt`](#interface-mergeFailedPrompt) | function | ×1 | ×1 | The prompt of `/factory retry` after a failed merge: no message the coder saw holds the merge's error. | `src/task/state.ts:306-308` |
 | [`minorFindings`](#interface-minorFindings) | function | ×1 | ×1 |  | `src/task/state.ts:74-76` |
-| [`missingTestsFeedback`](#interface-missingTestsFeedback) | function | ×1 | ×1 |  | `src/task/state.ts:384-387` |
-| [`parseStartPayload`](#interface-parseStartPayload) | function | ×1 | ×1 | The payload of `/factory start &lt;json>`, which `launchTask` wrote from resolved settings. Throws on a wrong one. | `src/task/state.ts:437-442` |
-| [`protectedFeedback`](#interface-protectedFeedback) | function | ×1 | ×1 |  | `src/task/state.ts:379-382` |
-| [`rejectingLines`](#interface-rejectingLines) | function | ×1 | ×1 | The blocker and major findings, one line each. | `src/task/state.ts:429-434` |
-| [`reviewFeedback`](#interface-reviewFeedback) | function | ×1 | ×1 | The next round's feedback: the blocker and major findings only, minor ones never reach the coder as a round. | `src/task/state.ts:424-426` |
-| [`roundsUsed`](#interface-roundsUsed) | function | ×1 | ×1 |  | `src/task/state.ts:343-345` |
-| [`spentUntil`](#interface-spentUntil) | function | ×1 | ×1 | A task's wall time by state until `now`: the open span counts for its state, for `blocked` when its runner died, for… | `src/task/state.ts:121-123` |
-| [`EntryDraft`](#interface-EntryDraft) | type | ×0 | ×0 |  | `src/task/state.ts:210` |
+| [`missingTestsFeedback`](#interface-missingTestsFeedback) | function | ×1 | ×1 |  | `src/task/state.ts:389-392` |
+| [`parseStartPayload`](#interface-parseStartPayload) | function | ×1 | ×1 | The payload of `/factory start &lt;json>`, which `launchTask` wrote from resolved settings. Throws on a wrong one. | `src/task/state.ts:442-447` |
+| [`protectedFeedback`](#interface-protectedFeedback) | function | ×1 | ×1 |  | `src/task/state.ts:384-387` |
+| [`rejectingLines`](#interface-rejectingLines) | function | ×1 | ×1 | The blocker and major findings, one line each. | `src/task/state.ts:434-439` |
+| [`reviewFeedback`](#interface-reviewFeedback) | function | ×1 | ×1 | The next round's feedback: the blocker and major findings only, minor ones never reach the coder as a round. | `src/task/state.ts:429-431` |
+| [`roundsUsed`](#interface-roundsUsed) | function | ×1 | ×1 |  | `src/task/state.ts:348-350` |
+| [`spentUntil`](#interface-spentUntil) | function | ×1 | ×1 | A task's wall time by state until `now`: the open span counts for its state, for `blocked` when its runner died, for… | `src/task/state.ts:124-126` |
+| [`EntryDraft`](#interface-EntryDraft) | type | ×0 | ×0 |  | `src/task/state.ts:215` |
 | [`GatePhase`](#interface-GatePhase) | type | ×0 | ×0 |  | `src/task/state.ts:29` |
-| [`QuestionData`](#interface-QuestionData) | interface | ×0 | ×0 | What the coder asked the supervisor with `factory_ask_supervisor`. | `src/task/state.ts:99-101` |
-| [`isEntryType`](#interface-isEntryType) | function | ×0 | ×0 |  | `src/task/state.ts:280-282` |
+| [`QuestionData`](#interface-QuestionData) | interface | ×0 | ×0 | What the coder asked the supervisor with `factory_ask_supervisor`. | `src/task/state.ts:99-104` |
+| [`isEntryType`](#interface-isEntryType) | function | ×0 | ×0 |  | `src/task/state.ts:285-287` |
 
 <a id="interface-isFinal"></a>
 
@@ -149,7 +154,7 @@ A gate step of a round (`gates`), a merge (`merge_gates`) or an `after_merge` ho
 
 <a id="interface-messageText"></a>
 
-**`messageText`** · `src/task/state.ts:306-310` · function · ×5 files · ×7 uses
+**`messageText`** · `src/task/state.ts:311-315` · function · ×5 files · ×7 uses
 
 ```ts
 export function messageText(message: { content?: unknown }): string
@@ -159,7 +164,7 @@ The text parts of a message's content (a string, or parts of which only `text` o
 
 <a id="interface-rebuild"></a>
 
-**`rebuild`** · `src/task/state.ts:290-298` · function · ×5 files · ×7 uses
+**`rebuild`** · `src/task/state.ts:295-303` · function · ×5 files · ×7 uses
 
 ```ts
 export function rebuild(entries: Iterable<{ type?: unknown }>): Snapshot | undefined
@@ -169,7 +174,7 @@ The task of a session branch, or undefined when the branch holds no `factory-tas
 
 <a id="interface-Spent"></a>
 
-**`Spent`** · `src/task/state.ts:113` · type · ×4 files · ×5 uses
+**`Spent`** · `src/task/state.ts:116` · type · ×4 files · ×5 uses
 
 ```ts
 export type Spent<K extends string>
@@ -198,7 +203,7 @@ export const isResting
 
 <a id="interface-passed"></a>
 
-**`passed`** · `src/task/state.ts:365-367` · function · ×4 files · ×10 uses
+**`passed`** · `src/task/state.ts:370-372` · function · ×4 files · ×10 uses
 
 ```ts
 export function passed(result: CommandResult): boolean
@@ -206,7 +211,7 @@ export function passed(result: CommandResult): boolean
 
 <a id="interface-CONFLICT_TASKS"></a>
 
-**`CONFLICT_TASKS`** · `src/task/state.ts:360` · constant · ×3 files · ×4 uses
+**`CONFLICT_TASKS`** · `src/task/state.ts:365` · constant · ×3 files · ×4 uses
 
 ```ts
 export const CONFLICT_TASKS
@@ -216,7 +221,7 @@ How many conflict rounds in a row a task gets, and conflict tasks (`conflict-<n>
 
 <a id="interface-Draft"></a>
 
-**`Draft`** · `src/task/state.ts:228` · type · ×3 files · ×22 uses
+**`Draft`** · `src/task/state.ts:233` · type · ×3 files · ×22 uses
 
 ```ts
 export type Draft
@@ -232,7 +237,7 @@ export interface ReviewData
 
 <a id="interface-Snapshot"></a>
 
-**`Snapshot`** · `src/task/state.ts:129-175` · interface · ×3 files · ×19 uses
+**`Snapshot`** · `src/task/state.ts:132-180` · interface · ×3 files · ×19 uses
 
 ```ts
 export interface Snapshot
@@ -242,7 +247,7 @@ What the extension knows about its task: rebuilt from the session's entries, upd
 
 <a id="interface-StateData"></a>
 
-**`StateData`** · `src/task/state.ts:103-107` · interface · ×3 files · ×5 uses
+**`StateData`** · `src/task/state.ts:106-110` · interface · ×3 files · ×5 uses
 
 ```ts
 export interface StateData
@@ -266,7 +271,7 @@ export type Trigger
 
 <a id="interface-stateDraft"></a>
 
-**`stateDraft`** · `src/task/state.ts:351-353` · function · ×3 files · ×20 uses
+**`stateDraft`** · `src/task/state.ts:356-358` · function · ×3 files · ×20 uses
 
 ```ts
 export function stateDraft(state: State, round: number, reason: string): CustomEntry<"factory-state">
@@ -274,7 +279,7 @@ export function stateDraft(state: State, round: number, reason: string): CustomE
 
 <a id="interface-COMMIT_ASK_TYPE"></a>
 
-**`COMMIT_ASK_TYPE`** · `src/task/state.ts:179` · constant · ×2 files · ×2 uses
+**`COMMIT_ASK_TYPE`** · `src/task/state.ts:184` · constant · ×2 files · ×2 uses
 
 ```ts
 export const COMMIT_ASK_TYPE
@@ -311,7 +316,7 @@ export interface StartPayload
 
 <a id="interface-applyEntry"></a>
 
-**`applyEntry`** · `src/task/state.ts:284-287` · function · ×2 files · ×3 uses
+**`applyEntry`** · `src/task/state.ts:289-292` · function · ×2 files · ×3 uses
 
 ```ts
 export function applyEntry<K extends EntryType>(snapshot: Snapshot | undefined, customType: K, data: EntryData[K], at = new Date().toISOString()): Snapshot | undefined
@@ -319,7 +324,7 @@ export function applyEntry<K extends EntryType>(snapshot: Snapshot | undefined, 
 
 <a id="interface-conflictFeedback"></a>
 
-**`conflictFeedback`** · `src/task/state.ts:414-421` · function · ×2 files · ×4 uses
+**`conflictFeedback`** · `src/task/state.ts:419-426` · function · ×2 files · ×4 uses
 
 ```ts
 export function conflictFeedback(round: number, branch: string, files: string[], leftOpen: boolean, stack: string | null = null): string
@@ -330,7 +335,7 @@ rebase is still in progress in the task worktree, the coder finishes it.
 
 <a id="interface-customDraft"></a>
 
-**`customDraft`** · `src/task/state.ts:347-349` · function · ×2 files · ×10 uses
+**`customDraft`** · `src/task/state.ts:352-354` · function · ×2 files · ×10 uses
 
 ```ts
 export function customDraft<K extends EntryType>(customType: K, data: EntryData[K]): CustomEntry<K>
@@ -346,7 +351,7 @@ export const isFactoryTurn
 
 <a id="interface-CommitAskDraft"></a>
 
-**`CommitAskDraft`** · `src/task/state.ts:220-226` · interface · ×1 files · ×1 uses
+**`CommitAskDraft`** · `src/task/state.ts:225-231` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface CommitAskDraft
@@ -354,7 +359,7 @@ export interface CommitAskDraft
 
 <a id="interface-CustomEntry"></a>
 
-**`CustomEntry`** · `src/task/state.ts:204-208` · interface · ×1 files · ×2 uses
+**`CustomEntry`** · `src/task/state.ts:209-213` · interface · ×1 files · ×2 uses
 
 ```ts
 export interface CustomEntry<K extends EntryType>
@@ -362,7 +367,7 @@ export interface CustomEntry<K extends EntryType>
 
 <a id="interface-EntryData"></a>
 
-**`EntryData`** · `src/task/state.ts:186-200` · interface · ×1 files · ×2 uses
+**`EntryData`** · `src/task/state.ts:191-205` · interface · ×1 files · ×2 uses
 
 ```ts
 export interface EntryData
@@ -372,7 +377,7 @@ The data of each `custom` entry the extension writes, by its `customType`.
 
 <a id="interface-EntryType"></a>
 
-**`EntryType`** · `src/task/state.ts:202` · type · ×1 files · ×2 uses
+**`EntryType`** · `src/task/state.ts:207` · type · ×1 files · ×2 uses
 
 ```ts
 export type EntryType
@@ -380,7 +385,7 @@ export type EntryType
 
 <a id="interface-FEEDBACK_TYPE"></a>
 
-**`FEEDBACK_TYPE`** · `src/task/state.ts:177` · constant · ×1 files · ×2 uses
+**`FEEDBACK_TYPE`** · `src/task/state.ts:182` · constant · ×1 files · ×2 uses
 
 ```ts
 export const FEEDBACK_TYPE
@@ -388,7 +393,7 @@ export const FEEDBACK_TYPE
 
 <a id="interface-FeedbackDraft"></a>
 
-**`FeedbackDraft`** · `src/task/state.ts:212-218` · interface · ×1 files · ×2 uses
+**`FeedbackDraft`** · `src/task/state.ts:217-223` · interface · ×1 files · ×2 uses
 
 ```ts
 export interface FeedbackDraft
@@ -396,7 +401,7 @@ export interface FeedbackDraft
 
 <a id="interface-INFRA_EXIT"></a>
 
-**`INFRA_EXIT`** · `src/task/state.ts:363` · constant · ×1 files · ×2 uses
+**`INFRA_EXIT`** · `src/task/state.ts:368` · constant · ×1 files · ×2 uses
 
 ```ts
 export const INFRA_EXIT
@@ -406,7 +411,7 @@ Exit code of a hook or gate whose environment is broken (missing packages, tools
 
 <a id="interface-OUTPUT_TAIL_CHARS"></a>
 
-**`OUTPUT_TAIL_CHARS`** · `src/task/state.ts:183` · constant · ×1 files · ×1 uses
+**`OUTPUT_TAIL_CHARS`** · `src/task/state.ts:188` · constant · ×1 files · ×1 uses
 
 ```ts
 export const OUTPUT_TAIL_CHARS
@@ -414,7 +419,7 @@ export const OUTPUT_TAIL_CHARS
 
 <a id="interface-RETRY_PROMPT"></a>
 
-**`RETRY_PROMPT`** · `src/task/state.ts:181` · constant · ×1 files · ×1 uses
+**`RETRY_PROMPT`** · `src/task/state.ts:186` · constant · ×1 files · ×1 uses
 
 ```ts
 export const RETRY_PROMPT
@@ -432,7 +437,7 @@ export interface RoundData
 
 <a id="interface-SNAPSHOT_VERSION"></a>
 
-**`SNAPSHOT_VERSION`** · `src/task/state.ts:126` · constant · ×1 files · ×2 uses
+**`SNAPSHOT_VERSION`** · `src/task/state.ts:129` · constant · ×1 files · ×2 uses
 
 ```ts
 export const SNAPSHOT_VERSION
@@ -442,7 +447,7 @@ The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache 
 
 <a id="interface-approvedFrom"></a>
 
-**`approvedFrom`** · `src/task/state.ts:370-372` · function · ×1 files · ×1 uses
+**`approvedFrom`** · `src/task/state.ts:375-377` · function · ×1 files · ×1 uses
 
 ```ts
 export function approvedFrom(status: ReviewStatus, findings: Finding[]): boolean
@@ -452,7 +457,7 @@ export function approvedFrom(status: ReviewStatus, findings: Finding[]): boolean
 
 <a id="interface-closeSpan"></a>
 
-**`closeSpan`** · `src/task/state.ts:116-118` · function · ×1 files · ×4 uses
+**`closeSpan`** · `src/task/state.ts:119-121` · function · ×1 files · ×4 uses
 
 ```ts
 export function closeSpan<K extends string>(spent: Spent<K>, key: K, at: string): Spent<K>
@@ -462,7 +467,7 @@ Closes the open span at `at` and counts it for `key`.
 
 <a id="interface-commandFeedback"></a>
 
-**`commandFeedback`** · `src/task/state.ts:374-377` · function · ×1 files · ×2 uses
+**`commandFeedback`** · `src/task/state.ts:379-382` · function · ×1 files · ×2 uses
 
 ```ts
 export function commandFeedback(round: number, argv: string[], result: Pick<CommandResult, "exitCode" | "output">): string
@@ -470,7 +475,7 @@ export function commandFeedback(round: number, argv: string[], result: Pick<Comm
 
 <a id="interface-feedbackDraft"></a>
 
-**`feedbackDraft`** · `src/task/state.ts:355-357` · function · ×1 files · ×1 uses
+**`feedbackDraft`** · `src/task/state.ts:360-362` · function · ×1 files · ×1 uses
 
 ```ts
 export function feedbackDraft(round: number, trigger: Trigger, content: string): FeedbackDraft
@@ -478,7 +483,7 @@ export function feedbackDraft(round: number, trigger: Trigger, content: string):
 
 <a id="interface-followUpMessages"></a>
 
-**`followUpMessages`** · `src/task/state.ts:322-341` · function · ×1 files · ×1 uses
+**`followUpMessages`** · `src/task/state.ts:327-346` · function · ×1 files · ×1 uses
 
 ```ts
 export function followUpMessages(entries: Iterable<{ type: string }>): string[]
@@ -490,7 +495,7 @@ the `factory-task` entry but the first (the request `/factory start` sends), `/f
 
 <a id="interface-isFactoryPrompt"></a>
 
-**`isFactoryPrompt`** · `src/task/state.ts:313-315` · function · ×1 files · ×2 uses
+**`isFactoryPrompt`** · `src/task/state.ts:318-320` · function · ×1 files · ×2 uses
 
 ```ts
 export function isFactoryPrompt(text: string): boolean
@@ -500,7 +505,7 @@ A user message the plugin sent itself: a `/factory` command or the prompt of `/f
 
 <a id="interface-mapGapsFeedback"></a>
 
-**`mapGapsFeedback`** · `src/task/state.ts:390-408` · function · ×1 files · ×2 uses
+**`mapGapsFeedback`** · `src/task/state.ts:395-413` · function · ×1 files · ×2 uses
 
 ```ts
 export function mapGapsFeedback(round: number, { headerless, staleOverviews, staleNotes }: MapGaps): string
@@ -510,7 +515,7 @@ The map gaps of the change (`mapGaps`): the files to give a header comment and t
 
 <a id="interface-mergeFailedPrompt"></a>
 
-**`mergeFailedPrompt`** · `src/task/state.ts:301-303` · function · ×1 files · ×1 uses
+**`mergeFailedPrompt`** · `src/task/state.ts:306-308` · function · ×1 files · ×1 uses
 
 ```ts
 export function mergeFailedPrompt(error: string): string
@@ -528,7 +533,7 @@ export function minorFindings(round: number, findings: readonly Finding[]): Mino
 
 <a id="interface-missingTestsFeedback"></a>
 
-**`missingTestsFeedback`** · `src/task/state.ts:384-387` · function · ×1 files · ×1 uses
+**`missingTestsFeedback`** · `src/task/state.ts:389-392` · function · ×1 files · ×1 uses
 
 ```ts
 export function missingTestsFeedback(round: number, files: string[]): string
@@ -536,7 +541,7 @@ export function missingTestsFeedback(round: number, files: string[]): string
 
 <a id="interface-parseStartPayload"></a>
 
-**`parseStartPayload`** · `src/task/state.ts:437-442` · function · ×1 files · ×1 uses
+**`parseStartPayload`** · `src/task/state.ts:442-447` · function · ×1 files · ×1 uses
 
 ```ts
 export function parseStartPayload(text: string): StartPayload
@@ -546,7 +551,7 @@ The payload of `/factory start <json>`, which `launchTask` wrote from resolved s
 
 <a id="interface-protectedFeedback"></a>
 
-**`protectedFeedback`** · `src/task/state.ts:379-382` · function · ×1 files · ×1 uses
+**`protectedFeedback`** · `src/task/state.ts:384-387` · function · ×1 files · ×1 uses
 
 ```ts
 export function protectedFeedback(round: number, paths: string[]): string
@@ -554,7 +559,7 @@ export function protectedFeedback(round: number, paths: string[]): string
 
 <a id="interface-rejectingLines"></a>
 
-**`rejectingLines`** · `src/task/state.ts:429-434` · function · ×1 files · ×1 uses
+**`rejectingLines`** · `src/task/state.ts:434-439` · function · ×1 files · ×1 uses
 
 ```ts
 export function rejectingLines(findings: readonly Finding[]): string
@@ -564,7 +569,7 @@ The blocker and major findings, one line each.
 
 <a id="interface-reviewFeedback"></a>
 
-**`reviewFeedback`** · `src/task/state.ts:424-426` · function · ×1 files · ×1 uses
+**`reviewFeedback`** · `src/task/state.ts:429-431` · function · ×1 files · ×1 uses
 
 ```ts
 export function reviewFeedback(round: number, findings: Finding[]): string
@@ -574,7 +579,7 @@ The next round's feedback: the blocker and major findings only, minor ones never
 
 <a id="interface-roundsUsed"></a>
 
-**`roundsUsed`** · `src/task/state.ts:343-345` · function · ×1 files · ×1 uses
+**`roundsUsed`** · `src/task/state.ts:348-350` · function · ×1 files · ×1 uses
 
 ```ts
 export function roundsUsed(snapshot: Snapshot): number
@@ -582,7 +587,7 @@ export function roundsUsed(snapshot: Snapshot): number
 
 <a id="interface-spentUntil"></a>
 
-**`spentUntil`** · `src/task/state.ts:121-123` · function · ×1 files · ×1 uses
+**`spentUntil`** · `src/task/state.ts:124-126` · function · ×1 files · ×1 uses
 
 ```ts
 export function spentUntil(snapshot: Snapshot, interrupted: boolean, now: string): Spent<State | "gates">["ms"]
@@ -592,7 +597,7 @@ A task's wall time by state until `now`: the open span counts for its state, for
 
 <a id="interface-EntryDraft"></a>
 
-**`EntryDraft`** · `src/task/state.ts:210` · type · ×0 files · ×0 uses
+**`EntryDraft`** · `src/task/state.ts:215` · type · ×0 files · ×0 uses
 
 ```ts
 export type EntryDraft
@@ -608,7 +613,7 @@ export type GatePhase
 
 <a id="interface-QuestionData"></a>
 
-**`QuestionData`** · `src/task/state.ts:99-101` · interface · ×0 files · ×0 uses
+**`QuestionData`** · `src/task/state.ts:99-104` · interface · ×0 files · ×0 uses
 
 ```ts
 export interface QuestionData
@@ -618,7 +623,7 @@ What the coder asked the supervisor with `factory_ask_supervisor`.
 
 <a id="interface-isEntryType"></a>
 
-**`isEntryType`** · `src/task/state.ts:280-282` · function · ×0 files · ×0 uses
+**`isEntryType`** · `src/task/state.ts:285-287` · function · ×0 files · ×0 uses
 
 ```ts
 export function isEntryType(value: string): value is EntryType

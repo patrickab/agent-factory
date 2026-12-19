@@ -16,6 +16,7 @@ Provides:
 - taskLook, TaskView, TaskLook, sessionSummary, summarize, refusal, taskTimeline, TimelineEntry, readScouts, ScoutRead, rests, needsAttention, tasksIn
 - SessionSummary.handoff: the coder's report handoff (contract merged-task-handoffs), read by the wave tier's orchestrator
 - TaskView.testSelection (optional): the latest gate selection, from the snapshot
+- TaskView.ask (contract decision-ask): the coder's open question as OpenAsk while waiting_answer (decision from Snapshot.ask, null for free text; at: the waiting_answer state entry's time), else null
 - taskSpan: a task's GraphSpan from its launch to its last state entry while it rests
 - taskLastFacts / scoutLastFacts: last recorded fact per agent handle (coder's last state entry, scout ends)
 

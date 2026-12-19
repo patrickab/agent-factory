@@ -1,5 +1,5 @@
 /**
- * Structured asks to the owner (contract decision-ask): the optional params both ask tools add beside `question`
+ * Structured asks to the supervisor (contract decision-ask): the optional params both ask tools add beside `question`
  * (coder `factory_ask_supervisor`, orchestrator `ask_supervisor`), their one validator and their plain-text rendering.
  * - Any of `problem`, `implications`, `options`, `default` makes an ask structured; then every rule holds or the
  *   validator throws an error naming the broken rule. Without them the ask is free text (`question` may span lines)
