@@ -32,7 +32,8 @@ import { headCommit } from "repo-map";
 import { ORCHESTRATION_DONE_TOOL, ORCHESTRATOR_PLAN_ENV, ORCHESTRATOR_QUESTION_TASK_ENV, ORCHESTRATOR_WAVE_ENV, ORCHESTRATOR_WORKTREE_ENV } from "../wave/orchestrator.ts";
 import { factoryToolError } from "../views/agent-view.ts";
 import { REVIEW_DIFF_ENV, readDiffText, STUB_PREFIX } from "../task/reviewer.ts";
-import { FactoryError, isRecord } from "../base/util.ts";
+import { errorText, FactoryError, isRecord } from "../base/util.ts";
+import { DECISION_ASK_PARAMS, decisionAsk, renderDecisionAsk } from "../base/decision-ask.ts";
 import { registerFeedbackTool } from "./feedback-tool.ts";
 import { guardReadOnlyBash } from "./read-only-bash.ts";
 import { createScoutTracker, registerScoutTool } from "./scout-tool.ts";
@@ -76,7 +77,10 @@ const ORCHESTRATION_DONE_PARAMS = obj({
   follow_ups: opt(arr(str(), { maxItems: 2, description: "Work the goal leaves for later" })),
 });
 
-const QUESTION_PARAMS = obj({ question: str({ description: "The question, self-contained" }) });
+const QUESTION_PARAMS = obj({
+  question: str({ description: "The question, self-contained; one line in a structured ask" }),
+  ...DECISION_ASK_PARAMS,
+});
 const NOTIFY_PARAMS = obj({ text: str({ description: "What the supervisor should know, short" }) });
 const READ_DIFF_PARAMS = obj({ paths: opt(arr(str(), { description: "Only these files or directories" })) });
 
@@ -229,14 +233,21 @@ function registerOrchestratorTools(pi: ExtensionAPI, ids: { wave: string; plan: 
   pi.registerTool({
     name: "ask_supervisor",
     label: "Ask supervisor",
-    description: "Ask the supervisor what the owner wants. It returns at once; the answer reaches you at the start of your next turn on the wave. In a turn on a coder's question it passes that question on: the supervisor answers the coder.",
-    promptSnippet: "Ask the supervisor what the owner wants",
+    description:
+      "Ask the supervisor what your brief and contracts do not settle; never the owner. It returns at once; the answer reaches you at the start of your next turn on the wave. In a turn on a coder's question it passes that question on: the supervisor answers the coder.\n- A decision: fill `problem`, `implications` and `options` (each with its implications, exactly one `recommended`), and `default` when an option is safe to take unanswered\n- `question` alone: a free-text ask",
+    promptSnippet: "Ask the supervisor what your brief and contracts do not settle",
     parameters: QUESTION_PARAMS,
-    async execute(_toolCallId, { question }: Static<typeof QUESTION_PARAMS>) {
-      if (isBlank(question)) return toolError("ask_supervisor: question must not be empty");
+    async execute(_toolCallId, params: Static<typeof QUESTION_PARAMS>) {
+      let ask;
+      try {
+        ask = decisionAsk(params);
+      } catch (error) {
+        return toolError(`ask_supervisor: ${errorText(error)}`);
+      }
+      const text = ask ? renderDecisionAsk(ask) : params.question;
       try {
         // In a turn on a coder's question, that coder waits for the supervisor's answer.
-        await noteToSupervisor(ids.wave, question, agentValue(ORCHESTRATOR_QUESTION_TASK_ENV) ?? null, "orchestrator");
+        await noteToSupervisor(ids.wave, text, agentValue(ORCHESTRATOR_QUESTION_TASK_ENV) ?? null, "orchestrator", undefined, ask ?? undefined);
         return toolText("The supervisor gets the question. Go on with what does not depend on it.");
       } catch (error) {
         return failed(error);

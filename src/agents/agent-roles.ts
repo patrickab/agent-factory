@@ -239,6 +239,7 @@ export const SUPERVISOR_TOOLS = {
     "brainstorm.open",
     "contracts.apply",
     "decisions.list",
+    "decisions.record",
     "help",
     "map.agentView",
     "tasks.update",

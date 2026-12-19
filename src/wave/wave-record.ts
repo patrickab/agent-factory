@@ -5,7 +5,7 @@
  * - A `gate` event stores the `GateStep`s of its run as `gates.ts` gives them; the fold maps them to `WaveGate`
  * - A change of `applyWaveEvent` or `WaveFold` raises `WAVE_FOLD.version` in `wave-store.ts`
  */
-import { type AgentLaunch, type PointsSummary, type State, type TaskRole, type ThinkingLevel, type Tier, type Timeout, type WaveDeclaration, type WaveGate, type WaveMerge, type WaveReason, type WaveReview, type WaveStage, type WaveUpdate } from "../answers.ts";
+import { type AgentLaunch, type DecisionAsk, type PointsSummary, type State, type TaskRole, type ThinkingLevel, type Tier, type Timeout, type WaveDeclaration, type WaveGate, type WaveMerge, type WaveReason, type WaveReview, type WaveStage, type WaveUpdate } from "../answers.ts";
 import type { GateStep } from "../task/gates.ts";
 import { OUTPUT_LIMIT_REASON } from "../task/output-limits.ts";
 import type { ContractChange } from "./contracts.ts";
@@ -141,9 +141,10 @@ export type WaveEvent =
   /**
    * The wave's reviewer told the supervisor `text` (`notify_supervisor`), while reviewing the task `taskId` (null: none);
    * with `to`: the coder of `taskId` handed `text` over to the done or cancelled task `to` (`factory_note`); `by` the
-   * orchestrator: its `ask_supervisor`, passing on the question of `taskId`'s coder when not null.
+   * orchestrator: its `ask_supervisor`, passing on the question of `taskId`'s coder when not null; `ask` its structured
+   * fields (`text` then holds them rendered), set only by the orchestrator.
    */
-  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed"; card?: FactoryCard }
+  | { at: string; kind: "note"; text: string; taskId: string | null; to?: string; by?: "orchestrator" | "plan" | "plan_failed"; card?: FactoryCard; ask?: DecisionAsk }
   /** The orchestrator's ruling turn on the block of task `key` (null: on the wave's rejection) ended. */
   | { at: string; kind: "ruling"; key: string | null }
   /** A step of its runner ran into a limit (`timedOut`). */

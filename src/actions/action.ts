@@ -131,6 +131,7 @@ export const PARAM_DESCRIPTIONS: Readonly<Record<string, string>> = {
   contracts: "Contracts of the plan: names for a wave (run/contract/<name>/ or run/contract/<name>.md), {name, fact?} for a task, fact = the path of one fact inside it",
   overrides: "Settings over the repository's stored ones",
   role: "The agent role the action is about",
+  about: "help: the action to explain, default every action; decisions.record: the wave, task or brainstorm record id the decision belongs to",
 };
 
 export const REPO = str({ description: "A path inside the git repository. Default: the current directory" });

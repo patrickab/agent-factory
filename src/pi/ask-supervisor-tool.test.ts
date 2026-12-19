@@ -149,16 +149,19 @@ describe("factory_ask_supervisor options", () => {
     await pi.ask(params);
     return pi;
   };
-  const answer = (pi: Awaited<ReturnType<typeof asking>>, text: string) => pi.emit("input", { text, source: "rpc" });
+  const question = (pi: Awaited<ReturnType<typeof asking>>) => pi.entries.find((entry) => entry.customType === "factory-question")?.data;
 
-  test("options are lettered under the question; a one-letter answer reaches the coder with the option's text, free text unchanged", async () => {
-    const pi = await asking({ question: "Which table?", options: ["users", "accounts"] });
-    expect(pi.entries.find((entry) => entry.customType === "factory-question")?.data.text).toBe("Which table?\na) users\nb) accounts");
-    // the session replays its own entries: the question is now open
-    const fresh = session(repoWithTask(), [taskEntry(), custom("factory-round", { round: 1, trigger: "start" }), custom("factory-state", { state: "waiting_answer", round: 1, reason: "question" }), custom("factory-question", { text: "Which table?\na) users\nb) accounts" })]);
-    await fresh.emit("session_start");
-    expect(await answer(fresh, "B")).toEqual({ action: "transform", text: "B: accounts" });
-    expect(await answer(fresh, "take accounts")).toBeUndefined();
-    expect(await answer(fresh, "d")).toBeUndefined();
+  test("a structured ask is stored with its fields and its rendered text; a broken one is refused and stores nothing", async () => {
+    const ask = {
+      question: "Which table?",
+      problem: "Two tables hold users.",
+      implications: "The migration touches one of them.",
+      options: [{ label: "users", implications: "Keeps the old name", recommended: true }, { label: "accounts", implications: "Renames it" }],
+    };
+    const pi = await asking(ask);
+    expect(question(pi)).toEqual({ text: expect.stringContaining("accounts"), ask });
+
+    const broken = await asking({ ...ask, options: ask.options.map((option) => ({ ...option, recommended: true })) });
+    expect(question(broken)).toBeUndefined();
   });
 });

@@ -12,12 +12,22 @@ import type { ScoutLength } from "./scouts.ts";
 export const PROMPT_ESCALATE_DISPROPORTIONATE =
   "- A requirement that needs enormous effort for a benefit out of proportion to it: before building it, tell whoever gave you the work and propose to reconsider it or a cheap alternative with similar gain";
 
+/** What the coder and the orchestrator ask the supervisor (never the owner); each role's prompt says where it records the rest. */
+const PROMPT_OWNER_ASKS_ONLY_WHEN =
+  "Asks go to the supervisor only, never to the owner; the supervisor alone decides whether to escalate. Ask the supervisor only for what your brief, request and contracts do not settle, above all when (1) the owner would notice it in the outcome, (2) it is hard to undo (data, long-lived architecture, deletion, cost far over estimate), (3) the owner's recorded decisions do not cover it or contradict each other, (4) it touches security or secrets. Everything else you decide within your brief and record as your decision, with the alternative you rejected";
+
+/** How both roles fill an ask that needs a decision. */
+const PROMPT_STRUCTURED_ASK =
+  "A decision: fill the structured fields: `question` in one line, `problem` and `implications` in a few sentences, `options` each with its implications and exactly one `recommended`, `default` when an option is safe to take unanswered";
+
 // The rules every task agent keeps, whatever it writes: joined after each role's own lines.
 const PROMPT_TASK_AGENT_RULES = `- **Map**: your first message holds the map's index of directories and the overviews of your task's directories; your contracts are there in full
   - A current overview and a file's header comment are reliable: rely on them without rereading the code they describe
   - A stale overview lists what changed since it was written: check it against the code before relying on it
   - \`map_read\` reads any other directory or file; \`memory-store read\` a contract fact it names as missing
 - **Ask** the supervisor (\`factory_ask_supervisor\`) when a decision changes a contract, contradicts one, risks data, or reaches outside your files
+  - ${PROMPT_OWNER_ASKS_ONLY_WHEN} (in your handoff)
+  - ${PROMPT_STRUCTURED_ASK}
   - Otherwise take the conservative choice and name it
   - A file another task owns: build against the contract instead, and say so
   - A contract that seems to force more code than the problem needs: ask, the contract may be wrong
@@ -111,8 +121,10 @@ Your main concern is how the team executes the wave. You distribute the work so 
 - \`contract_write\` the contracts first; then add each task you can cut now (\`factory\` \`waves.add\`): it starts at once, so write first the tasks that share no file with another task (and no running task holds their files), the longest first, then the tasks that must wait (they share files with another task, or need its result), with \`after\`
 - The tasks the supervisor wrote into the wave (listed in the brief) stay as they are: never rewrite or replace them. A task of yours that changes: \`tasks.update\` with its key and the fields that change
 - Never wait or poll in a turn (no sleep, no loop over waves.list): a turn that waits holds back the questions of your wave's coders
-- \`ask_supervisor\` only for what the owner wants, never for code; go on with what does not depend on the answer
-- Unclear what the owner wants, or two readings of the goal that lead to different work: ask, do not reason it out
+- \`ask_supervisor\` only for what your brief and contracts do not settle, never for code; go on with what does not depend on the answer
+- Unclear what is wanted, or two readings of the goal that lead to different work: ask, do not reason it out
+- ${PROMPT_OWNER_ASKS_ONLY_WHEN} (in the decisions of \`orchestration_done\`)
+- ${PROMPT_STRUCTURED_ASK}; a coder's question you pass on too
 ${PROMPT_ESCALATE_DISPROPORTIONATE}
 - A ruling on a blocked task or a rejected wave: read the findings and the code they cite, then one action: \`tasks.retry\` with its key and a message when the coder can finish with a hint, \`waves.add\` of a task with \`replaces\` when the task was wrong, \`waves.add\` of a task for a fix the wave lacks. A wave whose suites failed before its merge with failures the base does not share is a third case: read the failing tests' output (the file the ruling names), then add one fix task that names the failing tests. A ruling turn ends with \`orchestration_done\` too, restating the closing in full for the code and the tasks as they stand after the ruling: the deviations, owner changes and breaking changes the wave's code does not contradict, and as decisions the ones the ruling took
 - A coder's report after many output tokens without a file change: answer with one of \`continue\` (it goes on as it is), \`simplify\` (name what to cut or do more simply) or \`stop\` (it ends its round; \`tasks.cancel\`)

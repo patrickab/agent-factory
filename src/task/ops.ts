@@ -44,6 +44,7 @@ import { CommandRunner, type Exec } from "../base/run.ts";
 import type { MergeData, State } from "../answers.ts";
 import { applyEntry, conflictFeedback, customDraft, FEEDBACK_TYPE, isFinal, mergeFailedPrompt, parseStartPayload, RETRY_PROMPT, stateDraft, type CustomEntry, type Draft, type EntryData, type EntryType, type FeedbackDraft, type MergeIntentData, type Snapshot, type ReviewData, type Task, type Trigger } from "./state.ts";
 import { sessionTask } from "./tasks.ts";
+import type { DecisionAsk } from "../answers.ts";
 import { errorText, outputTail } from "../base/util.ts";
 
 /** Shows what the pipeline does: set while a round, a review or a merge runs. */
@@ -128,8 +129,8 @@ export function startRun(deps: OpsDeps, current: Snapshot, trigger: Trigger, { c
 }
 
 /** The coder's question to the supervisor (`factory_ask_supervisor`): the task rests in `waiting_answer` until the next message. */
-export function askSupervisor(deps: OpsDeps, current: Snapshot, question: string): void {
-  record(deps, "factory-question", { text: question });
+export function askSupervisor(deps: OpsDeps, current: Snapshot, text: string, ask?: DecisionAsk): void {
+  record(deps, "factory-question", ask ? { text, ask } : { text });
   endState(deps, current, "waiting_answer", "question");
 }
 

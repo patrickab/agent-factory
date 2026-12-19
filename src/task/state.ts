@@ -9,7 +9,7 @@
 import type { StaleReason } from "repo-map";
 import type { CommitMessage } from "./commitmsg.ts";
 import type { MapGaps } from "./map-gaps.ts";
-import type { AgentLaunch, Finding, MergeData, MinorFinding, NoteData, RoundTrigger, Settings, State, TaskRole, Timeout, Usage } from "../answers.ts";
+import type { AgentLaunch, DecisionAsk, Finding, MergeData, MinorFinding, NoteData, RoundTrigger, Settings, State, TaskRole, Timeout, Usage } from "../answers.ts";
 import type { CommandResult } from "../base/run.ts";
 import type { GateStep, TestSelection } from "./gates.ts";
 
@@ -97,7 +97,10 @@ export interface MergeIntentData {
 
 /** What the coder asked the supervisor with `factory_ask_supervisor`. */
 export interface QuestionData {
+  /** The free text, or the structured ask rendered (`renderDecisionAsk`). */
   text: string;
+  /** The structured ask; absent for a free-text one. */
+  ask?: DecisionAsk;
 }
 
 export interface StateData {
@@ -123,7 +126,7 @@ export function spentUntil(snapshot: Snapshot, interrupted: boolean, now: string
 }
 
 /** The shape of `Snapshot` in a cached session summary (`cache/sessions`): a cache of another version is read again. Raise it with every change of Snapshot or of the summary. */
-export const SNAPSHOT_VERSION = 10;
+export const SNAPSHOT_VERSION = 11;
 
 /** What the extension knows about its task: rebuilt from the session's entries, updated with every entry it writes. */
 export interface Snapshot {
@@ -164,6 +167,8 @@ export interface Snapshot {
   commitMessage: CommitMessage | null;
   /** The coder's open question while the task is `waiting_answer`, else absent. */
   question?: string;
+  /** The structured fields of that question, absent for a free-text one; cleared with `question`. */
+  ask?: DecisionAsk;
   /** The wall time spent so far (`Spent`). */
   spent: Spent<State | "gates">;
   /** The coder's notes (`factory_note`), oldest first; absent before the first. */
@@ -269,9 +274,9 @@ const REDUCERS: { [K in EntryType]: Reducer<K> } = {
       ...(ok ? { mergedFiles: files, mergedConfig: config } : {}),
     },
   "factory-state": (snapshot, { state, round, reason }, at) =>
-    snapshot && { ...snapshot, state, round, reason, at, mergeIntent: null, question: state === "waiting_answer" ? snapshot.question : undefined, spent: closeSpan(snapshot.spent, snapshot.state, at) },
+    snapshot && { ...snapshot, state, round, reason, at, mergeIntent: null, question: state === "waiting_answer" ? snapshot.question : undefined, ask: state === "waiting_answer" ? snapshot.ask : undefined, spent: closeSpan(snapshot.spent, snapshot.state, at) },
   "factory-commit-message": (snapshot, commitMessage) => snapshot && { ...snapshot, commitMessage },
-  "factory-question": (snapshot, { text }) => snapshot && { ...snapshot, question: text },
+  "factory-question": (snapshot, { text, ask }) => snapshot && { ...snapshot, question: text, ask },
   "factory-note": (snapshot, note) => snapshot && { ...snapshot, notes: [...(snapshot.notes ?? []), note] },
   "factory-push": (snapshot, { line }) => snapshot && { ...snapshot, push: line },
   "factory-timeout": (snapshot, timeout) => snapshot && { ...snapshot, timeouts: [...(snapshot.timeouts ?? []), timeout] },

@@ -88,4 +88,18 @@ describe("decisions", () => {
     expect(await callAction("decisions.list", {}, { origin })).toEqual(listed);
     await expectError(callAction("decisions.list", {}), "invalid");
   });
+
+  test("a decision on the owner's behalf is read back by its session beside the settling ones, in order", async () => {
+    const origin = `decide-behalf-${RUN}`;
+    const settled = { v: 1 as const, kind: "decision" as const, tone: "quiet" as const, title: "settled" };
+    await appendDecision(origin, settled);
+    await tool({ action: "decisions.record", what: "keep the old table", alternative: "migrate it", about: "wave-1" }, origin);
+    await tool({ action: "decisions.record", what: "retry once", alternative: "cancel the task" }, origin);
+    const { decisions } = await callAction("decisions.list", { origin });
+    expect(decisions).toEqual([
+      { at: expect.any(String), card: settled },
+      { at: expect.any(String), card: expect.objectContaining({ title: "keep the old table" }), onBehalf: { what: "keep the old table", alternative: "migrate it", about: "wave-1" } },
+      { at: expect.any(String), card: expect.objectContaining({ title: "retry once" }), onBehalf: { what: "retry once", alternative: "cancel the task" } },
+    ]);
+  });
 });

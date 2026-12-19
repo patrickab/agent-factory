@@ -108,6 +108,10 @@ export const SLOT_NAMES = ["test", "gates"] as const;
 export type SlotName = (typeof SLOT_NAMES)[number];
 /** What a runner waits for: a test-slots queue or a pi-slot. */
 export type SlotWait = SlotName | "pi-slot";
+/** One way to decide an ask; exactly one option of an ask is `recommended: true`. */
+export type DecisionOption = { label: string; implications: string; recommended?: boolean };
+/** The structured fields of an ask to the supervisor. `default`: the label of the option taken when nobody answers. */
+export type DecisionAsk = { question: string; problem: string; implications: string; options: DecisionOption[]; default?: string };
 
 // Waves
 

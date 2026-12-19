@@ -32,7 +32,7 @@ import type {
   TurnEndEvent,
   TurnEndEventResult,
 } from "@earendil-works/pi-coding-agent";
-import { arr, obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
+import { obj, oneOf, opt, str, type Static } from "@earendil-works/pi-schema";
 import type { State } from "../answers.ts";
 import { isConventionalTitle, parseCommitMessage } from "../task/commitmsg.ts";
 import { withContractsLock } from "../wave/contracts.ts";
@@ -69,6 +69,7 @@ import { applyEntry, isResting, messageText, rebuild, stateDraft, type Draft } f
 import { testFiles } from "../task/task-shape.ts";
 import { sessionTask, writeTask, type TaskRecord } from "../task/tasks.ts";
 import { errorText, FactoryError, isRecord, short } from "../base/util.ts";
+import { DECISION_ASK_PARAMS, decisionAsk, renderDecisionAsk } from "../base/decision-ask.ts";
 import type { WaveFile } from "../wave/wave-record.ts";
 import { appendWaveEvents, readWave } from "../wave/wave-store.ts";
 import { handOver } from "../wave/wave-update.ts";
@@ -82,7 +83,6 @@ import { toolError, toolText } from "./tool.ts";
 const ROLE_SECTION = "factory_role";
 /** Tag of the system prompt section that names the task's worktree and the repository's main checkout. */
 const WORKTREE_SECTION = "factory_worktree";
-const OPTION_LETTERS = "abcd";
 /** A `hashline_edit` input's file headers (`[PATH#TAG]`) and move targets (`MV PATH`); its body rows start with `+`. */
 const HASHLINE_TARGETS = /^(?:\[(.+)#[0-9A-Fa-f]{4}\]|MV\s+(.+?))\s*$/gm;
 
@@ -127,8 +127,8 @@ async function worktreeSection(cwd: string): Promise<string> {
 }
 
 const ASK_PARAMS = obj({
-  question: str({ description: "The question, self-contained: the supervisor has not seen your work" }),
-  options: opt(arr(str(), { minItems: 2, maxItems: 4, description: "The ways to choose between, short: shown as a, b, c; a one-letter answer reaches you as its text" })),
+  question: str({ description: "The question, self-contained: the supervisor has not seen your work; one line in a structured ask" }),
+  ...DECISION_ASK_PARAMS,
 });
 
 const NOTE_PARAMS = obj({
@@ -306,17 +306,22 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
       name: "factory_ask_supervisor",
       label: "Ask the supervisor",
       description:
-        "Ask whoever runs this factory task a question you cannot answer from the request or the code (a decision, missing information).\n- Your turn ends with the call; the answer arrives as the next message and you continue the same round\n- Refused next to another tool call in the same message, while a message is queued for you, and outside a running task\n- A choice: give `options` and say in the question which one you would take and why",
+        "Ask whoever runs this factory task a question you cannot answer from the request or the code (a decision, missing information).\n- Your turn ends with the call; the answer arrives as the next message and you continue the same round\n- Refused next to another tool call in the same message, while a message is queued for you, and outside a running task\n- A decision: fill `problem`, `implications` and `options` (each with its implications, exactly one `recommended`), and `default` when an option is safe to take unanswered\n- `question` alone: a free-text ask",
       promptSnippet: "Ask the task's supervisor a blocking question; the turn ends and the answer comes as the next message",
       parameters: ASK_PARAMS,
-      async execute(_toolCallId, { question: asked, options }: Static<typeof ASK_PARAMS>, _signal, _onUpdate, ctx) {
+      async execute(_toolCallId, params: Static<typeof ASK_PARAMS>, _signal, _onUpdate, ctx) {
         const fail = (text: string) => toolError(`factory_ask_supervisor: ${text}`);
         if (session.snapshot?.state !== "running") return fail("only the coder of a running task may ask");
-        if (asked.trim() === "") return fail("question must not be empty");
-        const question = options !== undefined && options.length > 0 ? [asked, ...options.map((option, index) => `${OPTION_LETTERS[index]}) ${option}`)].join("\n") : asked;
+        let ask;
+        try {
+          ask = decisionAsk(params);
+        } catch (error) {
+          return fail(errorText(error));
+        }
+        const question = ask ? renderDecisionAsk(ask) : params.question;
         if (lastAssistantToolCalls(ctx.sessionManager.getBranch()) > 1) return fail("call it alone, with no other tool call in the same message: the turn could not end with it");
         if (ctx.hasPendingMessages()) return fail("a message is queued for you: read it first, then ask if the question still stands");
-        askSupervisor(deps(ctx), session.snapshot, question);
+        askSupervisor(deps(ctx), session.snapshot, question, ask ?? undefined);
         return { ...toolText("Question recorded. Stop now: the answer arrives as the next message.", { question }), terminate: true };
       },
     });
@@ -410,11 +415,7 @@ export function createTaskSession(pi: ExtensionAPI, onTask: () => void): TaskSes
         return { action: "handled" };
       }
       // The answer to the coder's question continues its round: no rebase, so the worktree stays as the coder left it.
-      if (atRest.state === "waiting_answer") {
-        const letter = event.text.trim().toLowerCase();
-        const option = /^[a-d]$/.test(letter) ? atRest.question?.match(new RegExp(`^${letter}\\) (.*)$`, "m"))?.[1] : undefined;
-        return option === undefined ? undefined : { action: "transform", text: `${event.text.trim()}: ${option}` };
-      }
+      if (atRest.state === "waiting_answer") return;
       if (!isResting(atRest.state)) return;
       if (refusesDone(atRest.state, (await sessionRecord(ctx))?.wave ?? null)) {
         ctx.ui.notify(`factory: this task ${DONE_REFUSAL}`, "error");

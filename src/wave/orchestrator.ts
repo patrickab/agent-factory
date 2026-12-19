@@ -360,7 +360,7 @@ export async function answerQuestion(fold: WaveFold & { plan: string }, task: { 
     "",
     task.question,
     "",
-    `Answer from the code and the contracts; your last message reaches the coder as the answer. A question only the owner can answer: pass it on with ask_supervisor, then the coder waits for the supervisor.`,
+    `Answer from the code and the contracts; your last message reaches the coder as the answer. A question your code and the contracts do not settle: pass it on to the supervisor (never the owner) with ask_supervisor, as a structured ask (question, problem, implications, options with one recommended, a default when one is safe), then the coder waits for the supervisor.`,
   ].join("\n");
   const run = await orchestratorTurn(fold, { kind: "answer", subject: { task: task.key, question: task.question }, prompt: async () => ({ text: prompt }), questionTask: task.id }, deps);
   if (run === null) return null;

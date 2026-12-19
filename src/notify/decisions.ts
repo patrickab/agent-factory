@@ -1,6 +1,8 @@
 /**
  * Decisions: a supervisor's action that settles something, the notice key it answers read from state at call time,
  * and the log of a session's decisions (`decisions/<origin>.jsonl`, append-only).
+ * - The log also holds decisions the supervisor took on the owner's behalf (`decisions.record`, contract
+ *   `decision-record`): their entry carries `onBehalf`; gigachad-bot reads the shape, so it changes additively only
  * - An action declares how its cause is read (`action.ts` `decides`): a `Cause` makes the action a
  *   decision, null leaves it an action
  * - The keys are those of `notify.ts`, computed by its own functions: an answer names exactly the notice it settles
@@ -22,8 +24,11 @@ import { FactoryError } from "../base/util.ts";
 /** What a decision answers: the notice key it settles, absent when it settles nothing open. */
 export type Cause = { answers?: string };
 
-/** One decision of a session, as `decisions.list` answers it. */
-export type DecisionEntry = { at: string; card: FactoryCard };
+/** A decision taken on the owner's behalf: what was decided, the option rejected, the record id it belongs to. */
+export type OnBehalf = { what: string; alternative: string; about?: string };
+
+/** One decision of a session, as `decisions.list` answers it; `onBehalf` only on one recorded by `decisions.record`. */
+export type DecisionEntry = { at: string; card: FactoryCard; onBehalf?: OnBehalf };
 
 const cause = (answers: string | undefined): Cause => (answers === undefined ? {} : { answers });
 
@@ -94,12 +99,18 @@ const decision = record("decision", { describe: "a supervisor's decision as the 
 
 const decisionsLog = (origin: string) => new Log(decision, decisionsPath(origin), {});
 
-export async function appendDecision(origin: string, card: FactoryCard): Promise<void> {
-  await decisionsLog(origin).event({ card }, `supervisor:${origin}`);
+export async function appendDecision(origin: string, card: FactoryCard, onBehalf?: OnBehalf): Promise<void> {
+  await decisionsLog(origin).event(onBehalf === undefined ? { card } : { card, onBehalf }, `supervisor:${origin}`);
 }
 
 /** The decisions of `origin` in the order they were taken; none without a log. */
 export async function readDecisions(origin: string): Promise<DecisionEntry[]> {
   const actions = await decisionsLog(origin).since(0);
-  return actions.filter((action) => action.op === "event").map((action) => ({ at: action.at, card: action.data?.card as FactoryCard }));
+  return actions
+    .filter((action) => action.op === "event")
+    .map((action) => {
+      const onBehalf = action.data?.onBehalf as OnBehalf | undefined;
+      const card = action.data?.card as FactoryCard;
+      return onBehalf === undefined ? { at: action.at, card } : { at: action.at, card, onBehalf };
+    });
 }
