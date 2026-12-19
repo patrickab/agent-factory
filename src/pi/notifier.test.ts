@@ -71,16 +71,18 @@ async function taskOf(n: number, origin: string | null, state: string, fields: P
 /** The extension in a session `sessionId`; `branch` = the session's entries. */
 function piSession(sessionId: string, branch: { type: string; customType?: string; data?: unknown; message?: unknown; timestamp?: string }[] = []) {
   const handlers = new Map<string, (event: unknown, ctx: unknown) => unknown>();
-  const sent: { message: { customType: string; content: string; details?: unknown }; options: unknown }[] = [];
+  const sent: { message: { customType: string; content: string; display?: boolean; details?: unknown }; options: unknown }[] = [];
+  const entries: { customType: string; data: { text: string; brief: string } }[] = [];
   const pi = {
     registerCommand: () => undefined,
     registerMessageRenderer: () => undefined,
+    registerEntryRenderer: () => undefined,
     registerShortcut: () => undefined,
     registerTool: () => undefined,
     on: (name: string, handler: (event: unknown, ctx: unknown) => unknown) => handlers.set(name, handler),
-    appendEntry: () => undefined,
+    appendEntry: (customType: string, data: { text: string; brief: string }) => entries.push({ customType, data }),
     sendUserMessage: () => undefined,
-    sendMessage: (message: { customType: string; content: string; details?: unknown }, options: unknown) => sent.push({ message, options }),
+    sendMessage: (message: { customType: string; content: string; display?: boolean; details?: unknown }, options: unknown) => sent.push({ message, options }),
     setModel: async () => true,
   };
   const ctx = {
@@ -91,7 +93,7 @@ function piSession(sessionId: string, branch: { type: string; customType?: strin
   factory(pi as unknown as ExtensionAPI);
   const emit = (name: string) => handlers.get(name)?.({}, ctx);
   stops.push(() => void emit("session_shutdown"));
-  return { sent, emit };
+  return { sent, entries, emit };
 }
 
 /** A notifier of `origin` started directly; `sent` holds what it delivered, `peers` the keys of its peer notes. */
@@ -224,6 +226,17 @@ describe("the extension delivers notices", () => {
     await b.emit("session_start");
     await until(() => b.sent.length > 0);
     expect(b.sent[0].message.content).toContain(`task ${ID(2).slice(0, 8)}`);
+  });
+
+  test("the model gets a notice's brief in a hidden message; its whole text is a transcript entry", async () => {
+    await taskOf(1, "sess-A", "blocked");
+    const a = piSession("sess-A");
+    await a.emit("session_start");
+    await until(() => a.sent.length > 0);
+    const [entry] = a.entries;
+    expect(a.sent[0].message).toMatchObject({ customType: "factory-notice", content: entry.data.brief, display: false });
+    // The task's title row is the whole text's, not the brief's.
+    expect([entry.customType, entry.data.text.includes("task 1\n"), entry.data.brief.includes("task 1\n")]).toEqual(["factory-notice", true, false]);
   });
 
   test("when a record changes", async () => {

@@ -109,7 +109,7 @@ let tools;
 const loadTools = () =>
   (tools ??= (async () => {
     const byName = {};
-    const pi = { registerTool: (tool) => (byName[tool.name] = tool), on: () => {}, getAllTools: () => Object.values(byName), setActiveTools: () => {}, registerCommand: () => {}, registerMessageRenderer: () => {}, registerShortcut: () => {} };
+    const pi = { registerTool: (tool) => (byName[tool.name] = tool), on: () => {}, getAllTools: () => Object.values(byName), setActiveTools: () => {}, registerCommand: () => {}, registerMessageRenderer: () => {}, registerEntryRenderer: () => {}, registerShortcut: () => {} };
     await (await import(option("-e"))).default(pi);
     return byName;
   })());

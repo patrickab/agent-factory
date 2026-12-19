@@ -79,6 +79,7 @@ function session(cwd: string, branch: Entry[] = [], stored: Record<string, unkno
   const toolDefs = new Map<string, { name: string; execute: (...args: unknown[]) => Promise<any>; exposure?: string }>();
   const pi = {
     registerMessageRenderer: () => undefined,
+    registerEntryRenderer: () => undefined,
     registerShortcut: () => undefined,
     registerCommand: (_name: string, options: { handler: typeof commandHandler }) => {
       commandHandler = options.handler;

@@ -44,7 +44,8 @@ function scoutNotice(scout: ScoutView): Notice | null {
   if (!ended && !scout.interrupted) return null;
   const title = scoutEndTitle(scout);
   const headOnly = { ...scout, report: scout.report === null ? null : reportHead(scout.report) };
-  return notice(scoutNoticeKey(scout.id), scout.caller.id, title, () => scoutCard(headOnly, title));
+  // The report's head is the answer the supervisor started the scout for: it reaches the model whole.
+  return notice(scoutNoticeKey(scout.id), scout.caller.id, title, () => scoutCard(headOnly, title), { withText: true });
 }
 
 export const SCOUTS = namespace({

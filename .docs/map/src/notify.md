@@ -36,12 +36,12 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`Notice`](notify/notify.ts.md#interface-Notice) | type | ×9 | ×15 | `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's… | `src/notify/notify.ts:27` |
+| [`Notice`](notify/notify.ts.md#interface-Notice) | type | ×9 | ×15 | `brief` is what the agent reads (the message's `content`): at most three lines, a question whole. `text` the whole… | `src/notify/notify.ts:28` |
 | [`Cause`](notify/decisions.ts.md#interface-Cause) | type | ×2 | ×4 | What a decision answers: the notice key it settles, absent when it settles nothing open. | `src/notify/decisions.ts:23` |
-| [`scoutNoticeKey`](notify/notify.ts.md#interface-scoutNoticeKey) | function | ×2 | ×2 | The one key of a scout's report, whoever delivers it. | `src/notify/notify.ts:213-215` |
+| [`scoutNoticeKey`](notify/notify.ts.md#interface-scoutNoticeKey) | function | ×2 | ×2 | The one key of a scout's report, whoever delivers it. | `src/notify/notify.ts:216-218` |
 | [`waveCause`](notify/decisions.ts.md#interface-waveCause) | function | ×2 | ×5 | The cause of an action on wave `id`. `stages`: only a wave in one of them is settled (null: not a decision). | `src/notify/decisions.ts:61-66` |
-| [`LookedItems`](notify/notify.ts.md#interface-LookedItems) | type | ×1 | ×1 | Items a look read, by the name of the namespace (or other reader) they are for. | `src/notify/notify.ts:33` |
-| [`NamespaceNotices`](notify/notify.ts.md#interface-NamespaceNotices) | type | ×1 | ×1 | The notices of the namespaces' items, in the namespaces' order: handed in by the actions tier, which owns the… | `src/notify/notify.ts:36` |
+| [`LookedItems`](notify/notify.ts.md#interface-LookedItems) | type | ×1 | ×1 | Items a look read, by the name of the namespace (or other reader) they are for. | `src/notify/notify.ts:34` |
+| [`NamespaceNotices`](notify/notify.ts.md#interface-NamespaceNotices) | type | ×1 | ×1 | The notices of the namespaces' items, in the namespaces' order: handed in by the actions tier, which owns the… | `src/notify/notify.ts:37` |
 | [`SeenSettings`](notify/notice-look.ts.md#interface-SeenSettings) | type | ×1 | ×1 | Each repository's stored settings as a session last saw them: JSON by key. | `src/notify/notice-look.ts:35` |
 | [`appendDecision`](notify/decisions.ts.md#interface-appendDecision) | function | ×1 | ×1 |  | `src/notify/decisions.ts:97-99` |
 | [`claimNotices`](notify/notified.ts.md#interface-claimNotices) | function | ×1 | ×1 | Records a sending of each of `notices` whose key was sent `sent` times so far (0 when unset: a first delivery) and… | `src/notify/notified.ts:39-48` |
@@ -51,14 +51,15 @@
 | [`readDecisions`](notify/decisions.ts.md#interface-readDecisions) | function | ×1 | ×1 | The decisions of `origin` in the order they were taken; none without a log. | `src/notify/decisions.ts:102-105` |
 | [`taskCause`](notify/decisions.ts.md#interface-taskCause) | function | ×1 | ×4 | The cause of an action on task `id`. `asked`: only a task in `waiting_answer` or `blocked` is settled (null: not a… | `src/notify/decisions.ts:52-58` |
 
-**`Notice`** · `src/notify/notify.ts:27` · type · ×9 files · ×15 uses
+**`Notice`** · `src/notify/notify.ts:28` · type · ×9 files · ×15 uses
 
 ```ts
 export type Notice
 ```
 
-`text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
-`details.card`). `needsAnswer`: its task or wave needs attention as `tasks.wait` judges it.
+`brief` is what the agent reads (the message's `content`): at most three lines, a question whole. `text` the whole
+report as the agent's text and `card` the readable form (`cards.ts`): both for the transcript only, never the model's
+context. `needsAnswer`: its task or wave needs attention as `tasks.wait` judges it.
 `at` and `plan` (null: no plan): set by the wave and task notices only, a feature's notice is never folded.
 
 **`Cause`** · `src/notify/decisions.ts:23` · type · ×2 files · ×4 uses
@@ -69,7 +70,7 @@ export type Cause
 
 What a decision answers: the notice key it settles, absent when it settles nothing open.
 
-**`scoutNoticeKey`** · `src/notify/notify.ts:213-215` · function · ×2 files · ×2 uses
+**`scoutNoticeKey`** · `src/notify/notify.ts:216-218` · function · ×2 files · ×2 uses
 
 ```ts
 export function scoutNoticeKey(id: string): string
@@ -85,7 +86,7 @@ export async function waveCause(id: string, stages?: readonly WaveStage[]): Prom
 
 The cause of an action on wave `id`. `stages`: only a wave in one of them is settled (null: not a decision).
 
-**`LookedItems`** · `src/notify/notify.ts:33` · type · ×1 files · ×1 uses
+**`LookedItems`** · `src/notify/notify.ts:34` · type · ×1 files · ×1 uses
 
 ```ts
 export type LookedItems
@@ -93,7 +94,7 @@ export type LookedItems
 
 Items a look read, by the name of the namespace (or other reader) they are for.
 
-**`NamespaceNotices`** · `src/notify/notify.ts:36` · type · ×1 files · ×1 uses
+**`NamespaceNotices`** · `src/notify/notify.ts:37` · type · ×1 files · ×1 uses
 
 ```ts
 export type NamespaceNotices

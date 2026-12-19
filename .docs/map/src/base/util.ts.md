@@ -159,7 +159,7 @@ Invariants:
 | [`isRecord`](#interface-isRecord) | function | ×21 | ×53 |  | `src/base/util.ts:56-58` |
 | [`ifMissing`](#interface-ifMissing) | re-export | ×20 | ×46 |  | `src/base/util.ts:14` |
 | [`writeAtomic`](#interface-writeAtomic) | re-export | ×17 | ×20 |  | `src/base/util.ts:14` |
-| [`oneLine`](#interface-oneLine) | function | ×14 | ×24 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
+| [`oneLine`](#interface-oneLine) | function | ×14 | ×26 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×20 |  | `src/base/util.ts:151-153` |
 | [`outputTail`](#interface-outputTail) | function | ×12 | ×19 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
 | [`plural`](#interface-plural) | function | ×10 | ×35 |  | `src/base/util.ts:81-83` |
@@ -229,7 +229,7 @@ export function isRecord(value: unknown): value is Record<string, unknown>
 
 <a id="interface-oneLine"></a>
 
-**`oneLine`** · `src/base/util.ts:77-79` · function · ×14 files · ×24 uses
+**`oneLine`** · `src/base/util.ts:77-79` · function · ×14 files · ×26 uses
 
 ```ts
 export function oneLine(text: string): string

@@ -44,6 +44,7 @@ function session(cwd: string) {
   const pi = {
     registerCommand: () => undefined,
     registerMessageRenderer: () => undefined,
+    registerEntryRenderer: () => undefined,
     registerShortcut: () => undefined,
     registerTool: () => undefined,
     on: (name: string, handler: Handler) => handlers.set(name, handler),

@@ -260,7 +260,16 @@ export function factoryToolRenderers(view: CardSwitch) {
   };
 }
 
-/** The `factory-notice` and `brainstorm-diff` renderer and the Alt+V switch; answers the switch the `factory` tool's renderers share. */
+/** The custom type of a factory notice: its hidden message to the model and its entry in the transcript. */
+export const NOTICE_TYPE = "factory-notice";
+
+/** A notice's transcript entry: the card, the whole text and the brief the model got. */
+type NoticeEntry = { key: string; card: FactoryCard; text: string; brief: string };
+
+/**
+ * The notice and `brainstorm-diff` renderers and the Alt+V switch; answers the switch the `factory` tool's renderers share.
+ * A notice's message renderer draws the notices from before their entries, which were shown messages.
+ */
 export function registerCardRenderers(pi: ExtensionAPI, view: CardSwitch = { agentText: false }): CardSwitch {
   const renderCard: Parameters<ExtensionAPI["registerMessageRenderer"]>[1] = (message, options, theme) => {
     const card = detailsCard(message.details);
@@ -268,8 +277,14 @@ export function registerCardRenderers(pi: ExtensionAPI, view: CardSwitch = { age
     if (card === undefined) return undefined;
     return new CardComponent(card, contentText(message.content), { expanded: options.expanded, hint: options.keyHint("app.tools.expand", "to expand") }, theme, view, options.outputPad);
   };
-  pi.registerMessageRenderer("factory-notice", renderCard);
+  pi.registerMessageRenderer(NOTICE_TYPE, renderCard);
   pi.registerMessageRenderer(BRAINSTORM_DIFF, renderCard);
+  // The switch shows the brief: what the model has of the notice.
+  pi.registerEntryRenderer<NoticeEntry>(NOTICE_TYPE, (entry, options, theme) => {
+    const card = detailsCard(entry.data);
+    if (card === undefined || entry.data === undefined) return undefined;
+    return new CardComponent(card, entry.data.brief, { expanded: options.expanded, hint: options.keyHint("app.tools.expand", "to expand") }, theme, view);
+  });
   pi.registerShortcut(CARD_SWITCH_KEY, {
     description: "Factory cards: readable or the agent's text",
     handler: (ctx) => {

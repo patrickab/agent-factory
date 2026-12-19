@@ -98,6 +98,7 @@
 | [`TimelineEntry`](task/task-views.ts.md#interface-TimelineEntry) | interface | ×2 | ×3 | `coder`/`user` data is `{text}`; the others carry the `factory-*` entry's data unchanged. | `src/task/task-views.ts:117-121` |
 | [`checkTaskBody`](task/task-shape.ts.md#interface-checkTaskBody) | function | ×2 | ×2 | The body of `raw` checked and normalised; `where` starts every error (e.g. "tasks[0]"). | `src/task/task-shape.ts:72-89` |
 | [`droppedWork`](task/task-steps.ts.md#interface-droppedWork) | function | ×2 | ×3 | What removing the task would drop; refused (detail `force`) without `force` when that is anything. `landed`: its… | `src/task/task-steps.ts:44-53` |
+| [`failingTests`](task/gates.ts.md#interface-failingTests) | function | ×2 | ×2 | The failing test names in a run's output, at most `MAX_NAMES`, in order and without repeats. | `src/task/gates.ts:130-141` |
 | [`git`](task/core-test-kit.ts.md#interface-git) | function | ×2 | ×19 |  | `src/task/core-test-kit.ts:478-480` |
 | [`isConventionalTitle`](task/commitmsg.ts.md#interface-isConventionalTitle) | function | ×2 | ×2 |  | `src/task/commitmsg.ts:27-29` |
 | [`isResting`](task/state.ts.md#interface-isResting) | constant | ×2 | ×4 |  | `src/task/state.ts:26` |
@@ -167,7 +168,6 @@
 | [`dueTelling`](task/output-limits.ts.md#interface-dueTelling) | function | ×1 | ×1 | The telling due now under the task's settings, null when none; a limit absent or 0 never fires. | `src/task/output-limits.ts:64-72` |
 | [`endState`](task/ops.ts.md#interface-endState) | function | ×1 | ×4 |  | `src/task/ops.ts:114-116` |
 | [`endedLandHooksOf`](task/land-hook.ts.md#interface-endedLandHooksOf) | function | ×1 | ×1 | The ended hooks `origin` declared. | `src/task/land-hook.ts:166-177` |
-| [`failingTests`](task/gates.ts.md#interface-failingTests) | function | ×1 | ×1 | The failing test names in a run's output, at most `MAX_NAMES`, in order and without repeats. | `src/task/gates.ts:130-141` |
 | [`finishMerge`](task/ops.ts.md#interface-finishMerge) | function | ×1 | ×1 | The merge of a task in `merging`, with the entries it ends in. Started without being awaited, from `agent_settled`… | `src/task/ops.ts:269-289` |
 | [`followUpMessages`](task/state.ts.md#interface-followUpMessages) | function | ×1 | ×1 | The user's messages to the task of a session branch after its request, in order: the user `message` entries after the… | `src/task/state.ts:322-341` |
 | [`gatesSection`](task/reviewer.ts.md#interface-gatesSection) | function | ×1 | ×2 | The prompt lines on the gates the reviewed state passed (each step's command, time and output tail, which names a test… | `src/task/reviewer.ts:223-228` |
@@ -555,6 +555,14 @@ export async function droppedWork(record: TaskRecord, force: boolean, landed = f
 
 What removing the task would drop; refused (detail `force`) without `force` when that is anything. `landed`: its
 commits are merged whatever its branch holds (a done task of a merged wave: squashed or rebased, they are copies there).
+
+**`failingTests`** · `src/task/gates.ts:130-141` · function · ×2 files · ×2 uses
+
+```ts
+export function failingTests(output: string): string[]
+```
+
+The failing test names in a run's output, at most `MAX_NAMES`, in order and without repeats.
 
 **`git`** · `src/task/core-test-kit.ts:478-480` · function · ×2 files · ×19 uses
 
@@ -1073,14 +1081,6 @@ export async function endedLandHooksOf(origin: string): Promise<LandHookEnd[]>
 ```
 
 The ended hooks `origin` declared.
-
-**`failingTests`** · `src/task/gates.ts:130-141` · function · ×1 files · ×1 uses
-
-```ts
-export function failingTests(output: string): string[]
-```
-
-The failing test names in a run's output, at most `MAX_NAMES`, in order and without repeats.
 
 **`finishMerge`** · `src/task/ops.ts:269-289` · function · ×1 files · ×1 uses
 

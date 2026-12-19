@@ -4,6 +4,8 @@
  * waves; `/factory-defaults`). All of its state is this session's: none is shared with the task's kind.
  * - `end` when the session gets a task: its notifier stops and the widget goes, a task's own session delivers nothing
  * - The widget only in the interactive terminal UI: not in RPC, JSON or print mode
+ * - A notice reaches the model as its brief only (a hidden message); the whole notice is a custom entry, which Pi
+ *   shows and never sends to the model: a report costs no context
  */
 import type { BeforeAgentStartEvent, BeforeAgentStartEventResult, ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
@@ -19,6 +21,7 @@ import { defaultsCommand } from "./defaults-command.ts";
 import { registerSupervisorMapRead } from "./map-tools.ts";
 import { startNotifier, type Notifier } from "./notifier.ts";
 import { registerScoutTool, type ScoutTracker } from "./scout-tool.ts";
+import { NOTICE_TYPE } from "./cards-tui.ts";
 import { detailTarget, showDetail, type DetailTarget } from "./task-detail-tui.ts";
 
 /** Key of the widget above the editor that lists the session's waves. */
@@ -195,7 +198,11 @@ export function createSupervisorSession(pi: ExtensionAPI, scouts: ScoutTracker):
         origin: ctx.sessionManager.getSessionId(),
         repo,
         lastTurnAt: lastAssistantTimestamp(ctx.sessionManager.getBranch()),
-        send: (text, notice, startsTurn) => pi.sendMessage({ customType: "factory-notice", content: text, display: true, details: { key: notice.key, card: notice.card } }, { triggerTurn: startsTurn }),
+        send: (text, notice, startsTurn) => {
+          // The whole notice is a transcript entry, never sent to the model; the hidden message carries the brief.
+          pi.appendEntry(NOTICE_TYPE, { key: notice.key, card: notice.card, text: notice.text, brief: text });
+          pi.sendMessage({ customType: NOTICE_TYPE, content: text, display: false, details: { key: notice.key, card: notice.card } }, { triggerTurn: startsTurn });
+        },
         skipScout: (id) => scouts.waiting.has(id),
         // A session that gets its task stops this notifier (`end`).
         isTaskSession: () => false,

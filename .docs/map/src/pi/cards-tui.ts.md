@@ -2,7 +2,7 @@
 
 Draws FactoryCards in Pi's TUI (notices, brainstorm diffs, factory tool results) with an agent-text switch.
 
-The only module that draws a card. `cardLines` renders a card collapsed (limited rows, finding counts, 8 text lines) or expanded; `CardComponent` caches by width and by the switch state read at render time; `factoryToolRenderers` gives the `factory` tool its call/result rendering; `registerCardRenderers` registers the `factory-notice` and `brainstorm-diff` message renderers and the Alt+V shortcut that toggles every card between readable and the agent's text.
+The only module that draws a card. `cardLines` renders a card collapsed (limited rows, finding counts, 8 text lines) or expanded; `CardComponent` caches by width and by the switch state read at render time; `factoryToolRenderers` gives the `factory` tool its call/result rendering; `registerCardRenderers` registers the notice and `brainstorm-diff` message renderers, the notice entry renderer, and the Alt+V shortcut that toggles every card between readable and the agent's text.
 
 Consumes:
 - base/card.ts FactoryCard
@@ -11,15 +11,17 @@ Consumes:
 - util.ts dollars, duration, splitTitle
 
 Provides:
-- FACTORY_ICON, CARD_SWITCH_KEY, CardSwitch, CardTheme
+- FACTORY_ICON, CARD_SWITCH_KEY, NOTICE_TYPE (`factory-notice`), CardSwitch, CardTheme
 - cardLines, agentTextLines, CardComponent
 - asCard, detailsCard, contentText
 - factoryToolRenderers, registerCardRenderers
 
 Invariants:
 - No line is wider than the width it renders at
-- A message without a valid v1 card falls back to Pi's own rendering
+- A message or entry without a valid v1 card falls back to Pi's own rendering
 - The switch is read at render time so a toggle redraws cards already shown
+- A notice entry's agent-text view shows its `brief`: exactly what the model has
+- The notice message renderer stays for notices from before entries (shown messages)
 
 ## Directory
 
@@ -34,6 +36,7 @@ Invariants:
 ## Imported by
 
 - [`src/pi/index.ts`](index.ts.md)
+- [`src/pi/supervisor-session.ts`](supervisor-session.ts.md)
 - [`src/pi/tool.ts`](tool.ts.md)
 
 ## Interfaces
@@ -41,8 +44,9 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`CardSwitch`](#interface-CardSwitch) | interface | ×1 | ×1 | The session's switch: `agentText` shows the agent's text in place of every card. | `src/pi/cards-tui.ts:27-29` |
+| [`NOTICE_TYPE`](#interface-NOTICE_TYPE) | constant | ×1 | ×2 | The custom type of a factory notice: its hidden message to the model and its entry in the transcript. | `src/pi/cards-tui.ts:264` |
 | [`factoryToolRenderers`](#interface-factoryToolRenderers) | function | ×1 | ×1 | The `factory` tool's `renderCall` and `renderResult`. | `src/pi/cards-tui.ts:243-261` |
-| [`registerCardRenderers`](#interface-registerCardRenderers) | function | ×1 | ×1 | The `factory-notice` and `brainstorm-diff` renderer and the Alt+V switch; answers the switch the `factory` tool's… | `src/pi/cards-tui.ts:264-282` |
+| [`registerCardRenderers`](#interface-registerCardRenderers) | function | ×1 | ×1 | The notice and `brainstorm-diff` renderers and the Alt+V switch; answers the switch the `factory` tool's renderers… | `src/pi/cards-tui.ts:273-297` |
 | [`CARD_SWITCH_KEY`](#interface-CARD_SWITCH_KEY) | constant | ×0 | ×0 | The key that toggles every card between readable and the agent's text. | `src/pi/cards-tui.ts:17` |
 | [`CardComponent`](#interface-CardComponent) | class | ×0 | ×0 | One card, readable or the agent's text as the switch says at render time; `pad` columns on both sides. | `src/pi/cards-tui.ts:214-240` |
 | [`CardRenderOptions`](#interface-CardRenderOptions) | interface | ×0 | ×0 |  | `src/pi/cards-tui.ts:31-35` |
@@ -64,6 +68,16 @@ export interface CardSwitch
 
 The session's switch: `agentText` shows the agent's text in place of every card.
 
+<a id="interface-NOTICE_TYPE"></a>
+
+**`NOTICE_TYPE`** · `src/pi/cards-tui.ts:264` · constant · ×1 files · ×2 uses
+
+```ts
+export const NOTICE_TYPE
+```
+
+The custom type of a factory notice: its hidden message to the model and its entry in the transcript.
+
 <a id="interface-factoryToolRenderers"></a>
 
 **`factoryToolRenderers`** · `src/pi/cards-tui.ts:243-261` · function · ×1 files · ×1 uses
@@ -76,13 +90,14 @@ The `factory` tool's `renderCall` and `renderResult`.
 
 <a id="interface-registerCardRenderers"></a>
 
-**`registerCardRenderers`** · `src/pi/cards-tui.ts:264-282` · function · ×1 files · ×1 uses
+**`registerCardRenderers`** · `src/pi/cards-tui.ts:273-297` · function · ×1 files · ×1 uses
 
 ```ts
 export function registerCardRenderers(pi: ExtensionAPI, view: CardSwitch = { agentText: false }): CardSwitch
 ```
 
-The `factory-notice` and `brainstorm-diff` renderer and the Alt+V switch; answers the switch the `factory` tool's renderers share.
+The notice and `brainstorm-diff` renderers and the Alt+V switch; answers the switch the `factory` tool's renderers share.
+A notice's message renderer draws the notices from before their entries, which were shown messages.
 
 <a id="interface-CARD_SWITCH_KEY"></a>
 

@@ -24,6 +24,7 @@ function fakePi() {
     getAllTools: () => [...tools.values()].map((tool) => ({ name: tool.name })),
     setActiveTools: (names: string[]) => { state.active = names; },
     registerMessageRenderer: () => {},
+    registerEntryRenderer: () => {},
     registerCommand: () => {},
     registerShortcut: () => {},
     appendEntry: () => {},

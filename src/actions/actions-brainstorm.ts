@@ -36,7 +36,7 @@ function architectNotice(view: PlanView): Notice[] {
   const title = `the architect of ${view.plan} ${turn.state}`;
   const next = { label: "next", text: "write the plan record or one of its specifications (brainstorm) to retry" };
   const error = turn.error ?? "the runner ended during the turn";
-  return [{ ...notice(key, turn.origin, title, () => card("action", "attention", title, { text: error, rows: [next] })), needsAnswer: true }];
+  return [{ ...notice(key, turn.origin, title, () => card("action", "attention", title, { text: error, rows: [next] }), { withText: true }), needsAnswer: true }];
 }
 
 const OPENED_TEXT = [

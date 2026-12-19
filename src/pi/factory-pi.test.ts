@@ -47,6 +47,7 @@ async function loadedPi() {
     setActiveTools: (names: string[]) => (state.active = names),
     registerCommand: noop,
     registerMessageRenderer: noop,
+    registerEntryRenderer: noop,
     registerShortcut: noop,
   };
   await factoryAgent(pi as unknown as ExtensionAPI);

@@ -37,7 +37,7 @@ Invariants:
 | --- | --- | --- | --- | --- | --- |
 | [`agentError`](#interface-agentError) | function | ×3 | ×3 | An error as one line: `code: message · next: the way out`. | `src/views/agent-view.ts:47-49` |
 | [`factoryToolError`](#interface-factoryToolError) | function | ×3 | ×4 | A failed tool call as the agent's one line; an error that is not a `FactoryError` is `failed`. | `src/views/agent-view.ts:52-55` |
-| [`scrub`](#interface-scrub) | function | ×2 | ×3 | A home directory as `~`, any other absolute path as `&lt;path>`, a uuid (task, wave, session) as its short id. With… | `src/views/agent-view.ts:18-21` |
+| [`scrub`](#interface-scrub) | function | ×2 | ×6 | A home directory as `~`, any other absolute path as `&lt;path>`, a uuid (task, wave, session) as its short id. With… | `src/views/agent-view.ts:18-21` |
 
 <a id="interface-agentError"></a>
 
@@ -61,7 +61,7 @@ A failed tool call as the agent's one line; an error that is not a `FactoryError
 
 <a id="interface-scrub"></a>
 
-**`scrub`** · `src/views/agent-view.ts:18-21` · function · ×2 files · ×3 uses
+**`scrub`** · `src/views/agent-view.ts:18-21` · function · ×2 files · ×6 uses
 
 ```ts
 export function scrub(text: string, keepPaths = false): string

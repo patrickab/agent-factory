@@ -2,7 +2,7 @@
 
 scouts.start and scouts.get over the scout domain, plus the supervisor's notice of an ended scout.
 
-`start` refuses when run inside a scout (SCOUT_ID_ENV set), validates the concern, resolves dir (repo or cwd), finds caller/plan/wave overrides via scoutCallerOf, checks tier (supervisor only: mini|small) and calls sendScout; with `wait` blocks via waitForScout (15 min max). `get` answers one scout's view. The notice (key from scoutNoticeKey) goes only to session callers and carries only the report head (up to the first later section: RESULT, ANSWERS); section names come from prompts.ts.
+`start` refuses when run inside a scout (SCOUT_ID_ENV set), validates the concern, resolves dir (repo or cwd), finds caller/plan/wave overrides via scoutCallerOf, checks tier (supervisor only: mini|small) and calls sendScout; with `wait` blocks via waitForScout (15 min max). `get` answers one scout's view. The notice (key from scoutNoticeKey) goes only to session callers and carries only the report head (up to the first later section: RESULT, ANSWERS); that head reaches the model whole in the notice's brief, being the answer the scout was started for.
 
 Consumes:
 - sendScout, scoutView, scoutDirOf, waitForScout, scoutTier, SCOUT_LENGTHS, SUPERVISOR_SCOUT_TIERS, SCOUT_ID_ENV from src/agents/scouts.ts
@@ -41,11 +41,11 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`SCOUTS`](#interface-SCOUTS) | constant | ×1 | ×1 |  | `src/actions/actions-scouts.ts:50-104` |
+| [`SCOUTS`](#interface-SCOUTS) | constant | ×1 | ×1 |  | `src/actions/actions-scouts.ts:51-105` |
 
 <a id="interface-SCOUTS"></a>
 
-**`SCOUTS`** · `src/actions/actions-scouts.ts:50-104` · constant · ×1 files · ×1 uses
+**`SCOUTS`** · `src/actions/actions-scouts.ts:51-105` · constant · ×1 files · ×1 uses
 
 ```ts
 export const SCOUTS

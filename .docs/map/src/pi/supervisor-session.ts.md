@@ -2,10 +2,11 @@
 
 The supervisor (task-less) session part of the extension: notifier, waves widget, brainstorm tools, commands.
 
-Used while a Pi session holds no task. Registers the `scout` tool, supervisor `map_read`, tool-failure recording and `/factory-defaults` (outside a factory pi); on session start starts the notifier (sends notices as `factory-notice` messages, only a startsTurn one triggers a turn) and registers brainstorm tools; draws the mouse-scrollable waves widget in the TUI only; handles `/factory models|show|waves`; injects the brainstorm diff before user turns. `end()` runs when the session gets a task: notifier stops and widget goes.
+Used while a Pi session holds no task. Registers the `scout` tool, supervisor `map_read`, tool-failure recording and `/factory-defaults` (outside a factory pi); on session start starts the notifier and registers brainstorm tools; draws the mouse-scrollable waves widget in the TUI only; handles `/factory models|show|waves`; injects the brainstorm diff before user turns. Each notice becomes a `factory-notice` custom entry (card, full text, brief: shown, never sent to the model) plus a hidden `factory-notice` message whose content is the brief; only a startsTurn one triggers a turn. `end()` runs when the session gets a task: notifier stops and widget goes.
 
 Consumes:
 - notifier.ts startNotifier
+- cards-tui.ts NOTICE_TYPE
 - brainstorm-session.ts
 - scout-tool.ts
 - map-tools.ts registerSupervisorMapRead
@@ -23,6 +24,8 @@ Invariants:
 - The widget exists only in the interactive TUI, not RPC/JSON/print
 - The old notifier stops before the new one starts, with no await between
 - A factory pi never registers scout/map/failure hooks here (factory-agent.ts does)
+- A notice's full text never enters the model's context: only its brief is in the message
+- The hidden message keeps `details {key, card}`: cardsToRule counts rulings from it
 
 ## Directory
 
@@ -35,6 +38,7 @@ Invariants:
 - [`src/base/util.ts`](../base/util.ts.md)
 - [`src/pi/agent-values.ts`](agent-values.ts.md)
 - [`src/pi/brainstorm-session.ts`](brainstorm-session.ts.md)
+- [`src/pi/cards-tui.ts`](cards-tui.ts.md)
 - [`src/pi/defaults-command.ts`](defaults-command.ts.md)
 - [`src/pi/map-tools.ts`](map-tools.ts.md)
 - [`src/pi/notifier.ts`](notifier.ts.md)
@@ -52,13 +56,13 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`SUPERVISOR_VERBS`](#interface-SUPERVISOR_VERBS) | constant | ×1 | ×1 | The `/factory` verbs of a supervisor; every other verb is the task session's. | `src/pi/supervisor-session.ts:31` |
-| [`createSupervisorSession`](#interface-createSupervisorSession) | function | ×1 | ×1 | The supervisor session of `pi`; `scouts` is the extension's scout tracker. | `src/pi/supervisor-session.ts:66-230` |
-| [`SupervisorSession`](#interface-SupervisorSession) | interface | ×0 | ×0 | The supervisor session's part of the extension: `pi/index.ts` runs its hooks while the session holds no task. | `src/pi/supervisor-session.ts:54-63` |
+| [`SUPERVISOR_VERBS`](#interface-SUPERVISOR_VERBS) | constant | ×1 | ×1 | The `/factory` verbs of a supervisor; every other verb is the task session's. | `src/pi/supervisor-session.ts:34` |
+| [`createSupervisorSession`](#interface-createSupervisorSession) | function | ×1 | ×1 | The supervisor session of `pi`; `scouts` is the extension's scout tracker. | `src/pi/supervisor-session.ts:69-237` |
+| [`SupervisorSession`](#interface-SupervisorSession) | interface | ×0 | ×0 | The supervisor session's part of the extension: `pi/index.ts` runs its hooks while the session holds no task. | `src/pi/supervisor-session.ts:57-66` |
 
 <a id="interface-SUPERVISOR_VERBS"></a>
 
-**`SUPERVISOR_VERBS`** · `src/pi/supervisor-session.ts:31` · constant · ×1 files · ×1 uses
+**`SUPERVISOR_VERBS`** · `src/pi/supervisor-session.ts:34` · constant · ×1 files · ×1 uses
 
 ```ts
 export const SUPERVISOR_VERBS: readonly string[]
@@ -68,7 +72,7 @@ The `/factory` verbs of a supervisor; every other verb is the task session's.
 
 <a id="interface-createSupervisorSession"></a>
 
-**`createSupervisorSession`** · `src/pi/supervisor-session.ts:66-230` · function · ×1 files · ×1 uses
+**`createSupervisorSession`** · `src/pi/supervisor-session.ts:69-237` · function · ×1 files · ×1 uses
 
 ```ts
 export function createSupervisorSession(pi: ExtensionAPI, scouts: ScoutTracker): SupervisorSession
@@ -78,7 +82,7 @@ The supervisor session of `pi`; `scouts` is the extension's scout tracker.
 
 <a id="interface-SupervisorSession"></a>
 
-**`SupervisorSession`** · `src/pi/supervisor-session.ts:54-63` · interface · ×0 files · ×0 uses
+**`SupervisorSession`** · `src/pi/supervisor-session.ts:57-66` · interface · ×0 files · ×0 uses
 
 ```ts
 export interface SupervisorSession

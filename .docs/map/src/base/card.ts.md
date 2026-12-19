@@ -53,7 +53,7 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`card`](#interface-card) | function | ×17 | ×55 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
-| [`FactoryCard`](#interface-FactoryCard) | interface | ×13 | ×50 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
+| [`FactoryCard`](#interface-FactoryCard) | interface | ×13 | ×53 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
 | [`CardRow`](#interface-CardRow) | type | ×3 | ×11 |  | `src/base/card.ts:9` |
 | [`CardTask`](#interface-CardTask) | type | ×3 | ×5 | A wave's task; `commit` the one it landed, absent when it landed none. | `src/base/card.ts:14` |
 | [`CardFinding`](#interface-CardFinding) | type | ×2 | ×4 |  | `src/base/card.ts:10` |
@@ -75,7 +75,7 @@ The card with no undefined field, no empty list and no empty text, inside its sp
 
 <a id="interface-FactoryCard"></a>
 
-**`FactoryCard`** · `src/base/card.ts:32-64` · interface · ×13 files · ×50 uses
+**`FactoryCard`** · `src/base/card.ts:32-64` · interface · ×13 files · ×53 uses
 
 ```ts
 export interface FactoryCard

@@ -27,7 +27,7 @@ export interface NotifierOptions {
   origin: string;
   /** The primary checkout of the session's cwd; absent: outside a repository. */
   repo?: string;
-  /** `text` is the agent's; `notice` holds its key and card (`details` of the message). */
+  /** `text` is the agent's (the notice's brief); `notice` holds its key, card and whole text for the transcript. */
   send: (text: string, notice: Notice, startsTurn: boolean) => void;
   /** Checked on every look: a session that became a task's own delivers nothing. */
   isTaskSession: () => boolean;
@@ -113,14 +113,14 @@ export function startNotifier(options: NotifierOptions): Notifier {
         options.onError?.(error);
         continue;
       }
-      send(notice.text, notice, false);
+      send(notice.brief, notice, false);
     }
   };
 
   /** Sends a look's claimed notices: only the last starts a turn, when one of them needs an answer. */
   const deliver = (notices: readonly Notice[]) => {
     const startsTurn = notices.some((notice) => notice.needsAnswer || notice.startsTurn);
-    notices.forEach((notice, index) => send(notice.text, notice, startsTurn && index === notices.length - 1));
+    notices.forEach((notice, index) => send(notice.brief, notice, startsTurn && index === notices.length - 1));
   };
 
   const once = async () => {

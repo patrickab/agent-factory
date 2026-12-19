@@ -5,6 +5,8 @@
  *   must not be reported as failed
  * - Tone `attention` only for what needs a ruling; everything else is `quiet`
  * - `lineNotice`: a notice that only informs reaches the agent as one line; it reads details through actions
+ * - A notice's `brief` is all the agent reads of it (at most three lines, a question whole); its `text` and card are
+ *   the transcript's, never the model's context
  * - `FactoryCard.cost` is in cents, every other cost in unrounded dollars. A card has no undefined field and no empty list: it survives a JSON round trip unchanged
  */
 import { scrub } from "./agent-view.ts";
@@ -44,7 +46,7 @@ import { CHARS_PER_TOKEN } from "../agents/agent-contexts.ts";
 import { timeoutText } from "../base/run.ts";
 import type { ScoutView } from "../agents/scouts.ts";
 import { isFinal } from "../task/state.ts";
-import { selectionText } from "../task/gates.ts";
+import { failingTests, selectionText } from "../task/gates.ts";
 import { dollars, duration, kiloTokens, oneLine, plural, short, toCents } from "../base/util.ts";
 import { card, type CardFinding, type CardKind, type CardRow, type CardSpecification, type CardTask, type CardTone, type FactoryCard } from "../base/card.ts";
 
@@ -713,14 +715,73 @@ export function present(build: () => FactoryCard | FactoryCard[], fallback: stri
   }
 }
 
+/** Rows a notice's brief keeps: why its subject stopped and which gate step failed. */
+const BRIEF_ROW_LABELS = ["why", "interrupted tasks", "gates failed", "failing", "error"];
+/** Characters a brief keeps of one row or line; the details hold the rest. */
+const BRIEF_PART_CHARS = 160;
+/** A line of a gate's output that names an error, when no failing test is named. */
+const ERROR_LINE = /\berror\b/i;
+
+function clipped(text: string): string {
+  const line = oneLine(text);
+  return line.length <= BRIEF_PART_CHARS ? line : `${line.slice(0, BRIEF_PART_CHARS - 1)}…`;
+}
+
+/** The one line of a failure's output that decides what to do: its first failing test, else its first error line. */
+function failingLine(output: string): string | undefined {
+  const failingTest = failingTests(output)[0];
+  if (failingTest !== undefined) return `failing test: ${failingTest}`;
+  return output.split("\n").find((line) => ERROR_LINE.test(line));
+}
+
+/** Where the agent reads what a card's brief leaves out: its log or report file, else the action that shows its subject. */
+function detailsOf({ kind, id, rows = [] }: FactoryCard): string | undefined {
+  const file = rows.find((row) => row.label === "log" || row.label === "report")?.text;
+  if (file !== undefined) return file;
+  if (id === undefined) return undefined;
+  if (kind === "task") return `tasks.get id=${id}`;
+  if (kind === "wave" || kind === "contract") return `waves.get id=${id}`;
+  if (kind === "scout") return `scouts.get id=${id}`;
+  return undefined;
+}
+
+/**
+ * How a notice's brief departs from its card: `withText` keeps the card's text verbatim (a question or message the
+ * supervisor acts on exactly); `details` names where the rest is read when the card cannot (a plan's store).
+ */
+export type BriefOptions = { withText?: boolean; details?: string };
+
+/**
+ * What the agent reads of a notice, at most three lines: the card's head; why it stopped and the failing line of its
+ * output; `next:` and where the details are. `withText` keeps the card's text whole between them: the question the
+ * supervisor answers exactly. The whole card reaches people only (`pi/supervisor-session.ts`).
+ */
+function brief(built: FactoryCard, { withText = false, details = detailsOf(built) }: BriefOptions): string {
+  const rows = built.rows ?? [];
+  const output = withText ? undefined : built.text && failingLine(built.text);
+  const landing = built.landing === undefined ? [] : [`landing: ${built.landing.target} at ${built.landing.sha}`];
+  const facts = [...landing, ...rows.filter((row) => BRIEF_ROW_LABELS.includes(row.label)).map((row) => `${row.label}: ${row.text}`), ...(output === undefined ? [] : [output])];
+  const next = rows.filter((row) => row.label === "next").map((row) => `next: ${row.text}`);
+  // The details keep their path: it is what the agent reads next.
+  const ending = [...next.map((line) => scrub(line)), ...(details === undefined ? [] : [`details: ${scrub(details, true)}`])];
+  const lines = [
+    cardHead(built),
+    ...(facts.length === 0 ? [] : [`  ${facts.map(clipped).join(" · ")}`]),
+    ...(withText && built.text !== undefined ? [built.text.trimEnd()] : []),
+  ];
+  const endingLine = ending.length === 0 ? "" : `\n  ${ending.map(oneLine).join(" · ")}`;
+  return `factory: ${scrub(lines.join("\n"))}${endingLine}`;
+}
+
 /** The notice `key` to `origin` of the card `build` makes; a card that cannot be built is a quiet one titled `title`. */
-export function notice(key: string, origin: string, title: string, build: () => FactoryCard): Notice {
+export function notice(key: string, origin: string, title: string, build: () => FactoryCard, options: BriefOptions = {}): Notice {
   const { card, text } = present(build, title);
-  return { key, origin, text: `factory: ${text}`, card, needsAnswer: false };
+  return { key, origin, text: `factory: ${text}`, brief: brief(card, options), card, needsAnswer: false };
 }
 
 /** `notice`, its text one line (`cardLine`): for a notice that only informs, details stay with `waves.get`. */
 export function lineNotice(key: string, origin: string, title: string, build: () => FactoryCard): Notice {
   const { card } = present(build, title);
-  return { key, origin, text: `factory: ${scrub(cardLine(card))}`, card, needsAnswer: false };
+  const text = `factory: ${scrub(cardLine(card))}`;
+  return { key, origin, text, brief: text, card, needsAnswer: false };
 }

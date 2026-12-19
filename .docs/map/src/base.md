@@ -62,8 +62,8 @@
 | [`isRecord`](base/util.ts.md#interface-isRecord) | function | ×19 | ×47 |  | `src/base/util.ts:56-58` |
 | [`card`](base/card.ts.md#interface-card) | function | ×17 | ×55 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
 | [`ifMissing`](base/util.ts.md#interface-ifMissing) | re-export | ×16 | ×38 |  | `src/base/util.ts:14` |
-| [`oneLine`](base/util.ts.md#interface-oneLine) | function | ×14 | ×24 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
-| [`FactoryCard`](base/card.ts.md#interface-FactoryCard) | interface | ×13 | ×50 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
+| [`oneLine`](base/util.ts.md#interface-oneLine) | function | ×14 | ×26 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
+| [`FactoryCard`](base/card.ts.md#interface-FactoryCard) | interface | ×13 | ×53 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
 | [`writeAtomic`](base/util.ts.md#interface-writeAtomic) | re-export | ×13 | ×15 |  | `src/base/util.ts:14` |
 | [`nonEmpty`](base/util.ts.md#interface-nonEmpty) | function | ×12 | ×20 |  | `src/base/util.ts:151-153` |
 | [`recordRunFact`](base/run-facts.ts.md#interface-recordRunFact) | function | ×11 | ×14 | Appends one fact; never throws: a failed write is a tool failure of the factory and the caller goes on. | `src/base/run-facts.ts:196-202` |
@@ -272,7 +272,7 @@ The card with no undefined field, no empty list and no empty text, inside its sp
 
 **`ifMissing`** · `src/base/util.ts:14` · re-export · ×16 files · ×38 uses
 
-**`oneLine`** · `src/base/util.ts:77-79` · function · ×14 files · ×24 uses
+**`oneLine`** · `src/base/util.ts:77-79` · function · ×14 files · ×26 uses
 
 ```ts
 export function oneLine(text: string): string
@@ -280,7 +280,7 @@ export function oneLine(text: string): string
 
 One line: each newline with the whitespace around it becomes one space (git output in an error).
 
-**`FactoryCard`** · `src/base/card.ts:32-64` · interface · ×13 files · ×50 uses
+**`FactoryCard`** · `src/base/card.ts:32-64` · interface · ×13 files · ×53 uses
 
 ```ts
 export interface FactoryCard

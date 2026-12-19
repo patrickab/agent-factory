@@ -60,6 +60,7 @@ function session(cwd: string, branch: { customType: string; data: unknown }[]) {
   const pi = {
     registerCommand: () => undefined,
     registerMessageRenderer: () => undefined,
+    registerEntryRenderer: () => undefined,
     registerShortcut: () => undefined,
     registerTool: (tool: Tool) => tools.set(tool.name, tool),
     on: (name: string, handler: (event: any, ctx: any) => unknown) => handlers.set(name, handler),

@@ -2,7 +2,7 @@
 
 Delivers factory notices into a Pi session: watches files, calls `notices.pending`, sends, feeds the widget.
 
-`startNotifier` runs looks (one `notices.pending` call via `factoryCall`) whenever watched dirs/files change (debounced 500 ms) plus a 60 s fallback for dead runners; looks never overlap. It keeps what only this process knows (final delivered tasks/waves skipped while their file stamp is unchanged, reported scouts, settled peers, settings seen) and passes it into each call; makes claimed retries (`waves.retry`/`tasks.retry`) and looks again; sends notices, only the last starting a turn when any needs an answer; calls `onWaves` with the tree input.
+`startNotifier` runs looks (one `notices.pending` call via `factoryCall`) whenever watched dirs/files change (debounced 500 ms) plus a 60 s fallback for dead runners; looks never overlap. It keeps what only this process knows (final delivered tasks/waves skipped while their file stamp is unchanged, reported scouts, settled peers, settings seen) and passes it into each call; makes claimed retries (`waves.retry`/`tasks.retry`) and looks again; sends each notice's brief with the notice itself, only the last starting a turn when any needs an answer; calls `onWaves` with the tree input.
 
 Consumes:
 - tool.ts factoryCall (notices.pending, waves.retry, tasks.retry)
@@ -19,6 +19,7 @@ Invariants:
 - A failed retry is not repeated; the next look reports the interruption
 - A session that became a task's own delivers nothing (isTaskSession checked every look)
 - `.log` files are not watched triggers
+- `send` gets the notice's brief as the agent's text, never its full text
 
 ## Directory
 

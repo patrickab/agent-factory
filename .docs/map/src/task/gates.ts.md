@@ -63,9 +63,9 @@ Invariants:
 | [`TestSelection`](#interface-TestSelection) | type | ×3 | ×3 | What a step said it ran: `selected` of `total` test files, or every test for `all`, the reason. | `src/task/gates.ts:41` |
 | [`selectionText`](#interface-selectionText) | function | ×3 | ×3 | A selection for reading: `12/103` or `all: &lt;reason>`. | `src/task/gates.ts:65-67` |
 | [`GateRecord`](#interface-GateRecord) | type | ×2 | ×3 | Whose gate run it is, as its gate fact names it (contract run-facts). | `src/task/gates.ts:77` |
+| [`failingTests`](#interface-failingTests) | function | ×2 | ×2 | The failing test names in a run's output, at most `MAX_NAMES`, in order and without repeats. | `src/task/gates.ts:130-141` |
 | [`GateRun`](#interface-GateRun) | interface | ×1 | ×2 |  | `src/task/gates.ts:69-74` |
 | [`GateTree`](#interface-GateTree) | interface | ×1 | ×1 |  | `src/task/gates.ts:79-93` |
-| [`failingTests`](#interface-failingTests) | function | ×1 | ×1 | The failing test names in a run's output, at most `MAX_NAMES`, in order and without repeats. | `src/task/gates.ts:130-141` |
 | [`gateStep`](#interface-gateStep) | function | ×1 | ×1 | A command's result as a gate step (`flaky` null: it did not pass on a rerun). | `src/task/gates.ts:230-234` |
 | [`innerReruns`](#interface-innerReruns) | function | ×1 | ×1 | What the output's last line, its trailer (`rerunsTrailer`), says the step reran: `flaky` (passed then), `failing`… | `src/task/gates.ts:107-121` |
 | [`rerunsTrailer`](#interface-rerunsTrailer) | function | ×1 | ×1 | The trailer line of a step that reran `flaky` (passed then) and `reran` (failed again) itself; null when it reran… | `src/task/gates.ts:99-101` |
@@ -122,6 +122,16 @@ export type GateRecord
 
 Whose gate run it is, as its gate fact names it (contract run-facts).
 
+<a id="interface-failingTests"></a>
+
+**`failingTests`** · `src/task/gates.ts:130-141` · function · ×2 files · ×2 uses
+
+```ts
+export function failingTests(output: string): string[]
+```
+
+The failing test names in a run's output, at most `MAX_NAMES`, in order and without repeats.
+
 <a id="interface-GateRun"></a>
 
 **`GateRun`** · `src/task/gates.ts:69-74` · interface · ×1 files · ×2 uses
@@ -137,16 +147,6 @@ export interface GateRun
 ```ts
 export interface GateTree
 ```
-
-<a id="interface-failingTests"></a>
-
-**`failingTests`** · `src/task/gates.ts:130-141` · function · ×1 files · ×1 uses
-
-```ts
-export function failingTests(output: string): string[]
-```
-
-The failing test names in a run's output, at most `MAX_NAMES`, in order and without repeats.
 
 <a id="interface-gateStep"></a>
 

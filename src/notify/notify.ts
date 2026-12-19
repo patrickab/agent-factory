@@ -20,11 +20,12 @@ import type { WaveView } from "../answers.ts";
 import { awaitsRuling, awaitsWaveRuling, isAnsweredAt, isRoundsBlock, milestoneEnded, openOrchestratorQuestionIndex, tagPrefix, untoldContractChanges, untoldMessages, waveFinal, waveTasksMerged, type WaveEvent, type WaveFile } from "../wave/wave-record.ts";
 
 /**
- * `text` is what the agent reads (the message's `content`), `card` the readable form (`cards.ts`, the message's
- * `details.card`). `needsAnswer`: its task or wave needs attention as `tasks.wait` judges it.
+ * `brief` is what the agent reads (the message's `content`): at most three lines, a question whole. `text` the whole
+ * report as the agent's text and `card` the readable form (`cards.ts`): both for the transcript only, never the model's
+ * context. `needsAnswer`: its task or wave needs attention as `tasks.wait` judges it.
  * `at` and `plan` (null: no plan): set by the wave and task notices only, a feature's notice is never folded.
  */
-export type Notice = { key: string; origin: string; text: string; card: FactoryCard; needsAnswer: boolean; startsTurn?: true; at?: string; plan?: string | null };
+export type Notice = { key: string; origin: string; text: string; brief: string; card: FactoryCard; needsAnswer: boolean; startsTurn?: true; at?: string; plan?: string | null };
 
 /** A wave as notifications judge it: its view and the kinds and times of its log's events. */
 export type NoticeWave = { view: WaveView; events: readonly { kind: string; at?: string }[] };
@@ -57,7 +58,8 @@ export function taskNotice(task: TaskView, origin: string): Notice | null {
   if (event === null) return null;
   const what = event === "waiting_answer" ? TASK_EVENTS[event] : event === "interrupted" ? `task ${short(task.id)} was interrupted` : `task ${short(task.id)} ${TASK_EVENTS[event]}`;
   const key = `task:${task.id}:${event}:${task.round ?? 0}@${task.at ?? ""}`;
-  return stamped(notice(key, origin, what, () => taskCard(task, what, "attention")), task.plan, task.at ?? undefined);
+  const asks = event === "waiting_answer" ? { withText: true } : {};
+  return stamped(notice(key, origin, what, () => taskCard(task, what, "attention"), asks), task.plan, task.at ?? undefined);
 }
 
 const WAVE_STAGE_EVENTS: Partial<Record<WaveView["stage"], string>> = {
@@ -140,7 +142,7 @@ function unreadNotices({ view, events }: NoticeWave, origin: string): Notice[] {
   const title = `message to the orchestrator of wave ${view.tag}, which takes no turn while the wave is ${view.stage}`;
   const messages = untold.map(({ text }, position) => {
     const index = messageIndices[messageIndices.length - untold.length + position];
-    const message = { ...notice(`wave:${view.id}:message:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text })), startsTurn: true as const };
+    const message = { ...notice(`wave:${view.id}:message:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text }), { withText: true }), startsTurn: true as const };
     return stamped(message, view.plan, log[index].at);
   });
   const done = view.tasks.filter((task) => task.state === "done").map((task) => task.key);
@@ -177,7 +179,8 @@ function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskI
         // A landing note from before notes carried the plan's card was delivered already.
         if (noteCard === undefined) return [];
         const planCard = noteCard;
-        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, planCard.title, () => planCard), startsTurn: true }];
+        const details = view.plan === null ? {} : { details: `plans.report plan=${view.plan}` };
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, planCard.title, () => planCard, details), startsTurn: true }];
       }
       if (by === "plan_failed") {
         const title = `plans.finish of wave ${view.tag}'s plan did not land`;
@@ -186,17 +189,17 @@ function reviewerNotices({ view, events }: NoticeWave, origin: string, openTaskI
       if (by === "orchestrator" && taskId === null) {
         const title = `the orchestrator of wave ${view.tag} asks: answer it with waves.message`;
         const needsAnswer = !isAnsweredAt(events, index) && !waveFinal(view.stage);
-        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, title, text, "waves.message")), needsAnswer }];
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, title, text, "waves.message"), { withText: true }), needsAnswer }];
       }
       if (by === "orchestrator") {
         const title = `the orchestrator of wave ${view.tag} passes on the question of task ${short(taskId)}: answer it with tasks.message`;
         // A done task refuses tasks.message: the question is closed, a reminder would repeat it forever.
         const needsAnswer = taskId !== null && openTaskIds.has(taskId) && !waveFinal(view.stage);
-        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, title, text, "tasks.message")), needsAnswer }];
+        return [{ ...notice(`wave:${view.id}:note:${index}`, origin, title, () => attentionCard(view, title, text, "tasks.message"), { withText: true }), needsAnswer }];
       }
       if (to !== undefined) {
         const title = `task ${short(taskId ?? "")} of wave ${view.tag} hands over to task ${to}, which has ended: route it`;
-        return [notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text }))];
+        return [notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "attention", title, { tag: view.tag, id: short(view.id), text }), { withText: true })];
       }
       const title = `the reviewer of wave ${view.tag} notes${taskId === null ? "" : ` (reviewing task ${short(taskId)})`}`;
       return [notice(`wave:${view.id}:note:${index}`, origin, title, () => card("wave", "quiet", title, { tag: view.tag, id: short(view.id), text }))];

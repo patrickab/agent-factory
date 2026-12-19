@@ -262,3 +262,28 @@ test("a notice wakes the supervisor only when a plan is done, something went wro
     for (const part of holds) expect(notice.text).toContain(part);
   }
 });
+
+test("a notice's brief stays short and leaves its report to the transcript; a question keeps its text whole", () => {
+  const BRIEF_CHARS = 600;
+  const merge = { at: "t", from: "a", to: "b", subjects: ["feat: one"] };
+  const openPoints = Array.from({ length: 40 }, (_, index) => `major: OPEN-POINT-${index} a reviewer left for later (src/file-${index}.ts:1)`);
+  const landingCard = card("plan", "quiet", "plan p landed", { tag: "p", cost: 1234, landing: { sha: "abc12345", subject: "feat: p", target: "main" }, summary: [{ title: "open points", items: openPoints }] });
+  const planNote = { kind: "note", by: "plan", taskId: null, text: "", card: landingCard } as { kind: string };
+  const [landed] = pendingNotices([], [wave({ stage: "merged", plan: "r/p", merge }, [{ kind: "stage" }, planNote])]).filter((notice) => notice.key.includes(":note:"));
+  const gateLog = [...Array.from({ length: 200 }, (_, index) => `LOG-LINE-${index}`), "(fail) notify > keeps the brief short [1.00ms]"].join("\n");
+  const failedGate = { at: "t", phase: "merge" as const, passed: false, wallMs: 1, log: gateLog };
+  const [blocked] = pendingNotices([], [wave({ stage: "blocked", reason: "gates", detail: "merge gates failed", gates: [failedGate] })]);
+  const scouts = [{ id: "s1", concern: "SCOUT-CONCERN of the wave", state: "done" as const, usage: null, context: null }];
+  const question = { kind: "note", by: "orchestrator", taskId: null, text: "Which branch?\nmain or dev" } as { kind: string };
+  const [asks] = pendingNotices([], [wave({ goal: "deliver a thing", scouts }, [{ kind: "tasks" }, { kind: "stage" }, question])]);
+  const cases: [string, Notice, boolean, string[], string[]][] = [
+    ["a plan landed", landed, true, ["plan p landed", "plans.report plan=r/p"], ["OPEN-POINT-39"]],
+    ["a wave blocked by its gates", blocked, true, ["merge", "notify > keeps the brief short", "waves.get"], ["LOG-LINE-199"]],
+    ["an orchestrator asks", asks, false, ["Which branch?\nmain or dev", "waves.message"], ["SCOUT-CONCERN"]],
+  ];
+  for (const [name, notice, isBounded, briefHolds, transcriptOnly] of cases) {
+    if (isBounded) expect([name, notice.brief.length <= BRIEF_CHARS]).toEqual([name, true]);
+    for (const part of briefHolds) expect([name, notice.brief]).toEqual([name, expect.stringContaining(part)]);
+    for (const part of transcriptOnly) expect([name, notice.brief.includes(part), notice.text.includes(part) || JSON.stringify(notice.card).includes(part)]).toEqual([name, false, true]);
+  }
+});
