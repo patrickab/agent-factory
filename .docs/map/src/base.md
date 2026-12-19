@@ -8,24 +8,25 @@
 
 ## Contents
 
-| Name                                                     | Description |
-| -------------------------------------------------------- | --- |
-| [`card.ts`](base/card.ts.md)                             | The FactoryCard view model (v1) types and the `card()` builder every factory event uses. |
-| [`config.ts`](base/config.ts.md)                         | Parses factory.yaml and role prompts as the task's base commit holds them; runs after_create hooks. |
-| [`draft.ts`](base/draft.ts.md)                           | Drafts a factory.yaml from the shipped template, filling gates from factory/gates.sh when present. |
-| [`factory.template.yaml`](base/factory.template.yaml.md) | The shipped factory.yaml template with commented guidance on hooks, gates and test-selecting task gates. |
-| [`git.ts`](base/git.ts.md)                               | Thin git facts over the command runner: snapshots, merge-trees, task bases, diffs, worktree state. |
-| [`job.ts`](base/job.ts.md)                               | Detached job lifecycle (pid lock, start, read state, stop, run) for proofs, land hooks, scouts, architect. |
-| [`lock.ts`](base/lock.ts.md)                             | Pid-lock helpers for runners: re-exports memory-store locks, finds a lock's runner, starts and hands off runners. |
-| [`models.ts`](base/models.ts.md)                         | The user-level list of allowed provider/model ids (models.yaml) and the `/factory models` command. |
-| [`run-facts.ts`](base/run-facts.ts.md)                   | The recorded run facts (contract run-facts): their types and enumerations, the one writer (`recordRunFact`,… |
-| [`run.ts`](base/run.ts.md)                               | Runs pipeline commands in their own process group with bounded output, timeouts and cancel. |
-| [`session-move.ts`](base/session-move.ts.md)             | Keeps a pi session's cwd stable via a symlink folder repointed at the current pi-slot, rewriting stale paths. |
-| [`settings.ts`](base/settings.ts.md)                     | Per-repository settings table, tier/role model resolution over defaults.yaml, agent config and factory home paths. |
-| [`spawn.ts`](base/spawn.ts.md)                           | Detached spawn of factory runners (optionally in a systemd user scope) with log output, plus stop helpers. |
-| [`store-test-kit.ts`](base/store-test-kit.ts.md)         | Test kit: seeds and reads memory stores synchronously in memory-store's on-disk format. |
-| [`store.ts`](base/store.ts.md)                           | The one in-process wrapper over the memory-store library: apply, create, read, facts, ls. |
-| [`util.ts`](base/util.ts.md)                             | Shared small helpers: FactoryError, error/text/unit formatters, usage sums, byId lookup, path scrubbing. |
+| Name                                                         | Description |
+| ------------------------------------------------------------ | --- |
+| [`card.ts`](base/card.ts.md)                                 | The FactoryCard view model (v1) types and the `card()` builder every factory event uses. |
+| [`config.ts`](base/config.ts.md)                             | Parses factory.yaml and role prompts as the task's base commit holds them; runs after_create hooks. |
+| [`dependency-checkouts.ts`](base/dependency-checkouts.ts.md) | Cross-repository dependencies of a plan wave as read-only shared checkouts, linked into every directory where the… |
+| [`draft.ts`](base/draft.ts.md)                               | Drafts a factory.yaml from the shipped template, filling gates from factory/gates.sh when present. |
+| [`factory.template.yaml`](base/factory.template.yaml.md)     | The shipped factory.yaml template with commented guidance on hooks, gates and test-selecting task gates. |
+| [`git.ts`](base/git.ts.md)                                   | Thin git facts over the command runner: snapshots, merge-trees, task bases, diffs, worktree state. |
+| [`job.ts`](base/job.ts.md)                                   | Detached job lifecycle (pid lock, start, read state, stop, run) for proofs, land hooks, scouts, architect. |
+| [`lock.ts`](base/lock.ts.md)                                 | Pid-lock helpers for runners: re-exports memory-store locks, finds a lock's runner, starts and hands off runners. |
+| [`models.ts`](base/models.ts.md)                             | The user-level list of allowed provider/model ids (models.yaml) and the `/factory models` command. |
+| [`run-facts.ts`](base/run-facts.ts.md)                       | The recorded run facts (contract run-facts): their types and enumerations, the one writer (`recordRunFact`,… |
+| [`run.ts`](base/run.ts.md)                                   | Runs pipeline commands in their own process group with bounded output, timeouts and cancel. |
+| [`session-move.ts`](base/session-move.ts.md)                 | Keeps a pi session's cwd stable via a symlink folder repointed at the current pi-slot, rewriting stale paths. |
+| [`settings.ts`](base/settings.ts.md)                         | Per-repository settings table, tier/role model resolution over defaults.yaml, agent config and factory home paths. |
+| [`spawn.ts`](base/spawn.ts.md)                               | Detached spawn of factory runners (optionally in a systemd user scope) with log output, plus stop helpers. |
+| [`store-test-kit.ts`](base/store-test-kit.ts.md)             | Test kit: seeds and reads memory stores synchronously in memory-store's on-disk format. |
+| [`store.ts`](base/store.ts.md)                               | The one in-process wrapper over the memory-store library: apply, create, read, facts, ls. |
+| [`util.ts`](base/util.ts.md)                                 | Shared small helpers: FactoryError, error/text/unit formatters, usage sums, byId lookup, path scrubbing. |
 
 ## Imports from
 
@@ -51,20 +52,20 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](base/util.ts.md#interface-FactoryError) | class | ×69 | ×237 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](base/util.ts.md#interface-errorText) | function | ×38 | ×92 |  | `src/base/util.ts:52-54` |
-| [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×32 | ×140 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
+| [`FactoryError`](base/util.ts.md#interface-FactoryError) | class | ×69 | ×239 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](base/util.ts.md#interface-errorText) | function | ×38 | ×93 |  | `src/base/util.ts:52-54` |
+| [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×32 | ×142 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
 | [`short`](base/util.ts.md#interface-short) | function | ×29 | ×122 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
 | [`git`](base/git.ts.md#interface-git) | function | ×27 | ×133 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
 | [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | type | ×21 | ×40 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
 | [`factoryHome`](base/settings.ts.md#interface-factoryHome) | function | ×20 | ×22 |  | `src/base/settings.ts:203-205` |
 | [`isRecord`](base/util.ts.md#interface-isRecord) | function | ×19 | ×47 |  | `src/base/util.ts:56-58` |
-| [`card`](base/card.ts.md#interface-card) | function | ×17 | ×54 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
-| [`ifMissing`](base/util.ts.md#interface-ifMissing) | re-export | ×16 | ×37 |  | `src/base/util.ts:14` |
+| [`card`](base/card.ts.md#interface-card) | function | ×17 | ×55 | The card with no undefined field, no empty list and no empty text, inside its specifications too. | `src/base/card.ts:74-79` |
+| [`ifMissing`](base/util.ts.md#interface-ifMissing) | re-export | ×16 | ×38 |  | `src/base/util.ts:14` |
 | [`oneLine`](base/util.ts.md#interface-oneLine) | function | ×14 | ×24 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`FactoryCard`](base/card.ts.md#interface-FactoryCard) | interface | ×13 | ×50 | Version 1 (contract `cards`). A renderer ignores fields it does not know. | `src/base/card.ts:32-64` |
+| [`writeAtomic`](base/util.ts.md#interface-writeAtomic) | re-export | ×13 | ×15 |  | `src/base/util.ts:14` |
 | [`nonEmpty`](base/util.ts.md#interface-nonEmpty) | function | ×12 | ×20 |  | `src/base/util.ts:151-153` |
-| [`writeAtomic`](base/util.ts.md#interface-writeAtomic) | re-export | ×12 | ×14 |  | `src/base/util.ts:14` |
 | [`recordRunFact`](base/run-facts.ts.md#interface-recordRunFact) | function | ×11 | ×14 | Appends one fact; never throws: a failed write is a tool failure of the factory and the caller goes on. | `src/base/run-facts.ts:196-202` |
 | [`outputTail`](base/util.ts.md#interface-outputTail) | function | ×10 | ×13 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
 | [`plural`](base/util.ts.md#interface-plural) | function | ×10 | ×35 |  | `src/base/util.ts:81-83` |
@@ -75,13 +76,13 @@
 | [`unlockFile`](base/lock.ts.md#interface-unlockFile) | re-export | ×9 | ×11 |  | `src/base/lock.ts:18` |
 | [`CommandResult`](base/run.ts.md#interface-CommandResult) | interface | ×7 | ×17 |  | `src/base/run.ts:37-51` |
 | [`isBusy`](base/util.ts.md#interface-isBusy) | re-export | ×7 | ×8 |  | `src/base/util.ts:14` |
+| [`loadTaskFiles`](base/config.ts.md#interface-loadTaskFiles) | function | ×7 | ×9 | `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does… | `src/base/config.ts:158-168` |
 | [`nulList`](base/git.ts.md#interface-nulList) | function | ×7 | ×11 |  | `src/base/git.ts:51-53` |
 | [`Exec`](base/run.ts.md#interface-Exec) | type | ×6 | ×30 |  | `src/base/run.ts:53` |
 | [`NO_USAGE`](base/util.ts.md#interface-NO_USAGE) | constant | ×6 | ×8 |  | `src/base/util.ts:114` |
 | [`RunFacts`](base/run-facts.ts.md#interface-RunFacts) | type | ×6 | ×8 |  | `src/base/run-facts.ts:61-71` |
 | [`addUsage`](base/util.ts.md#interface-addUsage) | function | ×6 | ×8 | `a` plus `b`, null when both are. | `src/base/util.ts:117` |
 | [`dollars`](base/util.ts.md#interface-dollars) | function | ×6 | ×28 | `$2.10`; `?` for an unknown cost. | `src/base/util.ts:105-107` |
-| [`loadTaskFiles`](base/config.ts.md#interface-loadTaskFiles) | function | ×6 | ×8 | `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does… | `src/base/config.ts:158-168` |
 | [`primaryCheckout`](base/git.ts.md#interface-primaryCheckout) | function | ×6 | ×10 | Primary checkout of the repository `cwd` belongs to, and its git directory (where the merge lock lives). | `src/base/git.ts:66-69` |
 | [`taskBase`](base/git.ts.md#interface-taskBase) | function | ×6 | ×12 | The commit the task's own change sits on: its stack commit, else the merge base of HEAD and its target branch. What is… | `src/base/git.ts:155-157` |
 | [`JobKind`](base/job.ts.md#interface-JobKind) | interface | ×5 | ×5 | A kind of detached job; its own module (proofs, land hooks, scouts, architect) owns its paths and its record. | `src/base/job.ts:16-31` |
@@ -95,7 +96,7 @@
 | [`startJob`](base/job.ts.md#interface-startJob) | function | ×5 | ×5 | Starts job `id`'s runner under its lock: `declare` runs while this process holds it, `discard` undoes it when the… | `src/base/job.ts:40-66` |
 | [`stopProcesses`](base/spawn.ts.md#interface-stopProcesses) | function | ×5 | ×5 | Ends the runners `find` lists: SIGTERM, SIGKILL after 10 s, an error after 10 s more. Each pass signals the ones it has… | `src/base/spawn.ts:126-142` |
 | [`CommandRunner`](base/run.ts.md#interface-CommandRunner) | class | ×4 | ×5 |  | `src/base/run.ts:158-188` |
-| [`FactoryConfig`](base/config.ts.md#interface-FactoryConfig) | interface | ×4 | ×6 |  | `src/base/config.ts:15-44` |
+| [`FactoryConfig`](base/config.ts.md#interface-FactoryConfig) | interface | ×4 | ×7 |  | `src/base/config.ts:15-44` |
 | [`FactoryErrorCode`](base/util.ts.md#interface-FactoryErrorCode) | type | ×4 | ×4 |  | `src/base/util.ts:25` |
 | [`WAVE_TIERS`](base/settings.ts.md#interface-WAVE_TIERS) | constant | ×4 | ×5 | The tiers a role and a wave's task may run on: mini serves only supervisor scouts and `tasks.start` tasks. | `src/base/settings.ts:25` |
 | [`byId`](base/util.ts.md#interface-byId) | function | ×4 | ×4 | The item whose id is `id` or starts with it; an empty id is `invalid`, none `not_found`, several `invalid`. | `src/base/util.ts:140-149` |
@@ -114,6 +115,7 @@
 | [`dropPackageSnapshots`](base/git.ts.md#interface-dropPackageSnapshots) | function | ×3 | ×3 | Deletes the package snapshots of the worktree `path` (btrfs subvolumes, `agent-subvol` when on PATH), for a caller that… | `src/base/git.ts:300-302` |
 | [`facts`](base/store.ts.md#interface-facts) | function | ×3 | ×4 | The facts of the memory `path`, newest first; none when it does not exist. | `src/base/store.ts:67-75` |
 | [`jsonLines`](base/util.ts.md#interface-jsonLines) | re-export | ×3 | ×4 |  | `src/base/util.ts:14` |
+| [`linkDependencies`](base/dependency-checkouts.ts.md#interface-linkDependencies) | function | ×3 | ×3 | Makes `&lt;dir>/.deps/` hold exactly a link per dependency to its shared read-only checkout of `plan` (the plan name),… | `src/base/dependency-checkouts.ts:28-37` |
 | [`lockRunner`](base/lock.ts.md#interface-lockRunner) | function | ×3 | ×3 | The runner holding the lock file `path`: its pid when that process runs with `id` among its arguments, else null. | `src/base/lock.ts:30-34` |
 | [`settingsSchema`](base/settings.ts.md#interface-settingsSchema) | function | ×3 | ×3 | The settings `scope` takes, each optional, no other key: an action's param and the check of a stored file. | `src/base/settings.ts:71-73` |
 | [`snapshotCommit`](base/git.ts.md#interface-snapshotCommit) | function | ×3 | ×3 | The working tree of `root` (`snapshotTree`) as a commit on HEAD; no branch, index or file is touched. | `src/base/git.ts:104-108` |
@@ -188,6 +190,7 @@
 | [`procStart`](base/lock.ts.md#interface-procStart) | re-export | ×1 | ×1 |  | `src/base/lock.ts:18` |
 | [`protectedPaths`](base/config.ts.md#interface-protectedPaths) | function | ×1 | ×1 | The paths of `paths` that a protected glob matches, and every rendered map file whatever the globs. | `src/base/config.ts:138-141` |
 | [`readRunFacts`](base/run-facts.ts.md#interface-readRunFacts) | function | ×1 | ×2 | The recorded facts of one wave (plus the spec inputs of the plan its `wave` fact names, and its sessions' context… | `src/base/run-facts.ts:260-269` |
+| [`removePlanCheckouts`](base/dependency-checkouts.ts.md#interface-removePlanCheckouts) | function | ×1 | ×1 | Removes every shared checkout of `plan` (git worktree remove in its repository, then the folder). | `src/base/dependency-checkouts.ts:40-49` |
 | [`removeUntracked`](base/git.ts.md#interface-removeUntracked) | function | ×1 | ×1 | Deletes the untracked files of `root` that are not ignored. Never `-x`: ignored files (caches, deps) stay. | `src/base/git.ts:197-199` |
 | [`saveModels`](base/models.ts.md#interface-saveModels) | function | ×1 | ×1 | Checks each id (`provider/model`, else `invalid`), drops repeats (first one kept), writes atomically. | `src/base/models.ts:43-45` |
 | [`settingsPath`](base/settings.ts.md#interface-settingsPath) | function | ×1 | ×1 | `repo` is the primary checkout's absolute path. Encoded, so no two paths share a file. | `src/base/settings.ts:222-224` |
@@ -201,7 +204,7 @@
 | [`worktreeChangedPaths`](base/git.ts.md#interface-worktreeChangedPaths) | function | ×1 | ×1 | The paths that differ between `base` and the working tree of `root` (`snapshotTree`: untracked files included). | `src/base/git.ts:237-239` |
 | [`writeStore`](base/store-test-kit.ts.md#interface-writeStore) | function | ×1 | ×1 |  | `src/base/store-test-kit.ts:27-39` |
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×69 files · ×237 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×69 files · ×239 uses
 
 ```ts
 export class FactoryError extends Error
@@ -209,13 +212,13 @@ export class FactoryError extends Error
 
 One sentence with a code (`core.ts` names them).
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×38 files · ×92 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×38 files · ×93 uses
 
 ```ts
 export function errorText(error: unknown): string
 ```
 
-**`runCommand`** · `src/base/run.ts:156` · constant · ×32 files · ×140 uses
+**`runCommand`** · `src/base/run.ts:156` · constant · ×32 files · ×142 uses
 
 ```ts
 export const runCommand: Exec
@@ -259,7 +262,7 @@ export function factoryHome(): string
 export function isRecord(value: unknown): value is Record<string, unknown>
 ```
 
-**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×54 uses
+**`card`** · `src/base/card.ts:74-79` · function · ×17 files · ×55 uses
 
 ```ts
 export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft = {}): FactoryCard
@@ -267,7 +270,7 @@ export function card(kind: CardKind, tone: CardTone, title: string, draft: Draft
 
 The card with no undefined field, no empty list and no empty text, inside its specifications too.
 
-**`ifMissing`** · `src/base/util.ts:14` · re-export · ×16 files · ×37 uses
+**`ifMissing`** · `src/base/util.ts:14` · re-export · ×16 files · ×38 uses
 
 **`oneLine`** · `src/base/util.ts:77-79` · function · ×14 files · ×24 uses
 
@@ -285,13 +288,13 @@ export interface FactoryCard
 
 Version 1 (contract `cards`). A renderer ignores fields it does not know.
 
+**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×13 files · ×15 uses
+
 **`nonEmpty`** · `src/base/util.ts:151-153` · function · ×12 files · ×20 uses
 
 ```ts
 export function nonEmpty(value: unknown): string | undefined
 ```
-
-**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×12 files · ×14 uses
 
 **`recordRunFact`** · `src/base/run-facts.ts:196-202` · function · ×11 files · ×14 uses
 
@@ -352,6 +355,14 @@ export interface CommandResult
 
 **`isBusy`** · `src/base/util.ts:14` · re-export · ×7 files · ×8 uses
 
+**`loadTaskFiles`** · `src/base/config.ts:158-168` · function · ×7 files · ×9 uses
+
+```ts
+export async function loadTaskFiles(exec: Exec, root: string, base: string): Promise<TaskFiles>
+```
+
+`factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does not parse.
+
 **`nulList`** · `src/base/git.ts:51-53` · function · ×7 files · ×11 uses
 
 ```ts
@@ -391,14 +402,6 @@ export function dollars(cost: number | null): string
 ```
 
 `$2.10`; `?` for an unknown cost.
-
-**`loadTaskFiles`** · `src/base/config.ts:158-168` · function · ×6 files · ×8 uses
-
-```ts
-export async function loadTaskFiles(exec: Exec, root: string, base: string): Promise<TaskFiles>
-```
-
-`factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does not parse.
 
 **`primaryCheckout`** · `src/base/git.ts:66-69` · function · ×6 files · ×10 uses
 
@@ -506,7 +509,7 @@ has not yet: a runner that appears meanwhile (a task's runner that ends pokes it
 export class CommandRunner
 ```
 
-**`FactoryConfig`** · `src/base/config.ts:15-44` · interface · ×4 files · ×6 uses
+**`FactoryConfig`** · `src/base/config.ts:15-44` · interface · ×4 files · ×7 uses
 
 ```ts
 export interface FactoryConfig
@@ -643,6 +646,14 @@ export async function facts(store: string, path: string): Promise<{ id: string; 
 The facts of the memory `path`, newest first; none when it does not exist.
 
 **`jsonLines`** · `src/base/util.ts:14` · re-export · ×3 files · ×4 uses
+
+**`linkDependencies`** · `src/base/dependency-checkouts.ts:28-37` · function · ×3 files · ×3 uses
+
+```ts
+export async function linkDependencies(dir: string, plan: string, dependencies: readonly WaveDependency[]): Promise<void>
+```
+
+Makes `<dir>/.deps/` hold exactly a link per dependency to its shared read-only checkout of `plan` (the plan name), creating checkouts that are missing.
 
 **`lockRunner`** · `src/base/lock.ts:30-34` · function · ×3 files · ×3 uses
 
@@ -1218,6 +1229,14 @@ export async function readRunFacts(scope: { wave: string } | "all"): Promise<Run
 The recorded facts of one wave (plus the spec inputs of the plan its `wave` fact names, and its sessions' context
 changes) or of every wave.
 An empty store answers empty lists; a record file that exists but cannot be read throws.
+
+**`removePlanCheckouts`** · `src/base/dependency-checkouts.ts:40-49` · function · ×1 files · ×1 uses
+
+```ts
+export async function removePlanCheckouts(plan: string): Promise<void>
+```
+
+Removes every shared checkout of `plan` (git worktree remove in its repository, then the folder).
 
 **`removeUntracked`** · `src/base/git.ts:197-199` · function · ×1 files · ×1 uses
 

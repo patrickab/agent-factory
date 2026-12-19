@@ -12,7 +12,8 @@ wave lands on its target as a whole. Agents and hosts reach one core (`src/core.
 | **round** | A coder turn; in a wave, then gates and the reviewer; a failed round returns to the coder, up to `maxRounds`; `outputReportTokens` asks a report, `outputStopTokens` ends it `blocked` (`output limit`) |
 | **gates** | The target's `factory.yaml` commands that must pass on exactly the tree that lands |
 | **wave** | Tasks on the branch `<target>-<tag with / as ->`, started by `after`, reviewed and landed by the runner as one commit, task commits under `refs/factory/waves/<tag>-<id>`; a `goal` wave gets an orchestrator writing its tasks |
-| **plan, specification** | A plan is approved in the brainstorm; each specification is one wave's goal. Its waves build on the plan's central branch, landing on the target once every wave is final |
+| **plan, specification** | A plan is approved in the brainstorm; each specification is one wave's goal. Its waves build on the plan's central branch. A plan over several repositories lands once every specification is merged, in builds-on order; a failure stops the rest with a notice; landing never rebases the plan's commits |
+| **dependency** | A wave's cross-repository dependency is a (repository, merged commit) pair, provided read-only at `.deps/<repo dir name>` in every directory of the wave (never committed), shared under `<home>/deps/<plan name>/`, removed once the plan landed. The pushed plan branch only serves git-URL pinning |
 | **point** | Something a reviewer or coder noted that no round acted on (minor finding, note, handover to an ended task), `open` or `closed`, kept in the brainstorm |
 | **contract** | Facts a wave's tasks work by, in the plan's store; architect and orchestrators write them, the supervisor changes them, a change reaches each wave listing it |
 | **map** | The repository's directory overviews and per-file notes, each unexplored, stale, check or current. Scouts, coders and documenters write notes; agents read it with `map_read`, launch contexts by role |
@@ -54,11 +55,9 @@ wave lands on its target as a whole. Agents and hosts reach one core (`src/core.
 
 ## Numbers
 
-- Every cost, time and count comes from `src/agents/metrics.ts`: one run per agent, from its records' sessions
+- Every cost, time and count comes from `src/agents/metrics.ts`
 - Costs are unrounded dollars in every answer; a card's `cost` is the one field in cents
 - What cannot be known (an agent's session file is gone) is `null`, never 0: left out of sums, named in `unknown`
-- Every per-task number names its window (plans spanned); a table's foot sums its rows
-- The per-wave agent table (`waves.table`): `VIEWS.md`, "The wave table"
 
 ## The supervisor's loop
 
@@ -82,13 +81,13 @@ The repository's contract with the factory, read from a target-branch commit, no
 | `merge_gates` | every check and suite: once per wave at its review (default: `gates`) |
 | `protected` | globs the coder must not touch (default `.factory/**`) |
 | `push` | push a landed target upstream (default `true`) |
-| `render_map` | a landing first commits the rendered map if changed (`.docs/module-map.md`, `.docs/map/`), before `push` and `after_land`; never blocks; protected (default `true`) |
+| `render_map` | a landing first commits the rendered map if changed (`.docs/module-map.md`, `.docs/map/`), before `push` and `after_land`; never blocks (default `true`) |
 | `preview` | clients only |
 
 Other keys are refused by name. A gate step exits 0 to pass, 75 for a broken environment, else fails;
-a failed step runs once more; passing then is `flaky`.
+a failed step reruns once; passing then is `flaky`.
 
-Task gate runs (`gates` in a round or at a task's merge, `task_gates`) get `FACTORY_BASE` (the commit the change is measured against) and `FACTORY_CHANGED` (a file of the changed paths); both or neither. `merge_gates`, gate proofs, the plan branch's gates and landings get neither and run the whole suite: a reduced run never decides a landing. A step may print `factory-tests: <selected>/<total>` or `factory-tests: all <reason>`; the task records it; the exit code alone judges.
+Task gate runs (`gates` in a round or at a task's merge, `task_gates`) get `FACTORY_BASE` (the commit the change is measured against) and `FACTORY_CHANGED` (a file of the changed paths); both or neither. `merge_gates`, gate proofs, the plan branch's gates and landings get neither and run the whole suite: a reduced run never decides a landing.
 
 ## Install
 
@@ -102,8 +101,7 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 ```
 
 - On PATH: `pi`, `git`, `bun`, `sh`, `awk`, `flock`, `sleep`; optional `agent-worktree`, `systemd-run`, `memory-store`. Linux only
-- The target branch needs a committed `factory.yaml` (`/factory init` drafts one); set the models first: `factory models.set '{"models":["provider/model"]}'`
-- Pi and gigachad-bot's pi-host run each action in a child of the CLI they loaded; the extension's hooks, tools and widget stay loaded until restart
+- The target branch needs a committed `factory.yaml` (`/factory init` drafts one); set models first: `factory models.set '{"models":["provider/model"]}'`
 
 ## Where state lives
 
@@ -119,7 +117,8 @@ ln -s ~/.pi/agent/factory/releases/current/src/cli.ts ~/.local/bin/factory
 | `<home>/scouts/<caller>/<id>/` | a scout's brief, session and report; `queue.lock` per caller |
 | `<home>/proofs/` | gate proofs: `<id>.jsonl`, `.log`, `.failing.log`, `.runner.lock` |
 | `<home>/land-hooks/` | `after_land` runs: `<id>.json`, `.log`, `.exit`, `.runner.lock` |
-| `<home>/landings/` | logs of a plan landing's fix-wave steps |
+| `<home>/deps/<plan>/` | shared read-only checkouts of a plan's dependencies, `<repo>/<commit>` |
+| `<home>/landings/` | plan landing logs |
 | `<home>/notified.jsonl` | every notice delivered |
 | `<home>/tool-failures.jsonl` | failed tool calls of planless agents |
 | `<home>/cache/sessions/` | a cache only |

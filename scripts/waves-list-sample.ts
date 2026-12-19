@@ -35,12 +35,12 @@ Object.assign(process.env, {
 try {
   const { markBrainstormSession, openBrainstorm } = await import("../src/plan/brainstorm.ts");
   const { callAction } = await import("../src/core.ts");
-  const { createPlanStore, planNameOf } = await import("../src/plan/plan-store.ts");
+  const { createPlanStore } = await import("../src/plan/plan-store.ts");
   const { orchestratorHome } = await import("../src/wave/orchestrator.ts");
   const { appendPlanEvent } = await import("../src/plan/plan-state.ts");
   const { writeTask } = await import("../src/task/tasks.ts");
   const { recordWaveKept } = await import("../src/wave/wave-kept.ts");
-  const { appendWaveEvent, createWave, waveReviewsDir } = await import("../src/wave/wave-store.ts");
+  const { appendWaveEvent, createWave, planNameOf, waveReviewsDir } = await import("../src/wave/wave-store.ts");
   type State = import("../src/answers.ts").State;
   type TaskRecord = import("../src/task/tasks.ts").TaskRecord;
 

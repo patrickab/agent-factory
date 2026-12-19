@@ -5,7 +5,7 @@ Process-wide state of the wave runner's steps: stop flag, command runner, stage-
 Holds the runner process's module state (a `CommandRunner`, `stopping`, an abort controller, the review pi-slot lease) and the one stage change (`moveStage`), a compare-and-append on the stage left, with the choosers (`choice`) stages return. Stage modules import it; nothing outside the runner's modules should.
 
 Consumes:
-- wave-store appendWaveEvents
+- wave-store appendWaveEvents, waveSlotDependencies
 - wave-kept recordWaveKept
 - pool/pi-slots acquireSlot
 - base/run CommandRunner; base/git abortLeftoverRebase; task/merge saveDeadTaskWork
@@ -21,6 +21,7 @@ Invariants:
 - Stage detail is stored path-free: review folder named by wave, repo paths relative, other absolute paths `<path>`; the original goes to the log
 - Entering a final stage records the wave's kept record
 - A stage change that finds the wave left `from` records nothing
+- The review slot links the wave's cross-repository dependencies, so its review and merge gates see them
 
 State:
 - module-level `stopping`, `stopped`, `runner`, `reviewLease` (one runner process = one wave)
@@ -62,16 +63,16 @@ State:
 | [`Chooser`](#interface-Chooser) | type | ×2 | ×5 | Chooses a stage change from the wave's fold read under its log lock. | `src/wave/wave-process.ts:52` |
 | [`FactoryToolCall`](#interface-FactoryToolCall) | type | ×2 | ×5 | The `factory` tool (`callFactoryTool`) called as the supervisor, or as the wave's orchestrator on its own `wave`: the… | `src/wave/wave-process.ts:49` |
 | [`Next`](#interface-Next) | type | ×2 | ×5 | What one look at the wave asks for next: another look now, a wait for a poke, or the end (the wave rests). | `src/wave/wave-process.ts:26` |
-| [`isJobRunning`](#interface-isJobRunning) | function | ×2 | ×4 | Whether a background job of `kind` runs; without `kind`, whether any does. | `src/wave/wave-process.ts:147-149` |
+| [`isJobRunning`](#interface-isJobRunning) | function | ×2 | ×4 | Whether a background job of `kind` runs; without `kind`, whether any does. | `src/wave/wave-process.ts:148-150` |
 | [`moveStage`](#interface-moveStage) | function | ×2 | ×6 | The one stage change of the runner: a compare-and-append on `from` (`appendWaveEvents`), the change chosen under the… | `src/wave/wave-process.ts:69-89` |
-| [`releaseReviewSlot`](#interface-releaseReviewSlot) | function | ×2 | ×3 | Releases the held review folder, its HEAD detached so the branch is free; idempotent. | `src/wave/wave-process.ts:128-132` |
-| [`reviewEachDeps`](#interface-reviewEachDeps) | constant | ×2 | ×2 | The review queue's process-wide part (`review-each.ts`). | `src/wave/wave-process.ts:178-182` |
+| [`releaseReviewSlot`](#interface-releaseReviewSlot) | function | ×2 | ×3 | Releases the held review folder, its HEAD detached so the branch is free; idempotent. | `src/wave/wave-process.ts:129-133` |
+| [`reviewEachDeps`](#interface-reviewEachDeps) | constant | ×2 | ×2 | The review queue's process-wide part (`review-each.ts`). | `src/wave/wave-process.ts:179-183` |
 | [`MARKER_POLL_MS`](#interface-MARKER_POLL_MS) | constant | ×1 | ×1 | How often the wait looks for the poke marker. | `src/wave/wave-process.ts:23` |
 | [`StageChoice`](#interface-StageChoice) | type | ×1 | ×1 | A stage change: where to, why, and the events that go before its `stage` event. | `src/wave/wave-process.ts:43` |
-| [`holdReviewSlot`](#interface-holdReviewSlot) | function | ×1 | ×2 | The review folder: the pi-slot this process holds for the wave, else one leased on the wave's branch. Null when the… | `src/wave/wave-process.ts:118-125` |
-| [`runInBackground`](#interface-runInBackground) | function | ×1 | ×2 | Runs `job` in the background unless one of its `kind` runs or the runner stops. A job that answers true changed what… | `src/wave/wave-process.ts:156-170` |
-| [`settleJobs`](#interface-settleJobs) | function | ×1 | ×1 | Waits for the running background jobs: a stopping runner ends only after them, no pi-slot lease outlives it. | `src/wave/wave-process.ts:173-175` |
-| [`stopRunner`](#interface-stopRunner) | function | ×1 | ×1 | Stops the process's steps: the stop flag, the running agents' signal and the running commands. | `src/wave/wave-process.ts:135-139` |
+| [`holdReviewSlot`](#interface-holdReviewSlot) | function | ×1 | ×2 | The review folder: the pi-slot this process holds for the wave, else one leased on the wave's branch. Null when the… | `src/wave/wave-process.ts:119-126` |
+| [`runInBackground`](#interface-runInBackground) | function | ×1 | ×2 | Runs `job` in the background unless one of its `kind` runs or the runner stops. A job that answers true changed what… | `src/wave/wave-process.ts:157-171` |
+| [`settleJobs`](#interface-settleJobs) | function | ×1 | ×1 | Waits for the running background jobs: a stopping runner ends only after them, no pi-slot lease outlives it. | `src/wave/wave-process.ts:174-176` |
+| [`stopRunner`](#interface-stopRunner) | function | ×1 | ×1 | Stops the process's steps: the stop flag, the running agents' signal and the running commands. | `src/wave/wave-process.ts:136-140` |
 | [`stopped`](#interface-stopped) | constant | ×1 | ×2 | Aborted when the runner stops: the launch of a task in progress is undone, no further one starts. | `src/wave/wave-process.ts:33` |
 | [`targetConfig`](#interface-targetConfig) | function | ×1 | ×2 | The rules of the target's tip. | `src/wave/wave-process.ts:109-112` |
 | [`landed`](#interface-landed) | constant | ×0 | ×0 | Whether `choose` lands the merge of the step at `fold`; `merge`'s choosers do not look at the fold they get. | `src/wave/wave-process.ts:59` |
@@ -141,7 +142,7 @@ What one look at the wave asks for next: another look now, a wait for a poke, or
 
 <a id="interface-isJobRunning"></a>
 
-**`isJobRunning`** · `src/wave/wave-process.ts:147-149` · function · ×2 files · ×4 uses
+**`isJobRunning`** · `src/wave/wave-process.ts:148-150` · function · ×2 files · ×4 uses
 
 ```ts
 export function isJobRunning(kind?: JobKind): boolean
@@ -166,7 +167,7 @@ chooser, the wave left `from`, the runner stops). Its two rules:
 
 <a id="interface-releaseReviewSlot"></a>
 
-**`releaseReviewSlot`** · `src/wave/wave-process.ts:128-132` · function · ×2 files · ×3 uses
+**`releaseReviewSlot`** · `src/wave/wave-process.ts:129-133` · function · ×2 files · ×3 uses
 
 ```ts
 export async function releaseReviewSlot(): Promise<void>
@@ -176,7 +177,7 @@ Releases the held review folder, its HEAD detached so the branch is free; idempo
 
 <a id="interface-reviewEachDeps"></a>
 
-**`reviewEachDeps`** · `src/wave/wave-process.ts:178-182` · constant · ×2 files · ×2 uses
+**`reviewEachDeps`** · `src/wave/wave-process.ts:179-183` · constant · ×2 files · ×2 uses
 
 ```ts
 export const reviewEachDeps: Omit<ReviewEachDeps, "log" | "env">
@@ -206,18 +207,19 @@ A stage change: where to, why, and the events that go before its `stage` event.
 
 <a id="interface-holdReviewSlot"></a>
 
-**`holdReviewSlot`** · `src/wave/wave-process.ts:118-125` · function · ×1 files · ×2 uses
+**`holdReviewSlot`** · `src/wave/wave-process.ts:119-126` · function · ×1 files · ×2 uses
 
 ```ts
 export async function holdReviewSlot(fold: WaveFold): Promise<PiSlot | null>
 ```
 
 The review folder: the pi-slot this process holds for the wave, else one leased on the wave's branch. Null when the
-runner stops while queued. A rebase a dead run left in progress is aborted. No agent runs in it.
+runner stops while queued. A rebase a dead run left in progress is aborted. No agent runs in it. Its gates see the
+wave's cross-repository dependencies.
 
 <a id="interface-runInBackground"></a>
 
-**`runInBackground`** · `src/wave/wave-process.ts:156-170` · function · ×1 files · ×2 uses
+**`runInBackground`** · `src/wave/wave-process.ts:157-171` · function · ×1 files · ×2 uses
 
 ```ts
 export function runInBackground(id: string, kind: JobKind, job: () => Promise<boolean>): void
@@ -229,7 +231,7 @@ nothing: the next look after the poll picks it again, as a failed step would.
 
 <a id="interface-settleJobs"></a>
 
-**`settleJobs`** · `src/wave/wave-process.ts:173-175` · function · ×1 files · ×1 uses
+**`settleJobs`** · `src/wave/wave-process.ts:174-176` · function · ×1 files · ×1 uses
 
 ```ts
 export async function settleJobs(): Promise<void>
@@ -239,7 +241,7 @@ Waits for the running background jobs: a stopping runner ends only after them, n
 
 <a id="interface-stopRunner"></a>
 
-**`stopRunner`** · `src/wave/wave-process.ts:135-139` · function · ×1 files · ×1 uses
+**`stopRunner`** · `src/wave/wave-process.ts:136-140` · function · ×1 files · ×1 uses
 
 ```ts
 export function stopRunner(): void

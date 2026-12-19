@@ -61,6 +61,7 @@
 │   ├── base/                        ?
 │   │   ├── card.ts                  The FactoryCard view model (v1) types and the `card()` builder every factory event uses.
 │   │   ├── config.ts                Parses factory.yaml and role prompts as the task's base commit holds them; runs after_create hooks.
+│   │   ├── dependency-checkouts.ts  Cross-repository dependencies of a plan wave as read-only shared checkouts, linked into every directory where the…
 │   │   ├── draft.ts                 Drafts a factory.yaml from the shipped template, filling gates from factory/gates.sh when present.
 │   │   ├── factory.template.yaml    The shipped factory.yaml template with commented guidance on hooks, gates and test-selecting task gates.
 │   │   ├── git.ts                   Thin git facts over the command runner: snapshots, merge-trees, task bases, diffs, worktree state.
@@ -107,17 +108,17 @@
 │   │   ├── brainstorm-graph.ts      Pure relation graph of brainstorm records, waves, tasks and agents with status, cost, tokens and timeline.
 │   │   ├── brainstorm.ts            A repository's brainstorm: seven memory-store Logs, role schemas, record ownership by session, marks, `from` checks.
 │   │   ├── feedback.ts              Stores and reads agents' feedback as brainstorm `feedback` records tied to a plan store's plan record.
-│   │   ├── plan-approval.ts         Starts an approved plan: plan stores, one wave per ready specification, goal updates; guards spec edits.
+│   │   ├── plan-approval.ts         Starts an approved plan: plan stores, one wave per ready specification, goal updates, stuck notice; guards spec edits.
 │   │   ├── plan-landing.ts          `plans.finish`: lands a plan's proven central branch on its target, or declares a fix wave on a stop.
 │   │   ├── plan-points.ts           A plan's list of points (minors, handovers, risks, contract changes) kept as brainstorm `point` records.
-│   │   ├── plan-stage.ts            The wave runner's plan stage: lands a finished plan (minors wave first) and gives the plan document.
+│   │   ├── plan-stage.ts            The wave runner's plan stage: the plan's approval after each final wave, landing a finished plan, the plan document.
 │   │   ├── plan-state.ts            A plan store's own event log and kept fold: declared, landed, landing failed, minors waves declared.
-│   │   ├── plan-store.ts            A plan's store: central branch and worktree, specifications, and the sync with its target.
+│   │   ├── plan-store.ts            A plan's store: central branch and worktree, specifications, store landing order and the sync with its target.
 │   │   └── plan-views.ts            A plan's own agents (architect turns, plan scouts) as client views, built from job and agent records.
 │   ├── pool/                        ?
 │   │   ├── pi-slot-host-runner.ts   Process hosting one warm `pi --mode rpc` per pi-slot, serving one assignment at a time over host.sock.
 │   │   ├── pi-slot-host.ts          Caller side of a pi-slot host: runs one agent assignment through its socket and records the launch's run facts.
-│   │   ├── pi-slots-folder.ts       Prepares and removes the git-worktree folder of a pi-slot: exactly a checkout, plus venv and node_modules snapshots.
+│   │   ├── pi-slots-folder.ts       Prepares and removes a pi-slot's git-worktree folder: exactly a checkout, plus venv, node_modules and dependency links.
 │   │   ├── pi-slots.ts              Registry of pi-slot folders: leases, machine-wide cap, LRU eviction and dead-holder work saving.
 │   │   ├── pool.ts                  The one slot queue: file-based fair queue with pid-lock holds, used by pi-slots, test/gates slots and the merge queue.
 │   │   └── test-slots.ts            Machine-wide test and gates queues (slot pools) shared by every repo, plus `factory slot -- <cmd>`.
@@ -137,7 +138,7 @@
 │   │   ├── commitmsg.ts             Pure commit-message rules: conventional title check, the coder's ask prompt, answer parser and git text.
 │   │   ├── core-test-kit.ts         Shared test fixture: scratch dir, scripted fake `pi` (json and pi-slot rpc modes), real git repos and wave/plan helpers.
 │   │   ├── gates.ts                 The one gate runner: runs gate commands in order on a tree with slot queueing, one rerun and flaky detection.
-│   │   ├── land-hook.ts             Push of a landed target and the detached `hooks.after_land` job, once per landing.
+│   │   ├── land-hook.ts             Pushes landed targets and plan branches to their upstream; runs the detached `hooks.after_land` job once per landing.
 │   │   ├── launch.ts                Starts a task (branch, record, detached runner) and delivers messages to its session; removes tasks through git only.
 │   │   ├── map-gaps.ts              Map gaps a change leaves: headerless code files, overviews made stale and stale file notes, via repo-map at a commit.
 │   │   ├── merge.ts                 The merge step of a task or wave: commit, bring the target in, merge gates, guarded move of the target branch.

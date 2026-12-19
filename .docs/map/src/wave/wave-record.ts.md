@@ -99,9 +99,9 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`waveFinal`](#interface-waveFinal) | constant | ×21 | ×41 |  | `src/wave/wave-record.ts:64` |
-| [`WaveFile`](#interface-WaveFile) | interface | ×19 | ×46 |  | `src/wave/wave-record.ts:188-192` |
-| [`WaveFold`](#interface-WaveFold) | interface | ×19 | ×113 | Everything of a `WaveView` that needs no task state, and the last stage event's `detail`. | `src/wave/wave-record.ts:217-259` |
+| [`waveFinal`](#interface-waveFinal) | constant | ×21 | ×42 |  | `src/wave/wave-record.ts:64` |
+| [`WaveFile`](#interface-WaveFile) | interface | ×20 | ×47 |  | `src/wave/wave-record.ts:188-192` |
+| [`WaveFold`](#interface-WaveFold) | interface | ×19 | ×120 | Everything of a `WaveView` that needs no task state, and the last stage event's `detail`. | `src/wave/wave-record.ts:217-259` |
 | [`NewWaveEvent`](#interface-NewWaveEvent) | type | ×11 | ×26 | An event to append; `at` defaults to now. | `src/wave/wave-record.ts:186` |
 | [`WaveEvent`](#interface-WaveEvent) | type | ×11 | ×27 | One line after the declaration. | `src/wave/wave-record.ts:99-152` |
 | [`WaveTaskReview`](#interface-WaveTaskReview) | type | ×5 | ×6 | One review of a task of a wave (`review-each.ts`): `key`/`taskId` the task, `round` the task's round judged, `tree` the… | `src/wave/wave-record.ts:90` |
@@ -138,7 +138,7 @@ Facts:
 
 <a id="interface-waveFinal"></a>
 
-**`waveFinal`** · `src/wave/wave-record.ts:64` · constant · ×21 files · ×41 uses
+**`waveFinal`** · `src/wave/wave-record.ts:64` · constant · ×21 files · ×42 uses
 
 ```ts
 export const waveFinal
@@ -146,7 +146,7 @@ export const waveFinal
 
 <a id="interface-WaveFile"></a>
 
-**`WaveFile`** · `src/wave/wave-record.ts:188-192` · interface · ×19 files · ×46 uses
+**`WaveFile`** · `src/wave/wave-record.ts:188-192` · interface · ×20 files · ×47 uses
 
 ```ts
 export interface WaveFile
@@ -154,7 +154,7 @@ export interface WaveFile
 
 <a id="interface-WaveFold"></a>
 
-**`WaveFold`** · `src/wave/wave-record.ts:217-259` · interface · ×19 files · ×113 uses
+**`WaveFold`** · `src/wave/wave-record.ts:217-259` · interface · ×19 files · ×120 uses
 
 ```ts
 export interface WaveFold extends WaveDeclaration

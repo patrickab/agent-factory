@@ -322,6 +322,26 @@ describe("mergeTask", () => {
     expect(gitIn(repo(), "show", "main:README.md")).toBe("resolved");
   });
 
+  test("a plan landing behind its target keeps every commit of its branch reachable from the target", async () => {
+    const worktree = addWorktree("central-k");
+    const task = await taskIn(worktree);
+    for (const file of ["a.txt", "b.txt"]) {
+      writeFileSync(join(worktree, file), `${file}\n`);
+      gitIn(worktree, "add", "-A");
+      gitIn(worktree, "commit", "--quiet", "-m", `feat: ${file}`);
+    }
+    const branchCommits = gitIn(worktree, "rev-list", "main..HEAD").split("\n");
+    writeFileSync(join(repo(), "other.txt"), "other\n");
+    gitIn(repo(), "add", "-A");
+    gitIn(repo(), "commit", "--quiet", "-m", "main moves on");
+
+    const outcome = await mergeTask({ ...input(worktree, task, noGates), asIs: true, keepCommits: true, renderFailed: () => undefined });
+
+    expect(mergeData(outcome).ok).toBe(true);
+    const reachable = gitIn(repo(), "rev-list", "main").split("\n");
+    expect(branchCommits.filter((commit) => !reachable.includes(commit))).toEqual([]);
+  });
+
   test("squashCommit lists the task commits of a replaced tip, never its stack commit", async () => {
     const onto = gitIn(repo(), "rev-parse", "main");
     const commit = (file: string, subject: string) => {

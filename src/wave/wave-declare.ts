@@ -6,6 +6,8 @@
  * - The plan's steps (`WavePlanSteps`) come from the caller in plan/ or actions/: plan/ lies above wave
  * - A declared wave records its `wave` run fact (contract run-facts) once it stands: it puts the wave into the covered
  *   waves; recording never fails the declaration
+ * - A plan's wave stores its cross-repository `dependencies` (contract dependency-checkouts), fixed for its life; one
+ *   declared without them gets its plan store's (`storeDependencies`)
  */
 import { realpath, rm } from "node:fs/promises";
 import { baseProof } from "./gates-prove.ts";
@@ -16,12 +18,12 @@ import { deleteTask, localBranchExists, type RunnerEnv, requireTarget } from "..
 import { runCommand } from "../base/run.ts";
 import { recordRunFact, storeText } from "../base/run-facts.ts";
 import { requireModels } from "../base/models.ts";
-import type { PlanState, StoredSettings, ThinkingLevel, WaveDeclaration, WaveOverrides, WaveStage } from "../answers.ts";
+import type { PlanState, StoredSettings, ThinkingLevel, WaveDeclaration, WaveDependency, WaveOverrides, WaveStage } from "../answers.ts";
 import { loadSettings, registeredRepos, resolveSettings, roleModel, coderModels } from "../base/settings.ts";
 import { requireConventionalTitle } from "../task/commitmsg.ts";
 import { FactoryError, isRecord, nonEmpty, oneLine, short } from "../base/util.ts";
 import { waveClosed, type NewWaveEvent, type WaveFold } from "./wave-record.ts";
-import { appendWaveEvent, appendWaveEvents, createWave, findWave, listWaves, readWave, removeWave, pokeWaveRunner, stopWaveRunners, waveDir, waveRecords } from "./wave-store.ts";
+import { appendWaveEvent, appendWaveEvents, createWave, findWave, listWaves, readWave, removeWave, planNameOf, pokeWaveRunner, stopWaveRunners, storeDependencies, waveDir, waveRecords } from "./wave-store.ts";
 import { unreachableKeys, validateTaskSpecs, checkFileOverlaps, type TaskStates } from "./wave-tasks.ts";
 import { lookWave, taskView, waveTaskViews } from "./wave-views.ts";
 import { resolveAfter } from "./wave-queue.ts";
@@ -94,6 +96,8 @@ export interface WaveInput {
   plan?: string;
   after?: string[];
   contracts?: string[];
+  /** A plan wave's cross-repository dependencies; absent: its plan store's. */
+  dependencies?: WaveDependency[];
   overrides?: StoredSettings;
 }
 
@@ -127,6 +131,7 @@ export async function declareWave(params: WaveInput, { cwd, env, origin }: Decla
   const specs = params.tasks === undefined ? [] : validateTaskSpecs(params.tasks);
   if (specifications !== undefined && specifications.length > 0) await planSteps.requireSpecifications("waves.start", params.plan as string, specifications);
   const contracts = await waveContracts(params.plan, params.contracts);
+  const dependencies = params.dependencies ?? (params.plan === undefined ? [] : await storeDependencies(params.plan));
   const { repo } = params;
   if (!(await registeredRepos()).includes(repo)) throw new FactoryError("not_found", `${repo} is not registered, add it with repos.add first`);
   const stored = await loadSettings(repo);
@@ -154,7 +159,8 @@ export async function declareWave(params: WaveInput, { cwd, env, origin }: Decla
   // A queued wave's branch moves to the target's tip when it starts (`startQueuedWave`); one without `after` starts at once, its tasks wait for the proof.
   const base = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${target}^{commit}`]);
   // A wave after others starts on a tip their merge produced: known green.
-  const proof = after.length > 0 ? null : await baseProof(repo, target, base, origin ?? null, env ?? process.env);
+  const proofDependencies = params.plan === undefined ? null : { plan: planNameOf(params.plan), dependencies };
+  const proof = after.length > 0 ? null : await baseProof(repo, target, base, origin ?? null, proofDependencies, env ?? process.env);
   await git(runCommand, repo, ["branch", branch, base]);
   const declaration: WaveDeclaration = {
     id: crypto.randomUUID(),
@@ -173,6 +179,7 @@ export async function declareWave(params: WaveInput, { cwd, env, origin }: Decla
     ...(after.length > 0 ? { after } : {}),
     ...(proof === null ? {} : { proof }),
     ...(contracts === undefined ? {} : { contracts }),
+    ...(dependencies.length > 0 ? { dependencies } : {}),
     origin: origin ?? null,
     createdAt: new Date().toISOString(),
     overrides,

@@ -15,7 +15,7 @@ import { type ReviewEachDeps } from "./review-each.ts";
 import { CommandRunner } from "../base/run.ts";
 import type { WaveDeclaration, WaveReason, WaveStage } from "../answers.ts";
 import { waveFinal, type NewWaveEvent, type WaveFold } from "./wave-record.ts";
-import { appendWaveEvents, wavePokePath } from "./wave-store.ts";
+import { appendWaveEvents, wavePokePath, waveSlotDependencies } from "./wave-store.ts";
 import { recordWaveKept } from "./wave-kept.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
 
@@ -113,11 +113,12 @@ export async function targetConfig(declaration: WaveDeclaration, root: string) {
 
 /**
  * The review folder: the pi-slot this process holds for the wave, else one leased on the wave's branch. Null when the
- * runner stops while queued. A rebase a dead run left in progress is aborted. No agent runs in it.
+ * runner stops while queued. A rebase a dead run left in progress is aborted. No agent runs in it. Its gates see the
+ * wave's cross-repository dependencies.
  */
 export async function holdReviewSlot(fold: WaveFold): Promise<PiSlot | null> {
   if (reviewLease !== null) return reviewLease.slot;
-  const lease = await acquireSlot({ repo: fold.repo, checkout: { branch: fold.branch }, owner: { kind: "wave", id: fold.id }, stop: () => stopping, saveDeadHolderWork: saveDeadTaskWork });
+  const lease = await acquireSlot({ repo: fold.repo, checkout: { branch: fold.branch }, dependencies: waveSlotDependencies(fold), owner: { kind: "wave", id: fold.id }, stop: () => stopping, saveDeadHolderWork: saveDeadTaskWork });
   if (lease === null) return null;
   reviewLease = lease;
   await abortLeftoverRebase(runner.cleanup, lease.slot.dir);

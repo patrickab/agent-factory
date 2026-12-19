@@ -13,7 +13,7 @@ import { contractCard, lineNotice, notice, taskCard, unreachableTasks, waveCard 
 import { card, type FactoryCard } from "../base/card.ts";
 import { needsAttention, type TaskView } from "../task/task-views.ts";
 import { waveNeedsAttention } from "../wave/wave-views.ts";
-import { planNameOf } from "../plan/plan-store.ts";
+import { planNameOf } from "../wave/wave-store.ts";
 import { isFinal } from "../task/state.ts";
 import { short } from "../base/util.ts";
 import type { WaveView } from "../answers.ts";

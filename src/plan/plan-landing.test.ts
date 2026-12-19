@@ -5,7 +5,7 @@ import { approvedPlanStore, expectError, git, registeredRepo, until, useCoreFixt
 import type { PlanState, WaveStage } from "../answers.ts";
 import { callAction } from "../core.ts";
 import { PLAN_FIX_WAVES } from "./plan-landing.ts";
-import { planNameOf } from "./plan-store.ts";
+import { planNameOf } from "../wave/wave-store.ts";
 import { proofsDir, proofView } from "../wave/gates-prove.ts";
 import { readPlanState } from "./plan-state.ts";
 import { liveWaveRunners, appendWaveEvent, createWave, listWaves, readWave } from "../wave/wave-store.ts";

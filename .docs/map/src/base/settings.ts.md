@@ -48,6 +48,7 @@ Facts:
 - [`src/agents/agent-runs.ts`](../agents/agent-runs.ts.md)
 - [`src/agents/context-launcher.ts`](../agents/context-launcher.ts.md)
 - [`src/agents/scouts.ts`](../agents/scouts.ts.md)
+- [`src/base/dependency-checkouts.ts`](dependency-checkouts.ts.md)
 - [`src/base/models.ts`](models.ts.md)
 - [`src/base/run-facts.ts`](run-facts.ts.md)
 - [`src/notify/decisions.ts`](../notify/decisions.ts.md)
@@ -85,7 +86,7 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`factoryHome`](#interface-factoryHome) | function | ×22 | ×25 |  | `src/base/settings.ts:203-205` |
+| [`factoryHome`](#interface-factoryHome) | function | ×23 | ×27 |  | `src/base/settings.ts:203-205` |
 | [`resolveSettings`](#interface-resolveSettings) | function | ×10 | ×12 | Each key: the last layer that sets it, else the table's default. `models` and `roles` merge per name over… | `src/base/settings.ts:264-275` |
 | [`loadSettings`](#interface-loadSettings) | function | ×9 | ×9 | A missing file is `{}`. An invalid file throws an `Error` naming the file and the wrong key. | `src/base/settings.ts:235-243` |
 | [`roleTier`](#interface-roleTier) | function | ×5 | ×5 | The tier `role` runs on. `tier`: a task's `model`, one of `roles.coder` (refused otherwise), absent its last. | `src/base/settings.ts:279-285` |
@@ -116,7 +117,7 @@ Facts:
 
 <a id="interface-factoryHome"></a>
 
-**`factoryHome`** · `src/base/settings.ts:203-205` · function · ×22 files · ×25 uses
+**`factoryHome`** · `src/base/settings.ts:203-205` · function · ×23 files · ×27 uses
 
 ```ts
 export function factoryHome(): string

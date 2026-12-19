@@ -29,4 +29,4 @@ Invariants:
 - [`src/plan/architect.ts`](architect.ts.md)
 - [`src/plan/plan-approval.ts`](plan-approval.ts.md)
 - [`src/plan/plan-state.ts`](plan-state.ts.md)
-- [`src/plan/plan-store.ts`](plan-store.ts.md)
+- [`src/wave/wave-store.ts`](../wave/wave-store.ts.md)

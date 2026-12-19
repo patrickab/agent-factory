@@ -4,6 +4,7 @@
  * `update-ref`). A plan's sync of its central branch (`plan-store.ts`) moves that branch the same way.
  * - A branch holding the target lands as it is; one with merge commits of its own gets the target merged in
  *   (`mergeCommit`, as the plan's sync), never rebased: a rebase drops the merges and their resolved conflicts return
+ * - `keepCommits` (a plan's landing) always merges a moved target in: other repositories pin the branch's commits
  * - A cancel ends the wait for the merge lock or the merge queue, never the update
  * - The merge queue is a one-slot pool (`pool.ts`) under the git common dir: one merge at a time runs
  *   its gates and moves the target; its directory is named apart from older releases' so they never misread it
@@ -97,6 +98,8 @@ export interface MergeInput {
   message?: CommitMessage;
   /** Merge the branch's commits as they are: no commit, no squash, the worktree must be clean (a wave's branch). */
   asIs?: boolean;
+  /** Merge a moved target in, never rebase: every commit of the branch stays reachable from the target (a plan's landing). */
+  keepCommits?: boolean;
   /** Removed in a commit of their own before the merge gates, those of them the branch added: a wave's acceptance tests. */
   acceptanceTests?: readonly string[];
   /** The gates of the merge queue. Default `config.merge_gates` (a task: its `gates` and `task_gates`; a wave task's merge may run `task_gates` alone). */
@@ -239,15 +242,15 @@ export async function mergeCommit(exec: Exec, cwd: string, ours: string, theirs:
 
 /**
  * Brings the target into the branch of `root`; the conflicting files, else null. A stack commit always rebases (only the
- * task's own commits replay); a branch holding the target stays as it is; one with merge commits of its own gets the
- * target merged in; any other is rebased.
+ * task's own commits replay); a branch holding the target stays as it is; one to keep (`keepCommits`) or with merge
+ * commits of its own gets the target merged in; any other is rebased.
  */
-async function integrateTarget(exec: Exec, cleanup: Exec, root: string, task: MergedTask, stack: string | null): Promise<string[] | null> {
+async function integrateTarget(exec: Exec, cleanup: Exec, root: string, task: MergedTask, stack: string | null, keepCommits: boolean): Promise<string[] | null> {
   if (stack !== null) return rebaseWorktree(exec, cleanup, root, task.mainBranch, stack);
   if (!(await targetMoved(exec, root, task))) return null;
   const target = `refs/heads/${task.mainBranch}`;
   const hasMergeCommits = Number(await git(exec, root, ["rev-list", "--merges", "--count", `${target}..HEAD`])) > 0;
-  if (!hasMergeCommits) return rebaseWorktree(exec, cleanup, root, task.mainBranch);
+  if (!keepCommits && !hasMergeCommits) return rebaseWorktree(exec, cleanup, root, task.mainBranch);
   const head = await git(exec, root, ["rev-parse", "HEAD"]);
   const { commit, conflicts } = await mergeCommit(exec, root, head, target, `Merge ${task.mainBranch} into ${task.branch}`);
   if (commit === null) return conflicts;
@@ -394,6 +397,7 @@ async function renderMapInto(exec: Exec, root: string, head: string): Promise<st
 async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<MergeResult> {
   const { exec, cleanup, root, round, task, config, intent } = input;
   const asIs = input.asIs === true;
+  const keepCommits = input.keepCommits === true;
   const status = input.status ?? (() => undefined);
   const message = input.message ?? commitMessageFallback(task.title);
   const text = commitText(message);
@@ -422,7 +426,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   // Brought in before it queues: a conflict goes to the coder at once, without a place in the queue.
   status(`bring ${task.mainBranch} in`);
   const stack = await stackBase(exec, root, task);
-  const conflicts = await integrateTarget(exec, cleanup, root, task, stack);
+  const conflicts = await integrateTarget(exec, cleanup, root, task, stack, keepCommits);
   if (conflicts) return { kind: "conflict", files: conflicts, stack };
 
   /** The landing commit before the module map was rendered into it, while the branch holds the render that did not land. */
@@ -456,7 +460,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
       if (attempt > 1 || (await targetMoved(exec, root, task))) {
         status(attempt === 1 ? `bring ${task.mainBranch} in` : `bring ${task.mainBranch} in again, it moved (attempt ${attempt})`);
         const stack = await stackBase(exec, root, task);
-        const conflicts = await integrateTarget(exec, cleanup, root, task, stack);
+        const conflicts = await integrateTarget(exec, cleanup, root, task, stack, keepCommits);
         if (conflicts) return { kind: "conflict", files: conflicts, stack };
       }
       // The rebase brings the target's .gitignore: a file it stopped ignoring is somebody's work, not merge gate output.
@@ -554,7 +558,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
     if (!(await targetMoved(exec, root, task))) return false;
     status(`bring ${task.mainBranch} in, a merge ahead landed`);
     const stack = await stackBase(exec, root, task);
-    const moved = await integrateTarget(exec, cleanup, root, task, stack);
+    const moved = await integrateTarget(exec, cleanup, root, task, stack, keepCommits);
     if (moved) queuedConflict = { kind: "conflict", files: moved, stack };
     return moved !== null;
   };

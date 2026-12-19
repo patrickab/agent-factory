@@ -2,7 +2,8 @@
  * The run of every read-only role child (reviewer, orchestrator, architect, scout): a Pi that reads its folder, never
  * changes it. A run is its events and how it ended.
  * - Every role child runs in a pi-slot (`withRoleSlot`) at a detached checkout, as an assignment of the slot's warm pi
- *   (`pi-slot-host.ts`); a folder it changed is put back and the run reports what it changed (`edited`)
+ *   (`pi-slot-host.ts`); a folder it changed is put back and the run reports what it changed (`edited`); the request's
+ *   `dependencies` are the slot folder's `.deps` links
  * - A run that ends on the provider's rate limit runs again after a wait (`runRoleChild`)
  * - Every run appends its agent record (`agent-runs.ts`) before it starts, a rerun included
  * - Its system prompt is a file in its session dir, written when its session starts: a resumed session keeps it
@@ -19,7 +20,7 @@ import { compose, type ContextInput } from "./context-launcher.ts";
 import { contextPart, recordContext, type ContextPartRecord } from "./agent-contexts.ts";
 import { isAssistantEnd, RATE_LIMIT_PATTERN, recordLaunch, startAgent, type AgentRun, type Assignment, type LaunchRecord, type PiEvent, type RunEnd, type SlotWait } from "../pool/pi-slot-host.ts";
 import { acquireSlot, type PiSlot, type SaveDeadHolderWork, type SlotOwner } from "../pool/pi-slots.ts";
-import type { SlotCheckout } from "../pool/pi-slots-folder.ts";
+import type { SlotCheckout, SlotDependencies } from "../pool/pi-slots-folder.ts";
 import { ROLES, type AgentRole, type RoleRow } from "./agent-roles.ts";
 import { factParts } from "./context-launcher.ts";
 import { recordAgentLaunch, sessionFile, type AgentCaller } from "./agent-runs.ts";
@@ -106,6 +107,8 @@ export interface RoleRun {
 export interface RoleSlotRequest {
   repo: string;
   checkout: SlotCheckout;
+  /** The `.deps` links of the slot's folder; absent: none. */
+  dependencies?: SlotDependencies;
   owner: SlotOwner;
   /** An agent its waiting parent started: never queues for the cap. */
   child: boolean;
@@ -123,7 +126,7 @@ export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSl
   const { session } = request;
   const prefer = session === undefined ? undefined : ((await lastSlotDir(session)) ?? undefined);
   const askedAt = new Date().toISOString();
-  const lease = await acquireSlot({ repo: request.repo, checkout: request.checkout, owner: request.owner, prefer, child: request.child, stop: request.cancelled, saveDeadHolderWork: request.saveDeadHolderWork });
+  const lease = await acquireSlot({ repo: request.repo, checkout: request.checkout, dependencies: request.dependencies, owner: request.owner, prefer, child: request.child, stop: request.cancelled, saveDeadHolderWork: request.saveDeadHolderWork });
   if (lease === null) return null;
   slotWaits.set(lease.slot, { askedAt, gotAt: new Date().toISOString() });
   try {

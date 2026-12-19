@@ -5,7 +5,8 @@
  * wave's runner calls its turns one after another; the sessions of a plan's waves run side by side, each turn in a pi-slot
  * of its own at the wave branch's tip as the turn starts (detached), released at the turn's end.
  * - Launched like the reviewer (`withRoleSlot`, `runRoleChild`): its tools and read-only guard come from `pi/reviewer-tool.ts`,
- *   switched by `ORCHESTRATOR_PLAN_ENV`; a folder it changed is put back and its turn is void
+ *   switched by `ORCHESTRATOR_PLAN_ENV`; a folder it changed is put back and its turn is void; its slot links the
+ *   wave's cross-repository dependencies (`waveSlotDependencies`)
  * - An orchestrating turn's brief (`brief.md`) holds the documents its session starts from: the goal, the wave's tasks with
  *   their states, the plan document (`plans.get`'s text, fetched by the runner), the whole facts of the contracts the wave
  *   lists with the names of its own and the store's others, those of the contracts the waves it comes after list, what runs
@@ -51,7 +52,7 @@ import { CONTRACT_DIR, contractNote, contractsByStability, readContract } from "
 import { short } from "../base/util.ts";
 import { loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
 import { untoldContractChanges, untoldHandoffs, untoldMessages, DEFAULT_THINKING, type OrchestratorTurn, type WaveEvent, type WaveFold } from "./wave-record.ts";
-import { waveDir, appendWaveEvent, readWave } from "./wave-store.ts";
+import { waveDir, appendWaveEvent, readWave, waveSlotDependencies } from "./wave-store.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
 
 export const ORCHESTRATION_DONE_TOOL = "orchestration_done";
@@ -300,7 +301,7 @@ async function orchestratorTurn(fold: WaveFold & { plan: string }, turn: { kind:
     const agent = await orchestratorAgent(fold.repo, TURN_THINKING[turn.kind](fold.thinking ?? DEFAULT_THINKING));
     await appendWaveEvent(fold.id, { kind: "orchestrator_launch", agent, turn: turn.subject });
     const tip = await git(runCommand, fold.repo, ["rev-parse", `refs/heads/${fold.branch}`]);
-    const slotRequest = { repo: fold.repo, checkout: { commit: tip }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: sessionId }, cancelled: deps.cancelled, saveDeadHolderWork: saveDeadTaskWork };
+    const slotRequest = { repo: fold.repo, checkout: { commit: tip }, dependencies: waveSlotDependencies(fold), owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: sessionId }, cancelled: deps.cancelled, saveDeadHolderWork: saveDeadTaskWork };
     const run = await withRoleSlot(slotRequest, async (slot, folder) => {
       const map = await goalMap(folder, fold.goal ?? "", fold.base);
       const turnPrompt = await turn.prompt(folder, map);

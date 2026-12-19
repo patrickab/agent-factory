@@ -68,15 +68,15 @@
 | [`AGENT_ROLES`](agents/agent-roles.ts.md#interface-AGENT_ROLES) | constant | ×3 | ×6 |  | `src/agents/agent-roles.ts:207` |
 | [`AgentRecord`](agents/agent-runs.ts.md#interface-AgentRecord) | type | ×3 | ×4 | `handle`: `&lt;type>:&lt;id>` (`contexts.get`'s handle); `at`: the launch, ISO. | `src/agents/agent-runs.ts:20` |
 | [`CHARS_PER_TOKEN`](agents/agent-contexts.ts.md#interface-CHARS_PER_TOKEN) | constant | ×3 | ×3 | Estimated characters per token: the factory's one token estimate, no tokenizer runs. | `src/agents/agent-contexts.ts:13` |
-| [`ComposedPrompt`](agents/role-child.ts.md#interface-ComposedPrompt) | type | ×3 | ×5 | A composed message and its volatile parts, to record with the launch. | `src/agents/role-child.ts:158` |
+| [`ComposedPrompt`](agents/role-child.ts.md#interface-ComposedPrompt) | type | ×3 | ×5 | A composed message and its volatile parts, to record with the launch. | `src/agents/role-child.ts:161` |
 | [`ToolRole`](agents/agent-roles.ts.md#interface-ToolRole) | type | ×3 | ×8 | A role that sees tools: an agent role, or the user's own pi. | `src/agents/agent-roles.ts:213` |
 | [`agentSessionIds`](agents/agent-runs.ts.md#interface-agentSessionIds) | function | ×3 | ×4 | The Pi session ids of the distinct sessions of `handle`, oldest first. | `src/agents/agent-runs.ts:57-59` |
 | [`cancelScouts`](agents/scouts.ts.md#interface-cancelScouts) | function | ×3 | ×4 | Cancels every scout of `caller` that has not ended (a cancelled task or wave). | `src/agents/scouts.ts:318-320` |
-| [`composedPrompt`](agents/role-child.ts.md#interface-composedPrompt) | constant | ×3 | ×3 |  | `src/agents/role-child.ts:160` |
+| [`composedPrompt`](agents/role-child.ts.md#interface-composedPrompt) | constant | ×3 | ×3 |  | `src/agents/role-child.ts:163` |
 | [`latestSessionFile`](agents/agent-runs.ts.md#interface-latestSessionFile) | function | ×3 | ×3 | The file of the latest session the records of `handle` name, null before its launch. | `src/agents/agent-runs.ts:81-84` |
-| [`runRoleChild`](agents/role-child.ts.md#interface-runRoleChild) | function | ×3 | ×4 | A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early. | `src/agents/role-child.ts:144-155` |
+| [`runRoleChild`](agents/role-child.ts.md#interface-runRoleChild) | function | ×3 | ×4 | A read-only role child in its pi-slot's host. No time limit: only a cancel (an abort) ends it early. | `src/agents/role-child.ts:147-158` |
 | [`scoutView`](agents/scouts.ts.md#interface-scoutView) | function | ×3 | ×4 | The scout's view; `usage.cost` in dollars, unrounded. | `src/agents/scouts.ts:276-297` |
-| [`withRoleSlot`](agents/role-child.ts.md#interface-withRoleSlot) | function | ×3 | ×3 | Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued. `run` gets the… | `src/agents/role-child.ts:122-136` |
+| [`withRoleSlot`](agents/role-child.ts.md#interface-withRoleSlot) | function | ×3 | ×3 | Runs `run` in a pi-slot leased for it, released whatever `run` does; null when cancelled while queued. `run` gets the… | `src/agents/role-child.ts:125-139` |
 | [`CACHE_RETENTION`](agents/agent-roles.ts.md#interface-CACHE_RETENTION) | constant | ×2 | ×3 | The one cache retention of every agent's pi. | `src/agents/agent-roles.ts:271` |
 | [`Kept`](agents/metrics.ts.md#interface-Kept) | interface | ×2 | ×4 | A final wave's kept record: its runs and task facts, not sums, and its table. `began`: its start event, else its… | `src/agents/metrics.ts:50-56` |
 | [`SCOUT_COMMIT_ENV`](agents/scouts.ts.md#interface-SCOUT_COMMIT_ENV) | constant | ×2 | ×2 |  | `src/agents/scouts.ts:49` |
@@ -111,9 +111,9 @@
 | [`NoteOutcome`](agents/map-use.ts.md#interface-NoteOutcome) | type | ×1 | ×2 |  | `src/agents/map-use.ts:30` |
 | [`PlanScout`](agents/scouts.ts.md#interface-PlanScout) | type | ×1 | ×1 | A scout started for a plan, whoever started it. | `src/agents/scouts.ts:335` |
 | [`PlanTasks`](agents/metrics.ts.md#interface-PlanTasks) | type | ×1 | ×1 | A plan as `perTask` reads it: its done tasks, its whole cost (dollars) and its duration (ms). | `src/agents/metrics.ts:127` |
-| [`RoleLaunch`](agents/role-child.ts.md#interface-RoleLaunch) | interface | ×1 | ×1 | A read-only role child (`pi/reviewer-tool.ts`) in a pi-slot it may read, not change. | `src/agents/role-child.ts:43-73` |
+| [`RoleLaunch`](agents/role-child.ts.md#interface-RoleLaunch) | interface | ×1 | ×1 | A read-only role child (`pi/reviewer-tool.ts`) in a pi-slot it may read, not change. | `src/agents/role-child.ts:44-74` |
 | [`RoleRow`](agents/agent-roles.ts.md#interface-RoleRow) | interface | ×1 | ×1 | - `fastSystem`: the system prompt of a fast-lane task, for the roles a task runs as | `src/agents/agent-roles.ts:48-55` |
-| [`RoleRun`](agents/role-child.ts.md#interface-RoleRun) | interface | ×1 | ×1 | A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).… | `src/agents/role-child.ts:98-104` |
+| [`RoleRun`](agents/role-child.ts.md#interface-RoleRun) | interface | ×1 | ×1 | A run's events, how it ended, and what it changed in its slot (put back: paths, or that HEAD moved; empty: nothing).… | `src/agents/role-child.ts:99-105` |
 | [`SCOUT_LENGTHS`](agents/scouts.ts.md#interface-SCOUT_LENGTHS) | constant | ×1 | ×1 | How long a scout's report may be; each has its budget text (`SCOUT_REPORT_BUDGETS`). | `src/agents/scouts.ts:58` |
 | [`SCOUT_MEMORY_SECTION`](agents/prompts.ts.md#interface-SCOUT_MEMORY_SECTION) | constant | ×1 | ×1 | The report's last section, appended by the scout runner from its written log, never asked of the model. | `src/agents/prompts.ts:252` |
 | [`SCOUT_REPORT_HEAD_COUNT`](agents/prompts.ts.md#interface-SCOUT_REPORT_HEAD_COUNT) | constant | ×1 | ×2 |  | `src/agents/prompts.ts:250` |
@@ -140,7 +140,7 @@
 | [`pageOrNull`](agents/context-map.ts.md#interface-pageOrNull) | function | ×1 | ×1 | The page of `directory`, null when it is no directory of the tree at the commit. | `src/agents/context-map.ts:49-56` |
 | [`perTask`](agents/metrics.ts.md#interface-perTask) | function | ×1 | ×1 | `plans`: newest first. | `src/agents/metrics.ts:130-143` |
 | [`planScouts`](agents/scouts.ts.md#interface-planScouts) | function | ×1 | ×1 | Every scout of `plan` (its store), oldest first. | `src/agents/scouts.ts:338-350` |
-| [`rateLimitError`](agents/role-child.ts.md#interface-rateLimitError) | function | ×1 | ×2 | The provider's rate-limit error that ended the child's run, null when its run did not end on one. | `src/agents/role-child.ts:76-82` |
+| [`rateLimitError`](agents/role-child.ts.md#interface-rateLimitError) | function | ×1 | ×2 | The provider's rate-limit error that ended the child's run, null when its run did not end on one. | `src/agents/role-child.ts:77-83` |
 | [`readAgentContexts`](agents/agent-contexts.ts.md#interface-readAgentContexts) | function | ×1 | ×1 | The session's launches in file order; lines before any launch are skipped. | `src/agents/agent-contexts.ts:45-62` |
 | [`readMapReport`](agents/map-use.ts.md#interface-readMapReport) | function | ×1 | ×1 | The map report last written for `store`; null before any. | `src/agents/map-use.ts:93-96` |
 | [`readMapUse`](agents/map-use.ts.md#interface-readMapUse) | function | ×1 | ×1 | The uses of `plan`, oldest first. | `src/agents/map-use.ts:66-77` |
@@ -306,7 +306,7 @@ export const CHARS_PER_TOKEN
 
 Estimated characters per token: the factory's one token estimate, no tokenizer runs.
 
-**`ComposedPrompt`** · `src/agents/role-child.ts:158` · type · ×3 files · ×5 uses
+**`ComposedPrompt`** · `src/agents/role-child.ts:161` · type · ×3 files · ×5 uses
 
 ```ts
 export type ComposedPrompt
@@ -338,7 +338,7 @@ export async function cancelScouts(caller: AgentCaller): Promise<void>
 
 Cancels every scout of `caller` that has not ended (a cancelled task or wave).
 
-**`composedPrompt`** · `src/agents/role-child.ts:160` · constant · ×3 files · ×3 uses
+**`composedPrompt`** · `src/agents/role-child.ts:163` · constant · ×3 files · ×3 uses
 
 ```ts
 export const composedPrompt
@@ -352,7 +352,7 @@ export async function latestSessionFile(records: readonly AgentRecord[], handle:
 
 The file of the latest session the records of `handle` name, null before its launch.
 
-**`runRoleChild`** · `src/agents/role-child.ts:144-155` · function · ×3 files · ×4 uses
+**`runRoleChild`** · `src/agents/role-child.ts:147-158` · function · ×3 files · ×4 uses
 
 ```ts
 export async function runRoleChild(role: "reviewer" | "orchestrator" | "architect" | "scout", input: RoleLaunch): Promise<RoleRun | null>
@@ -371,7 +371,7 @@ export async function scoutView(dir: string): Promise<ScoutView>
 
 The scout's view; `usage.cost` in dollars, unrounded.
 
-**`withRoleSlot`** · `src/agents/role-child.ts:122-136` · function · ×3 files · ×3 uses
+**`withRoleSlot`** · `src/agents/role-child.ts:125-139` · function · ×3 files · ×3 uses
 
 ```ts
 export async function withRoleSlot<T>(request: RoleSlotRequest, run: (slot: PiSlot, folder: string) => Promise<T>): Promise<T | null>
@@ -632,7 +632,7 @@ export type PlanTasks
 
 A plan as `perTask` reads it: its done tasks, its whole cost (dollars) and its duration (ms).
 
-**`RoleLaunch`** · `src/agents/role-child.ts:43-73` · interface · ×1 files · ×1 uses
+**`RoleLaunch`** · `src/agents/role-child.ts:44-74` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface RoleLaunch
@@ -651,7 +651,7 @@ export interface RoleRow
 - `extension`: the factory extension module `pi/factory-agent.ts` runs for the role
 - `planValue`: the agent value naming the role's plan store; without one, a coder kind's plan is its task's
 
-**`RoleRun`** · `src/agents/role-child.ts:98-104` · interface · ×1 files · ×1 uses
+**`RoleRun`** · `src/agents/role-child.ts:99-105` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface RoleRun
@@ -867,7 +867,7 @@ export async function planScouts(plan: string): Promise<PlanScout[]>
 
 Every scout of `plan` (its store), oldest first.
 
-**`rateLimitError`** · `src/agents/role-child.ts:76-82` · function · ×1 files · ×2 uses
+**`rateLimitError`** · `src/agents/role-child.ts:77-83` · function · ×1 files · ×2 uses
 
 ```ts
 export function rateLimitError(events: readonly PiEvent[]): string | null

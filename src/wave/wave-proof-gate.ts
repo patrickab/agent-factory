@@ -2,12 +2,14 @@
  * The proof gate of a wave: its tasks start only once the gate proof of its base passed (`proofGate`), and
  * `waves.retry` proves a failed or interrupted base again on the target's tip (`reproveWave`).
  * - The proofs themselves run in `gates-prove.ts`; the branch move is the queue's `cutWaveBranch` (`wave-queue.ts`)
+ * - A plan wave's target is its plan's central branch: its proof links the plan store's dependencies
  */
 import { baseProof, proofNeedsAttention, proofRests, proofView } from "./gates-prove.ts";
 import type { RunnerEnv } from "../task/launch.ts";
 import { errorText, FactoryError, oneLine, short } from "../base/util.ts";
 import type { NewWaveEvent, WaveFold } from "./wave-record.ts";
 import { cutWaveBranch } from "./wave-queue.ts";
+import { planNameOf, storeDependencies } from "./wave-store.ts";
 
 export type ProofGate = { state: "passed" } | { state: "running"; id: string } | { state: "failed"; detail: string };
 
@@ -36,6 +38,7 @@ export async function reproveWave(fold: WaveFold, env: RunnerEnv): Promise<NewWa
     throw new FactoryError("failed", `its branch ${fold.branch} cannot move to ${fold.target}: ${oneLine(errorText(error))}`);
   }
   if (tip === null) throw new FactoryError("failed", `its branch ${fold.branch} cannot move to ${fold.target}`);
-  const proof = await baseProof(fold.repo, fold.target, tip, fold.origin, env);
+  const dependencies = fold.plan === null ? null : { plan: planNameOf(fold.plan), dependencies: await storeDependencies(fold.plan) };
+  const proof = await baseProof(fold.repo, fold.target, tip, fold.origin, dependencies, env);
   return { kind: "proof", base: tip, ...(proof === null ? {} : { proof }) };
 }

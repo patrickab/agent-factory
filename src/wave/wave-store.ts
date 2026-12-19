@@ -21,8 +21,9 @@ import { mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Log, record, type Fold } from "memory-store";
-import type { WaveDeclaration } from "../answers.ts";
+import type { WaveDeclaration, WaveDependency } from "../answers.ts";
 import type { FactoryCard } from "../base/card.ts";
+import type { SlotDependencies } from "../pool/pi-slots-folder.ts";
 import { factoryHome } from "../base/settings.ts";
 import { lockFile, lockRunner, startRunner, withLock } from "../base/lock.ts";
 import { stopProcesses, type RunnerEnv } from "../base/spawn.ts";
@@ -279,6 +280,24 @@ async function readLinkedWaves(ids: readonly string[]): Promise<WaveFile[]> {
     if (wave !== undefined) waves.push(wave);
   }
   return waves;
+}
+
+/** The plan name of a store `<repo dir>/<plan name>`. */
+export function planNameOf(store: string): string {
+  return store.slice(store.indexOf("/") + 1);
+}
+
+/** The `.deps` links of a wave's pi-slots: its declaration's dependencies as shared checkouts of its plan; undefined without a plan. */
+export function waveSlotDependencies(wave: Pick<WaveDeclaration, "plan" | "dependencies">): SlotDependencies | undefined {
+  if (wave.plan === null) return undefined;
+  return { plan: planNameOf(wave.plan), dependencies: wave.dependencies ?? [] };
+}
+
+/** The plan store's dependencies: those of its most recently declared wave that has any; [] when none has. */
+export async function storeDependencies(store: string): Promise<WaveDependency[]> {
+  const waves = await listWaves({ plan: store });
+  const latest = waves.findLast(({ declaration }) => (declaration.dependencies ?? []).length > 0);
+  return latest?.declaration.dependencies ?? [];
 }
 
 /** The waves whose home lies in the plan store `store` and that are still linked from `wavesDir()`. */

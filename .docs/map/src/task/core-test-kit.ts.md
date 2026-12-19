@@ -6,18 +6,19 @@ Shared test fixture: scratch dir, scripted fake `pi` (json and pi-slot rpc modes
 
 Consumes:
 - callAction and FactoryError (src/core.ts)
-- launch.ts liveRunners/stopRunners, wave-store, pi-slots lookPiSlots, plan-store, brainstorm
+- launch.ts liveRunners/stopRunners, wave-store (incl. planNameOf), pi-slots lookPiSlots, plan-store, brainstorm
 - settings loadDefaults/factoryHome; the preload src/test-preload.ts that sets MEMORY_STORE_ROOT
 
 Provides:
 - useCoreFixture, caseTests, writeFakePi, noted/prompts, makeRepo, git, until, startTask, restingTask, registeredRepo, startWave, approvedPlanStore, startPlanStore
-- removeHome, stopPiSlotHosts, restoreEnv, fakeRecord/writeSession/TASK_ENTRY/TASK_AGENTS, id helpers
+- removeHome (also used by the wave test kit), stopPiSlotHosts, restoreEnv, fakeRecord/writeSession/TASK_ENTRY/TASK_AGENTS, id helpers
 
 Invariants:
 - Throws at import when the factory home or memory-store root is outside the temp dir (run tests from the repo root so the preload applies)
 - The fake pi ends itself once its test's home (dir of FAKE_PI_LOG) is gone
 - Helpers read the running file's fixture: only call them inside its tests
 - PATH never holds a directory with agent-worktree
+- removeHome kills every process naming the home, restores write bits (read-only dependency checkouts) and only then removes it
 
 State:
 - Module-level scratch, testPath, caseDir, caseCount and a serial counter in AsyncLocalStorage
@@ -51,59 +52,59 @@ State:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`git`](#interface-git) | function | ×2 | ×19 |  | `src/task/core-test-kit.ts:476-478` |
-| [`removeHome`](#interface-removeHome) | function | ×2 | ×2 | Stops every process whose command line holds `home` (a unique temporary directory), then removes it. | `src/task/core-test-kit.ts:445-468` |
+| [`git`](#interface-git) | function | ×2 | ×19 |  | `src/task/core-test-kit.ts:478-480` |
+| [`removeHome`](#interface-removeHome) | function | ×2 | ×2 | Stops every process whose command line holds `home` (a unique temporary directory), then removes it. | `src/task/core-test-kit.ts:445-470` |
 | [`stopPiSlotHosts`](#interface-stopPiSlotHosts) | function | ×2 | ×2 | Stops the host of every pi-slot of the test's home: a host keeps the environment of the case that started it. | `src/task/core-test-kit.ts:434-442` |
 | [`GIT_ENV`](#interface-GIT_ENV) | constant | ×1 | ×1 | The git identity and config every fixture runs git with. | `src/task/core-test-kit.ts:372-379` |
-| [`TASK_ENTRY`](#interface-TASK_ENTRY) | constant | ×1 | ×2 |  | `src/task/core-test-kit.ts:581` |
+| [`TASK_ENTRY`](#interface-TASK_ENTRY) | constant | ×1 | ×2 |  | `src/task/core-test-kit.ts:583` |
 | [`caseDigits`](#interface-caseDigits) | constant | ×1 | ×2 | `n` as the last group of an id: 12 digits. | `src/task/core-test-kit.ts:355` |
 | [`caseSerial`](#interface-caseSerial) | constant | ×1 | ×5 | The running test's serial, 1 and up; 0 outside a `caseTests` body. | `src/task/core-test-kit.ts:352` |
 | [`caseTests`](#interface-caseTests) | function | ×1 | ×2 | A `test` whose body (after `setup`, when given) runs in a scope of its own. | `src/task/core-test-kit.ts:358-369` |
-| [`restoreEnv`](#interface-restoreEnv) | function | ×1 | ×1 | Sets the environment back to `saved`: a variable set since is removed. | `src/task/core-test-kit.ts:471-474` |
-| [`until`](#interface-until) | function | ×1 | ×1 |  | `src/task/core-test-kit.ts:492-498` |
+| [`restoreEnv`](#interface-restoreEnv) | function | ×1 | ×1 | Sets the environment back to `saved`: a variable set since is removed. | `src/task/core-test-kit.ts:473-476` |
+| [`until`](#interface-until) | function | ×1 | ×1 |  | `src/task/core-test-kit.ts:494-500` |
 | [`writeFakePi`](#interface-writeFakePi) | function | ×1 | ×1 | Writes the fake `pi` into `bin` (put it first on PATH). | `src/task/core-test-kit.ts:329-333` |
-| [`ID_1`](#interface-ID_1) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:556` |
-| [`ID_2`](#interface-ID_2) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:557` |
-| [`ID_3`](#interface-ID_3) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:558` |
-| [`Listing`](#interface-Listing) | type | ×0 | ×0 |  | `src/task/core-test-kit.ts:626` |
-| [`RUN`](#interface-RUN) | constant | ×0 | ×0 | Part of every fixed id and session id here: a concurrent test run (another worktree) never matches these runners. | `src/task/core-test-kit.ts:555` |
-| [`SeededSpecification`](#interface-SeededSpecification) | type | ×0 | ×0 | The fields of a seeded specification record; the record's defaults for the others (`repo` "": the brainstorm's own). | `src/task/core-test-kit.ts:634` |
-| [`TAG`](#interface-TAG) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:598` |
-| [`TASK_AGENTS`](#interface-TASK_AGENTS) | constant | ×0 | ×0 | The launches of a test task's agents. | `src/task/core-test-kit.ts:579` |
-| [`approvedPlanStore`](#interface-approvedPlanStore) | function | ×0 | ×0 | A plan store of `repo` with its approved plan record and `specifications` in `repo`'s brainstorm, as the approval… | `src/task/core-test-kit.ts:640-648` |
+| [`ID_1`](#interface-ID_1) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:558` |
+| [`ID_2`](#interface-ID_2) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:559` |
+| [`ID_3`](#interface-ID_3) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:560` |
+| [`Listing`](#interface-Listing) | type | ×0 | ×0 |  | `src/task/core-test-kit.ts:628` |
+| [`RUN`](#interface-RUN) | constant | ×0 | ×0 | Part of every fixed id and session id here: a concurrent test run (another worktree) never matches these runners. | `src/task/core-test-kit.ts:557` |
+| [`SeededSpecification`](#interface-SeededSpecification) | type | ×0 | ×0 | The fields of a seeded specification record; the record's defaults for the others (`repo` "": the brainstorm's own). | `src/task/core-test-kit.ts:636` |
+| [`TAG`](#interface-TAG) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:600` |
+| [`TASK_AGENTS`](#interface-TASK_AGENTS) | constant | ×0 | ×0 | The launches of a test task's agents. | `src/task/core-test-kit.ts:581` |
+| [`approvedPlanStore`](#interface-approvedPlanStore) | function | ×0 | ×0 | A plan store of `repo` with its plan record and `specifications` in `repo`'s brainstorm, as the approval leaves them;… | `src/task/core-test-kit.ts:643-652` |
 | [`assignAgentValues`](#interface-assignAgentValues) | function | ×0 | ×0 | Gives a pi extension in this process `values` as its agent values (an assignment file); returns the undo. | `src/task/core-test-kit.ts:388-400` |
 | [`caseDir`](#interface-caseDir) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:384` |
-| [`expectError`](#interface-expectError) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:550-552` |
-| [`failure`](#interface-failure) | function | ×0 | ×0 | The `FactoryError` `promise` rejects with. | `src/task/core-test-kit.ts:541-548` |
-| [`fakeRecord`](#interface-fakeRecord) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:560-575` |
-| [`getWave`](#interface-getWave) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:611` |
-| [`makeRepo`](#interface-makeRepo) | function | ×0 | ×0 | A repo on `main` with one commit, `factory.yaml` in it unless `withConfig` is false. | `src/task/core-test-kit.ts:481-490` |
+| [`expectError`](#interface-expectError) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:552-554` |
+| [`failure`](#interface-failure) | function | ×0 | ×0 | The `FactoryError` `promise` rejects with. | `src/task/core-test-kit.ts:543-550` |
+| [`fakeRecord`](#interface-fakeRecord) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:562-577` |
+| [`getWave`](#interface-getWave) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:613` |
+| [`makeRepo`](#interface-makeRepo) | function | ×0 | ×0 | A repo on `main` with one commit, `factory.yaml` in it unless `withConfig` is false. | `src/task/core-test-kit.ts:483-492` |
 | [`noted`](#interface-noted) | function | ×0 | ×0 | What the fake `pi`s of this test noted of `kind`, oldest first. | `src/task/core-test-kit.ts:336-343` |
 | [`prompts`](#interface-prompts) | constant | ×0 | ×0 | The prompts the task's Pis got, oldest first. | `src/task/core-test-kit.ts:346` |
-| [`recordById`](#interface-recordById) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:612-616` |
-| [`recordOf`](#interface-recordOf) | function | ×0 | ×0 | The record of a started task. | `src/task/core-test-kit.ts:522-526` |
-| [`registeredRepo`](#interface-registeredRepo) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:600-604` |
-| [`restingTask`](#interface-restingTask) | function | ×0 | ×0 | Starts a task and waits for its runner to leave it `blocked`. | `src/task/core-test-kit.ts:533-538` |
-| [`reviewGate`](#interface-reviewGate) | constant | ×0 | ×0 | The fake orchestrator's marker file: each turn holds until it exists (`FAKE_REVIEW_GATE`). | `src/task/core-test-kit.ts:624` |
-| [`runnerEnded`](#interface-runnerEnded) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:519` |
-| [`runnerHolding`](#interface-runnerHolding) | function | ×0 | ×0 | Starts a runner stand-in with `id` among its arguments and hands it the `lock`, as a poke or `sendCommand` does:… | `src/task/core-test-kit.ts:512-517` |
+| [`recordById`](#interface-recordById) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:614-618` |
+| [`recordOf`](#interface-recordOf) | function | ×0 | ×0 | The record of a started task. | `src/task/core-test-kit.ts:524-528` |
+| [`registeredRepo`](#interface-registeredRepo) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:602-606` |
+| [`restingTask`](#interface-restingTask) | function | ×0 | ×0 | Starts a task and waits for its runner to leave it `blocked`. | `src/task/core-test-kit.ts:535-540` |
+| [`reviewGate`](#interface-reviewGate) | constant | ×0 | ×0 | The fake orchestrator's marker file: each turn holds until it exists (`FAKE_REVIEW_GATE`). | `src/task/core-test-kit.ts:626` |
+| [`runnerEnded`](#interface-runnerEnded) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:521` |
+| [`runnerHolding`](#interface-runnerHolding) | function | ×0 | ×0 | Starts a runner stand-in with `id` among its arguments and hands it the `lock`, as a poke or `sendCommand` does:… | `src/task/core-test-kit.ts:514-519` |
 | [`scratch`](#interface-scratch) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:381` |
-| [`spec`](#interface-spec) | constant | ×0 | ×0 | A wave task as `waves.start` and `waves.add` take it. | `src/task/core-test-kit.ts:595` |
-| [`startPlanStore`](#interface-startPlanStore) | function | ×0 | ×0 | A plan store of `repo` (its own brainstorm) as the approval creates it, without its plan record. | `src/task/core-test-kit.ts:629-631` |
-| [`startTask`](#interface-startTask) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:528-530` |
-| [`startWave`](#interface-startWave) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:606-609` |
-| [`stateOf`](#interface-stateOf) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:500` |
-| [`taskEntry`](#interface-taskEntry) | constant | ×0 | ×0 | A wave task as a `tasks` event stores it: `spec` with its task id. | `src/task/core-test-kit.ts:597` |
-| [`taskId`](#interface-taskId) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:592` |
-| [`taskOf`](#interface-taskOf) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:617-621` |
+| [`spec`](#interface-spec) | constant | ×0 | ×0 | A wave task as `waves.start` and `waves.add` take it. | `src/task/core-test-kit.ts:597` |
+| [`startPlanStore`](#interface-startPlanStore) | function | ×0 | ×0 | A plan store of `repo` (its own brainstorm) as the approval creates it, without its plan record. | `src/task/core-test-kit.ts:631-633` |
+| [`startTask`](#interface-startTask) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:530-532` |
+| [`startWave`](#interface-startWave) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:608-611` |
+| [`stateOf`](#interface-stateOf) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:502` |
+| [`taskEntry`](#interface-taskEntry) | constant | ×0 | ×0 | A wave task as a `tasks` event stores it: `spec` with its task id. | `src/task/core-test-kit.ts:599` |
+| [`taskId`](#interface-taskId) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:594` |
+| [`taskOf`](#interface-taskOf) | constant | ×0 | ×0 |  | `src/task/core-test-kit.ts:619-623` |
 | [`testPath`](#interface-testPath) | constant | ×0 | ×0 | A PATH with the fake `pi` and without any directory that holds `agent-worktree`. | `src/task/core-test-kit.ts:383` |
 | [`useCoreFixture`](#interface-useCoreFixture) | function | ×0 | ×0 | Sets up the test file's fixture and registers its hooks; call once at the top of the file. | `src/task/core-test-kit.ts:403-431` |
-| [`waveId`](#interface-waveId) | constant | ×0 | ×0 | The running test's wave id of series `series` (1-9), number `n`; its task ids `taskId(n)`. | `src/task/core-test-kit.ts:591` |
-| [`writeSession`](#interface-writeSession) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:583-588` |
+| [`waveId`](#interface-waveId) | constant | ×0 | ×0 | The running test's wave id of series `series` (1-9), number `n`; its task ids `taskId(n)`. | `src/task/core-test-kit.ts:593` |
+| [`writeSession`](#interface-writeSession) | function | ×0 | ×0 |  | `src/task/core-test-kit.ts:585-590` |
 
 <a id="interface-git"></a>
 
-**`git`** · `src/task/core-test-kit.ts:476-478` · function · ×2 files · ×19 uses
+**`git`** · `src/task/core-test-kit.ts:478-480` · function · ×2 files · ×19 uses
 
 ```ts
 export function git(cwd: string, ...args: string[]): string
@@ -111,7 +112,7 @@ export function git(cwd: string, ...args: string[]): string
 
 <a id="interface-removeHome"></a>
 
-**`removeHome`** · `src/task/core-test-kit.ts:445-468` · function · ×2 files · ×2 uses
+**`removeHome`** · `src/task/core-test-kit.ts:445-470` · function · ×2 files · ×2 uses
 
 ```ts
 export function removeHome(home: string): void
@@ -141,7 +142,7 @@ The git identity and config every fixture runs git with.
 
 <a id="interface-TASK_ENTRY"></a>
 
-**`TASK_ENTRY`** · `src/task/core-test-kit.ts:581` · constant · ×1 files · ×2 uses
+**`TASK_ENTRY`** · `src/task/core-test-kit.ts:583` · constant · ×1 files · ×2 uses
 
 ```ts
 export const TASK_ENTRY
@@ -179,7 +180,7 @@ A `test` whose body (after `setup`, when given) runs in a scope of its own.
 
 <a id="interface-restoreEnv"></a>
 
-**`restoreEnv`** · `src/task/core-test-kit.ts:471-474` · function · ×1 files · ×1 uses
+**`restoreEnv`** · `src/task/core-test-kit.ts:473-476` · function · ×1 files · ×1 uses
 
 ```ts
 export function restoreEnv(saved: NodeJS.ProcessEnv): void
@@ -189,7 +190,7 @@ Sets the environment back to `saved`: a variable set since is removed.
 
 <a id="interface-until"></a>
 
-**`until`** · `src/task/core-test-kit.ts:492-498` · function · ×1 files · ×1 uses
+**`until`** · `src/task/core-test-kit.ts:494-500` · function · ×1 files · ×1 uses
 
 ```ts
 export async function until(check: () => boolean | Promise<boolean>, timeoutMs = 30_000): Promise<void>
@@ -207,7 +208,7 @@ Writes the fake `pi` into `bin` (put it first on PATH).
 
 <a id="interface-ID_1"></a>
 
-**`ID_1`** · `src/task/core-test-kit.ts:556` · constant · ×0 files · ×0 uses
+**`ID_1`** · `src/task/core-test-kit.ts:558` · constant · ×0 files · ×0 uses
 
 ```ts
 export const ID_1
@@ -215,7 +216,7 @@ export const ID_1
 
 <a id="interface-ID_2"></a>
 
-**`ID_2`** · `src/task/core-test-kit.ts:557` · constant · ×0 files · ×0 uses
+**`ID_2`** · `src/task/core-test-kit.ts:559` · constant · ×0 files · ×0 uses
 
 ```ts
 export const ID_2
@@ -223,7 +224,7 @@ export const ID_2
 
 <a id="interface-ID_3"></a>
 
-**`ID_3`** · `src/task/core-test-kit.ts:558` · constant · ×0 files · ×0 uses
+**`ID_3`** · `src/task/core-test-kit.ts:560` · constant · ×0 files · ×0 uses
 
 ```ts
 export const ID_3
@@ -231,7 +232,7 @@ export const ID_3
 
 <a id="interface-Listing"></a>
 
-**`Listing`** · `src/task/core-test-kit.ts:626` · type · ×0 files · ×0 uses
+**`Listing`** · `src/task/core-test-kit.ts:628` · type · ×0 files · ×0 uses
 
 ```ts
 export type Listing
@@ -239,7 +240,7 @@ export type Listing
 
 <a id="interface-RUN"></a>
 
-**`RUN`** · `src/task/core-test-kit.ts:555` · constant · ×0 files · ×0 uses
+**`RUN`** · `src/task/core-test-kit.ts:557` · constant · ×0 files · ×0 uses
 
 ```ts
 export const RUN
@@ -249,7 +250,7 @@ Part of every fixed id and session id here: a concurrent test run (another workt
 
 <a id="interface-SeededSpecification"></a>
 
-**`SeededSpecification`** · `src/task/core-test-kit.ts:634` · type · ×0 files · ×0 uses
+**`SeededSpecification`** · `src/task/core-test-kit.ts:636` · type · ×0 files · ×0 uses
 
 ```ts
 export type SeededSpecification
@@ -259,7 +260,7 @@ The fields of a seeded specification record; the record's defaults for the other
 
 <a id="interface-TAG"></a>
 
-**`TAG`** · `src/task/core-test-kit.ts:598` · constant · ×0 files · ×0 uses
+**`TAG`** · `src/task/core-test-kit.ts:600` · constant · ×0 files · ×0 uses
 
 ```ts
 export const TAG
@@ -267,7 +268,7 @@ export const TAG
 
 <a id="interface-TASK_AGENTS"></a>
 
-**`TASK_AGENTS`** · `src/task/core-test-kit.ts:579` · constant · ×0 files · ×0 uses
+**`TASK_AGENTS`** · `src/task/core-test-kit.ts:581` · constant · ×0 files · ×0 uses
 
 ```ts
 export const TASK_AGENTS: TaskAgents
@@ -277,14 +278,15 @@ The launches of a test task's agents.
 
 <a id="interface-approvedPlanStore"></a>
 
-**`approvedPlanStore`** · `src/task/core-test-kit.ts:640-648` · function · ×0 files · ×0 uses
+**`approvedPlanStore`** · `src/task/core-test-kit.ts:643-652` · function · ×0 files · ×0 uses
 
 ```ts
 export async function approvedPlanStore(repo: string, specifications: SeededSpecification[] = []): Promise<{ plan: PlanState; planId: string; specificationIds: string[] }>
 ```
 
-A plan store of `repo` with its approved plan record and `specifications` in `repo`'s brainstorm, as the approval
-leaves them; `specificationIds` in the order given.
+A plan store of `repo` with its plan record and `specifications` in `repo`'s brainstorm, as the approval leaves them;
+`specificationIds` in the order given. Without specifications the record is unapproved: the approval refuses an
+approved plan without any, and a final wave runs the approval (`landFinishedPlan`), which would note that refusal.
 
 <a id="interface-assignAgentValues"></a>
 
@@ -306,7 +308,7 @@ export let caseDir: string
 
 <a id="interface-expectError"></a>
 
-**`expectError`** · `src/task/core-test-kit.ts:550-552` · function · ×0 files · ×0 uses
+**`expectError`** · `src/task/core-test-kit.ts:552-554` · function · ×0 files · ×0 uses
 
 ```ts
 export async function expectError(promise: Promise<unknown>, code: FactoryError["code"]): Promise<void>
@@ -314,7 +316,7 @@ export async function expectError(promise: Promise<unknown>, code: FactoryError[
 
 <a id="interface-failure"></a>
 
-**`failure`** · `src/task/core-test-kit.ts:541-548` · function · ×0 files · ×0 uses
+**`failure`** · `src/task/core-test-kit.ts:543-550` · function · ×0 files · ×0 uses
 
 ```ts
 export async function failure(promise: Promise<unknown>): Promise<FactoryError>
@@ -324,7 +326,7 @@ The `FactoryError` `promise` rejects with.
 
 <a id="interface-fakeRecord"></a>
 
-**`fakeRecord`** · `src/task/core-test-kit.ts:560-575` · function · ×0 files · ×0 uses
+**`fakeRecord`** · `src/task/core-test-kit.ts:562-577` · function · ×0 files · ×0 uses
 
 ```ts
 export function fakeRecord(id: string, repo: string): TaskRecord
@@ -332,7 +334,7 @@ export function fakeRecord(id: string, repo: string): TaskRecord
 
 <a id="interface-getWave"></a>
 
-**`getWave`** · `src/task/core-test-kit.ts:611` · constant · ×0 files · ×0 uses
+**`getWave`** · `src/task/core-test-kit.ts:613` · constant · ×0 files · ×0 uses
 
 ```ts
 export const getWave
@@ -340,7 +342,7 @@ export const getWave
 
 <a id="interface-makeRepo"></a>
 
-**`makeRepo`** · `src/task/core-test-kit.ts:481-490` · function · ×0 files · ×0 uses
+**`makeRepo`** · `src/task/core-test-kit.ts:483-492` · function · ×0 files · ×0 uses
 
 ```ts
 export function makeRepo(withConfig = true, name = "repo"): string
@@ -370,7 +372,7 @@ The prompts the task's Pis got, oldest first.
 
 <a id="interface-recordById"></a>
 
-**`recordById`** · `src/task/core-test-kit.ts:612-616` · constant · ×0 files · ×0 uses
+**`recordById`** · `src/task/core-test-kit.ts:614-618` · constant · ×0 files · ×0 uses
 
 ```ts
 export const recordById
@@ -378,7 +380,7 @@ export const recordById
 
 <a id="interface-recordOf"></a>
 
-**`recordOf`** · `src/task/core-test-kit.ts:522-526` · function · ×0 files · ×0 uses
+**`recordOf`** · `src/task/core-test-kit.ts:524-528` · function · ×0 files · ×0 uses
 
 ```ts
 export async function recordOf(view: TaskView): Promise<TaskRecord>
@@ -388,7 +390,7 @@ The record of a started task.
 
 <a id="interface-registeredRepo"></a>
 
-**`registeredRepo`** · `src/task/core-test-kit.ts:600-604` · function · ×0 files · ×0 uses
+**`registeredRepo`** · `src/task/core-test-kit.ts:602-606` · function · ×0 files · ×0 uses
 
 ```ts
 export async function registeredRepo(withConfig = true): Promise<string>
@@ -396,7 +398,7 @@ export async function registeredRepo(withConfig = true): Promise<string>
 
 <a id="interface-restingTask"></a>
 
-**`restingTask`** · `src/task/core-test-kit.ts:533-538` · function · ×0 files · ×0 uses
+**`restingTask`** · `src/task/core-test-kit.ts:535-540` · function · ×0 files · ×0 uses
 
 ```ts
 export async function restingTask(repo: string): Promise<TaskRecord>
@@ -406,7 +408,7 @@ Starts a task and waits for its runner to leave it `blocked`.
 
 <a id="interface-reviewGate"></a>
 
-**`reviewGate`** · `src/task/core-test-kit.ts:624` · constant · ×0 files · ×0 uses
+**`reviewGate`** · `src/task/core-test-kit.ts:626` · constant · ×0 files · ×0 uses
 
 ```ts
 export const reviewGate
@@ -416,7 +418,7 @@ The fake orchestrator's marker file: each turn holds until it exists (`FAKE_REVI
 
 <a id="interface-runnerEnded"></a>
 
-**`runnerEnded`** · `src/task/core-test-kit.ts:519` · constant · ×0 files · ×0 uses
+**`runnerEnded`** · `src/task/core-test-kit.ts:521` · constant · ×0 files · ×0 uses
 
 ```ts
 export const runnerEnded
@@ -424,7 +426,7 @@ export const runnerEnded
 
 <a id="interface-runnerHolding"></a>
 
-**`runnerHolding`** · `src/task/core-test-kit.ts:512-517` · function · ×0 files · ×0 uses
+**`runnerHolding`** · `src/task/core-test-kit.ts:514-519` · function · ×0 files · ×0 uses
 
 ```ts
 export async function runnerHolding(lock: string, id: string, env: Record<string, string | undefined>): Promise<Bun.Subprocess>
@@ -443,7 +445,7 @@ export let scratch: string
 
 <a id="interface-spec"></a>
 
-**`spec`** · `src/task/core-test-kit.ts:595` · constant · ×0 files · ×0 uses
+**`spec`** · `src/task/core-test-kit.ts:597` · constant · ×0 files · ×0 uses
 
 ```ts
 export const spec
@@ -453,7 +455,7 @@ A wave task as `waves.start` and `waves.add` take it.
 
 <a id="interface-startPlanStore"></a>
 
-**`startPlanStore`** · `src/task/core-test-kit.ts:629-631` · function · ×0 files · ×0 uses
+**`startPlanStore`** · `src/task/core-test-kit.ts:631-633` · function · ×0 files · ×0 uses
 
 ```ts
 export async function startPlanStore(repo: string): Promise<PlanState>
@@ -463,7 +465,7 @@ A plan store of `repo` (its own brainstorm) as the approval creates it, without 
 
 <a id="interface-startTask"></a>
 
-**`startTask`** · `src/task/core-test-kit.ts:528-530` · function · ×0 files · ×0 uses
+**`startTask`** · `src/task/core-test-kit.ts:530-532` · function · ×0 files · ×0 uses
 
 ```ts
 export async function startTask(repo: string, title = "feat: add b"): Promise<TaskRecord>
@@ -471,7 +473,7 @@ export async function startTask(repo: string, title = "feat: add b"): Promise<Ta
 
 <a id="interface-startWave"></a>
 
-**`startWave`** · `src/task/core-test-kit.ts:606-609` · function · ×0 files · ×0 uses
+**`startWave`** · `src/task/core-test-kit.ts:608-611` · function · ×0 files · ×0 uses
 
 ```ts
 export async function startWave(repo: string, tasks: unknown, extra: Record<string, unknown> = {}): Promise<WaveView>
@@ -479,7 +481,7 @@ export async function startWave(repo: string, tasks: unknown, extra: Record<stri
 
 <a id="interface-stateOf"></a>
 
-**`stateOf`** · `src/task/core-test-kit.ts:500` · constant · ×0 files · ×0 uses
+**`stateOf`** · `src/task/core-test-kit.ts:502` · constant · ×0 files · ×0 uses
 
 ```ts
 export const stateOf
@@ -487,7 +489,7 @@ export const stateOf
 
 <a id="interface-taskEntry"></a>
 
-**`taskEntry`** · `src/task/core-test-kit.ts:597` · constant · ×0 files · ×0 uses
+**`taskEntry`** · `src/task/core-test-kit.ts:599` · constant · ×0 files · ×0 uses
 
 ```ts
 export const taskEntry
@@ -497,7 +499,7 @@ A wave task as a `tasks` event stores it: `spec` with its task id.
 
 <a id="interface-taskId"></a>
 
-**`taskId`** · `src/task/core-test-kit.ts:592` · constant · ×0 files · ×0 uses
+**`taskId`** · `src/task/core-test-kit.ts:594` · constant · ×0 files · ×0 uses
 
 ```ts
 export const taskId
@@ -505,7 +507,7 @@ export const taskId
 
 <a id="interface-taskOf"></a>
 
-**`taskOf`** · `src/task/core-test-kit.ts:617-621` · constant · ×0 files · ×0 uses
+**`taskOf`** · `src/task/core-test-kit.ts:619-623` · constant · ×0 files · ×0 uses
 
 ```ts
 export const taskOf
@@ -533,7 +535,7 @@ Sets up the test file's fixture and registers its hooks; call once at the top of
 
 <a id="interface-waveId"></a>
 
-**`waveId`** · `src/task/core-test-kit.ts:591` · constant · ×0 files · ×0 uses
+**`waveId`** · `src/task/core-test-kit.ts:593` · constant · ×0 files · ×0 uses
 
 ```ts
 export const waveId
@@ -543,7 +545,7 @@ The running test's wave id of series `series` (1-9), number `n`; its task ids `t
 
 <a id="interface-writeSession"></a>
 
-**`writeSession`** · `src/task/core-test-kit.ts:583-588` · function · ×0 files · ×0 uses
+**`writeSession`** · `src/task/core-test-kit.ts:585-590` · function · ×0 files · ×0 uses
 
 ```ts
 export function writeSession(record: TaskRecord, entries: object[]): string

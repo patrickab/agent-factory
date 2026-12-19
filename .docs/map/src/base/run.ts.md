@@ -38,6 +38,7 @@ Invariants:
 - [`src/agents/scout-runner.ts`](../agents/scout-runner.ts.md)
 - [`src/agents/scouts.ts`](../agents/scouts.ts.md)
 - [`src/base/config.ts`](config.ts.md)
+- [`src/base/dependency-checkouts.ts`](dependency-checkouts.ts.md)
 - [`src/base/git.ts`](git.ts.md)
 - [`src/base/lock.ts`](lock.ts.md)
 - [`src/pi/task-session.ts`](../pi/task-session.ts.md)
@@ -79,7 +80,7 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`runCommand`](#interface-runCommand) | constant | ×32 | ×140 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
+| [`runCommand`](#interface-runCommand) | constant | ×33 | ×148 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
 | [`Exec`](#interface-Exec) | type | ×8 | ×59 |  | `src/base/run.ts:53` |
 | [`CommandResult`](#interface-CommandResult) | interface | ×7 | ×17 |  | `src/base/run.ts:37-51` |
 | [`CommandRunner`](#interface-CommandRunner) | class | ×4 | ×5 |  | `src/base/run.ts:158-188` |
@@ -92,7 +93,7 @@ Invariants:
 
 <a id="interface-runCommand"></a>
 
-**`runCommand`** · `src/base/run.ts:156` · constant · ×32 files · ×140 uses
+**`runCommand`** · `src/base/run.ts:156` · constant · ×33 files · ×148 uses
 
 ```ts
 export const runCommand: Exec

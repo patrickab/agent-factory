@@ -31,6 +31,7 @@ Invariants:
 
 - [`scripts/backfill-wave-tables.ts`](../../scripts/backfill-wave-tables.ts.md)
 - [`src/agents/scout-runner.ts`](../agents/scout-runner.ts.md)
+- [`src/base/dependency-checkouts.ts`](dependency-checkouts.ts.md)
 - [`src/base/job.ts`](job.ts.md)
 - [`src/plan/plan-approval.ts`](../plan/plan-approval.ts.md)
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
@@ -58,8 +59,8 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
+| [`withLock`](#interface-withLock) | re-export | ×11 | ×12 |  | `src/base/lock.ts:18` |
 | [`unlockFile`](#interface-unlockFile) | re-export | ×10 | ×13 |  | `src/base/lock.ts:18` |
-| [`withLock`](#interface-withLock) | re-export | ×10 | ×11 |  | `src/base/lock.ts:18` |
 | [`lockFile`](#interface-lockFile) | re-export | ×6 | ×6 |  | `src/base/lock.ts:18` |
 | [`lockHeld`](#interface-lockHeld) | re-export | ×6 | ×9 |  | `src/base/lock.ts:18` |
 | [`lockRunner`](#interface-lockRunner) | function | ×4 | ×4 | The runner holding the lock file `path`: its pid when that process runs with `id` among its arguments, else null. | `src/base/lock.ts:30-34` |
@@ -68,13 +69,13 @@ Invariants:
 | [`procAlive`](#interface-procAlive) | function | ×1 | ×1 | Liveness from `/proc`: the pid runs and its start time is `start`, which a reused pid never repeats. | `src/base/lock.ts:25-27` |
 | [`procStart`](#interface-procStart) | re-export | ×1 | ×1 |  | `src/base/lock.ts:18` |
 
+<a id="interface-withLock"></a>
+
+**`withLock`** · `src/base/lock.ts:18` · re-export · ×11 files · ×12 uses
+
 <a id="interface-unlockFile"></a>
 
 **`unlockFile`** · `src/base/lock.ts:18` · re-export · ×10 files · ×13 uses
-
-<a id="interface-withLock"></a>
-
-**`withLock`** · `src/base/lock.ts:18` · re-export · ×10 files · ×11 uses
 
 <a id="interface-lockFile"></a>
 

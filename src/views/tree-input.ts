@@ -9,7 +9,7 @@
 import type { AgentRow, PlanView, Unknown, WaveDeclaration } from "../answers.ts";
 import { basename } from "node:path";
 import { findBrainstorm, sessionBrainstormLook } from "../plan/brainstorm.ts";
-import { planNameOf, planNamesByStore } from "../plan/plan-store.ts";
+import { planNamesByStore } from "../plan/plan-store.ts";
 import { readPlanState } from "../plan/plan-state.ts";
 import { planView, sessionPlanViews } from "../plan/plan-views.ts";
 import { LISTED_WINDOW, type PlanIdentity, type TreeInput } from "./view-rows.ts";
@@ -18,7 +18,7 @@ import { readScouts, taskLook, type TaskView } from "../task/task-views.ts";
 import { listTasks, tagInGroup, type TaskRecord } from "../task/tasks.ts";
 import { errorText, oneLine } from "../base/util.ts";
 import { waveFinal, type EndedFold, type WaveFile, type WaveFold } from "../wave/wave-record.ts";
-import { listWaves, readWaveFolds } from "../wave/wave-store.ts";
+import { listWaves, planNameOf, readWaveFolds } from "../wave/wave-store.ts";
 import { byStarted, coderRow, lookWave, scoutAgentRow, taskView, taskWave, type RunPlace, type WaveLook } from "../wave/wave-views.ts";
 import { keptOf } from "../wave/wave-kept.ts";
 

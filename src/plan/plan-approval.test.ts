@@ -1,6 +1,7 @@
 /**
  * The approval of a plan as its run facts show it: each plan store it creates records its spec inputs once; a
- * cross-repository dependency's plan branch is pushed to its upstream and named in the dependent's goal.
+ * cross-repository dependency's merged commit is the dependent wave's fixed dependency, its plan branch is pushed to
+ * its upstream, and both are named in the dependent's goal; a later wave of that store gets the store's dependencies.
  * Uses the wave fixture (`wave-test-kit.ts`) for a home with a faked `pi`.
  */
 import { expect } from "bun:test";
@@ -10,12 +11,13 @@ import { readRunFacts, recordRunFact } from "../base/run-facts.ts";
 import { loadDefaults } from "../base/settings.ts";
 import { callAction } from "../core.ts";
 import { git } from "../task/core-test-kit.ts";
+import { declareWave } from "../wave/wave-declare.ts";
 import { appendWaveEvent, listWaves } from "../wave/wave-store.ts";
 import { caseDir, commit, useWaveFixture } from "../wave/wave-test-kit.ts";
 import { openBrainstorm } from "./brainstorm.ts";
 import { startApprovedPlan } from "./plan-approval.ts";
 import { readPlanState } from "./plan-state.ts";
-import { specificationMarkdown } from "./plan-store.ts";
+import { specificationMarkdown, WAVE_PLAN_STEPS } from "./plan-store.ts";
 
 const test = useWaveFixture();
 
@@ -39,7 +41,7 @@ const PUSH_CASES = [
   { planName: "nopush", config: `${FACTORY_YAML}push: false\n`, isPushed: false },
 ];
 
-for (const { planName, config, isPushed } of PUSH_CASES) test(`a cross-repository dependency's plan branch, plan ${planName}, is pushed to its upstream at the merged commit unless push: false; the dependent's goal says which`, async () => {
+for (const { planName, config, isPushed } of PUSH_CASES) test(`a cross-repository dependency, plan ${planName}, is the dependent wave's dependency at its merged commit, pushed unless push: false; the dependent's goal and later waves follow`, async () => {
   const dependencyRepo = initRepo(`${planName}-dependency`);
   commit(dependencyRepo, "factory.yaml", config, "init");
   const remote = join(caseDir, `${planName}-remote.git`);
@@ -67,6 +69,14 @@ for (const { planName, config, isPushed } of PUSH_CASES) test(`a cross-repositor
   expect(remoteBranch).toBe(isPushed ? mergedCommit : "");
   const [dependentWave] = await listWaves({ repo: dependentRepo });
   expect(dependentWave.fold.goal).toContain(isPushed ? `origin/${plan.branch} at ${mergedCommit}` : "push: false");
+  expect(dependentWave.fold.goal).toContain(`.deps/${basename(dependencyRepo)}`);
+  const expectedDependencies = [{ repo: dependencyRepo, commit: mergedCommit }];
+  expect(dependentWave.declaration.dependencies).toEqual(expectedDependencies);
+
+  const dependentStore = `${basename(dependentRepo)}/${planName}`;
+  const fix = await declareWave({ repo: dependentRepo, tag: "fix", title: "fix: b", plan: dependentStore, goal: "Fix b." }, { cwd: undefined, env: undefined, origin: undefined }, WAVE_PLAN_STEPS);
+  const [fixWave] = await listWaves({ ids: [fix.wave.id] });
+  expect(fixWave.declaration.dependencies).toEqual(expectedDependencies);
 }, 30_000);
 
 test("approving a plan records one spec_inputs fact per plan store, with its specifications and the repository's size and map", async () => {

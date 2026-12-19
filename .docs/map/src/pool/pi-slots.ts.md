@@ -2,16 +2,17 @@
 
 Registry of pi-slot folders: leases, machine-wide cap, LRU eviction and dead-holder work saving.
 
-Built on pool.ts. Keeps per-slot state under `<factory home>/pi-slots/<sha1 key>/` (slot.json, `lease` pid lock, `host/`). `acquireSlot` queues for a lease of a slot of the repo (preferring a given folder), evicts the least recently used free slot at the cap, saves a dead holder's work first, prepares the folder via pi-slots-folder.ts and returns a SlotLease whose release detaches HEAD, clears the owner and shrinks back to the cap. `lookPiSlots` reads the pool without a lock.
+Built on pool.ts. Keeps per-slot state under `<factory home>/pi-slots/<sha1 key>/` (slot.json, `lease` pid lock, `host/`). `acquireSlot` queues for a lease of a slot of the repo (preferring a given folder), evicts the least recently used free slot at the cap, saves a dead holder's work first, prepares the folder via pi-slots-folder.ts (checkout plus the lease's `dependencies` links) and returns a SlotLease whose release detaches HEAD, clears the owner and shrinks back to the cap. `lookPiSlots` reads the pool without a lock.
 
 Consumes:
 - pool.ts (queue, tryHold, poolSize, sizeByMemory)
-- pi-slots-folder.ts prepare/remove
+- pi-slots-folder.ts prepare/remove and SlotDependencies
 - lock helpers, stopProcesses to end a slot's host before removal
 - the acquirer's SaveDeadHolderWork (task/merge.ts saveDeadTaskWork)
 
 Provides:
 - acquireSlot, SlotLease, PiSlot, SlotOwner, PiSlotsLook, lookPiSlots
+- acquireSlot's optional `dependencies` input: linked into the folder's `.deps/`, absent = none
 - piSlotCap (FACTORY_PI_SLOTS or memory ladder 2/10/20)
 
 Invariants:
@@ -59,9 +60,9 @@ State:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`lookPiSlots`](#interface-lookPiSlots) | function | ×9 | ×8 | The pool as it is, read without a lock. | `src/pool/pi-slots.ts:238-246` |
+| [`lookPiSlots`](#interface-lookPiSlots) | function | ×9 | ×8 | The pool as it is, read without a lock. | `src/pool/pi-slots.ts:240-248` |
 | [`PiSlot`](#interface-PiSlot) | interface | ×4 | ×6 |  | `src/pool/pi-slots.ts:27-32` |
-| [`acquireSlot`](#interface-acquireSlot) | function | ×3 | ×3 | A lease on a slot of `repo` whose folder is at exactly `checkout`, once this owner's queue turn came; null when… | `src/pool/pi-slots.ts:111-126` |
+| [`acquireSlot`](#interface-acquireSlot) | function | ×3 | ×3 | A lease on a slot of `repo` whose folder is at exactly `checkout`, once this owner's queue turn came; null when… | `src/pool/pi-slots.ts:112-128` |
 | [`SlotOwner`](#interface-SlotOwner) | interface | ×2 | ×2 |  | `src/pool/pi-slots.ts:34-37` |
 | [`SaveDeadHolderWork`](#interface-SaveDeadHolderWork) | type | ×1 | ×1 | Saves what `deadHolder`, which died holding `slot` without `release`, left in its folder; throws to keep the folder. | `src/pool/pi-slots.ts:46` |
 | [`SlotLease`](#interface-SlotLease) | interface | ×1 | ×1 |  | `src/pool/pi-slots.ts:39-43` |
@@ -70,7 +71,7 @@ State:
 
 <a id="interface-lookPiSlots"></a>
 
-**`lookPiSlots`** · `src/pool/pi-slots.ts:238-246` · function · ×9 files · ×8 uses
+**`lookPiSlots`** · `src/pool/pi-slots.ts:240-248` · function · ×9 files · ×8 uses
 
 ```ts
 export async function lookPiSlots(): Promise<PiSlotsLook>
@@ -88,12 +89,13 @@ export interface PiSlot
 
 <a id="interface-acquireSlot"></a>
 
-**`acquireSlot`** · `src/pool/pi-slots.ts:111-126` · function · ×3 files · ×3 uses
+**`acquireSlot`** · `src/pool/pi-slots.ts:112-128` · function · ×3 files · ×3 uses
 
 ```ts
 export async function acquireSlot(input: {
   repo: string;
   checkout: SlotCheckout;
+  dependencies?: SlotDependencies;
   owner: SlotOwner;
   prefer?: string;
   child?: boolean;
@@ -105,6 +107,7 @@ export async function acquireSlot(input: {
 A lease on a slot of `repo` whose folder is at exactly `checkout`, once this owner's queue turn came; null when
 `stop()` turned true while queued. A `child` never queues, so it never gets null. `prefer`: the folder of the slot
 to take while free. `saveDeadHolderWork` runs on every slot whose holder died, also on one evicted for this lease.
+`dependencies`: the links the folder's `.deps/` holds (absent: none).
 
 <a id="interface-SlotOwner"></a>
 

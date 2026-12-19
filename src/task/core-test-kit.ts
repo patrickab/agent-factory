@@ -21,14 +21,14 @@ import { join, relative, resolve } from "node:path";
 import { callAction, FactoryError, type TaskView } from "../core.ts";
 import { liveRunners, stopRunners } from "./launch.ts";
 import { openBrainstorm } from "../plan/brainstorm.ts";
-import { createPlanStore, planNameOf } from "../plan/plan-store.ts";
+import { createPlanStore } from "../plan/plan-store.ts";
 import type { AgentTable, FactoryTree, PlanState, WaveView } from "../answers.ts";
 import { lastFactoryState } from "./session-inbox.ts";
 import { handLockFile, lockFile, lockRunner } from "../base/lock.ts";
 import { lookPiSlots } from "../pool/pi-slots.ts";
 import { stopProcesses } from "../base/spawn.ts";
 import { listTasks, type TaskRecord } from "./tasks.ts";
-import { stopWaveRunners, listWaves } from "../wave/wave-store.ts";
+import { stopWaveRunners, listWaves, planNameOf } from "../wave/wave-store.ts";
 
 // Without the preload (bunfig.toml), the factory home and memory-store root are the real ones and fixtures leak into them.
 const memoryStoreRoot = process.env.MEMORY_STORE_ROOT;
@@ -464,6 +464,8 @@ export function removeHome(home: string): void {
     }
     Bun.sleepSync(20);
   }
+  // Dependency checkouts (`dependency-checkouts.ts`) have no write bits: rm could not empty their folders.
+  Bun.spawnSync(["chmod", "-R", "u+w", home]);
   rmSync(home, { recursive: true, force: true });
 }
 

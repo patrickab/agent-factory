@@ -17,7 +17,7 @@ import { readdir, readFile, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { git, worktreePath } from "../base/git.ts";
 import { lockHeld, unlockFile } from "../base/lock.ts";
-import { prepareSlotFolder, removeSlotFolder, type SlotCheckout } from "./pi-slots-folder.ts";
+import { prepareSlotFolder, removeSlotFolder, type SlotCheckout, type SlotDependencies } from "./pi-slots-folder.ts";
 import { pool, poolSize, sizeByMemory, tryHold, type MemoryLadder, type Pool } from "./pool.ts";
 import { runCommand } from "../base/run.ts";
 import { factoryHome, repoDirName } from "../base/settings.ts";
@@ -107,10 +107,12 @@ const takeLease = (id: string): Promise<boolean> => tryHold(leaseLock(id));
  * A lease on a slot of `repo` whose folder is at exactly `checkout`, once this owner's queue turn came; null when
  * `stop()` turned true while queued. A `child` never queues, so it never gets null. `prefer`: the folder of the slot
  * to take while free. `saveDeadHolderWork` runs on every slot whose holder died, also on one evicted for this lease.
+ * `dependencies`: the links the folder's `.deps/` holds (absent: none).
  */
 export async function acquireSlot(input: {
   repo: string;
   checkout: SlotCheckout;
+  dependencies?: SlotDependencies;
   owner: SlotOwner;
   prefer?: string;
   child?: boolean;
@@ -196,11 +198,11 @@ async function lockPid(path: string): Promise<number> {
 /** Prepares the leased slot's folder; a failure removes the slot, so the next acquire starts from a new folder. */
 async function prepareLeased(
   { state, deadHolder }: Leased,
-  { checkout, owner, saveDeadHolderWork: save }: { checkout: SlotCheckout; owner: SlotOwner; saveDeadHolderWork: SaveDeadHolderWork },
+  { checkout, dependencies, owner, saveDeadHolderWork: save }: { checkout: SlotCheckout; dependencies?: SlotDependencies; owner: SlotOwner; saveDeadHolderWork: SaveDeadHolderWork },
 ): Promise<SlotLease> {
   try {
     await saveDeadHolderWork(save, state, deadHolder);
-    await prepareSlotFolder(state.repo, state.dir, checkout);
+    await prepareSlotFolder(state.repo, state.dir, checkout, dependencies);
   } catch (error) {
     await slotPool().withLock(() => removeSlot(state));
     throw error;

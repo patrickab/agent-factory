@@ -1,13 +1,15 @@
 # `src/plan/plan-stage.ts`
 
-The wave runner's plan stage: lands a finished plan (minors wave first) and gives the plan document.
+The wave runner's plan stage: the plan's approval after each final wave, landing a finished plan, the plan document.
 
-`landFinishedPlan` runs when a plan's last wave ended: if every wave is final and one merged, and this plan end has not been handled (no landing or failed landing at/after the last wave's end), it declares the plan's minors wave when `fixMinors` is on, open minor points exist and none was declared yet (recorded in the plan log in the same locked step), otherwise calls `plans.finish` through the handed-down `callTool`; a failure is noted to the supervisor. `wavePlanDocument` returns `plans.get`'s card text, null for a store without a plan record.
+`landFinishedPlan` runs for every final wave of a plan store. It first runs the plan's approval, so specifications of other repositories that build on this wave may start, then lands the plan once it is whole across repositories: each store's minors wave first when needed, then `plans.finish` per store in builds-on order through the handed-down `callTool`; once every store has landed it removes the plan's dependency checkouts. `wavePlanDocument` returns `plans.get`'s card text for the orchestrator.
 
 Consumes:
-- plan-store.ts, plan-state.ts, plan-points.ts, plan-landing.ts lastEndedWave
-- settings.ts loadSettings, resolveSettings
-- wave/wave-declare.ts declareWave, wave-store.ts noteToSupervisor
+- plan-approval.ts startApprovedPlan (run with the wave's origin and process.env)
+- plan-store.ts planStoresInLandingOrder, wavesOfPlan, isPlanLanded; plan-state.ts, plan-points.ts, plan-landing.ts lastEndedWave
+- settings.ts loadSettings, resolveSettings (per store's repository)
+- wave/wave-declare.ts declareWave, wave-store.ts noteToSupervisor, planNameOf
+- base/dependency-checkouts.ts removePlanCheckouts
 - wave/wave-process.ts FactoryToolCall (callFactoryTool handed down by the runner)
 
 Provides:
@@ -16,8 +18,17 @@ Provides:
 
 Invariants:
 - Imported only by the wave runner, each other stage module and tests
-- A landing that waits for its proof notes nothing; the proof's runner pokes the wave again
-- A fix wave's declaration does not stop notes: landing runs again once that wave is final
+- The approval runs before the landing decision, so a dependent it declares keeps the plan open; a failed approval becomes a plan_failed note and never stops the landing decision
+- Nothing lands until every store of the plan exists, every wave of every store is final, one of them merged, and every specification of the plan, in every repository, has a merged wave
+- Stores land in planStoresInLandingOrder; a store already landed (isPlanLanded) is skipped
+- Every unlanded store's minors wave is declared and final before the first store lands
+- A store left unlanded after plans.finish (running proof or declared fix wave) pauses the sequence without a note; the next poke continues from that store
+- A plans.finish that throws stops the sequence and notes plan_failed on the calling wave, naming plan, store, repository and failure
+- Once per plan end: a failed landing of an unlanded store at/after the last ended wave of any store means this end ran
+- The plan's dependency checkouts are removed only after every store reads landed by isPlanLanded, never from plans.finish's answer; nothing is removed on cancel
+
+Facts:
+- A plan store whose brainstorm is missing makes the store ordering throw into the runner step instead of a note
 
 ## Directory
 
@@ -26,8 +37,10 @@ Invariants:
 ## Imports
 
 - [`src/answers.ts`](../answers.ts.md)
+- [`src/base/dependency-checkouts.ts`](../base/dependency-checkouts.ts.md)
 - [`src/base/settings.ts`](../base/settings.ts.md)
 - [`src/base/util.ts`](../base/util.ts.md)
+- [`src/plan/plan-approval.ts`](plan-approval.ts.md)
 - [`src/plan/plan-landing.ts`](plan-landing.ts.md)
 - [`src/plan/plan-points.ts`](plan-points.ts.md)
 - [`src/plan/plan-state.ts`](plan-state.ts.md)
@@ -45,26 +58,30 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`landFinishedPlan`](#interface-landFinishedPlan) | function | ×1 | ×1 | The plan's last wave ended with a merge: `plans.finish` lands the plan, which notes its landing and runs the approval… | `src/plan/plan-stage.ts:24-41` |
-| [`wavePlanDocument`](#interface-wavePlanDocument) | function | ×1 | ×1 | The wave's plan as one document (`plans.get`'s card text); null for a store without a plan record. | `src/plan/plan-stage.ts:77-85` |
+| [`landFinishedPlan`](#interface-landFinishedPlan) | function | ×1 | ×1 | Runs the plan's approval first, so a dependent it declares keeps the plan open; a failed approval is noted and the… | `src/plan/plan-stage.ts:36-80` |
+| [`wavePlanDocument`](#interface-wavePlanDocument) | function | ×1 | ×1 | The wave's plan as one document (`plans.get`'s card text); null for a store without a plan record. | `src/plan/plan-stage.ts:116-124` |
 
 <a id="interface-landFinishedPlan"></a>
 
-**`landFinishedPlan`** · `src/plan/plan-stage.ts:24-41` · function · ×1 files · ×1 uses
+**`landFinishedPlan`** · `src/plan/plan-stage.ts:36-80` · function · ×1 files · ×1 uses
 
 ```ts
 export async function landFinishedPlan(fold: WaveFold, callTool: FactoryToolCall): Promise<void>
 ```
 
-The plan's last wave ended with a merge: `plans.finish` lands the plan, which notes its landing and runs the
-approval again; a failure reaches the supervisor as a note. A landing that waits for its proof notes nothing: the
-proof's runner pokes the wave again once it ends. Nor does a landing stop that declared the plan's fix wave: the
-landing runs again once that wave is final, and the wave's own notices tell a fix that blocks.
-Before landing, the plan's open minor findings get one minors wave; the plan lands once it is final.
+Runs the plan's approval first, so a dependent it declares keeps the plan open; a failed approval is noted and the
+landing is still decided. The plan lands once every wave of each of its stores is final, one merged, and every
+specification of the plan, in every repository, has a merged wave.
+Landing: `plans.finish` lands each store not landed yet, in builds-on order, which notes its landing and runs the
+approval again. A failure stops the sequence and reaches the supervisor as a note. A landing that waits for its
+proof or declared the store's fix wave pauses it without a note: the proof's runner or the fix wave's final stage
+pokes the plan stage again, which goes on from that store.
+Before the first store lands, each store's open minor findings get one minors wave; the plan lands once they are final.
+Once every store has landed, the plan's dependency checkouts are removed.
 
 <a id="interface-wavePlanDocument"></a>
 
-**`wavePlanDocument`** · `src/plan/plan-stage.ts:77-85` · function · ×1 files · ×1 uses
+**`wavePlanDocument`** · `src/plan/plan-stage.ts:116-124` · function · ×1 files · ×1 uses
 
 ```ts
 export async function wavePlanDocument(fold: WaveFold, callTool: FactoryToolCall): Promise<string | null>

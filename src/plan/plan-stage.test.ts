@@ -155,7 +155,7 @@ describe("landFinishedPlan and the plan's minor findings", () => {
     expect((await readPlanState(store))!.stage).toBe("landed");
   });
 
-  test("a store with a specification still without a wave lands once every specification of its repository has a final wave", async () => {
+  test("a store with a specification still without a wave lands once every specification of its repository has a merged wave", async () => {
     const { repo, store, waveId } = await endedPlanWithoutMinors("unserved");
     const brainstorm = await openBrainstorm(repo);
     const { id: unserved } = await brainstorm.logs.specification.add({ plan_name: "p", title: "feat: b", today: [], requirements: ["REQ b"], constraints: [] }, "user");
@@ -173,6 +173,68 @@ describe("landFinishedPlan and the plan's minor findings", () => {
     await appendWaveEvent(servingId, { kind: "stage", stage: "merged", reason: null });
     await land(servingId);
     expect((await readPlanState(store))!.stage).toBe("landed");
+  });
+
+  /** Makes `repo` a git repository with a commit of `factory.yaml` and registers it. */
+  async function registeredRepo(repo: string): Promise<void> {
+    mkdirSync(repo);
+    git(repo, "init", "--quiet", "-b", "main");
+    commit(repo, "factory.yaml", "gates: []\n", "init");
+    await callAction("repos.add", {}, { cwd: repo });
+  }
+
+  /**
+   * A plan `p` of two stores: specification-1 in `app` (the brainstorm's repository) builds on specification-2 in `base`,
+   * added after it. Approved; the wave of specification-2 merged and its plan stage ran, so specification-1 has its wave.
+   */
+  async function twoStorePlan(name: string) {
+    process.env.MEMORY_STORE_ROOT = join(caseDir, "stores");
+    mkdirSync(join(caseDir, "agent", "factory"), { recursive: true });
+    writeFileSync(join(caseDir, "agent", "factory", "models.yaml"), Bun.YAML.stringify(Object.values(loadDefaults().models)));
+    const [app, base] = [join(caseDir, `${name}-app`), join(caseDir, `${name}-base`)];
+    for (const repo of [app, base]) await registeredRepo(repo);
+    const brainstorm = await openBrainstorm(app);
+    const dependent = await brainstorm.logs.specification.add({ plan_name: "p", title: "feat: app", today: [], requirements: ["REQ app"], constraints: [] }, "user");
+    const builtOn = await brainstorm.logs.specification.add({ plan_name: "p", title: "feat: base", today: [], requirements: ["REQ base"], constraints: [], repo: base }, "user");
+    await brainstorm.logs.specification.edit(dependent.id, { from: [builtOn.id] }, "user", dependent.seq);
+    await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
+    await startApprovedPlan(app, "p", {});
+    const [appStore, baseStore] = [`${basename(app)}/p`, `${basename(base)}/p`];
+    const baseWave = await mergeSpecificationWave(base, baseStore);
+    await land(baseWave);
+    const [appWave] = await listWaves({ repo: app });
+    return { appStore, baseStore, appWave: appWave.declaration.id };
+  }
+
+  /** Commits a change in the store's plan worktree and marks the store's only wave merged; answers the wave's id. */
+  async function mergeSpecificationWave(repo: string, store: string): Promise<string> {
+    commit((await readPlanState(store))!.worktree, `${basename(repo)}.txt`, "merged\n", "feat: merged");
+    const [wave] = await listWaves({ repo });
+    await appendWaveEvent(wave.declaration.id, { kind: "stage", stage: "merged", reason: null });
+    return wave.declaration.id;
+  }
+
+  test("a plan of two stores lands only once every specification of both has a merged wave, the built-on store first", async () => {
+    const { appStore, baseStore, appWave } = await twoStorePlan("two-stores");
+    for (const store of [appStore, baseStore]) expect((await readPlanState(store))!.landed).toBeNull();
+
+    await mergeSpecificationWave(join(caseDir, "two-stores-app"), appStore);
+    await land(appWave);
+    const [app, base] = [(await readPlanState(appStore))!.landed!, (await readPlanState(baseStore))!.landed!];
+    expect(base.at < app.at).toBe(true);
+  });
+
+  test("a failed landing of the first store keeps the second from landing and notes the failure to the supervisor", async () => {
+    const { appStore, baseStore, appWave } = await twoStorePlan("first-fails");
+    writeFileSync(join((await readPlanState(baseStore))!.worktree, "dirt.txt"), "uncommitted\n");
+    await mergeSpecificationWave(join(caseDir, "first-fails-app"), appStore);
+    await land(appWave);
+
+    const failure = (await readPlanState(baseStore))!.landingFailure!;
+    expect((await readPlanState(appStore))!.landed).toBeNull();
+    const notes = (await readWave(appWave)).events.filter((event) => event.kind === "note" && event.by === "plan_failed");
+    expect(notes).toHaveLength(1);
+    expect(JSON.stringify(notes[0])).toContain(JSON.stringify(failure.reason).slice(1, -1));
   });
 
   test("a wave declared after the landing reopens the plan", async () => {

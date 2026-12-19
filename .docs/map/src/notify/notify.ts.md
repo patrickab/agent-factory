@@ -30,12 +30,12 @@ Invariants:
 - [`src/answers.ts`](../answers.ts.md)
 - [`src/base/card.ts`](../base/card.ts.md)
 - [`src/base/util.ts`](../base/util.ts.md)
-- [`src/plan/plan-store.ts`](../plan/plan-store.ts.md)
 - [`src/task/state.ts`](../task/state.ts.md)
 - [`src/task/task-views.ts`](../task/task-views.ts.md)
 - [`src/views/cards.ts`](../views/cards.ts.md)
 - [`src/wave/contracts.ts`](../wave/contracts.ts.md)
 - [`src/wave/wave-record.ts`](../wave/wave-record.ts.md)
+- [`src/wave/wave-store.ts`](../wave/wave-store.ts.md)
 - [`src/wave/wave-views.ts`](../wave/wave-views.ts.md)
 
 ## Imported by

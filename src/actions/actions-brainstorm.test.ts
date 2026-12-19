@@ -1,6 +1,6 @@
 /** The brainstorm namespace (`actions-brainstorm.ts`) and plan approval and landing across repositories, over the fixture of `core-test-kit.ts`. */
 import { expect } from "bun:test";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { BRAINSTORM_RECORDS } from "../answers.ts";
 import { brainstormSession, brainstormStore, findBrainstorm, openBrainstorm } from "../plan/brainstorm.ts";
@@ -11,10 +11,12 @@ import { startApprovedPlan } from "../plan/plan-approval.ts";
 import { readPlanState } from "../plan/plan-state.ts";
 import { landFinishedPlan } from "../plan/plan-stage.ts";
 import { callFactoryTool } from "./factory-tool.ts";
-import { appendWaveEvent, listWaves, readWave } from "../wave/wave-store.ts";
+import { appendWaveEvent, listWaves, readWave, waveSlotDependencies } from "../wave/wave-store.ts";
 import { memoryStoreRoot } from "../base/store.ts";
 import type { Item } from "memory-store";
 import { factoryHome } from "../base/settings.ts";
+import { acquireSlot } from "../pool/pi-slots.ts";
+import { saveDeadTaskWork } from "../task/merge.ts";
 
 useCoreFixture();
 const test = caseTests();
@@ -176,7 +178,7 @@ test("approval refuses a plan with an unconventional title, an open question or 
   }
 });
 
-test("a chain across two repositories (A: s1 and s3 on s2, B: s2 on s1) runs every specification and lands A once with its whole share", async () => {
+test("a chain across two repositories (A: s1 and s3 on s2, B: s2 on s1) runs every specification and lands the plan once it is whole, A first", async () => {
   const first = await approvalRepo("first");
   const second = await approvalRepo("second");
   const brainstorm = await openBrainstorm(first);
@@ -207,17 +209,19 @@ test("a chain across two repositories (A: s1 and s3 on s2, B: s2 on s1) runs eve
   expect(await tagsOf(first, firstStore)).toEqual(["p/specification-1"]);
 
   await mergeWave(second, secondStore, "s2");
-  expect(await isPlanLanded(secondStore)).toBe(true);
+  expect(await isPlanLanded(secondStore)).toBe(false);
   expect(await isPlanLanded(firstStore)).toBe(false);
   expect((await tagsOf(first, firstStore)).toSorted()).toEqual(["p/specification-1", "p/specification-3"]);
 
   await mergeWave(first, firstStore, "s3");
-  expect(await isPlanLanded(firstStore)).toBe(true);
-  const { landed } = (await readPlanState(firstStore))!;
+  expect([await isPlanLanded(firstStore), await isPlanLanded(secondStore)]).toEqual([true, true]);
+  const landedOf = async (store: string) => (await readPlanState(store))!.landed!;
+  const [firstLanded, secondLanded] = [await landedOf(firstStore), await landedOf(secondStore)];
+  expect(firstLanded.at < secondLanded.at).toBe(true);
   const [lastWave] = await planWaves(first, firstStore);
   await landFinishedPlan((await readWave(lastWave.id)).fold, callFactoryTool);
-  expect((await readPlanState(firstStore))!.landed).toEqual(landed);
-  const { target } = landed!;
+  expect([await landedOf(firstStore), await landedOf(secondStore)]).toEqual([firstLanded, secondLanded]);
+  const { target } = firstLanded;
   for (const name of ["s1", "s3"]) expect(git(first, "show", `${target}:${name}.txt`)).toBe(name);
 });
 
@@ -235,8 +239,8 @@ async function crossRepoPlan(planName: string) {
   return { first, second, firstStore, secondStore: `${basename(second)}/${planName}`, waveA };
 }
 
-test("a cross-repository dependent's wave goal names the dependency's plan branch, checkout and merged commit", async () => {
-  const { first, second, firstStore, secondStore, waveA } = await crossRepoPlan("located");
+test("a cross-repository dependent's wave goal names the dependency's .deps path, repository and merged commit", async () => {
+  const { first, second, secondStore, waveA } = await crossRepoPlan("located");
   const mergedCommit = "0123456789abcdef0123456789abcdef01234567";
   await appendWaveEvent(waveA.id, { kind: "merge", from: "f".repeat(40), to: mergedCommit });
   await appendWaveEvent(waveA.id, { kind: "stage", stage: "merged", reason: null });
@@ -244,9 +248,73 @@ test("a cross-repository dependent's wave goal names the dependency's plan branc
   expect((await startApprovedPlan(first, "located", {})).declared).toEqual(["located/specification-2"]);
   const [waveB] = await planWaves(second, secondStore);
   const goal = ((await callAction("waves.get", { id: waveB.id })) as { wave: { goal: string } }).wave.goal;
-  const plan = (await readPlanState(firstStore))!;
-  for (const location of [plan.branch, plan.worktree, mergedCommit, first]) expect(goal).toContain(location);
+  for (const location of [`.deps/${basename(first)}`, mergedCommit, first]) expect(goal).toContain(location);
   expect((await startApprovedPlan(first, "located", {})).updated).toEqual([]);
+});
+
+/** Commits `<name>.txt` on the store's plan branch through its worktree; answers the tips before and after, as a wave's merge records them. */
+async function commitOnPlanBranch(store: string, name: string): Promise<{ from: string; to: string }> {
+  const { worktree } = (await readPlanState(store))!;
+  const from = git(worktree, "rev-parse", "HEAD");
+  writeFileSync(join(worktree, `${name}.txt`), `${name}\n`);
+  git(worktree, "add", `${name}.txt`);
+  git(worktree, "commit", "-qm", `feat: ${name}`);
+  return { from, to: git(worktree, "rev-parse", "HEAD") };
+}
+
+/** Marks the wave merged at `merge` and runs its plan stage. */
+async function mergeAndLand(waveId: string, merge: { from: string; to: string }): Promise<void> {
+  await appendWaveEvent(waveId, { kind: "merge", ...merge });
+  await appendWaveEvent(waveId, { kind: "stage", stage: "merged", reason: null });
+  await landFinishedPlan((await readWave(waveId)).fold, callFactoryTool);
+}
+
+test("a dependent wave's slots see the built-on repository's merged commit read-only at .deps, unmoved by later merges, and the plan lands on both targets", async () => {
+  const { first, second, firstStore, secondStore, waveA } = await crossRepoPlan("linked");
+  const merged = await commitOnPlanBranch(firstStore, "built-on");
+  await mergeAndLand(waveA.id, merged);
+  const [waveB] = await planWaves(second, secondStore);
+  expect(waveB.dependencies).toEqual([{ repo: first, commit: merged.to }]);
+  /** Leases a slot as wave B's agents do and reads its link to the first repository. */
+  const dependencyInSlot = async () => {
+    const wave = (await readWave(waveB.id)).declaration;
+    const lease = (await acquireSlot({ repo: second, checkout: { commit: wave.base }, dependencies: waveSlotDependencies(wave), owner: { kind: "wave", id: wave.id }, stop: () => false, saveDeadHolderWork: saveDeadTaskWork }))!;
+    try {
+      const link = join(lease.slot.dir, ".deps", basename(first));
+      const isWritable = (path: string) => (statSync(path).mode & 0o222) !== 0;
+      return { commit: git(link, "rev-parse", "HEAD"), files: readdirSync(link).toSorted(), isWritable: isWritable(link) || isWritable(join(link, "built-on.txt")) };
+    } finally {
+      await lease.release();
+    }
+  };
+
+  const seen = await dependencyInSlot();
+  expect(seen).toEqual({ commit: merged.to, files: expect.arrayContaining(["built-on.txt"]), isWritable: false });
+  await commitOnPlanBranch(firstStore, "later");
+  await startApprovedPlan(first, "linked", {});
+  const seenAfterLaterMerge = await dependencyInSlot();
+  expect(seenAfterLaterMerge).toEqual(seen);
+  expect(seenAfterLaterMerge.files).not.toContain("later.txt");
+
+  await mergeAndLand(waveB.id, await commitOnPlanBranch(secondStore, "dependent"));
+  expect([await isPlanLanded(firstStore), await isPlanLanded(secondStore)]).toEqual([true, true]);
+  const [firstTarget, secondTarget] = [(await readPlanState(firstStore))!.landed!.target, (await readPlanState(secondStore))!.landed!.target];
+  expect(git(first, "merge-base", merged.to, firstTarget)).toBe(merged.to);
+  expect(git(second, "show", `${secondTarget}:dependent.txt`)).toBe("dependent");
+});
+
+test("a two-repository plan whose built-on repository fails to land moves neither target", async () => {
+  const { first, second, firstStore, secondStore, waveA } = await crossRepoPlan("unlanded");
+  await mergeAndLand(waveA.id, await commitOnPlanBranch(firstStore, "built-on"));
+  const [waveB] = await planWaves(second, secondStore);
+  const targets = async () => [git(first, "rev-parse", (await readPlanState(firstStore))!.target), git(second, "rev-parse", (await readPlanState(secondStore))!.target)];
+  const targetsBefore = await targets();
+
+  writeFileSync(join((await readPlanState(firstStore))!.worktree, "dirt.txt"), "uncommitted\n");
+  await mergeAndLand(waveB.id, await commitOnPlanBranch(secondStore, "dependent"));
+  expect((await readPlanState(firstStore))!.landingFailure).not.toBeNull();
+  expect([await isPlanLanded(firstStore), await isPlanLanded(secondStore)]).toEqual([false, false]);
+  expect(await targets()).toEqual(targetsBefore);
 });
 
 test("a plan whose waiting specification's cross-repository dependency was cancelled notes the supervisor once", async () => {

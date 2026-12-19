@@ -6,18 +6,24 @@
  * - `<git dir>/pi-slot.packages.json` records per package directory the lockfile hash its `node_modules` matches:
  *   a snapshot is cloned again once it differs from the checkout's lockfile; `hooks.after_create` runs after any clone,
  *   and in a new folder that cloned nothing
+ * - After every prepare, new or reused, `.deps/` holds exactly the links of the lease's dependencies (none without);
+ *   the reset's `git clean` keeps `/.deps`, the links are replaced afterwards
  */
 import { createHash } from "node:crypto";
 import { accessSync, constants, existsSync, readdirSync, realpathSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { abortLeftoverRebase, dropPackageSnapshots, git, nulList } from "../base/git.ts";
+import type { WaveDependency } from "../answers.ts";
 import { runAfterCreate } from "../base/config.ts";
+import { linkDependencies } from "../base/dependency-checkouts.ts";
 import { runCommand } from "../base/run.ts";
 import { onPath } from "../base/spawn.ts";
 import { FactoryError, outputTail } from "../base/util.ts";
 
 export type SlotCheckout = { branch: string } | { commit: string };
+/** The cross-repository dependencies a slot folder links, as shared checkouts of the plan `plan` (its name). */
+export type SlotDependencies = { plan: string; dependencies: readonly WaveDependency[] };
 
 /** agent-worktree's list: the first that exists in a package directory is its lockfile. */
 const PACKAGE_LOCKFILES = ["bun.lock", "bun.lockb", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"];
@@ -28,7 +34,7 @@ const PACKAGE_SEARCH_DEPTH = "4";
 /** Package directory (relative, "." for the root) to the sha1 of the lockfile its `node_modules` matches. */
 type PackagesRecord = Record<string, string>;
 
-export async function prepareSlotFolder(repo: string, dir: string, checkout: SlotCheckout): Promise<void> {
+export async function prepareSlotFolder(repo: string, dir: string, checkout: SlotCheckout, dependencies?: SlotDependencies): Promise<void> {
   await assertCheckoutExists(repo, checkout);
   const isNewFolder = !(await isRegisteredWorktree(repo, dir));
   if (isNewFolder) {
@@ -42,6 +48,7 @@ export async function prepareSlotFolder(repo: string, dir: string, checkout: Slo
   await step("remove .venv", () => rm(join(dir, ".venv"), { recursive: true, force: true }));
   await step("agent-venv", () => createOverlayVenv(repo, dir));
   await step("packages", () => refreshPackages(repo, dir, isNewFolder));
+  await step("link dependencies", () => linkDependencies(dir, dependencies?.plan ?? "", dependencies?.dependencies ?? []));
 }
 
 export async function removeSlotFolder(repo: string, dir: string): Promise<void> {
@@ -87,7 +94,7 @@ async function isRegisteredWorktree(repo: string, dir: string): Promise<boolean>
 
 async function resetToCheckout(repo: string, dir: string, checkout: SlotCheckout): Promise<void> {
   await git(runCommand, dir, ["reset", "--quiet", "--hard"]);
-  const keptPaths = ["/.venv", "node_modules", ...(await submodulePaths(repo)).map((path) => `/${path}`)];
+  const keptPaths = ["/.venv", "/.deps", "node_modules", ...(await submodulePaths(repo)).map((path) => `/${path}`)];
   await git(runCommand, dir, ["clean", "-ffdxq", ...keptPaths.flatMap((path) => ["-e", path])]);
   const target = "branch" in checkout ? [checkout.branch] : ["--detach", checkout.commit];
   await git(runCommand, dir, ["checkout", "--quiet", "--force", ...target]);

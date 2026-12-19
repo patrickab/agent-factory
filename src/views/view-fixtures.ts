@@ -11,7 +11,7 @@ import { ANSWER_VERSIONS, type WaveTable, type WaveTableRow, type AgentType, typ
 import type { EndedFold } from "../wave/wave-record.ts";
 import type { ProofView } from "../wave/gates-prove.ts";
 import { brainstormGraph, type GraphAgentInput, type GraphTaskInput } from "../plan/brainstorm-graph.ts";
-import { planNameOf } from "../plan/plan-store.ts";
+import { planNameOf } from "../wave/wave-store.ts";
 import { planStageFields, specificationState } from "./plan-answer.ts";
 import { insightsOf, type InsightWave } from "../stats/insights.ts";
 import type { ToolFailure } from "../stats/tool-failures.ts";

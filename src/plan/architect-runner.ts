@@ -6,7 +6,7 @@
  */
 import { architectJob, architectPending, runArchitect } from "./architect.ts";
 import { callFactoryTool } from "../actions/factory-tool.ts";
-import { planNameOf } from "./plan-store.ts";
+import { planNameOf } from "../wave/wave-store.ts";
 import { startApprovedPlan } from "./plan-approval.ts";
 import { readPlanState } from "./plan-state.ts";
 import { runJob } from "../base/job.ts";

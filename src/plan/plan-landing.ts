@@ -6,12 +6,17 @@
  *   `<plan name>/fix-<n>` instead of failing (`declareFixWave`, its fix text and markers commit from `targetConflictFix`,
  *   `worktreeConflictFix`, `gateFailureFix`); past `PLAN_FIX_WAVES` it fails
  * - The report and the card lie above plan: the caller hands them down (`LandingCaller`)
+ * - A target that moved since the sync is merged in, never rebased onto (`keepCommits`): other repositories pin the
+ *   central branch's commits
  * - The landing commit gets the module map rendered into it (`MergeInput.renderFailed`), so the central branch's tip
  *   is the target's; a failed render lands without it and is told in the landing note
+ * - The central branch's proof and the central worktree's merge gates see the plan store's cross-repository
+ *   dependencies (`storeDependencies`, linked by `linkDependencies`; contract dependency-checkouts)
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { card, type FactoryCard } from "../base/card.ts";
+import { linkDependencies } from "../base/dependency-checkouts.ts";
 import { loadTaskFiles } from "../base/config.ts";
 import { git, mergeTrees, nulList } from "../base/git.ts";
 import { withLock } from "../base/lock.ts";
@@ -25,11 +30,11 @@ import { mergeTask, moveBranch, type FailedGateRun, type MergeResult } from "../
 import { passed } from "../task/state.ts";
 import { baseProof, failingProof, proofView, redProof } from "../wave/gates-prove.ts";
 import { waveFinal, type WaveFile } from "../wave/wave-record.ts";
-import { noteToSupervisor } from "../wave/wave-store.ts";
+import { noteToSupervisor, planNameOf, storeDependencies } from "../wave/wave-store.ts";
 import { commitSubjects } from "../wave/wave-fixes.ts";
 import { declareWave } from "../wave/wave-declare.ts";
 import { appendPlanEvent, readPlanState } from "./plan-state.ts";
-import { planNameOf, planSpecifications, primaryRepo, syncCentral, syncConflictText, syncMoveError, tipOf, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
+import { planSpecifications, primaryRepo, syncCentral, syncConflictText, syncMoveError, tipOf, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
 import { startApprovedPlan } from "./plan-approval.ts";
 
 /** What a landing needs of its caller: whom it reports to, and the plan's report and card, which lie above plan. */
@@ -138,7 +143,8 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
   if (red && slot !== null) return declareFixWave(plan, slot, gateFailureFix(plan, tip, red), caller);
   // Without an origin: a failing proof is the fix wave's to handle, not a supervisor notice.
   // baseProof answers a passed proof of the tip or a running one; a failed one is never reused, so a new proof runs.
-  const proofId = await baseProof(plan.repo, plan.branch, tip, null, env ?? process.env);
+  const dependencies = { plan: planNameOf(plan.plan), dependencies: await storeDependencies(plan.plan) };
+  const proofId = await baseProof(plan.repo, plan.branch, tip, null, dependencies, env ?? process.env);
   // Recorded, so the failing re-proof's poke finds this plan end handled (`landFinishedPlan`) and lands nothing again.
   if (red && proofId !== null) return failLanding(plan, `the last proof of ${plan.branch} at ${tip} failed at ${red.step}: ${red.tail} (full output ${red.log}); proof ${proofId.slice(0, 8)} proves it again, plans.finish lands it once it passes`);
   if (proofId !== null && (await proofView(proofId)).state === "running") {
@@ -150,6 +156,7 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
     return { plan: plan.plan, branch: plan.branch, target, commit: tip, proof: proofId };
   }
 
+  await linkDependencies(plan.worktree, dependencies.plan, dependencies.dependencies);
   const { config } = await loadTaskFiles(runCommand, plan.worktree, tip);
   const settings = { branch: target, maxRounds: 1 };
   // Synced, the central branch holds the target: its base is the target's tip, no stack commit.
@@ -160,7 +167,7 @@ async function landPlan(plan: PlanState, caller: LandingCaller): Promise<PlanLan
   const renderFailed = (reason: string) => {
     renderError = reason;
   };
-  const { result } = await mergeTask({ recordAs, exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, gated: tip, renderFailed });
+  const { result } = await mergeTask({ recordAs, exec: runCommand, cleanup: runCommand, root: plan.worktree, round: 0, task, config, intent: () => undefined, asIs: true, keepCommits: true, gated: tip, renderFailed });
   if (result.kind === "conflict" && slot !== null) return declareFixWave(plan, slot, await targetConflictFix(plan, tip, await tipOf(plan, target), result.files), caller);
   if (result.kind === "gate_failed" && slot !== null) return declareFixWave(plan, slot, gateFailureFix(plan, tip, await gateFailure(plan, slot, result.run.failing)), caller);
   if (result.kind !== "merged") return failLanding(plan, landingFailure(plan, result));

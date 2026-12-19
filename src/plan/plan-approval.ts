@@ -6,9 +6,11 @@
  *   brainstorm session), after an architect's done turn (`architect-runner.ts`), after a landing (`plan-landing.ts`) and
  *   after every final plan wave (the wave runner's plan stage, `landFinishedPlan` in `plan-stage.ts`)
  * - A store whose architect is pending gets no wave yet: its architect starts and runs the approval again
- * - A specification building on one of another repository starts once that wave merged into its plan branch; its goal
- *   then names where that change lives (`waveGoal`), rendered alike at declaration and update so an unchanged plan updates none;
- *   that names the dependency's plan branch pushed to its repository's upstream, pushed once per merged commit (`pushedPlanBranch`)
+ * - A specification building on one of another repository starts once that wave merged into its plan branch; its wave
+ *   gets that repository's commit as a dependency (`waveDependencies`, contract dependency-checkouts), fixed at declaration
+ * - Its goal names each dependency's `.deps/` path, commit and pushed ref (`waveGoal`), rendered from the wave's fixed
+ *   dependencies alike at declaration and update so an unchanged plan updates none; the dependency's plan branch is
+ *   pushed to its repository's upstream once per commit (`pushedPlanBranch`)
  * - A plan stuck with specifications no wave can start for, and nothing running, notes the supervisor once per stuck
  *   state on its most recently ended wave (`noteStuckPlan`)
  * - A store it creates records its spec inputs (contract run-facts `PlanSpecInputs`); a failure to measure them is a
@@ -28,12 +30,12 @@ import { factoryHome } from "../base/settings.ts";
 import { loadTaskFiles } from "../base/config.ts";
 import { ls } from "../base/store.ts";
 import { errorText, FactoryError, ifMissing, writeAtomic } from "../base/util.ts";
-import type { BrainstormRecordName, GraphNode, PlanSpecification, PlanState, SpecificationContracts, WaveStage } from "../answers.ts";
+import type { BrainstormRecordName, GraphNode, PlanSpecification, PlanState, SpecificationContracts, WaveDependency, WaveStage } from "../answers.ts";
 import { isConventionalTitle } from "../task/commitmsg.ts";
 import { pushPlanBranch } from "../task/land-hook.ts";
 import type { RunnerEnv } from "../task/launch.ts";
 import { waveClosed, waveFinal, type WaveFile, type WaveFold } from "../wave/wave-record.ts";
-import { listWaves, noteToSupervisor } from "../wave/wave-store.ts";
+import { listWaves, noteToSupervisor, storeDependencies } from "../wave/wave-store.ts";
 import { declareWave } from "../wave/wave-declare.ts";
 import { updateWave } from "../wave/wave-update.ts";
 import { architectContracts, architectPending, startArchitect } from "./architect.ts";
@@ -222,20 +224,43 @@ function isDependencyReady(dependency: WaveFold | undefined, repo: string): bool
   return dependency.stage === "merged";
 }
 
-/**
- * A specification of another repository that one builds on, with its plan store, its wave and `pushed`: its plan
- * branch's pushed ref and commit, or why it was not pushed.
- */
-type CrossRepoDependency = { specification: ApprovedSpecification; plan: PlanState; wave: WaveFold; pushed: string };
+/** The specifications of other repositories `specification` builds on that have a wave, with that wave. */
+function crossRepoBuildsOn(specification: ApprovedSpecification, byId: Map<string, ApprovedSpecification>, waves: Map<string, WaveFold>): { dependency: ApprovedSpecification; wave: WaveFold }[] {
+  const withWave = specification.buildsOn.map((id) => ({ dependency: byId.get(id)!, wave: waves.get(id) }));
+  return withWave.filter((entry): entry is { dependency: ApprovedSpecification; wave: WaveFold } => entry.dependency.repo !== specification.repo && entry.wave !== undefined);
+}
 
-/** Where one cross-repo dependency's change lives, as a bullet of a goal's section. */
-function crossRepoDependencyMarkdown({ specification, plan, wave, pushed }: CrossRepoDependency): string {
+/** The newer of two commits of `repo`: the one the other is an ancestor of; throws when they diverged. */
+async function newerCommit(repo: string, first: string, second: string): Promise<string> {
+  const isAncestor = async (older: string, newer: string) => (await runCommand(["git", "merge-base", "--is-ancestor", older, newer], { cwd: repo })).exitCode === 0;
+  if (await isAncestor(first, second)) return second;
+  if (await isAncestor(second, first)) return first;
+  throw new FactoryError("failed", `${repo}: the dependency commits ${first} and ${second} diverged, neither is newer`);
+}
+
+/**
+ * The dependencies of `specification`'s new wave: per other repository, the newest of its store's current dependency
+ * and the merged commits of the specifications of that repository it builds on (a ready one merged).
+ */
+async function waveDependencies(planName: string, specification: ApprovedSpecification, byId: Map<string, ApprovedSpecification>, waves: Map<string, WaveFold>): Promise<WaveDependency[]> {
+  const commits = new Map<string, string>();
+  const merged = crossRepoBuildsOn(specification, byId, waves).map(({ dependency, wave }) => ({ repo: dependency.repo, commit: wave.merge?.to }));
+  for (const { repo, commit } of [...(await storeDependencies(storeOf(specification.repo, planName))), ...merged]) {
+    // A merged wave without a merge record has no commit to provide.
+    if (commit === undefined) continue;
+    const known = commits.get(repo);
+    commits.set(repo, known === undefined ? commit : await newerCommit(repo, known, commit));
+  }
+  return [...commits].map(([repo, commit]) => ({ repo, commit }));
+}
+
+/** One cross-repo dependency as a bullet of a goal's section: where its checkout is linked, its commit and pushed ref. */
+function crossRepoDependencyMarkdown(dependency: ApprovedSpecification, commit: string | undefined, pushed: string): string {
   return [
-    `- ${specification.id}: ${specification.title}`,
-    `  - repository: ${specification.repo}`,
-    `  - plan branch: ${plan.branch}`,
-    `  - checkout: ${plan.worktree}`,
-    `  - merged commit: ${wave.merge!.to}`,
+    `- ${dependency.id}: ${dependency.title}`,
+    `  - path: .deps/${basename(dependency.repo)}`,
+    `  - repository: ${dependency.repo}`,
+    `  - commit: ${commit ?? "none"}`,
     `  - pushed ref: ${pushed}`,
   ].join("\n");
 }
@@ -255,22 +280,30 @@ async function pushedPlanBranch(plan: PlanState, commit: string): Promise<string
 }
 
 /**
- * The goal of `specification`'s wave: its markdown, then where each specification of another repository it builds on
- * and that has a wave lives. The one render of a plan wave's goal, at its declaration and its update.
+ * The goal of `specification`'s wave: its markdown, then each specification of another repository it builds on and
+ * that has a wave, at its commit among the wave's `dependencies`. The one render of a plan wave's goal, at its
+ * declaration and its update.
  */
-async function waveGoal(planName: string, specification: ApprovedSpecification, byId: Map<string, ApprovedSpecification>, waves: Map<string, WaveFold>): Promise<string> {
-  const dependencies: CrossRepoDependency[] = [];
-  for (const id of specification.buildsOn) {
-    const dependency = byId.get(id)!;
-    const wave = waves.get(id);
-    if (dependency.repo === specification.repo || wave === undefined) continue;
+async function waveGoal(
+  planName: string,
+  specification: ApprovedSpecification,
+  byId: Map<string, ApprovedSpecification>,
+  waves: Map<string, WaveFold>,
+  dependencies: readonly WaveDependency[],
+): Promise<string> {
+  const bullets: string[] = [];
+  for (const { dependency } of crossRepoBuildsOn(specification, byId, waves)) {
+    const commit = dependencies.find((candidate) => candidate.repo === dependency.repo)?.commit;
     // The approval created every store of the plan before any wave.
     const plan = (await readPlanState(storeOf(dependency.repo, planName)))!;
-    dependencies.push({ specification: dependency, plan, wave, pushed: await pushedPlanBranch(plan, wave.merge!.to) });
+    // A wave declared before dependencies were recorded has no commit for it.
+    const pushed = commit === undefined ? "not pushed: no commit" : await pushedPlanBranch(plan, commit);
+    bullets.push(crossRepoDependencyMarkdown(dependency, commit, pushed));
   }
   const markdown = specificationMarkdown(specification);
-  if (dependencies.length === 0) return markdown;
-  return [markdown, "### Builds on other repositories", ...dependencies.map(crossRepoDependencyMarkdown), ""].join("\n");
+  if (bullets.length === 0) return markdown;
+  const intro = "Each is checked out read-only at its path in your directory. A package manager pinning by git URL fetches the same commit from its pushed ref.";
+  return [markdown, "### Builds on other repositories", intro, ...bullets, ""].join("\n");
 }
 
 /**
@@ -337,10 +370,11 @@ async function declareReadyWaves(planName: string, specifications: ApprovedSpeci
     if (!specification.buildsOn.every((id) => isDependencyReady(waves.get(id), specification.repo))) continue;
     const after = specification.buildsOn.map((id) => waves.get(id)!).filter((wave) => wave.repo === specification.repo).map((wave) => wave.id);
     const tag = `${planName}/${specification.id}`;
-    const goal = await waveGoal(planName, specification, byId, waves);
+    const dependencies = await waveDependencies(planName, specification, byId, waves);
+    const goal = await waveGoal(planName, specification, byId, waves, dependencies);
     // DECISION GATE: Wave thinking level of an approved specification: high, since its orchestrator designs a whole specification
     const contracts = specificationContracts(storeContracts, specification.id);
-    const params = { repo: specification.repo, tag, title: specification.title, plan: store, specifications: [specification.id], goal, after, thinking: "high" as const, ...(contracts.length > 0 ? { contracts } : {}) };
+    const params = { repo: specification.repo, tag, title: specification.title, plan: store, specifications: [specification.id], goal, after, dependencies, thinking: "high" as const, ...(contracts.length > 0 ? { contracts } : {}) };
     const started = await declareWave(params, { cwd: undefined, env: context.env, origin: context.origin }, WAVE_PLAN_STEPS);
     declared.push(tag);
     const isUnlinked = (other: ApprovedSpecification) =>
@@ -359,7 +393,7 @@ async function updateSpecificationGoals(planName: string, specifications: Approv
   for (const specification of specifications) {
     const wave = waves.get(specification.id);
     if (wave === undefined || !takesGoal(wave.stage)) continue;
-    const goal = await waveGoal(planName, specification, byId, waves);
+    const goal = await waveGoal(planName, specification, byId, waves, wave.dependencies ?? []);
     const title = specification.title;
     if (wave.goal === goal && wave.title === title) continue;
     await updateWave({ id: wave.id, goal, title }, context.env, WAVE_PLAN_STEPS);

@@ -1,4 +1,4 @@
-import { createPlanStore, planNameOf } from "../plan/plan-store.ts";
+import { createPlanStore } from "../plan/plan-store.ts";
 /** The waves namespace (`actions-waves.ts`), `tasks.wait` over waves and what the wave's runner asks, over the fixture of `core-test-kit.ts`. */
 import { describe, expect } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -19,7 +19,7 @@ import { sessionFile } from "../agents/agent-runs.ts";
 import { lastFactoryState } from "../task/session-inbox.ts";
 import { listTasks, taskLockPath, writeTask, type TaskRecord } from "../task/tasks.ts";
 import { DEFAULT_THINKING } from "../wave/wave-record.ts";
-import { liveWaveRunners, stopWaveRunners, waveLockPath, appendWaveEvent, createWave, listWaves, readWave } from "../wave/wave-store.ts";
+import { liveWaveRunners, stopWaveRunners, waveLockPath, appendWaveEvent, createWave, listWaves, planNameOf, readWave } from "../wave/wave-store.ts";
 import { landFinishedPlan } from "../plan/plan-stage.ts";
 import { callFactoryTool } from "./factory-tool.ts";
 import type { PlanState, WaveView } from "../answers.ts";

@@ -11,6 +11,7 @@
  * - Inbox and session reads: `session-inbox.ts`
  * - Every run records its run facts (`recordLaunch`) before the agent starts: its system parts here, the plugin adds
  *   the role part and first message of a start (`ops.ts`); wave and plan from the task record
+ * - A wave's task links the wave's cross-repository dependencies into its slot (`waveSlotDependencies`)
  * - Imports node built-ins, flat `src/` modules and packages from the checkout's `node_modules`
  */
 import { TASK_ROLES, type TaskRole } from "../answers.ts";
@@ -30,7 +31,7 @@ import { runCommand } from "../base/run.ts";
 import { cacheHitRate, errorText, FactoryError, isRecord, piUsage } from "../base/util.ts";
 import { lastFactoryState, readFactoryStates, readInboxOffset, sessionEntries, TASK_SESSION_ENV, unreadInboxLines, writeInboxOffset } from "./session-inbox.ts";
 import { waveFinal } from "../wave/wave-record.ts";
-import { pokeWave, readWave } from "../wave/wave-store.ts";
+import { pokeWave, readWave, waveSlotDependencies } from "../wave/wave-store.ts";
 import { TASK_WAVE_ENV } from "./launch.ts";
 
 const DIALOG_METHODS = new Set(["select", "confirm", "input", "editor"]);
@@ -94,7 +95,8 @@ export async function runTaskCommand(taskId: string, sessionDir: string, session
   try {
     const prefer = (await lastSlotDir({ dir: sessionDir, id: sessionId })) ?? undefined;
     const askedAt = new Date().toISOString();
-    const lease = await acquireSlot({ repo: record.repo, checkout: { branch: record.branch }, owner: { kind: "task", id: taskId }, prefer, stop: () => isStopping, saveDeadHolderWork: saveDeadTaskWork });
+    const dependencies = record.wave === null ? undefined : waveSlotDependencies((await readWave(record.wave)).declaration);
+    const lease = await acquireSlot({ repo: record.repo, checkout: { branch: record.branch }, dependencies, owner: { kind: "task", id: taskId }, prefer, stop: () => isStopping, saveDeadHolderWork: saveDeadTaskWork });
     if (lease === null) return 0;
     try {
       return await runInSlot(lease.slot, { askedAt, gotAt: new Date().toISOString() });

@@ -18,13 +18,8 @@ import { createWorktree, localBranchExists, requireTarget } from "../task/launch
 import { CHECKOUT_RESET_EXIT, MERGE_ATTEMPTS, mergeCommit, moveBranch, TARGET_MOVED_EXIT } from "../task/merge.ts";
 import { passed } from "../task/state.ts";
 import type { WaveFile } from "../wave/wave-record.ts";
-import { listWaves } from "../wave/wave-store.ts";
+import { listWaves, planNameOf } from "../wave/wave-store.ts";
 import type { WavePlanSteps } from "../wave/wave-declare.ts";
-
-/** The plan name of a store `<repo dir>/<plan name>`. */
-export function planNameOf(store: string): string {
-  return store.slice(store.indexOf("/") + 1);
-}
 
 /** The plan name each store in the plan records' `factory_plans` belongs to: that of the first record claiming it. */
 export function planNamesByStore(planRecords: readonly Item[]): Map<string, string> {
@@ -67,10 +62,51 @@ export async function planSpecificationOf(brainstorm: Brainstorm, item: Item): P
 export async function planSpecifications(plan: string): Promise<PlanSpecification[]> {
   const state = await readPlanState(plan);
   if (state === null) throw new FactoryError("not_found", `${plan} is no plan store; give the plan store <repo dir>/<plan name>`);
+  const specifications = await allPlanSpecifications(state);
+  return specifications.filter((specification) => specification.repo === state.repo);
+}
+
+/** Every specification of the plan `state` belongs to, in every repository, in brainstorm order. */
+async function allPlanSpecifications(state: PlanState): Promise<PlanSpecification[]> {
   const { brainstorm, record } = await planRecordOf(state);
   const items = (await brainstorm.logs.specification.state()).filter((item) => item.plan_name === record.plan_name);
-  const specifications = await Promise.all(items.map((item) => planSpecificationOf(brainstorm, item)));
-  return specifications.filter((specification) => specification.repo === state.repo);
+  return Promise.all(items.map((item) => planSpecificationOf(brainstorm, item)));
+}
+
+/** One store of a plan and the ids of the plan's specifications in its repository. */
+export type PlanStoreShare = { store: string; specifications: string[] };
+
+/**
+ * Every store of the plan `state` belongs to, in landing order: by each store's first specification in a topological
+ * order of all the plan's specifications (built-on first, ties in brainstorm order), which also orders repositories
+ * that build on each other in both directions. A store is named from its repository even before the approval made it;
+ * the store `state` is one of them, last when it has no specification.
+ */
+export async function planStoresInLandingOrder(state: PlanState): Promise<PlanStoreShare[]> {
+  const planName = planNameOf(state.plan);
+  const shares = new Map<string, string[]>();
+  for (const specification of buildsOnOrder(await allPlanSpecifications(state))) {
+    const store = `${basename(specification.repo)}/${planName}`;
+    shares.set(store, [...(shares.get(store) ?? []), specification.id]);
+  }
+  if (!shares.has(state.plan)) shares.set(state.plan, []);
+  return [...shares].map(([store, specifications]) => ({ store, specifications }));
+}
+
+/** `specifications` in topological order of their builds-on links within them: built-on first, ties in the given order. */
+function buildsOnOrder(specifications: PlanSpecification[]): PlanSpecification[] {
+  const ids = new Set(specifications.map((specification) => specification.id));
+  const placed = new Set<string>();
+  const isReady = (specification: PlanSpecification) => !placed.has(specification.id) && specification.from.every((id) => !ids.has(id) || placed.has(id));
+  const ordered: PlanSpecification[] = [];
+  while (ordered.length < specifications.length) {
+    const next = specifications.find(isReady);
+    // The approval refuses a cycle; one written since then leaves no order to land in.
+    if (next === undefined) throw new FactoryError("invalid", `the specifications ${specifications.filter((specification) => !placed.has(specification.id)).map((specification) => specification.id).join(", ")} build on each other in a cycle`);
+    ordered.push(next);
+    placed.add(next.id);
+  }
+  return ordered;
 }
 
 /**

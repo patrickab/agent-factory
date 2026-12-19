@@ -8,7 +8,8 @@
  *   without its stack commit, so it must never land before them
  * - One reviewer session per wave (session id = the wave's id): model, prompt and tools stay the same at every
  *   resume, so the cached prefix holds. A review the runner's stop cut short records nothing
- * - Each run is in a pi-slot of the wave at the reviewed commit (detached), released after the run
+ * - Each run is in a pi-slot of the wave at the reviewed commit (detached) with the wave's `.deps` links, released
+ *   after the run
  * - A due review records its round's `review_wait` span (contract run-facts): from the task's `reviewing` state entry
  *   to the review's start, before the reviewer waits for its slot (that wait is the reviewer's own `slot_wait`)
  */
@@ -35,7 +36,7 @@ import { errorText, isBusy, NO_USAGE, oneLine } from "../base/util.ts";
 import { taskMarkdown } from "../task/task-shape.ts";
 import { loadSettings, resolveSettings, roleTier } from "../base/settings.ts";
 import type { NewWaveEvent, WaveFold, WaveTaskReview } from "./wave-record.ts";
-import { waveReviewsDir, appendWaveEvents } from "./wave-store.ts";
+import { waveReviewsDir, appendWaveEvents, waveSlotDependencies } from "./wave-store.ts";
 import { stackOf, type TaskStates } from "./wave-tasks.ts";
 import { saveDeadTaskWork } from "../task/merge.ts";
 
@@ -102,7 +103,7 @@ async function runWaveReviewer(fold: WaveFold, prompt: (folder: string) => Promi
   const tier = roleTier(settings, "reviewer");
   const agent = { tier, model: settings.models[tier], thinking: null };
   const { diff, changed, diffName, base } = review;
-  const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled, saveDeadHolderWork: saveDeadTaskWork };
+  const slotRequest = { repo: fold.repo, checkout: { commit: review.commit }, dependencies: waveSlotDependencies(fold), owner: { kind: "wave" as const, id: fold.id }, child: false, session: { dir, id: fold.id }, cancelled: deps.cancelled, saveDeadHolderWork: saveDeadTaskWork };
   const run = await withRoleSlot(slotRequest, async (slot, folder) => {
     const composed = await prompt(folder);
     return runReviewer({ slot, dir, sessionId: fold.id, agentRole: "reviewer", handle: `reviewer:${fold.id}`, caller: { kind: "wave", id: fold.id }, agent, rolePrompt: prompts.reviewer, prompt: composed.text, promptParts: composed.parts, diff, changed, diffName, base, values, cancelled: deps.cancelled, log: deps.log });

@@ -6,7 +6,7 @@ Fixture builders (task, wave, waveTask, waveFold, proof, agent, waveLook, planVi
 
 Consumes:
 - view-rows.ts factoryTree/agentTable
-- plan-answer.ts, brainstorm-graph, plan-store planNameOf
+- plan-answer.ts, brainstorm-graph, wave-store planNameOf
 - insightsOf and InsightWave from stats/insights.ts
 - RunFacts and LaunchFact types (base/run-facts.ts), ToolFailure type (stats/tool-failures.ts)
 - ANSWER_VERSIONS and answer types (answers.ts)
@@ -32,7 +32,6 @@ Invariants:
 - [`src/answers.ts`](../answers.ts.md)
 - [`src/base/run-facts.ts`](../base/run-facts.ts.md)
 - [`src/plan/brainstorm-graph.ts`](../plan/brainstorm-graph.ts.md)
-- [`src/plan/plan-store.ts`](../plan/plan-store.ts.md)
 - [`src/stats/insights.ts`](../stats/insights.ts.md)
 - [`src/stats/tool-failures.ts`](../stats/tool-failures.ts.md)
 - [`src/task/task-views.ts`](../task/task-views.ts.md)
@@ -40,6 +39,7 @@ Invariants:
 - [`src/views/view-rows.ts`](view-rows.ts.md)
 - [`src/wave/gates-prove.ts`](../wave/gates-prove.ts.md)
 - [`src/wave/wave-record.ts`](../wave/wave-record.ts.md)
+- [`src/wave/wave-store.ts`](../wave/wave-store.ts.md)
 
 ## Imported by
 

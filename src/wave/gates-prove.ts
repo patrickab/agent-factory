@@ -8,6 +8,8 @@
  *   passing then, the proof is `flaky`
  * - The worktree is removed (forced: gate output is scratch) before the `end` is written
  * - Its end, failing too, pokes the ended wave of a plan on its branch: a landing waits for it (`landPlan`)
+ * - A proof of a plan's central branch records the plan's cross-repository dependencies with its declaration and links
+ *   them into its worktree before the gates (contract dependency-checkouts); a proof without them links none
  */
 import { existsSync } from "node:fs";
 import { readdir, rm, writeFile } from "node:fs/promises";
@@ -15,10 +17,12 @@ import { join } from "node:path";
 import { loadTaskFiles, runAfterCreate } from "../base/config.ts";
 import { runGates, type GateStep } from "../task/gates.ts";
 import { dropPackageSnapshots, git, worktreePath } from "../base/git.ts";
+import { linkDependencies } from "../base/dependency-checkouts.ts";
+import type { SlotDependencies } from "../pool/pi-slots-folder.ts";
 import { CommandRunner, runCommand, type CommandResult, type Exec } from "../base/run.ts";
 import { factoryHome } from "../base/settings.ts";
 import { jobsOf, readJob, runJob, startJob, type Job, type JobKind } from "../base/job.ts";
-import { line, Log, record } from "memory-store";
+import { json, line, Log, record } from "memory-store";
 import type { RunnerEnv } from "../base/spawn.ts";
 import { requireTarget } from "../task/launch.ts";
 import { gateStepPassed, waveFinal, type WaveFile } from "./wave-record.ts";
@@ -69,7 +73,7 @@ export const failingLogPath = (id: string) => join(proofsDir(), `${id}.failing.l
 
 const proof = record("proof", {
   describe: "a gate proof of a branch tip",
-  fields: { repo: line({ required: true }), branch: line({ required: true }), commit: line({ required: true }), origin: line() },
+  fields: { repo: line({ required: true }), branch: line({ required: true }), commit: line({ required: true }), origin: line(), dependencies: json<SlotDependencies>({ nullable: true }) },
 });
 const proofLog = (id: string) => new Log(proof, proofPath(id), {});
 
@@ -79,10 +83,11 @@ async function readProof(id: string): Promise<ProofRecord> {
   const actions = await proofLog(id).since(0);
   const added = actions.find((action) => action.op === "add");
   if (added === undefined) throw new FactoryError("not_found", `no proof has the id "${id}"`);
-  const { repo, branch, commit, origin } = added.data as { repo: string; branch: string; commit: string; origin: string };
+  const { repo, branch, commit, origin, dependencies } = added.data as { repo: string; branch: string; commit: string; origin: string; dependencies?: SlotDependencies | null };
   const declaration: ProofDeclaration = { id, repo, branch, commit, origin: origin === "" ? null : origin, createdAt: added.at };
   const ended = actions.find((action) => action.op === "event");
-  return { declaration, end: ended === undefined ? undefined : ({ ...ended.data, at: ended.at } as End) };
+  // A proof recorded before proofs named their dependencies has none.
+  return { declaration, dependencies: dependencies ?? null, end: ended === undefined ? undefined : ({ ...ended.data, at: ended.at } as End) };
 }
 
 async function proofIds(): Promise<string[]> {
@@ -90,7 +95,7 @@ async function proofIds(): Promise<string[]> {
   return names.filter((name) => name.endsWith(".jsonl")).map((name) => name.slice(0, -".jsonl".length));
 }
 
-type ProofRecord = { declaration: ProofDeclaration; end: End | undefined };
+type ProofRecord = { declaration: ProofDeclaration; dependencies: SlotDependencies | null; end: End | undefined };
 
 /** A proof as a detached job: its runner is this module. */
 const proofKind: JobKind<ProofRecord> = {
@@ -158,13 +163,16 @@ async function removeLeftovers(repo: string): Promise<void> {
   }
 }
 
-/** Starts a proof of `branch`'s tip `commit` in `repo`; its runner pokes the waves waiting for it when it ends. */
-export async function startProof(repo: string, branch: string, commit: string, origin: string | null, env: RunnerEnv): Promise<string> {
+/**
+ * Starts a proof of `branch`'s tip `commit` in `repo` whose worktree links `dependencies` (null: none); its runner pokes
+ * the waves waiting for it when it ends.
+ */
+export async function startProof(repo: string, branch: string, commit: string, origin: string | null, dependencies: SlotDependencies | null, env: RunnerEnv): Promise<string> {
   await removeLeftovers(repo);
   const id = crypto.randomUUID();
   let isDeclared = false;
   const declare = async () => {
-    await proofLog(id).add({ repo, branch, commit, origin: origin ?? "" }, "factory");
+    await proofLog(id).add({ repo, branch, commit, origin: origin ?? "", dependencies }, "factory");
     isDeclared = true;
   };
   const discard = () => rm(proofPath(id), { force: true });
@@ -180,14 +188,15 @@ export async function startProof(repo: string, branch: string, commit: string, o
 export async function proveBranch(repo: string, branch: string, origin: string | null, env: RunnerEnv): Promise<ProofView> {
   await requireTarget(repo, branch);
   const commit = await git(runCommand, repo, ["rev-parse", "--verify", `refs/heads/${branch}^{commit}`]);
-  return proofView(await startProof(repo, branch, commit, origin, env));
+  return proofView(await startProof(repo, branch, commit, origin, null, env));
 }
 
 /**
  * The proof the tasks of a wave on `commit` wait for, null when the tip is known green without one: it has no
- * `merge_gates`, or a wave's merge produced it. A passed, flaky or running proof of the tip is reused, else one starts.
+ * `merge_gates`, or a wave's merge produced it. A passed, flaky or running proof of the tip is reused, else one starts
+ * with `dependencies` linked into its worktree (null: none).
  */
-export async function baseProof(repo: string, branch: string, commit: string, origin: string | null, env: RunnerEnv): Promise<string | null> {
+export async function baseProof(repo: string, branch: string, commit: string, origin: string | null, dependencies: SlotDependencies | null, env: RunnerEnv): Promise<string | null> {
   const { config } = await loadTaskFiles(runCommand, repo, commit);
   if (config.merge_gates.length === 0) return null;
   if ((await listWaves({ repo })).some((wave) => wave.fold.merge?.to === commit)) return null;
@@ -195,7 +204,7 @@ export async function baseProof(repo: string, branch: string, commit: string, or
     const view = await proofView(id).catch(() => undefined);
     if (view?.repo === repo && view.commit === commit && view.state !== "failing" && !view.interrupted) return id;
   }
-  return startProof(repo, branch, commit, origin, env);
+  return startProof(repo, branch, commit, origin, dependencies, env);
 }
 
 async function proofsOfCommit(repo: string, commit: string): Promise<ProofView[]> {
@@ -239,7 +248,7 @@ async function removeProofWorktree(exec: Exec, repo: string, path: string): Prom
  * stopped by a signal records no end: the proof reads as interrupted.
  */
 export async function runProof(id: string): Promise<void> {
-  const { declaration } = await readProof(id);
+  const { declaration, dependencies } = await readProof(id);
   const runner = new CommandRunner();
   let stopping = false;
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
@@ -258,6 +267,7 @@ export async function runProof(id: string): Promise<void> {
   try {
     await git(runner.cleanup, declaration.repo, ["worktree", "prune"]);
     await git(runner.cleanup, declaration.repo, ["worktree", "add", "--quiet", "--detach", path, declaration.commit]);
+    if (dependencies !== null) await linkDependencies(path, dependencies.plan, dependencies.dependencies);
     const { config } = await loadTaskFiles(runner.cleanup, path, declaration.commit);
     let hooked = true;
     let hook: CommandResult | undefined;

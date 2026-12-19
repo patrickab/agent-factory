@@ -121,6 +121,8 @@ export type WaveOverrides = Pick<StoredSettings, "models" | "roles" | "maxRounds
 /** The thinking levels of a wave's orchestrator, lowest first. */
 export const THINKING_LEVELS = ["low", "medium", "high"] as const;
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+/** A cross-repository dependency of a plan wave: the primary checkout of the other repository and the full sha it is provided at. */
+export interface WaveDependency { repo: string; commit: string }
 /**
  * Line 1 of a wave's file. `base`: the commit the wave branched from; `origin`: the declaring Pi session's id. `after`:
  * the ids of the waves it waits for (absent: none); such a wave is declared `queued`, its branch cut at the target's
@@ -149,6 +151,8 @@ export interface WaveDeclaration {
   proof?: string;
   /** The contracts (memory-store, the store is `plan`) its tasks work by (absent: none). */
   contracts?: string[];
+  /** The other repositories' commits its directories link under `.deps/`, fixed at declaration (absent: none). */
+  dependencies?: WaveDependency[];
   origin: string | null;
   createdAt: string;
   /** Stored only: not part of a `WaveView`. */

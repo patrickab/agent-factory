@@ -37,6 +37,7 @@ Facts:
 ## Imported by
 
 - [`src/actions/actions-settings.ts`](../actions/actions-settings.ts.md)
+- [`src/plan/plan-approval.ts`](../plan/plan-approval.ts.md)
 - [`src/plan/plan-landing.ts`](../plan/plan-landing.ts.md)
 - [`src/pool/pi-slots-folder.ts`](../pool/pi-slots-folder.ts.md)
 - [`src/task/land-hook.ts`](../task/land-hook.ts.md)
@@ -52,8 +53,8 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`loadTaskFiles`](#interface-loadTaskFiles) | function | ×6 | ×8 | `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does… | `src/base/config.ts:158-168` |
-| [`FactoryConfig`](#interface-FactoryConfig) | interface | ×4 | ×6 |  | `src/base/config.ts:15-44` |
+| [`loadTaskFiles`](#interface-loadTaskFiles) | function | ×7 | ×9 | `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does… | `src/base/config.ts:158-168` |
+| [`FactoryConfig`](#interface-FactoryConfig) | interface | ×4 | ×7 |  | `src/base/config.ts:15-44` |
 | [`hookTimeoutMs`](#interface-hookTimeoutMs) | function | ×2 | ×3 | The limit of one hook run (`after_create`, `after_merge`): 10 min, `FACTORY_HOOK_TIMEOUT_MS` in tests. | `src/base/config.ts:49-51` |
 | [`runAfterCreate`](#interface-runAfterCreate) | function | ×2 | ×2 | Runs `hooks` (default: `hooks.after_create` of the worktree's `factory.yaml`) in `worktree`; throws on the first that… | `src/base/config.ts:54-62` |
 | [`TaskFiles`](#interface-TaskFiles) | interface | ×1 | ×3 |  | `src/base/config.ts:148-152` |
@@ -65,7 +66,7 @@ Facts:
 
 <a id="interface-loadTaskFiles"></a>
 
-**`loadTaskFiles`** · `src/base/config.ts:158-168` · function · ×6 files · ×8 uses
+**`loadTaskFiles`** · `src/base/config.ts:158-168` · function · ×7 files · ×9 uses
 
 ```ts
 export async function loadTaskFiles(exec: Exec, root: string, base: string): Promise<TaskFiles>
@@ -75,7 +76,7 @@ export async function loadTaskFiles(exec: Exec, root: string, base: string): Pro
 
 <a id="interface-FactoryConfig"></a>
 
-**`FactoryConfig`** · `src/base/config.ts:15-44` · interface · ×4 files · ×6 uses
+**`FactoryConfig`** · `src/base/config.ts:15-44` · interface · ×4 files · ×7 uses
 
 ```ts
 export interface FactoryConfig

@@ -153,12 +153,12 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](#interface-FactoryError) | class | ×73 | ×248 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](#interface-errorText) | function | ×43 | ×101 |  | `src/base/util.ts:52-54` |
+| [`FactoryError`](#interface-FactoryError) | class | ×73 | ×250 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](#interface-errorText) | function | ×43 | ×102 |  | `src/base/util.ts:52-54` |
 | [`short`](#interface-short) | function | ×29 | ×122 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
 | [`isRecord`](#interface-isRecord) | function | ×21 | ×53 |  | `src/base/util.ts:56-58` |
-| [`ifMissing`](#interface-ifMissing) | re-export | ×20 | ×45 |  | `src/base/util.ts:14` |
-| [`writeAtomic`](#interface-writeAtomic) | re-export | ×16 | ×19 |  | `src/base/util.ts:14` |
+| [`ifMissing`](#interface-ifMissing) | re-export | ×20 | ×46 |  | `src/base/util.ts:14` |
+| [`writeAtomic`](#interface-writeAtomic) | re-export | ×17 | ×20 |  | `src/base/util.ts:14` |
 | [`oneLine`](#interface-oneLine) | function | ×14 | ×24 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×20 |  | `src/base/util.ts:151-153` |
 | [`outputTail`](#interface-outputTail) | function | ×12 | ×19 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
@@ -185,7 +185,7 @@ Invariants:
 
 <a id="interface-FactoryError"></a>
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×73 files · ×248 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×73 files · ×250 uses
 
 ```ts
 export class FactoryError extends Error
@@ -195,7 +195,7 @@ One sentence with a code (`core.ts` names them).
 
 <a id="interface-errorText"></a>
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×43 files · ×101 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×43 files · ×102 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -221,11 +221,11 @@ export function isRecord(value: unknown): value is Record<string, unknown>
 
 <a id="interface-ifMissing"></a>
 
-**`ifMissing`** · `src/base/util.ts:14` · re-export · ×20 files · ×45 uses
+**`ifMissing`** · `src/base/util.ts:14` · re-export · ×20 files · ×46 uses
 
 <a id="interface-writeAtomic"></a>
 
-**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×16 files · ×19 uses
+**`writeAtomic`** · `src/base/util.ts:14` · re-export · ×17 files · ×20 uses
 
 <a id="interface-oneLine"></a>
 
