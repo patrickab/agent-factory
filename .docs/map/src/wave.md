@@ -72,7 +72,7 @@
 | --- | --- | --- | --- | --- | --- |
 | [`WaveFile`](wave/wave-record.ts.md#interface-WaveFile) | interface | ×12 | ×27 |  | `src/wave/wave-record.ts:188-192` |
 | [`listWaves`](wave/wave-store.ts.md#interface-listWaves) | function | ×12 | ×15 | The waves `filter` chooses (`WaveFilter`), oldest first. A wave whose link dangles is left out. | `src/wave/wave-store.ts:255-263` |
-| [`waveFinal`](wave/wave-record.ts.md#interface-waveFinal) | constant | ×10 | ×20 |  | `src/wave/wave-record.ts:64` |
+| [`waveFinal`](wave/wave-record.ts.md#interface-waveFinal) | constant | ×11 | ×20 |  | `src/wave/wave-record.ts:64` |
 | [`planNameOf`](wave/wave-store.ts.md#interface-planNameOf) | function | ×9 | ×17 | The plan name of a store `&lt;repo dir>/&lt;plan name>`. | `src/wave/wave-store.ts:286-288` |
 | [`lookWave`](wave/wave-views.ts.md#interface-lookWave) | function | ×8 | ×10 | The wave `id` as clients see it: its fold, its tasks' states and usage, whether its runner lives, its agents and runs.… | `src/wave/wave-views.ts:156-216` |
 | [`findWave`](wave/wave-store.ts.md#interface-findWave) | function | ×7 | ×11 | The wave whose id is `id` or starts with it. | `src/wave/wave-store.ts:432-435` |
@@ -200,7 +200,7 @@ export async function listWaves(filter: WaveFilter = {}): Promise<WaveFile[]>
 
 The waves `filter` chooses (`WaveFilter`), oldest first. A wave whose link dangles is left out.
 
-**`waveFinal`** · `src/wave/wave-record.ts:64` · constant · ×10 files · ×20 uses
+**`waveFinal`** · `src/wave/wave-record.ts:64` · constant · ×11 files · ×20 uses
 
 ```ts
 export const waveFinal

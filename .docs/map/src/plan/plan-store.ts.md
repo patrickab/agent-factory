@@ -2,7 +2,7 @@
 
 A plan's store: central branch and worktree, specifications, store landing order and the sync with its target.
 
-Creates a plan store `<repo dir>/<plan name>` with central branch `<plan name>` off the checked-out branch, its worktree and plan log (`createPlanStore`, removing branch/worktree on failure). Resolves plan records and specifications (`planRecordOf`, `planSpecifications`, `specificationMarkdown`, which is the wave goal the approval compares) and the order a plan's stores land in (`planStoresInLandingOrder`). `syncCentral`/`syncPlanBranch` bring the target's tip into the central branch (nothing, fast-forward, or a merge commit built without a worktree, through the guarded `moveBranch`, retried up to MERGE_ATTEMPTS); `WAVE_PLAN_STEPS` hands the plan steps to wave declare/update; `waveRetryBase`, `wavesOfPlan`, `isPlanLanded`, `tipOf`.
+Creates a plan store `<repo dir>/<plan name>` with central branch `<plan name>` off the checked-out branch, its worktree and plan log (`createPlanStore`, removing branch/worktree on failure). Resolves plan records and specifications (`planRecordOf`, `planSpecifications`, `specificationMarkdown`, which is the wave goal the approval compares) and the order a plan's stores land in (`planStoresInLandingOrder`). `syncCentral`/`syncPlanBranch` bring the target's tip into the central branch (nothing, fast-forward, or a merge commit built without a worktree, through the guarded `moveBranch`, retried up to MERGE_ATTEMPTS); `WAVE_PLAN_STEPS` hands the plan steps to wave declare/update; `waveRetryBase`, `wavesOfPlan`, `lastEndedWave`, `isPlanLanded`, `tipOf`.
 
 Consumes:
 - plan-state.ts
@@ -10,13 +10,14 @@ Consumes:
 - base/git.ts, run.ts, store.ts
 - task/launch.ts createWorktree, localBranchExists, requireTarget
 - task/merge.ts mergeCommit, moveBranch and exit codes
-- wave/wave-store.ts listWaves, planNameOf (the plan name of a store lives there)
+- wave/wave-store.ts listWaves, planNameOf (the plan name of a store lives there); wave-record.ts waveFinal
 
 Provides:
 - planNamesByStore, planRecordOf, specificationRepo, primaryRepo, planSpecificationOf, planSpecifications, specificationMarkdown, requireSpecifications
 - planStoresInLandingOrder: every store of a plan with its specification ids, in landing order
 - createPlanStore, syncPlanBranch, syncCentral, syncMoveError, syncConflictText, WAVE_PLAN_STEPS, waveRetryBase
 - wavesOfPlan, isPlanLanded, tipOf
+- lastEndedWave(waves): the one home of 'the wave whose final stage came last' (by fold.spent.since, non-final waves first); undefined for an empty list
 
 Invariants:
 - syncPlanBranch is the one home of bringing a plan's target into its central branch; waves.start, waves.retry and plans.finish run it before proving or retrying
@@ -71,7 +72,8 @@ Invariants:
 | --- | --- | --- | --- | --- | --- |
 | [`WAVE_PLAN_STEPS`](#interface-WAVE_PLAN_STEPS) | constant | ×4 | ×6 | The plan steps of declaring and updating a plan's wave, handed to `declareWave` and `updateWave`. | `src/plan/plan-store.ts:201-209` |
 | [`planSpecifications`](#interface-planSpecifications) | function | ×4 | ×4 | The specifications of the plan store `plan` for its own repository, in brainstorm order; `not_found` without a plan… | `src/plan/plan-store.ts:62-67` |
-| [`isPlanLanded`](#interface-isPlanLanded) | function | ×3 | ×4 | Whether the plan landed and no wave was declared since, which would reopen it; false for a store without a plan. | `src/plan/plan-store.ts:225-230` |
+| [`isPlanLanded`](#interface-isPlanLanded) | function | ×3 | ×4 | Whether the plan landed and no wave was declared since, which would reopen it; false for a store without a plan. | `src/plan/plan-store.ts:232-237` |
+| [`lastEndedWave`](#interface-lastEndedWave) | function | ×3 | ×4 | The wave whose final stage came last; undefined for no wave. | `src/plan/plan-store.ts:225-229` |
 | [`wavesOfPlan`](#interface-wavesOfPlan) | function | ×3 | ×3 | The waves of the plan, oldest first. | `src/plan/plan-store.ts:220-222` |
 | [`createPlanStore`](#interface-createPlanStore) | function | ×2 | ×2 | The plan store `&lt;basename(repo)>/&lt;planName>` with its central branch `planName` off the branch checked out in `repo`,… | `src/plan/plan-store.ts:131-152` |
 | [`planNamesByStore`](#interface-planNamesByStore) | function | ×2 | ×2 | The plan name each store in the plan records' `factory_plans` belongs to: that of the first record claiming it. | `src/plan/plan-store.ts:25-31` |
@@ -84,7 +86,7 @@ Invariants:
 | [`syncCentral`](#interface-syncCentral) | function | ×1 | ×2 | `syncPlanBranch` that answers the move `CHECKOUT_RESET_EXIT` ended (`resetMove`, central unchanged) instead of failing. | `src/plan/plan-store.ts:175-193` |
 | [`syncConflictText`](#interface-syncConflictText) | function | ×1 | ×2 | Why a sync's conflict stops its caller, and the merge by hand that resolves it. | `src/plan/plan-store.ts:196-198` |
 | [`syncMoveError`](#interface-syncMoveError) | function | ×1 | ×1 |  | `src/plan/plan-store.ts:170-172` |
-| [`tipOf`](#interface-tipOf) | function | ×1 | ×3 | The commit `branch` of the plan's repository points at. | `src/plan/plan-store.ts:233-235` |
+| [`tipOf`](#interface-tipOf) | function | ×1 | ×3 | The commit `branch` of the plan's repository points at. | `src/plan/plan-store.ts:240-242` |
 | [`waveRetryBase`](#interface-waveRetryBase) | function | ×1 | ×1 | The tip of a wave's target a `waves.retry` works from: a plan's central branch synced first, `conflict` when that sync… | `src/plan/plan-store.ts:212-217` |
 | [`PlanStoreShare`](#interface-PlanStoreShare) | type | ×0 | ×0 | One store of a plan and the ids of the plan's specifications in its repository. | `src/plan/plan-store.ts:77` |
 | [`requireSpecifications`](#interface-requireSpecifications) | function | ×0 | ×0 | Throws `invalid` unless every id of `ids` is a specification of `plan`; `action` starts the error's text. | `src/plan/plan-store.ts:124-128` |
@@ -112,13 +114,23 @@ The specifications of the plan store `plan` for its own repository, in brainstor
 
 <a id="interface-isPlanLanded"></a>
 
-**`isPlanLanded`** · `src/plan/plan-store.ts:225-230` · function · ×3 files · ×4 uses
+**`isPlanLanded`** · `src/plan/plan-store.ts:232-237` · function · ×3 files · ×4 uses
 
 ```ts
 export async function isPlanLanded(store: string): Promise<boolean>
 ```
 
 Whether the plan landed and no wave was declared since, which would reopen it; false for a store without a plan.
+
+<a id="interface-lastEndedWave"></a>
+
+**`lastEndedWave`** · `src/plan/plan-store.ts:225-229` · function · ×3 files · ×4 uses
+
+```ts
+export function lastEndedWave(waves: WaveFile[]): WaveFile | undefined
+```
+
+The wave whose final stage came last; undefined for no wave.
 
 <a id="interface-wavesOfPlan"></a>
 
@@ -245,7 +257,7 @@ export function syncMoveError(plan: PlanState, moved: CommandResult): FactoryErr
 
 <a id="interface-tipOf"></a>
 
-**`tipOf`** · `src/plan/plan-store.ts:233-235` · function · ×1 files · ×3 uses
+**`tipOf`** · `src/plan/plan-store.ts:240-242` · function · ×1 files · ×3 uses
 
 ```ts
 export function tipOf({ repo }: PlanState, branch: string): Promise<string>

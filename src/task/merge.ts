@@ -19,7 +19,8 @@
  *   (contract run-facts) with the per-file lines of the one numstat its changed files come from
  * - A landing on the repository's target (`renderFailed` set: a plan's landing, a task outside a wave) gets the module
  *   map rendered into its commit (`renderMapInto`) after its merge gates passed, before the target fast-forwards; it
- *   adds only rendered pages, so no gate runs again. A retry or a stop drops the render, a failed render lands without it
+ *   adds only rendered pages, so no gate runs again. A retry or a stop drops the render, a failed render lands without it.
+ *   With `keepCommits` the render is a child commit, so the pinned tip stays reachable; else it replaces the tip
  */
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -353,6 +354,8 @@ async function deleteAcceptanceTests(exec: Exec, root: string, onto: string, acc
 }
 
 const RENDERED_DIR = ".docs";
+/** The message of a plan landing's render commit on top of its central tip. */
+const RENDER_COMMIT_MESSAGE = "docs: render the module map";
 
 /** The tree of `commit` with its rendered paths replaced by `renderedFiles` (relative to `.docs`) under `worktree`, built on a scratch index. */
 async function renderedTree(exec: Exec, root: string, commit: string, worktree: string, renderedFiles: string[]): Promise<string> {
@@ -371,22 +374,28 @@ async function renderedTree(exec: Exec, root: string, commit: string, worktree: 
   }
 }
 
+/** A commit of `tree` with `head`'s parents, author and message. */
+async function foldedCommit(exec: Exec, root: string, head: string, tree: string): Promise<string> {
+  const fields = await git(exec, root, ["show", "-s", "--date=raw", "--format=%P%x00%an%x00%ae%x00%ad%x00%B", head]);
+  const [parents, name, email, date, message] = fields.split("\0");
+  const parentArgs = parents.split(" ").flatMap((parent) => ["-p", parent]);
+  const author = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date };
+  return git(exec, root, ["commit-tree", "--no-gpg-sign", tree, ...parentArgs, "-m", message], author);
+}
+
 /**
- * Folds the module map of `head` (the HEAD of `root`) into it: a commit of the rendered tree with `head`'s parents,
- * author and message, checked out in `root` (`reset --keep`, so uncommitted protected paths stay). `head` itself when
- * the render changes nothing.
+ * Renders the module map of `head` (the HEAD of `root`) into a commit checked out in `root` (`reset --keep`, so
+ * uncommitted protected paths stay); `head` itself when the render changes nothing.
+ * - `keepCommits`: a child commit of `head`, since another repository may pin `head` itself
+ * - else `head` folded: the rendered tree with `head`'s parents, author and message
  */
-async function renderMapInto(exec: Exec, root: string, head: string): Promise<string> {
+async function renderMapInto(exec: Exec, root: string, head: string, keepCommits: boolean): Promise<string> {
   const worktree = await mkdtemp(join(tmpdir(), "factory-render-"));
   try {
     const render = await renderMap(root, { store: await repoStoreName(root), commit: head, out: join(worktree, RENDERED_DIR) });
     const tree = await renderedTree(exec, root, head, worktree, render.files);
     if (tree === (await git(exec, root, ["rev-parse", `${head}^{tree}`]))) return head;
-    const fields = await git(exec, root, ["show", "-s", "--date=raw", "--format=%P%x00%an%x00%ae%x00%ad%x00%B", head]);
-    const [parents, name, email, date, message] = fields.split("\0");
-    const parentArgs = parents.split(" ").flatMap((parent) => ["-p", parent]);
-    const author = { GIT_AUTHOR_NAME: name, GIT_AUTHOR_EMAIL: email, GIT_AUTHOR_DATE: date };
-    const commit = await git(exec, root, ["commit-tree", "--no-gpg-sign", tree, ...parentArgs, "-m", message], author);
+    const commit = keepCommits ? await git(exec, root, ["commit-tree", "--no-gpg-sign", tree, "-p", head, "-m", RENDER_COMMIT_MESSAGE]) : await foldedCommit(exec, root, head, tree);
     await git(exec, root, ["reset", "-q", "--keep", commit]);
     return commit;
   } finally {
@@ -439,7 +448,7 @@ async function mergeWorktree(input: MergeInput, gates: GateData[]): Promise<Merg
   };
   const withRenderedMap = async (head: string, renderFailed: (reason: string) => void): Promise<string> => {
     try {
-      const rendered = await renderMapInto(exec, root, head);
+      const rendered = await renderMapInto(exec, root, head, keepCommits);
       if (rendered !== head) unrendered = head;
       return rendered;
     } catch (error) {

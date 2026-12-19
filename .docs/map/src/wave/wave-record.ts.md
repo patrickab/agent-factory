@@ -99,7 +99,7 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`waveFinal`](#interface-waveFinal) | constant | ×21 | ×42 |  | `src/wave/wave-record.ts:64` |
+| [`waveFinal`](#interface-waveFinal) | constant | ×22 | ×42 |  | `src/wave/wave-record.ts:64` |
 | [`WaveFile`](#interface-WaveFile) | interface | ×20 | ×47 |  | `src/wave/wave-record.ts:188-192` |
 | [`WaveFold`](#interface-WaveFold) | interface | ×19 | ×120 | Everything of a `WaveView` that needs no task state, and the last stage event's `detail`. | `src/wave/wave-record.ts:217-259` |
 | [`NewWaveEvent`](#interface-NewWaveEvent) | type | ×11 | ×26 | An event to append; `at` defaults to now. | `src/wave/wave-record.ts:186` |
@@ -138,7 +138,7 @@ Facts:
 
 <a id="interface-waveFinal"></a>
 
-**`waveFinal`** · `src/wave/wave-record.ts:64` · constant · ×21 files · ×42 uses
+**`waveFinal`** · `src/wave/wave-record.ts:64` · constant · ×22 files · ×42 uses
 
 ```ts
 export const waveFinal

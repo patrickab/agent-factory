@@ -42,7 +42,7 @@ import { architectContracts, architectPending, startArchitect } from "./architec
 import { findBrainstorm, lookBrainstorm, sessionsOf, type Brainstorm } from "./brainstorm.ts";
 import { recordGraph } from "./brainstorm-graph.ts";
 import { readPlanState, runDir } from "./plan-state.ts";
-import { createPlanStore, planSpecificationOf, specificationMarkdown, specificationRepo, WAVE_PLAN_STEPS } from "./plan-store.ts";
+import { createPlanStore, lastEndedWave, planSpecificationOf, specificationMarkdown, specificationRepo, WAVE_PLAN_STEPS } from "./plan-store.ts";
 
 const RESERVED_PLAN_NAMES = ["map", "brainstorm"];
 const USER_ROLE = "user";
@@ -448,8 +448,7 @@ async function noteStuckPlan(planName: string, specifications: ApprovedSpecifica
   const planWaves: WaveFile[] = [];
   for (const repo of new Set(specifications.map((specification) => specification.repo))) planWaves.push(...(await listWaves({ repo, plan: storeOf(repo, planName) })));
   if (planWaves.some(({ fold }) => !waveFinal(fold.stage))) return;
-  // A final wave's open span began when it entered its final stage.
-  const lastEnded = planWaves.toSorted((a, b) => b.fold.spent.since.localeCompare(a.fold.spent.since))[0];
+  const lastEnded = lastEndedWave(planWaves);
   if (lastEnded === undefined) return;
   const byId = new Map(specifications.map((specification) => [specification.id, specification]));
   const rows = waiting.map((specification) => ({ label: specification.id, text: `waits for ${waitedFor(specification, byId, waves)}` }));

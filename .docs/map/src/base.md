@@ -56,7 +56,7 @@
 | [`errorText`](base/util.ts.md#interface-errorText) | function | ×38 | ×93 |  | `src/base/util.ts:52-54` |
 | [`runCommand`](base/run.ts.md#interface-runCommand) | constant | ×32 | ×142 | Runs one command in its own process group, nothing can cancel it. For callers that need no `CommandRunner`. | `src/base/run.ts:156` |
 | [`short`](base/util.ts.md#interface-short) | function | ×29 | ×122 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
-| [`git`](base/git.ts.md#interface-git) | function | ×27 | ×133 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
+| [`git`](base/git.ts.md#interface-git) | function | ×27 | ×134 | Stdout of `git &lt;args>` in `cwd`, trimmed. Throws with the end of the output when git fails. | `src/base/git.ts:25-32` |
 | [`RunnerEnv`](base/spawn.ts.md#interface-RunnerEnv) | type | ×21 | ×40 | The environment of the runners a caller starts (`process.env` when it gives none). | `src/base/spawn.ts:12` |
 | [`factoryHome`](base/settings.ts.md#interface-factoryHome) | function | ×20 | ×22 |  | `src/base/settings.ts:203-205` |
 | [`isRecord`](base/util.ts.md#interface-isRecord) | function | ×19 | ×47 |  | `src/base/util.ts:56-58` |
@@ -78,7 +78,7 @@
 | [`isBusy`](base/util.ts.md#interface-isBusy) | re-export | ×7 | ×8 |  | `src/base/util.ts:14` |
 | [`loadTaskFiles`](base/config.ts.md#interface-loadTaskFiles) | function | ×7 | ×9 | `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does… | `src/base/config.ts:158-168` |
 | [`nulList`](base/git.ts.md#interface-nulList) | function | ×7 | ×11 |  | `src/base/git.ts:51-53` |
-| [`Exec`](base/run.ts.md#interface-Exec) | type | ×6 | ×30 |  | `src/base/run.ts:53` |
+| [`Exec`](base/run.ts.md#interface-Exec) | type | ×6 | ×31 |  | `src/base/run.ts:53` |
 | [`NO_USAGE`](base/util.ts.md#interface-NO_USAGE) | constant | ×6 | ×8 |  | `src/base/util.ts:114` |
 | [`RunFacts`](base/run-facts.ts.md#interface-RunFacts) | type | ×6 | ×8 |  | `src/base/run-facts.ts:61-71` |
 | [`addUsage`](base/util.ts.md#interface-addUsage) | function | ×6 | ×8 | `a` plus `b`, null when both are. | `src/base/util.ts:117` |
@@ -234,7 +234,7 @@ export function short(id: string | null | undefined): string
 
 An id as the views show it: its first 8 characters.
 
-**`git`** · `src/base/git.ts:25-32` · function · ×27 files · ×133 uses
+**`git`** · `src/base/git.ts:25-32` · function · ×27 files · ×134 uses
 
 ```ts
 export async function git(exec: Exec, cwd: string, args: string[], env?: Record<string, string>): Promise<string>
@@ -369,7 +369,7 @@ export async function loadTaskFiles(exec: Exec, root: string, base: string): Pro
 export function nulList(text: string): string[]
 ```
 
-**`Exec`** · `src/base/run.ts:53` · type · ×6 files · ×30 uses
+**`Exec`** · `src/base/run.ts:53` · type · ×6 files · ×31 uses
 
 ```ts
 export type Exec

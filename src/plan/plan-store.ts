@@ -17,7 +17,7 @@ import type { PlanSpecification, PlanState, WaveDeclaration } from "../answers.t
 import { createWorktree, localBranchExists, requireTarget } from "../task/launch.ts";
 import { CHECKOUT_RESET_EXIT, MERGE_ATTEMPTS, mergeCommit, moveBranch, TARGET_MOVED_EXIT } from "../task/merge.ts";
 import { passed } from "../task/state.ts";
-import type { WaveFile } from "../wave/wave-record.ts";
+import { waveFinal, type WaveFile } from "../wave/wave-record.ts";
 import { listWaves, planNameOf } from "../wave/wave-store.ts";
 import type { WavePlanSteps } from "../wave/wave-declare.ts";
 
@@ -219,6 +219,13 @@ export async function waveRetryBase(declaration: WaveDeclaration): Promise<{ com
 /** The waves of the plan, oldest first. */
 export async function wavesOfPlan(plan: PlanState): Promise<WaveFile[]> {
   return listWaves({ plan: plan.plan });
+}
+
+/** The wave whose final stage came last; undefined for no wave. */
+export function lastEndedWave(waves: WaveFile[]): WaveFile | undefined {
+  // A final wave's open span began at its final stage.
+  const endedAt = ({ fold }: WaveFile) => (waveFinal(fold.stage) ? fold.spent.since : "");
+  return waves.toSorted((first, second) => endedAt(first).localeCompare(endedAt(second))).at(-1);
 }
 
 /** Whether the plan landed and no wave was declared since, which would reopen it; false for a store without a plan. */

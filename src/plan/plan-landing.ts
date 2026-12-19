@@ -34,7 +34,7 @@ import { noteToSupervisor, planNameOf, storeDependencies } from "../wave/wave-st
 import { commitSubjects } from "../wave/wave-fixes.ts";
 import { declareWave } from "../wave/wave-declare.ts";
 import { appendPlanEvent, readPlanState } from "./plan-state.ts";
-import { planSpecifications, primaryRepo, syncCentral, syncConflictText, syncMoveError, tipOf, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
+import { lastEndedWave, planSpecifications, primaryRepo, syncCentral, syncConflictText, syncMoveError, tipOf, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
 import { startApprovedPlan } from "./plan-approval.ts";
 
 /** What a landing needs of its caller: whom it reports to, and the plan's report and card, which lie above plan. */
@@ -297,13 +297,6 @@ async function unservedSpecifications(plan: PlanState, waves: WaveFile[]): Promi
   const merged = waves.filter((wave) => wave.fold.stage === "merged");
   const served = new Set(merged.flatMap((wave) => wave.fold.specifications ?? []));
   return (await planSpecifications(plan.plan)).map((specification) => specification.id).filter((id) => !served.has(id));
-}
-
-/** The plan's wave whose final stage came last: the landing's notes go to it. */
-export function lastEndedWave(waves: WaveFile[]): WaveFile | undefined {
-  // A final wave's open span began at its final stage.
-  const endedAt = ({ fold }: WaveFile) => (waveFinal(fold.stage) ? fold.spent.since : "");
-  return waves.toSorted((first, second) => endedAt(first).localeCompare(endedAt(second))).at(-1);
 }
 
 /**

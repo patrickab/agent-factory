@@ -962,6 +962,18 @@ describe("mergeTask: the module map rendered into a landing on the target", () =
     });
   }
 
+  test("a plan landing on an unmoved target keeps its central tip an ancestor of the landed commit holding .docs", async () => {
+    const { worktree, task, tip } = await landingBranch(false);
+
+    const outcome = await mergeTask({ ...input(worktree, task, noGates), asIs: true, keepCommits: true, renderFailed: () => undefined });
+
+    const landed = gitIn(repo(), "rev-parse", "main");
+    expect(mergeData(outcome)).toMatchObject({ ok: true, commit: landed });
+    expect(landed).not.toBe(tip);
+    expect(gitIn(repo(), "merge-base", "--is-ancestor", tip, landed)).toBe("");
+    expect(landedPaths(landed)).toContain(".docs/module-map.md");
+  });
+
   for (const [name, config, isTargetLanding] of [
     ["render_map: false", { ...noGates, render_map: false }, true],
     ["a merge that is no landing on the target (a wave's or a wave task's)", noGates, false],

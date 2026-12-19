@@ -8,10 +8,9 @@
  * - The plan's dependency checkouts are removed only once every store has landed (`isPlanLanded`), never from what
  *   `plans.finish` answers: a landing may pause between repositories
  */
-import { isPlanLanded, planStoresInLandingOrder, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
+import { isPlanLanded, lastEndedWave, planStoresInLandingOrder, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
 import { removePlanCheckouts } from "../base/dependency-checkouts.ts";
 import { startApprovedPlan } from "./plan-approval.ts";
-import { lastEndedWave } from "./plan-landing.ts";
 import type { PlanState } from "../answers.ts";
 import { appendPlanEvent, readPlanState } from "./plan-state.ts";
 import { MINORS_TASK, openMinorPoints } from "./plan-points.ts";
@@ -58,7 +57,10 @@ export async function landFinishedPlan(fold: WaveFold, callTool: FactoryToolCall
   const unlanded: PlanState[] = [];
   for (const store of storeStates) if (!(await isPlanLanded(store.plan))) unlanded.push(store);
   // Once per plan end: a failed landing since the last wave ended means this end ran; an older one belongs to an earlier end.
-  const endedAt = lastEndedWave(waves)!.fold.spent.since;
+  const lastEnded = lastEndedWave(waves);
+  // No ended wave, no plan end to land.
+  if (lastEnded === undefined) return;
+  const endedAt = lastEnded.fold.spent.since;
   const isEndHandled = unlanded.some((store) => store.landingFailure !== null && store.landingFailure.at >= endedAt);
   if (isEndHandled) return;
   let isMinorsWaveDeclared = false;
