@@ -35,6 +35,7 @@ Invariants:
 
 ## Imported by
 
+- [`src/pi/index.ts`](index.ts.md)
 - [`src/pi/reviewer-tool.ts`](reviewer-tool.ts.md)
 - [`src/pi/scout-map-write.ts`](scout-map-write.ts.md)
 - [`src/pi/supervisor-session.ts`](supervisor-session.ts.md)
@@ -44,17 +45,17 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`registerMapTools`](#interface-registerMapTools) | function | ×3 | ×4 | Registers the map tools `names`; `context` is asked at every call. | `src/pi/map-tools.ts:343-345` |
-| [`mapToolContext`](#interface-mapToolContext) | function | ×2 | ×3 | The map context of the repository `cwd` is a checkout of, at `commit`. | `src/pi/map-tools.ts:62-64` |
-| [`registerSupervisorMapRead`](#interface-registerSupervisorMapRead) | function | ×1 | ×1 | A supervisor session's read-only `map_read`: the repository its cwd is a checkout of, at HEAD; no plan, so nothing is… | `src/pi/map-tools.ts:350-352` |
-| [`MAP_TOOLS`](#interface-MAP_TOOLS) | constant | ×0 | ×0 |  | `src/pi/map-tools.ts:45` |
-| [`MapAgent`](#interface-MapAgent) | type | ×0 | ×0 | Who calls the map tools: its role, the author its writes name, its plan (null: none) and pi session. | `src/pi/map-tools.ts:49` |
-| [`MapToolContext`](#interface-MapToolContext) | type | ×0 | ×0 | `writes`: the only directories `map_write` may write (a scout's); `scoutDir`: where its writes are recorded. | `src/pi/map-tools.ts:55` |
-| [`MapToolName`](#interface-MapToolName) | type | ×0 | ×0 |  | `src/pi/map-tools.ts:46` |
+| [`registerMapTools`](#interface-registerMapTools) | function | ×3 | ×4 | Registers the map tools `names`; `context` is asked at every call. | `src/pi/map-tools.ts:350-352` |
+| [`mapToolContext`](#interface-mapToolContext) | function | ×2 | ×3 | The map context of the repository `cwd` is a checkout of, at `commit`. | `src/pi/map-tools.ts:63-65` |
+| [`registerSupervisorMapRead`](#interface-registerSupervisorMapRead) | function | ×2 | ×2 | A supervisor session's read-only `map_read`: the repository its cwd is a checkout of, at HEAD; no plan, so nothing is… | `src/pi/map-tools.ts:357-359` |
+| [`MAP_TOOLS`](#interface-MAP_TOOLS) | constant | ×0 | ×0 |  | `src/pi/map-tools.ts:46` |
+| [`MapAgent`](#interface-MapAgent) | type | ×0 | ×0 | Who calls the map tools: its role, the author its writes name, its plan (null: none) and pi session. | `src/pi/map-tools.ts:50` |
+| [`MapToolContext`](#interface-MapToolContext) | type | ×0 | ×0 | `writes`: the only directories `map_write` may write (a scout's); `scoutDir`: where its writes are recorded. | `src/pi/map-tools.ts:56` |
+| [`MapToolName`](#interface-MapToolName) | type | ×0 | ×0 |  | `src/pi/map-tools.ts:47` |
 
 <a id="interface-registerMapTools"></a>
 
-**`registerMapTools`** · `src/pi/map-tools.ts:343-345` · function · ×3 files · ×4 uses
+**`registerMapTools`** · `src/pi/map-tools.ts:350-352` · function · ×3 files · ×4 uses
 
 ```ts
 export function registerMapTools(pi: ExtensionAPI, names: readonly MapToolName[], context: MapContextOf): void
@@ -64,7 +65,7 @@ Registers the map tools `names`; `context` is asked at every call.
 
 <a id="interface-mapToolContext"></a>
 
-**`mapToolContext`** · `src/pi/map-tools.ts:62-64` · function · ×2 files · ×3 uses
+**`mapToolContext`** · `src/pi/map-tools.ts:63-65` · function · ×2 files · ×3 uses
 
 ```ts
 export async function mapToolContext(cwd: string, commit: string, agent: MapAgent): Promise<MapToolContext>
@@ -74,17 +75,17 @@ The map context of the repository `cwd` is a checkout of, at `commit`.
 
 <a id="interface-registerSupervisorMapRead"></a>
 
-**`registerSupervisorMapRead`** · `src/pi/map-tools.ts:350-352` · function · ×1 files · ×1 uses
+**`registerSupervisorMapRead`** · `src/pi/map-tools.ts:357-359` · function · ×2 files · ×2 uses
 
 ```ts
-export function registerSupervisorMapRead(pi: ExtensionAPI): void
+export function registerSupervisorMapRead(pi: ExtensionAPI, exposure: ToolExposure = "direct"): void
 ```
 
 A supervisor session's read-only `map_read`: the repository its cwd is a checkout of, at HEAD; no plan, so nothing is logged.
 
 <a id="interface-MAP_TOOLS"></a>
 
-**`MAP_TOOLS`** · `src/pi/map-tools.ts:45` · constant · ×0 files · ×0 uses
+**`MAP_TOOLS`** · `src/pi/map-tools.ts:46` · constant · ×0 files · ×0 uses
 
 ```ts
 export const MAP_TOOLS
@@ -92,7 +93,7 @@ export const MAP_TOOLS
 
 <a id="interface-MapAgent"></a>
 
-**`MapAgent`** · `src/pi/map-tools.ts:49` · type · ×0 files · ×0 uses
+**`MapAgent`** · `src/pi/map-tools.ts:50` · type · ×0 files · ×0 uses
 
 ```ts
 export type MapAgent
@@ -102,7 +103,7 @@ Who calls the map tools: its role, the author its writes name, its plan (null: n
 
 <a id="interface-MapToolContext"></a>
 
-**`MapToolContext`** · `src/pi/map-tools.ts:55` · type · ×0 files · ×0 uses
+**`MapToolContext`** · `src/pi/map-tools.ts:56` · type · ×0 files · ×0 uses
 
 ```ts
 export type MapToolContext
@@ -112,7 +113,7 @@ export type MapToolContext
 
 <a id="interface-MapToolName"></a>
 
-**`MapToolName`** · `src/pi/map-tools.ts:46` · type · ×0 files · ×0 uses
+**`MapToolName`** · `src/pi/map-tools.ts:47` · type · ×0 files · ×0 uses
 
 ```ts
 export type MapToolName

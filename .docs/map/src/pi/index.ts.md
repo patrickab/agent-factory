@@ -26,6 +26,7 @@ Invariants:
 
 - [`src/pi/agent-values.ts`](agent-values.ts.md)
 - [`src/pi/cards-tui.ts`](cards-tui.ts.md)
+- [`src/pi/map-tools.ts`](map-tools.ts.md)
 - [`src/pi/supervisor-session.ts`](supervisor-session.ts.md)
 - [`src/pi/task-session.ts`](task-session.ts.md)
 - [`src/pi/tool.ts`](tool.ts.md)
@@ -38,11 +39,11 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`default`](#interface-default) | function | ×0 | ×0 |  | `src/pi/index.ts:17-63` |
+| [`default`](#interface-default) | function | ×0 | ×0 |  | `src/pi/index.ts:20-79` |
 
 <a id="interface-default"></a>
 
-**`default`** · `src/pi/index.ts:17-63` · function · ×0 files · ×0 uses
+**`default`** · `src/pi/index.ts:20-79` · function · ×0 files · ×0 uses
 
 ```ts
 export default function (pi: ExtensionAPI)

@@ -53,7 +53,7 @@ Invariants:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`SUPERVISOR_VERBS`](#interface-SUPERVISOR_VERBS) | constant | ×1 | ×1 | The `/factory` verbs of a supervisor; every other verb is the task session's. | `src/pi/supervisor-session.ts:31` |
-| [`createSupervisorSession`](#interface-createSupervisorSession) | function | ×1 | ×1 | The supervisor session of `pi`; `scouts` is the extension's scout tracker. | `src/pi/supervisor-session.ts:66-229` |
+| [`createSupervisorSession`](#interface-createSupervisorSession) | function | ×1 | ×1 | The supervisor session of `pi`; `scouts` is the extension's scout tracker. | `src/pi/supervisor-session.ts:66-230` |
 | [`SupervisorSession`](#interface-SupervisorSession) | interface | ×0 | ×0 | The supervisor session's part of the extension: `pi/index.ts` runs its hooks while the session holds no task. | `src/pi/supervisor-session.ts:54-63` |
 
 <a id="interface-SUPERVISOR_VERBS"></a>
@@ -68,7 +68,7 @@ The `/factory` verbs of a supervisor; every other verb is the task session's.
 
 <a id="interface-createSupervisorSession"></a>
 
-**`createSupervisorSession`** · `src/pi/supervisor-session.ts:66-229` · function · ×1 files · ×1 uses
+**`createSupervisorSession`** · `src/pi/supervisor-session.ts:66-230` · function · ×1 files · ×1 uses
 
 ```ts
 export function createSupervisorSession(pi: ExtensionAPI, scouts: ScoutTracker): SupervisorSession

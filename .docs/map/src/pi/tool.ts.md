@@ -61,12 +61,12 @@ Invariants:
 | [`toolError`](#interface-toolError) | constant | ×7 | ×21 |  | `src/pi/tool.ts:28` |
 | [`toolText`](#interface-toolText) | constant | ×6 | ×23 | A Pi tool's text result, and its error form. | `src/pi/tool.ts:27` |
 | [`factoryCall`](#interface-factoryCall) | function | ×4 | ×13 | Runs one core action in the checkout's CLI (`--call`); throws the core's `FactoryError`. | `src/pi/tool.ts:103-110` |
-| [`registerFactoryTool`](#interface-registerFactoryTool) | function | ×2 | ×6 | `view`: the session's card switch (`registerCardRenderers`), shared with the notices. | `src/pi/tool.ts:127-161` |
+| [`registerFactoryTool`](#interface-registerFactoryTool) | function | ×2 | ×8 | `view`: the session's card switch (`registerCardRenderers`), shared with the notices. `exposure`: a supervisor session… | `src/pi/tool.ts:128-168` |
 | [`FACTORY_TOOL_NAME`](#interface-FACTORY_TOOL_NAME) | constant | ×1 | ×1 |  | `src/pi/tool.ts:30` |
 | [`callFactoryToolChild`](#interface-callFactoryToolChild) | function | ×1 | ×1 | Runs one factory tool call (`{action, ...}`) in the checkout's CLI; throws a `ToolCallFailure`. | `src/pi/tool.ts:76-82` |
 | [`cliJsonSync`](#interface-cliJsonSync) | function | ×1 | ×1 | Runs the checkout's CLI with `args` once and answers the JSON it prints: the registration-time reads of the actions'… | `src/pi/tool.ts:92-98` |
 | [`factoryView`](#interface-factoryView) | function | ×1 | ×1 | The card and the agent's text of `action`'s `result`, rendered by the checkout's CLI (`--view`); throws a… | `src/pi/tool.ts:85-89` |
-| [`isTaskSession`](#interface-isTaskSession) | function | ×1 | ×1 | Whether the tool runs in a factory task's session: Pi started by the runner, or a session branch holding a… | `src/pi/tool.ts:113-117` |
+| [`isTaskSession`](#interface-isTaskSession) | function | ×1 | ×2 | Whether the tool runs in a factory task's session: Pi started by the runner, or a session branch holding a… | `src/pi/tool.ts:113-117` |
 | [`toolFailureLine`](#interface-toolFailureLine) | constant | ×1 | ×1 | The agent's line for a failure of a factory tool call. | `src/pi/tool.ts:39` |
 | [`FactoryToolCall`](#interface-FactoryToolCall) | type | ×0 | ×0 |  | `src/pi/tool.ts:43` |
 | [`toolRole`](#interface-toolRole) | function | ×0 | ×0 | The caller's role: the assigned one in a factory pi, else coder in a session holding a task, else the supervisor. | `src/pi/tool.ts:120-124` |
@@ -101,13 +101,19 @@ Runs one core action in the checkout's CLI (`--call`); throws the core's `Factor
 
 <a id="interface-registerFactoryTool"></a>
 
-**`registerFactoryTool`** · `src/pi/tool.ts:127-161` · function · ×2 files · ×6 uses
+**`registerFactoryTool`** · `src/pi/tool.ts:128-168` · function · ×2 files · ×8 uses
 
 ```ts
-export function registerFactoryTool(pi: ExtensionAPI, scouts?: ScoutTracker, view: CardSwitch = { agentText: false }): void
+export function registerFactoryTool(
+  pi: ExtensionAPI,
+  scouts?: ScoutTracker,
+  view: CardSwitch = { agentText: false },
+  exposure: ToolExposure = "direct",
+): void
 ```
 
 `view`: the session's card switch (`registerCardRenderers`), shared with the notices.
+`exposure`: a supervisor session passes `hidden` until the user asks for the factory; re-register to change.
 
 <a id="interface-FACTORY_TOOL_NAME"></a>
 
@@ -149,7 +155,7 @@ The card and the agent's text of `action`'s `result`, rendered by the checkout's
 
 <a id="interface-isTaskSession"></a>
 
-**`isTaskSession`** · `src/pi/tool.ts:113-117` · function · ×1 files · ×1 uses
+**`isTaskSession`** · `src/pi/tool.ts:113-117` · function · ×1 files · ×2 uses
 
 ```ts
 export function isTaskSession(branch: Iterable<{ type: string }>): boolean
