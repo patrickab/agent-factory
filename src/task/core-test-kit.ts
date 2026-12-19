@@ -634,14 +634,16 @@ export async function startPlanStore(repo: string): Promise<PlanState> {
 export type SeededSpecification = { title: string; repo?: string; today?: string[]; requirements?: string[]; constraints?: string[]; from?: string[] };
 
 /**
- * A plan store of `repo` with its approved plan record and `specifications` in `repo`'s brainstorm, as the approval
- * leaves them; `specificationIds` in the order given.
+ * A plan store of `repo` with its plan record and `specifications` in `repo`'s brainstorm, as the approval leaves them;
+ * `specificationIds` in the order given. Without specifications the record is unapproved: the approval refuses an
+ * approved plan without any, and a final wave runs the approval (`landFinishedPlan`), which would note that refusal.
  */
 export async function approvedPlanStore(repo: string, specifications: SeededSpecification[] = []): Promise<{ plan: PlanState; planId: string; specificationIds: string[] }> {
   const plan = await startPlanStore(repo);
   const brainstorm = await openBrainstorm(repo);
   const planName = planNameOf(plan.plan);
-  const record = await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes" }, "user");
+  const approved = specifications.length > 0 ? "yes" : "no";
+  const record = await brainstorm.logs.plan.add({ plan_name: planName, approved }, "user");
   const specificationIds: string[] = [];
   for (const specification of specifications) specificationIds.push((await brainstorm.logs.specification.add({ plan_name: planName, ...specification }, "user")).id);
   return { plan, planId: record.id, specificationIds };

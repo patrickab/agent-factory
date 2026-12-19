@@ -351,13 +351,17 @@ describe("waves", () => {
     const green = join(caseDir, "green");
     writeFileSync(join(repo, "factory.yaml"), `render_map: false\nmerge_gates:\n  - [sh, -c, "until test -f ${green}; do sleep 0.05; done"]\n`);
     git(repo, "commit", "-qam", "feat: gated");
-    const { plan } = await approvedPlanStore(repo);
+    const { plan, planId, specificationIds } = await approvedPlanStore(repo, [{ title: "feat: w" }]);
+    // The store is the plan record's own, so the approval run before the landing accepts it.
+    const brainstorm = await openBrainstorm(repo);
+    const record = (await brainstorm.logs.plan.state()).find((item) => item.id === planId)!;
+    await brainstorm.logs.plan.edit(planId, { factory_plans: [plan.plan] }, "factory", record.seq, "the approval created the store");
     writeFileSync(join(plan.worktree, "planned.txt"), "planned\n");
     git(plan.worktree, "add", "planned.txt");
     git(plan.worktree, "commit", "-qm", "feat: planned");
     const id = crypto.randomUUID();
     const base = git(repo, "rev-parse", plan.branch);
-    await createWave({ id, repo, tag: `${planNameOf(plan.plan)}/w1`, plan: plan.plan, title: "feat: w", request: "r", branch: `${plan.branch}-w1`, target: plan.branch, base, origin: null, createdAt: new Date().toISOString(), overrides: {} });
+    await createWave({ id, repo, tag: `${planNameOf(plan.plan)}/w1`, plan: plan.plan, title: "feat: w", request: "r", branch: `${plan.branch}-w1`, target: plan.branch, base, origin: null, createdAt: new Date().toISOString(), overrides: {}, specifications: specificationIds });
     await appendWaveEvent(id, { kind: "stage", stage: "merged", reason: null });
     const notes = async () => (await readWave(id)).events.filter((event) => event.kind === "note");
 

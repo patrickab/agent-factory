@@ -1,8 +1,11 @@
 /**
- * The wave runner's plan stage: landing a finished plan (with its minors wave first) and the plan's document for the
+ * The wave runner's plan stage: after every final wave the plan's approval (dependents of other repositories may start
+ * once this wave merged), then landing a finished store (with its minors wave first), and the plan's document for the
  * orchestrator. Run by the wave runner (`wave-runner.ts`), which hands down `callFactoryTool` (actions/ lies above plan).
+ * - A store lands only its repository's whole share: every specification of its repository has a wave in it
  */
-import { planNameOf, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
+import { planNameOf, planSpecifications, WAVE_PLAN_STEPS, wavesOfPlan } from "./plan-store.ts";
+import { startApprovedPlan } from "./plan-approval.ts";
 import { lastEndedWave } from "./plan-landing.ts";
 import type { PlanState } from "../answers.ts";
 import { appendPlanEvent, readPlanState } from "./plan-state.ts";
@@ -15,7 +18,10 @@ import { noteToSupervisor } from "../wave/wave-store.ts";
 import type { FactoryToolCall } from "../wave/wave-process.ts";
 
 /**
- * The plan's last wave ended with a merge: `plans.finish` lands the plan, which notes its landing and runs the
+ * Runs the plan's approval first, so a dependent it declares keeps the store open; a failed approval is noted and the
+ * landing is still decided. The store lands once its waves are final, one merged, and every specification of its
+ * repository has a wave in it (its share lands as a whole).
+ * Landing: `plans.finish` lands the plan, which notes its landing and runs the
  * approval again; a failure reaches the supervisor as a note. A landing that waits for its proof notes nothing: the
  * proof's runner pokes the wave again once it ends. Nor does a landing stop that declared the plan's fix wave: the
  * landing runs again once that wave is final, and the wave's own notices tell a fix that blocks.
@@ -25,16 +31,25 @@ export async function landFinishedPlan(fold: WaveFold, callTool: FactoryToolCall
   // A store without a plan log (a bare contracts store) has nothing to land.
   const plan = fold.plan === null ? null : await readPlanState(fold.plan);
   if (plan === null) return;
+  const origin = fold.origin ?? undefined;
+  try {
+    await startApprovedPlan(plan.brainstormRepo, planNameOf(plan.plan), { origin, env: process.env });
+  } catch (error) {
+    await noteToSupervisor(fold.id, `the approval of plan ${planNameOf(plan.plan)} failed: ${errorText(error)}`, null, "plan_failed");
+  }
   const waves = await wavesOfPlan(plan);
   const isPlanEnded = waves.every((wave) => waveFinal(wave.fold.stage)) && waves.some((wave) => wave.fold.stage === "merged");
   if (!isPlanEnded) return;
+  const withWave = new Set(waves.flatMap((wave) => wave.declaration.specifications ?? []));
+  const isShareWhole = (await planSpecifications(plan.plan)).every((specification) => withWave.has(specification.id));
+  if (!isShareWhole) return;
   // Once per plan end: a landing or failed landing since the last wave ended means it ran; an older one belongs to an earlier end.
   const endedAt = lastEndedWave(waves)!.fold.spent.since;
   const isEndHandled = [plan.landed?.at, plan.landingFailure?.at].some((at) => at !== undefined && at >= endedAt);
   if (isEndHandled) return;
   if (await declaresMinorsWave(fold, plan)) return;
   try {
-    await callTool({ action: "plans.finish", plan: fold.plan }, "supervisor", { origin: fold.origin ?? undefined });
+    await callTool({ action: "plans.finish", plan: fold.plan }, "supervisor", { origin });
   } catch (error) {
     await noteToSupervisor(fold.id, `plans.finish of ${fold.plan} did not land: ${errorText(error)}`, null, "plan_failed");
   }

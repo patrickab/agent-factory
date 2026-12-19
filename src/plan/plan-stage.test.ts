@@ -135,18 +135,20 @@ describe("landFinishedPlan and the plan's minor findings", () => {
     expect((await readPlanState(store))!.stage).toBe("landed");
   });
 
-  test("an ended plan lands only once every specification of its repository has a merged wave", async () => {
+  test("a store with a specification still without a wave lands once every specification of its repository has a final wave", async () => {
     const { repo, store, waveId } = await endedPlanWithoutMinors("unserved");
     const brainstorm = await openBrainstorm(repo);
     const { id: unserved } = await brainstorm.logs.specification.add({ plan_name: "p", title: "feat: b", today: [], requirements: ["REQ b"], constraints: [] }, "user");
+    // Unapproved, so the approval declares no wave for the new specification and it stays without one.
+    const [record] = await brainstorm.logs.plan.state();
+    await brainstorm.logs.plan.edit(record.id, { approved: "no" }, "user", record.seq, "hold the plan");
     await land(waveId);
-    const failed = (await readPlanState(store))!;
-    expect(failed.stage).toBe("landing_failed");
-    expect(failed.landingFailure?.reason).toContain(unserved);
+    const open = (await readPlanState(store))!;
+    expect([open.landed, open.landingFailure]).toEqual([null, null]);
 
     const servingId = crypto.randomUUID();
-    const base = git(repo, "rev-parse", failed.branch);
-    const serving = { id: servingId, repo, tag: "p/b", plan: store, title: "feat: b", request: "b", branch: "p-b", target: failed.branch, base, origin: null, createdAt: new Date().toISOString(), overrides: {}, specifications: [unserved] };
+    const base = git(repo, "rev-parse", open.branch);
+    const serving = { id: servingId, repo, tag: "p/b", plan: store, title: "feat: b", request: "b", branch: "p-b", target: open.branch, base, origin: null, createdAt: new Date().toISOString(), overrides: {}, specifications: [unserved] };
     await createWave(serving);
     await appendWaveEvent(servingId, { kind: "stage", stage: "merged", reason: null });
     await land(servingId);

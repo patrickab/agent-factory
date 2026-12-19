@@ -1,3 +1,4 @@
+/** The brainstorm namespace (`actions-brainstorm.ts`) and plan approval and landing across repositories, over the fixture of `core-test-kit.ts`. */
 import { expect } from "bun:test";
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -142,22 +143,27 @@ test("an edited specification changes its open wave's goal and title, and an edi
   expect((await waveView(a.id)).goal).toBe(goalBefore);
 });
 
-test("approval refuses a plan with an unconventional title or an open question, leaving the approval written and nothing started", async () => {
+test("approval refuses a plan with an unconventional title, an open question or a builds-on cycle, leaving the approval written and nothing started", async () => {
   const cases = [
-    { name: "title", title: "do b", isQuestionOpen: false, reason: "conventional" },
-    { name: "question", title: "feat: b", isQuestionOpen: true, reason: "question-1" },
+    { name: "title", title: "do b", isQuestionOpen: false, isCycle: false, reasons: ["conventional"] },
+    { name: "question", title: "feat: b", isQuestionOpen: true, isCycle: false, reasons: ["question-1"] },
+    { name: "cycle", title: "feat: b", isQuestionOpen: false, isCycle: true, reasons: ["specification-1", "specification-2"] },
   ];
   for (const setup of cases) {
     const repo = await approvalRepo(`refused-${setup.name}`);
     const brainstorm = await openBrainstorm(repo);
     const idea = await brainstorm.logs.idea.add({ title: "i", text: "t" }, "user");
     if (setup.isQuestionOpen) await brainstorm.logs.question.add({ title: "open", text: "t", from: [idea.id] }, "user");
-    await brainstorm.logs.specification.add(specification("p", setup.title, { from: [idea.id] }), "user");
+    const first = await brainstorm.logs.specification.add(specification("p", setup.title, { from: [idea.id] }), "user");
+    if (setup.isCycle) {
+      const second = await brainstorm.logs.specification.add(specification("p", "feat: c", { from: [first.id] }), "user");
+      await brainstorm.logs.specification.edit(first.id, { from: [idea.id, second.id] }, "user", first.seq);
+    }
     const plan = await brainstorm.logs.plan.add({ plan_name: "p", approved: "no" }, "user");
 
     const refusal = await failure(callAction("brainstorm.call", { repo, record: "plan", op: "edit", id: plan.id, based_on_seq: plan.seq, data: { approved: "yes" } }, { origin: "view-session" }));
     expect(["refused", "invalid"]).toContain(refusal.code);
-    expect(refusal.message).toContain(setup.reason);
+    for (const reason of setup.reasons) expect(refusal.message).toContain(reason);
     expect((await brainstorm.logs.plan.state())[0].approved).toBe("yes");
     expect(existsSync(join(memoryStoreRoot(), `${basename(repo)}/p`))).toBe(false);
     expect(await listWaves({ repo })).toEqual([]);
@@ -170,29 +176,88 @@ test("approval refuses a plan with an unconventional title or an open question, 
   }
 });
 
-test("a specification building on one of another repository gets its wave once that wave merged and its store landed", async () => {
+test("a chain across two repositories (A: s1 and s3 on s2, B: s2 on s1) runs every specification and lands A once with its whole share", async () => {
   const first = await approvalRepo("first");
   const second = await approvalRepo("second");
   const brainstorm = await openBrainstorm(first);
-  const a = await brainstorm.logs.specification.add(specification("p", "feat: a"), "user");
-  await brainstorm.logs.specification.add(specification("p", "feat: b", { from: [a.id], repo: second }), "user");
+  const s1 = await brainstorm.logs.specification.add(specification("p", "feat: s1"), "user");
+  const s2 = await brainstorm.logs.specification.add(specification("p", "feat: s2", { from: [s1.id], repo: second }), "user");
+  await brainstorm.logs.specification.add(specification("p", "feat: s3", { from: [s2.id] }), "user");
   await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
-
-  expect(await startApprovedPlan(first, "p", {})).toEqual({ declared: ["p/specification-1"], updated: [], waiting: ["specification-2"] });
   const [firstStore, secondStore] = [`${basename(first)}/p`, `${basename(second)}/p`];
-  expect([existsSync(join(memoryStoreRoot(), firstStore)), existsSync(join(memoryStoreRoot(), secondStore))]).toEqual([true, true]);
-  expect(await planWaves(second, secondStore)).toEqual([]);
+  const tagsOf = async (repo: string, store: string) => (await planWaves(repo, store)).map((wave) => wave.tag);
+  const landings = (store: string) => readFileSync(join(memoryStoreRoot(), store, "run", "plan.jsonl"), "utf8").split("\n").filter((line) => line.includes('"landed"')).length;
+  /** Commits `<name>.txt` in the store's plan worktree, marks the specification's wave merged and runs the plan stage. */
+  const mergeWave = async (repo: string, store: string, name: string) => {
+    const { worktree } = (await readPlanState(store))!;
+    writeFileSync(join(worktree, `${name}.txt`), `${name}\n`);
+    git(worktree, "add", `${name}.txt`);
+    git(worktree, "commit", "-qm", `feat: ${name}`);
+    const wave = (await planWaves(repo, store)).find((declaration) => declaration.tag === `p/specification-${name.slice(1)}`)!;
+    await appendWaveEvent(wave.id, { kind: "stage", stage: "merged", reason: null });
+    await landFinishedPlan((await readWave(wave.id)).fold, callFactoryTool);
+  };
 
-  const plan = (await readPlanState(firstStore))!;
-  writeFileSync(join(plan.worktree, "landed.txt"), "landed\n");
-  git(plan.worktree, "add", "landed.txt");
-  git(plan.worktree, "commit", "-qm", "feat: a");
-  const [waveA] = await planWaves(first, firstStore);
-  await appendWaveEvent(waveA.id, { kind: "stage", stage: "merged", reason: null });
-  await landFinishedPlan((await readWave(waveA.id)).fold, callFactoryTool);
+  expect(await startApprovedPlan(first, "p", {})).toEqual({ declared: ["p/specification-1"], updated: [], waiting: ["specification-2", "specification-3"] });
+  expect(await tagsOf(second, secondStore)).toEqual([]);
 
+  await mergeWave(first, firstStore, "s1");
+  expect(await isPlanLanded(firstStore)).toBe(false);
+  expect(await tagsOf(second, secondStore)).toEqual(["p/specification-2"]);
+  expect(await tagsOf(first, firstStore)).toEqual(["p/specification-1"]);
+
+  await mergeWave(second, secondStore, "s2");
+  expect(await isPlanLanded(secondStore)).toBe(true);
+  expect(await isPlanLanded(firstStore)).toBe(false);
+  expect((await tagsOf(first, firstStore)).toSorted()).toEqual(["p/specification-1", "p/specification-3"]);
+
+  await mergeWave(first, firstStore, "s3");
   expect(await isPlanLanded(firstStore)).toBe(true);
-  expect((await planWaves(second, secondStore)).map((wave) => [wave.tag, wave.specifications])).toEqual([["p/specification-2", ["specification-2"]]]);
+  expect(landings(firstStore)).toBe(1);
+  const { target } = (await readPlanState(firstStore))!.landed!;
+  for (const name of ["s1", "s3"]) expect(git(first, "show", `${target}:${name}.txt`)).toBe(name);
+});
+
+/** A plan `planName` of two repositories: specification-1 in the first, specification-2 in the second building on it; approved and started. */
+async function crossRepoPlan(planName: string) {
+  const first = await approvalRepo(`${planName}-first`);
+  const second = await approvalRepo(`${planName}-second`);
+  const brainstorm = await openBrainstorm(first);
+  const a = await brainstorm.logs.specification.add(specification(planName, "feat: a"), "user");
+  await brainstorm.logs.specification.add(specification(planName, "feat: b", { from: [a.id], repo: second }), "user");
+  await brainstorm.logs.plan.add({ plan_name: planName, approved: "yes" }, "user");
+  await startApprovedPlan(first, planName, {});
+  const firstStore = `${basename(first)}/${planName}`;
+  const [waveA] = await planWaves(first, firstStore);
+  return { first, second, firstStore, secondStore: `${basename(second)}/${planName}`, waveA };
+}
+
+test("a cross-repository dependent's wave goal names the dependency's plan branch, checkout and merged commit", async () => {
+  const { first, second, firstStore, secondStore, waveA } = await crossRepoPlan("located");
+  const mergedCommit = "0123456789abcdef0123456789abcdef01234567";
+  await appendWaveEvent(waveA.id, { kind: "merge", from: "f".repeat(40), to: mergedCommit });
+  await appendWaveEvent(waveA.id, { kind: "stage", stage: "merged", reason: null });
+
+  expect((await startApprovedPlan(first, "located", {})).declared).toEqual(["located/specification-2"]);
+  const [waveB] = await planWaves(second, secondStore);
+  const goal = ((await callAction("waves.get", { id: waveB.id })) as { wave: { goal: string } }).wave.goal;
+  const plan = (await readPlanState(firstStore))!;
+  for (const location of [plan.branch, plan.worktree, mergedCommit, first]) expect(goal).toContain(location);
+  expect((await startApprovedPlan(first, "located", {})).updated).toEqual([]);
+});
+
+test("a plan whose waiting specification's cross-repository dependency was cancelled notes the supervisor once", async () => {
+  const { first, waveA } = await crossRepoPlan("stuck");
+  await appendWaveEvent(waveA.id, { kind: "stage", stage: "cancelled", reason: null });
+  const stuckNotes = async () => (await readWave(waveA.id)).events.filter((event) => event.kind === "note" && event.by === "plan_failed");
+
+  expect((await startApprovedPlan(first, "stuck", {})).waiting).toEqual(["specification-2"]);
+  const notes = await stuckNotes();
+  expect(notes).toHaveLength(1);
+  for (const named of ["specification-2", "specification-1", first, "cancelled"]) expect(JSON.stringify(notes[0])).toContain(named);
+
+  await startApprovedPlan(first, "stuck", {});
+  expect(await stuckNotes()).toHaveLength(1);
 });
 
 test("approval notes on the later declared wave the specifications of its repository it has no builds-on path to, once", async () => {

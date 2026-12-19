@@ -2,6 +2,8 @@
  * What follows a landing once a target branch fast-forwarded: a plan's landing (`plans.finish`) and a lone task's merge
  * (`ops.ts`), never a merge into a wave's or plan's branch.
  * - `pushLanded`: the push of the target to its upstream (unless `push: false`), at once, so its outcome is recorded
+ * - `pushPlanBranch`: the same push of a plan branch at a merged commit to the remote of its target's upstream, so
+ *   another repository's plan can pin it by git (`plan-approval.ts`)
  * - `startLandHook`: `hooks.after_land` (contract after-land-hook), detached in the main checkout, so it may outlive its
  *   caller; it also carries a refused push, so the declaring session hears of both once (`plans` notices). Its files in
  *   `land-hooks/` of the factory home: `<id>.json` the declaration, `<id>.log` the output, `<id>.exit` the exit code
@@ -129,17 +131,35 @@ async function upstreamOf(repo: string, branch: string): Promise<{ remote: strin
   return remote && ref ? { remote, ref } : null;
 }
 
+/** Pushes `refspec` to `remote`; null when it was pushed, else git's error line. */
+async function pushRefused(repo: string, remote: string, refspec: string): Promise<string | null> {
+  // Nobody could answer a credentials prompt.
+  const result = await runCommand(["git", "push", remote, refspec], { cwd: repo, env: { GIT_TERMINAL_PROMPT: "0" }, timeoutMs: hookTimeoutMs() });
+  if (result.exitCode === 0) return null;
+  const lines = result.output.split("\n").map((line) => line.trim());
+  return lines.find((line) => /^(error|fatal):|^! /.test(line)) ?? (result.timedOut ? `git push timed out after ${hookTimeoutMs()} ms` : `git push exited ${result.exitCode}`);
+}
+
 /** Pushes `branch`, landed at `commit`, to its upstream; null with `push: false`. */
 export async function pushLanded(repo: string, branch: string, commit: string, config: FactoryConfig): Promise<PushOutcome | null> {
   if (!config.push) return null;
   const upstream = await upstreamOf(repo, branch);
   if (upstream === null) return { line: "not pushed: no upstream", error: null };
-  // Nobody could answer a credentials prompt.
-  const result = await runCommand(["git", "push", upstream.remote, `refs/heads/${branch}:${upstream.ref}`], { cwd: repo, env: { GIT_TERMINAL_PROMPT: "0" }, timeoutMs: hookTimeoutMs() });
-  if (result.exitCode === 0) return { line: `pushed ${branch} to ${upstream.remote} at ${short(commit)}`, error: null };
-  const lines = result.output.split("\n").map((line) => line.trim());
-  const error = lines.find((line) => /^(error|fatal):|^! /.test(line)) ?? (result.timedOut ? `git push timed out after ${hookTimeoutMs()} ms` : `git push exited ${result.exitCode}`);
+  const error = await pushRefused(repo, upstream.remote, `refs/heads/${branch}:${upstream.ref}`);
+  if (error === null) return { line: `pushed ${branch} to ${upstream.remote} at ${short(commit)}`, error: null };
   return { line: `push refused: ${error}`, error };
+}
+
+/**
+ * Pushes `commit` as `refs/heads/<branch>` to the remote of `target`'s upstream; answers the pushed ref
+ * (`<remote>/<branch> at <commit>`) or why it was not pushed.
+ */
+export async function pushPlanBranch(repo: string, branch: string, target: string, commit: string, config: FactoryConfig): Promise<string> {
+  if (!config.push) return "not pushed: push: false";
+  const upstream = await upstreamOf(repo, target);
+  if (upstream === null) return `not pushed: ${target} has no upstream`;
+  const error = await pushRefused(repo, upstream.remote, `${commit}:refs/heads/${branch}`);
+  return error === null ? `${upstream.remote}/${branch} at ${commit}` : `not pushed: push refused: ${error}`;
 }
 
 /** The ended hooks `origin` declared. */

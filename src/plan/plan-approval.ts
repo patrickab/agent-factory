@@ -5,6 +5,11 @@
  * - Run after each brainstorm write of a plan or specification (`brainstorm.call` through `performUserCall`, the
  *   brainstorm session), after an architect's done turn (`architect-runner.ts`) and after a landing (`plan-landing.ts`)
  * - A store whose architect is pending gets no wave yet: its architect starts and runs the approval again
+ * - A specification building on one of another repository starts once that wave merged into its plan branch; its goal
+ *   then names where that change lives (`waveGoal`), rendered alike at declaration and update so an unchanged plan updates none;
+ *   that names the dependency's plan branch pushed to its repository's upstream, pushed once per merged commit (`pushedPlanBranch`)
+ * - A plan stuck with specifications no wave can start for, and nothing running, notes the supervisor once per stuck
+ *   state on its most recently ended wave (`noteStuckPlan`)
  * - A store it creates records its spec inputs (contract run-facts `PlanSpecInputs`); a failure to measure them is a
  *   tool failure of the factory, never a failed approval
  */
@@ -19,19 +24,22 @@ import { runCommand } from "../base/run.ts";
 import type { MapCoverage } from "../answers.ts";
 import { appendToolFailure, recordRunFact } from "../base/run-facts.ts";
 import { factoryHome } from "../base/settings.ts";
-import { ls } from "../base/store.ts";
-import { errorText, FactoryError, ifMissing } from "../base/util.ts";
-import type { BrainstormRecordName, GraphNode, PlanSpecification, SpecificationContracts, WaveStage } from "../answers.ts";
+import { loadTaskFiles } from "../base/config.ts";
+import { ls, memoryStoreRoot } from "../base/store.ts";
+import { errorText, FactoryError, ifMissing, writeAtomic } from "../base/util.ts";
+import type { BrainstormRecordName, GraphNode, PlanSpecification, PlanState, SpecificationContracts, WaveStage } from "../answers.ts";
 import { isConventionalTitle } from "../task/commitmsg.ts";
+import { pushPlanBranch } from "../task/land-hook.ts";
 import type { RunnerEnv } from "../task/launch.ts";
-import { waveClosed, waveFinal, type WaveFold } from "../wave/wave-record.ts";
+import { waveClosed, waveFinal, type WaveFile, type WaveFold } from "../wave/wave-record.ts";
 import { listWaves, noteToSupervisor } from "../wave/wave-store.ts";
 import { declareWave } from "../wave/wave-declare.ts";
 import { updateWave } from "../wave/wave-update.ts";
 import { architectContracts, architectPending, startArchitect } from "./architect.ts";
 import { findBrainstorm, lookBrainstorm, sessionsOf, type Brainstorm } from "./brainstorm.ts";
 import { recordGraph } from "./brainstorm-graph.ts";
-import { createPlanStore, isPlanLanded, planSpecificationOf, specificationMarkdown, specificationRepo, WAVE_PLAN_STEPS } from "./plan-store.ts";
+import { readPlanState } from "./plan-state.ts";
+import { createPlanStore, planSpecificationOf, specificationMarkdown, specificationRepo, WAVE_PLAN_STEPS } from "./plan-store.ts";
 
 const RESERVED_PLAN_NAMES = ["map", "brainstorm"];
 const USER_ROLE = "user";
@@ -206,11 +214,63 @@ export async function requireSpecificationEditable(brainstorm: Brainstorm, id: s
   throw new FactoryError("refused", `${id}'s wave ${wave.tag} is ${wave.stage} and takes no new goal: add a new specification for the change`);
 }
 
-/** Whether the wave of a specification another one builds on lets it start: same repository by `after`, else merged and landed. */
-async function isDependencyReady(dependency: WaveFold | undefined, repo: string, planName: string): Promise<boolean> {
+/** Whether the wave of a specification another one builds on lets it start: same repository by `after`, else merged into its plan branch. */
+function isDependencyReady(dependency: WaveFold | undefined, repo: string): boolean {
   if (dependency === undefined) return false;
   if (dependency.repo === repo) return dependency.stage !== "cancelled";
-  return dependency.stage === "merged" && (await isPlanLanded(storeOf(dependency.repo, planName)));
+  return dependency.stage === "merged";
+}
+
+/**
+ * A specification of another repository that one builds on, with its plan store, its wave and `pushed`: its plan
+ * branch's pushed ref and commit, or why it was not pushed.
+ */
+type CrossRepoDependency = { specification: ApprovedSpecification; plan: PlanState; wave: WaveFold; pushed: string };
+
+/** Where one cross-repo dependency's change lives, as a bullet of a goal's section. */
+function crossRepoDependencyMarkdown({ specification, plan, wave, pushed }: CrossRepoDependency): string {
+  return [
+    `- ${specification.id}: ${specification.title}`,
+    `  - repository: ${specification.repo}`,
+    `  - plan branch: ${plan.branch}`,
+    `  - checkout: ${plan.worktree}`,
+    `  - merged commit: ${wave.merge?.to ?? "none recorded"}`,
+    `  - pushed ref: ${pushed}`,
+  ].join("\n");
+}
+
+/**
+ * Pushes `plan`'s branch at `commit` to its repository's upstream once (`pushPlanBranch`), with the factory.yaml of the
+ * plan branch; answers its outcome, kept in the plan store so every later goal render reads it instead of pushing again.
+ */
+async function pushedPlanBranch(plan: PlanState, commit: string | undefined): Promise<string> {
+  if (commit === undefined) return "not pushed: no merged commit";
+  const kept = join(memoryStoreRoot(), plan.plan, "run", "pushes", commit);
+  const outcome = await ifMissing(readFile(kept, "utf8"), null);
+  if (outcome !== null) return outcome;
+  const { config } = await loadTaskFiles(runCommand, plan.repo, plan.branch);
+  const pushed = await pushPlanBranch(plan.repo, plan.branch, plan.target, commit, config);
+  await writeAtomic(kept, pushed);
+  return pushed;
+}
+
+/**
+ * The goal of `specification`'s wave: its markdown, then where each specification of another repository it builds on
+ * and that has a wave lives. The one render of a plan wave's goal, at its declaration and its update.
+ */
+async function waveGoal(planName: string, specification: ApprovedSpecification, byId: Map<string, ApprovedSpecification>, waves: Map<string, WaveFold>): Promise<string> {
+  const dependencies: CrossRepoDependency[] = [];
+  for (const id of specification.buildsOn) {
+    const dependency = byId.get(id)!;
+    const wave = waves.get(id);
+    if (dependency.repo === specification.repo || wave === undefined) continue;
+    // The approval created every store of the plan before any wave.
+    const plan = (await readPlanState(storeOf(dependency.repo, planName)))!;
+    dependencies.push({ specification: dependency, plan, wave, pushed: await pushedPlanBranch(plan, wave.merge?.to) });
+  }
+  const markdown = specificationMarkdown(specification);
+  if (dependencies.length === 0) return markdown;
+  return [markdown, "### Builds on other repositories", ...dependencies.map(crossRepoDependencyMarkdown), ""].join("\n");
 }
 
 /**
@@ -274,11 +334,10 @@ async function declareReadyWaves(planName: string, specifications: ApprovedSpeci
     const store = storeOf(specification.repo, planName);
     const storeContracts = architected.get(store);
     if (storeContracts === undefined) continue;
-    const readiness = await Promise.all(specification.buildsOn.map((id) => isDependencyReady(waves.get(id), specification.repo, planName)));
-    if (!readiness.every(Boolean)) continue;
+    if (!specification.buildsOn.every((id) => isDependencyReady(waves.get(id), specification.repo))) continue;
     const after = specification.buildsOn.map((id) => waves.get(id)!).filter((wave) => wave.repo === specification.repo).map((wave) => wave.id);
     const tag = `${planName}/${specification.id}`;
-    const goal = specificationMarkdown(specification);
+    const goal = await waveGoal(planName, specification, byId, waves);
     // DECISION GATE: Wave thinking level of an approved specification: high, since its orchestrator designs a whole specification
     const contracts = specificationContracts(storeContracts, specification.id);
     const params = { repo: specification.repo, tag, title: specification.title, plan: store, specifications: [specification.id], goal, after, thinking: "high" as const, ...(contracts.length > 0 ? { contracts } : {}) };
@@ -294,12 +353,13 @@ async function declareReadyWaves(planName: string, specifications: ApprovedSpeci
 }
 
 /** Gives each specification's wave that still takes a goal its specification's goal and title; answers the tags changed. */
-async function updateSpecificationGoals(specifications: ApprovedSpecification[], waves: Map<string, WaveFold>, context: { origin?: string; env?: RunnerEnv }): Promise<string[]> {
+async function updateSpecificationGoals(planName: string, specifications: ApprovedSpecification[], waves: Map<string, WaveFold>, context: { origin?: string; env?: RunnerEnv }): Promise<string[]> {
+  const byId = new Map(specifications.map((specification) => [specification.id, specification]));
   const updated: string[] = [];
   for (const specification of specifications) {
     const wave = waves.get(specification.id);
     if (wave === undefined || !takesGoal(wave.stage)) continue;
-    const goal = specificationMarkdown(specification);
+    const goal = await waveGoal(planName, specification, byId, waves);
     const title = specification.title;
     if (wave.goal === goal && wave.title === title) continue;
     await updateWave({ id: wave.id, goal, title }, context.env, WAVE_PLAN_STEPS);
@@ -330,10 +390,42 @@ export async function startApprovedPlan(brainstormRepo: string, planName: string
       declared.push(...pass);
     }
     const waves = await specificationWaves(planName, approved.specifications);
-    const updated = await updateSpecificationGoals(approved.specifications, waves, context);
-    const waiting = approved.specifications.map((specification) => specification.id).filter((id) => !waves.has(id));
-    return { declared, updated, waiting };
+    const updated = await updateSpecificationGoals(planName, approved.specifications, waves, context);
+    const waiting = approved.specifications.filter((specification) => !waves.has(specification.id));
+    const repos = new Set(approved.specifications.map((specification) => specification.repo));
+    const isEveryStoreArchitected = architected.size === repos.size;
+    if (waiting.length > 0 && isEveryStoreArchitected) await noteStuckPlan(planName, approved.specifications, waiting, waves);
+    return { declared, updated, waiting: waiting.map((specification) => specification.id) };
   });
+}
+
+/** What a specification without a wave waits for: each dependency not ready, with its repository and its wave's stage. */
+function waitedFor(specification: ApprovedSpecification, byId: Map<string, ApprovedSpecification>, waves: Map<string, WaveFold>): string {
+  const blocking = specification.buildsOn.filter((id) => !isDependencyReady(waves.get(id), specification.repo));
+  const describe = (id: string) => `${id} in ${byId.get(id)!.repo}, ${waves.has(id) ? `its wave ${waves.get(id)!.stage}` : "without a wave"}`;
+  return blocking.map(describe).join("; ");
+}
+
+/**
+ * Notes the supervisor on the plan's most recently ended wave that `waiting` can get no wave, once nothing of the plan
+ * runs in any of its stores. The same stuck state is noted once: a note of the same text on that wave suppresses it.
+ */
+async function noteStuckPlan(planName: string, specifications: ApprovedSpecification[], waiting: ApprovedSpecification[], waves: Map<string, WaveFold>): Promise<void> {
+  const planWaves: WaveFile[] = [];
+  for (const repo of new Set(specifications.map((specification) => specification.repo))) planWaves.push(...(await listWaves({ repo, plan: storeOf(repo, planName) })));
+  if (planWaves.some(({ fold }) => !waveFinal(fold.stage))) return;
+  // A final wave's open span began when it entered its final stage.
+  const lastEnded = planWaves.toSorted((a, b) => b.fold.spent.since.localeCompare(a.fold.spent.since))[0];
+  if (lastEnded === undefined) return;
+  const byId = new Map(specifications.map((specification) => [specification.id, specification]));
+  const rows = waiting.map((specification) => ({ label: specification.id, text: `waits for ${waitedFor(specification, byId, waves)}` }));
+  const title = `the plan ${planName} is stuck: ${waiting.map((specification) => specification.id).join(", ")} can get no wave`;
+  const advice = "Nothing of the plan runs: retry or replace what they wait for, or change their builds-on links.";
+  const text = `${title}. ${rows.map((row) => `${row.label} ${row.text}`).join(". ")}. ${advice}`;
+  const isNoted = lastEnded.events.some((event) => event.kind === "note" && event.by === "plan_failed" && event.text === text);
+  if (isNoted) return;
+  const noteCard = card("plan", "attention", title, { rows: [{ label: "plan", text: planName }, ...rows], text: advice });
+  await noteToSupervisor(lastEnded.fold.id, text, null, "plan_failed", noteCard);
 }
 
 /** The plan name a written plan or specification item belongs to; undefined for any other record or a purge. */
