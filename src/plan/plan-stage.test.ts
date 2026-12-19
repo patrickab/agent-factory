@@ -135,6 +135,26 @@ describe("landFinishedPlan and the plan's minor findings", () => {
     expect((await readPlanState(store))!.stage).toBe("landed");
   });
 
+  test("a final wave runs the approval, so a specification added since gets its wave", async () => {
+    const { repo, waveId } = await endedPlanWithoutMinors("approves");
+    const brainstorm = await openBrainstorm(repo);
+    await brainstorm.logs.specification.add({ plan_name: "p", title: "feat: b", today: [], requirements: ["REQ b"], constraints: [] }, "user");
+    await land(waveId);
+    expect(await listWaves({ repo })).toHaveLength(2);
+  });
+
+  test("a failing approval is noted as plan_failed and the landing is still decided", async () => {
+    const { repo, store, waveId } = await endedPlanWithoutMinors("approval-fails");
+    // The retitled specification already has its wave, so the plan can land although the approval refuses its title.
+    const brainstorm = await openBrainstorm(repo);
+    const [served] = await brainstorm.logs.specification.state();
+    await brainstorm.logs.specification.edit(served.id, { title: "not conventional" }, "user", served.seq, "break the title");
+    await land(waveId);
+    const { events } = await readWave(waveId);
+    expect(events.some((event) => event.kind === "note" && event.by === "plan_failed" && event.text.includes("approval"))).toBe(true);
+    expect((await readPlanState(store))!.stage).toBe("landed");
+  });
+
   test("a store with a specification still without a wave lands once every specification of its repository has a final wave", async () => {
     const { repo, store, waveId } = await endedPlanWithoutMinors("unserved");
     const brainstorm = await openBrainstorm(repo);

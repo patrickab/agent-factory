@@ -3,7 +3,8 @@
  * repository, a wave per specification once those it builds on have theirs, and changed goals to waves that still take
  * one; an edit of a specification whose wave reviews, merges or merged is refused (`requireSpecificationEditable`).
  * - Run after each brainstorm write of a plan or specification (`brainstorm.call` through `performUserCall`, the
- *   brainstorm session), after an architect's done turn (`architect-runner.ts`) and after a landing (`plan-landing.ts`)
+ *   brainstorm session), after an architect's done turn (`architect-runner.ts`), after a landing (`plan-landing.ts`) and
+ *   after every final plan wave (the wave runner's plan stage, `landFinishedPlan` in `plan-stage.ts`)
  * - A store whose architect is pending gets no wave yet: its architect starts and runs the approval again
  * - A specification building on one of another repository starts once that wave merged into its plan branch; its goal
  *   then names where that change lives (`waveGoal`), rendered alike at declaration and update so an unchanged plan updates none;
@@ -25,7 +26,7 @@ import type { MapCoverage } from "../answers.ts";
 import { appendToolFailure, recordRunFact } from "../base/run-facts.ts";
 import { factoryHome } from "../base/settings.ts";
 import { loadTaskFiles } from "../base/config.ts";
-import { ls, memoryStoreRoot } from "../base/store.ts";
+import { ls } from "../base/store.ts";
 import { errorText, FactoryError, ifMissing, writeAtomic } from "../base/util.ts";
 import type { BrainstormRecordName, GraphNode, PlanSpecification, PlanState, SpecificationContracts, WaveStage } from "../answers.ts";
 import { isConventionalTitle } from "../task/commitmsg.ts";
@@ -38,7 +39,7 @@ import { updateWave } from "../wave/wave-update.ts";
 import { architectContracts, architectPending, startArchitect } from "./architect.ts";
 import { findBrainstorm, lookBrainstorm, sessionsOf, type Brainstorm } from "./brainstorm.ts";
 import { recordGraph } from "./brainstorm-graph.ts";
-import { readPlanState } from "./plan-state.ts";
+import { readPlanState, runDir } from "./plan-state.ts";
 import { createPlanStore, planSpecificationOf, specificationMarkdown, specificationRepo, WAVE_PLAN_STEPS } from "./plan-store.ts";
 
 const RESERVED_PLAN_NAMES = ["map", "brainstorm"];
@@ -234,7 +235,7 @@ function crossRepoDependencyMarkdown({ specification, plan, wave, pushed }: Cros
     `  - repository: ${specification.repo}`,
     `  - plan branch: ${plan.branch}`,
     `  - checkout: ${plan.worktree}`,
-    `  - merged commit: ${wave.merge?.to ?? "none recorded"}`,
+    `  - merged commit: ${wave.merge!.to}`,
     `  - pushed ref: ${pushed}`,
   ].join("\n");
 }
@@ -243,9 +244,8 @@ function crossRepoDependencyMarkdown({ specification, plan, wave, pushed }: Cros
  * Pushes `plan`'s branch at `commit` to its repository's upstream once (`pushPlanBranch`), with the factory.yaml of the
  * plan branch; answers its outcome, kept in the plan store so every later goal render reads it instead of pushing again.
  */
-async function pushedPlanBranch(plan: PlanState, commit: string | undefined): Promise<string> {
-  if (commit === undefined) return "not pushed: no merged commit";
-  const kept = join(memoryStoreRoot(), plan.plan, "run", "pushes", commit);
+async function pushedPlanBranch(plan: PlanState, commit: string): Promise<string> {
+  const kept = join(runDir(plan.plan), "pushes", commit);
   const outcome = await ifMissing(readFile(kept, "utf8"), null);
   if (outcome !== null) return outcome;
   const { config } = await loadTaskFiles(runCommand, plan.repo, plan.branch);
@@ -266,7 +266,7 @@ async function waveGoal(planName: string, specification: ApprovedSpecification, 
     if (dependency.repo === specification.repo || wave === undefined) continue;
     // The approval created every store of the plan before any wave.
     const plan = (await readPlanState(storeOf(dependency.repo, planName)))!;
-    dependencies.push({ specification: dependency, plan, wave, pushed: await pushedPlanBranch(plan, wave.merge?.to) });
+    dependencies.push({ specification: dependency, plan, wave, pushed: await pushedPlanBranch(plan, wave.merge!.to) });
   }
   const markdown = specificationMarkdown(specification);
   if (dependencies.length === 0) return markdown;

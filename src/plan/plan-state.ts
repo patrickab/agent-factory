@@ -24,7 +24,7 @@ export type NewPlanEvent = PlanEvent extends infer Event ? (Event extends PlanEv
 
 const PLAN_RECORD = record("plan", { describe: "A plan's declaration and the events its state folds from", fields: {} });
 
-const runDir = (store: string) => join(memoryStoreRoot(), store, "run");
+export const runDir = (store: string) => join(memoryStoreRoot(), store, "run");
 const logPath = (store: string) => join(runDir(store), "plan.jsonl");
 
 function applyEvent(store: string, state: PlanState | null, event: PlanEvent): PlanState {

@@ -186,7 +186,6 @@ test("a chain across two repositories (A: s1 and s3 on s2, B: s2 on s1) runs eve
   await brainstorm.logs.plan.add({ plan_name: "p", approved: "yes" }, "user");
   const [firstStore, secondStore] = [`${basename(first)}/p`, `${basename(second)}/p`];
   const tagsOf = async (repo: string, store: string) => (await planWaves(repo, store)).map((wave) => wave.tag);
-  const landings = (store: string) => readFileSync(join(memoryStoreRoot(), store, "run", "plan.jsonl"), "utf8").split("\n").filter((line) => line.includes('"landed"')).length;
   /** Commits `<name>.txt` in the store's plan worktree, marks the specification's wave merged and runs the plan stage. */
   const mergeWave = async (repo: string, store: string, name: string) => {
     const { worktree } = (await readPlanState(store))!;
@@ -194,6 +193,7 @@ test("a chain across two repositories (A: s1 and s3 on s2, B: s2 on s1) runs eve
     git(worktree, "add", `${name}.txt`);
     git(worktree, "commit", "-qm", `feat: ${name}`);
     const wave = (await planWaves(repo, store)).find((declaration) => declaration.tag === `p/specification-${name.slice(1)}`)!;
+    await appendWaveEvent(wave.id, { kind: "merge", from: "f".repeat(40), to: git(worktree, "rev-parse", "HEAD") });
     await appendWaveEvent(wave.id, { kind: "stage", stage: "merged", reason: null });
     await landFinishedPlan((await readWave(wave.id)).fold, callFactoryTool);
   };
@@ -213,8 +213,11 @@ test("a chain across two repositories (A: s1 and s3 on s2, B: s2 on s1) runs eve
 
   await mergeWave(first, firstStore, "s3");
   expect(await isPlanLanded(firstStore)).toBe(true);
-  expect(landings(firstStore)).toBe(1);
-  const { target } = (await readPlanState(firstStore))!.landed!;
+  const { landed } = (await readPlanState(firstStore))!;
+  const [lastWave] = await planWaves(first, firstStore);
+  await landFinishedPlan((await readWave(lastWave.id)).fold, callFactoryTool);
+  expect((await readPlanState(firstStore))!.landed).toEqual(landed);
+  const { target } = landed!;
   for (const name of ["s1", "s3"]) expect(git(first, "show", `${target}:${name}.txt`)).toBe(name);
 });
 

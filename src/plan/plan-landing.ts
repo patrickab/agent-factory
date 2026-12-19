@@ -301,7 +301,7 @@ export function lastEndedWave(waves: WaveFile[]): WaveFile | undefined {
 
 /**
  * After a fresh landing: the plan's report is rewritten, the plan's card reaches the supervisor as a note on its last
- * ended wave, then the approval runs again, so specifications of other repositories that waited on this store get their wave.
+ * ended wave, then the approval runs again.
  */
 async function reportLanding(plan: PlanState, waves: WaveFile[], landed: { target: string; commit: string; renderError: string | null }, { env, origin, writePlanReport, planCard }: LandingCaller): Promise<void> {
   const wave = lastEndedWave(waves);
