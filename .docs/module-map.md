@@ -74,7 +74,7 @@
 │   │   ├── dependency-checkouts.ts  Cross-repository dependencies of a plan wave as read-only shared checkouts, linked into every directory where the…
 │   │   ├── draft.ts                 Drafts a factory.yaml from the shipped template, filling gates from factory/gates.sh when present.
 │   │   ├── engine.ts                The t3 engine of this process, through `harness-bridge/t3` only: no t3 type reaches the factory.
-│   │   ├── factory.template.yaml    The shipped factory.yaml template with commented guidance on hooks, gates and test-selecting task gates.
+│   │   ├── factory.template.yaml    The shipped factory.yaml template, commented on hooks, gates, test-selecting task gates and the review preview.
 │   │   ├── git.ts                   Thin git facts over the command runner: snapshots, merge-trees, task bases, diffs, worktree state.
 │   │   ├── job.ts                   Detached job lifecycle (pid lock, start, read state, stop, run) for proofs, land hooks, scouts, architect.
 │   │   ├── lock.ts                  Pid-lock helpers for runners: re-exports memory-store locks, finds a lock's runner, starts and hands off runners.
@@ -161,6 +161,7 @@
 │   │   ├── ops.ts                   Operations of a task in its Pi session (start, retry, cancel, init, reviewed, resume, merge) over an explicit OpsDeps.
 │   │   ├── output-limits.ts         Counts a coder's output tokens per round/report span over its session entries and decides when to tell or stop it.
 │   │   ├── pipeline.ts              Control flow of one task round over injected steps: gates, protected paths, tests, map gaps, then reviewing or merging.
+│   │   ├── review-browser.ts        The reviewer's browser on the running preview: the values a review with a ready preview gets, the one agent-browser…
 │   │   ├── reviewer.ts              The reviewer child: shows the diff via read_diff, reads its verdict (Pi tool call or thread handoff) into a ReviewerRun.
 │   │   ├── runner.ts                Detached per-message process that runs a task's agent in a pi-slot until the task rests, feeding it inbox lines.
 │   │   ├── session-inbox.ts         Reads of a task's Pi session file (factory entries) and its inbox of follow-up messages.
@@ -190,6 +191,7 @@
 │       ├── orchestrator.ts          A wave's orchestrator: one resumed session per wave (Pi or t3 thread) for orchestrating, questions, rulings, relays.
 │       ├── release-promotion.ts     The factory's release against its repository's master (`release.status`) and a promotion started by an action…
 │       ├── review-each.ts           A wave's per-task review queue and fit pass: a resumed Pi session or a fresh thread per review; hands verdicts over.
+│       ├── review-preview.ts        The running preview around one task review (contracts review-preview, review-ui-checks): when the task's change touches…
 │       ├── role-figures.ts          The role figures of a wave's table (contract agent-table) that come from the wave's records and git, one function per…
 │       ├── scout-caller.ts          Resolves who started a scout (wave, plan, task or session) from the pi-slot folder it runs in.
 │       ├── wave-build.ts            Wave runner stages orchestrating and building: orchestrator turns, task starts, relays, questions, rulings.

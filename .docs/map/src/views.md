@@ -73,7 +73,7 @@
 | [`WidgetView`](views/session-widget.ts.md#interface-WidgetView) | interface | ×1 | ×1 |  | `src/views/session-widget.ts:140-145` |
 | [`agentTable`](views/view-rows.ts.md#interface-agentTable) | function | ×1 | ×1 | The agents of `input.window`: every agent of the listed waves, and each plan agent and agent outside a wave that is… | `src/views/view-rows.ts:524-532` |
 | [`answerSamples`](views/view-fixtures.ts.md#interface-answerSamples) | function | ×1 | ×1 | One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan… | `src/views/view-fixtures.ts:441-444` |
-| [`architectDetail`](views/task-detail.ts.md#interface-architectDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:119-134` |
+| [`architectDetail`](views/task-detail.ts.md#interface-architectDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:128-143` |
 | [`blockedTasksCard`](views/cards.ts.md#interface-blockedTasksCard) | function | ×1 | ×1 | Several tasks blocked by one cause (`failureExcerpt`'s first two lines of each): one card naming each and its log. | `src/views/cards.ts:194-206` |
 | [`brainstormAnswer`](views/brainstorm-answer.ts.md#interface-brainstormAnswer) | function | ×1 | ×1 |  | `src/views/brainstorm-answer.ts:61-109` |
 | [`cardsToRule`](views/session-widget.ts.md#interface-cardsToRule) | function | ×1 | ×1 | The count of a session branch's cards waiting for a ruling: per subject the latest `factory-notice`, when its card's… | `src/views/session-widget.ts:41-61` |
@@ -87,7 +87,7 @@
 | [`insightsCard`](views/cards.ts.md#interface-insightsCard) | function | ×1 | ×1 | The `insights` answer for an agent: totals, a line per role, the outliers by role and metric and, over all waves, a… | `src/views/cards.ts:552-587` |
 | [`listWaveAnswer`](views/wave-answers.ts.md#interface-listWaveAnswer) | function | ×1 | ×1 | `waves.list`'s answer. | `src/views/wave-answers.ts:45-65` |
 | [`noticeInputs`](views/tree-input.ts.md#interface-noticeInputs) | function | ×1 | ×1 | What notifications (`notify.ts`) judge for the Pi session `origin` of the repository `repo` (null: none), and its… | `src/views/tree-input.ts:82-104` |
-| [`orchestratorDetail`](views/task-detail.ts.md#interface-orchestratorDetail) | function | ×1 | ×2 |  | `src/views/task-detail.ts:94-102` |
+| [`orchestratorDetail`](views/task-detail.ts.md#interface-orchestratorDetail) | function | ×1 | ×2 |  | `src/views/task-detail.ts:101-109` |
 | [`planAnswer`](views/plan-answer.ts.md#interface-planAnswer) | function | ×1 | ×1 | The plan's specifications with their state and every wave of the plan with its tasks, computed from the waves' logs. | `src/views/plan-answer.ts:46-65` |
 | [`planCard`](views/plan-card.ts.md#interface-planCard) | function | ×1 | ×1 | The plan's landing card for the supervisor; no wave tag or id. | `src/views/plan-card.ts:23-56` |
 | [`planStageFields`](views/plan-answer.ts.md#interface-planStageFields) | function | ×1 | ×1 |  | `src/views/plan-answer.ts:22-24` |
@@ -95,12 +95,12 @@
 | [`promotionCard`](views/cards.ts.md#interface-promotionCard) | function | ×1 | ×1 | A promotion just started. | `src/views/cards.ts:388-392` |
 | [`regeneratedShapes`](views/view-fixtures.ts.md#interface-regeneratedShapes) | function | ×1 | ×1 | The shape file after regenerating it from the samples' shapes (contract `answer-version`): | `src/views/view-fixtures.ts:479-487` |
 | [`releaseCard`](views/cards.ts.md#interface-releaseCard) | function | ×1 | ×1 | The release the factory runs against master: what waits, what runs, the last promotion. | `src/views/cards.ts:365-378` |
-| [`reviewerDetail`](views/task-detail.ts.md#interface-reviewerDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:109-117` |
+| [`reviewerDetail`](views/task-detail.ts.md#interface-reviewerDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:118-126` |
 | [`sampleShapes`](views/view-fixtures.ts.md#interface-sampleShapes) | function | ×1 | ×1 | The shape of each published sample, as JSON carries it. | `src/views/view-fixtures.ts:468-471` |
 | [`scrolled`](views/session-widget.ts.md#interface-scrolled) | function | ×1 | ×1 | The state after the wheel moved `delta` lines over `total` lines. | `src/views/session-widget.ts:536-540` |
 | [`servedSpecifications`](views/plan-answer.ts.md#interface-servedSpecifications) | function | ×1 | ×1 | The ids of `declared` that are specifications of the plan: an id removed from the brainstorm since serves none. | `src/views/plan-answer.ts:34-37` |
 | [`specificationState`](views/plan-answer.ts.md#interface-specificationState) | function | ×1 | ×1 | A wave counts whole in every specification it serves, so their costs need not add up to the plan's total. | `src/views/plan-answer.ts:40-43` |
-| [`taskDetail`](views/task-detail.ts.md#interface-taskDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:71-86` |
+| [`taskDetail`](views/task-detail.ts.md#interface-taskDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:78-93` |
 | [`taskNoticeCard`](views/cards.ts.md#interface-taskNoticeCard) | function | ×1 | ×1 | A task's notice: its card, a blocked one's failure cut to its first error lines and the file that holds it whole. | `src/views/cards.ts:186-191` |
 | [`taskState`](views/cards.ts.md#interface-taskState) | function | ×1 | ×2 |  | `src/views/cards.ts:85-87` |
 | [`unreachableTasks`](views/cards.ts.md#interface-unreachableTasks) | function | ×1 | ×1 | The pending tasks that never can start: a task they wait for, directly or through others, is cancelled. | `src/views/cards.ts:124-137` |
@@ -319,7 +319,7 @@ export function answerSamples(): AnswerSamples
 
 One full answer of `waves.list`, `brainstorm.get`, `plans.get` and `insights` each, over one fixture brainstorm, plan and waves.
 
-**`architectDetail`** · `src/views/task-detail.ts:119-134` · function · ×1 files · ×1 uses
+**`architectDetail`** · `src/views/task-detail.ts:128-143` · function · ×1 files · ×1 uses
 
 ```ts
 export function architectDetail(store: string, events: readonly ArchitectEvent[]): string
@@ -442,7 +442,7 @@ even those (the notifier's finished, delivered ones).
   in the scope, whose looks the caller keeps and adds to the tree
 - `peers`: the other sessions' work on the repositories of its own, the tasks in `skip.peers` (final when read before) left out
 
-**`orchestratorDetail`** · `src/views/task-detail.ts:94-102` · function · ×1 files · ×2 uses
+**`orchestratorDetail`** · `src/views/task-detail.ts:101-109` · function · ×1 files · ×2 uses
 
 ```ts
 export function orchestratorDetail(view: OrchestratorView): string
@@ -505,7 +505,7 @@ export function releaseCard(status: ReleaseStatus): FactoryCard
 
 The release the factory runs against master: what waits, what runs, the last promotion.
 
-**`reviewerDetail`** · `src/views/task-detail.ts:109-117` · function · ×1 files · ×1 uses
+**`reviewerDetail`** · `src/views/task-detail.ts:118-126` · function · ×1 files · ×1 uses
 
 ```ts
 export function reviewerDetail(wave: Pick<WaveView, "tag" | "reviews"> & { taskReviews: readonly WaveTaskReview[] }): string
@@ -543,7 +543,7 @@ export function specificationState(specification: PlanSpecification, waves: read
 
 A wave counts whole in every specification it serves, so their costs need not add up to the plan's total.
 
-**`taskDetail`** · `src/views/task-detail.ts:71-86` · function · ×1 files · ×1 uses
+**`taskDetail`** · `src/views/task-detail.ts:78-93` · function · ×1 files · ×1 uses
 
 ```ts
 export function taskDetail(view: TaskView, entries: readonly TimelineEntry[], name?: string): string

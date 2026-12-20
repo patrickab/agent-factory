@@ -40,14 +40,14 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`architectDetail`](#interface-architectDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:119-134` |
-| [`orchestratorDetail`](#interface-orchestratorDetail) | function | ×1 | ×2 |  | `src/views/task-detail.ts:94-102` |
-| [`reviewerDetail`](#interface-reviewerDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:109-117` |
-| [`taskDetail`](#interface-taskDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:71-86` |
+| [`architectDetail`](#interface-architectDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:128-143` |
+| [`orchestratorDetail`](#interface-orchestratorDetail) | function | ×1 | ×2 |  | `src/views/task-detail.ts:101-109` |
+| [`reviewerDetail`](#interface-reviewerDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:118-126` |
+| [`taskDetail`](#interface-taskDetail) | function | ×1 | ×1 |  | `src/views/task-detail.ts:78-93` |
 
 <a id="interface-architectDetail"></a>
 
-**`architectDetail`** · `src/views/task-detail.ts:119-134` · function · ×1 files · ×1 uses
+**`architectDetail`** · `src/views/task-detail.ts:128-143` · function · ×1 files · ×1 uses
 
 ```ts
 export function architectDetail(store: string, events: readonly ArchitectEvent[]): string
@@ -55,7 +55,7 @@ export function architectDetail(store: string, events: readonly ArchitectEvent[]
 
 <a id="interface-orchestratorDetail"></a>
 
-**`orchestratorDetail`** · `src/views/task-detail.ts:94-102` · function · ×1 files · ×2 uses
+**`orchestratorDetail`** · `src/views/task-detail.ts:101-109` · function · ×1 files · ×2 uses
 
 ```ts
 export function orchestratorDetail(view: OrchestratorView): string
@@ -63,7 +63,7 @@ export function orchestratorDetail(view: OrchestratorView): string
 
 <a id="interface-reviewerDetail"></a>
 
-**`reviewerDetail`** · `src/views/task-detail.ts:109-117` · function · ×1 files · ×1 uses
+**`reviewerDetail`** · `src/views/task-detail.ts:118-126` · function · ×1 files · ×1 uses
 
 ```ts
 export function reviewerDetail(wave: Pick<WaveView, "tag" | "reviews"> & { taskReviews: readonly WaveTaskReview[] }): string
@@ -71,7 +71,7 @@ export function reviewerDetail(wave: Pick<WaveView, "tag" | "reviews"> & { taskR
 
 <a id="interface-taskDetail"></a>
 
-**`taskDetail`** · `src/views/task-detail.ts:71-86` · function · ×1 files · ×1 uses
+**`taskDetail`** · `src/views/task-detail.ts:78-93` · function · ×1 files · ×1 uses
 
 ```ts
 export function taskDetail(view: TaskView, entries: readonly TimelineEntry[], name?: string): string

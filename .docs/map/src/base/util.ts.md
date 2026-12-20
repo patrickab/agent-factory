@@ -111,6 +111,7 @@ Invariants:
 - [`src/task/ops.ts`](../task/ops.ts.md)
 - [`src/task/output-limits.ts`](../task/output-limits.ts.md)
 - [`src/task/pipeline.ts`](../task/pipeline.ts.md)
+- [`src/task/review-browser.ts`](../task/review-browser.ts.md)
 - [`src/task/reviewer.ts`](../task/reviewer.ts.md)
 - [`src/task/runner.ts`](../task/runner.ts.md)
 - [`src/task/session-inbox.ts`](../task/session-inbox.ts.md)
@@ -133,6 +134,7 @@ Invariants:
 - [`src/wave/orchestrator.ts`](../wave/orchestrator.ts.md)
 - [`src/wave/release-promotion.ts`](../wave/release-promotion.ts.md)
 - [`src/wave/review-each.ts`](../wave/review-each.ts.md)
+- [`src/wave/review-preview.ts`](../wave/review-preview.ts.md)
 - [`src/wave/scout-caller.ts`](../wave/scout-caller.ts.md)
 - [`src/wave/wave-build.ts`](../wave/wave-build.ts.md)
 - [`src/wave/wave-cancel.ts`](../wave/wave-cancel.ts.md)
@@ -160,13 +162,13 @@ Invariants:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`FactoryError`](#interface-FactoryError) | class | ×76 | ×270 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
-| [`errorText`](#interface-errorText) | function | ×46 | ×111 |  | `src/base/util.ts:52-54` |
+| [`FactoryError`](#interface-FactoryError) | class | ×77 | ×271 | One sentence with a code (`core.ts` names them). | `src/base/util.ts:31-40` |
+| [`errorText`](#interface-errorText) | function | ×47 | ×113 |  | `src/base/util.ts:52-54` |
 | [`short`](#interface-short) | function | ×30 | ×132 | An id as the views show it: its first 8 characters. | `src/base/util.ts:95-97` |
-| [`isRecord`](#interface-isRecord) | function | ×23 | ×55 |  | `src/base/util.ts:56-58` |
+| [`isRecord`](#interface-isRecord) | function | ×23 | ×57 |  | `src/base/util.ts:56-58` |
 | [`ifMissing`](#interface-ifMissing) | re-export | ×22 | ×48 |  | `src/base/util.ts:14` |
 | [`writeAtomic`](#interface-writeAtomic) | re-export | ×20 | ×24 |  | `src/base/util.ts:14` |
-| [`oneLine`](#interface-oneLine) | function | ×14 | ×26 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
+| [`oneLine`](#interface-oneLine) | function | ×15 | ×29 | One line: each newline with the whitespace around it becomes one space (git output in an error). | `src/base/util.ts:77-79` |
 | [`nonEmpty`](#interface-nonEmpty) | function | ×12 | ×22 |  | `src/base/util.ts:151-153` |
 | [`outputTail`](#interface-outputTail) | function | ×12 | ×19 | The trimmed end of a command's output, `"killed"` when it printed nothing. | `src/base/util.ts:61-63` |
 | [`plural`](#interface-plural) | function | ×10 | ×36 |  | `src/base/util.ts:81-83` |
@@ -192,7 +194,7 @@ Invariants:
 
 <a id="interface-FactoryError"></a>
 
-**`FactoryError`** · `src/base/util.ts:31-40` · class · ×76 files · ×270 uses
+**`FactoryError`** · `src/base/util.ts:31-40` · class · ×77 files · ×271 uses
 
 ```ts
 export class FactoryError extends Error
@@ -202,7 +204,7 @@ One sentence with a code (`core.ts` names them).
 
 <a id="interface-errorText"></a>
 
-**`errorText`** · `src/base/util.ts:52-54` · function · ×46 files · ×111 uses
+**`errorText`** · `src/base/util.ts:52-54` · function · ×47 files · ×113 uses
 
 ```ts
 export function errorText(error: unknown): string
@@ -220,7 +222,7 @@ An id as the views show it: its first 8 characters.
 
 <a id="interface-isRecord"></a>
 
-**`isRecord`** · `src/base/util.ts:56-58` · function · ×23 files · ×55 uses
+**`isRecord`** · `src/base/util.ts:56-58` · function · ×23 files · ×57 uses
 
 ```ts
 export function isRecord(value: unknown): value is Record<string, unknown>
@@ -236,7 +238,7 @@ export function isRecord(value: unknown): value is Record<string, unknown>
 
 <a id="interface-oneLine"></a>
 
-**`oneLine`** · `src/base/util.ts:77-79` · function · ×14 files · ×26 uses
+**`oneLine`** · `src/base/util.ts:77-79` · function · ×15 files · ×29 uses
 
 ```ts
 export function oneLine(text: string): string

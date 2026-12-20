@@ -145,7 +145,7 @@ Facts:
 | [`removeWave`](#interface-removeWave) | function | ×2 | ×2 | Removes the wave's link, its index entry, its runner log, its lock, its change and poke markers. Its home, tasks and… | `src/wave/wave-store.ts:433-444` |
 | [`wavePath`](#interface-wavePath) | function | ×2 | ×5 |  | `src/wave/wave-store.ts:63-65` |
 | [`wavePokePath`](#interface-wavePokePath) | function | ×2 | ×3 | The poke marker: present while a poke has not been looked at yet. | `src/wave/wave-store.ts:83-85` |
-| [`waveReviewsDir`](#interface-waveReviewsDir) | function | ×2 | ×3 | The reviewer's sessions and patch files of the wave. | `src/wave/wave-store.ts:88-90` |
+| [`waveReviewsDir`](#interface-waveReviewsDir) | function | ×2 | ×4 | The reviewer's sessions and patch files of the wave. | `src/wave/wave-store.ts:88-90` |
 | [`wavesDir`](#interface-wavesDir) | function | ×2 | ×2 |  | `src/wave/wave-store.ts:47-49` |
 | [`RECENT_WAVES_MS`](#interface-RECENT_WAVES_MS) | constant | ×1 | ×1 | How long a final wave, from its last write, stays in the default listing and in its repository's index. | `src/wave/wave-store.ts:144` |
 | [`appendWaveSync`](#interface-appendWaveSync) | function | ×1 | ×1 |  | `src/wave/wave-store.ts:259-261` |
@@ -386,7 +386,7 @@ The poke marker: present while a poke has not been looked at yet.
 
 <a id="interface-waveReviewsDir"></a>
 
-**`waveReviewsDir`** · `src/wave/wave-store.ts:88-90` · function · ×2 files · ×3 uses
+**`waveReviewsDir`** · `src/wave/wave-store.ts:88-90` · function · ×2 files · ×4 uses
 
 ```ts
 export function waveReviewsDir(id: string): string

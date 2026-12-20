@@ -16,6 +16,7 @@
 | [`orchestrator.ts`](wave/orchestrator.ts.md)                 | A wave's orchestrator: one resumed session per wave (Pi or t3 thread) for orchestrating, questions, rulings, relays. |
 | [`release-promotion.ts`](wave/release-promotion.ts.md)       | The factory's release against its repository's master (`release.status`) and a promotion started by an action… |
 | [`review-each.ts`](wave/review-each.ts.md)                   | A wave's per-task review queue and fit pass: a resumed Pi session or a fresh thread per review; hands verdicts over. |
+| [`review-preview.ts`](wave/review-preview.ts.md)             | The running preview around one task review (contracts review-preview, review-ui-checks): when the task's change touches… |
 | [`role-figures.ts`](wave/role-figures.ts.md)                 | The role figures of a wave's table (contract agent-table) that come from the wave's records and git, one function per… |
 | [`scout-caller.ts`](wave/scout-caller.ts.md)                 | Resolves who started a scout (wave, plan, task or session) from the pi-slot folder it runs in. |
 | [`wave-build.ts`](wave/wave-build.ts.md)                     | Wave runner stages orchestrating and building: orchestrator turns, task starts, relays, questions, rulings. |

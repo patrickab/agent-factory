@@ -56,6 +56,7 @@ Facts:
 - [`src/base/run.ts`](../base/run.ts.md)
 - [`src/base/settings.ts`](../base/settings.ts.md)
 - [`src/base/util.ts`](../base/util.ts.md)
+- [`src/pool/pi-slots.ts`](../pool/pi-slots.ts.md)
 - [`src/task/launch.ts`](../task/launch.ts.md)
 - [`src/task/merge.ts`](../task/merge.ts.md)
 - [`src/task/reviewer.ts`](../task/reviewer.ts.md)
@@ -65,6 +66,7 @@ Facts:
 - [`src/task/tasks.ts`](../task/tasks.ts.md)
 - [`src/wave/contracts.ts`](contracts.ts.md)
 - [`src/wave/gates-prove.ts`](gates-prove.ts.md)
+- [`src/wave/review-preview.ts`](review-preview.ts.md)
 - [`src/wave/wave-record.ts`](wave-record.ts.md)
 - [`src/wave/wave-store.ts`](wave-store.ts.md)
 - [`src/wave/wave-tasks.ts`](wave-tasks.ts.md)
@@ -79,17 +81,17 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`ReviewEachDeps`](#interface-ReviewEachDeps) | interface | ×1 | ×1 |  | `src/wave/review-each.ts:52-60` |
-| [`fitFix`](#interface-fitFix) | function | ×1 | ×1 | The `fix:` task of a fit pass's blocker and major findings. | `src/wave/review-each.ts:245-250` |
-| [`handOverVerdicts`](#interface-handOverVerdicts) | function | ×1 | ×1 | Hands each task resting `reviewing` its recorded verdict when it may receive it: a rejection at once, an approval once… | `src/wave/review-each.ts:313-323` |
-| [`nextReview`](#interface-nextReview) | function | ×1 | ×1 | The review of the first task resting `reviewing` whose round has no recorded verdict, null when none waits. The review… | `src/wave/review-each.ts:295-306` |
-| [`reviewFit`](#interface-reviewFit) | function | ×1 | ×1 | The end of a wave's review: one pass of the wave's reviewer session on how its tasks fit together, the wave's whole… | `src/wave/review-each.ts:216-242` |
-| [`WaveReviewerRun`](#interface-WaveReviewerRun) | type | ×0 | ×0 | A run of the wave's reviewer session with its verdict: only a blocker or major finding rejects. | `src/wave/review-each.ts:117` |
-| [`reviewedCommand`](#interface-reviewedCommand) | function | ×0 | ×0 | The `/factory reviewed` command of a recorded review. | `src/wave/review-each.ts:253-265` |
+| [`ReviewEachDeps`](#interface-ReviewEachDeps) | interface | ×1 | ×1 |  | `src/wave/review-each.ts:56-64` |
+| [`fitFix`](#interface-fitFix) | function | ×1 | ×1 | The `fix:` task of a fit pass's blocker and major findings. | `src/wave/review-each.ts:265-270` |
+| [`handOverVerdicts`](#interface-handOverVerdicts) | function | ×1 | ×1 | Hands each task resting `reviewing` its recorded verdict when it may receive it: a rejection at once, an approval once… | `src/wave/review-each.ts:334-344` |
+| [`nextReview`](#interface-nextReview) | function | ×1 | ×1 | The review of the first task resting `reviewing` whose round has no recorded verdict, null when none waits. The review… | `src/wave/review-each.ts:316-327` |
+| [`reviewFit`](#interface-reviewFit) | function | ×1 | ×1 | The end of a wave's review: one pass of the wave's reviewer session on how its tasks fit together, the wave's whole… | `src/wave/review-each.ts:236-262` |
+| [`WaveReviewerRun`](#interface-WaveReviewerRun) | type | ×0 | ×0 | A run of the wave's reviewer session with its verdict: only a blocker or major finding rejects. | `src/wave/review-each.ts:121` |
+| [`reviewedCommand`](#interface-reviewedCommand) | function | ×0 | ×0 | The `/factory reviewed` command of a recorded review. | `src/wave/review-each.ts:273-286` |
 
 <a id="interface-ReviewEachDeps"></a>
 
-**`ReviewEachDeps`** · `src/wave/review-each.ts:52-60` · interface · ×1 files · ×1 uses
+**`ReviewEachDeps`** · `src/wave/review-each.ts:56-64` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface ReviewEachDeps
@@ -97,7 +99,7 @@ export interface ReviewEachDeps
 
 <a id="interface-fitFix"></a>
 
-**`fitFix`** · `src/wave/review-each.ts:245-250` · function · ×1 files · ×1 uses
+**`fitFix`** · `src/wave/review-each.ts:265-270` · function · ×1 files · ×1 uses
 
 ```ts
 export function fitFix(round: number, findings: readonly Finding[]): { title: string; request: string }
@@ -107,7 +109,7 @@ The `fix:` task of a fit pass's blocker and major findings.
 
 <a id="interface-handOverVerdicts"></a>
 
-**`handOverVerdicts`** · `src/wave/review-each.ts:313-323` · function · ×1 files · ×1 uses
+**`handOverVerdicts`** · `src/wave/review-each.ts:334-344` · function · ×1 files · ×1 uses
 
 ```ts
 export async function handOverVerdicts(fold: WaveFold, states: TaskStates, deps: ReviewEachDeps): Promise<boolean | string>
@@ -119,7 +121,7 @@ else the detail that blocks the wave: a verdict whose hand-overs ran out of trie
 
 <a id="interface-nextReview"></a>
 
-**`nextReview`** · `src/wave/review-each.ts:295-306` · function · ×1 files · ×1 uses
+**`nextReview`** · `src/wave/review-each.ts:316-327` · function · ×1 files · ×1 uses
 
 ```ts
 export async function nextReview(fold: WaveFold, states: TaskStates, deps: ReviewEachDeps): Promise<(() => Promise<boolean>) | null>
@@ -130,7 +132,7 @@ review records its verdict and answers true, false when cut short.
 
 <a id="interface-reviewFit"></a>
 
-**`reviewFit`** · `src/wave/review-each.ts:216-242` · function · ×1 files · ×1 uses
+**`reviewFit`** · `src/wave/review-each.ts:236-262` · function · ×1 files · ×1 uses
 
 ```ts
 export async function reviewFit(fold: WaveFold, input: { root: string; round: number; diff: TaskDiff; gates: GateData[] }, deps: ReviewEachDeps): Promise<WaveReviewerRun | null>
@@ -141,7 +143,7 @@ whole change (`diff`, against the target) behind `read_diff`. Null when cut shor
 
 <a id="interface-WaveReviewerRun"></a>
 
-**`WaveReviewerRun`** · `src/wave/review-each.ts:117` · type · ×0 files · ×0 uses
+**`WaveReviewerRun`** · `src/wave/review-each.ts:121` · type · ×0 files · ×0 uses
 
 ```ts
 export type WaveReviewerRun
@@ -151,7 +153,7 @@ A run of the wave's reviewer session with its verdict: only a blocker or major f
 
 <a id="interface-reviewedCommand"></a>
 
-**`reviewedCommand`** · `src/wave/review-each.ts:253-265` · function · ×0 files · ×0 uses
+**`reviewedCommand`** · `src/wave/review-each.ts:273-286` · function · ×0 files · ×0 uses
 
 ```ts
 export function reviewedCommand(review: WaveTaskReview, sessionFilePath: string | null): string

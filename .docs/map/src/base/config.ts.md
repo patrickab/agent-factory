@@ -47,6 +47,7 @@ Facts:
 - [`src/task/pipeline.ts`](../task/pipeline.ts.md)
 - [`src/wave/gates-prove.ts`](../wave/gates-prove.ts.md)
 - [`src/wave/review-each.ts`](../wave/review-each.ts.md)
+- [`src/wave/review-preview.ts`](../wave/review-preview.ts.md)
 - [`src/wave/wave-process.ts`](../wave/wave-process.ts.md)
 - [`src/wave/wave-review.ts`](../wave/wave-review.ts.md)
 
@@ -54,20 +55,21 @@ Facts:
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`loadTaskFiles`](#interface-loadTaskFiles) | function | ×7 | ×9 | `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does… | `src/base/config.ts:158-168` |
-| [`FactoryConfig`](#interface-FactoryConfig) | interface | ×4 | ×7 |  | `src/base/config.ts:15-44` |
-| [`hookTimeoutMs`](#interface-hookTimeoutMs) | function | ×2 | ×3 | The limit of one hook run (`after_create`, `after_merge`): 10 min, `FACTORY_HOOK_TIMEOUT_MS` in tests. | `src/base/config.ts:49-51` |
-| [`runAfterCreate`](#interface-runAfterCreate) | function | ×2 | ×2 | Runs `hooks` (default: `hooks.after_create` of the worktree's `factory.yaml`) in `worktree`; throws on the first that… | `src/base/config.ts:54-62` |
-| [`TaskFiles`](#interface-TaskFiles) | interface | ×1 | ×3 |  | `src/base/config.ts:148-152` |
-| [`parseFactoryYaml`](#interface-parseFactoryYaml) | function | ×1 | ×1 | `factory.yaml` text as `parseFactoryConfig` reads it. Throws an `Error` starting `factory.yaml:`. | `src/base/config.ts:127-135` |
-| [`protectedPaths`](#interface-protectedPaths) | function | ×1 | ×1 | The paths of `paths` that a protected glob matches, and every rendered map file whatever the globs. | `src/base/config.ts:138-141` |
-| [`DEFAULT_PROTECTED`](#interface-DEFAULT_PROTECTED) | constant | ×0 | ×0 |  | `src/base/config.ts:46` |
-| [`parseFactoryConfig`](#interface-parseFactoryConfig) | function | ×0 | ×0 | `raw` is the parsed YAML document. A missing or empty file (`undefined`, `null`) means no hooks and no gates. | `src/base/config.ts:87-124` |
-| [`rolePromptText`](#interface-rolePromptText) | function | ×0 | ×0 | A role file's prompt: its text without a leading YAML frontmatter block. | `src/base/config.ts:144-146` |
+| [`loadTaskFiles`](#interface-loadTaskFiles) | function | ×7 | ×10 | `factory.yaml` and the role prompts of commit `base` in the repository of `root`. Throws on a `factory.yaml` that does… | `src/base/config.ts:192-202` |
+| [`FactoryConfig`](#interface-FactoryConfig) | interface | ×4 | ×7 |  | `src/base/config.ts:15-46` |
+| [`hookTimeoutMs`](#interface-hookTimeoutMs) | function | ×2 | ×3 | The limit of one hook run (`after_create`, `after_merge`): 10 min, `FACTORY_HOOK_TIMEOUT_MS` in tests. | `src/base/config.ts:61-63` |
+| [`runAfterCreate`](#interface-runAfterCreate) | function | ×2 | ×2 | Runs `hooks` (default: `hooks.after_create` of the worktree's `factory.yaml`) in `worktree`; throws on the first that… | `src/base/config.ts:66-74` |
+| [`ReviewPreview`](#interface-ReviewPreview) | interface | ×1 | ×2 |  | `src/base/config.ts:48-53` |
+| [`TaskFiles`](#interface-TaskFiles) | interface | ×1 | ×3 |  | `src/base/config.ts:182-186` |
+| [`parseFactoryYaml`](#interface-parseFactoryYaml) | function | ×1 | ×1 | `factory.yaml` text as `parseFactoryConfig` reads it. Throws an `Error` starting `factory.yaml:`. | `src/base/config.ts:161-169` |
+| [`protectedPaths`](#interface-protectedPaths) | function | ×1 | ×1 | The paths of `paths` that a protected glob matches, and every rendered map file whatever the globs. | `src/base/config.ts:172-175` |
+| [`DEFAULT_PROTECTED`](#interface-DEFAULT_PROTECTED) | constant | ×0 | ×0 |  | `src/base/config.ts:58` |
+| [`parseFactoryConfig`](#interface-parseFactoryConfig) | function | ×0 | ×0 | `raw` is the parsed YAML document. A missing or empty file (`undefined`, `null`) means no hooks and no gates. | `src/base/config.ts:120-158` |
+| [`rolePromptText`](#interface-rolePromptText) | function | ×0 | ×0 | A role file's prompt: its text without a leading YAML frontmatter block. | `src/base/config.ts:178-180` |
 
 <a id="interface-loadTaskFiles"></a>
 
-**`loadTaskFiles`** · `src/base/config.ts:158-168` · function · ×7 files · ×9 uses
+**`loadTaskFiles`** · `src/base/config.ts:192-202` · function · ×7 files · ×10 uses
 
 ```ts
 export async function loadTaskFiles(exec: Exec, root: string, base: string): Promise<TaskFiles>
@@ -77,7 +79,7 @@ export async function loadTaskFiles(exec: Exec, root: string, base: string): Pro
 
 <a id="interface-FactoryConfig"></a>
 
-**`FactoryConfig`** · `src/base/config.ts:15-44` · interface · ×4 files · ×7 uses
+**`FactoryConfig`** · `src/base/config.ts:15-46` · interface · ×4 files · ×7 uses
 
 ```ts
 export interface FactoryConfig
@@ -85,7 +87,7 @@ export interface FactoryConfig
 
 <a id="interface-hookTimeoutMs"></a>
 
-**`hookTimeoutMs`** · `src/base/config.ts:49-51` · function · ×2 files · ×3 uses
+**`hookTimeoutMs`** · `src/base/config.ts:61-63` · function · ×2 files · ×3 uses
 
 ```ts
 export function hookTimeoutMs(): number
@@ -95,7 +97,7 @@ The limit of one hook run (`after_create`, `after_merge`): 10 min, `FACTORY_HOOK
 
 <a id="interface-runAfterCreate"></a>
 
-**`runAfterCreate`** · `src/base/config.ts:54-62` · function · ×2 files · ×2 uses
+**`runAfterCreate`** · `src/base/config.ts:66-74` · function · ×2 files · ×2 uses
 
 ```ts
 export async function runAfterCreate(exec: Exec, worktree: string, hooks?: string[][]): Promise<void>
@@ -103,9 +105,17 @@ export async function runAfterCreate(exec: Exec, worktree: string, hooks?: strin
 
 Runs `hooks` (default: `hooks.after_create` of the worktree's `factory.yaml`) in `worktree`; throws on the first that fails.
 
+<a id="interface-ReviewPreview"></a>
+
+**`ReviewPreview`** · `src/base/config.ts:48-53` · interface · ×1 files · ×2 uses
+
+```ts
+export interface ReviewPreview
+```
+
 <a id="interface-TaskFiles"></a>
 
-**`TaskFiles`** · `src/base/config.ts:148-152` · interface · ×1 files · ×3 uses
+**`TaskFiles`** · `src/base/config.ts:182-186` · interface · ×1 files · ×3 uses
 
 ```ts
 export interface TaskFiles
@@ -113,7 +123,7 @@ export interface TaskFiles
 
 <a id="interface-parseFactoryYaml"></a>
 
-**`parseFactoryYaml`** · `src/base/config.ts:127-135` · function · ×1 files · ×1 uses
+**`parseFactoryYaml`** · `src/base/config.ts:161-169` · function · ×1 files · ×1 uses
 
 ```ts
 export function parseFactoryYaml(text: string): FactoryConfig
@@ -123,7 +133,7 @@ export function parseFactoryYaml(text: string): FactoryConfig
 
 <a id="interface-protectedPaths"></a>
 
-**`protectedPaths`** · `src/base/config.ts:138-141` · function · ×1 files · ×1 uses
+**`protectedPaths`** · `src/base/config.ts:172-175` · function · ×1 files · ×1 uses
 
 ```ts
 export function protectedPaths(paths: string[], globs: string[]): string[]
@@ -133,7 +143,7 @@ The paths of `paths` that a protected glob matches, and every rendered map file 
 
 <a id="interface-DEFAULT_PROTECTED"></a>
 
-**`DEFAULT_PROTECTED`** · `src/base/config.ts:46` · constant · ×0 files · ×0 uses
+**`DEFAULT_PROTECTED`** · `src/base/config.ts:58` · constant · ×0 files · ×0 uses
 
 ```ts
 export const DEFAULT_PROTECTED
@@ -141,7 +151,7 @@ export const DEFAULT_PROTECTED
 
 <a id="interface-parseFactoryConfig"></a>
 
-**`parseFactoryConfig`** · `src/base/config.ts:87-124` · function · ×0 files · ×0 uses
+**`parseFactoryConfig`** · `src/base/config.ts:120-158` · function · ×0 files · ×0 uses
 
 ```ts
 export function parseFactoryConfig(raw: unknown): FactoryConfig
@@ -151,7 +161,7 @@ export function parseFactoryConfig(raw: unknown): FactoryConfig
 
 <a id="interface-rolePromptText"></a>
 
-**`rolePromptText`** · `src/base/config.ts:144-146` · function · ×0 files · ×0 uses
+**`rolePromptText`** · `src/base/config.ts:178-180` · function · ×0 files · ×0 uses
 
 ```ts
 export function rolePromptText(content: string): string

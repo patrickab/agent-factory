@@ -38,7 +38,7 @@
 | --- | --- | --- | --- | --- | --- |
 | [`lookPiSlots`](pool/pi-slots.ts.md#interface-lookPiSlots) | function | ×9 | ×8 | The pool as it is, read without a lock. | `src/pool/pi-slots.ts:240-248` |
 | [`PiEvent`](pool/pi-slot-host.ts.md#interface-PiEvent) | type | ×6 | ×19 | One object of pi's rpc stdout, unchanged. | `src/pool/pi-slot-host.ts:38` |
-| [`PiSlot`](pool/pi-slots.ts.md#interface-PiSlot) | interface | ×4 | ×6 |  | `src/pool/pi-slots.ts:27-32` |
+| [`PiSlot`](pool/pi-slots.ts.md#interface-PiSlot) | interface | ×5 | ×7 |  | `src/pool/pi-slots.ts:27-32` |
 | [`SlotDependencies`](pool/pi-slots-folder.ts.md#interface-SlotDependencies) | type | ×3 | ×7 | The cross-repository dependencies a slot folder links, as shared checkouts of the plan `plan` (its name). | `src/pool/pi-slots-folder.ts:26` |
 | [`acquireSlot`](pool/pi-slots.ts.md#interface-acquireSlot) | function | ×3 | ×3 | A lease on a slot of `repo` whose folder is at exactly `checkout`, once this owner's queue turn came; null when… | `src/pool/pi-slots.ts:112-128` |
 | [`AgentRun`](pool/pi-slot-host.ts.md#interface-AgentRun) | interface | ×2 | ×3 |  | `src/pool/pi-slot-host.ts:50-58` |
@@ -76,7 +76,7 @@ export type PiEvent
 
 One object of pi's rpc stdout, unchanged.
 
-**`PiSlot`** · `src/pool/pi-slots.ts:27-32` · interface · ×4 files · ×6 uses
+**`PiSlot`** · `src/pool/pi-slots.ts:27-32` · interface · ×5 files · ×7 uses
 
 ```ts
 export interface PiSlot

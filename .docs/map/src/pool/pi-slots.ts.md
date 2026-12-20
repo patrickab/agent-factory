@@ -50,6 +50,7 @@ State:
 - [`src/task/runner.ts`](../task/runner.ts.md)
 - [`src/task/task-views.ts`](../task/task-views.ts.md)
 - [`src/wave/orchestrator.ts`](../wave/orchestrator.ts.md)
+- [`src/wave/review-each.ts`](../wave/review-each.ts.md)
 - [`src/wave/scout-caller.ts`](../wave/scout-caller.ts.md)
 - [`src/wave/wave-cancel.ts`](../wave/wave-cancel.ts.md)
 - [`src/wave/wave-process.ts`](../wave/wave-process.ts.md)
@@ -61,7 +62,7 @@ State:
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
 | [`lookPiSlots`](#interface-lookPiSlots) | function | ×9 | ×8 | The pool as it is, read without a lock. | `src/pool/pi-slots.ts:240-248` |
-| [`PiSlot`](#interface-PiSlot) | interface | ×4 | ×6 |  | `src/pool/pi-slots.ts:27-32` |
+| [`PiSlot`](#interface-PiSlot) | interface | ×5 | ×7 |  | `src/pool/pi-slots.ts:27-32` |
 | [`acquireSlot`](#interface-acquireSlot) | function | ×3 | ×3 | A lease on a slot of `repo` whose folder is at exactly `checkout`, once this owner's queue turn came; null when… | `src/pool/pi-slots.ts:112-128` |
 | [`SlotOwner`](#interface-SlotOwner) | interface | ×2 | ×2 |  | `src/pool/pi-slots.ts:34-37` |
 | [`SaveDeadHolderWork`](#interface-SaveDeadHolderWork) | type | ×1 | ×1 | Saves what `deadHolder`, which died holding `slot` without `release`, left in its folder; throws to keep the folder. | `src/pool/pi-slots.ts:46` |
@@ -81,7 +82,7 @@ The pool as it is, read without a lock.
 
 <a id="interface-PiSlot"></a>
 
-**`PiSlot`** · `src/pool/pi-slots.ts:27-32` · interface · ×4 files · ×6 uses
+**`PiSlot`** · `src/pool/pi-slots.ts:27-32` · interface · ×5 files · ×7 uses
 
 ```ts
 export interface PiSlot

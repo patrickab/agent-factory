@@ -57,24 +57,24 @@
 
 | Name | Kind | Imported by (files) | Uses | Description | Location |
 | --- | --- | --- | --- | --- | --- |
-| [`AGENT_TOOLS`](pi/agent-tools.ts.md#interface-AGENT_TOOLS) | constant | ×2 | ×2 |  | `src/pi/agent-tools.ts:328-340` |
-| [`ASSIGNMENT_ENV`](pi/agent-values.ts.md#interface-ASSIGNMENT_ENV) | constant | ×2 | ×2 | Set only in the environment of a host's pi (and by an agent call): the absolute path of the assignment file. | `src/pi/agent-values.ts:17` |
-| [`AGENT_VALUE_NAMES`](pi/agent-values.ts.md#interface-AGENT_VALUE_NAMES) | constant | ×1 | ×1 | Every variable name an agent's tools or hooks read as an agent value. | `src/pi/agent-values.ts:25-45` |
-| [`AgentTool`](pi/agent-tools.ts.md#interface-AgentTool) | interface | ×1 | ×1 | `parameters`: a JSON schema of type object; `label` and `promptSnippet` serve Pi only. | `src/pi/agent-tools.ts:44-52` |
-| [`AgentToolResult`](pi/agent-tools.ts.md#interface-AgentToolResult) | type | ×1 | ×2 |  | `src/pi/agent-tools.ts:41` |
-| [`OrchestrationDoneParams`](pi/reviewer-tool.ts.md#interface-OrchestrationDoneParams) | type | ×1 | ×1 |  | `src/pi/reviewer-tool.ts:89` |
-| [`isToolOfRole`](pi/agent-tools.ts.md#interface-isToolOfRole) | function | ×1 | ×1 | Whether `role`'s tool list (its factory tools and other tools) names `tool`; an unknown role names none. | `src/pi/agent-tools.ts:343-347` |
-| [`recordArchitecture`](pi/reviewer-tool.ts.md#interface-recordArchitecture) | function | ×1 | ×1 | `architect_done`'s effect: checks the decisions and that the plan's store `store` holds every contract named. | `src/pi/reviewer-tool.ts:165-173` |
-| [`recordOrchestration`](pi/reviewer-tool.ts.md#interface-recordOrchestration) | function | ×1 | ×1 | `orchestration_done`'s effect: checks the closing and adds its decisions as a fact of the wave's own contract; answers… | `src/pi/reviewer-tool.ts:151-162` |
+| [`AGENT_TOOLS`](pi/agent-tools.ts.md#interface-AGENT_TOOLS) | constant | ×2 | ×2 |  | `src/pi/agent-tools.ts:351-364` |
+| [`ASSIGNMENT_ENV`](pi/agent-values.ts.md#interface-ASSIGNMENT_ENV) | constant | ×2 | ×2 | Set only in the environment of a host's pi (and by an agent call): the absolute path of the assignment file. | `src/pi/agent-values.ts:18` |
+| [`AGENT_VALUE_NAMES`](pi/agent-values.ts.md#interface-AGENT_VALUE_NAMES) | constant | ×1 | ×1 | Every variable name an agent's tools or hooks read as an agent value. | `src/pi/agent-values.ts:26-49` |
+| [`AgentTool`](pi/agent-tools.ts.md#interface-AgentTool) | interface | ×1 | ×1 | `parameters`: a JSON schema of type object; `label` and `promptSnippet` serve Pi only. | `src/pi/agent-tools.ts:48-56` |
+| [`AgentToolResult`](pi/agent-tools.ts.md#interface-AgentToolResult) | type | ×1 | ×2 |  | `src/pi/agent-tools.ts:45` |
+| [`OrchestrationDoneParams`](pi/reviewer-tool.ts.md#interface-OrchestrationDoneParams) | type | ×1 | ×1 |  | `src/pi/reviewer-tool.ts:91` |
+| [`isToolOfRole`](pi/agent-tools.ts.md#interface-isToolOfRole) | function | ×1 | ×1 | Whether `role`'s tool list (its factory tools and other tools) names `tool`; an unknown role names none. | `src/pi/agent-tools.ts:367-371` |
+| [`recordArchitecture`](pi/reviewer-tool.ts.md#interface-recordArchitecture) | function | ×1 | ×1 | `architect_done`'s effect: checks the decisions and that the plan's store `store` holds every contract named. | `src/pi/reviewer-tool.ts:171-179` |
+| [`recordOrchestration`](pi/reviewer-tool.ts.md#interface-recordOrchestration) | function | ×1 | ×1 | `orchestration_done`'s effect: checks the closing and adds its decisions as a fact of the wave's own contract; answers… | `src/pi/reviewer-tool.ts:157-168` |
 | [`startNotifier`](pi/notifier.ts.md#interface-startNotifier) | function | ×1 | ×1 |  | `src/pi/notifier.ts:58-224` |
 
-**`AGENT_TOOLS`** · `src/pi/agent-tools.ts:328-340` · constant · ×2 files · ×2 uses
+**`AGENT_TOOLS`** · `src/pi/agent-tools.ts:351-364` · constant · ×2 files · ×2 uses
 
 ```ts
 export const AGENT_TOOLS: readonly AgentTool[]
 ```
 
-**`ASSIGNMENT_ENV`** · `src/pi/agent-values.ts:17` · constant · ×2 files · ×2 uses
+**`ASSIGNMENT_ENV`** · `src/pi/agent-values.ts:18` · constant · ×2 files · ×2 uses
 
 ```ts
 export const ASSIGNMENT_ENV
@@ -82,7 +82,7 @@ export const ASSIGNMENT_ENV
 
 Set only in the environment of a host's pi (and by an agent call): the absolute path of the assignment file.
 
-**`AGENT_VALUE_NAMES`** · `src/pi/agent-values.ts:25-45` · constant · ×1 files · ×1 uses
+**`AGENT_VALUE_NAMES`** · `src/pi/agent-values.ts:26-49` · constant · ×1 files · ×1 uses
 
 ```ts
 export const AGENT_VALUE_NAMES: readonly string[]
@@ -90,7 +90,7 @@ export const AGENT_VALUE_NAMES: readonly string[]
 
 Every variable name an agent's tools or hooks read as an agent value.
 
-**`AgentTool`** · `src/pi/agent-tools.ts:44-52` · interface · ×1 files · ×1 uses
+**`AgentTool`** · `src/pi/agent-tools.ts:48-56` · interface · ×1 files · ×1 uses
 
 ```ts
 export interface AgentTool
@@ -98,19 +98,19 @@ export interface AgentTool
 
 `parameters`: a JSON schema of type object; `label` and `promptSnippet` serve Pi only.
 
-**`AgentToolResult`** · `src/pi/agent-tools.ts:41` · type · ×1 files · ×2 uses
+**`AgentToolResult`** · `src/pi/agent-tools.ts:45` · type · ×1 files · ×2 uses
 
 ```ts
 export type AgentToolResult
 ```
 
-**`OrchestrationDoneParams`** · `src/pi/reviewer-tool.ts:89` · type · ×1 files · ×1 uses
+**`OrchestrationDoneParams`** · `src/pi/reviewer-tool.ts:91` · type · ×1 files · ×1 uses
 
 ```ts
 export type OrchestrationDoneParams
 ```
 
-**`isToolOfRole`** · `src/pi/agent-tools.ts:343-347` · function · ×1 files · ×1 uses
+**`isToolOfRole`** · `src/pi/agent-tools.ts:367-371` · function · ×1 files · ×1 uses
 
 ```ts
 export function isToolOfRole(role: string, tool: string): boolean
@@ -118,7 +118,7 @@ export function isToolOfRole(role: string, tool: string): boolean
 
 Whether `role`'s tool list (its factory tools and other tools) names `tool`; an unknown role names none.
 
-**`recordArchitecture`** · `src/pi/reviewer-tool.ts:165-173` · function · ×1 files · ×1 uses
+**`recordArchitecture`** · `src/pi/reviewer-tool.ts:171-179` · function · ×1 files · ×1 uses
 
 ```ts
 export async function recordArchitecture(store: string, params: ArchitectDoneParams): Promise<{ decisions: WaveDecision[]; specifications: SpecificationContracts[] }>
@@ -126,7 +126,7 @@ export async function recordArchitecture(store: string, params: ArchitectDonePar
 
 `architect_done`'s effect: checks the decisions and that the plan's store `store` holds every contract named.
 
-**`recordOrchestration`** · `src/pi/reviewer-tool.ts:151-162` · function · ×1 files · ×1 uses
+**`recordOrchestration`** · `src/pi/reviewer-tool.ts:157-168` · function · ×1 files · ×1 uses
 
 ```ts
 export async function recordOrchestration(params: OrchestrationDoneParams, ids: { wave: string; plan: string }): Promise<OrchestrationClosing>
